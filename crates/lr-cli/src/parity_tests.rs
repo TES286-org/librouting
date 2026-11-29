@@ -136,10 +136,18 @@ fn parity_replay_end_to_end() {
         .unwrap();
     b.start_session(hb).unwrap();
     let _ = b.drain_output(hb); // B's own OPEN
+                                // Synthetic clock: one second per captured message, starting at
+                                // zero. The OPEN exchange arms the 90 s hold timer relative to
+                                // the router's `now_ms` (zero before the first tick); a tick to
+                                // 1 s is well inside that window, so the hold timer does not fire
+                                // merely because the replay is fast. KEEPALIVEs in the capture
+                                // re-arm the timer as they arrive.
+    let mut now_ms: u64 = 0;
     for m in read_capture(&capture).unwrap() {
         let bytes = hex_decode(&m.hex).unwrap();
         b.feed_input(hb, &bytes).unwrap();
-        b.tick(lr_core::time::Instant(1_000_000));
+        now_ms += 1_000;
+        b.tick(lr_core::time::Instant(now_ms));
         let _ = b.drain_output(hb);
         let _ = b.poll_events();
     }
