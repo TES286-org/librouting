@@ -220,6 +220,77 @@ fn diff_reports_missing_and_mismatched_prefixes() {
     assert_eq!(report.identical, 1);
 }
 
+/// A RIB entry with an empty attribute set is a dumping artifact (the
+/// dump-side writer emits device/connected routes that way) and
+/// contributes no fingerprint. The old `rib_map` reserved the prefix
+/// with an empty set before the fingerprint filter, so the artifact
+/// showed up as an `only in` difference against a dump that never
+/// carried the prefix — a Loc-RIB dump including the target's own
+/// connected routes (exactly what `lrctl routes dump` produces in the
+/// real-data bench) diverged from BIRD's dump on every connected
+/// prefix. The artifact prefix must stay out of the comparison
+/// universe on both sides.
+#[test]
+fn diff_skips_entries_with_empty_attribute_sets() {
+    let bgp = Prefix::new_v4([198, 51, 100, 0], 24);
+    let connected = Prefix::new_v4([192, 0, 2, 1], 32);
+    let bgp_entry = RibEntry {
+        peer_index: 0,
+        originated_time: 0,
+        path_id: 0,
+        // NEXT_HOP only — the fingerprint minimum.
+        attributes: vec![0x40u8, 3, 4, 192, 0, 2, 9],
+    };
+    let artifact_entry = RibEntry {
+        peer_index: 0,
+        originated_time: 0,
+        path_id: 0,
+        attributes: vec![],
+    };
+    let table = |prefix: lr_core::addr::Prefix, e: RibEntry| -> MrtRecord {
+        MrtRecord::Rib(RibTable {
+            sequence: 0,
+            prefix,
+            add_path: false,
+            entries: vec![e],
+        })
+    };
+    // A: the BGP route plus its own connected route (artifact entry).
+    // B: the BGP route only.
+    let a = vec![
+        table(bgp, bgp_entry.clone()),
+        table(connected, artifact_entry.clone()),
+    ];
+    let b = vec![table(bgp, bgp_entry)];
+
+    let report = diff_rib_dumps(&a, &b);
+    assert!(
+        report.is_clean(),
+        "an artifact entry must not surface as a difference: {report:?}"
+    );
+    assert_eq!(report.identical, 1);
+
+    // Both sides carrying the same artifact stays clean too, and a
+    // real BGP difference next to artifacts still reports.
+    let mut b2 = b.clone();
+    b2.push(table(connected, artifact_entry));
+    let report = diff_rib_dumps(&a, &b2);
+    assert!(report.is_clean(), "{report:?}");
+
+    let mut b3 = b2.clone();
+    b3[0] = table(
+        bgp,
+        RibEntry {
+            peer_index: 0,
+            originated_time: 0,
+            path_id: 0,
+            attributes: vec![0x40u8, 3, 4, 192, 0, 2, 10],
+        },
+    );
+    let report = diff_rib_dumps(&a, &b3);
+    assert_eq!(report.mismatched.len(), 1, "{report:?}");
+}
+
 #[test]
 fn capture_json_roundtrip() {
     let capture = tmp("roundtrip");

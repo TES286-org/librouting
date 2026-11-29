@@ -354,14 +354,24 @@ impl DiffReport {
 type RibMap = BTreeMap<lr_core::addr::Prefix, std::collections::BTreeSet<RouteFingerprint>>;
 
 /// Build the prefix → path-set map from parsed MRT records.
+///
+/// A prefix enters the map only through a fingerprint-able entry. An
+/// entry whose attributes decode to nothing is a dumping artifact
+/// (see [`RouteFingerprint::of`]) — a device or connected route the
+/// dump-side writer emits with an empty attribute set. Reserving the
+/// prefix unconditionally (an `or_default` before the fingerprint
+/// filter) left an empty-set residue, so a Loc-RIB dump that carried
+/// the target's own connected routes reported those prefixes as
+/// `only in` differences against a reference dump that never carried
+/// them — the cross-implementation comparison universe is BGP paths,
+/// and an artifact entry contributes none.
 fn rib_map(records: &[MrtRecord]) -> RibMap {
     let mut map: RibMap = BTreeMap::new();
     for record in records {
         if let MrtRecord::Rib(table) = record {
-            let set = map.entry(table.prefix).or_default();
             for entry in &table.entries {
                 if let Some(fp) = RouteFingerprint::of(entry) {
-                    set.insert(fp);
+                    map.entry(table.prefix).or_default().insert(fp);
                 }
             }
         }
