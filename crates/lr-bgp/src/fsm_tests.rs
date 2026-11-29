@@ -2659,3 +2659,272 @@ fn zero_hold_time_session_survives_keepalive_and_update() {
         "a non-zero hold time still re-arms the HOLD timer"
     );
 }
+
+// ---------------------------------------------------------------------------
+// RFC 4271 §8.2 FSM timer completeness (audit H-1 through H-5).
+// ---------------------------------------------------------------------------
+
+/// RFC 4271 §8.2.1.5 + §10: on the Connect/Active → OpenSent transition
+/// the local system sets the HoldTimer to a large value (suggested
+/// four minutes). A peer that never sends OPEN cannot strand the
+/// session in OpenSent — the HoldTimer fires and drives the FSM to
+/// Idle via the (OpenSent, TimerHoldExpired) arm.
+#[test]
+fn opensent_entry_arms_large_hold_timer() {
+    let mut p = BgpPeer::new(PeerConfig::new(
+        Asn(64512),
+        Asn(64513),
+        RouterId::from_v4([10, 0, 0, 1]),
+    ));
+    p.step(BgpEvent::ManualStart);
+    let actions = p.step(BgpEvent::TransportOpen);
+    assert_eq!(p.state(), BgpState::OpenSent);
+    // The four-minute HoldTimer is armed on the OpenSent entry.
+    let hold = actions.iter().find_map(|a| match a {
+        BgpAction::SetTimer(id, spec) if *id == timer_ids::HOLD => Some(spec.after_ms),
+        _ => None,
+    });
+    assert_eq!(
+        hold,
+        Some(4 * 60 * 1000),
+        "OpenSent entry arms the RFC 4271 §10 large-value HoldTimer"
+    );
+}
+
+/// RFC 4271 §8.2.2 (OpenSent) and §8.2.3 (OpenConfirm): HoldTimer
+/// expiry in either state sends a HoldTimerExpired NOTIFICATION
+/// (Error Code 4, Subcode 0) and transitions to Idle. Without these
+/// arms the catch-all `(s,_) => s` swallowed the event, leaking the
+/// transport when the peer stalled.
+#[test]
+fn hold_timer_expiry_in_opensent_and_open_confirm_sends_notification() {
+    // OpenSent + HoldTimerExpired.
+    let mut p = BgpPeer::new(PeerConfig::new(
+        Asn(64512),
+        Asn(64513),
+        RouterId::from_v4([10, 0, 0, 1]),
+    ));
+    p.step(BgpEvent::ManualStart);
+    p.step(BgpEvent::TransportOpen);
+    assert_eq!(p.state(), BgpState::OpenSent);
+    let _ = p.drain_outgoing();
+    let actions = p.step(BgpEvent::TimerHoldExpired);
+    assert_eq!(p.state(), BgpState::Idle);
+    assert!(actions.iter().any(|a| matches!(a, BgpAction::Close)));
+    let out = p.drain_outgoing();
+    assert_eq!(out[18], 3, "NOTIFICATION");
+    assert_eq!(out[19], BgpErrorCode::HoldTimerExpired as u8);
+    assert_eq!(out[20], 0);
+
+    // OpenConfirm + HoldTimerExpired: reach OpenConfirm by feeding OPEN.
+    let mut a = BgpPeer::new(PeerConfig::new(
+        Asn(64512),
+        Asn(64513),
+        RouterId::from_v4([10, 0, 0, 1]),
+    ));
+    let mut b = BgpPeer::new(PeerConfig::new(
+        Asn(64513),
+        Asn(64512),
+        RouterId::from_v4([10, 0, 0, 2]),
+    ));
+    a.step(BgpEvent::ManualStart);
+    a.step(BgpEvent::TransportOpen);
+    b.step(BgpEvent::ManualStart);
+    b.step(BgpEvent::TransportOpen);
+    let _a_open = a.drain_outgoing();
+    let b_open = b.drain_outgoing();
+    a.feed_bytes(&b_open).unwrap();
+    assert_eq!(a.state(), BgpState::OpenConfirm);
+    let _ = a.drain_outgoing();
+    let actions = a.step(BgpEvent::TimerHoldExpired);
+    assert_eq!(a.state(), BgpState::Idle);
+    assert!(actions.iter().any(|a| matches!(a, BgpAction::Close)));
+    let out = a.drain_outgoing();
+    assert_eq!(out[18], 3, "NOTIFICATION");
+    assert_eq!(out[19], BgpErrorCode::HoldTimerExpired as u8);
+    assert_eq!(out[20], 0);
+}
+
+/// RFC 4271 §8.2.3 (OpenConfirm): on KeepaliveTimer expiry the local
+/// system sends a KEEPALIVE and restarts the KeepaliveTimer. Without
+/// this arm the timer stopped firing after the first OpenConfirm
+/// keepalive interval — a slow peer would only see one KEEPALIVE
+/// before its own hold timer expired.
+#[test]
+fn open_confirm_keepalive_timer_sends_keepalive_and_re_arms() {
+    let mut a = BgpPeer::new(PeerConfig::new(
+        Asn(64512),
+        Asn(64513),
+        RouterId::from_v4([10, 0, 0, 1]),
+    ));
+    let mut b = BgpPeer::new(PeerConfig::new(
+        Asn(64513),
+        Asn(64512),
+        RouterId::from_v4([10, 0, 0, 2]),
+    ));
+    a.step(BgpEvent::ManualStart);
+    a.step(BgpEvent::TransportOpen);
+    b.step(BgpEvent::ManualStart);
+    b.step(BgpEvent::TransportOpen);
+    let _a_open = a.drain_outgoing();
+    let b_open = b.drain_outgoing();
+    a.feed_bytes(&b_open).unwrap();
+    assert_eq!(a.state(), BgpState::OpenConfirm);
+    let _ = a.drain_outgoing();
+    // The OpenConfirm KEEPALIVE is queued on OPEN receipt; drain it so
+    // the next KEEPALIVE the timer emits is the only one in the buffer.
+    let actions = a.step(BgpEvent::TimerKeepalive);
+    assert_eq!(a.state(), BgpState::OpenConfirm);
+    // The KEEPALIVE is buffered in out_buf — the assertion below reads it.
+    let _ = a.drain_outgoing();
+    // The timer re-arm uses the negotiated hold time's keepalive
+    // interval (hold_time / 3, clamped to the configured keepalive).
+    assert!(
+        actions
+            .iter()
+            .any(|a| matches!(a, BgpAction::SetTimer(id, _) if *id == timer_ids::KEEPALIVE)),
+        "OpenConfirm TimerKeepalive re-arms the KeepaliveTimer: {actions:?}"
+    );
+}
+
+/// draft-ietf-idr-bgp-bfd-strict-mode-19 §8.5.1: when BFD releases an
+/// `OpenSentBfdUpPending` session, the KEEPALIVE the OPEN path
+/// deferred must be sent unconditionally — only the HoldTimer and
+/// KeepaliveTimer are gated on a non-zero negotiated hold time. The
+/// main OPEN path stopped gating the KEEPALIVE on hold-time-0
+/// sessions (PR #150); the BFD release path matched it. Without this
+/// fix a hold-time-0 + BFD-strict session never reached Established:
+/// the peer never received the OpenConfirm KEEPALIVE.
+#[test]
+fn leave_bfd_pending_sends_keepalive_unconditionally_on_zero_hold_time() {
+    let (mut a, mut b) = bfd_strict_pair(0);
+    open_with_bfd_down(&mut a, &mut b);
+    assert!(a.bfd_pending());
+
+    // BFD comes Up: the KEEPALIVE must be queued regardless of the
+    // zero negotiated hold time.
+    a.step(BgpEvent::Bfd(BfdState::Up));
+    assert_eq!(a.state(), BgpState::OpenConfirm);
+    let out = a.drain_outgoing();
+    assert_eq!(
+        out[18], 4,
+        "KEEPALIVE released by BfdUp even at hold_time=0"
+    );
+}
+
+/// RFC 4271 §8.2.2/§8.2.3/§8.2.4: an unsolicited OPEN or UPDATE
+/// before Established is a Finite State Machine Error (Error Code 5,
+/// Subcode 0). Without these arms the catch-all `(s,_) => s` silently
+/// tolerated the violation — a misbehaving peer could send UPDATE in
+/// OpenSent or a duplicate OPEN in Established without consequence.
+#[test]
+fn unsolicited_messages_trigger_fsm_error() {
+    fn assert_fsm_error(p: &mut BgpPeer, msg: BgpMessage, label: &str) {
+        let _ = p.drain_outgoing();
+        let actions = p.step(BgpEvent::Message(msg));
+        assert_eq!(p.state(), BgpState::Idle, "{label}: FSM goes Idle");
+        assert!(
+            actions.iter().any(|a| matches!(a, BgpAction::Close)),
+            "{label}: Close action emitted"
+        );
+        let out = p.drain_outgoing();
+        assert_eq!(out[18], 3, "{label}: NOTIFICATION");
+        assert_eq!(out[19], BgpErrorCode::FsmError as u8, "{label}: code 5");
+        assert_eq!(out[20], 0, "{label}: subcode 0");
+    }
+
+    // OpenSent + UPDATE.
+    let mut a = BgpPeer::new(PeerConfig::new(
+        Asn(64512),
+        Asn(64513),
+        RouterId::from_v4([10, 0, 0, 1]),
+    ));
+    a.step(BgpEvent::ManualStart);
+    a.step(BgpEvent::TransportOpen);
+    assert_eq!(a.state(), BgpState::OpenSent);
+    assert_fsm_error(
+        &mut a,
+        BgpMessage::Update(crate::message::update::Update::new()),
+        "OpenSent + UPDATE",
+    );
+
+    // OpenConfirm + UPDATE.
+    let mut a = BgpPeer::new(PeerConfig::new(
+        Asn(64512),
+        Asn(64513),
+        RouterId::from_v4([10, 0, 0, 1]),
+    ));
+    let mut b = BgpPeer::new(PeerConfig::new(
+        Asn(64513),
+        Asn(64512),
+        RouterId::from_v4([10, 0, 0, 2]),
+    ));
+    a.step(BgpEvent::ManualStart);
+    a.step(BgpEvent::TransportOpen);
+    b.step(BgpEvent::ManualStart);
+    b.step(BgpEvent::TransportOpen);
+    let _a_open = a.drain_outgoing();
+    let b_open = b.drain_outgoing();
+    a.feed_bytes(&b_open).unwrap();
+    assert_eq!(a.state(), BgpState::OpenConfirm);
+    let _ = a.drain_outgoing();
+    assert_fsm_error(
+        &mut a,
+        BgpMessage::Update(crate::message::update::Update::new()),
+        "OpenConfirm + UPDATE",
+    );
+
+    // OpenConfirm + OPEN (duplicate).
+    let mut a = BgpPeer::new(PeerConfig::new(
+        Asn(64512),
+        Asn(64513),
+        RouterId::from_v4([10, 0, 0, 1]),
+    ));
+    let mut b = BgpPeer::new(PeerConfig::new(
+        Asn(64513),
+        Asn(64512),
+        RouterId::from_v4([10, 0, 0, 2]),
+    ));
+    a.step(BgpEvent::ManualStart);
+    a.step(BgpEvent::TransportOpen);
+    b.step(BgpEvent::ManualStart);
+    b.step(BgpEvent::TransportOpen);
+    let _a_open = a.drain_outgoing();
+    let b_open = b.drain_outgoing();
+    a.feed_bytes(&b_open).unwrap();
+    assert_eq!(a.state(), BgpState::OpenConfirm);
+    let _ = a.drain_outgoing();
+    // Re-send the same OPEN bytes: a duplicate OPEN in OpenConfirm.
+    assert_fsm_error(
+        &mut a,
+        BgpMessage::Open(crate::message::open::Open::new(
+            Asn(64513),
+            90,
+            RouterId::from_v4([10, 0, 0, 2]),
+        )),
+        "OpenConfirm + OPEN",
+    );
+
+    // Established + OPEN (duplicate).
+    let mut a = BgpPeer::new(PeerConfig::new(
+        Asn(64512),
+        Asn(64513),
+        RouterId::from_v4([10, 0, 0, 1]),
+    ));
+    let mut b = BgpPeer::new(PeerConfig::new(
+        Asn(64513),
+        Asn(64512),
+        RouterId::from_v4([10, 0, 0, 2]),
+    ));
+    establish(&mut a, &mut b);
+    assert!(a.is_established());
+    assert_fsm_error(
+        &mut a,
+        BgpMessage::Open(crate::message::open::Open::new(
+            Asn(64513),
+            90,
+            RouterId::from_v4([10, 0, 0, 2]),
+        )),
+        "Established + OPEN",
+    );
+}
