@@ -306,13 +306,331 @@ fn duplicate_master_db_desc_makes_slave_repeat_answer() {
         NOW + 10,
     );
     let _ = first;
-    // THEM's initial in ExStart (already negotiated) is a duplicate by
-    // flags+seq → slave retransmits.
+    // THEM's initial re-delivered after negotiation is a duplicate by
+    // I/M/MS bits + Options + sequence → the slave repeats its answer,
+    // and the repeated packet is the *echo* (no I bit, the master's
+    // sequence) — not a fresh initial from a mismatch restart.
     assert_eq!(
         step.outbound.len(),
         1,
         "slave repeats its answer on duplicates"
     );
+    let repeat = body_db_desc(&step.outbound[0]);
+    assert_eq!(
+        repeat.flags & DD_I,
+        0,
+        "the repeat is the echo, not an initial"
+    );
+    assert_eq!(repeat.flags & DD_MS, 0, "the slave keeps MS clear");
+    assert_eq!(repeat.dd_seq, body_db_desc(&them_init).dd_seq);
+    assert_eq!(us.phase(), Phase::Exchange, "no mismatch restart");
+}
+
+#[test]
+fn exchange_duplicate_master_page_repeats_the_slave_echo() {
+    // RFC 2328 §10.6/§10.8: the master retransmits its DBD page when
+    // the slave's echo never arrives. The slave must recognize the
+    // duplicate — same I/M/MS bits, Options and DD sequence as the
+    // last DBD *received* — and repeat its own last DBD. The old code
+    // ran the sequence check instead (`seq + 1` expected, `seq`
+    // delivered) and tore the adjacency back to ExStart on a single
+    // lost echo.
+    let our_lsdb = lsdb_with(US, &[]);
+    let their_lsdb = lsdb_with(THEM, &[]);
+    let mut us = exchange(US, &their_lsdb);
+    let mut us_nbr = neighbor_at_exstart(US);
+    let mut them = exchange(THEM, &our_lsdb);
+
+    // Negotiate: THEM (higher id) is the master, US answers at seq 5.
+    let them_init = them.initial_db_desc(5, NOW);
+    let step = us.on_db_desc(body_db_desc(&them_init), THEM, &our_lsdb, &mut us_nbr, NOW);
+    assert_eq!(step.outbound.len(), 1, "the slave answers the initial");
+    assert_eq!(us.phase(), Phase::Exchange);
+
+    // The master's first data page: M=1, one header, seq 6.
+    let master_page = DbDescBody {
+        mtu: MTU,
+        options: body_db_desc(&them_init).options,
+        flags: DD_MS | DD_M,
+        dd_seq: 6,
+        lsa_headers: vec![LsaHeader {
+            ls_age: 1,
+            options: 0x02,
+            ls_type: 1,
+            link_state_id: 0x0b00_0001,
+            advertising_router: THEM,
+            ls_sequence_number: 0x8000_0001,
+            ls_checksum: 0,
+            length: 36,
+        }],
+    };
+    let step = us.on_db_desc(&master_page, THEM, &our_lsdb, &mut us_nbr, NOW + 10);
+    assert_eq!(us.phase(), Phase::Exchange);
+    let echo = body_db_desc(&step.outbound[0]).clone();
+    assert_eq!(echo.dd_seq, 6, "the echo carries the master's seq");
+    assert_eq!(echo.flags & DD_MS, 0);
+
+    // The echo is lost on the master's side; the master repeats the
+    // page verbatim. The duplicate must repeat the echo, not restart.
+    let step = us.on_db_desc(&master_page, THEM, &our_lsdb, &mut us_nbr, NOW + 20);
+    assert_eq!(
+        us.phase(),
+        Phase::Exchange,
+        "a duplicate page must not restart the adjacency"
+    );
+    assert_eq!(us_nbr.state, NeighborState::Exchange);
+    assert_eq!(step.outbound.len(), 1, "the slave repeats its echo");
+    let repeat = body_db_desc(&step.outbound[0]);
+    assert_eq!(repeat.flags, echo.flags);
+    assert_eq!(repeat.dd_seq, echo.dd_seq);
+    assert_eq!(
+        repeat.lsa_headers.len(),
+        echo.lsa_headers.len(),
+        "the repeated page carries the same headers"
+    );
+    // The duplicate must not re-queue the page's LSA.
+    assert_eq!(
+        us.pending_requests(),
+        1,
+        "the header was queued exactly once"
+    );
+}
+
+#[test]
+fn exchange_duplicate_slave_echo_is_discarded_by_the_master() {
+    // RFC 2328 §10.6: in Exchange the master discards duplicate DBDs.
+    // The slave's RxmtInterval poll repeats its pending echo while the
+    // master's next page is in flight; the repeat arrives after the
+    // master already advanced the sequence. The old code read that as
+    // `seq` mismatch and restarted from ExStart.
+    let mtu = (DD_OVERHEAD_V2 + LSA_HEADER_LEN + 4) as u16;
+    let mut them_lsdb = Lsdb::new();
+    for i in 0..2u32 {
+        let lsa = originate_router_lsa(
+            THEM + i,
+            RouterLsaFlags::default(),
+            &[RouterLsaLink::Stub {
+                network: i,
+                mask: 0xffff_ff00,
+                metric: 1,
+            }],
+            None,
+        )
+        .unwrap();
+        them_lsdb.install(lsa, 0);
+    }
+    let our_lsdb = lsdb_with(US, &[]);
+    let mut us = DbExchange::new(US, AREA, mtu);
+    let mut us_nbr = neighbor_at_exstart(US);
+    let mut them = DbExchange::new(THEM, AREA, mtu);
+    let mut them_nbr = neighbor_at_exstart(THEM);
+
+    // Negotiate: US (lower id) is the slave and answers at seq 7.
+    let them_init = them.initial_db_desc(7, NOW);
+    let step = us.on_db_desc(body_db_desc(&them_init), THEM, &our_lsdb, &mut us_nbr, NOW);
+    let us_answer = body_db_desc(&step.outbound[0]).clone();
+    assert_eq!(us_answer.dd_seq, 7);
+
+    // THEM negotiates on the echo and sends its first page (M=1: one
+    // more page follows — one header fits per page at this MTU).
+    let step = them.on_db_desc(&us_answer, US, &them_lsdb, &mut them_nbr, NOW);
+    assert_eq!(them.phase(), Phase::Exchange);
+    let master_page1 = body_db_desc(&step.outbound[0]).clone();
+    assert_eq!(master_page1.dd_seq, 8);
+    assert_eq!(
+        master_page1.flags & DD_M,
+        DD_M,
+        "the master has a second page"
+    );
+
+    // US echoes page 1.
+    let step = us.on_db_desc(&master_page1, THEM, &our_lsdb, &mut us_nbr, NOW + 10);
+    let slave_echo = body_db_desc(&step.outbound[0]).clone();
+    assert_eq!(slave_echo.dd_seq, 8);
+
+    // THEM accepts the echo, sends its final page.
+    let step = them.on_db_desc(&slave_echo, US, &them_lsdb, &mut them_nbr, NOW + 20);
+    let master_page2 = body_db_desc(&step.outbound[0]).clone();
+    assert_eq!(master_page2.dd_seq, 9);
+    assert_eq!(master_page2.flags & DD_M, 0, "the master's last page");
+
+    // The slave's poll repeats the echo of page 1 — a duplicate at
+    // the master, which has already advanced to seq 9.
+    let step = them.on_db_desc(&slave_echo, US, &them_lsdb, &mut them_nbr, NOW + 30);
+    assert_eq!(
+        them.phase(),
+        Phase::Exchange,
+        "a duplicate echo must not restart the adjacency"
+    );
+    assert_eq!(them_nbr.state, NeighborState::Exchange);
+    assert!(
+        step.outbound.is_empty(),
+        "the master discards the duplicate silently"
+    );
+
+    // The adjacency is still alive: the exchange completes normally.
+    let step = us.on_db_desc(&master_page2, THEM, &our_lsdb, &mut us_nbr, NOW + 40);
+    let final_echo = body_db_desc(&step.outbound[0]).clone();
+    assert_eq!(final_echo.dd_seq, 9);
+    let _ = them.on_db_desc(&final_echo, US, &them_lsdb, &mut them_nbr, NOW + 50);
+    assert_eq!(
+        them.phase(),
+        Phase::Loading,
+        "the master finished the exchange"
+    );
+    assert_eq!(
+        us.phase(),
+        Phase::Loading,
+        "the slave finished (both LSAs requested)"
+    );
+    assert_eq!(us.pending_requests(), 2);
+}
+
+#[test]
+fn loading_duplicate_master_page_repeats_the_slave_final_echo() {
+    // RFC 2328 §10.6: in Loading/Full the only legal DBD is a
+    // duplicate of the last one received. The master's retransmitted
+    // final page carries the MS bit; the slave's own last DBD does
+    // not. The old code compared the incoming packet against the
+    // slave's own last *transmission* — the MS-bit difference made
+    // every master retransmission a SeqNumberMismatch.
+    let our_lsdb = lsdb_with(
+        US,
+        &[RouterLsaLink::Stub {
+            network: 0x0a0a_0a00,
+            mask: 0xffff_ff00,
+            metric: 10,
+        }],
+    );
+    let their_lsdb = lsdb_with(
+        THEM,
+        &[RouterLsaLink::Stub {
+            network: 0x0a0b_0b00,
+            mask: 0xffff_ff00,
+            metric: 20,
+        }],
+    );
+    let mut us = exchange(US, &their_lsdb);
+    let mut us_nbr = neighbor_at_exstart(US);
+    let mut them = exchange(THEM, &our_lsdb);
+    let mut them_nbr = neighbor_at_exstart(THEM);
+
+    // Negotiate and run the exchange to the slave's Loading.
+    let them_init = them.initial_db_desc(THEM + 1, NOW);
+    let step = us.on_db_desc(body_db_desc(&them_init), THEM, &our_lsdb, &mut us_nbr, NOW);
+    let answer = body_db_desc(&step.outbound[0]).clone();
+    let step = them.on_db_desc(&answer, US, &their_lsdb, &mut them_nbr, NOW + 10);
+    let master_final = body_db_desc(&step.outbound[0]).clone();
+    assert_eq!(master_final.flags & DD_M, 0, "single-page master");
+    let step = us.on_db_desc(&master_final, THEM, &our_lsdb, &mut us_nbr, NOW + 20);
+    let slave_final = body_db_desc(&step.outbound[0]).clone();
+    assert_eq!(us.phase(), Phase::Loading);
+    assert_eq!(slave_final.dd_seq, master_final.dd_seq);
+
+    // The slave's final echo is lost; the master repeats its final
+    // page (MS bit set). The duplicate must repeat the echo.
+    let step = us.on_db_desc(&master_final, THEM, &our_lsdb, &mut us_nbr, NOW + 30);
+    assert_eq!(
+        us.phase(),
+        Phase::Loading,
+        "a repeated final page must not restart the adjacency"
+    );
+    assert_eq!(us_nbr.state, NeighborState::Loading);
+    assert_eq!(step.outbound.len(), 1, "the slave repeats its final echo");
+    let repeat = body_db_desc(&step.outbound[0]);
+    assert_eq!(repeat.dd_seq, slave_final.dd_seq);
+    assert_eq!(repeat.flags, slave_final.flags);
+}
+
+#[test]
+fn loading_master_discards_duplicate_slave_final_echo() {
+    // The master's counterpart: the slave repeats its final echo (its
+    // poll fired, or the master's LSU/LSR traffic delayed the
+    // transition) after the master already reached Loading. The old
+    // code compared against the master's own last transmission — the
+    // flags could never match, so the adjacency restarted.
+    let our_lsdb = lsdb_with(
+        US,
+        &[RouterLsaLink::Stub {
+            network: 0x0a0a_0a00,
+            mask: 0xffff_ff00,
+            metric: 10,
+        }],
+    );
+    let their_lsdb = lsdb_with(
+        THEM,
+        &[RouterLsaLink::Stub {
+            network: 0x0a0b_0b00,
+            mask: 0xffff_ff00,
+            metric: 20,
+        }],
+    );
+    let mut us = exchange(US, &their_lsdb);
+    let mut us_nbr = neighbor_at_exstart(US);
+    let mut them = exchange(THEM, &our_lsdb);
+    let mut them_nbr = neighbor_at_exstart(THEM);
+
+    let them_init = them.initial_db_desc(THEM + 1, NOW);
+    let step = us.on_db_desc(body_db_desc(&them_init), THEM, &our_lsdb, &mut us_nbr, NOW);
+    let answer = body_db_desc(&step.outbound[0]).clone();
+    let step = them.on_db_desc(&answer, US, &their_lsdb, &mut them_nbr, NOW + 10);
+    let master_final = body_db_desc(&step.outbound[0]).clone();
+    let step = us.on_db_desc(&master_final, THEM, &our_lsdb, &mut us_nbr, NOW + 20);
+    let slave_final = body_db_desc(&step.outbound[0]).clone();
+    let _ = them.on_db_desc(&slave_final, US, &their_lsdb, &mut them_nbr, NOW + 30);
+    assert_eq!(them.phase(), Phase::Loading);
+
+    // The slave's final echo crosses again — a duplicate at the
+    // master in Loading. The master discards it.
+    let step = them.on_db_desc(&slave_final, US, &their_lsdb, &mut them_nbr, NOW + 40);
+    assert_eq!(
+        them.phase(),
+        Phase::Loading,
+        "a duplicate echo must not restart the adjacency"
+    );
+    assert_eq!(them_nbr.state, NeighborState::Loading);
+    assert!(
+        step.outbound.is_empty(),
+        "the master discards the duplicate silently"
+    );
+}
+
+#[test]
+fn options_change_mid_exchange_restarts_the_adjacency() {
+    // RFC 2328 §10.6: in Exchange, a packet whose Options field
+    // differs from the one previously received from the neighbor is a
+    // SeqNumberMismatch (§10.8: a capability change restarts the
+    // exchange). The old code accepted the packet silently.
+    let our_lsdb = lsdb_with(US, &[]);
+    let their_lsdb = lsdb_with(THEM, &[]);
+    let mut us = exchange(US, &their_lsdb);
+    let mut us_nbr = neighbor_at_exstart(US);
+    let mut them = exchange(THEM, &our_lsdb);
+
+    let them_init = them.initial_db_desc(5, NOW);
+    let step = us.on_db_desc(body_db_desc(&them_init), THEM, &our_lsdb, &mut us_nbr, NOW);
+    assert_eq!(us.phase(), Phase::Exchange);
+
+    // The master's next page advances the sequence correctly but
+    // drops the O-bit from its Options.
+    let mut changed = body_db_desc(&step.outbound[0]).clone();
+    changed.flags = DD_MS | DD_M;
+    changed.dd_seq = 6;
+    changed.lsa_headers = vec![];
+    changed.options = body_db_desc(&them_init).options ^ 0x40; // the v2 O-bit
+    let step = us.on_db_desc(&changed, THEM, &our_lsdb, &mut us_nbr, NOW + 10);
+    assert_eq!(
+        us.phase(),
+        Phase::ExStart,
+        "an Options change restarts the exchange"
+    );
+    assert_eq!(us_nbr.state, NeighborState::ExStart);
+    assert_eq!(
+        step.outbound.len(),
+        1,
+        "a fresh initial DBD goes out for the new round"
+    );
+    assert_eq!(body_db_desc(&step.outbound[0]).flags, DD_I | DD_M | DD_MS);
 }
 
 #[test]
@@ -535,7 +853,12 @@ fn header_paging_respects_mtu() {
     assert_eq!(pages[0].flags & DD_M, DD_M, "more pages follow");
 
     // The master keeps advancing the sequence; every slave answer
-    // carries the next single header.
+    // carries the next single header. The crafted pages carry the
+    // same Options as the master's initial — a real master (BIRD:
+    // `ifa->oa->options`, dbdes.c) sends one constant Options value
+    // for the whole exchange, and §10.6 makes a mid-exchange change
+    // a SeqNumberMismatch.
+    let them_options = body_db_desc(&them_init).options;
     let mut seq = body_db_desc(&them_init).dd_seq;
     for round in 0..4 {
         // Hand-built master DBD: MS=1, M=1 (the master still has more
@@ -543,7 +866,7 @@ fn header_paging_respects_mtu() {
         seq = seq.wrapping_add(1);
         let master_dd = DbDescBody {
             mtu: (DD_OVERHEAD_V2 + LSA_HEADER_LEN + 4) as u16,
-            options: 0x02,
+            options: them_options,
             flags: DD_MS | DD_M,
             dd_seq: seq,
             lsa_headers: vec![],

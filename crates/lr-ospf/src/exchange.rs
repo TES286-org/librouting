@@ -155,6 +155,17 @@ pub struct DbExchange {
     /// retransmits until the slave echoes the sequence; the slave
     /// retransmits on duplicate master DBDs.
     last_dd: Option<(u8, u32, Vec<LsaHeader>)>,
+    /// Last DBD received, as (I/M/MS flags, options, sequence).
+    /// RFC 2328 §10.6: the accepted packet's initialize(I), more (M)
+    /// and master(MS) bits, Options field and DD sequence number are
+    /// saved as the "last received Database Description packet"; a
+    /// later packet identical in all of them is a **duplicate** —
+    /// the master discards it, the slave repeats its last sent DBD
+    /// (§10.8). Matching against the last *received* packet, not our
+    /// own transmission, is what makes the master's retransmitted
+    /// page (MS bit set) a duplicate on the slave side and the
+    /// slave's re-echo (MS bit clear) a duplicate on the master side.
+    last_dd_rx: Option<(u8, u32, u32)>,
     last_dd_sent_ms: u64,
     last_lsr_sent_ms: u64,
     /// Protocol version the session speaks — v3 packets carry the
@@ -228,6 +239,7 @@ impl DbExchange {
             lsr_queue: Vec::new(),
             last_lsr: None,
             last_dd: None,
+            last_dd_rx: None,
             last_dd_sent_ms: 0,
             last_lsr_sent_ms: 0,
             version,
@@ -288,6 +300,7 @@ impl DbExchange {
         self.lsr_queue.clear();
         self.last_lsr = None;
         self.last_dd = None;
+        self.last_dd_rx = None;
     }
 
     /// The initial DBD: I|M|MS set, empty, sequence chosen by us
@@ -307,6 +320,15 @@ impl DbExchange {
     /// router-id (from the OSPF header); `lsdb` is our area database
     /// for header comparison. Steps the neighbor FSM on the
     /// negotiation transitions.
+    ///
+    /// Duplicate handling follows §10.6 exactly: a packet identical
+    /// to the last one received from the peer (I/M/MS bits, Options,
+    /// DD sequence) is a duplicate — the master discards it, the
+    /// slave repeats the last DBD it had sent (§10.8). The check runs
+    /// in Exchange, Loading and Full, and runs *before* the
+    /// MS-bit/sequence checks, so one lost echo (the peer's
+    /// retransmission crossing our next expected sequence number)
+    /// re-syncs the exchange instead of restarting it from ExStart.
     pub fn on_db_desc(
         &mut self,
         d: &DbDescBody,
@@ -333,6 +355,7 @@ impl DbExchange {
                     self.started = true;
                     self.master_role = false;
                     self.seq = d.dd_seq;
+                    self.note_dd_rx(d);
                     self.phase = Phase::Exchange;
                     step.actions
                         .extend(neighbor.step(NeighborEvent::NegotiationDone));
@@ -352,6 +375,7 @@ impl DbExchange {
                     // and send our first data DBD.
                     self.started = true;
                     self.master_role = true;
+                    self.note_dd_rx(d);
                     self.phase = Phase::Exchange;
                     step.actions
                         .extend(neighbor.step(NeighborEvent::NegotiationDone));
@@ -363,6 +387,13 @@ impl DbExchange {
                 // lower id (ignored — we wait for its echo) or noise.
             }
             Phase::Exchange => {
+                // §10.6: duplicates are handled before the MS/I/options/
+                // sequence checks — the master discards them, the
+                // slave repeats its last sent DBD (§10.8).
+                if self.is_duplicate_dd(d) {
+                    self.repeat_last_dd(&mut step, now_ms);
+                    return step;
+                }
                 let imms_ok = d.flags & DD_MS == if self.is_master() { 0 } else { DD_MS };
                 if d.flags & DD_I != 0 || !imms_ok {
                     // Restart the adjacency (§10.9): I-bit or MS-bit
@@ -370,12 +401,23 @@ impl DbExchange {
                     self.sequence_mismatch(neighbor, now_ms, &mut step);
                     return step;
                 }
+                // §10.6: the neighbor's Options field must stay constant
+                // across the exchange — a change means its optional
+                // capabilities changed, and §10.8 requires the
+                // Database Exchange to restart from ExStart.
+                if let Some((_, rx_options, _)) = self.last_dd_rx {
+                    if d.options != rx_options {
+                        self.sequence_mismatch(neighbor, now_ms, &mut step);
+                        return step;
+                    }
+                }
                 if self.is_master() {
                     // The slave's echo must carry our sequence.
                     if d.dd_seq != self.seq {
                         self.sequence_mismatch(neighbor, now_ms, &mut step);
                         return step;
                     }
+                    self.note_dd_rx(d);
                     self.their_more = d.flags & DD_M != 0;
                     self.process_their_headers(&d.lsa_headers, lsdb, &mut step);
                     if !self.our_more && !self.their_more {
@@ -391,6 +433,7 @@ impl DbExchange {
                         self.sequence_mismatch(neighbor, now_ms, &mut step);
                         return step;
                     }
+                    self.note_dd_rx(d);
                     self.seq = d.dd_seq;
                     self.their_more = d.flags & DD_M != 0;
                     self.process_their_headers(&d.lsa_headers, lsdb, &mut step);
@@ -405,17 +448,15 @@ impl DbExchange {
                 }
             }
             Phase::Loading | Phase::Full => {
-                // §10.6: duplicates (same imms/options/sequence) are
-                // acked by a slave retransmission; anything else is a
-                // mismatch.
-                if let Some((flags, seq, _)) = &self.last_dd {
-                    if d.flags == *flags && d.dd_seq == *seq {
-                        if !self.is_master() {
-                            let (flags, seq, headers) = self.last_dd.clone().unwrap();
-                            step.outbound.push(self.db_desc_packet(flags, seq, headers));
-                        }
-                        return step;
-                    }
+                // §10.6: the only DBD legal here is a duplicate of the
+                // last received one (I/M/MS bits, Options and sequence
+                // — matched against the last packet *received*, not
+                // our own last transmission). The master discards
+                // duplicates; the slave repeats its last sent DBD
+                // (§10.8). Anything else is a SeqNumberMismatch.
+                if self.is_duplicate_dd(d) {
+                    self.repeat_last_dd(&mut step, now_ms);
+                    return step;
                 }
                 self.sequence_mismatch(neighbor, now_ms, &mut step);
             }
@@ -589,6 +630,40 @@ impl DbExchange {
     /// The negotiated role (valid from Exchange onward).
     fn is_master(&self) -> bool {
         self.master_role
+    }
+
+    /// RFC 2328 §10.6 duplicate rule: two consecutive DBDs received
+    /// from the neighbor with identical I/M/MS bits, Options field
+    /// and DD sequence number make the second a duplicate. The first
+    /// of the pair must have been *accepted* — a packet the driver
+    /// dropped (MTU, ExStart noise) never became the reference.
+    fn is_duplicate_dd(&self, d: &DbDescBody) -> bool {
+        match self.last_dd_rx {
+            Some((flags, options, seq)) => {
+                d.flags == flags && d.options == options && d.dd_seq == seq
+            }
+            None => false,
+        }
+    }
+
+    /// §10.6/§10.8 duplicate response: the master discards the
+    /// duplicate; the slave repeats the last DBD it had sent. The
+    /// repetition resets `last_dd_sent_ms` so the poll loop's own
+    /// RxmtInterval retransmission is measured from this send.
+    fn repeat_last_dd(&mut self, step: &mut ExchangeStep, now_ms: u64) {
+        if self.is_master() {
+            return;
+        }
+        if let Some((flags, seq, headers)) = self.last_dd.clone() {
+            step.outbound.push(self.db_desc_packet(flags, seq, headers));
+            self.last_dd_sent_ms = now_ms;
+        }
+    }
+
+    /// Record the §10.6 "last received Database Description packet"
+    /// fields: I/M/MS bits, Options, DD sequence number.
+    fn note_dd_rx(&mut self, d: &DbDescBody) {
+        self.last_dd_rx = Some((d.flags, d.options, d.dd_seq));
     }
 
     fn process_their_headers(
