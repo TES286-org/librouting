@@ -221,6 +221,40 @@ def test_lsa_body_round_trip():
         lsa.close()
 
 
+def test_external_dest_prefix_round_trip_v4():
+    """``OspfExternalDest.prefix()`` returns the full 16-octet buffer.
+
+    The auto-generated wrapper this replaces allocated a one-element
+    ``uint8_t *`` for a C side that writes 16 bytes — a 15-byte heap
+    overflow on every call, and the returned octets truncated to the
+    first one.
+    """
+    d = librouting.OspfExternalDest.new_v4(
+        bytes([203, 0, 113, 0]), 24, 100,
+        librouting.EXTERNAL_METRIC_TYPE1,
+    )
+    try:
+        octets, plen = d.prefix()
+        assert plen == 24
+        assert len(octets) == 16
+        assert octets[:4] == bytes([203, 0, 113, 0])
+        assert octets[4:] == bytes(12)
+    finally:
+        d.close()
+
+
+def test_external_dest_prefix_round_trip_v6():
+    pfx = bytes.fromhex("20010db8000000000000000000000042")
+    d = librouting.OspfExternalDest.new_v6(pfx, 48, 100,
+                                           librouting.EXTERNAL_METRIC_TYPE2)
+    try:
+        octets, plen = d.prefix()
+        assert plen == 48
+        assert octets == pfx
+    finally:
+        d.close()
+
+
 def test_external_dest_v4():
     d = librouting.OspfExternalDest.new_v4(
         bytes([203, 0, 113, 0]), 24, 100,

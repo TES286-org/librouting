@@ -96,19 +96,6 @@ def _impl_bgpaspath_loop_check(self, my_as):
 
 setattr(_import_bgp_path.BgpAsPath, "loop_check", _impl_bgpaspath_loop_check)
 
-# ---- OspfExternalDest (handle: lr_ospf_external_dest_t, module: ospf) ----
-
-def _impl_ospfexternaldest_prefix(self):
-    """Auto-generated wrapper for ``lr_ospf_external_dest_prefix``. See ``include/lr_ffi.h``."""
-    _out1 = ffi.new("uint8_t *")
-    _out2 = ffi.new("uint8_t *")
-    rc = get_lib().lr_ospf_external_dest_prefix(self._ptr, _out1, _out2)
-    if rc < 0:
-        raise LrError(f"lr_ospf_external_dest_prefix failed (rc={rc}): {last_error()}")
-    return (int(_out1[0]), int(_out2[0]))
-
-setattr(_import_ospf.OspfExternalDest, "prefix", _impl_ospfexternaldest_prefix)
-
 # ---- OspfLsdb (handle: lr_ospf_lsdb_t, module: ospf) ----
 
 def _impl_ospflsdb_ospf_is_elected_translator(self, router_id):
