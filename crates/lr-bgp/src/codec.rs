@@ -872,6 +872,18 @@ fn encode_nlri(entry: &Nlri, add_path: bool, out: &mut WriteBuf<'_>) -> Result<(
             "NLRI in legacy section must be IPv4",
         ));
     }
+    // RFC 4271 §4.3 bounds the legacy-section prefix length at 32. A
+    // `Prefix` built through its public fields can carry more, and the
+    // fixed `[u8; 4]` address buffer cannot satisfy `n = ceil(len / 8)`
+    // — the slice below would panic. The decoder rejects the same input
+    // (RFC 4271 §6.3), so the encoder surfaces it as an error instead of
+    // crashing the writer: an upstream producer of a malformed prefix is
+    // a bug to report, not a process to take down.
+    if p.prefix_len > 32 {
+        return Err(EncodeError::InvalidValue(
+            "IPv4 NLRI prefix length above 32",
+        ));
+    }
     if add_path {
         out.put_u32_be(entry.path_id)
             .ok_or(EncodeError::BufferFull)?;
