@@ -312,6 +312,12 @@ pub mod timer_ids {
     pub const BFD_HOLD: TimerId = TimerId(5);
 }
 
+/// RFC 4271 §8.2.1.5 + §10.2: on entering OpenSent the local system
+/// "sets the HoldTimer to a large value"; the suggested value is four
+/// minutes. The negotiated value re-arms HOLD when the OPEN arrives and
+/// the FSM transitions to OpenConfirm.
+const OPEN_SENT_HOLD_MS: u64 = 4 * 60 * 1000;
+
 impl BgpPeer {
     pub fn new(cfg: PeerConfig) -> Self {
         let codec = BgpCodec::new().with_asn4(cfg.asn4);
@@ -1304,8 +1310,14 @@ impl BgpPeer {
     fn leave_bfd_pending(&mut self) -> Vec<BgpAction> {
         self.bfd_pending = false;
         let mut actions = vec![BgpAction::CancelTimer(timer_ids::BFD_HOLD)];
+        // RFC 4271 §8 (OpenConfirm entry): the KEEPALIVE that completes
+        // the Established transition is sent unconditionally — only the
+        // HoldTimer and KeepaliveTimer are gated on a non-zero
+        // negotiated hold time. The main OPEN path (above) stopped
+        // gating the KEEPALIVE on hold-time-0 sessions for the same
+        // reason; the BFD release path matched it.
+        self.enqueue_keepalive();
         if self.negotiated_hold_time > 0 {
-            self.enqueue_keepalive();
             actions.push(BgpAction::SetTimer(
                 timer_ids::HOLD,
                 TimerSpec::once(self.hold_remaining),
@@ -1346,6 +1358,18 @@ impl BgpPeer {
             (BgpState::Connect, BgpEvent::TransportOpen)
             | (BgpState::Active, BgpEvent::TransportOpen) => {
                 self.enqueue_open();
+                // RFC 4271 §8.2.1.5: on entering OpenSent the local
+                // system "sets the HoldTimer to a large value" per
+                // §10.2 (suggested 4 minutes). A peer that never
+                // replies with OPEN cannot strand the session in
+                // OpenSent forever; the HoldTimer firing drives
+                // (OpenSent, TimerHoldExpired) to a HoldTimerExpired
+                // NOTIFICATION (added below). The negotiated value
+                // re-arms HOLD once OPEN arrives.
+                my_actions.push(BgpAction::SetTimer(
+                    timer_ids::HOLD,
+                    TimerSpec::once(OPEN_SENT_HOLD_MS),
+                ));
                 BgpState::OpenSent
             }
             (BgpState::Connect, BgpEvent::TimerConnectRetry) => BgpState::Active,
@@ -1506,6 +1530,35 @@ impl BgpPeer {
                 my_actions.push(BgpAction::Close);
                 BgpState::Idle
             }
+            // RFC 4271 §8.2.2 (OpenSent) and §8.2.3 (OpenConfirm):
+            // HoldTimer expiry in either state is a Hold Timer Expired
+            // NOTIFICATION (Error Code 4, Subcode 0) followed by a
+            // transition to Idle. Without these arms the (s,_) catch-all
+            // swallowed the event and the session sat in OpenSent or
+            // OpenConfirm forever, leaking the transport.
+            (BgpState::OpenSent, BgpEvent::TimerHoldExpired)
+            | (BgpState::OpenConfirm, BgpEvent::TimerHoldExpired) => {
+                self.enqueue_notification(BgpErrorCode::HoldTimerExpired, 0);
+                self.established = false;
+                my_actions.push(BgpAction::Close);
+                BgpState::Idle
+            }
+            // RFC 4271 §8.2.3 (OpenConfirm): on KeepaliveTimer expiry
+            // "sends a KEEPALIVE message, and restarts its
+            // KeepaliveTimer" — the Established arm does exactly this,
+            // and OpenConfirm must match for the timer to keep firing
+            // until the peer's KEEPALIVE arrives. Otherwise a slow peer
+            // would only ever receive one KEEPALIVE during OpenConfirm.
+            (BgpState::OpenConfirm, BgpEvent::TimerKeepalive) => {
+                self.enqueue_keepalive();
+                if self.negotiated_hold_time > 0 {
+                    my_actions.push(BgpAction::SetTimer(
+                        timer_ids::KEEPALIVE,
+                        TimerSpec::once(self.keepalive_remaining),
+                    ));
+                }
+                BgpState::OpenConfirm
+            }
             // draft-ietf-idr-bgp-bfd-strict-mode-19 §8.5: the OPEN
             // exchange is complete but the KEEPALIVE was withheld
             // because BFD was Down. Any non-Down state (Up, AdminDown,
@@ -1596,6 +1649,32 @@ impl BgpPeer {
             (_, BgpEvent::ParseError(n)) => {
                 let n = n.clone();
                 self.send_msg(&BgpMessage::Notification(n));
+                self.established = false;
+                my_actions.push(BgpAction::Close);
+                BgpState::Idle
+            }
+            // RFC 4271 §8.2.2 (OpenSent) and §8.2.3 (OpenConfirm): the
+            // only messages valid in these states are OPEN (OpenSent),
+            // KEEPALIVE (OpenConfirm) and NOTIFICATION (handled by the
+            // arm above). An UPDATE arriving before Established is a
+            // Finite State Machine Error (Error Code 5, Subcode 0):
+            // the peer is misbehaving — the session tears down so the
+            // embedder can re-establish cleanly.
+            (BgpState::OpenSent, BgpEvent::Message(BgpMessage::Update(_)))
+            | (BgpState::OpenConfirm, BgpEvent::Message(BgpMessage::Update(_))) => {
+                self.enqueue_notification(BgpErrorCode::FsmError, 0);
+                self.established = false;
+                my_actions.push(BgpAction::Close);
+                BgpState::Idle
+            }
+            // RFC 4271 §8.2.3 (OpenConfirm) and §8.2.4 (Established):
+            // an OPEN message in either state is a duplicate of the
+            // one already processed — a Finite State Machine Error.
+            // OpenSent handles OPEN as the normal transition to
+            // OpenConfirm; this arm covers the post-OpenSent case.
+            (BgpState::OpenConfirm, BgpEvent::Message(BgpMessage::Open(_)))
+            | (BgpState::Established, BgpEvent::Message(BgpMessage::Open(_))) => {
+                self.enqueue_notification(BgpErrorCode::FsmError, 0);
                 self.established = false;
                 my_actions.push(BgpAction::Close);
                 BgpState::Idle
