@@ -99,6 +99,11 @@ BIRD=${BIRD:-bird}
 BIRDC=${BIRDC:-birdc}
 FRR_BGPD=${FRR_BGPD:-bgpd}
 FRR_VTYSH=${FRR_VTYSH:-vtysh}
+# The sampler subprocess calls birdc by name; export the resolved
+# paths so a BIRD installed outside PATH (a version-pinned build, a
+# distribution package unpacked under $HOME) works without a
+# PATH-dependent failure in the dump/sampler legs.
+export BIRD BIRDC
 
 # All targets share AS 64512 so the source's single --peer-as applies
 # to every session. Per-peer AS override is the TODO the harness
@@ -166,6 +171,12 @@ echo "   dump: $MRT ($SIZE bytes, cap $CAP routes per target)"
 # ---------------------------------------------------------------------
 PIDS=""
 cleanup() {
+    # BIRD shuts down gracefully through its CLI when the control
+    # socket is up; the PIDS kill sweep below catches anything left
+    # (including the daemonizing launchers).
+    if [ -n "${BIRD_CTL:-}" ] && [ -S "${BIRD_CTL:-}" ]; then
+        "$BIRDC" -s "$BIRD_CTL" down 2>/dev/null || true
+    fi
     for pid in $PIDS; do
         kill "$pid" 2>/dev/null || true
     done
@@ -287,7 +298,29 @@ protocol bgp lrfeed {
 EOF
     "$BIRD" -c "$OUT/bird.conf" -s "$BIRD_CTL" -P "$OUT/bird.pid" \
         >"$OUT/bird.start.log" 2>&1 &
-    BIRD_PID=$!
+    # BIRD daemonizes: `$!` is the launcher, which forks the real
+    # daemon and exits. The daemon's PID lands in the pidfile (`-P`);
+    # wait for it so the sampler reads the daemon's /proc RSS and the
+    # cleanup kill sweep reaches the process that owns the session.
+    # Killing the launcher (the previous behavior) left the daemon
+    # running — its connect-retry then hijacked the peer slot of the
+    # next run on the same host, and the sampler's RSS reads fell
+    # back to null for the whole series.
+    BIRD_LAUNCHER_PID=$!
+    BIRD_PID=""
+    for _ in $(seq 1 50); do
+        if [ -s "$OUT/bird.pid" ]; then
+            BIRD_PID=$(cat "$OUT/bird.pid")
+            break
+        fi
+        sleep 0.2
+    done
+    if [ -z "$BIRD_PID" ]; then
+        # No pidfile within 10 s: BIRD failed to start (or a version
+        # without `-P`). Track the launcher; the start log below and
+        # the dump gate surface the failure.
+        BIRD_PID=$BIRD_LAUNCHER_PID
+    fi
     PIDS="$PIDS $BIRD_PID"
 
     echo "== sampling metrics from target BIRD =="
@@ -300,9 +333,16 @@ EOF
     # parser wants the table pattern and filename as quoted TEXT
     # tokens.
     BIRD_TARGET_MRT="$OUT/bird_target.mrt"
-    birdc -s "$BIRD_CTL" mrt dump table \"master4\" to \"$BIRD_TARGET_MRT\" \
+    "$BIRDC" -s "$BIRD_CTL" mrt dump table \"master4\" to \"$BIRD_TARGET_MRT\" \
         >"$OUT/bird_dump.log" 2>&1 || true
-    [ -s "$BIRD_TARGET_MRT" ] || echo "BIRD dump failed (see $OUT/bird_dump.log)" >&2
+    if [ ! -s "$BIRD_TARGET_MRT" ]; then
+        # BIRD is installed and ran, so a missing dump is a broken
+        # leg, not a skip: the cross-implementation criterion below
+        # must not silently disappear behind an empty file.
+        echo "FAIL: BIRD MRT dump missing (see $OUT/bird_dump.log)"
+        cat "$OUT/bird_dump.log" 2>/dev/null || true
+        exit 1
+    fi
 else
     echo "== BIRD target skipped (not installed or LR_BENCH_NO_BIRD set) =="
 fi
@@ -382,21 +422,48 @@ echo "PASS: targets learned routes from the MRT feed (lr: ${LR_LEARNED:-0} BGP r
 
 # ---------------------------------------------------------------------
 # 7. Cross-implementation check: `lr mrt diff` between the lr target's
-#    Loc-RIB and the BIRD target's dump. The diff is informational
-#    unless it reports path-selection mismatches ("mismatched"
-#    prefixes) — the learn gates above are the PASS/FAIL surface.
+#    Loc-RIB and the BIRD target's dump — the "path selection
+#    correctness" criterion. The diff's per-class counts gate the
+#    harness alongside the learn gates: a prefix one side lacks or a
+#    shared prefix with a differing path set fails the run.
 # ---------------------------------------------------------------------
 if [ "$have_bird" -eq 1 ] && [ -s "$OUT/bird_target.mrt" ] && [ -s "$OUT/lr_target.mrt" ]; then
     if "$BIN" mrt diff "$OUT/lr_target.mrt" "$OUT/bird_target.mrt" \
             >"$OUT/mrt_diff.log" 2>&1; then
         echo "PASS: lr target dump matches the BIRD target dump (lr mrt diff)"
     else
-        MISMATCHED_PREFIXES=${MISMATCHED_PREFIXES:-0}
-        if [ "$MISMATCHED_PREFIXES" -eq 0 ]; then
-            echo "PASS: no path-selection mismatches between lr and BIRD targets (lr mrt diff; $OUT/mrt_diff.log)"
-        else
-            echo "NOTE: path-selection mismatch between lr and BIRD targets (see $OUT/mrt_diff.log)"
+        # `lr mrt diff` exits 1 for every difference class — a prefix
+        # one side lacks, or a shared prefix whose path set differs —
+        # and the log carries the detail the exit code does not. Count
+        # each class and gate the harness on the total: this is the
+        # "path selection correctness" criterion the issue names, and
+        # the success criteria in this file's header promise. The
+        # previous shape read a MISMATCHED_PREFIXES environment
+        # variable nobody ever set, so a diverging diff still printed
+        # PASS — the gate existed in name only.
+        if grep -q '^mrt diff: parse error' "$OUT/mrt_diff.log"; then
+            echo "FAIL: cross-implementation diff could not read the dumps (see $OUT/mrt_diff.log)"
+            cat "$OUT/mrt_diff.log"
+            exit 1
         fi
+        ONLY_LR=$(grep -cF "  only in $OUT/lr_target.mrt: " "$OUT/mrt_diff.log" || true)
+        ONLY_BIRD=$(grep -cF "  only in $OUT/bird_target.mrt: " "$OUT/mrt_diff.log" || true)
+        # A path-set mismatch header: two spaces, the prefix, a
+        # trailing colon. The `only in` lines end with the prefix, the
+        # path detail lines carry four spaces — neither matches.
+        MISMATCHED=$(grep -cE '^  [^ ].*:$' "$OUT/mrt_diff.log" || true)
+        TOTAL=$((ONLY_LR + ONLY_BIRD + MISMATCHED))
+        if [ "$TOTAL" -gt 0 ]; then
+            echo "FAIL: $TOTAL cross-implementation difference(s) — only-lr: $ONLY_LR, only-bird: $ONLY_BIRD, path-set mismatches: $MISMATCHED (see $OUT/mrt_diff.log)"
+            head -20 "$OUT/mrt_diff.log"
+            exit 1
+        fi
+        # A non-zero exit with zero parsable differences is an
+        # unrecognized failure — fail closed rather than pass over an
+        # unreadable report.
+        echo "FAIL: lr mrt diff exited non-zero with no parsable differences (see $OUT/mrt_diff.log)"
+        cat "$OUT/mrt_diff.log"
+        exit 1
     fi
 fi
 
