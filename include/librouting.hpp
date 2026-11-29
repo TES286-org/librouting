@@ -4044,8 +4044,8 @@ private:
 
 /// External-LSA metric type — RFC 2328 §2.3.
 enum class OspfExternalMetricType : std::int32_t {
-    Type1 = 1,  ///< metric is added to the internal cost.
-    Type2 = 2,  ///< metric is compared only against other Type-2 routes.
+    Type1 = 0,  ///< LR_OSPF_METRIC_TYPE_1 — added to the internal cost.
+    Type2 = 1,  ///< LR_OSPF_METRIC_TYPE_2 — compared only against other Type-2.
 };
 
 /// RAII handle to one AS-external-LSA destination (RFC 2328 §2.3 / §A.4.5).

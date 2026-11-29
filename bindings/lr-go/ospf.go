@@ -531,10 +531,12 @@ func (a *OspfLsaArray) At(i int) *OspfLsaHandle {
 type OspfExternalMetricType int32
 
 const (
-	// OspfExternalType1 — metric is added to the internal cost.
-	OspfExternalType1 OspfExternalMetricType = 1
-	// OspfExternalType2 — metric is compared only against other Type-2 routes.
-	OspfExternalType2 OspfExternalMetricType = 2
+	// OspfExternalType1 — LR_OSPF_METRIC_TYPE_1 — added to the
+	// internal cost.
+	OspfExternalType1 OspfExternalMetricType = 0
+	// OspfExternalType2 — LR_OSPF_METRIC_TYPE_2 — compared only
+	// against other Type-2 routes.
+	OspfExternalType2 OspfExternalMetricType = 1
 )
 
 // OspfLocatorRouteType mirrors the RFC 9513 §7.1 Route Type byte

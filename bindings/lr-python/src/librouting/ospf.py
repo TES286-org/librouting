@@ -30,8 +30,8 @@ from .router import LrError, last_error
 
 
 # OSPF external-LSA metric type — RFC 2328 §2.3.
-EXTERNAL_METRIC_TYPE1 = 1  # metric is added to the internal cost.
-EXTERNAL_METRIC_TYPE2 = 2  # metric is compared only against other Type-2 routes.
+EXTERNAL_METRIC_TYPE1 = 0  # LR_OSPF_METRIC_TYPE_1 — added to the internal cost.
+EXTERNAL_METRIC_TYPE2 = 1  # LR_OSPF_METRIC_TYPE_2 — compared only against other Type-2.
 
 
 def _check_rc(rc: int, what: str) -> None:

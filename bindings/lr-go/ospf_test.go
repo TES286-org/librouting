@@ -284,6 +284,31 @@ func TestOspfLsaBodyRoundTrip(t *testing.T) {
 	}
 }
 
+func TestOspfExternalDestMetricTypeValues(t *testing.T) {
+	// The constants must match the C ABI (LR_OSPF_METRIC_TYPE_1 = 0,
+	// LR_OSPF_METRIC_TYPE_2 = 1). They had drifted to 1/2: Type-2
+	// construction failed outright (the C side rejects the unknown
+	// value) and "Type-1" silently built a Type-2 destination.
+	addr := [4]byte{203, 0, 113, 0}
+	d1, err := NewOspfExternalDestV4(addr, 24, 100, OspfExternalType1)
+	if err != nil {
+		t.Fatalf("NewOspfExternalDestV4(Type1): %v", err)
+	}
+	defer d1.Free()
+	if d1.MetricType() != OspfExternalType1 {
+		t.Fatalf("MetricType = %d, want %d (Type1)", d1.MetricType(), OspfExternalType1)
+	}
+
+	d2, err := NewOspfExternalDestV4(addr, 24, 100, OspfExternalType2)
+	if err != nil {
+		t.Fatalf("NewOspfExternalDestV4(Type2): %v", err)
+	}
+	defer d2.Free()
+	if d2.MetricType() != OspfExternalType2 {
+		t.Fatalf("MetricType = %d, want %d (Type2)", d2.MetricType(), OspfExternalType2)
+	}
+}
+
 func TestOspfExternalDestV4(t *testing.T) {
 	addr := [4]byte{203, 0, 113, 0}
 	d, err := NewOspfExternalDestV4(addr, 24, 100, OspfExternalType1)
