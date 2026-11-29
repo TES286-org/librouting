@@ -1640,8 +1640,9 @@ fn prefix_to_lr_prefix(p: &lr_core::addr::Prefix) -> crate::policy::lr_prefix_t 
 /// Encode a list of IPv4 prefixes as RFC 4271 §4.3 NLRI bytes
 /// (variable-length prefix-length + minimal address bytes). Each
 /// prefix must be IPv4 (the `is_ipv6` flag of every `lr_prefix_t`
-/// must be 0); a non-IPv4 prefix sets the last-error string and
-/// returns `LR_ERR_OTHER` (-6).
+/// must be 0) with a prefix length of at most 32; a prefix that
+/// violates either rule sets the last-error string and returns
+/// `LR_ERR_OTHER` (-6).
 ///
 /// `prefixes` points to `count` `lr_prefix_t` entries. The encoded
 /// bytes are written to `*out` as a freshly-allocated `lr_bytes_t`
@@ -1682,7 +1683,13 @@ pub unsafe extern "C" fn lr_bgp_encode_ipv4_nlri(
                 }
                 prefixes_vec.push(p);
             }
-            let bytes = lr_bgp::nlri::encode_ipv4_nlri(&prefixes_vec);
+            let bytes = match lr_bgp::nlri::encode_ipv4_nlri(&prefixes_vec) {
+                Ok(bytes) => bytes,
+                Err(e) => {
+                    set_last_error(e.to_string());
+                    return LR_ERR_OTHER;
+                }
+            };
             unsafe { *out = lr_bytes_t::from_vec(bytes) }
             0
         },
@@ -3661,6 +3668,28 @@ mod tests {
         let rc =
             unsafe { lr_bgp_encode_ipv4_nlri(prefixes.as_ptr(), prefixes.len(), &raw mut out) };
         assert_eq!(rc, LR_ERR_OTHER);
+    }
+
+    #[test]
+    fn ffi_encode_ipv4_nlri_rejects_prefix_length_above_32() {
+        // A 33-bit IPv4 prefix has no RFC 4271 §4.3 representation: the
+        // entry fails validation before the encoder runs, the
+        // last-error string names the offending length, and the C ABI
+        // stays panic-free.
+        let prefixes = [crate::policy::lr_prefix_t {
+            addr: [10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            is_ipv6: 0,
+            prefix_len: 33,
+        }];
+        let mut out = new_out();
+        let rc =
+            unsafe { lr_bgp_encode_ipv4_nlri(prefixes.as_ptr(), prefixes.len(), &raw mut out) };
+        assert_eq!(rc, LR_ERR_OTHER);
+        let msg = last_error();
+        assert!(
+            msg.contains("33"),
+            "the last-error string must name the offending length, got: {msg}"
+        );
     }
 
     #[test]

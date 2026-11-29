@@ -10476,8 +10476,9 @@ int32_t lr_bgp_message_update_mp_unreach_nlri_at(lr_bgp_message_t m,
  * Encode a list of IPv4 prefixes as RFC 4271 §4.3 NLRI bytes
  * (variable-length prefix-length + minimal address bytes). Each
  * prefix must be IPv4 (the `is_ipv6` flag of every `lr_prefix_t`
- * must be 0); a non-IPv4 prefix sets the last-error string and
- * returns `LR_ERR_OTHER` (-6).
+ * must be 0) with a prefix length of at most 32; a prefix that
+ * violates either rule sets the last-error string and returns
+ * `LR_ERR_OTHER` (-6).
  *
  * `prefixes` points to `count` `lr_prefix_t` entries. The encoded
  * bytes are written to `*out` as a freshly-allocated `lr_bytes_t`
