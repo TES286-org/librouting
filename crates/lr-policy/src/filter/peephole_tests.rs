@@ -275,6 +275,41 @@ fn invalidates_constants_at_control_flow_join() {
     );
 }
 
+/// Constant propagation does not cross a jump *landing point*
+/// either: `JumpIfFalse(4); Push(2); StoreVar(x); [4] LoadVar(x)`
+/// is the shape a bare `then` statement compiles to (`if c then
+/// let x = 2;` binds `x` in the enclosing scope — no `PushScope`).
+/// The false path jumps straight to the `LoadVar`, so the constant
+/// recorded by the fall-through `StoreVar` must not reach it: the
+/// optimized VM would read `2` where the interpreter reports an
+/// undefined variable, and the two engines would return opposite
+/// verdicts on the same route.
+#[test]
+fn does_not_propagate_constants_across_jump_landing_point() {
+    let code = vec![
+        Instr::Push(Value::Bool(true)),
+        Instr::JumpIfFalse(4),
+        Instr::Push(Value::Int(2)),
+        Instr::StoreVar("x".to_string()),
+        Instr::LoadVar("x".to_string()),
+        Instr::Accept,
+    ];
+    let opt = optimize(code);
+    // The `Push(Bool(true)); JumpIfFalse(4)` pair dead-branch-folds
+    // away, so the surviving stream is the `let` followed by the
+    // un-propagated `LoadVar`: index 4 is the jump target, and the
+    // `x -> 2` recorded at index 3 stays behind the join.
+    assert_eq!(
+        opt,
+        vec![
+            Instr::Push(Value::Int(2)),
+            Instr::StoreVar("x".to_string()),
+            Instr::LoadVar("x".to_string()),
+            Instr::Accept,
+        ]
+    );
+}
+
 /// `if bgp.local_pref > 100 then accept; reject;` — the canonical
 /// import-policy shape and the documented `#19` hotspot. P6 fuses
 /// the four-instruction pattern `LoadField(int); Push(Int(c));

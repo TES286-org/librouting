@@ -23,15 +23,15 @@ hierarchy:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from ._ffi import ffi, get_lib, alloc_bytes, free_bytes, copy_bytes
 from .router import LrError, last_error
 
 
 # OSPF external-LSA metric type — RFC 2328 §2.3.
-EXTERNAL_METRIC_TYPE1 = 1  # metric is added to the internal cost.
-EXTERNAL_METRIC_TYPE2 = 2  # metric is compared only against other Type-2 routes.
+EXTERNAL_METRIC_TYPE1 = 0  # LR_OSPF_METRIC_TYPE_1 — added to the internal cost.
+EXTERNAL_METRIC_TYPE2 = 1  # LR_OSPF_METRIC_TYPE_2 — compared only against other Type-2.
 
 
 def _check_rc(rc: int, what: str) -> None:
@@ -542,6 +542,23 @@ class OspfExternalDest:
         _check_rc(get_lib().lr_ospf_external_dest_set_p_bit(
             self._ptr, int(p)),
             "lr_ospf_external_dest_set_p_bit")
+
+    def prefix(self) -> Tuple[bytes, int]:
+        """Read the configured prefix as ``(octets, prefix_len)``.
+
+        ``octets`` is the 16-byte address buffer the C ABI fills; for
+        an IPv4 destination only the first 4 octets are meaningful and
+        the remaining 12 are zero. The v2 plane carries no
+        address-family flag, so the caller slices by the family it
+        used at construction (:meth:`new_v4` / :meth:`new_v6`).
+        """
+        out = ffi.new("uint8_t[16]")
+        plen = ffi.new("uint8_t *")
+        rc = get_lib().lr_ospf_external_dest_prefix(self._ptr, out, plen)
+        if rc < 0:
+            raise LrError(
+                f"lr_ospf_external_dest_prefix: {last_error()}")
+        return bytes(ffi.buffer(out, 16)), int(plen[0])
 
     def metric(self) -> int:
         return int(get_lib().lr_ospf_external_dest_metric(self._ptr))

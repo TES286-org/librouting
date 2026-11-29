@@ -176,8 +176,15 @@ def render_python_method(cls_name: str, handle: str, fn: dict) -> str | None:
     UNSAFE_OUT_NAME_HINTS = ("addr", "address", "router_id", "routerid",
                               "mac", "next_hop", "nexthop", "speaker",
                               "cluster_id", "originator", "sa_id",
-                              "bytes", "digest", "secret", "key")
-    if any(h in name for h in UNSAFE_OUT_NAME_HINTS):
+                              "bytes", "digest", "secret", "key",
+                              "prefix", "octets")
+    out_param_names = " ".join(
+        (p.get("name") or "").lower()
+        for p in params[1:]
+        if p.get("type", "").strip().endswith("*")
+    )
+    if any(h in name for h in UNSAFE_OUT_NAME_HINTS) or \
+            any(h in out_param_names for h in UNSAFE_OUT_NAME_HINTS):
         return None
 
     # Inspect the rest of the params

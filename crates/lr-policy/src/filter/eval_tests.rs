@@ -1462,6 +1462,13 @@ fn vm_matches_interpreter_on_policy_table() {
             "if bgp.local_pref > 500 || bgp.med < 10 then accept; reject;",
             "let x = bgp.local_pref * 2 + 1; if x == 201 then accept; reject;",
             "let a = 6; let b = 7; if a * b == 42 then accept; reject;",
+            // A bare `then`/`else` statement binds its `let` in the
+            // enclosing scope: on the false path the variable is
+            // unbound, the interpreter errors, and the verdict is the
+            // fail-closed reject. The optimized VM must not propagate
+            // the fall-through constant across the join point.
+            "if bgp.local_pref > 50 then let x = 2; if x == 3 then reject; accept;",
+            "if bgp.local_pref > 50 then let x = 2; else let x = 3; if x == 3 then reject; accept;",
             "bgp.local_pref = 200; bgp.med = 30; accept;",
             "bgp.as_path.prepend(65000); bgp.as_path.prepend(65010); accept;",
             "bgp.communities += [64512:100]; bgp.communities.delete([64512:*]); accept;",

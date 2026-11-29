@@ -13,11 +13,14 @@
 //!   runtime. The pass also rewrites `LoadVar(name)` to `Push(v)`
 //!   when `name` is a known constant — turning a hash-map lookup
 //!   into a literal push. Constant tracking is invalidated at every
-//!   control-flow join (`Jump`, `JumpIfFalse`, `JumpIfTrue`,
-//!   `PushScope`, `PopScope`) and every side-effecting instruction
+//!   control-flow join — when the walk processes a branch (`Jump`,
+//!   `JumpIfFalse`, `JumpIfTrue`, `BranchFieldIntCmp`, `PushScope`,
+//!   `PopScope`) and at every instruction a branch lands on (a
+//!   `let` bound on the fall-through path is not bound on the paths
+//!   that jumped past it) — and at every side-effecting instruction
 //!   (`Call`, `Method`, `EvalTree`, `AssignField`, `AppendField`,
-//!   `Defined`, `AssignVar`, `BranchFieldIntCmp`) so the analysis is
-//!   a single forward walk, not a full data-flow fixpoint.
+//!   `Defined`, `AssignVar`) so the analysis is a single forward
+//!   walk, not a full data-flow fixpoint.
 //! * **Instruction fusion** (P6) — collapses the four-instruction
 //!   pattern `LoadField(int_field); Push(Int(c)); Bin(Cmp);
 //!   JumpIf*(t)` into a single `BranchFieldIntCmp { .. }` that reads
@@ -177,6 +180,15 @@ fn pass_propagate_and_fold(code: &[Instr], spans: &[Span]) -> (Vec<Instr>, Vec<S
     let mut i = 0;
     while i < code.len() {
         old_to_new[i] = out.len();
+        // A jump target is a control-flow join: control can arrive
+        // here along paths that skipped the `StoreVar`s which
+        // populated the map (a bare `then` statement binds its
+        // `let` in the enclosing scope, so the false path never
+        // executes the store). The fall-through constants do not
+        // describe those paths — nothing is known at block entry.
+        if jump_targets[i] {
+            var_map.clear();
+        }
         // Peek at the last emitted instruction without keeping the
         // borrow alive across the match below (the match may need
         // to mutate `out`).
@@ -264,13 +276,20 @@ fn pass_propagate_and_fold(code: &[Instr], spans: &[Span]) -> (Vec<Instr>, Vec<S
             Instr::StoreVar(name) => {
                 // `let name = expr;` — record the constant when the
                 // value being stored is a known literal (the previous
-                // `out` instruction is a `Push`). Otherwise, drop the
-                // name from the map (it's now bound to a dynamic
-                // value, so future LoadVars cannot propagate).
-                if let Some(v) = last_push_value {
-                    var_map.insert(name.clone(), v);
-                } else {
-                    var_map.remove(name);
+                // `out` instruction is a `Push`) and the store is not
+                // itself a join point: a jump landing on the store
+                // brings the value from another block, which the
+                // fall-through literal does not describe (the map is
+                // empty there — block entry cleared it — so there is
+                // nothing to drop either). Otherwise the name is now
+                // bound to a dynamic value: drop it so future
+                // LoadVars cannot propagate.
+                if !jump_targets[i] {
+                    if let Some(v) = last_push_value {
+                        var_map.insert(name.clone(), v);
+                    } else {
+                        var_map.remove(name);
+                    }
                 }
                 (Instr::StoreVar(name.clone()), 1)
             }
