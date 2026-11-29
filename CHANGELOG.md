@@ -17,6 +17,55 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the legacy NLRI encoder never panics, and the real-data
+bench's cross-implementation gate has teeth (issue #101)
+
+Three findings from the 2.x audit round, each confirmed against the
+code (and, for the bench, against a live BIRD 2.17.6 session fed from
+a RIPE RIS dump) before fixing:
+
+- **The UPDATE/NLRI encoder panicked on malformed `Prefix` input.**
+  `Prefix` exposes public fields and its constructors do not
+  validate, so any producer with a length bug could crash the writer:
+  `encode_nlri` sliced a fixed `[u8; 4]` address buffer with
+  `n = ceil(33 / 8) = 5` octets (a panic in debug and release, in both
+  the NLRI and the withdrawn sections — the two share the encoder),
+  and `nlri::encode_ipv4_nlri` guarded its family check with a
+  `debug_assert!` only, so a release build wrote the prefix-length
+  octet of an IPv6 prefix and dropped its address octets — a silently
+  corrupted stream. Both sites now return `EncodeError::InvalidValue`
+  (RFC 4271 §4.3 bounds the legacy section at 32 bits and reserves it
+  for IPv4; the decoder already rejected the same inputs), which makes
+  `nlri::encode_ipv4_nlri` return `Result<Vec<u8>, EncodeError>`
+  instead of `Vec<u8>` — BREAKING for direct Rust callers; the FFI
+  entry (`lr_bgp_encode_ipv4_nlri`) keeps its signature and error
+  contract, and the 2.x window absorbs the Rust-side change. A
+  proptest pins the contract over the whole input space (any family,
+  any `u8` length): accept exactly the representable prefixes, fail
+  the whole set otherwise, never panic.
+- **`lr mrt diff` reported a prefix whose entries are all dumping
+  artifacts as an `only in` difference.** `rib_map` reserved the
+  prefix in the comparison map before the fingerprint filter, so a
+  Loc-RIB dump that carried the target's own connected routes (entries
+  with an empty attribute set — the dump writer emits device routes
+  that way) diverged from a reference dump that never carried them.
+  The prefix now enters the map only through a fingerprint-able entry:
+  the comparison universe is BGP paths, and an artifact entry
+  contributes none.
+- **The real-data bench harness's "path selection correctness" gate
+  always passed.** A diverging `lr mrt diff` fell into an
+  `else` branch that read a `MISMATCHED_PREFIXES` environment variable
+  nobody ever set — the count defaulted to 0 and the harness printed
+  PASS over the divergence; a broken BIRD dump leg (the `birdc` call
+  was hard-coded by name and failed wherever BIRD lived outside PATH)
+  skipped the criterion silently. The gate now parses the diff report
+  and fails the harness with a per-class count (only-lr, only-bird,
+  path-set mismatches) on any difference, on a parse error, and on a
+  missing BIRD dump; the BIRD leg honors `BIRDC`, reads the daemon's
+  PID from its pidfile so the sampler collects its RSS and the
+  shutdown actually stops it (BIRD daemonizes — killing the launcher
+  left the daemon to hijack the next run's peer slot).
+
 ### Fixed — filter runtime errors reject the route, and case-arm
 scopes agree between the two engines (issue #101)
 
