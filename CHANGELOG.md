@@ -66,6 +66,51 @@ a RIPE RIS dump) before fixing:
   shutdown actually stops it (BIRD daemonizes — killing the launcher
   left the daemon to hijack the next run's peer slot).
 
+### Fixed — the peephole join-point divergence, the Python prefix
+buffer, and the metric-type constants (issue #101)
+
+Three findings from the 2.x audit round, each confirmed against the
+code before fixing (the peephole divergence with a live repro: the
+interpreter rejected the route, the optimized VM accepted it):
+
+- **Constant propagation crossed jump landing points** — the peephole
+  pass cleared its constant map when it processed a branch but not at
+  the instructions a branch lands on. A bare `then` statement
+  (`if c then let x = 2;`) binds its `let` in the enclosing scope with
+  no `PushScope` pair, so the false path jumps straight past the
+  `StoreVar` — and the `LoadVar` after the join was rewritten to the
+  fall-through constant anyway. The optimized VM read the constant
+  where the interpreter reports an undefined variable (the fail-closed
+  reject of the runtime-error contract), so the same filter could
+  accept a route one engine rejects — breaking the peephole contract
+  (verdict and post-evaluation state bit-identical to the unoptimized
+  code). The walk now clears the map at every jump landing point, and
+  a `StoreVar` that is itself a join point records nothing. Pinned by
+  a bytecode-shape test and two equivalence-table entries that return
+  opposite verdicts on the previous code.
+- **`OspfExternalDest.prefix()` overflowed the Python heap by 15
+  bytes** — the auto-generated wrapper allocated a one-element
+  `uint8_t *` for each out parameter of
+  `lr_ospf_external_dest_prefix`, but the C side writes all 16
+  address octets into `octets_out` (the header contract: "octets_out
+  must point to 16 writable bytes"). Every call overflowed and the
+  returned octets collapsed to the first one. The generator's
+  name-hint blacklist never matched this function; it now skips a
+  method when the function name or any pointer-parameter name carries
+  a multi-byte-output hint (`prefix` and `octets` added), and the
+  hand-written `prefix()` allocates `uint8_t[16]` and returns
+  `(octets, prefix_len)`. Round-trip tests pin both address families.
+- **The OSPF external metric-type constants drifted in all three
+  hand-written bindings** — Python, Go and C++ each defined Type 1/2
+  as 1/2 while the C ABI defines them as 0/1 and the Rust side
+  rejects every other value: constructing with the Type-2 constant
+  failed outright, and constructing with the Type-1 constant silently
+  built a Type-2 destination. All three bindings now carry 0/1 with
+  the C ABI names in the comments; a Go test constructs both types
+  and pins the round trip. Surfaced by the live verification of the
+  prefix fix: its v6 regression test constructs with the Type-2
+  constant and construction failed before this change.
+
 ### Fixed — filter runtime errors reject the route, and case-arm
 scopes agree between the two engines (issue #101)
 
