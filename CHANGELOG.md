@@ -17,6 +17,68 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the BGP FSM's RFC 4271 §8.2 timer and event arms close
+up (issue #101)
+
+Five findings from the 2.x audit round, each confirmed against
+`crates/lr-bgp/src/fsm.rs` line-by-line before fixing:
+
+- **`leave_bfd_pending` gated the OpenConfirm KEEPALIVE on a non-zero
+  negotiated hold time.** RFC 4271 §8 (OpenConfirm entry) sends the
+  KEEPALIVE unconditionally — only the HoldTimer and KeepaliveTimer
+  are conditional. The main OPEN path stopped gating the KEEPALIVE on
+  hold-time-0 sessions earlier in the audit cycle; the BFD release
+  path was missed. A hold-time-0 + BFD-strict session never reached
+  Established once BFD released the pending handshake: the peer never
+  received the KEEPALIVE that completes the Established transition.
+  The KEEPALIVE is now sent unconditionally and the timer arms stay
+  gated on the negotiated hold time.
+- **Connect/Active → OpenSent did not arm the RFC 4271 §8.2.1.5
+  large-value HoldTimer.** §10.2 suggests four minutes. Without it, a
+  peer that never replied with OPEN could strand the session in
+  OpenSent forever. The transition now arms the four-minute HoldTimer
+  explicitly; the negotiated value re-arms HOLD when OPEN arrives.
+  This also bounds the BFD-pending wait when the negotiated hold time
+  is non-zero — the comment that claimed "a non-zero BGP hold time
+  bounds the wait" is now true.
+- **OpenSent and OpenConfirm had no `(s, TimerHoldExpired)` arm.**
+  RFC 4271 §8.2.2/§8.2.3 require a HoldTimerExpired NOTIFICATION
+  (Error Code 4, Subcode 0) and a transition to Idle. The catch-all
+  `(s,_) => s` swallowed the event, leaking the transport when the
+  peer stalled. The arms now match the Established handler.
+- **OpenConfirm had no `(s, TimerKeepalive)` arm.** §8.2.3 requires
+  the local system to send a KEEPALIVE and restart the KeepaliveTimer
+  on each keepalive interval. Without it, the timer stopped firing
+  after the first OpenConfirm keepalive — a slow peer would only see
+  one KEEPALIVE before its own hold timer expired. The arm now
+  mirrors the Established handler.
+- **Unsolicited OPEN and UPDATE before Established were silently
+  tolerated.** RFC 4271 §8.2.2/§8.2.3/§8.2.4 require a Finite State
+  Machine Error (Error Code 5, Subcode 0) for an UPDATE in
+  OpenSent/OpenConfirm or an OPEN in OpenConfirm/Established. The
+  catch-all swallowed them. The new arms send the NOTIFICATION and
+  tear the session down so the embedder can re-establish cleanly.
+
+Two infrastructure fixes shipped with the FSM batch, both uncovered by
+the new arms:
+
+- **`start_session` now drains the previous transport's buffered
+  output.** `MemoryConn` accumulates outbound bytes across resets;
+  the FSM's `out_buf` is cleared by `peer.reset()` but the
+  connection's outbound buffer is not. A stale OPEN from a previous
+  session incarnation survived into the new stream and, under the new
+  (Established, Message(Open)) arm, looked like a post-Established
+  duplicate — a FSM Error NOTIFICATION tore the session down on every
+  re-establishment. The fix models the transport replacement RFC 4271
+  §8 implies: the old connection's send buffer dies with the
+  transport.
+- **The `lr mrt replay` synthetic clock starts at zero.** The old
+  code started at `1_000_000` ms, which fired the 90 s hold timer on
+  the first tick and tore the session down under the new
+  (OpenConfirm, TimerHoldExpired) arm. The clock now starts at zero
+  and advances one second per message, well inside the negotiated
+  hold time.
+
 ### Fixed — the legacy NLRI encoder never panics, and the real-data
 bench's cross-implementation gate has teeth (issue #101)
 

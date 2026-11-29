@@ -5461,12 +5461,19 @@ impl RouterInstance for DefaultRouter {
             .get_mut(&h.0)
             .ok_or_else(|| format!("no session {}", h.0))?;
         match state {
-            SessionState::Bgp { peer, .. } => {
+            SessionState::Bgp { peer, conn, .. } => {
                 // A (re)start must begin from a clean slate: a previous run
                 // of this session may have died mid-conversation, leaving
                 // the FSM in Established with stale peer state. RFC 4271
                 // §8.2.2 sends the FSM to Idle on transport failure — the
-                // next ManualStart then re-runs the full handshake.
+                // next ManualStart then re-runs the full handshake. The
+                // transport itself is a new incarnation: any bytes the old
+                // connection buffered (an OPEN/KEEPALIVE/dump the embedder
+                // never drained) cannot follow the peer into the new
+                // stream — drop them so a stale OPEN does not look like a
+                // post-Established duplicate and trigger a FSM Error
+                // NOTIFICATION under RFC 4271 §8.2.4.
+                let _ = conn.drain_output();
                 peer.reset();
                 let a1 = peer.step(BgpEvent::ManualStart);
                 let a2 = peer.step(BgpEvent::TransportOpen);

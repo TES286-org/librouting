@@ -159,10 +159,13 @@ pub fn run_replay(cfg: &ReplayConfig) -> Result<usize, String> {
     // one-directional, the reference never reads it back.
     let _ = router.drain_output(h);
 
-    // Synthetic clock: one second per message. Well inside the 90 s
-    // hold time, so KEEPALIVEs in the capture keep the session alive
-    // and no timers fire merely because wall-clock replay is fast.
-    let mut now_ms: u64 = 1_000_000;
+    // Synthetic clock: one second per message, starting at zero. The
+    // OPEN exchange arms the 90 s hold timer relative to the router's
+    // `now_ms` (zero before the first tick); a tick to 1 s is well
+    // inside that window, so the hold timer does not fire merely
+    // because wall-clock replay is fast. KEEPALIVEs in the capture
+    // re-arm the timer as they arrive.
+    let mut now_ms: u64 = 0;
     for (i, msg) in selected.iter().enumerate() {
         router
             .feed_input(h, msg)
