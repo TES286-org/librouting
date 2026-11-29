@@ -2,20 +2,39 @@
 //! module has the legacy IPv4 NLRI codec used outside of MP_REACH_NLRI.
 
 use lr_core::addr::Prefix;
+use lr_core::error::EncodeError;
 
 /// Encode a slice of IPv4 NLRI prefixes per RFC 4271 §4.3 (variable-length
 /// prefix-length + minimal address bytes).
-pub fn encode_ipv4_nlri(prefixes: &[Prefix]) -> Vec<u8> {
+///
+/// A prefix that is not IPv4, or whose prefix length exceeds 32, has no
+/// legacy-section representation (RFC 4271 §4.3 reserves the top-level NLRI
+/// for IPv4 and bounds its length at 32): the call fails with
+/// [`EncodeError::InvalidValue`] for the whole set, mirroring
+/// [`decode_ipv4_nlri`], which rejects the whole set for the same inputs.
+/// The encoder must never panic on a malformed [`Prefix`] — its fields are
+/// public and [`Prefix::new_v4`] does not validate — and must never emit a
+/// corrupted stream: the previous shape only held that contract under
+/// `debug_assert`, so a release build wrote the prefix-length octet and
+/// dropped the address octets of an IPv6 prefix.
+pub fn encode_ipv4_nlri(prefixes: &[Prefix]) -> Result<Vec<u8>, EncodeError> {
     let mut out = Vec::new();
     for p in prefixes {
-        debug_assert!(p.is_ipv4(), "ipv4 NLRI must contain IPv4 prefixes");
+        let lr_core::addr::IpAddr::V4(b) = &p.addr else {
+            return Err(EncodeError::InvalidValue(
+                "ipv4 NLRI must contain IPv4 prefixes",
+            ));
+        };
+        if p.prefix_len > 32 {
+            return Err(EncodeError::InvalidValue(
+                "ipv4 NLRI prefix length above 32",
+            ));
+        }
         out.push(p.prefix_len);
         let n = (p.prefix_len as usize).div_ceil(8);
-        if let lr_core::addr::IpAddr::V4(b) = &p.addr {
-            out.extend_from_slice(&b[..n]);
-        }
+        out.extend_from_slice(&b[..n]);
     }
-    out
+    Ok(out)
 }
 
 /// Decode a slice of IPv4 NLRI prefixes.
@@ -41,4 +60,85 @@ pub fn decode_ipv4_nlri(bytes: &[u8]) -> Option<Vec<Prefix>> {
         out.push(Prefix::new_v4(a, pl));
     }
     Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// RFC 4271 §4.3: a prefix-length above 32 has no IPv4 representation.
+    /// The fixed `[u8; 4]` address buffer cannot satisfy
+    /// `n = ceil(prefix_len / 8)` — the previous encoder sliced into it and
+    /// panicked (verified on the pre-fix code, debug and release alike).
+    #[test]
+    fn encode_rejects_prefix_length_above_32() {
+        let res = encode_ipv4_nlri(&[Prefix::new_v4([10, 0, 0, 0], 33)]);
+        let err = res.expect_err("a 33-bit IPv4 prefix must fail encoding");
+        assert_eq!(
+            err,
+            EncodeError::InvalidValue("ipv4 NLRI prefix length above 32")
+        );
+
+        // The boundary itself stays encodable.
+        let ok = encode_ipv4_nlri(&[Prefix::new_v4([10, 0, 0, 0], 32)])
+            .expect("a 32-bit prefix encodes");
+        assert_eq!(ok, vec![32, 10, 0, 0, 0]);
+    }
+
+    /// An IPv6 prefix in the legacy section fails the whole call. The
+    /// previous shape wrote the prefix-length octet and then silently
+    /// dropped the address octets in release builds (the `debug_assert!`
+    /// was the only guard), emitting a corrupted stream; under `--release`
+    /// the repro emitted exactly `[24]`.
+    #[test]
+    fn encode_rejects_ipv6_prefix_without_corrupting_the_stream() {
+        let v6 = Prefix::new_v6(
+            [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+            24,
+        );
+        let res = encode_ipv4_nlri(&[v6]);
+        let err = res.expect_err("an IPv6 prefix must fail encoding");
+        assert_eq!(
+            err,
+            EncodeError::InvalidValue("ipv4 NLRI must contain IPv4 prefixes")
+        );
+    }
+
+    /// A valid set round-trips through the decoder, including the /0 and
+    /// non-byte-aligned lengths (the minimal-address-octet framing of
+    /// RFC 4271 §4.3). The inputs are network-normalized, as every real
+    /// caller passes them: the wire carries only the leading octets, so
+    /// host bits beyond the length do not survive the round trip.
+    #[test]
+    fn encode_decode_round_trip() {
+        let prefixes = vec![
+            Prefix::new_v4([0, 0, 0, 0], 0),
+            Prefix::new_v4([10, 1, 0, 0], 9),
+            Prefix::new_v4([203, 0, 113, 0], 24),
+            Prefix::new_v4([198, 51, 100, 255], 32),
+        ];
+        let bytes = encode_ipv4_nlri(&prefixes).expect("valid prefixes must encode");
+        let decoded = decode_ipv4_nlri(&bytes).expect("valid bytes must decode");
+        assert_eq!(decoded, prefixes);
+    }
+
+    /// The empty set encodes to the empty stream.
+    #[test]
+    fn encode_handles_empty_input() {
+        let bytes = encode_ipv4_nlri(&[]).expect("empty input must encode");
+        assert!(bytes.is_empty());
+    }
+
+    /// One malformed prefix fails the whole set — the same
+    /// reject-the-whole-set rule the decoder applies (RFC 4271 §4.3's
+    /// "erroneous" framing).
+    #[test]
+    fn encode_fails_the_whole_set_on_one_bad_prefix() {
+        let set = vec![
+            Prefix::new_v4([203, 0, 113, 0], 24),
+            Prefix::new_v4([198, 51, 100, 0], 40),
+        ];
+        let res = encode_ipv4_nlri(&set);
+        assert!(res.is_err(), "the whole set must fail, not just the entry");
+    }
 }

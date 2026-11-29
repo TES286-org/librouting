@@ -27,12 +27,16 @@
 # passes. It never fails the harness — a sampler that cannot read a
 # metric writes `null` and keeps going so the comparison report has
 # a complete time-series for every target.
+#
+# BIRDC (default `birdc`) names the BIRD CLI binary; the real-data
+# harness exports it when BIRD is installed outside PATH.
 set -euo pipefail
 
 kind=${1:?kind: lr | bird | frr}
 pid=${2:?pid: the target process id}
 out=${3:?out: the output file path}
 ctl=${4:-}
+BIRDC=${BIRDC:-birdc}
 
 interval=${INTERVAL:-1}
 deadline=${DEADLINE:-120}
@@ -62,7 +66,7 @@ extract_routes() {
             if [ -z "$ctl" ]; then
                 echo null; return
             fi
-            birdc -s "$ctl" show route count 2>/dev/null \
+            "$BIRDC" -s "$ctl" show route count 2>/dev/null \
                 | grep -oP '[0-9]+(?=\s+routes)' \
                 | head -1 || echo null
             ;;

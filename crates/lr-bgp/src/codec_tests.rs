@@ -663,6 +663,47 @@ fn encode_nlri_rejects_ipv6_prefix_without_panicking() {
     );
 }
 
+/// Regression: an IPv4 prefix length above 32 in the legacy NLRI or
+/// withdrawn section must fail encoding with `EncodeError::InvalidValue` —
+/// never panic. RFC 4271 §4.3 bounds the legacy prefix length at 32; a
+/// `Prefix` built through its public fields can carry more, and the old
+/// `encode_nlri` sliced a fixed `[u8; 4]` address buffer with
+/// `n = ceil(33 / 8) = 5` octets, panicking before any byte reached the
+/// wire. Both sections route through `encode_nlri`, so both directions
+/// are pinned. The decoder already rejects the same input (see
+/// `legacy_nlri_rejects_prefix_length_above_32`); the encoder now agrees.
+#[test]
+fn encode_nlri_rejects_prefix_length_above_32_without_panicking() {
+    // Announced route (the NLRI section).
+    let mut u = Update::new();
+    u.nlri.push(Nlri::new(0, Prefix::new_v4([10, 0, 0, 0], 33)));
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::Origin,
+        vec![0],
+    ));
+    let codec = BgpCodec::new();
+    let err = codec
+        .encode_vec(&BgpMessage::Update(u))
+        .expect_err("a 33-bit IPv4 prefix must fail encoding");
+    assert_eq!(
+        err,
+        EncodeError::InvalidValue("IPv4 NLRI prefix length above 32")
+    );
+
+    // Withdrawn route (the same encoder path, opposite section).
+    let mut w = Update::new();
+    w.withdrawn
+        .push(Nlri::new(0, Prefix::new_v4([10, 0, 0, 0], 40)));
+    let err = codec
+        .encode_vec(&BgpMessage::Update(w))
+        .expect_err("a 40-bit IPv4 withdrawal must fail encoding");
+    assert_eq!(
+        err,
+        EncodeError::InvalidValue("IPv4 NLRI prefix length above 32")
+    );
+}
+
 // ===== RFC 8654 Extended Message support =====
 
 /// A codec with Extended Message negotiated accepts messages up to

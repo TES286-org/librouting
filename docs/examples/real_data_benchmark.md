@@ -58,10 +58,14 @@ After the comparison table, the harness dumps both target Loc-RIBs:
 `lrctl --socket <lr-target> routes dump <lr_target.mrt>` and, when
 BIRD is present, `birdc -s <bird.ctl> mrt dump table "master4" to
 "<bird_target.mrt>"`. `lr mrt diff` between the two dumps compares
-per-prefix path sets (AS_PATH, next hop, MED, communities); a
-non-zero exit surfaces every prefix that diverged. Differences in
-prefixes the lr target holds only because the source daemon also
-installs its connected routes are expected and informational.
+per-prefix path sets (AS_PATH, next hop, MED, communities). Any
+difference — a prefix one side holds, or a shared prefix whose path
+set differs — fails the harness with a per-class count and the
+offending prefixes; a clean diff prints the matching prefix count.
+Entries whose attributes decode to nothing (each target's own
+connected routes, which the dump writers emit with an empty
+attribute set) are outside the comparison: the universe is BGP
+paths, and every BGP path carries an AS_PATH (RFC 4271 §4.3).
 
 ## What the bench measures
 
