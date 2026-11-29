@@ -111,6 +111,44 @@ interpreter rejected the route, the optimized VM accepted it):
   prefix fix: its v6 regression test constructs with the Type-2
   constant and construction failed before this change.
 
+### Fixed — one lost DBD echo no longer restarts the OSPF adjacency
+from ExStart (issue #101)
+
+Two audit findings in the Database Description exchange
+(`crates/lr-ospf/src/exchange.rs`), each confirmed against RFC 2328
+§10.6/§10.8 and against the BIRD (`proto/ospf/dbdes.c`) and FRR
+(`ospfd/ospf_packet.c`) implementations before fixing:
+
+- **The Exchange state had no duplicate-DBD handling.** The master
+  retransmits its page when the slave's echo is lost (RxmtInterval,
+  §10.8) — the slave already advanced to that sequence, so the
+  retransmission failed the `seq + 1` check and restarted the whole
+  adjacency from ExStart. The same held in reverse: the slave's poll
+  repeats its pending echo, and the master (already at the next
+  sequence) read it as a mismatch. A single lost packet was enough to
+  undo the exchange. §10.6 defines a duplicate as a packet identical
+  to the last one *received* (I/M/MS bits, Options field, DD sequence)
+  — the driver now tracks those fields, checks duplicates before the
+  MS/I/sequence checks in Exchange, and answers per the RFC: the
+  master discards, the slave repeats its last sent DBD.
+- **Loading/Full compared the incoming DBD against the local side's
+  own last *transmission*.** The master's retransmitted page carries
+  the MS bit, the slave's own last DBD never does, so the flags could
+  never match: every duplicate in Loading/Full was a SeqNumberMismatch
+  and a full adjacency restart. The duplicate check now uses the
+  last-received record, so the slave repeats its final echo and the
+  master discards a repeated final echo — both sides stay in
+  Loading/Full.
+- The §10.6 Options arm closes with the same change: a DBD whose
+  Options field differs from the one previously received from the
+  neighbor is a SeqNumberMismatch (a mid-exchange capability change
+  restarts the Database Exchange, §10.8), where the old code accepted
+  the packet silently.
+
+Each fix ships a regression test verified to fail on the previous
+code; two of them drive a two-driver conversation to Loading/Full and
+re-deliver the packet a retransmitting peer would send.
+
 ### Fixed — filter runtime errors reject the route, and case-arm
 scopes agree between the two engines (issue #101)
 
