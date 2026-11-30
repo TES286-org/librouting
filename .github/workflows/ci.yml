@@ -168,6 +168,18 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/abi_export_check.py
+      # The Python binding is the one transcription layer: cffi sizes
+      # every ffi.new buffer from the _ffi.py cdef copy of each struct,
+      # so a dropped trailing inline array means heap corruption, not a
+      # wrong value. The Go and C++ bindings compile against the real
+      # header and cannot drift. Run the check's own unit tests first,
+      # then the check itself.
+      - name: The Python cdef must match the header struct layouts
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          python3 scripts/abi_cdef_check_test.py
+          python3 scripts/abi_cdef_check.py
 
   # Rust public-API surface gate — ROADMAP "Supply-chain follow-ups".
   #
