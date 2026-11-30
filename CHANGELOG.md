@@ -17,6 +17,24 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — a BGP Identifier difference no longer denies multipath
+eligibility (issue #101)
+
+`compare_multipath` included the `deterministic_router_id` step
+(ORIGINATOR_ID, falling back to the advertising peer's BGP Identifier —
+the private tag every learned route carries), so two routes from two
+different peers never compared equal and eBGP ECMP could never form
+across a dual-homed pair: the classic two-PEs-one-provider shape
+reduced to a single path. FRR's multipath equality (`paths_eq`) is
+decided at its maximum-path step; the router-id step runs after it and
+only orders candidates, so it never denies multipath eligibility. The
+router-id comparison is gone from `compare_multipath` — the full
+best-path `compare` keeps ordering by it — and two regression tests pin
+the shapes: two routes with different peer BGP Identifiers join the
+multipath set, while different CLUSTER_LIST lengths still gate it
+(FRR's same-cluster-length semantics). The `ARCHITECTURE.md`
+multipath paragraph now states the real contract.
+
 ### Fixed — the BGP FSM's hold-time-0 regression, the ORF encoder's
 prefix-length ceiling, and the FSM's misplaced-message arms (issue
 #101)
