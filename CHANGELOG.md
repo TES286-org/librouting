@@ -17,6 +17,37 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the MPLS route-install wire form: RTA_ENCAP_TYPE is the
+kernel's NLA_U16 and RTA_ENCAP carries NLA_F_NESTED (issue #101)
+
+An audit finding from the platform batch, confirmed against the
+kernel's own route-message policies before fixing. The
+`build_encap_request` wire form had two deviations from the form the
+kernel and iproute2 exchange:
+
+- **`RTA_ENCAP_TYPE` was sent as a four-byte payload.** The kernel's
+  route policies declare the attribute `NLA_U16` (`rtm_ipv4_policy` in
+  `net/ipv4/fib_frontend.c`, `rtm_ipv6_policy` in `net/ipv6/route.c`)
+  and read it back with `nla_get_u16`; iproute2 sends
+  `addattr16`'s two-byte form. The four-byte form only worked on
+  little-endian by coincidence — on big-endian s390x the first two
+  bytes are zero, the kernel reads encap type 0, and every MPLS route
+  installation fails with EINVAL. The s390x CI leg is a cross-build
+  (no runtime), so nothing mechanical catches it. The attribute is
+  now the two-byte `NLA_U16` form, matching the seg6 builder (which
+  had the same defect and was fixed earlier).
+- **`RTA_ENCAP` did not carry `NLA_F_NESTED`.** The attribute's
+  payload is itself a netlink attribute list (the
+  `MPLS_IPTUNNEL_DST` label-stack entry); iproute2's `rta_nest()`
+  sets the flag, and the kernel's strict attribute validation rejects
+  a nested attribute that carries the plain type only. The flag is
+  set now.
+
+A wire-form test (`rta_encap_carries_the_nested_flag_and_u16_encap_type`,
+mirroring the seg6 one) pins both properties, and the layout tests'
+attribute walker masks the type bits so a nested attribute still
+matches its plain type.
+
 ### Fixed — a §6.8 total-loss pair now recovers in seconds, and the
 daemon E2E tests stop racing each other's ports (native RISC-V CI)
 
