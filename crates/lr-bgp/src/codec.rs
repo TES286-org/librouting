@@ -949,7 +949,7 @@ fn encode_route_refresh(r: &RouteRefresh, out: &mut WriteBuf<'_>) -> Result<(), 
     for list in &orf.lists {
         let mut body = Vec::new();
         for entry in &list.entries {
-            encode_orf_entry(entry, &mut body);
+            encode_orf_entry(entry, &mut body)?;
         }
         let len = u16::try_from(body.len()).map_err(|_| EncodeError::BufferFull)?;
         out.put_u8(list.orf_type).ok_or(EncodeError::BufferFull)?;
@@ -959,12 +959,15 @@ fn encode_route_refresh(r: &RouteRefresh, out: &mut WriteBuf<'_>) -> Result<(), 
     Ok(())
 }
 
-fn encode_orf_entry(entry: &crate::message::OrfEntry, out: &mut Vec<u8>) {
+fn encode_orf_entry(
+    entry: &crate::message::OrfEntry,
+    out: &mut Vec<u8>,
+) -> Result<(), EncodeError> {
     use crate::message::{AddressPrefixOrf, OrfAction, OrfEntry};
     let value = match entry {
         OrfEntry::Raw(bytes) => {
             out.extend_from_slice(bytes);
-            return;
+            return Ok(());
         }
         OrfEntry::RemoveAll => AddressPrefixOrf {
             sequence: 0,
@@ -985,7 +988,30 @@ fn encode_orf_entry(entry: &crate::message::OrfEntry, out: &mut Vec<u8>) {
     let common = (action << 6) | (u8::from(!value.permit) << 5);
     out.push(common);
     if value.action == OrfAction::RemoveAll {
-        return;
+        return Ok(());
+    }
+    // RFC 5292 §3 carries one address prefix per entry. The Length
+    // field bounds the address-octet count at the family's address
+    // size: 32 for IPv4, 128 for IPv6. `Prefix` exposes public fields
+    // and `Prefix::new_v4` / `Prefix::new_v6` are `const fn` with no
+    // validation (the same shape that let the NLRI encoder corrupt the
+    // stream before PR #155 hardened it), so a producer with a length
+    // bug could hand the encoder a `prefix_len` past the family's
+    // ceiling. The previous shape wrote that length byte verbatim and
+    // truncated the address with `min(4)` / `min(16)` — a peer
+    // reading `ceil(len / 8)` octets then consumed the next entry's
+    // first byte, desynchronising the whole ORF block. Reject the
+    // entry up front, mirroring `encode_ipv4_nlri`'s posture: never
+    // accept an unrepresentable `Prefix`, never emit a corrupted
+    // stream.
+    let max_len = match value.prefix.addr {
+        IpAddr::V4(_) => 32,
+        IpAddr::V6(_) => 128,
+    };
+    if value.prefix.prefix_len > max_len {
+        return Err(EncodeError::InvalidValue(
+            "orf prefix length exceeds the address family ceiling",
+        ));
     }
     out.extend_from_slice(&value.sequence.to_be_bytes());
     out.push(value.min_len);
@@ -993,9 +1019,10 @@ fn encode_orf_entry(entry: &crate::message::OrfEntry, out: &mut Vec<u8>) {
     out.push(value.prefix.prefix_len);
     let nbytes = usize::from(value.prefix.prefix_len).div_ceil(8);
     match value.prefix.addr {
-        IpAddr::V4(a) => out.extend_from_slice(&a[..nbytes.min(4)]),
-        IpAddr::V6(a) => out.extend_from_slice(&a[..nbytes.min(16)]),
+        IpAddr::V4(a) => out.extend_from_slice(&a[..nbytes]),
+        IpAddr::V6(a) => out.extend_from_slice(&a[..nbytes]),
     }
+    Ok(())
 }
 
 #[cfg(test)]
