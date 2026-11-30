@@ -135,10 +135,17 @@ impl BestPath {
     }
 
     /// Select the best route and all equal-cost paths up to `cfg.multipath`.
-    /// "Equal cost" means all of the major decision steps tie (LOCAL_PREF,
-    /// AS_PATH length, ORIGIN, MED, eBGP/iBGP, originator-id, cluster-list)
-    /// — only the last tiebreaker (peer-id) is allowed to differ, since two
-    /// different peers by definition have different peer-ids.
+    /// "Equal cost" means the decision steps through the IGP metric tie
+    /// (LOCAL_PREF, AS_PATH length, ORIGIN, MED, eBGP/iBGP, IGP metric,
+    /// cluster-list) — FRR's `paths_eq` determination, which its route
+    /// selection computes at the maximum-path step (its step 12) while the
+    /// router-id and peer-address steps run after and only ORDER the
+    /// candidates. Both of those last tiebreakers are therefore allowed to
+    /// differ: two different peers by definition have different
+    /// peer-ids, and two different advertising routers have different
+    /// BGP Identifiers — neither difference may deny multipath
+    /// eligibility or eBGP ECMP would never form across a dual-homed
+    /// pair.
     pub fn multipath<'a>(routes: &'a [Route], cfg: &BestPathConfig) -> Option<Vec<&'a Route>> {
         let best = Self::select(routes, cfg)?;
         if cfg.multipath <= 1 {
@@ -236,9 +243,14 @@ impl BestPath {
         Some(out)
     }
 
-    /// Like [`Self::compare`] but stops before the final peer-id tiebreaker:
-    /// two paths from the same peer are the same path, so the router-ID step
-    /// can never separate multipath-eligible candidates.
+    /// Like [`Self::compare`] but stops before the peer-address and
+    /// router-id tiebreakers: two paths from the same peer are the same
+    /// path, and FRR's multipath equality is decided before its router-id
+    /// step (its step 12 sets `paths_eq`; steps 14–17 only order), so a
+    /// BGP-Identifier difference must not deny multipath candidacy either —
+    /// every learned route carries the advertising peer's identifier under
+    /// the private `LrPeerBgpId` tag, and two different peers have different
+    /// identifiers by construction.
     pub fn compare_multipath(a: &Route, b: &Route, cfg: &BestPathConfig) -> Ordering {
         let attrs_a: PathAttributes = a.attributes.clone().into();
         let attrs_b: PathAttributes = b.attributes.clone().into();
@@ -366,15 +378,12 @@ impl BestPath {
             }
         }
 
-        if cfg.deterministic_router_id {
-            let rid_a = Self::originator_id(&attrs_a);
-            let rid_b = Self::originator_id(&attrs_b);
-            let cmp = rid_a.cmp(&rid_b);
-            if cmp != Ordering::Equal {
-                return cmp;
-            }
-        }
-
+        // No router-id comparison here: FRR's multipath equality
+        // (`paths_eq`) is set at its maximum-path step and the router-id
+        // step (15) runs after it, ordering candidates without denying
+        // multipath eligibility. Including it here — with the
+        // `LrPeerBgpId` fallback every learned route carries — reduced
+        // eBGP ECMP across two peers to a single path.
         let cl_a = Self::cluster_list_len(&attrs_a);
         let cl_b = Self::cluster_list_len(&attrs_b);
         let cmp = cl_a.cmp(&cl_b);
@@ -864,6 +873,80 @@ mod tests {
         let routes = [a, b];
         let mp = BestPath::multipath(&routes, &cfg).unwrap();
         assert_eq!(mp.len(), 2);
+    }
+
+    /// Production shape: every learned route carries the advertising
+    /// peer's BGP Identifier under the private `LrPeerBgpId` tag, so two
+    /// peers always present different identifiers. The router-id step
+    /// orders the best-path selection but never gates multipath
+    /// eligibility (FRR's `paths_eq` is set at its maximum-path step,
+    /// before its router-id step 15) — otherwise eBGP ECMP across a
+    /// dual-homed pair could never form. The two routes below carry the
+    /// same AS_PATH, origin and (absent) MED with different peer BGP
+    /// Identifiers; both must join the multipath set.
+    #[test]
+    fn multipath_survives_different_peer_bgp_ids() {
+        let a = route_with_attrs_many(
+            &[
+                (2, vec![2, 1, 0, 0, 100]),
+                (247, 0x0a000001u32.to_be_bytes().to_vec()),
+            ],
+            1,
+        );
+        let b = route_with_attrs_many(
+            &[
+                (2, vec![2, 1, 0, 0, 100]),
+                (247, 0x0a000002u32.to_be_bytes().to_vec()),
+            ],
+            2,
+        );
+        let cfg = BestPathConfig {
+            multipath: 8,
+            ..Default::default()
+        };
+        let routes = [a, b];
+        let mp = BestPath::multipath(&routes, &cfg).unwrap();
+        assert_eq!(
+            mp.len(),
+            2,
+            "a BGP-Identifier difference must not deny ECMP"
+        );
+        // The full comparison still orders the two (router-id step):
+        // the lower identifier is the best path.
+        let ranked = BestPath::rank(&routes, &cfg);
+        assert_eq!(ranked[0].origin.peer, 1, "lower peer BGP id wins best-path");
+    }
+
+    /// Two reflected routes with different CLUSTER_LIST lengths stay
+    /// non-equal for multipath (the documented lr contract, FRR's
+    /// same-cluster-length mode): the cluster list stands in for the
+    /// reflection distance.
+    #[test]
+    fn multipath_still_requires_equal_cluster_lists() {
+        // CLUSTER_LIST attribute (type 10): one vs two cluster ids.
+        let a = route_with_attrs_many(
+            &[
+                (2, vec![2, 1, 0, 0, 100]),
+                (10, vec![0, 0, 0, 1]),
+                (247, 0x0a000001u32.to_be_bytes().to_vec()),
+            ],
+            1,
+        );
+        let b = route_with_attrs_many(
+            &[
+                (2, vec![2, 1, 0, 0, 100]),
+                (10, vec![0, 0, 0, 1, 0, 0, 0, 2]),
+                (247, 0x0a000002u32.to_be_bytes().to_vec()),
+            ],
+            2,
+        );
+        let cfg = BestPathConfig {
+            multipath: 8,
+            ..Default::default()
+        };
+        let routes = [a, b];
+        let mp = BestPath::multipath(&routes, &cfg).unwrap();
+        assert_eq!(mp.len(), 1, "cluster-list length still gates multipath");
     }
 
     /// RFC 9494 §4.4: an LLGR_STALE route is least preferred — it loses to
