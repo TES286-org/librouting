@@ -153,7 +153,7 @@ and an unknown handle.
 | `set_session_add_path(h, bool)` | RFC 7911 for one session |
 | `set_session_local_as_tolerance(h, u32)` | `u32::MAX` = allow any |
 | `set_session_default_ipv4_unicast(h, bool)`, `..._soft_reconfig_inbound(h, bool)` | FRR parity postures |
-| `soft_reconfig_inbound(h) -> Result<usize, String>` | Re-runs the import hooks |
+| `soft_reconfig_inbound(h) -> Result<usize, String>` | Re-runs the import pipeline (gates + hooks) |
 | `adj_rib_in_snapshot(h) -> Vec<Route>` | The retained pre-policy view |
 | `best_path_config_mut() -> &mut BestPathConfig` | Decision-process knobs |
 | `set_enforce_first_as(bool)` | Reject a foreign leftmost AS |

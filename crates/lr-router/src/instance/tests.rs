@@ -2895,6 +2895,70 @@ fn set_session_soft_reconfig_inbound_after_start_fails() {
     assert!(err.contains("already established"), "{err}");
 }
 
+/// A soft reconfiguration re-runs the RFC 8212 gate, so removing the
+/// session's import policy drops the retained routes at `clear soft
+/// in` time — the same call path FRR's `bgp_update`-based soft
+/// reconfiguration takes. Before the gate ran here, the policy-less
+/// peer's routes kept flowing until a session bounce.
+#[test]
+fn soft_reconfig_inbound_reapplies_rfc8212_import_gate() {
+    let (mut a, a_session, mut b, b_session) = ebgp_pair();
+    a.set_ebgp_requires_policy(true);
+    a.set_session_policy(a_session, true, true).unwrap();
+    a.set_session_soft_reconfig_inbound(a_session, true)
+        .unwrap();
+    establish(&mut a, a_session, &mut b, b_session);
+    b_advertise_to_a(&mut a, a_session, &mut b, b_session);
+    assert_eq!(a.rib_len(), 1, "the imported route sits in Loc-RIB");
+
+    // The operator removes the import policy and soft-reconfigures
+    // (the reload's FRR `clear soft in` semantics): RFC 8212 now
+    // denies the import direction, so the retained route must go.
+    a.set_session_policy(a_session, false, true).unwrap();
+    let n = a.soft_reconfig_inbound(a_session).unwrap();
+    assert_eq!(n, 0, "no route re-imported: the peer is policy-less");
+    assert_eq!(
+        a.rib_len(),
+        0,
+        "the retained route must not survive a policy-less soft reconfig"
+    );
+    // The reverse direction is unchanged: re-declaring the policy
+    // re-imports the retained route.
+    a.set_session_policy(a_session, true, true).unwrap();
+    let n = a.soft_reconfig_inbound(a_session).unwrap();
+    assert_eq!(n, 1, "the route comes back once a policy exists");
+    assert_eq!(a.rib_len(), 1);
+}
+
+/// A soft reconfiguration re-runs the safety net, so a net armed after
+/// the routes arrived (or re-armed at runtime — the public
+/// `set_safety_net` API) rejects the retained routes it now matches.
+#[test]
+fn soft_reconfig_inbound_reapplies_the_safety_net() {
+    let (mut a, a_session, mut b, b_session) = ebgp_pair();
+    a.set_session_soft_reconfig_inbound(a_session, true)
+        .unwrap();
+    establish(&mut a, a_session, &mut b, b_session);
+    b_advertise_to_a(&mut a, a_session, &mut b, b_session);
+    assert_eq!(a.rib_len(), 1, "no safety net: the route imports");
+
+    // Arm the safety net counting B's AS (64513) as local — every
+    // route B advertises carries B's AS in its AS_PATH, so the loop
+    // check rejects exactly those routes on the re-run.
+    a.set_safety_net(lr_policy::safety::SafetyNet::new(Asn(64513)));
+    let n = a.soft_reconfig_inbound(a_session).unwrap();
+    assert_eq!(n, 0, "the AS-loop rejection holds the re-import");
+    assert_eq!(
+        a.rib_len(),
+        0,
+        "the retained route must not survive a re-armed safety net"
+    );
+    assert!(
+        logs_contain(&mut a, "safety: rejected"),
+        "the rejection is surfaced as a log event"
+    );
+}
+
 // ===== audit regression tests =====
 
 /// Walk a stream of framed BGP messages and return the (error code,

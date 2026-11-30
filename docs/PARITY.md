@@ -145,10 +145,12 @@ All three express the same pair of alternatives:
 - lr uses the router pipeline and therefore stores post-policy
   Adj-RIB-In, so it needs an explicit second store like FRR. When the
   flag is on, the raw pre-policy routes are kept per session and
-  `soft_reconfig_inbound(h)` re-runs the import hooks without touching
-  the session. The default is off, matching FRR and avoiding duplicate
-  RIB memory per peer; RFC 2918 and RFC 7313 route refresh is the
-  always-available alternative, exactly as in FRR.
+  `soft_reconfig_inbound(h)` re-runs the full import pipeline — the
+  RFC 8212 check, the safety net, then the import hooks — without
+  touching the session, the same walk FRR's `clear soft in` takes
+  through `bgp_update`. The default is off, matching FRR and avoiding
+  duplicate RIB memory per peer; RFC 2918 and RFC 7313 route refresh is
+  the always-available alternative, exactly as in FRR.
 
 ## 7. Babel MAC incremental deployment (RFC 8967 §5)
 

@@ -303,7 +303,7 @@ per unit:
 | peer | `[[peer]]` removed | Live transports closed with the RFC 4486 §4.1 Peer De-configured Cease (subcode 3), sessions removed, connector retired, BFD session stopped |
 | peer | `[[peer]]` reconfigured | Session-affecting fields (AS, auth, timers, capability set, `bfd`) restart exactly that peer with the Administrative Reset Cease (subcode 4) |
 | peer | `shutdown` flag | `true` closes the live sessions with the Administrative Shutdown Cease (subcode 2) and parks the connector; `false` re-arms the same sessions and starts the connector (FRR `neighbor X shutdown`) |
-| policy | `[[route-map]]`, `[[prefix-list]]`, `[[as-path-list]]`, `[[community-list]]`, `[[filter]]`, per-peer `import` / `export` / `import_filter` / `export_filter` | Recompiled and swapped in place. Sessions re-apply the inbound policy without a bounce: a peer with `soft_reconfig_inbound` re-imports from its pre-policy snapshot, every other peer gets an RFC 2918 ROUTE-REFRESH |
+| policy | `[[route-map]]`, `[[prefix-list]]`, `[[as-path-list]]`, `[[community-list]]`, `[[filter]]`, per-peer `import` / `export` / `import_filter` / `export_filter` | Recompiled and swapped in place. Sessions re-apply the inbound policy without a bounce: a peer with `soft_reconfig_inbound` re-imports from its pre-policy snapshot through the full import pipeline (RFC 8212 check, safety net, import hooks), every other peer gets an RFC 2918 ROUTE-REFRESH |
 | origination | `networks` | Added prefixes are originated, removed ones unoriginated |
 | origination | `[[bgp.network_route_map]]` | A network whose route-map binding or route-map content changed is re-originated through the fresh route-map |
 | data plane | `[[static.route]]` | Added and changed routes installed, removed ones withdrawn |
