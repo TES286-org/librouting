@@ -94,29 +94,31 @@ pub fn advertised(cfg: &PeerConfig) -> bool {
     cfg.graceful_restart
 }
 
-/// Address families a restart-related capability (RFC 4724 §3 GR,
-/// RFC 9494 §3.1 LLGR) should list for a peer: the negotiated
-/// MP-BGP families, or implicit `<IPv4, Unicast>` when the session
-/// uses RFC 4271 encoding only (RFC 9494 §3.1, applied to GR by §3
-/// too — the family list is the same shape).
-///
-/// FRR `no bgp default ipv4-unicast`: when the knob is off and
-/// the peer did not explicitly add IPv4 unicast to `mp_families`, the
-/// capability does NOT list it — the family is not active, so there
-/// is no retention promise to make.
+/// Address families to list in the local GR and LLGR capabilities
+/// (RFC 4724 §3 and RFC 9494 §3.1). List the configured MP families
+/// and include legacy IPv4 unicast when it is enabled, even alongside
+/// other MP families. Listing IPv4 here leaves its UPDATE encoding
+/// and Multiprotocol capability advertisement unchanged.
 ///
 /// Re-exported by [`crate::extensions::long_lived`] so the LLGR
 /// capability and the GR capability list the same families from one
 /// source.
 pub fn advertised_families(cfg: &PeerConfig) -> Vec<NlriFamily> {
-    if !cfg.default_ipv4_unicast && !cfg.mp_families.contains(&NlriFamily::IPV4_UNICAST) {
+    let ipv4 = NlriFamily::IPV4_UNICAST;
+    if !cfg.default_ipv4_unicast || cfg.mp_families.contains(&ipv4) {
         return cfg.mp_families.clone();
     }
-    if cfg.mp_families.is_empty() {
-        vec![NlriFamily::IPV4_UNICAST]
-    } else {
-        cfg.mp_families.clone()
-    }
+    let mut families = Vec::with_capacity(cfg.mp_families.len() + 1);
+    families.push(ipv4);
+    families.extend_from_slice(&cfg.mp_families);
+    families
+}
+
+fn peer_capability(peer_caps: &[Capability]) -> Option<&Capability> {
+    // RFC 4724 §3 uses the last GR capability when an OPEN repeats it.
+    peer_caps
+        .iter()
+        .rfind(|cap| cap.code == CapabilityCode::GracefulRestart)
 }
 
 /// Whether the peer advertised the RFC 4724 capability in its OPEN,
@@ -125,16 +127,11 @@ pub fn advertised_families(cfg: &PeerConfig) -> Vec<NlriFamily> {
 /// did not advertise the Graceful Restart capability, the local
 /// speaker MUST NOT retain any routes from the peer").
 ///
-/// A capability with a malformed value (length < 2) still counts as
-/// "offered" for negotiation purposes — the receiver treats it as a
-/// signal that the peer intends to preserve state for the listed
-/// families, and reads the Restart Time / R bit separately via
-/// [`peer_restart_time`] / [`peer_restart_state`], both of which
-/// validate the value.
+/// Capability presence and decoding its restart flags and time are
+/// separate checks. Use [`peer_restart_time`] and [`peer_restart_state`]
+/// to read those fields from the peer's last GR capability.
 pub fn peer_offered(peer_caps: &[Capability]) -> bool {
-    peer_caps
-        .iter()
-        .any(|c| c.code == CapabilityCode::GracefulRestart)
+    peer_capability(peer_caps).is_some()
 }
 
 /// The peer's advertised Restart Time (RFC 4724 §3), in seconds.
@@ -145,9 +142,8 @@ pub fn peer_offered(peer_caps: &[Capability]) -> bool {
 /// retains the peer's routes after a session reset (§4.2). The FSM
 /// uses this to set the retention deadline in `lr-router`.
 pub fn peer_restart_time(peer_caps: &[Capability]) -> Option<u16> {
-    peer_caps
-        .iter()
-        .find_map(Capability::as_graceful_restart)
+    peer_capability(peer_caps)
+        .and_then(Capability::as_graceful_restart)
         .map(|(_, time)| time)
 }
 
@@ -157,14 +153,11 @@ pub fn peer_restart_time(peer_caps: &[Capability]) -> Option<u16> {
 /// Returns `false` when the peer did not advertise the capability or
 /// when the value is malformed.
 ///
-/// §4.2 step 2: when the R bit is set, the helper preserves the
-/// peer's routes for the advertised Restart Time; when it is clear,
-/// the peer is not restarting and the routes stay because the
-/// adjacency was deliberately reset.
+/// The R bit signals that the peer has restarted. The receiver must
+/// advertise its routes without waiting for that peer's End-of-RIB (§3).
 pub fn peer_restart_state(peer_caps: &[Capability]) -> bool {
-    peer_caps
-        .iter()
-        .find_map(Capability::as_graceful_restart)
+    peer_capability(peer_caps)
+        .and_then(Capability::as_graceful_restart)
         .is_some_and(|(flags, _)| flags & FLAG_RESTART_STATE != 0)
 }
 
@@ -352,15 +345,22 @@ mod tests {
     }
 
     #[test]
-    fn peer_restart_time_uses_first_occurrence_on_duplicate() {
-        // RFC 4724 does not address duplicate GR capabilities; the
-        // helper takes the first well-formed value (matching the
-        // asn4 helper's `peer_as4` rule on RFC 6793 §4: "the
-        // receiver uses the first occurrence"). A later malformed
-        // duplicate does not invalidate an earlier well-formed value.
+    fn peer_restart_parameters_use_the_last_capability() {
         let first = open_capability(&cfg_with_time(true, 120)).unwrap();
+        let last = Capability::graceful_restart(FLAG_RESTART_STATE, 30, &[]);
+        let caps = [first, Capability::route_refresh(), last];
+        assert_eq!(peer_restart_time(&caps), Some(30));
+        assert!(peer_restart_state(&caps));
+    }
+
+    #[test]
+    fn short_last_gr_capability_hides_earlier_parameters() {
+        let first = Capability::graceful_restart(FLAG_RESTART_STATE, 120, &[]);
         let malformed = Capability::new(CapabilityCode::GracefulRestart, vec![0]);
-        assert_eq!(peer_restart_time(&[first, malformed]), Some(120));
+        let caps = [first, malformed];
+        assert!(peer_offered(&caps));
+        assert_eq!(peer_restart_time(&caps), None);
+        assert!(!peer_restart_state(&caps));
     }
 
     #[test]

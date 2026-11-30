@@ -541,24 +541,26 @@ impl BgpPeer {
     }
 
     /// Address families for which the peer advertised a nonzero LLGR
-    /// stale time (RFC 9494 §4.2): these are the families whose routes
-    /// may be retained beyond the RFC 4724 restart window, each with its
-    /// own long-lived stale deadline.
+    /// stale time (RFC 9494 §4.2) and which are enabled locally. This
+    /// includes legacy IPv4 unicast when the session also uses MP-BGP.
     pub fn negotiated_llgr_families(&self) -> Vec<(NlriFamily, u32)> {
         if !self.llgr_negotiated() {
             return Vec::new();
         }
+        let ipv4_active = self.cfg.ipv4_unicast_active();
         self.peer_capabilities
             .iter()
             .filter_map(crate::capabilities::Capability::as_long_lived_gr)
             .flatten()
-            .filter(|(afi, safi, _, llst)| {
-                *llst > 0
-                    && crate::extensions::graceful_restart::advertised_families(&self.cfg)
-                        .iter()
-                        .any(|f| f.afi == *afi && f.safi == *safi)
+            .filter_map(|(afi, safi, _, llst)| {
+                let family = NlriFamily { afi, safi };
+                let active = if family == NlriFamily::IPV4_UNICAST {
+                    ipv4_active
+                } else {
+                    self.cfg.mp_families.contains(&family)
+                };
+                (llst > 0 && active).then_some((family, llst))
             })
-            .map(|(afi, safi, _, llst)| (NlriFamily { afi, safi }, llst))
             .collect()
     }
 
