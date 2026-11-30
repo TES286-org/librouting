@@ -6,7 +6,7 @@ contract for consumer scripts.
 
 ## Global flags
 
-```
+```text
 --json                   Compact JSON (alias for --format=json).
 --json=compact           Compact JSON (explicit).
 --json=pretty            Pretty-printed JSON (2-space indent).
@@ -25,13 +25,8 @@ The `--format` flag takes precedence over `--json` when both are given
 [lr-cli.md](../lr-cli.md) for the format-selection rules and the
 default behaviour under a TTY vs a pipe.
 
-The flag may appear anywhere in the args (before, after, or in
-between the command's own args). It applies to the commands listed
-below; other commands (`reload`, `shutdown`, `routes show`,
-`routes dump`, `filter compile`, `session <h> soft-in`,
-`session <h> refresh-in`, `show session <h>`, `show sessions
-detail`, `roa list`, `roa count`) ignore it and emit their
-line-oriented form.
+The flag may appear anywhere in the arguments. It applies to the
+commands listed below.
 
 ## Success replies
 
@@ -126,6 +121,29 @@ per protocol kind present in the daemon's session table) and a
 }
 ```
 
+### `lrctl --json routes show [prefix]`
+
+`routes show` and `show routes` return an array with one object per
+path. With a prefix argument, `lrctl` selects paths whose prefix text
+matches exactly. An empty result returns `[]` with exit code 0.
+
+`protocol` uses the daemon's spelling. `metric` and `path_id` are
+numbers. `next_hop` is `null` when the route has no next hop. `label`
+holds the numeric top MPLS label when present and `null` otherwise.
+
+```json
+[
+  {
+    "prefix": "203.0.113.0/24",
+    "next_hop": "192.0.2.1",
+    "protocol": "Bgp",
+    "metric": 0,
+    "path_id": 0,
+    "label": null
+  }
+]
+```
+
 ### `lrctl --json show memory`
 
 ```json
@@ -158,19 +176,16 @@ carries the transport error:
 
 ## Error replies
 
-Every command's error path renders as a JSON object under
-`--json`, so a JSON-consuming script never has to special-case a
-non-JSON line:
+Commands with JSON support return this object for daemon and transport
+errors. The `error` field carries the reason. `ping` uses the error
+shape documented above.
 
 ```json
 {
   "ok": false,
-  "error": "no session with handle 99"
+  "error": "connect /run/lr-daemon.api: No such file or directory"
 }
 ```
-
-Transport failures use the same shape — the `error` field carries
-the transport-layer error string.
 
 ## Stability contract
 
@@ -180,7 +195,6 @@ changing a value's type from number to string) is a major
 version bump. Additive changes (new keys) are allowed in minor
 releases.
 
-The line-oriented form (i.e. without `--json`) is documented in
-`docs/lr-daemon.md` and is the primary operator surface; the JSON
-form is a machine-readable view of the same data, kept in
-lockstep by the per-command parsers in `crates/lr-cli/src/lrctl.rs`.
+The per-command parsers in `crates/lr-cli/src/lrctl.rs` convert the
+daemon's line-oriented replies to these JSON shapes. The daemon
+reference describes the runtime API. [Daemon reference](../lr-daemon.md)

@@ -1004,104 +1004,103 @@ fn render_routes_count_from(block: &RoutesCountBlock, color: bool) -> String {
     out
 }
 
-/// `routes` — one route per line, table-formatted.
-fn render_routes_table(body: &str, color: bool) -> String {
-    // Each route line is `prefix via next-hop proto=P metric=N path-id=N[ label=L]`.
-    // Parse into columns, then render as an aligned table.
-    #[derive(Default)]
-    struct Row {
-        prefix: String,
-        next_hop: String,
-        proto: String,
-        metric: String,
-        path_id: String,
-        label: Option<String>,
-    }
-    let mut rows: Vec<Row> = Vec::new();
-    for line in body.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') || line.starts_with("error:") {
-            continue;
+/// Fields of one path in the daemon's line-oriented route dump.
+pub(super) struct RouteRow<'a> {
+    pub(super) prefix: &'a str,
+    pub(super) next_hop: &'a str,
+    pub(super) proto: &'a str,
+    pub(super) metric: &'a str,
+    pub(super) path_id: &'a str,
+    pub(super) label: Option<&'a str>,
+}
+
+impl<'a> RouteRow<'a> {
+    pub(super) fn parse(line: &'a str) -> Option<Self> {
+        let mut fields = line.split_ascii_whitespace();
+        let prefix = fields.next()?;
+        if fields.next()? != "via" {
+            return None;
         }
-        // Tokenize on whitespace; the first token is the prefix.
-        let mut tokens = line.split_whitespace();
-        let prefix = tokens.next().unwrap_or("").to_string();
-        let mut row = Row {
+        Some(Self {
             prefix,
-            ..Default::default()
-        };
-        while let Some(tok) = tokens.next() {
-            if tok == "via" {
-                if let Some(nh) = tokens.next() {
-                    row.next_hop = nh.to_string();
-                }
-            } else if let Some(v) = tok.strip_prefix("proto=") {
-                row.proto = v.to_string();
-            } else if let Some(v) = tok.strip_prefix("metric=") {
-                row.metric = v.to_string();
-            } else if let Some(v) = tok.strip_prefix("path-id=") {
-                row.path_id = v.to_string();
-            } else if let Some(v) = tok.strip_prefix("label=") {
-                row.label = Some(v.to_string());
-            }
-        }
-        rows.push(row);
+            next_hop: fields.next()?,
+            proto: fields.next()?.strip_prefix("proto=")?,
+            metric: fields.next()?.strip_prefix("metric=")?,
+            path_id: fields.next()?.strip_prefix("path-id=")?,
+            label: fields.next().and_then(|field| field.strip_prefix("label=")),
+        })
     }
+}
+
+fn render_routes_table(body: &str, color: bool) -> String {
+    let rows: Vec<_> = body.lines().filter_map(RouteRow::parse).collect();
     if rows.is_empty() {
         return format!("{}\n  (no routes)\n", paint(color, ansi::BOLD, "RIB"));
     }
+
+    let mut prefix_w = "PREFIX".len();
+    let mut next_hop_w = "NEXT-HOP".len();
+    let mut proto_w = "PROTO".len();
+    let mut metric_w = "METRIC".len();
+    let mut path_id_w = "PATH-ID".len();
+    let mut has_label = false;
+    for row in &rows {
+        prefix_w = prefix_w.max(row.prefix.len());
+        next_hop_w = next_hop_w.max(row.next_hop.len());
+        proto_w = proto_w.max(row.proto.len());
+        metric_w = metric_w.max(row.metric.len());
+        path_id_w = path_id_w.max(row.path_id.len());
+        has_label |= row.label.is_some();
+    }
+
     let mut out = String::with_capacity(rows.len() * 96);
-    // Compute column widths.
-    let prefix_w = rows
-        .iter()
-        .map(|r| r.prefix.len())
-        .max()
-        .unwrap_or(6)
-        .max(6);
-    let next_hop_w = rows
-        .iter()
-        .map(|r| r.next_hop.len())
-        .max()
-        .unwrap_or(8)
-        .max(8);
-    let proto_w = rows.iter().map(|r| r.proto.len()).max().unwrap_or(5).max(5);
-    let has_label = rows.iter().any(|r| r.label.is_some());
-    let _ = writeln!(
+    let _ = write!(
         out,
-        "{}  {}  {}  {}  {}{}",
+        "{}  {}  {}  {}  {}",
         paint(color, ansi::DIM, &pad_right("PREFIX", prefix_w)),
         paint(color, ansi::DIM, &pad_right("NEXT-HOP", next_hop_w)),
         paint(color, ansi::DIM, &pad_right("PROTO", proto_w)),
-        paint(color, ansi::DIM, "METRIC"),
-        paint(color, ansi::DIM, "  PATH-ID"),
-        if has_label {
-            format!("  {}", paint(color, ansi::DIM, "LABEL"))
-        } else {
-            String::new()
-        }
+        paint(color, ansi::DIM, &pad_right("METRIC", metric_w)),
+        paint(color, ansi::DIM, "PATH-ID"),
     );
-    for r in &rows {
-        let proto_color = match r.proto.as_str() {
+    if has_label {
+        let _ = write!(
+            out,
+            "{:width$}{}",
+            "",
+            paint(color, ansi::DIM, "LABEL"),
+            width = path_id_w + 2 - "PATH-ID".len()
+        );
+    }
+    out.push('\n');
+
+    for row in &rows {
+        let proto_color = match row.proto {
             "Bgp" => ansi::CYAN,
             "Babel" => ansi::MAGENTA,
-            "Ospf" | "Ospf3" => ansi::BLUE,
+            "Ospfv2" | "Ospfv3" => ansi::BLUE,
             "Direct" | "Connected" => ansi::GREY,
             "Static" => ansi::YELLOW,
             _ => ansi::WHITE,
         };
-        let _ = writeln!(
+        let _ = write!(
             out,
-            "{}  {}  {}  {}  {}{}",
-            pad_right(&r.prefix, prefix_w),
-            pad_right(&r.next_hop, next_hop_w),
-            pad_right(&paint(color, proto_color, &r.proto), proto_w),
-            pad_right(&r.metric, 6),
-            pad_right(&r.path_id, 7),
-            match &r.label {
-                Some(l) => format!("  {l}"),
-                None => String::new(),
-            }
+            "{:<prefix_w$}  {:<next_hop_w$}  {}  {:<metric_w$}  {}",
+            row.prefix,
+            row.next_hop,
+            pad_right(&paint(color, proto_color, row.proto), proto_w),
+            row.metric,
+            row.path_id,
         );
+        if let Some(label) = row.label {
+            let _ = write!(
+                out,
+                "{:width$}{label}",
+                "",
+                width = path_id_w + 2 - row.path_id.len()
+            );
+        }
+        out.push('\n');
     }
     out
 }

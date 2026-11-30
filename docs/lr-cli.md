@@ -135,15 +135,13 @@ outside the crate's own tests the wire proxy is the only writer.
 
 ## `lrctl` — the operational CLI
 
-`lrctl` connects to a running daemon's runtime API socket, sends one
-command and prints the reply. `filter compile` runs entirely
-client-side through `lr-policy`.
+`lrctl` sends commands to a running daemon's runtime API and prints the
+reply. `filter compile` runs client-side through `lr-policy`.
 
-The socket comes from `--socket PATH`, `-s PATH` or `--socket=PATH`, in
-any position; the first occurrence wins. Without one, `lrctl` uses
-`/run/lr-daemon.api` — the path `templates/daemon.lr` shows. On a
-non-Unix target the transport refuses with `runtime API requires Unix
-domain sockets (not supported here)`.
+Use `--socket PATH`, `-s PATH` or `--socket=PATH` to select the runtime
+API endpoint. The flag can appear anywhere in the command. On Unix,
+the default is `/run/lr-daemon.api`. On Windows, `lrctl` maps that path
+to `\\.\pipe\lr-daemon.api` and accepts explicit pipe names.
 
 ### Output format
 
@@ -180,7 +178,8 @@ The three formats:
 | `lrctl reload` | `reload` | Re-apply the configuration |
 | `lrctl show status` | `show status` | Daemon status (alias of `status`) |
 | `lrctl show memory` | `show memory` | Uptime, RSS and virtual size |
-| `lrctl show routes [count]` | `show routes [count]` | Loc-RIB (alias of `routes show`) |
+| `lrctl show routes [prefix]` | `routes` | Alias for `routes show [prefix]` |
+| `lrctl show routes count` | `show routes count` | Alias for `routes count` |
 | `lrctl show roa` / `lrctl show roa count` | `show roa [count]` | ROA table dump or count |
 | `lrctl show peer-health` | `show peer-health` | Per-session peer-health state |
 | `lrctl roa list` / `lrctl roa count` | `show roa [count]` | Alias of `show roa` |
@@ -193,11 +192,12 @@ The three formats:
 | `lrctl filter compile <body>` | (none) | Validate a filter body |
 | `lrctl version`, `lrctl help` | (none) | Version or banner |
 
-`routes show <prefix>` fetches the whole `routes` reply and filters it
-client-side, matching the leading token exactly so `203.0.113.0/24`
-does not also match `203.0.113.0/25`. No match is not an error: it
-prints `no route for <prefix>` on stderr and exits 0, matching FRR's
-`show ip route`.
+`routes show` and `show routes` support all output formats. When you
+supply a prefix, `lrctl` fetches the Loc-RIB and filters the reply by
+the exact prefix text. An empty result exits 0. The `pretty` format
+prints `(no routes)`, and JSON prints `[]`. The `plain` format leaves
+stdout empty and prints `no route for <prefix>` to stderr for a
+prefix lookup.
 
 `filter compile <body>` compiles the body through
 `lr_policy::filter::compile`, the same path the daemon runs at startup.

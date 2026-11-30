@@ -82,14 +82,13 @@ socket must not get a daemon running silently without one.
 
 ## The runtime API
 
-`--api-socket PATH` serves a line-oriented protocol. On Unix that is a
-stream socket at `PATH`, chmod 0600 — connect with
-`socat - UNIX-CONNECT:/run/lr-daemon.api` or `nc -U`, send one command
-per line, and read the reply. On Windows `PATH` is the full pipe name
-(`\\.\pipe\<name>`) and the same protocol runs over it; `lrctl` is
-Unix-only and does not connect there. On Unix the socket file is
-unlinked before binding and again on `shutdown`, so a stale file from an
-unclean stop never blocks startup.
+`--api-socket PATH` serves a line-oriented protocol. On Unix the
+daemon binds a stream socket at `PATH` with mode 0600. Connect with
+`lrctl`, `socat - UNIX-CONNECT:/run/lr-daemon.api` or `nc -U`.
+On Windows, connect with `lrctl` using a named pipe. The daemon
+accepts a full pipe name (`\\.\pipe\<name>`) or uses the last
+component of `PATH` as the pipe name. On Unix the daemon removes the
+socket file before binding and again on `shutdown`.
 
 The default socket path used by `lrctl` is `/run/lr-daemon.api`. The
 daemon announces its own path at startup:
