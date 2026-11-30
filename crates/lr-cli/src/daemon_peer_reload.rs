@@ -20,10 +20,13 @@
 //!   session handles and swaps. Sessions whose import policy may have
 //!   changed are soft-reconfigured (`soft_reconfig_inbound`) — the
 //!   BIRD `configure` behaviour — instead of restarted.
-//! - **The listener is one unit.** A listen-address change or a
-//!   change of the armed session-auth set replaces the listener
-//!   socket: the reactor detaches and drops the old one, the reload
-//!   binds and arms the fresh socket and re-attaches it.
+//! - **The listener is one unit.** A listen-address change or a change
+//!   of the armed session-auth set replaces the listener socket: the
+//!   reload builds and arms the fresh socket first — while the old one
+//!   still serves, whenever the fresh port is free — and the reactor's
+//!   attach step swaps the two in one go. A same-address re-arm closes
+//!   the old socket before the bind; a failure in that window restores
+//!   the previous listener rather than leaving the daemon deaf.
 //! - **BFD sessions are per-peer units** driven through the
 //!   supervisor's command channel; the `[bfd]` timer triple re-points
 //!   every session through `BfdSession::update_timers` (RFC 5880
@@ -1098,18 +1101,18 @@ impl BgpReloadContext {
         }
 
         // Listener replacement (bind-address change or armed-auth
-        // change): detach the old socket, bind + arm the fresh one,
-        // re-attach. Inbound connections are refused for the window.
+        // change): the fresh socket is built and armed before the old
+        // one is touched wherever possible, and the attach swaps the
+        // two in one reactor step. A same-address re-arm needs the old
+        // socket closed first; a failure in that window restores the
+        // previous listener instead of leaving the daemon deaf.
         if plan.replace_listener {
             if let Some(addr) = fresh.listen_addr.clone() {
                 match self.replace_listener(&addr, fresh) {
                     Ok(()) => lines.push(format!(
                         "reload: listener replaced on {addr} (auth re-armed)"
                     )),
-                    Err(e) => lines.push(format!(
-                        "reload: listener replacement failed ({e}) — \
-                         the previous listener keeps serving"
-                    )),
+                    Err(e) => lines.push(format!("reload: listener replacement failed ({e})")),
                 }
             } else if self.reactor.detach_listener().is_ok() {
                 // The fresh config dropped --listen: the listener goes.
@@ -1122,13 +1125,111 @@ impl BgpReloadContext {
         Ok(lines)
     }
 
-    /// Detach, rebind and re-attach the listener with freshly armed
-    /// auth and GTSM filters.
+    /// Swap the listening socket: build and arm the fresh listener
+    /// with the fresh config's auth and GTSM filters, then hand it to
+    /// the reactor — the attach replaces the previous listener in one
+    /// reactor step, so a moved listen address never has a window
+    /// with no listener.
+    ///
+    /// A same-address replacement (an auth re-arm) cannot bind while
+    /// the old socket still holds the port; that shape detaches first,
+    /// and a failure after the detach restores the previous listener
+    /// from its recorded address and auth set, so a failed reload
+    /// leaves the daemon serving instead of deaf. Only when the
+    /// restore itself fails does the daemon end up with no listener,
+    /// and the returned error says so.
     fn replace_listener(&self, addr: &str, fresh: &DaemonConfig) -> Result<(), String> {
-        self.reactor.detach_listener()?;
         let sockaddr = resolve(addr).ok_or_else(|| format!("cannot resolve {addr}"))?;
-        // The old socket is closed by the detach; a racing process can
-        // steal the port — retry a bounded number of times.
+        let old_addr = self.listen_addr.lock().unwrap().clone();
+        let old_auth = self.armed_auth.lock().unwrap().clone();
+        if old_addr.as_deref() != Some(addr) {
+            // The listen address moved (or the listener is new): the
+            // fresh port is free, so build the fresh listener while
+            // the old one still serves. A port another process holds
+            // falls through to the swap path below — the build will
+            // fail after the detach too, and the restore there keeps
+            // the old address serving.
+            if let Ok((l, inbound_auth)) = self.bind_armed_listener(sockaddr, fresh) {
+                return self.attach_replacement(l, addr, inbound_auth);
+            }
+        }
+        // Same-address path (an auth re-arm) — the old socket must
+        // close before the fresh one can bind the port. A failure from
+        // here on restores the previous listener from its recorded
+        // address and auth set, so the daemon keeps serving instead of
+        // going deaf; only a failed restore leaves it without a
+        // listener.
+        self.reactor.detach_listener()?;
+        match self.bind_armed_listener(sockaddr, fresh) {
+            Ok((l, inbound_auth)) => self.attach_replacement(l, addr, inbound_auth),
+            Err(e) => {
+                let restored_addr: Option<String> = old_addr
+                    .as_deref()
+                    .filter(|prev| self.restore_listener(prev, &old_auth, fresh))
+                    .map(str::to_string);
+                match restored_addr {
+                    Some(prev) => Err(format!(
+                        "{e} — the previous listener was restored on {prev}"
+                    )),
+                    None => Err(format!(
+                        "{e} — the daemon has no listener now; inbound connections \
+                         are refused until a reload binds one"
+                    )),
+                }
+            }
+        }
+    }
+
+    /// Re-bind and re-attach the listener that served before a failed
+    /// replacement: the recorded address, the recorded auth set, the
+    /// GTSM filter from the config being applied, the inbound gate.
+    /// Best effort — when this fails too, the caller reports the daemon
+    /// as deaf (there is nothing left to serve on).
+    fn restore_listener(&self, prev: &str, old_auth: &TcpAuth, fresh: &DaemonConfig) -> bool {
+        let Some(sockaddr) = resolve(prev) else {
+            return false;
+        };
+        // A bounded retry: the failed replacement's bind window is
+        // short, but another process may still have grabbed the port.
+        for _ in 0..5 {
+            let Ok(l) = bind_tcp_reuse(sockaddr) else {
+                std::thread::sleep(Duration::from_millis(100));
+                continue;
+            };
+            if lr_osroute::tcp_auth::arm_listener(&l, old_auth).is_err() {
+                return false;
+            }
+            let inbound_gtsm = {
+                let registry = self.registry.read().unwrap();
+                listener_gtsm(fresh, &registry)
+            };
+            if !inbound_gtsm.is_disabled()
+                && lr_osroute::gtsm::arm_listener_gtsm(&l, &inbound_gtsm).is_err()
+            {
+                return false;
+            }
+            if l.set_nonblocking(true).is_err() {
+                return false;
+            }
+            let gate = build_inbound_gate(
+                Arc::clone(&self.registry),
+                self.strict_inbound,
+                Arc::clone(&self.live_sessions),
+            );
+            return self.reactor.attach_listener(l, gate).is_ok();
+        }
+        false
+    }
+
+    /// Bind and arm one listener: the bounded bind retry (a racing
+    /// process can hold the port), the fresh auth set and the GTSM
+    /// filter. Every fallible step of a listener replacement happens
+    /// here, before the old listener is touched.
+    fn bind_armed_listener(
+        &self,
+        sockaddr: std::net::SocketAddr,
+        fresh: &DaemonConfig,
+    ) -> Result<(StdTcpListener, TcpAuth), String> {
         let mut listener: Option<StdTcpListener> = None;
         let mut last_err = String::new();
         for _ in 0..5 {
@@ -1143,7 +1244,7 @@ impl BgpReloadContext {
                 }
             }
         }
-        let l = listener.ok_or_else(|| format!("bind {addr} failed: {last_err}"))?;
+        let l = listener.ok_or_else(|| format!("bind {sockaddr} failed: {last_err}"))?;
         // Arm auth + GTSM from the fresh table, exactly like startup.
         let inbound_auth = {
             let registry = self.registry.read().unwrap();
@@ -1161,6 +1262,20 @@ impl BgpReloadContext {
         }
         l.set_nonblocking(true)
             .map_err(|e| format!("cannot set listener non-blocking: {e}"))?;
+        Ok((l, inbound_auth))
+    }
+
+    /// Register the freshly built listener with the reactor and record
+    /// it as the serving listener. The reactor drops the previous
+    /// listener in the same step that installs this one, so the two
+    /// sockets never overlap for inbound connections beyond the
+    /// submission's queue latency.
+    fn attach_replacement(
+        &self,
+        l: StdTcpListener,
+        addr: &str,
+        inbound_auth: TcpAuth,
+    ) -> Result<(), String> {
         let gate = build_inbound_gate(
             Arc::clone(&self.registry),
             self.strict_inbound,

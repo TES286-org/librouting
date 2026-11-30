@@ -97,6 +97,23 @@ fn wait_log_all(path: &std::path::Path, needles: &[&str]) -> String {
     panic!("log never contained all of {needles:?}; last: {text}");
 }
 
+/// Connect to a loopback port, retrying while the listener's reactor
+/// registration is still in flight (the reload's log line can precede
+/// the reactor thread's processing of the listener submission).
+/// Returns `None` when the deadline passes without a connection.
+fn connect_with_retry(port: u16) -> Option<std::net::TcpStream> {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Ok(s) = std::net::TcpStream::connect(("127.0.0.1", port)) {
+            return Some(s);
+        }
+        if Instant::now() > deadline {
+            return None;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// One listener daemon under test as a BGP neighbour: `--local-as`,
 /// `--router-id`, `--listen`, and an accepted peer AS.
 fn listener_daemon(
@@ -625,5 +642,157 @@ fn sighup_adding_a_peer_leaves_the_incumbent_alone() {
         "the incumbent peer must not see a Cease; log:\n{b_text}"
     );
 
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A SIGHUP that moves the listen address swaps the listener without a
+/// deaf window and without a restart: the fresh socket is built while
+/// the old one still serves, the old port is released, and the new port
+/// accepts inbound connections (an unmatched source is rejected, which
+/// proves the gate is live on the new listener).
+#[test]
+fn sighup_moves_the_listener() {
+    let dir = std::env::temp_dir().join(format!("lr-daemon-pr-listen-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // 18611/18612: this file's own ports, disjoint from the ladder the
+    // earlier tests document and from every other e2e binary
+    // (daemon_multi_peer owns 18601, daemon_multi_protocol 18696+).
+    let port_old = 18611u16;
+    let port_new = 18612u16;
+
+    let conf = dir.join("a.toml");
+    std::fs::write(
+        &conf,
+        format!(
+            "[bgp]\n\
+             local_as = 64512\n\
+             peer_as = 64513\n\
+             router_id = \"10.0.0.1\"\n\
+             listen_addr = \"127.0.0.1:{port_old}\"\n\n\
+             [[peer]]\n\
+             name = \"never-matches\"\n\
+             address = \"127.0.0.99\"\n"
+        ),
+    )
+    .unwrap();
+    let mut a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "listen-a");
+    wait_log_all(&a.log, &["listening on"]);
+
+    // Move the listener: same peer table, new listen address.
+    std::fs::write(
+        &conf,
+        format!(
+            "[bgp]\n\
+             local_as = 64512\n\
+             peer_as = 64513\n\
+             router_id = \"10.0.0.1\"\n\
+             listen_addr = \"127.0.0.1:{port_new}\"\n\n\
+             [[peer]]\n\
+             name = \"never-matches\"\n\
+             address = \"127.0.0.99\"\n"
+        ),
+    )
+    .unwrap();
+    a.signal(SIGHUP);
+    wait_log_all(
+        &a.log,
+        &[&format!(
+            "reload: listener replaced on 127.0.0.1:{port_new}"
+        )],
+    );
+
+    // The new port serves: an inbound connection from 127.0.0.1 matches
+    // no configured peer (the only peer expects 127.0.0.99), so the
+    // gate rejects it — proof the listener is attached and armed.
+    let sock = connect_with_retry(port_new).expect("the fresh listener must accept connections");
+    wait_log_all(&a.log, &["rejected: no configured peer matches"]);
+    drop(sock);
+
+    // The old port is released: nothing listens there any more.
+    let old = connect_with_retry(port_old);
+    assert!(
+        old.is_none(),
+        "the previous listener's port must be released after the swap"
+    );
+
+    // No restart happened: the startup banner appears exactly once.
+    let text = std::fs::read_to_string(&a.log).unwrap_or_default();
+    assert_eq!(
+        text.matches("librouting daemon (lr-daemon)").count(),
+        1,
+        "the daemon must not restart on a listener move; log:\n{text}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A listener replacement whose fresh port cannot be bound (another
+/// process holds it) fails the reload's apply step and RESTORES the
+/// previous listener: the daemon keeps serving on the old address
+/// instead of going deaf, and the log says which of the two happened.
+#[test]
+fn sighup_listener_rebind_failure_restores_service() {
+    let dir = std::env::temp_dir().join(format!("lr-daemon-pr-lfail-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // 18621/18622: this file's own ports (see `sighup_moves_the_listener`).
+    let port_old = 18621u16;
+    let port_held = 18622u16;
+
+    let conf = dir.join("a.toml");
+    std::fs::write(
+        &conf,
+        format!(
+            "[bgp]\n\
+             local_as = 64512\n\
+             peer_as = 64513\n\
+             router_id = \"10.0.0.1\"\n\
+             listen_addr = \"127.0.0.1:{port_old}\"\n\n\
+             [[peer]]\n\
+             name = \"never-matches\"\n\
+             address = \"127.0.0.99\"\n"
+        ),
+    )
+    .unwrap();
+    let mut a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "lfail-a");
+    wait_log_all(&a.log, &["listening on"]);
+
+    // Hold the fresh port with a foreign listener — the daemon's
+    // rebind (SO_REUSEADDR cannot share a live LISTEN socket) fails.
+    let squatter = std::net::TcpListener::bind(("127.0.0.1", port_held))
+        .expect("the test must hold the fresh port");
+
+    // Move the listener to the held port: the reload must fail the
+    // replacement and restore the previous listener.
+    std::fs::write(
+        &conf,
+        format!(
+            "[bgp]\n\
+             local_as = 64512\n\
+             peer_as = 64513\n\
+             router_id = \"10.0.0.1\"\n\
+             listen_addr = \"127.0.0.1:{port_held}\"\n\n\
+             [[peer]]\n\
+             name = \"never-matches\"\n\
+             address = \"127.0.0.99\"\n"
+        ),
+    )
+    .unwrap();
+    a.signal(SIGHUP);
+    wait_log_all(
+        &a.log,
+        &[
+            "reload: listener replacement failed",
+            "the previous listener was restored",
+        ],
+    );
+
+    // The previous listener still serves: a fresh inbound connection
+    // reaches the gate on the old port.
+    let sock =
+        connect_with_retry(port_old).expect("the restored listener must still accept connections");
+    wait_log_all(&a.log, &["rejected: no configured peer matches"]);
+    drop(sock);
+
+    drop(squatter);
     let _ = std::fs::remove_dir_all(&dir);
 }
