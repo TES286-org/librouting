@@ -1415,6 +1415,12 @@ received-prefix count over a private socket, and fails when an enabled
 target cannot produce a stable route count and RSS. Nightly CI tests
 BIRD and FRR with a local fixture before replaying the public dump.
 
+### Added — FRR best-path comparison for MRT replay
+
+The benchmark captures FRR's selected IPv4 paths and compares them
+prefix by prefix with the librouting and BIRD MRT dumps. A fixture
+checks that changing a selected path fails both comparisons.
+
 ### Fixed — `lr-mrt::encode_attributes` extended-length form is RFC 4271 §4.3 compliant
 
 `encode_attributes` wrote a `0xff` marker byte before the 2-octet

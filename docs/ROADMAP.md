@@ -109,8 +109,7 @@ ppc64le runner is registered.
 
 ## Tooling and supply chain
 
-**Real-data benchmark: FRR path comparison and live soft reload.**
-Compare FRR's selected paths with the lr-daemon and BIRD dumps.
+**Real-data benchmark: live soft reload.**
 Measure peak resident memory during a live soft reload and memory
 retained after the route count settles. See the
 [replay guide](examples/real_data_benchmark.md) for the live feed and
