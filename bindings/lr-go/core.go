@@ -287,6 +287,27 @@ const (
 	BGPCapLongLivedGracefulRestart = C.LR_BGP_CAP_LONG_LIVED_GRACEFUL_RESTART
 )
 
+// Peer topology role constants (the `role` argument of
+// NewBgpPeerTopology; RFC 4271 §10 for eBGP/iBGP, RFC 5065 for the
+// confederation variants).
+const (
+	PeerRoleEbgp           = C.LR_PEER_ROLE_EBGP
+	PeerRoleIbgp           = C.LR_PEER_ROLE_IBGP
+	PeerRoleConfedExternal = C.LR_PEER_ROLE_CONFED_EXTERNAL
+	PeerRoleConfedInternal = C.LR_PEER_ROLE_CONFED_INTERNAL
+)
+
+// OTC role constants (the `otc_role` argument of NewBgpPeerTopology;
+// RFC 9234 §3).
+const (
+	OtcRoleUnset       = C.LR_OTC_ROLE_UNSET
+	OtcRoleProvider    = C.LR_OTC_ROLE_PROVIDER
+	OtcRoleCustomer    = C.LR_OTC_ROLE_CUSTOMER
+	OtcRolePeer        = C.LR_OTC_ROLE_PEER
+	OtcRoleRouteServer = C.LR_OTC_ROLE_ROUTE_SERVER
+	OtcRoleRsClient    = C.LR_OTC_ROLE_RS_CLIENT
+)
+
 // BgpCapability is an owned handle to one BGP OPEN capability.
 type BgpCapability struct {
 	ptr C.lr_bgp_capability_t

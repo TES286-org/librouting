@@ -310,13 +310,18 @@ def render_param(p: dict, idx: int) -> str:
 
 
 def render_call_arg(p: dict, idx: int, handle: str | None = None) -> str:
+    # `handle` is only information for param rendering; the receiver
+    # itself is consumed by `render_method` (its first handle-typed
+    # parameter becomes `x.ptr`). A LATER parameter that happens to
+    # share the receiver's handle type — `lr_best_path_compare(a, b)`,
+    # `lr_bgp_peer_topology_can_advertise(to, from, ...)` — is a
+    # distinct argument and must keep its own name; it renders through
+    # the regular handle-struct path below (`name.ptr`).
     if "raw" in p:
         return p["raw"]
     name = p.get("name") or f"a{idx}"
     name = sanitize_ident(name)
     c_type = p["type"]
-    if handle is not None and c_type == handle and not p["is_ptr"]:
-        return "x.ptr"
     # For double-pointer out-params (`**C.X`), the caller must pass the
     # address of a pre-allocated `*C.X` variable. We pass the param
     # through directly — cgo accepts this when the parameter is
@@ -385,6 +390,17 @@ def render_method_body(name: str, ret: str, call_args: list[str]) -> str:
     if ret == "void":
         return f"\t{call}"
     if ret == "int32_t":
+        if "compare" in name:
+            # Ordering comparison (-1 = first operand preferred, 0 =
+            # tie, 1 = second preferred): -1 is a legitimate result,
+            # only values below -1 are error codes. The hand-written
+            # BestPathCompare / RouteSelector.Compare wrappers use the
+            # same rc < -1 guard.
+            return (f"\trc := {call}\n"
+                    f"\tif rc < -1 {{\n"
+                    f"\t\treturn 0, fmt.Errorf(\"{name}: %s\", LastError())\n"
+                    f"\t}}\n"
+                    f"\treturn int32(rc), nil")
         return (f"\trc := {call}\n"
                 f"\tif rc < 0 {{\n"
                 f"\t\treturn 0, fmt.Errorf(\"{name}: %s\", LastError())\n"

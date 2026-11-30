@@ -4114,7 +4114,7 @@ func (x *BgpPeerTopology) OtcRole() (uint8, error) {
 }
 
 func (x *BgpPeerTopology) CanAdvertise(from *BgpPeerTopology, route_otc *BgpOtc) (uint8, error) {
-	res := C.lr_bgp_peer_topology_can_advertise(x.ptr, x.ptr, route_otc.ptr)
+	res := C.lr_bgp_peer_topology_can_advertise(x.ptr, from.ptr, route_otc.ptr)
 	return uint8(res), nil
 }
 
@@ -6533,8 +6533,8 @@ func (x *RoaTable) EntryAt(index uintptr, out_addr *C.uint8_t, out_is_ipv6 *C.ui
 }
 
 func (x *Route) BestPathCompareMultipath(b *Route, cfg C.lr_best_path_config_t) (int32, error) {
-	rc := C.lr_best_path_compare_multipath(x.ptr, x.ptr, cfg)
-	if rc < 0 {
+	rc := C.lr_best_path_compare_multipath(x.ptr, b.ptr, cfg)
+	if rc < -1 {
 		return 0, fmt.Errorf("lr_best_path_compare_multipath: %s", LastError())
 	}
 	return int32(rc), nil
@@ -8568,7 +8568,7 @@ func BabelLinkCost(rxcost uint16) (uint32, error) {
 
 func LdpCompareTransportAddrs(a_is_v6 uint8, a *C.uint8_t, b_is_v6 uint8, b *C.uint8_t) (int32, error) {
 	rc := C.lr_ldp_compare_transport_addrs(C.uint8_t(a_is_v6), a, C.uint8_t(b_is_v6), b)
-	if rc < 0 {
+	if rc < -1 {
 		return 0, fmt.Errorf("lr_ldp_compare_transport_addrs: %s", LastError())
 	}
 	return int32(rc), nil
