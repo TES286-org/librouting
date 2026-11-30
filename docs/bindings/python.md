@@ -138,6 +138,30 @@ The `ffi-bindings` job of
 [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) runs both,
 after `cargo build --release -p lr-ffi`.
 
+## Keeping the cdef in step with the header
+
+Unlike the Go and C++ layers, which compile against
+[`include/lr_ffi.h`](../../include/lr_ffi.h) directly, cffi learns the
+struct layouts from the declarations copied into `_ffi.py`'s `_HEADER`
+cdef. That copy is a transcription, so it can drift: a struct whose
+copy drops a trailing inline array makes cffi allocate a buffer
+smaller than the C side writes. Two rules keep it honest:
+
+* after changing a struct in the header, mirror the change in the
+  `_HEADER` cdef (a named `#define` dimension may appear as the
+  resolved number);
+* run the gate before opening the pull request:
+
+  ```sh
+  python3 scripts/abi_cdef_check.py
+  ```
+
+  It re-parses the header and compares every shared struct's ordered
+  field list — names, resolved array dimensions, function pointers.
+  The `abi-export` CI job runs it on every pull request.
+  `bindings/lr-python/tests/test_ffi_layout.py` pins the three structs
+  that carry inline arrays and drives them end to end.
+
 ## API map
 
 | Area | Names |

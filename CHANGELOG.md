@@ -17,6 +17,53 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the Python cdef carries the C structs' inline arrays, and
+the Go wrappers forward their explicit arguments (issue #101)
+
+The Python binding is the one transcription layer between `include/
+lr_ffi.h` and the bindings: the Go and C++ layers compile against the
+real header, but cffi sizes every `ffi.new` buffer from the struct
+declarations copied into `_ffi.py`. Three of those copies had silently
+dropped their trailing inline array — `lr_ospf_spf_route_t` lost
+`next_hops[16]` (256 bytes), `lr_tcp_ao_key_t` lost `key_buf[80]` and
+`lr_ldp_engine_event_t` lost `text[128]` — so a Python embedder
+passing a cffi-allocated struct to `lr_ospf_spf_route_at`,
+`lr_tcp_ao_key_new` or `lr_ldp_engine_take_events` handed the C side a
+buffer far smaller than it writes: heap corruption, not a wrong value.
+The cdef now carries all three arrays, and layout tests pin each
+struct's span.
+
+The root cause sat in `scripts/abi_parse.py`: the value-struct field
+parser accepted only decimal array dimensions, and a field it could
+not read was dropped without a signal. A dimension naming a `#define`
+constant (`next_hops[LR_OSPF_MAX_NEXTHOPS]`), a function-pointer field
+(`lr_filter_context_t`'s eighteen callbacks) — both shapes vanished
+from `scripts/abi.json` and everything generated from it. The parser
+now resolves named dimensions through the header's integer `#define`
+table, records function-pointer fields verbatim, and fails loudly on a
+field it cannot parse instead of emitting a shorter struct. A new
+`scripts/abi_cdef_check.py` gate compares the cdef against a fresh
+header parse — field names, resolved dimensions and function pointers,
+in order — and the `abi-export` CI job runs it on every pull request,
+so the transcription can no longer drift silently.
+
+The Go generator had the mirror-image defect on the argument side:
+`render_call_arg` substituted the receiver (`x.ptr`) for every
+parameter that happened to share the receiver's handle type, so
+`BgpPeerTopology.CanAdvertise` computed `can_advertise(to, to, otc)` —
+the `from` peer was ignored — and `Route.BestPathCompareMultipath`
+compared a route with itself. The same wrapper also treated the
+comparison's legitimate `-1` (first operand preferred) as an error
+code, a shape shared with `LdpCompareTransportAddrs` (RFC 5036
+§2.5.2's `-2`-only error contract). The generator now consumes the
+receiver only at parameter zero, and comparison wrappers pass errors
+only below `-1`, matching the hand-written `BestPathCompare` and
+`RouteSelector.Compare`. Go regression tests drive each wrapper with
+two distinct peers and a LOCAL_PREF-differentiated route pair, and
+fail on the previous output; the peer-role and OTC-role constants the
+generated constructors consume are now exported from the hand-written
+layer.
+
 ### Fixed — the daemon reload batch: soft-reconfiguration admission
 gates, the Babel expiry delta, the listener swap (issue #101)
 

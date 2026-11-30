@@ -2362,6 +2362,7 @@ typedef struct lr_ldp_engine_event_t {
     uint32_t prefix_count;
     struct lr_bytes_t addresses;
     uint32_t address_count;
+    uint8_t text[128]; /* LR_LDP_ENGINE_EVENT_TEXT_MAX */
 } lr_ldp_engine_event_t;
 typedef struct lr_ldp_hello_adjacency_t {
     uint32_t peer_lsr_id;
@@ -2449,6 +2450,7 @@ typedef struct lr_ospf_spf_route_t {
     uint8_t prefix_len;
     uint64_t metric;
     uint32_t next_hop_count;
+    struct lr_ip_addr_t next_hops[16]; /* LR_OSPF_MAX_NEXTHOPS */
     uint32_t border_router;
     uint32_t advertising_router;
 } lr_ospf_spf_route_t;
@@ -2471,6 +2473,7 @@ typedef struct lr_tcp_ao_key_t {
     uint8_t send_id;
     uint8_t recv_id;
     uintptr_t key_len;
+    uint8_t key_buf[80]; /* LR_TCP_AUTH_MAX_KEY_LEN */
 } lr_tcp_ao_key_t;
 lr_babel_update_t lr_babel_update_new(
     uint8_t prefix_len_bits,

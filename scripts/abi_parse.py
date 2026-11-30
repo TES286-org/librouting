@@ -220,7 +220,32 @@ def _is_opaque_marker_struct(body: str) -> bool:
     return bool(re.match(r"^uint8_t\s+_private\s*\[\d+\]\s*;?\s*$", body))
 
 
+def integer_defines(text: str) -> dict[str, int]:
+    """Map every ``#define LR_*`` whose value is a bare integer to that
+    integer. Array dimensions in the header name their size through
+    these constants (``next_hops[LR_OSPF_MAX_NEXTHOPS]``), so the
+    struct parser needs them resolved to emit a faithful layout."""
+    out: dict[str, int] = {}
+    for d in collect_defines(_strip_comments(text)):
+        try:
+            out[d["name"]] = int(d["value"], 0)
+        except ValueError:
+            continue
+    return out
+
+
+# A function-pointer field: `ret (*name)(params)`. The parameter list
+# allows one level of nested parentheses so `void (*cb)(int (*f)(void))`
+# also parses. Whitespace-insensitive (fields wrap across lines).
+FN_PTR_FIELD = re.compile(
+    r"^(?P<ret>[A-Za-z_][\w \t\*]*?)\s*\(\s*\*\s*(?P<name>\w+)\s*\)\s*"
+    r"\((?P<params>[^()]*(?:\([^()]*\)[^()]*)*)\)\s*$",
+    re.DOTALL,
+)
+
+
 def collect_value_structs(text: str) -> dict[str, dict]:
+    defines = integer_defines(text)
     out: dict[str, dict] = {}
     for m in VALUE_STRUCT_TYPEDEF.finditer(text):
         body = m.group("body")
@@ -235,18 +260,49 @@ def collect_value_structs(text: str) -> dict[str, dict]:
             if not field_line:
                 continue
             fm = re.match(
-                r"^(?P<type>[A-Za-z_][A-Za-z0-9_ *\[\]]+?)\s*\b(?P<name>\w+)(?:\[(?P<n>\d+)\])?\s*$",
+                r"^(?P<type>[A-Za-z_][A-Za-z0-9_ *\[\]]+?)\s*\b(?P<name>\w+)(?:\[(?P<n>\w+)\])?\s*$",
                 field_line, re.DOTALL)
-            if not fm:
+            if fm:
+                ftype = fm.group("type").strip()
+                fname = fm.group("name")
+                arr = fm.group("n")
+                if arr is not None:
+                    try:
+                        dim = int(arr, 0)
+                    except ValueError:
+                        if arr not in defines:
+                            raise ValueError(
+                                f"array dimension {arr!r} of {handle}.{fname} "
+                                "is not a decimal literal and has no integer "
+                                "#define in the header") from None
+                        dim = defines[arr]
+                else:
+                    dim = None
+                fields.append({
+                    "name": fname,
+                    "type": ftype,
+                    "array": dim,
+                })
                 continue
-            ftype = fm.group("type").strip()
-            fname = fm.group("name")
-            arr = fm.group("n")
-            fields.append({
-                "name": fname,
-                "type": ftype,
-                "array": int(arr) if arr is not None else None,
-            })
+            fn = FN_PTR_FIELD.match(field_line)
+            if fn:
+                # Keep the full declaration verbatim: a faithful
+                # cdef transcription needs `ret (*name)(params)`, not
+                # `type name`. `raw` re-renders the field as-is.
+                fields.append({
+                    "name": fn.group("name"),
+                    "type": fn.group("ret").strip(),
+                    "array": None,
+                    "function_pointer": True,
+                    "raw": re.sub(r"\s+", " ", field_line).strip(),
+                })
+                continue
+            # A field the parser cannot read is a field whose bytes
+            # vanish from every generated layout — the exact drift
+            # class this parser exists to prevent. Fail loudly
+            # instead of emitting a shorter struct.
+            raise ValueError(
+                f"cannot parse field of {handle}: {field_line!r}")
         out[handle] = {
             "c_struct": m.group(1),
             "fields": fields,

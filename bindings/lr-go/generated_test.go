@@ -241,3 +241,95 @@ func TestGeneratedBgpOtcLifecycle(t *testing.T) {
 	}
 	o.Free() // idempotent
 }
+
+// TestGeneratedBgpPeerTopologyCanAdvertiseUsesBothPeers pins that the
+// generated wrapper passes its explicit `from` argument to
+// lr_bgp_peer_topology_can_advertise instead of the receiver a second
+// time. The receiver-twice form computed can_advertise(to, to, otc):
+// the `from` peer was ignored, so an iBGP target appeared to refuse an
+// eBGP-learned route (RFC 4271 §10 valley rules never ran with the
+// real second peer). The iBGP full-mesh arm (no reflection without an
+// RR client on either side, RFC 4456 §3) needs two internal peers;
+// the eBGP arm needs from external — only a wrapper that forwards
+// `from` can tell the two apart.
+func TestGeneratedBgpPeerTopologyCanAdvertiseUsesBothPeers(t *testing.T) {
+	to, err := NewBgpPeerTopology(PeerRoleIbgp, 0, 0, OtcRoleUnset)
+	if err != nil {
+		t.Fatalf("NewBgpPeerTopology(iBGP target): %v", err)
+	}
+	defer to.Free()
+	fromIbgp, err := NewBgpPeerTopology(PeerRoleIbgp, 0, 0, OtcRoleUnset)
+	if err != nil {
+		t.Fatalf("NewBgpPeerTopology(iBGP source): %v", err)
+	}
+	defer fromIbgp.Free()
+	fromEbgp, err := NewBgpPeerTopology(PeerRoleEbgp, 0, 0, OtcRoleUnset)
+	if err != nil {
+		t.Fatalf("NewBgpPeerTopology(eBGP source): %v", err)
+	}
+	defer fromEbgp.Free()
+	// An OTC value of 0 is "not set" (RFC 9234 §3), so the OTC gate
+	// stays open and the iBGP reflection rule is the discriminator.
+	otc, err := NewBgpOtc(0)
+	if err != nil {
+		t.Fatalf("NewBgpOtc(0): %v", err)
+	}
+	defer otc.Free()
+
+	got, err := to.CanAdvertise(fromEbgp, otc)
+	if err != nil {
+		t.Fatalf("CanAdvertise(eBGP source): %v", err)
+	}
+	if got != 1 {
+		t.Fatalf("an iBGP target accepts an eBGP-learned route; got %d, want 1", got)
+	}
+	got, err = to.CanAdvertise(fromIbgp, otc)
+	if err != nil {
+		t.Fatalf("CanAdvertise(iBGP source): %v", err)
+	}
+	if got != 0 {
+		t.Fatalf("without an RR client on either side, an iBGP-learned route is not re-advertised (RFC 4456 §3); got %d, want 0", got)
+	}
+}
+
+// TestGeneratedRouteBestPathCompareMultipathUsesBothRoutes pins that
+// the generated wrapper forwards its explicit `b` argument to
+// lr_best_path_compare_multipath. The receiver-twice form compared the
+// route with itself and always answered "equal". LOCAL_PREF (RFC 4271
+// §9.1.2.2 step (c)(1), higher wins) is a multipath discriminator, so
+// a 200-vs-100 pair must answer "a preferred", never "equal".
+func TestGeneratedRouteBestPathCompareMultipathUsesBothRoutes(t *testing.T) {
+	a, err := NewRouteV4([4]byte{192, 0, 2, 0}, 24, ProtocolBgp)
+	if err != nil {
+		t.Fatalf("NewRouteV4(a): %v", err)
+	}
+	defer a.Free()
+	if err := a.SetLocalPref(200); err != nil {
+		t.Fatalf("a.SetLocalPref: %v", err)
+	}
+	b, err := NewRouteV4([4]byte{192, 0, 2, 0}, 24, ProtocolBgp)
+	if err != nil {
+		t.Fatalf("NewRouteV4(b): %v", err)
+	}
+	defer b.Free()
+	if err := b.SetLocalPref(100); err != nil {
+		t.Fatalf("b.SetLocalPref: %v", err)
+	}
+
+	cfg := bestPathConfigToC(DefaultBestPathConfig())
+	got, err := a.BestPathCompareMultipath(b, cfg)
+	if err != nil {
+		t.Fatalf("BestPathCompareMultipath: %v", err)
+	}
+	if got != -1 {
+		t.Fatalf("LOCAL_PREF 200 beats 100 under the multipath comparison; got %d, want -1", got)
+	}
+	// The same route against itself stays the equality baseline.
+	same, err := a.BestPathCompareMultipath(a, cfg)
+	if err != nil {
+		t.Fatalf("BestPathCompareMultipath(a, a): %v", err)
+	}
+	if same != 0 {
+		t.Fatalf("a route compares equal with itself; got %d, want 0", same)
+	}
+}

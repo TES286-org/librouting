@@ -40289,6 +40289,11 @@
           "name": "action",
           "type": "int32_t",
           "array": null
+        },
+        {
+          "name": "text",
+          "type": "uint8_t",
+          "array": 128
         }
       ]
     },
@@ -40324,6 +40329,132 @@
           "name": "user_data",
           "type": "void *",
           "array": null
+        },
+        {
+          "name": "bgp_local_pref",
+          "type": "int32_t",
+          "array": null,
+          "function_pointer": true,
+          "raw": "int32_t (*bgp_local_pref)(void *user_data, lr_route_t route, uint32_t *out)"
+        },
+        {
+          "name": "bgp_med",
+          "type": "int32_t",
+          "array": null,
+          "function_pointer": true,
+          "raw": "int32_t (*bgp_med)(void *user_data, lr_route_t route, uint32_t *out)"
+        },
+        {
+          "name": "bgp_next_hop",
+          "type": "int32_t",
+          "array": null,
+          "function_pointer": true,
+          "raw": "int32_t (*bgp_next_hop)(void *user_data, lr_route_t route, int32_t *out_is_v6, uint8_t *out)"
+        },
+        {
+          "name": "bgp_as_path",
+          "type": "int64_t",
+          "array": null,
+          "function_pointer": true,
+          "raw": "int64_t (*bgp_as_path)(void *user_data, lr_route_t route, uint32_t *out, uintptr_t cap)"
+        },
+        {
+          "name": "bgp_communities",
+          "type": "int64_t",
+          "array": null,
+          "function_pointer": true,
+          "raw": "int64_t (*bgp_communities)(void *user_data, lr_route_t route, uint64_t *out, uintptr_t cap)"
+        },
+        {
+          "name": "bgp_large_communities",
+          "type": "int64_t",
+          "array": null,
+          "function_pointer": true,
+          "raw": "int64_t (*bgp_large_communities)(void *user_data, lr_route_t route, uint32_t *out, uintptr_t cap)"
+        },
+        {
+          "name": "bgp_ext_communities",
+          "type": "int64_t",
+          "array": null,
+          "function_pointer": true,
+          "raw": "int64_t (*bgp_ext_communities)(void *user_data, lr_route_t route, struct lr_ext_comm_t *out, uintptr_t cap)"
+        },
+        {
+          "name": "bgp_origin",
+          "type": "int32_t",
+          "array": null,
+          "function_pointer": true,
+          "raw": "int32_t (*bgp_origin)(void *user_data, lr_route_t route, uint8_t *out)"
+        },
+        {
+          "name": "roa_state",
+          "type": "uint8_t",
+          "array": null,
+          "function_pointer": true,
+          "raw": "uint8_t (*roa_state)(void *user_data, lr_route_t route)"
+        },
+        {
+          "name": "set_bgp_local_pref",
+          "type": "void",
+          "array": null,
+          "function_pointer": true,
+          "raw": "void (*set_bgp_local_pref)(void *user_data, lr_route_t route, uint32_t value)"
+        },
+        {
+          "name": "set_bgp_med",
+          "type": "void",
+          "array": null,
+          "function_pointer": true,
+          "raw": "void (*set_bgp_med)(void *user_data, lr_route_t route, uint32_t value)"
+        },
+        {
+          "name": "set_bgp_next_hop",
+          "type": "void",
+          "array": null,
+          "function_pointer": true,
+          "raw": "void (*set_bgp_next_hop)(void *user_data, lr_route_t route, int32_t is_v6, const uint8_t *addr)"
+        },
+        {
+          "name": "bgp_as_path_prepend",
+          "type": "void",
+          "array": null,
+          "function_pointer": true,
+          "raw": "void (*bgp_as_path_prepend)(void *user_data, lr_route_t route, uint32_t asn)"
+        },
+        {
+          "name": "bgp_communities_add",
+          "type": "void",
+          "array": null,
+          "function_pointer": true,
+          "raw": "void (*bgp_communities_add)(void *user_data, lr_route_t route, uint32_t asn, uint16_t value)"
+        },
+        {
+          "name": "set_bgp_communities",
+          "type": "void",
+          "array": null,
+          "function_pointer": true,
+          "raw": "void (*set_bgp_communities)(void *user_data, lr_route_t route, const uint64_t *items, uintptr_t count)"
+        },
+        {
+          "name": "set_bgp_as_path",
+          "type": "void",
+          "array": null,
+          "function_pointer": true,
+          "raw": "void (*set_bgp_as_path)(void *user_data, lr_route_t route, const uint32_t *seq, uintptr_t count)"
+        },
+        {
+          "name": "set_bgp_large_communities",
+          "type": "void",
+          "array": null,
+          "function_pointer": true,
+          "raw": "void (*set_bgp_large_communities)(void *user_data, lr_route_t route, const uint32_t *triples, uintptr_t count)"
+        },
+        {
+          "name": "set_bgp_ext_communities",
+          "type": "void",
+          "array": null,
+          "function_pointer": true,
+          "raw": "void (*set_bgp_ext_communities)(void *user_data, lr_route_t route, const struct lr_ext_comm_t *items, uintptr_t count)"
         }
       ]
     },
@@ -40356,6 +40487,11 @@
           "array": null
         },
         {
+          "name": "kind_text",
+          "type": "uint8_t",
+          "array": 32
+        },
+        {
           "name": "local_as",
           "type": "uint32_t",
           "array": null
@@ -40364,6 +40500,11 @@
           "name": "peer_as",
           "type": "uint32_t",
           "array": null
+        },
+        {
+          "name": "state_text",
+          "type": "uint8_t",
+          "array": 32
         },
         {
           "name": "established",
@@ -40739,6 +40880,11 @@
           "name": "address_count",
           "type": "uint32_t",
           "array": null
+        },
+        {
+          "name": "text",
+          "type": "uint8_t",
+          "array": 128
         }
       ]
     },
@@ -41116,6 +41262,11 @@
           "array": null
         },
         {
+          "name": "next_hops",
+          "type": "struct lr_ip_addr_t",
+          "array": 16
+        },
+        {
           "name": "border_router",
           "type": "uint32_t",
           "array": null
@@ -41204,6 +41355,11 @@
           "name": "key_len",
           "type": "uintptr_t",
           "array": null
+        },
+        {
+          "name": "key_buf",
+          "type": "uint8_t",
+          "array": 80
         }
       ]
     },
