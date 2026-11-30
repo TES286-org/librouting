@@ -6450,8 +6450,10 @@ impl DefaultRouter {
     fn redistribute_route(&mut self, route: &Route) {
         // Terminate the apply_selection → redistribute_route feedback
         // loop: a stored copy is locally originated (proto 2), so it
-        // outranks the peer path that produced it, becomes the Loc-RIB
-        // best and re-enters this function with the copy itself. The
+        // outranks the peer path that produced it (the bestpath
+        // local-route step, FRR's `bgp_path_info_cmp` step 3 — not the
+        // incidental empty AS_PATH), becomes the Loc-RIB best and
+        // re-enters this function with the copy itself. The
         // copy is the engine's own output — re-running it through the
         // pipes would be a feedback cycle. The `unchanged` guard in the
         // BGP arm below is not sufficient on its own: under

@@ -636,27 +636,32 @@ extensions:
 
 1. Weight (vendor-specific; set through policy).
 2. LOCAL_PREF (iBGP only; eBGP is approximated as 100).
-3. AS_PATH length. An AS_SET counts as 1 (RFC 4271 §9.1.2.2(a)) and
+3. Locally originated paths (`RouteOrigin::proto == 2`: network
+   origination, aggregates, redistribution copies) over learned paths —
+   FRR's bestpath step 3. BIRD never locally originates into the peer
+   comparison, so the step exists only in the FRR-shaped model.
+4. AS_PATH length. An AS_SET counts as 1 (RFC 4271 §9.1.2.2(a)) and
    confederation segments are not counted (RFC 5065 §5.3(3)) unless
    `count_confed_in_path_len`.
-4. ORIGIN (IGP < EGP < INCOMPLETE).
-5. MED, only when the routes share a neighboring AS, unless
+5. ORIGIN (IGP < EGP < INCOMPLETE).
+6. MED, only when the routes share a neighboring AS, unless
    `always_compare_med`.
-6. eBGP over iBGP, unless `prefer_externals = false`.
-7. Lowest IGP metric to NEXT_HOP (caller-supplied).
-8. NEXT_HOP equal to the peer address.
-9. Oldest route, only when `deterministic_router_id = false`.
-10. Lowest ORIGINATOR_ID (RFC 5004).
-11. Shortest CLUSTER_LIST (RFC 4456).
-12. Lowest peer IP or peer id.
+7. eBGP over iBGP, unless `prefer_externals = false`.
+8. Lowest IGP metric to NEXT_HOP (caller-supplied).
+9. NEXT_HOP equal to the peer address.
+10. Oldest route, only when `deterministic_router_id = false`.
+11. Lowest ORIGINATOR_ID (RFC 5004).
+12. Shortest CLUSTER_LIST (RFC 4456).
+13. Lowest peer IP or peer id.
 
-`multipath()` collects every route that ties on steps 1 through 7 plus
-the cluster-list step 11. The ORIGINATOR_ID (step 10) and peer-id
-(step 12) tiebreakers order the best-path selection but never deny
+`multipath()` collects every route that ties on steps 1 through 8 plus
+the cluster-list step 12. The ORIGINATOR_ID (step 11) and peer-id
+(step 13) tiebreakers order the best-path selection but never deny
 multipath candidacy — FRR's multipath equality is decided ahead of its
 router-id step, and with the peer BGP Identifier every learned route
 carries, gating on it would keep eBGP ECMP from ever forming across two
-peers. `multipath_relax = true` allows mixing neighbors.
+peers. A locally originated path (step 3) is never multipath-equal to a
+learned one. `multipath_relax = true` allows mixing neighbors.
 
 ## BGP topology
 

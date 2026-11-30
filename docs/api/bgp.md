@@ -242,6 +242,13 @@ only — a minimum-TTL filter on the connector drops the SYN-ACK.
 - `BestPathConfig::deterministic_router_id` (default true) is the
   inverse of FRR's `bgp bestpath compare-routerid`: true means lowest
   router ID wins (RFC 5004), false means oldest route wins.
+- Locally originated paths (`RouteOrigin::proto == 2` — network
+  origination, aggregates, redistribution copies) are preferred over
+  learned paths right after LOCAL_PREF, matching FRR's bestpath step 3.
+  A local route whose route-map prepended AS numbers, or an aggregate
+  whose AS_SET gives it path length 1, still beats a shorter learned
+  path. BIRD locally originates outside the peer comparison, so the
+  step has no BIRD counterpart.
 - A maximum-prefix breach fires `RouterEvent::MaxPrefixThreshold` at the
   percentage and `RouterEvent::MaxPrefixExceeded` at the limit; the
   `Teardown` and `Restart` actions send a CEASE NOTIFICATION.

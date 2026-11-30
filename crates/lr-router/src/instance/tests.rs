@@ -1546,6 +1546,77 @@ fn originate_family_with_route_map_prepend_as_applied_before_install() {
     r.unoriginate(&key);
 }
 
+/// The bestpath local-route step at the reselect seam: an originated
+/// path (`RouteOrigin::proto == 2`) whose route-map prepended AS
+/// numbers stays the Loc-RIB best when the same prefix is learned
+/// from a peer with a shorter path. Before the step existed the
+/// learned path won on AS_PATH length and the originated network went
+/// dark in the Loc-RIB until its own re-announcement.
+#[test]
+fn originated_route_beats_learned_path_with_shorter_as_path() {
+    let (mut a, a_session, mut b, b_session) = ebgp_pair();
+    establish(&mut a, a_session, &mut b, b_session);
+    let prefix = Prefix::new_v4([198, 51, 100, 0], 24);
+
+    // a originates the prefix with three prepended ASes (the
+    // `network PREFIX route-map NAME` shape whose sets prepend the
+    // local path).
+    use lr_policy::action::SetAction;
+    let mut rm = lr_policy::RouteMap::new();
+    rm.push(lr_policy::RouteMapEntry {
+        matches: Vec::new(),
+        sets: vec![
+            SetAction::PrependAs(Asn(64512)),
+            SetAction::PrependAs(Asn(64512)),
+            SetAction::PrependAs(Asn(64512)),
+        ],
+        verdict: Some(true),
+    });
+    a.originate_family_with_route_map(
+        prefix,
+        NlriFamily::IPV4_UNICAST,
+        Some(IpAddr::V4([192, 0, 2, 1])),
+        &rm,
+        &AllMatchResolver,
+    )
+    .expect("permit installs the route");
+
+    // b originates the same prefix toward a: a learns a 1-AS path.
+    b.originate(prefix, Some(IpAddr::V4([192, 0, 2, 10])));
+    let advertisement = b.drain_output(b_session);
+    assert!(!advertisement.is_empty());
+    a.feed_input(a_session, &advertisement).unwrap();
+
+    let best = a
+        .rib_snapshot()
+        .into_iter()
+        .find(|r| r.key.prefix == prefix)
+        .expect("the prefix stays in the Loc-RIB");
+    assert_eq!(
+        best.origin.proto, 2,
+        "the locally originated path stays the Loc-RIB best despite its longer AS_PATH"
+    );
+
+    // And the learned path still falls back when the origination is
+    // withdrawn — the reselect keeps the peer contribution.
+    let originated_key = a
+        .originated
+        .keys()
+        .find(|k| k.prefix == prefix)
+        .cloned()
+        .unwrap();
+    a.unoriginate(&originated_key);
+    let best = a
+        .rib_snapshot()
+        .into_iter()
+        .find(|r| r.key.prefix == prefix)
+        .expect("the learned path takes over");
+    assert_eq!(
+        best.origin.proto, 0,
+        "withdrawing the origination falls back to the learned path"
+    );
+}
+
 #[test]
 fn originate_family_with_route_map_next_hop_v6_unaffected_by_route_map() {
     // The route-map's `set` actions do not touch the family; an IPv6
