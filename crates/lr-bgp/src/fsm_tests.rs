@@ -2928,3 +2928,177 @@ fn unsolicited_messages_trigger_fsm_error() {
         "Established + OPEN",
     );
 }
+
+/// RFC 4271 §8.2.2 (OpenSent) accepts only OPEN and NOTIFICATION;
+/// §8.2.3 (OpenConfirm) accepts only KEEPALIVE and NOTIFICATION.
+/// RFC 2918 §2 forbids ROUTE-REFRESH before Established. A KEEPALIVE
+/// arriving in OpenSent (a peer that skipped the OPEN exchange) or a
+/// ROUTE-REFRESH arriving in OpenSent or OpenConfirm is a Finite
+/// State Machine Error (Error Code 5, Subcode 0). Without the new
+/// arms the catch-all `(s, _) => s` silently swallowed the
+/// misbehaviour — the four-minute OpenSent HoldTimer or the
+/// negotiated hold time was the only signal.
+#[test]
+fn misplaced_keepalive_and_route_refresh_trigger_fsm_error() {
+    use crate::message::route_refresh::RouteRefresh;
+    use lr_core::nlri::NlriFamily;
+
+    fn assert_fsm_error(p: &mut BgpPeer, msg: BgpMessage, label: &str) {
+        let _ = p.drain_outgoing();
+        let actions = p.step(BgpEvent::Message(msg));
+        assert_eq!(p.state(), BgpState::Idle, "{label}: FSM goes Idle");
+        assert!(
+            actions.iter().any(|a| matches!(a, BgpAction::Close)),
+            "{label}: Close action emitted"
+        );
+        let out = p.drain_outgoing();
+        assert_eq!(out[18], 3, "{label}: NOTIFICATION");
+        assert_eq!(out[19], BgpErrorCode::FsmError as u8, "{label}: code 5");
+        assert_eq!(out[20], 0, "{label}: subcode 0");
+    }
+
+    // OpenSent + KEEPALIVE: a peer that skipped the OPEN exchange.
+    let mut a = BgpPeer::new(PeerConfig::new(
+        Asn(64512),
+        Asn(64513),
+        RouterId::from_v4([10, 0, 0, 1]),
+    ));
+    a.step(BgpEvent::ManualStart);
+    a.step(BgpEvent::TransportOpen);
+    assert_eq!(a.state(), BgpState::OpenSent);
+    assert_fsm_error(
+        &mut a,
+        BgpMessage::Keepalive(crate::message::Keepalive),
+        "OpenSent + KEEPALIVE",
+    );
+
+    // OpenSent + ROUTE-REFRESH.
+    let mut a = BgpPeer::new(PeerConfig::new(
+        Asn(64512),
+        Asn(64513),
+        RouterId::from_v4([10, 0, 0, 1]),
+    ));
+    a.step(BgpEvent::ManualStart);
+    a.step(BgpEvent::TransportOpen);
+    assert_eq!(a.state(), BgpState::OpenSent);
+    assert_fsm_error(
+        &mut a,
+        BgpMessage::RouteRefresh(RouteRefresh::new(NlriFamily::IPV4_UNICAST)),
+        "OpenSent + ROUTE-REFRESH",
+    );
+
+    // OpenConfirm + ROUTE-REFRESH: reach OpenConfirm by feeding OPEN.
+    let mut a = BgpPeer::new(PeerConfig::new(
+        Asn(64512),
+        Asn(64513),
+        RouterId::from_v4([10, 0, 0, 1]),
+    ));
+    let mut b = BgpPeer::new(PeerConfig::new(
+        Asn(64513),
+        Asn(64512),
+        RouterId::from_v4([10, 0, 0, 2]),
+    ));
+    a.step(BgpEvent::ManualStart);
+    a.step(BgpEvent::TransportOpen);
+    b.step(BgpEvent::ManualStart);
+    b.step(BgpEvent::TransportOpen);
+    let _a_open = a.drain_outgoing();
+    let b_open = b.drain_outgoing();
+    a.feed_bytes(&b_open).unwrap();
+    assert_eq!(a.state(), BgpState::OpenConfirm);
+    let _ = a.drain_outgoing();
+    assert_fsm_error(
+        &mut a,
+        BgpMessage::RouteRefresh(RouteRefresh::new(NlriFamily::IPV4_UNICAST)),
+        "OpenConfirm + ROUTE-REFRESH",
+    );
+}
+
+/// RFC 4271 §8 + §4.4: when the negotiated hold time is zero, the
+/// HoldTimer and KeepaliveTimer are not started. The OpenSent entry
+/// armed a four-minute HoldTimer (RFC 4271 §8.2.1.5 + §10.2) to bound
+/// the OPEN wait; the negotiated value must supersede it. Without an
+/// explicit `CancelTimer(HOLD)` the four-minute entry survives into
+/// OpenConfirm and Established — `TimerQueue::arm` is pure push, not
+/// replace — and fires `(Established, TimerHoldExpired)` exactly 240
+/// seconds after transport open, tearing down every hold-time-0
+/// session in direct violation of §8.
+#[test]
+fn opensent_hold_timer_is_cancelled_when_negotiated_hold_time_is_zero() {
+    let mut cfg_a = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    cfg_a.hold_time = 0;
+    let mut a = BgpPeer::new(cfg_a);
+    let mut b = BgpPeer::new(PeerConfig::new(
+        Asn(64513),
+        Asn(64512),
+        RouterId::from_v4([10, 0, 0, 2]),
+    ));
+    a.step(BgpEvent::ManualStart);
+    let transport_actions = a.step(BgpEvent::TransportOpen);
+    assert_eq!(a.state(), BgpState::OpenSent);
+    // The four-minute HoldTimer is armed on OpenSent entry.
+    assert!(transport_actions.iter().any(|a| matches!(
+        a,
+        BgpAction::SetTimer(id, spec)
+            if *id == timer_ids::HOLD && spec.after_ms == 4 * 60 * 1000
+    )));
+    // Drive B through ManualStart/TransportOpen so B emits a real OPEN
+    // (hold_time = 90, the default). A's configured hold_time = 0, so
+    // the negotiated value is min(90, 0) = 0.
+    b.step(BgpEvent::ManualStart);
+    b.step(BgpEvent::TransportOpen);
+    let _a_open = a.drain_outgoing();
+    let b_open = b.drain_outgoing();
+    let open_actions = a.feed_bytes(&b_open).unwrap();
+    assert_eq!(a.state(), BgpState::OpenConfirm);
+    // The OpenSent HoldTimer must be cancelled — the negotiated hold
+    // time of zero means no HoldTimer at all (RFC 4271 §4.4/§8). A
+    // bare SetTimer would not replace the existing entry.
+    assert!(
+        open_actions
+            .iter()
+            .any(|a| matches!(a, BgpAction::CancelTimer(id) if *id == timer_ids::HOLD)),
+        "OpenSent HoldTimer must be cancelled on OPEN receipt when \
+         negotiated hold time is zero: {open_actions:?}"
+    );
+    // And no fresh HOLD SetTimer may be armed for hold-time-0.
+    assert!(
+        !open_actions.iter().any(|a| matches!(
+            a,
+            BgpAction::SetTimer(id, _) if *id == timer_ids::HOLD
+        )),
+        "hold-time-0 sessions must not arm a HoldTimer in OpenConfirm: \
+         {open_actions:?}"
+    );
+}
+
+/// draft-ietf-idr-bgp-bfd-strict-mode-19 §8.5.1: when BFD releases an
+/// `OpenSentBfdUpPending` session whose negotiated hold time is zero,
+/// the OpenSent large-value HoldTimer (RFC 4271 §8.2.1.5) must be
+/// cancelled. The BFD pending wait happened under that timer; once BFD
+/// is Up the OpenConfirm transition has no use for it, and a hold-time-0
+/// session must carry no HoldTimer into Established (RFC 4271 §4.4/§8).
+/// Same shape as the main OPEN path's regression test above.
+#[test]
+fn leave_bfd_pending_cancels_opensent_hold_timer_on_zero_hold_time() {
+    let (mut a, mut b) = bfd_strict_pair(0);
+    open_with_bfd_down(&mut a, &mut b);
+    assert!(a.bfd_pending());
+
+    let actions = a.step(BgpEvent::Bfd(BfdState::Up));
+    assert_eq!(a.state(), BgpState::OpenConfirm);
+    assert!(
+        actions
+            .iter()
+            .any(|a| matches!(a, BgpAction::CancelTimer(id) if *id == timer_ids::HOLD)),
+        "leave_bfd_pending must cancel the OpenSent HoldTimer when the \
+         negotiated hold time is zero: {actions:?}"
+    );
+    assert!(
+        !actions
+            .iter()
+            .any(|a| matches!(a, BgpAction::SetTimer(id, _) if *id == timer_ids::HOLD)),
+        "hold-time-0 sessions must not arm a HoldTimer on BFD release: \
+         {actions:?}"
+    );
+}
