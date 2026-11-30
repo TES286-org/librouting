@@ -17,6 +17,53 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the daemon reload batch: soft-reconfiguration admission
+gates, the Babel expiry delta, the listener swap (issue #101)
+
+Three defects in the reload and runtime plumbing, each confirmed against
+the primary reference before fixing, each with a regression test verified
+to fail on the previous code.
+
+`soft_reconfig_inbound` re-ran only the import hook chain against the
+retained pre-policy Adj-RIB-In, on the theory that the RFC 8212 check,
+the safety net and `enforce-first-as` are invariant under a policy
+change. They are not: the RFC 8212 gate reads the session's live
+policy declaration, so removing a peer's import policy and soft
+re-configuring left the peer's routes flowing — RFC 8212 §3 keeps routes
+from a policy-less external peer out of the decision process. The
+safety net is likewise runtime state (`set_safety_net` is a public API
+the daemon itself uses), so a re-armed net never rejected the retained
+routes it newly matched. The admission gates now run as a shared step of
+the live import path and the soft-reconfiguration path — the same walk
+FRR's `clear soft in` takes, feeding every stored Adj-RIB-In entry back
+through `bgp_update`, which carries the full gate set. Router-level
+regression tests pin both directions: a policy-less soft reconfig drops
+the retained routes, a re-declared policy re-imports them, and a
+re-armed safety net rejects what it now matches.
+
+The Babel expiry sweep (`babel_gc`) returned its `diff` delta only when
+the delta carried withdrawals; an install-only delta — a neighbour's
+routes re-entering the feasible set, a metric improving when the RTT
+penalty decays past its 180 s validity window — was dropped after
+`diff` had already advanced the published set, so the improved state
+never reached the Loc-RIB. The whole delta now travels. The
+withdrawal reason also names the actual cause (route hold expiry vs. a
+link cost flip to INFINITY) instead of always blaming expiry.
+
+A listener replacement closed the old socket before binding the fresh
+one, so a failed re-bind left the daemon permanently deaf — and the
+reload log claimed "the previous listener keeps serving" while nothing
+listened at all. The fresh socket is now built and armed first, while
+the old one still serves; the reactor's attach step swaps the two in
+one go, so a moved listen address has no window without a listener. A
+same-address re-arm (auth change) still needs the old socket closed
+first, and a failure in that window restores the previous listener
+from its recorded address and auth set — the reload log now says which
+of the two happened. Two end-to-end tests cover the move (the old port
+is released, the new port serves, no daemon restart) and the rebind
+failure (a foreign process holds the fresh port; the previous listener
+is restored and still serves).
+
 ### Fixed — locally originated paths are preferred over learned paths
 in the best-path comparator (issue #101)
 
