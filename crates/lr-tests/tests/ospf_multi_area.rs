@@ -2,7 +2,7 @@
 //! origination (RFC 2328 §12.4.3), inter-area route calculation (§16.2),
 //! the inter-area loop guard, and the summary flush lifecycle.
 
-use lr_core::addr::{Prefix, RouterId};
+use lr_core::addr::{IpAddr, Prefix, RouterId};
 use lr_core::rib::Protocol;
 use lr_ospf::abr::originate_summary_lsa;
 use lr_ospf::abr::SummaryDestination;
@@ -110,6 +110,46 @@ fn area1_lsas() -> Vec<Lsa> {
             vec![(ROOT, 0, P2P, 5), (0x0a0a_0a00, 0xffff_ff00, STUB, 10)],
         ),
     ]
+}
+
+#[test]
+fn ospf_installs_and_withdraws_the_stub_route_as_the_backlink_changes() {
+    let (mut router, _, area) = abr_with_two_areas();
+    let neighbor = 0x0202_0202;
+    let prefix = Prefix::new_v4([192, 0, 2, 0], 24);
+    let stub = (0xc000_0200, 0xffff_ff00, STUB, 10);
+    let mut one_way = router_lsa(neighbor, vec![stub]);
+    let root_lsa = router_lsa(ROOT, vec![(neighbor, 0x0a00_0001, P2P, 5)]);
+    router
+        .feed_input(area, &lsu(neighbor, 1, vec![root_lsa, one_way.clone()]))
+        .unwrap();
+    assert!(!router
+        .rib_snapshot()
+        .iter()
+        .any(|route| route.key.prefix == prefix));
+
+    let mut reciprocal = router_lsa(neighbor, vec![(ROOT, 0x0a00_0002, P2P, 7), stub]);
+    reciprocal.header.ls_sequence_number += 1;
+    router
+        .feed_input(area, &lsu(neighbor, 1, vec![reciprocal]))
+        .unwrap();
+    let snapshot = router.rib_snapshot();
+    let route = snapshot
+        .iter()
+        .find(|route| route.key.prefix == prefix)
+        .unwrap();
+    assert_eq!(route.protocol, Protocol::Ospfv2);
+    assert_eq!(route.preference.metric, 15);
+    assert_eq!(route.next_hop, Some(IpAddr::V4([10, 0, 0, 2])));
+
+    one_way.header.ls_sequence_number += 2;
+    router
+        .feed_input(area, &lsu(neighbor, 1, vec![one_way]))
+        .unwrap();
+    assert!(!router
+        .rib_snapshot()
+        .iter()
+        .any(|route| route.key.prefix == prefix));
 }
 
 #[test]

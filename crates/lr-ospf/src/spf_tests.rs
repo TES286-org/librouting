@@ -77,6 +77,96 @@ const P2P: u8 = RouterLinkType::PointToPoint as u8;
 const STUB: u8 = RouterLinkType::StubNetwork as u8;
 const TRANSIT: u8 = RouterLinkType::TransitNetwork as u8;
 
+#[test]
+fn router_edges_require_a_reverse_router_link() {
+    let root = 0x01010101;
+    let neighbor = 0x02020202;
+    let missing_router = 0x03030303;
+    let stub = (0xc0000200, 0xffffff00, STUB, 5);
+    let mut db = Lsdb::new();
+    db.install(
+        router_lsa(
+            root,
+            vec![(neighbor, 0, P2P, 10), (missing_router, 0, P2P, 1)],
+        ),
+        0,
+    );
+    db.install(
+        router_lsa(neighbor, vec![stub, (root, u32::MAX, STUB, 1)]),
+        0,
+    );
+
+    let spf = run_spf(&db, root);
+    assert_eq!(spf.vertices.len(), 1);
+    assert!(spf.stub_routes.is_empty());
+    assert!(spf.adjacent_routers.is_empty());
+
+    // A valid backlink can carry a different cost and Link Data of zero.
+    let mut reciprocal = router_lsa(neighbor, vec![stub, (root, 0, P2P, 100)]);
+    reciprocal.header.ls_sequence_number += 1;
+    db.install(reciprocal, 1);
+    let spf = run_spf(&db, root);
+    assert_eq!(spf.vertices.get(&VertexId::Router(neighbor)), Some(&10));
+    assert!(!spf.vertices.contains_key(&VertexId::Router(missing_router)));
+    assert_eq!(spf.stub_routes[0].metric, 15);
+    assert!(spf.adjacent_routers.contains(&neighbor));
+    assert!(!spf.next_hops.contains_key(&VertexId::Router(neighbor)));
+}
+
+#[test]
+fn transit_edges_require_both_the_network_membership_and_router_link() {
+    let root = 0x01010101;
+    let neighbor = 0x02020202;
+    let dr_ip = 0x0a000002;
+    let mut db = Lsdb::new();
+    db.install(router_lsa(root, vec![(dr_ip, 0x0a000001, TRANSIT, 10)]), 0);
+    db.install(
+        router_lsa(neighbor, vec![(0xc0000200, 0xffffff00, STUB, 5)]),
+        0,
+    );
+
+    let mut net = Lsa {
+        header: LsaHeader {
+            ls_age: 0,
+            options: 2,
+            ls_type: LsaTypeV2::NetworkLsa as u16,
+            link_state_id: dr_ip,
+            advertising_router: neighbor,
+            ls_sequence_number: 0x80000001,
+            ls_checksum: 0,
+            length: (LsaHeader::LEN + 8) as u16,
+        },
+        body: [0xffffff00u32.to_be_bytes(), neighbor.to_be_bytes()].concat(),
+    };
+    assert!(run_spf(&db, root).transit_routes.is_empty());
+    db.install(net.clone(), 0);
+    assert!(run_spf(&db, root).transit_routes.is_empty());
+
+    net.body.extend_from_slice(&root.to_be_bytes());
+    net.header.length += 4;
+    net.header.ls_sequence_number += 1;
+    db.install(net, 1);
+    let spf = run_spf(&db, root);
+    assert_eq!(spf.transit_routes[0].metric, 10);
+    assert!(!spf.vertices.contains_key(&VertexId::Router(neighbor)));
+    assert!(spf.stub_routes.is_empty());
+    assert!(!spf.adjacent_routers.contains(&neighbor));
+
+    let mut reciprocal = router_lsa(
+        neighbor,
+        vec![
+            (0xc0000200, 0xffffff00, STUB, 5),
+            (dr_ip, dr_ip, TRANSIT, 20),
+        ],
+    );
+    reciprocal.header.ls_sequence_number += 1;
+    db.install(reciprocal, 2);
+    let spf = run_spf(&db, root);
+    assert_eq!(spf.vertices.get(&VertexId::Router(neighbor)), Some(&10));
+    assert_eq!(spf.stub_routes[0].metric, 15);
+    assert_eq!(spf.stub_routes[0].next_hop, vec![ip([10, 0, 0, 2])]);
+}
+
 fn ip(octets: [u8; 4]) -> IpAddr {
     IpAddr::V4(octets)
 }

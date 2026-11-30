@@ -93,6 +93,7 @@ files of the `lr-cli` binary crate, which is not a library.
 | DBD, LSR, LSU and LSAck exchange | yes | `lr-ospf::exchange` |
 | Per-area LSDB and flooding | yes | `lr-ospf::lsdb` |
 | Dijkstra SPF for v2 and v3 | yes | `lr-ospf::spf` |
+| OSPFv2 SPF checks transit links in both directions (RFC 2328 §16.1) | yes | `lr-ospf::spf::run_spf` |
 | Self-LSA origination: Router-LSA, Network-LSA, refresh | yes | `lr-ospf::origination` |
 | ABR summary-LSAs and ASBR summaries (§12.4.3, §16.2) | yes | `lr-ospf::abr` |
 | AS-external routes and type-5 calculation (§16.4) | yes | `lr-ospf::external` |

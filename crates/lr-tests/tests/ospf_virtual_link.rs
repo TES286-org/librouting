@@ -262,11 +262,18 @@ impl Topology {
         self.vlink_r1 = self.r1.ospf_virtual_link_session(1, R2);
         self.vlink_r2 = self.r2.ospf_virtual_link_session(1, R1);
         assert!(self.vlink_r1.is_some() && self.vlink_r2.is_some());
-        // R1's backbone router-LSA enters its (virtual) backbone LSDB
-        // and floods to R2; R2 re-floods it to R3.
-        let v = self.vlink_r1.unwrap();
+        // Synchronize the backbone Router-LSAs at both virtual endpoints.
+        // R2 receives R1's LSA over the tunnel and floods it to R3.
+        let v1 = self.vlink_r1.unwrap();
+        let v2 = self.vlink_r2.unwrap();
         self.r1
-            .feed_input(v, &lsu(R1, 0, vec![backbone_lsa_r1()]))
+            .feed_input(v1, &lsu(R1, 0, vec![backbone_lsa_r1()]))
+            .unwrap();
+        self.r2
+            .feed_input(v2, &lsu(R1, 0, vec![backbone_lsa_r1()]))
+            .unwrap();
+        self.r1
+            .feed_input(v1, &lsu(R2, 0, vec![backbone_lsa_r2()]))
             .unwrap();
         self.pump();
     }

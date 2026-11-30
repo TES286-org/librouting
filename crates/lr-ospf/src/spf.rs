@@ -5,7 +5,7 @@
 //! [`summary_routes`] derives inter-area candidates from summary-LSAs on
 //! top of an intra-area result (RFC 2328 §16.2).
 
-use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap};
 
 use crate::lsa::{
     decode_summary_lsa_body, mask_to_prefix_len, LsaTypeV2, RouterLink, RouterLinkType,
@@ -163,9 +163,15 @@ impl PartialEq for SpfVertex {
 /// popped vertex. First-instance wins for duplicate Network-LSA link-state
 /// IDs — the iteration order of [`Lsdb::iter`] and `or_insert` reproduce
 /// the previous first-match-in-database-order rule.
+///
+/// Transit edges require a reverse link in the destination's LSA
+/// (RFC 2328 §16.1 (2)(b)).
 pub fn run_spf(lsdb: &Lsdb, root: u32) -> SpfResult {
     // Pre-scan the database into link maps.
     let mut router_lsas: BTreeMap<u32, Vec<RouterLink>> = BTreeMap::new();
+    // Index reverse router links so traversal does not rescan a neighbor's
+    // links for every incoming edge. Zero Link Data still proves a backlink.
+    let mut router_backlinks = HashMap::<(u32, VertexId), u32>::new();
     // link-state ID (the DR's IP) → (network mask, attached router IDs,
     // advertising router — the DR's Router-ID). The advertising router
     // is the Network-LSA's `Advertising Router` header field; it rides
@@ -176,10 +182,31 @@ pub fn run_spf(lsdb: &Lsdb, root: u32) -> SpfResult {
     let mut network_lsas: BTreeMap<u32, (u32, Vec<u32>, u32)> = BTreeMap::new();
     for (key, entry) in lsdb.iter() {
         if key.ls_type == LsaTypeV2::RouterLsa as u16 {
+            let links = decode_router_links(&entry.lsa.body);
+            for link in &links {
+                let target = match link.link_type {
+                    x if x == RouterLinkType::PointToPoint as u8
+                        || x == RouterLinkType::VirtualLink as u8 =>
+                    {
+                        VertexId::Router(link.link_id)
+                    }
+                    x if x == RouterLinkType::TransitNetwork as u8 => {
+                        VertexId::Network(link.link_id)
+                    }
+                    _ => continue,
+                };
+                let data = router_backlinks
+                    .entry((key.advertising_router, target))
+                    .or_default();
+                // Keep the first nonzero Link Data, including with parallel links.
+                if *data == 0 {
+                    *data = link.link_data;
+                }
+            }
             router_lsas
                 .entry(key.advertising_router)
                 .or_default()
-                .extend(decode_router_links(&entry.lsa.body));
+                .extend(links);
         } else if key.ls_type == LsaTypeV2::NetworkLsa as u16 && entry.lsa.body.len() >= 4 {
             let mask = u32::from_be_bytes([
                 entry.lsa.body[0],
@@ -187,7 +214,8 @@ pub fn run_spf(lsdb: &Lsdb, root: u32) -> SpfResult {
                 entry.lsa.body[2],
                 entry.lsa.body[3],
             ]);
-            let attached = decode_network_attached_routers(&entry.lsa.body);
+            let mut attached = decode_network_attached_routers(&entry.lsa.body);
+            attached.sort_unstable();
             // `or_insert` keeps the first Network-LSA per link-state
             // ID (the DR's IP) — the same first-match-in-database-order
             // rule the BTreeMap iteration order preserves for the
@@ -240,13 +268,17 @@ pub fn run_spf(lsdb: &Lsdb, root: u32) -> SpfResult {
                             // its metric is the transit-area path cost
                             // the endpoint maintains (§15).
                             let target = VertexId::Router(link.link_id);
+                            let Some(&link_data) = router_backlinks.get(&(link.link_id, v.id))
+                            else {
+                                continue;
+                            };
                             // §16.1.1 (5): a direct neighbour's address
                             // is the Link Data of the p2p link it
                             // points back at us with. Deeper vertices
                             // inherit the parent's next hop (§16.1.1
                             // (2)-(3)).
                             let next_hop = if rid == root {
-                                router_address_towards(&router_lsas, link.link_id, root)
+                                (link_data != 0).then(|| IpAddr::V4(link_data.to_be_bytes()))
                             } else {
                                 result.next_hops.get(&v.id).and_then(|v| v.first().copied())
                             };
@@ -268,6 +300,12 @@ pub fn run_spf(lsdb: &Lsdb, root: u32) -> SpfResult {
                         }
                         x if x == RouterLinkType::TransitNetwork as u8 => {
                             // Link-ID is the DR's IP.
+                            let Some((_, attached, _)) = network_lsas.get(&link.link_id) else {
+                                continue;
+                            };
+                            if attached.binary_search(&rid).is_err() {
+                                continue;
+                            }
                             let target = VertexId::Network(link.link_id);
                             // A directly attached transit network is
                             // connected: no IP next hop toward the
@@ -361,9 +399,12 @@ pub fn run_spf(lsdb: &Lsdb, root: u32) -> SpfResult {
                     // hop. Routers behind a deeper network inherit it.
                     let direct_net = parents.get(&v.id) == Some(&root_id);
                     for &r in attached {
+                        let Some(&link_data) = router_backlinks.get(&(r, v.id)) else {
+                            continue;
+                        };
                         let target = VertexId::Router(r);
                         let next_hop = if direct_net {
-                            router_address_on_network(&router_lsas, r, ls_id)
+                            (link_data != 0).then(|| IpAddr::V4(link_data.to_be_bytes()))
                         } else {
                             result.next_hops.get(&v.id).and_then(|v| v.first().copied())
                         };
@@ -441,48 +482,6 @@ fn relax(
             }
         }
     }
-}
-
-/// The address `neighbor` uses on the link back to `towards`: the Link
-/// Data of `neighbor`'s point-to-point or virtual link whose Link ID is
-/// `towards` (RFC 2328 §A.4.2). Link Data 0 (unnumbered, or the link
-/// absent from the neighbour's LSA) yields `None` — the next hop is then
-/// unresolvable from the database alone.
-fn router_address_towards(
-    router_lsas: &BTreeMap<u32, Vec<RouterLink>>,
-    neighbor: u32,
-    towards: u32,
-) -> Option<IpAddr> {
-    for link in router_lsas.get(&neighbor)?.iter() {
-        if (link.link_type == RouterLinkType::PointToPoint as u8
-            || link.link_type == RouterLinkType::VirtualLink as u8)
-            && link.link_id == towards
-            && link.link_data != 0
-        {
-            return Some(IpAddr::V4(link.link_data.to_be_bytes()));
-        }
-    }
-    None
-}
-
-/// The address `router` uses on the transit network whose Designated
-/// Router address is `dr_ip`: the Link Data of its transit link whose
-/// Link ID is the DR's address (RFC 2328 §A.4.2). Link Data 0 or a
-/// missing transit link yields `None`.
-fn router_address_on_network(
-    router_lsas: &BTreeMap<u32, Vec<RouterLink>>,
-    router: u32,
-    dr_ip: u32,
-) -> Option<IpAddr> {
-    for link in router_lsas.get(&router)?.iter() {
-        if link.link_type == RouterLinkType::TransitNetwork as u8
-            && link.link_id == dr_ip
-            && link.link_data != 0
-        {
-            return Some(IpAddr::V4(link.link_data.to_be_bytes()));
-        }
-    }
-    None
 }
 
 fn mask_to_pl(mask: u32) -> u8 {
@@ -1150,10 +1149,8 @@ impl V3Topology {
     /// The Interface ID `router` uses on the transit network whose DR
     /// is (`dr_router`, `dr_ifid`): the Interface ID field of the
     /// transit link in `router`'s own Router-LSA pointing back at the
-    /// network — the v3 counterpart of the v2 `router_address_on_network`
-    /// resolution, and unambiguous where per-link LSDBs are not
-    /// available (an area-LSDB SPF sees every Link-LSA of a shared
-    /// router; the back-link picks the right one).
+    /// network. The interface identifies the matching Link-LSA when
+    /// an area-wide LSDB contains Link-LSAs for several interfaces.
     fn interface_on_network(&self, router: u32, dr_router: u32, dr_ifid: u32) -> Option<u32> {
         self.router_lsas.get(&router)?.links.iter().find_map(|l| {
             (l.link_type == LINK_TYPE_TRANSIT
