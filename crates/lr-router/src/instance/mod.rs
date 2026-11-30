@@ -1706,10 +1706,12 @@ impl DefaultRouter {
             .unwrap_or(0)
     }
 
-    /// FRR `clear ip bgp * soft in`: re-evaluate the import
-    /// policy against the pre-policy Adj-RIB-In for `h`, replacing the
-    /// session's entries in the post-policy `adj_rib_in` with the
-    /// re-imported routes, and re-selecting every affected prefix.
+    /// FRR `clear ip bgp * soft in`: re-run the full import pipeline
+    /// — the admission gates (RFC 8212, the safety net,
+    /// `enforce-first-as`) and the import hook chain — against the
+    /// pre-policy Adj-RIB-In for `h`, replacing the session's entries
+    /// in the post-policy `adj_rib_in` with the re-imported routes,
+    /// and re-selecting every affected prefix.
     ///
     /// Returns the number of routes re-evaluated. No-ops (returns 0)
     /// when the session did not have `soft_reconfig_inbound` enabled
@@ -1739,15 +1741,26 @@ impl DefaultRouter {
             .map(|r| r.key.clone())
             .collect();
         self.adj_rib_in.clear_for(origin);
-        // Re-run the import pipeline against every raw route. We do
-        // NOT re-run the safety net / enforce-first-as / RFC 8212
-        // here — those are invariant under a policy change (they
-        // reject routes for protocol-level reasons, not policy
-        // reasons). Only the import hook chain is re-evaluated.
+        // Re-run the import pipeline against every raw route: the
+        // admission gates (RFC 8212, the safety net,
+        // `enforce-first-as`) first, then the import hook chain — the
+        // same sequence a live announcement takes, and the same one
+        // FRR's soft reconfiguration walks (its `clear soft in` feeds
+        // the retained Adj-RIB-In back through `bgp_update`, which
+        // carries the full gate set). The gates are not invariant
+        // under a reconfiguration: removing an import policy re-arms
+        // the RFC 8212 deny for the peer, and a re-armed safety net
+        // rejects the retained routes its rules now match — the
+        // re-import must honour both or the policy-less peer's routes
+        // keep flowing until a session bounce.
         let hooks = std::mem::take(&mut self.hooks);
         let mut reimported_keys: Vec<RouteKey> = Vec::new();
         for mut route in raw_routes {
             route.age_ms = self.now_ms;
+            let is_ebgp = route.protocol == Protocol::Bgp && route.origin.proto == 0;
+            if !self.import_admission(&route, is_ebgp) {
+                continue;
+            }
             if matches!(hooks.run_import(&mut route), HookVerdict::Drop) {
                 continue;
             }
@@ -2730,6 +2743,107 @@ impl DefaultRouter {
         count
     }
 
+    /// The admission gates every received route passes before its
+    /// import hook chain runs: the RFC 8212 policy-less-external
+    /// check, the safety net (with the per-peer `allowas-in`
+    /// tolerance) and `enforce-first-as`. Shared by the live import
+    /// path and [`Self::soft_reconfig_inbound`] — a soft
+    /// reconfiguration re-applies the whole import pipeline (FRR's
+    /// `clear soft in` walks the retained Adj-RIB-In through
+    /// `bgp_update`, which carries the same gates), so a gate whose
+    /// inputs changed at runtime (a removed import policy, a re-armed
+    /// safety net) takes effect on the retained routes too. Returns
+    /// `false` when the route is rejected (the reason is logged).
+    fn import_admission(&mut self, route: &Route, is_ebgp: bool) -> bool {
+        // RFC 8212 §3: routes from an external peer with no explicit
+        // import policy are not eligible for the decision process —
+        // drop them before Adj-RIB-In (a policy-less peer must not
+        // leak a single route into the pipeline).
+        let (rfc8212_deny_import, _) = self.rfc8212_denies(route.origin.peer);
+        if rfc8212_deny_import {
+            let session = route.origin.peer;
+            let prefix = route.key.prefix;
+            let st = self.session_policy.entry(session).or_default();
+            if !st.warned_import {
+                st.warned_import = true;
+                self.pending_events.push(RouterEvent::Log(format!(
+                    "session {session}: no import policy — discarding received routes (RFC 8212), e.g. {prefix}"
+                )));
+            }
+            return false;
+        }
+        if let Some(net) = &self.safety {
+            if let Err(v) = net.check(route, is_ebgp) {
+                // FRR `neighbor X allowas-in N` / BIRD `allow local as`
+                //: a per-peer tolerance of `N > 0` admits a route
+                // whose AS_PATH contains the local AS up to N times,
+                // overriding the safety net's strict AS_PATH loop check
+                // (RFC 4271 §9.1.2.15). iBGP is exempt — FRR/BIRD scope
+                // the relaxation to eBGP sessions.
+                if let SafetyViolation::AsLoop { .. } = &v {
+                    if is_ebgp {
+                        let tolerance = self
+                            .sessions
+                            .get(&route.origin.peer)
+                            .and_then(|s| match s {
+                                SessionState::Bgp { peer, .. } => {
+                                    Some(peer.config().local_as_tolerance)
+                                }
+                                _ => None,
+                            })
+                            .unwrap_or(0);
+                        if tolerance > 0 {
+                            let count = self.count_local_as(route);
+                            if count <= tolerance {
+                                // Admitted under the per-peer tolerance.
+                                return true;
+                            } else {
+                                self.pending_events.push(RouterEvent::Log(format!(
+                                    "safety: rejected {}: AS_PATH contains local AS {} times \
+                                     (peer tolerance {}, is_ebgp={})",
+                                    route.key.prefix, count, tolerance, is_ebgp
+                                )));
+                                return false;
+                            }
+                        } else {
+                            self.pending_events.push(RouterEvent::Log(format!(
+                                "safety: rejected {}: {}",
+                                route.key.prefix, v
+                            )));
+                            return false;
+                        }
+                    } else {
+                        self.pending_events.push(RouterEvent::Log(format!(
+                            "safety: rejected {}: {}",
+                            route.key.prefix, v
+                        )));
+                        return false;
+                    }
+                } else {
+                    self.pending_events.push(RouterEvent::Log(format!(
+                        "safety: rejected {}: {}",
+                        route.key.prefix, v
+                    )));
+                    return false;
+                }
+            }
+        }
+        // FRR `bgp enforce-first-as`: for an external BGP peer, the
+        // leftmost AS of the first AS_PATH sequence segment must equal
+        // the peer's AS — a peer that did not prepend its own AS is
+        // either misconfigured or forging the path. The check is
+        // silent when there is no AS_PATH at all (the safety net's
+        // `reject_empty_as_path_ebgp` knob handles that case if the
+        // operator wants it).
+        if self.enforce_first_as && is_ebgp {
+            if let Some(rejection) = self.check_first_as(route) {
+                self.pending_events.push(RouterEvent::Log(rejection));
+                return false;
+            }
+        }
+        true
+    }
+
     fn import_route(&mut self, route: Route) {
         let is_ebgp = route.protocol == Protocol::Bgp && route.origin.proto == 0;
         // draft-ietf-idr-addpath-paths-limit-00 §3/§5: cap the number
@@ -2853,92 +2967,10 @@ impl DefaultRouter {
             self.pre_policy_adj_rib_in
                 .feed_pre_policy(route.origin, route.clone());
         }
-        // RFC 8212 §3: routes from an external peer with no explicit
-        // import policy are not eligible for the decision process —
-        // drop them before Adj-RIB-In (a policy-less peer must not
-        // leak a single route into the pipeline).
-        let (rfc8212_deny_import, _) = self.rfc8212_denies(route.origin.peer);
-        if rfc8212_deny_import {
-            let session = route.origin.peer;
-            let prefix = route.key.prefix;
-            let st = self.session_policy.entry(session).or_default();
-            if !st.warned_import {
-                st.warned_import = true;
-                self.pending_events.push(RouterEvent::Log(format!(
-                    "session {session}: no import policy — discarding received routes (RFC 8212), e.g. {prefix}"
-                )));
-            }
+        // RFC 8212 + safety net + enforce-first-as: the admission gates
+        // shared with the soft-reconfiguration path.
+        if !self.import_admission(&route, is_ebgp) {
             return;
-        }
-        if let Some(net) = &self.safety {
-            if let Err(v) = net.check(&route, is_ebgp) {
-                // FRR `neighbor X allowas-in N` / BIRD `allow local as`
-                //: a per-peer tolerance of `N > 0` admits a route
-                // whose AS_PATH contains the local AS up to N times,
-                // overriding the safety net's strict AS_PATH loop check
-                // (RFC 4271 §9.1.2.15). iBGP is exempt — FRR/BIRD scope
-                // the relaxation to eBGP sessions.
-                if let SafetyViolation::AsLoop { .. } = &v {
-                    if is_ebgp {
-                        let tolerance = self
-                            .sessions
-                            .get(&route.origin.peer)
-                            .and_then(|s| match s {
-                                SessionState::Bgp { peer, .. } => {
-                                    Some(peer.config().local_as_tolerance)
-                                }
-                                _ => None,
-                            })
-                            .unwrap_or(0);
-                        if tolerance > 0 {
-                            let count = self.count_local_as(&route);
-                            if count <= tolerance {
-                                // Admitted under the per-peer tolerance.
-                                // Fall through to the rest of the
-                                // import pipeline.
-                            } else {
-                                self.pending_events.push(RouterEvent::Log(format!(
-                                    "safety: rejected {}: AS_PATH contains local AS {} times \
-                                     (peer tolerance {}, is_ebgp={})",
-                                    route.key.prefix, count, tolerance, is_ebgp
-                                )));
-                                return;
-                            }
-                        } else {
-                            self.pending_events.push(RouterEvent::Log(format!(
-                                "safety: rejected {}: {}",
-                                route.key.prefix, v
-                            )));
-                            return;
-                        }
-                    } else {
-                        self.pending_events.push(RouterEvent::Log(format!(
-                            "safety: rejected {}: {}",
-                            route.key.prefix, v
-                        )));
-                        return;
-                    }
-                } else {
-                    self.pending_events.push(RouterEvent::Log(format!(
-                        "safety: rejected {}: {}",
-                        route.key.prefix, v
-                    )));
-                    return;
-                }
-            }
-        }
-        // FRR `bgp enforce-first-as`: for an external BGP peer, the
-        // leftmost AS of the first AS_PATH sequence segment must equal
-        // the peer's AS — a peer that did not prepend its own AS is
-        // either misconfigured or forging the path. The check is
-        // silent when there is no AS_PATH at all (the safety net's
-        // `reject_empty_as_path_ebgp` knob handles that case if the
-        // operator wants it).
-        if self.enforce_first_as && is_ebgp {
-            if let Some(rejection) = self.check_first_as(&route) {
-                self.pending_events.push(RouterEvent::Log(rejection));
-                return;
-            }
         }
         let mut route = route;
         route.age_ms = self.now_ms;

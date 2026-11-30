@@ -185,9 +185,10 @@ matching BIRD's shortcut.
 The `session <handle> <op>` family is the
 write-side complement to `show session <handle>`:
 
-- `session <handle> soft-in` — re-evaluate the import policy against
-  the pre-policy Adj-RIB-In for this session (FRR `clear ip bgp * soft
-  in`). Returns `session <handle> soft-in ok re-evaluated=<n>` where
+- `session <handle> soft-in` — re-run the inbound import pipeline
+  against the pre-policy Adj-RIB-In for this session (FRR `clear ip bgp
+  * soft in`): the RFC 8212 check, the safety net, then the import
+  policy. Returns `session <handle> soft-in ok re-evaluated=<n>` where
   `<n>` is the number of routes re-evaluated. Requires
   `soft_reconfig_inbound` to have been enabled on the session before it
   started; otherwise returns `re-evaluated=0` (a no-op rather than an
