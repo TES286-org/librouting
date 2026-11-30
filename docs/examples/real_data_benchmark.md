@@ -2,7 +2,7 @@
 
 Use this guide to replay a public Multi-Threaded Routing Toolkit (MRT)
 routing information base (RIB) dump and compare how BGP speakers learn
-the same IPv4 routes.
+and refresh the same IPv4 routes.
 
 ## Run the benchmark
 
@@ -20,10 +20,10 @@ slot in turn. The harness waits for the old session to close before
 starting the next target.
 
 The harness writes each run to a new directory under `LR_BENCH_OUT`.
-It keeps per-target logs and JSON Lines samples, the comparison report,
-and the Loc-RIB storage result. A failed public download skips the
-replay. A missing explicit input file, a failed enabled target or a
-route dump difference fails the run.
+It keeps per-target logs, JSON Lines samples, soft-reload measurements,
+the comparison report, and the Loc-RIB storage result. A failed public
+download skips the replay. A missing explicit input file, a failed
+enabled target, or a route dump difference fails the run.
 
 | Environment variable | Purpose |
 | --- | --- |
@@ -34,26 +34,28 @@ route dump difference fails the run.
 | `LR_BENCH_BIN_DIR` | Directory containing `lr`, `lr-daemon`, and `lrctl` |
 | `LR_BENCH_PORT` | Source BGP port. Set a free port for parallel runs |
 | `LR_BENCH_BIRD_PORT` | BIRD's local BGP port |
-| `LR_BENCH_DEADLINE` | Deadline in seconds for sampling each target and for capturing the FRR snapshot |
+| `LR_BENCH_DEADLINE` | Per-phase deadline in seconds for sampling, soft reload, and FRR snapshot capture |
 | `LR_BENCH_NO_BIRD` | Skip BIRD when nonempty |
 | `LR_BENCH_NO_FRR` | Skip FRR when nonempty |
 | `BIRD`, `BIRDC`, `FRR_BGPD` | Override the reference binary paths |
 
 If a reference daemon is absent, the harness runs the available
-targets. The nightly benchmark installs both reference daemons. It runs
-[the smoke test](../../tests/bench/smoke.sh) before the public replay.
-The smoke test feeds all targets from a local MRT fixture. It checks
-that changing a selected FRR path makes both comparisons fail and that
-an enabled FRR process that exits early fails the run.
+targets. The pull-request and nightly jobs install both reference daemons
+and run [the smoke test](../../tests/bench/smoke.sh) with a local MRT
+fixture. The nightly job also runs the public replay. The smoke test
+checks the memory report and rejects a reload acknowledgment without a
+BGP request. It also rejects a changed FRR path and an enabled FRR
+process that exits early.
 
 ## Read the comparison
 
-The sampler queries the lr-daemon Loc-RIB's BGP route count, BIRD's
-imported routes for the benchmark protocol, and FRR's received-prefix
-count for the established benchmark peer. Each enabled target must
-report a positive, stable count and resident set size (RSS) before the
-deadline. The sampler resets the stability window when the count
-changes or a measurement is missing.
+The sampler reads the librouting peer's Adj-RIB-In count, BIRD's imported
+routes for the benchmark protocol, and FRR's received-prefix count for
+the established benchmark peer. The librouting target accepts the feed
+and reads the count without copying its selected paths. Each enabled
+target must report a positive, stable count and resident set size (RSS)
+before the deadline. The sampler resets the stability window when the
+count changes or a measurement is missing.
 
 | Metric | Definition |
 | --- | --- |
@@ -66,6 +68,44 @@ changes or a measurement is missing.
 The time is an estimate at the sampler's resolution. It includes the
 wait for the first routes and excludes the subsequent stability window.
 The reported peak uses sampled values.
+
+## Measure a live inbound soft reload
+
+After initial convergence, the harness requests an IPv4 BGP Route
+Refresh on the established session (RFC 2918 §4). It uses
+`lrctl session <handle> refresh-in ipv4-unicast` for librouting,
+`reload in lrfeed` for BIRD, and
+`clear bgp ipv4 unicast 127.0.0.1 soft in` for FRR. The targets use
+their active import policy. The same source daemon withdraws and
+re-advertises routes from the loaded MRT table for each target.
+
+The harness checks the source's Route Refresh and OPEN counters to
+verify a request on the same session. It then checks the target's
+received BGP UPDATE and refresh counters for librouting and FRR.
+BIRD reports received route advertisements and withdrawals instead.
+After delivery, the learned route count must match the baseline
+through the sampler's stability window. The harness captures the
+selected paths after that window.
+
+The sampler records the target's process-wide resident set size (RSS)
+and resets its Linux `VmHWM` through `/proc/<pid>/clear_refs` immediately
+before requesting the refresh. That sets the start of the peak window.
+The sampler reads the high-water mark and RSS when the routes settle.
+This requires writable Linux `clear_refs` for each target process.
+See the [kernel's procfs documentation](https://docs.kernel.org/6.12/filesystems/proc.html).
+
+Read `<target>_reload.json` or the target's `soft_reload` object in
+`comparison.txt`.
+
+| Metric | Definition |
+| --- | --- |
+| `rss_before_kb` | Target RSS just before resetting the high-water mark, in KiB |
+| `rss_peak_kb` | Kernel RSS high-water mark from the reset through settlement, in KiB |
+| `rss_final_kb` | Target RSS at settlement, in KiB |
+| `routes_final` | Learned routes at settlement |
+| `settled_s` | Seconds from the refresh command through the stability window |
+| `source_refresh_requests` | Route Refresh requests the source received during the reload |
+| `source_updates_sent` | BGP UPDATE messages the source sent during the reload |
 
 ## Compare selected paths
 

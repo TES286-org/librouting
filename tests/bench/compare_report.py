@@ -17,8 +17,8 @@ The report computes, per speaker:
 - **rss_peak_kb** — the maximum non-null `rss_kb` across the series.
 - **rss_final_kb** — the last non-null `rss_kb`.
 
-The comparison table prints one row per speaker and one summary row
-with the fastest convergence and the highest throughput.
+The report also reads online soft-reload measurements when given
+`--reload-dir` and includes them in the table and JSON.
 
 Usage:
     compare_report.py <label1>:<file1> [<label2>:<file2> ...]
@@ -31,6 +31,7 @@ Example:
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -110,22 +111,35 @@ def fmt(v, suffix: str = "") -> str:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) < 2:
-        print(__doc__, file=sys.stderr)
-        return 2
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--reload-dir", type=Path, help="directory with per-target reload JSON")
+    parser.add_argument("targets", nargs="+", metavar="label:file")
+    args = parser.parse_args(argv[1:])
 
     targets: list[tuple[str, dict]] = []
-    for arg in argv[1:]:
+    for arg in args.targets:
         if ":" not in arg:
             print(f"error: bad target spec '{arg}' (want label:file)", file=sys.stderr)
             return 2
         label, _, path = arg.partition(":")
         series = load_series(path)
-        targets.append((label, metrics(series)))
-
-    if not targets:
-        print("error: no target files to compare", file=sys.stderr)
-        return 2
+        summary = metrics(series)
+        if args.reload_dir is not None:
+            reload_path = args.reload_dir / f"{label}_reload.json"
+            try:
+                reload = json.loads(reload_path.read_text(encoding="utf-8"))
+                if reload["routes_final"] != summary["routes_final"]:
+                    raise ValueError("the settled counts before and after reload differ")
+                before, peak, final = (
+                    reload[f"rss_{phase}_kb"] for phase in ("before", "peak", "final")
+                )
+                if before <= 0 or not 0 < final <= peak:
+                    raise ValueError("invalid reload RSS measurements")
+                summary["soft_reload"] = reload
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                print(f"error: {reload_path}: {error}", file=sys.stderr)
+                return 1
+        targets.append((label, summary))
 
     # ---- table ----
     headers = ["target", "routes", "convergence", "routes/sec", "rss peak", "rss final", "samples"]
@@ -152,6 +166,16 @@ def main(argv: list[str]) -> int:
     print_row(["-" * w for w in widths])
     for row in rows:
         print_row(row)
+
+    if args.reload_dir is not None:
+        print("\nInbound soft reload")
+        print("target  RSS before (KiB)  RSS peak (KiB)  RSS settled (KiB)")
+        for label, summary in targets:
+            reload = summary["soft_reload"]
+            print(
+                f"{label:<6}  {reload['rss_before_kb']:>16}  "
+                f"{reload['rss_peak_kb']:>14}  {reload['rss_final_kb']:>17}"
+            )
 
     # ---- summary ----
     print()

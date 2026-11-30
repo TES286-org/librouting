@@ -387,8 +387,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-  # Verify selected-path parity with a local fixture before replaying
-  # a public RIPE RIS dump. The fixture does not need collector access.
+  # Verify path parity and live soft reload with a local fixture before
+  # replaying a public RIPE RIS dump.
   bench-real-data:
     name: Bench real-data (RIPE RIS MRT replay)
     runs-on: ubuntu-latest
@@ -404,11 +404,13 @@ jobs:
         run: |
           sudo apt-get -o Acquire::Retries=5 update
           sudo apt-get -o Acquire::Retries=5 install -y bird2 frr
+      - name: Allow the private FRR sockets and pid file under /tmp
+        run: sudo ./tests/interop/_unconfine_frr.sh
       - name: Build benchmark binaries
         run: cargo build --release -p lr-cli --bin lr --bin lr-daemon --bin lrctl
-      - name: Verify three-speaker path parity with a local MRT fixture
+      - name: Verify path parity and live soft reload with a local MRT fixture
         run: bash tests/bench/smoke.sh
-      - name: Run the real-data bench harness
+      - name: Run public MRT replay and measure live soft reload
         env:
           LR_BENCH_CAP: "1000"
         run: bash tests/bench/real_data.sh

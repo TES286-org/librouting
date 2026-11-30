@@ -10,17 +10,15 @@ from sample_metrics import Settlement, route_count
 
 
 class RouteCountTests(unittest.TestCase):
-    def test_lr_counts_only_bgp(self):
-        reply = json.dumps({
-            "total": 13,
-            "by_protocol": [
-                {"protocol": "direct", "routes": 10},
-                {"protocol": "bgp", "routes": 3},
-            ],
-        })
-        self.assertEqual(route_count("lr", reply), 3)
-        self.assertEqual(route_count("lr", '{"total": 0}'), 0)
-        self.assertIsNone(route_count("lr", '{"error": "disconnected"}'))
+    def test_lr_counts_the_established_feed_peer_routes(self):
+        sessions = [
+            {"kind": "bgp", "established": False, "adj_rib_in": 13},
+            {"kind": "bgp", "established": True, "adj_rib_in": 3},
+        ]
+        self.assertEqual(route_count("lr", json.dumps(sessions)), 3)
+        self.assertIsNone(route_count("lr", json.dumps(sessions[:1])))
+        sessions[1]["adj_rib_in"] = True
+        self.assertIsNone(route_count("lr", json.dumps(sessions)))
 
     def test_bird_counts_matching_routes(self):
         reply = "  Channel ipv4\n    Routes: 4 imported, 14 exported, 3 preferred\n"

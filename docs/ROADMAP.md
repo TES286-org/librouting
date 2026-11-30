@@ -109,12 +109,6 @@ ppc64le runner is registered.
 
 ## Tooling and supply chain
 
-**Real-data benchmark: live soft reload.**
-Measure peak resident memory during a live soft reload and memory
-retained after the route count settles. See the
-[replay guide](examples/real_data_benchmark.md) for the live feed and
-the storage baseline.
-
 **IDE integration.** The `.lr` configuration DSL and the filter DSL
 have grammar references
 ([`config_dsl_grammar.md`](config_dsl_grammar.md),
