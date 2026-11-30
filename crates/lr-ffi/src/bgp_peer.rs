@@ -770,10 +770,11 @@ pub unsafe extern "C" fn lr_bgp_peer_withdraw(
     )
 }
 
-/// Send an End-of-RIB marker to this peer (RFC 4724 §4.2). For
+/// Send an End-of-RIB marker to this peer (RFC 4724 §2). For
 /// IPv4 unicast this is an empty UPDATE; for other families it is
 /// an `MpUnreach` with an empty NLRI list. The peer must be
-/// Established — the call is a silent no-op otherwise.
+/// Established. Multiprotocol families must be configured locally
+/// and advertised by the remote peer. Otherwise the call is a no-op.
 ///
 /// `family_afi` / `family_safi` select the AFI/SAFI.
 ///
@@ -790,16 +791,10 @@ pub unsafe extern "C" fn lr_bgp_peer_send_end_of_rib(
             let Some(p) = borrow_peer_mut(r) else {
                 return LR_ERR_NULL;
             };
-            // The Rust BgpPeer::send_end_of_rib signature is
-            // parameterless — it sends the IPv4 unicast EoR. The
-            // family-parameterised form lives in
-            // `lr_router::DefaultRouter`. For the peer-level FFI we
-            // send the IPv4 EoR when family == (1, 1) and otherwise
-            // fall through to a no-op (the embedder should use
-            // `lr_router_send_end_of_rib` for the family form).
-            if family_afi == 1 && family_safi == 1 {
-                p.send_end_of_rib();
-            }
+            p.send_end_of_rib_for(lr_core::nlri::NlriFamily {
+                afi: family_afi,
+                safi: family_safi,
+            });
             0
         },
         LR_ERR_PANIC,
@@ -1593,6 +1588,39 @@ mod tests {
     fn ffi_bgp_peer_send_end_of_rib_handles_null_safely() {
         let rc = unsafe { lr_bgp_peer_send_end_of_rib(std::ptr::null_mut(), 1, 1) };
         assert_eq!(rc, LR_ERR_NULL);
+    }
+
+    #[test]
+    fn ffi_bgp_peer_send_end_of_rib_sends_the_requested_mp_family() {
+        use lr_bgp::fsm::BgpAction;
+        use lr_core::nlri::NlriFamily;
+
+        let config = |local, remote, id| {
+            let mut cfg = PeerConfig::new(Asn(local), Asn(remote), RouterId::from_u32(id));
+            cfg.mp_families = vec![NlriFamily::IPV6_UNICAST];
+            cfg
+        };
+        let mut a = BgpPeer::new(config(64512, 64513, 0x0a000001));
+        let mut b = BgpPeer::new(config(64513, 64512, 0x0a000002));
+        for peer in [&mut a, &mut b] {
+            peer.step(BgpEvent::ManualStart);
+            peer.step(BgpEvent::TransportOpen);
+        }
+        let a_open = a.drain_outgoing();
+        a.feed_bytes(&b.drain_outgoing()).unwrap();
+        b.feed_bytes(&a_open).unwrap();
+        let a_keepalive = a.drain_outgoing();
+        a.feed_bytes(&b.drain_outgoing()).unwrap();
+        b.feed_bytes(&a_keepalive).unwrap();
+        assert!(a.is_established() && b.is_established());
+
+        let handle = box_peer(a);
+        let rc = unsafe { lr_bgp_peer_send_end_of_rib(handle, 2, 1) };
+        let mut a = unsafe { unbox_peer(handle) }.unwrap();
+        assert_eq!(rc, 0);
+        let actions = b.feed_bytes(&a.drain_outgoing()).unwrap();
+        assert!(actions.iter().any(|action|
+            matches!(action, BgpAction::EndOfRib(family) if *family == NlriFamily::IPV6_UNICAST)));
     }
 
     #[test]

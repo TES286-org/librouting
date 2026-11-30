@@ -607,24 +607,37 @@ impl BgpPeer {
         self.send_msg(&BgpMessage::Update(update));
     }
 
-    /// Send the End-of-RIB (EoR) marker: an UPDATE carrying no withdrawn
-    /// routes, no path attributes and no NLRI (RFC 4724 §4). Well-behaved
-    /// speakers emit it after the initial table dump so the peer can detect
-    /// convergence (BIRD and FRR both log and act on it).
-    ///
-    /// FRR `no bgp default ipv4-unicast`: the empty UPDATE is
-    /// conventionally the IPv4 unicast EoR marker. A peer not activated
-    /// for IPv4 unicast must not signal convergence for it — silently
-    /// skip the send. MP-family EoR (via MP_UNREACH_NLRI with just the
-    /// AFI/SAFI) is sent through the family-iteration egress, not here.
+    /// Send the IPv4 unicast End-of-RIB marker (RFC 4724 §2).
     pub fn send_end_of_rib(&mut self) {
-        if !self.is_established() {
+        self.send_end_of_rib_for(NlriFamily::IPV4_UNICAST);
+    }
+
+    /// Queue the End-of-RIB marker for an active family after its
+    /// initial table dump (RFC 4724 §§2 and 4). IPv4 unicast uses
+    /// an empty UPDATE. Other families use an empty MP_UNREACH_NLRI.
+    /// The session must be Established and MP families must be
+    /// configured locally and advertised in the peer's OPEN.
+    pub fn send_end_of_rib_for(&mut self, family: NlriFamily) {
+        let active = if family == NlriFamily::IPV4_UNICAST {
+            self.cfg.ipv4_unicast_active()
+        } else {
+            self.cfg.mp_families.contains(&family)
+                && self
+                    .peer_capabilities()
+                    .iter()
+                    .any(|cap| cap.as_multiprotocol() == Some((family.afi, family.safi)))
+        };
+        if !self.is_established() || !active {
             return;
         }
-        if !self.cfg.ipv4_unicast_active() {
-            return;
+        let mut update = Update::new();
+        if family != NlriFamily::IPV4_UNICAST {
+            update.attributes.insert(PathAttribute::new(
+                PathAttrFlags::new().set_optional(true),
+                AttrType::MpUnreachNlri,
+                crate::path::MpUnreach::new(family, Vec::new()).encode(),
+            ));
         }
-        let update = Update::new();
         self.send_msg(&BgpMessage::Update(update));
     }
 

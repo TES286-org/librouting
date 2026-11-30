@@ -9045,10 +9045,11 @@ int32_t lr_bgp_peer_withdraw(lr_bgp_peer_t r,
                              uint8_t family_safi);
 
 /**
- * Send an End-of-RIB marker to this peer (RFC 4724 §4.2). For
+ * Send an End-of-RIB marker to this peer (RFC 4724 §2). For
  * IPv4 unicast this is an empty UPDATE; for other families it is
  * an `MpUnreach` with an empty NLRI list. The peer must be
- * Established — the call is a silent no-op otherwise.
+ * Established. Multiprotocol families must be configured locally
+ * and advertised by the remote peer. Otherwise the call is a no-op.
  *
  * `family_afi` / `family_safi` select the AFI/SAFI.
  *

@@ -368,6 +368,12 @@ fn gr_retention_only_for_established_sessions() {
 
     // Established transport dies → retention applies.
     assert_eq!(handshake(&mut r, s_est, &mut a, a_session), "Established");
+    a.originate(
+        lr_core::addr::Prefix::new_v4([198, 51, 100, 0], 24),
+        Some(IpAddr::V4([192, 0, 2, 1])),
+    );
+    r.feed_input(s_est, &a.drain_output(a_session)).unwrap();
+    assert_eq!(r.rib_len(), 1);
     r.close_session(s_est);
     let established_path = r
         .poll_events()

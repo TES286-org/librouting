@@ -401,26 +401,26 @@ struct MraiState {
     pending: BTreeMap<RouteKey, PendingMraiUpdate>,
 }
 
-/// RFC 4724 + RFC 9494 retention bookkeeping for one down BGP session.
-///
-/// While the state exists the session's routes stay in Adj-RIB-In. The
-/// RFC 4724 restart window elapses first; if LLGR was negotiated for an
-/// address family the routes of that family are marked `LLGR_STALE` and
-/// retained until the family's long-lived stale deadline, otherwise they
-/// are purged (RFC 9494 §4.2 applies the two windows serially).
-#[derive(Debug, Clone)]
-struct GracefulRestartState {
+/// Retention for one peer and address family (RFC 4724 §4.2 and
+/// RFC 9494 §4.2). A family stops retaining routes independently when
+/// it synchronizes or its retention timer expires.
+#[derive(Debug)]
+struct GracefulRestartFamily {
     /// End of the RFC 4724 restart window (ms since the router epoch).
     restart_expires_at_ms: u64,
-    /// Per-family long-lived stale deadlines (ms): restart expiry + the
-    /// family's negotiated (and locally capped) LLST.
-    llgr_deadlines: BTreeMap<NlriFamily, u64>,
+    /// Restart expiry plus the negotiated, locally capped LLST.
+    llgr_expires_at_ms: Option<u64>,
     /// Whether the retained routes have already been marked LLGR_STALE.
     marked_stale: bool,
-    /// Keys refreshed since the session re-established — used at EoR and
-    /// at LLST expiry during resync to drop routes the peer did not
-    /// resend (RFC 4724 §4.1, RFC 9494 §4.2).
-    refreshed: BTreeSet<(RouteKey, u32)>,
+    /// A received path is present. Its value is true once it passes
+    /// import policy and replaces the retained path in the admitted RIB.
+    refreshed: BTreeMap<(RouteKey, u32), bool>,
+}
+
+enum RestartExpiry {
+    Graceful,
+    BeginLongLived,
+    LongLived,
 }
 
 impl SessionState {
@@ -648,7 +648,7 @@ pub struct DefaultRouter {
     /// RFC 4271 MRAI state keyed by BGP session.
     mrai: BTreeMap<u64, MraiState>,
     /// RFC 4724 / RFC 9494 stale-route retention keyed by BGP session.
-    graceful_restart: BTreeMap<u64, GracefulRestartState>,
+    graceful_restart: BTreeMap<u64, BTreeMap<NlriFamily, GracefulRestartFamily>>,
     /// Local cap (seconds) for the LLGR stale time received from a peer
     /// (RFC 9494 §4.2), keyed by BGP session.
     llgr_caps: BTreeMap<u64, u32>,
@@ -1766,10 +1766,19 @@ impl DefaultRouter {
             }
             let key = route.key.clone();
             let route_origin = route.origin;
-            // Track re-advertised routes during GR resync (same as
-            // the live import path).
-            if let Some(state) = self.graceful_restart.get_mut(&h.0) {
-                state.refreshed.insert((key.clone(), route.path_id));
+            // Only a wire update refreshes a retained path. Reapplying
+            // policy can admit a fresh path that was previously rejected.
+            if let Some(state) = self.restart_family_mut(h.0, key.family) {
+                if let Some(admitted) = state.refreshed.get_mut(&(key.clone(), route.path_id)) {
+                    *admitted = true;
+                } else if state.marked_stale {
+                    let mut attrs: PathAttributes = route.attributes.into();
+                    if attrs.has_community(Community::NO_LLGR) {
+                        continue;
+                    }
+                    attrs.insert_community(Community::LLGR_STALE);
+                    route.attributes = attrs.into();
+                }
             }
             self.adj_rib_in.feed_pre_policy(route_origin, route);
             reimported_keys.push(key);
@@ -2964,6 +2973,12 @@ impl DefaultRouter {
             })
             .unwrap_or(false);
         if soft_reconfig {
+            if let Some(state) = self.restart_family_mut(route.origin.peer, route.key.family) {
+                state
+                    .refreshed
+                    .entry((route.key.clone(), route.path_id))
+                    .or_insert(false);
+            }
             self.pre_policy_adj_rib_in
                 .feed_pre_policy(route.origin, route.clone());
         }
@@ -2981,11 +2996,11 @@ impl DefaultRouter {
         let origin = route.origin;
         let session = origin.peer;
         // Track re-advertised routes while the session is resynchronizing
-        // after a restart (RFC 4724 §4.1: at EoR, unrefreshed stale routes
+        // after a restart (RFC 4724 §4.2: at EoR, unrefreshed stale routes
         // are deleted; RFC 9494 §4.2 keeps the LLST timer running until
         // then).
-        if let Some(state) = self.graceful_restart.get_mut(&session) {
-            state.refreshed.insert((key.clone(), route.path_id));
+        if let Some(state) = self.restart_family_mut(session, key.family) {
+            state.refreshed.insert((key.clone(), route.path_id), true);
         }
         // Maintain the incremental per-session Adj-RIB-In count that
         // `check_max_prefix` reads (O(1) per install). Re-announcing an
@@ -3749,6 +3764,7 @@ impl DefaultRouter {
         lists: &[lr_bgp::message::OrfList],
     ) {
         use lr_bgp::message::{OrfAction, OrfEntry, OrfWhenToRefresh};
+        let initial_dump = self.orf_initial_suppressed(session, family);
         {
             let state = self.orf_rx.entry(session).or_default();
             for list in lists {
@@ -3795,7 +3811,7 @@ impl DefaultRouter {
             }
         }
         if when == OrfWhenToRefresh::Immediate {
-            self.reannounce_to_session(session, family);
+            self.reannounce_to_session(session, family, initial_dump);
         }
     }
 
@@ -3856,7 +3872,7 @@ impl DefaultRouter {
     /// This intentionally re-runs export hooks rather than replaying cached
     /// bytes so a policy update is reflected immediately. Entries no longer
     /// permitted by policy are withdrawn before the refreshed advertisements.
-    fn reannounce_to_session(&mut self, session: u64, family: NlriFamily) {
+    fn reannounce_to_session(&mut self, session: u64, family: NlriFamily, initial_dump: bool) {
         let origin = RouteOrigin {
             proto: 0,
             peer: session,
@@ -3952,7 +3968,7 @@ impl DefaultRouter {
             // RFC 7313 brackets the refreshed table with BoRR/EoRR when
             // negotiated. Older RFC 2918 peers receive the same UPDATE delta
             // without the optional demarcation messages.
-            let enhanced_refresh = peer.begin_enhanced_route_refresh(family);
+            let enhanced_refresh = !initial_dump && peer.begin_enhanced_route_refresh(family);
             for (key, ids) in &prior {
                 let entries: Vec<lr_bgp::message::update::Nlri> = ids
                     .iter()
@@ -3980,7 +3996,11 @@ impl DefaultRouter {
                     }
                 }
             }
-            peer.send_end_of_rib();
+            // ORF can defer a family's initial dump (RFC 5291 §6).
+            // RFC 7313 §3.2 places its EoR before any enhanced refresh.
+            if initial_dump && family != NlriFamily::BGP_LS {
+                peer.send_end_of_rib_for(family);
+            }
             if enhanced_refresh {
                 peer.end_enhanced_route_refresh(family);
             }
@@ -4133,13 +4153,9 @@ impl DefaultRouter {
             }
             _ => Vec::new(),
         };
-        let mut ipv4_unicast_suppressed = false;
         let mut snapshot: Vec<Route> = Vec::new();
         for (family, add_path_tx, suppressed) in &families {
             if *suppressed {
-                if *family == NlriFamily::IPV4_UNICAST {
-                    ipv4_unicast_suppressed = true;
-                }
                 continue;
             }
             if *add_path_tx {
@@ -4198,7 +4214,7 @@ impl DefaultRouter {
         // otherwise a static aggregate that loses the Loc-RIB slot to
         // its own source is missing from every session established
         // after the pipe installed it.
-        for (family, add_path_tx, suppressed) in families.clone() {
+        for &(family, add_path_tx, suppressed) in &families {
             if suppressed {
                 continue;
             }
@@ -4303,13 +4319,14 @@ impl DefaultRouter {
                     advertised.push(r);
                 }
             }
-            // RFC 4724 §4: mark the end of the initial dump so the peer can
-            // detect convergence (BIRD/FRR log End-of-RIB reception).
-            // RFC 5291 §6: when IPv4 unicast awaits the peer's ORF, the
-            // empty UPDATE would falsely signal convergence for it, so
-            // withhold the marker until the ORF-triggered refresh.
-            if !ipv4_unicast_suppressed {
-                peer.send_end_of_rib();
+            // RFC 4724 §4: signal convergence for every completed dump.
+            // RFC 5291 §6: a deferred family gets its marker when ORF
+            // or the first Route Refresh releases its initial dump.
+            for (family, _, suppressed) in families {
+                // BGP-LS is published by its separate topology driver.
+                if !suppressed && family != NlriFamily::BGP_LS {
+                    peer.send_end_of_rib_for(family);
+                }
             }
             let bytes = peer.drain_outgoing();
             if !bytes.is_empty() {
@@ -4438,8 +4455,9 @@ impl DefaultRouter {
                     // RFC 5291 §6: a plain ROUTE-REFRESH also lifts the
                     // initial ORF suppression for the family and applies
                     // any entries received with `DEFER`.
+                    let initial_dump = self.orf_initial_suppressed(session, family);
                     self.orf_rx.entry(session).or_default().ready.insert(family);
-                    self.reannounce_to_session(session, family);
+                    self.reannounce_to_session(session, family, initial_dump);
                 }
                 BgpAction::OrfReceived {
                     family,
@@ -4472,13 +4490,8 @@ impl DefaultRouter {
                     )));
                 }
                 BgpAction::EndOfRib(family) => {
-                    // RFC 4724 §4 / RFC 9494 §4.2 / RFC 7313 §3.3:
-                    // table synchronization for this family is
-                    // complete; retention tracking ends. The same
-                    // handler runs for the implicit EoR marker
-                    // (empty UPDATE) and the explicit EoRR message
-                    // (RFC 7313 §3.3 says the EoRR is treated as the
-                    // End-of-RIB marker for the family).
+                    // RFC 4724 §4.2 and RFC 9494 §4.2: complete
+                    // restart retention for the signaled family.
                     self.on_end_of_rib(session, family);
                 }
                 BgpAction::Emit(ev) => {
@@ -4785,6 +4798,9 @@ impl DefaultRouter {
     /// Loc-RIB re-selected, withdrawing the stale best routes from the
     /// other sessions' Adj-RIB-Out).
     fn teardown_bgp_session(&mut self, session: u64) {
+        for origin in Self::bgp_route_origins(session) {
+            self.adj_rib_out.clear_for(origin);
+        }
         // RFC 5291 §6: the lifetime of a received ORF is the BGP
         // session, so the peer's entries die with the transport
         // incarnation. The locally configured ORF we send (`orf_tx`)
@@ -4835,12 +4851,19 @@ impl DefaultRouter {
                 // RFC 4486), or WE administratively closed the session —
                 // nobody is restarting, so stale routes would only
                 // blackhole traffic for the whole window.
-                if !*was_established
-                    || peer.notification_received()
+                if peer.notification_received()
                     || peer.bfd_down_teardown()
                     || self.administrative_close.contains(&session)
                 {
                     return self.session_down_cleanup(session);
+                }
+                if !*was_established {
+                    // A failed reconnect leaves earlier retention
+                    // deadlines in effect (RFC 9494 §4.2).
+                    if !self.graceful_restart.contains_key(&session) {
+                        self.session_down_cleanup(session);
+                    }
+                    return;
                 }
                 let restart_time = peer.negotiated_graceful_restart_time().unwrap_or(0);
                 // RFC 9494 §4.2: per-family LLST extends the retention
@@ -4848,9 +4871,9 @@ impl DefaultRouter {
                 // timer may be capped by local configuration.
                 let cap = self.llgr_caps.get(&session).copied();
                 let mut llgr_deadlines = BTreeMap::new();
-                if peer.llgr_negotiated() {
-                    for (family, llst) in peer.negotiated_llgr_families() {
-                        let llst = cap.map(|c| llst.min(c)).unwrap_or(llst);
+                for (family, llst) in peer.negotiated_llgr_families() {
+                    let llst = cap.map(|c| llst.min(c)).unwrap_or(llst);
+                    if llst > 0 {
                         let deadline = self
                             .now_ms
                             .saturating_add(u64::from(restart_time).saturating_mul(1_000))
@@ -4862,52 +4885,73 @@ impl DefaultRouter {
             }
             _ => None,
         };
-        match retention {
-            Some((restart_time, llgr_deadlines))
-                if restart_time > 0 || !llgr_deadlines.is_empty() =>
-            {
-                // A session already in retention (the FSM closed it and
-                // the transport close arrived later) keeps its original
-                // deadline rather than restarting the clock.
-                if self.graceful_restart.contains_key(&session) {
-                    return;
+        let Some((restart_time, llgr_deadlines)) = retention else {
+            return self.session_down_cleanup(session);
+        };
+        if restart_time == 0 && llgr_deadlines.is_empty() {
+            return self.session_down_cleanup(session);
+        }
+
+        let families: BTreeSet<_> = Self::bgp_route_origins(session)
+            .into_iter()
+            .flat_map(|origin| {
+                self.adj_rib_in
+                    .iter_origin(origin)
+                    .chain(self.pre_policy_adj_rib_in.iter_origin(origin))
+            })
+            .map(|route| route.key.family)
+            .collect();
+        let restart_expires_at_ms = self.now_ms.saturating_add(u64::from(restart_time) * 1_000);
+        let mut pending = self.graceful_restart.remove(&session).unwrap_or_default();
+        let mut added = false;
+        for family in families {
+            if let Some(state) = pending.get_mut(&family) {
+                // Consecutive restarts retain this family's original
+                // deadline. A route must be refreshed on the new session.
+                if state.refreshed.values().any(|admitted| *admitted) {
+                    state.marked_stale = false;
                 }
-                let families: Vec<String> = llgr_deadlines
-                    .keys()
-                    .map(|f| format!("{}/{}", f.afi, f.safi))
-                    .collect();
-                self.graceful_restart.insert(
-                    session,
-                    GracefulRestartState {
-                        restart_expires_at_ms: self
-                            .now_ms
-                            .saturating_add(u64::from(restart_time).saturating_mul(1_000)),
-                        llgr_deadlines,
-                        marked_stale: false,
-                        refreshed: BTreeSet::new(),
-                    },
-                );
-                self.pending_events.push(RouterEvent::Log(format!(
-                    "session {} entered graceful-restart retention for {} seconds{}",
-                    session,
-                    restart_time,
-                    if families.is_empty() {
-                        String::new()
-                    } else {
-                        format!(" + LLGR for families {:?}", families)
-                    }
-                )));
+                state.refreshed.clear();
+                continue;
             }
-            _ => self.session_down_cleanup(session),
+            let llgr_expires_at_ms = llgr_deadlines.get(&family).copied();
+            if restart_time == 0 && llgr_expires_at_ms.is_none() {
+                self.purge_unrefreshed_family(session, family, &BTreeMap::new());
+                continue;
+            }
+            pending.insert(
+                family,
+                GracefulRestartFamily {
+                    restart_expires_at_ms,
+                    llgr_expires_at_ms,
+                    marked_stale: false,
+                    refreshed: BTreeMap::new(),
+                },
+            );
+            added = true;
+        }
+        if added {
+            let llgr_families: Vec<_> = pending
+                .iter()
+                .filter(|(_, state)| state.llgr_expires_at_ms.is_some())
+                .map(|(f, _)| format!("{}/{}", f.afi, f.safi))
+                .collect();
+            self.pending_events.push(RouterEvent::Log(format!(
+                "session {session} entered graceful-restart retention for {restart_time} seconds{}",
+                if llgr_families.is_empty() {
+                    String::new()
+                } else {
+                    format!(" + LLGR for families {llgr_families:?}")
+                }
+            )));
+        }
+        if !pending.is_empty() {
+            self.graceful_restart.insert(session, pending);
         }
     }
 
-    /// Purge a session's contribution from the RIB pipeline after the
-    /// session went down: clear its Adj-RIB-In slice and re-run selection
-    /// for the affected prefixes (RFC 4271: routes learned from a peer do
-    /// not survive the session that carried them).
-    fn session_down_cleanup(&mut self, session: u64) {
-        let origins = [
+    fn bgp_route_origins(session: u64) -> [RouteOrigin; 2] {
+        [
             RouteOrigin {
                 proto: 0,
                 peer: session,
@@ -4916,15 +4960,21 @@ impl DefaultRouter {
                 proto: 1,
                 peer: session,
             },
-        ];
+        ]
+    }
+
+    /// Purge a session's contribution from the RIB pipeline after the
+    /// session went down: clear its Adj-RIB-In slice and re-run selection
+    /// for the affected prefixes (RFC 4271: routes learned from a peer do
+    /// not survive the session that carried them).
+    fn session_down_cleanup(&mut self, session: u64) {
+        self.graceful_restart.remove(&session);
+        let origins = Self::bgp_route_origins(session);
         let affected: Vec<RouteKey> = origins
             .into_iter()
             .flat_map(|origin| self.adj_rib_in.iter_origin(origin))
             .map(|r| r.key.clone())
             .collect();
-        if affected.is_empty() {
-            return;
-        }
         // One entry per purged route (both origins counted) — keep the
         // incremental max-prefix counter exact.
         if let Some(st) = self.max_prefix_state.get_mut(&session) {
@@ -4937,6 +4987,9 @@ impl DefaultRouter {
             self.pre_policy_adj_rib_in.clear_for(origin);
             self.adj_rib_out.clear_for(origin);
         }
+        if affected.is_empty() {
+            return;
+        }
         for key in affected {
             self.reselect(&key);
         }
@@ -4948,59 +5001,42 @@ impl DefaultRouter {
 
     // ----- RFC 4724 + RFC 9494 retention processing -----
 
-    /// Begin the LLGR period for a session whose RFC 4724 restart window
-    /// just elapsed (RFC 9494 §4.2): routes of LLGR-protected families are
-    /// marked `LLGR_STALE`, routes of unprotected families and routes
-    /// carrying `NO_LLGR` are deleted, selection is re-run so stale paths
-    /// lose to fresh ones, and the stale routes are withdrawn from
-    /// neighbors without LLGR. Routes in `refreshed` (re-advertised after
-    /// the session re-established) are fresh and left untouched.
+    /// At the start of a family's LLGR period, mark its unrefreshed
+    /// paths stale and purge paths carrying NO_LLGR (RFC 9494 §4.2).
     fn enter_llgr_period(
         &mut self,
         session: u64,
-        llgr_deadlines: &BTreeMap<NlriFamily, u64>,
-        refreshed: &BTreeSet<(RouteKey, u32)>,
+        family: NlriFamily,
+        refreshed: &BTreeMap<(RouteKey, u32), bool>,
     ) {
-        let origins = [
-            RouteOrigin {
-                proto: 0,
-                peer: session,
-            },
-            RouteOrigin {
-                proto: 1,
-                peer: session,
-            },
-        ];
         let mut affected: Vec<RouteKey> = Vec::new();
-        for origin in origins {
-            affected.extend(
-                self.adj_rib_in
-                    .iter_origin(origin)
-                    .filter(|r| !refreshed.contains(&(r.key.clone(), r.path_id)))
-                    .map(|r| r.key.clone()),
-            );
-            let removed = self.adj_rib_in.mutate_origin(origin, |mut route| {
-                if refreshed.contains(&(route.key.clone(), route.path_id)) {
-                    // Freshly re-advertised during resynchronization.
-                    return Some(route);
-                }
-                let mut attrs: PathAttributes = route.attributes.clone().into();
-                let no_llgr = attrs.has_community(Community::NO_LLGR);
-                let llgr_protected = llgr_deadlines.contains_key(&route.key.family);
-                if no_llgr || !llgr_protected {
-                    // RFC 9494 §4.2: NO_LLGR routes are never retained;
-                    // families without a negotiated LLST follow plain GR.
-                    None
+        for origin in Self::bgp_route_origins(session) {
+            let stale: Vec<_> = self
+                .adj_rib_in
+                .iter_origin(origin)
+                .filter(|route| route.key.family == family)
+                .map(|route| (route.key.clone(), route.path_id))
+                .filter(|path| refreshed.get(path) != Some(&true))
+                .collect();
+            for (key, path_id) in stale {
+                let mut route = self
+                    .adj_rib_in
+                    .withdraw(origin, &key, path_id)
+                    .expect("path just collected");
+                let mut attrs: PathAttributes = route.attributes.into();
+                if attrs.has_community(Community::NO_LLGR) {
+                    if !refreshed.contains_key(&(key.clone(), path_id)) {
+                        self.pre_policy_adj_rib_in.withdraw(origin, &key, path_id);
+                    }
+                    if let Some(state) = self.max_prefix_state.get_mut(&session) {
+                        state.count = state.count.saturating_sub(1);
+                    }
                 } else {
                     attrs.insert_community(Community::LLGR_STALE);
                     route.attributes = attrs.into();
-                    Some(route)
+                    self.adj_rib_in.feed_pre_policy(origin, route);
                 }
-            });
-            // Deleted routes leave the session's Adj-RIB-In: keep the
-            // incremental max-prefix counter exact.
-            if let Some(st) = self.max_prefix_state.get_mut(&session) {
-                st.count = st.count.saturating_sub(removed as u32);
+                affected.push(key);
             }
         }
         for key in &affected {
@@ -5044,34 +5080,35 @@ impl DefaultRouter {
     }
 
     /// Delete a session's unrefreshed routes of one address family and
-    /// re-run selection for them. Used at EoR (RFC 4724 §4.1) and at LLST
+    /// re-run selection for them. Used at EoR (RFC 4724 §4.2) and at LLST
     /// expiry during resynchronization (RFC 9494 §4.2): anything the peer
     /// did not re-advertise goes away.
     fn purge_unrefreshed_family(
         &mut self,
         session: u64,
         family: NlriFamily,
-        refreshed: &BTreeSet<(RouteKey, u32)>,
+        refreshed: &BTreeMap<(RouteKey, u32), bool>,
     ) {
-        let origins = [
-            RouteOrigin {
-                proto: 0,
-                peer: session,
-            },
-            RouteOrigin {
-                proto: 1,
-                peer: session,
-            },
-        ];
         let mut purged = 0usize;
-        for origin in origins {
+        for origin in Self::bgp_route_origins(session) {
+            // Expire raw paths too so a later soft reconfiguration
+            // cannot restore routes the peer omitted from its dump.
+            let stale_raw: Vec<_> = self
+                .pre_policy_adj_rib_in
+                .iter_origin(origin)
+                .filter(|route| route.key.family == family)
+                .map(|route| (route.key.clone(), route.path_id))
+                .filter(|path| !refreshed.contains_key(path))
+                .collect();
+            for (key, path_id) in stale_raw {
+                self.pre_policy_adj_rib_in.withdraw(origin, &key, path_id);
+            }
             let stale: Vec<(RouteKey, u32)> = self
                 .adj_rib_in
                 .iter_origin(origin)
-                .filter(|r| {
-                    r.key.family == family && !refreshed.contains(&(r.key.clone(), r.path_id))
-                })
+                .filter(|r| r.key.family == family)
                 .map(|r| (r.key.clone(), r.path_id))
+                .filter(|path| refreshed.get(path) != Some(&true))
                 .collect();
             purged += stale.len();
             for (key, path_id) in stale {
@@ -5090,6 +5127,27 @@ impl DefaultRouter {
         }
     }
 
+    fn restart_family_mut(
+        &mut self,
+        session: u64,
+        family: NlriFamily,
+    ) -> Option<&mut GracefulRestartFamily> {
+        self.graceful_restart.get_mut(&session)?.get_mut(&family)
+    }
+
+    fn take_restart_family(
+        &mut self,
+        session: u64,
+        family: NlriFamily,
+    ) -> Option<GracefulRestartFamily> {
+        let pending = self.graceful_restart.get_mut(&session)?;
+        let state = pending.remove(&family)?;
+        if pending.is_empty() {
+            self.graceful_restart.remove(&session);
+        }
+        Some(state)
+    }
+
     /// End-of-RIB received for one family (RFC 4271 initial
     /// synchronization / RFC 4724 §4): the peer finished re-advertising
     /// its table. The convergence event is emitted for EVERY session —
@@ -5100,22 +5158,8 @@ impl DefaultRouter {
     /// synchronized silently. The stale-route purge only applies to
     /// GR-retained sessions.
     fn on_end_of_rib(&mut self, session: u64, family: NlriFamily) {
-        // Collect the GR bookkeeping without holding the borrow across
-        // the removal.
-        let refreshed = match self.graceful_restart.get_mut(&session) {
-            Some(state) => {
-                state.llgr_deadlines.remove(&family);
-                let refreshed = state.refreshed.clone();
-                let more_families = !state.llgr_deadlines.is_empty();
-                if !more_families {
-                    self.graceful_restart.remove(&session);
-                }
-                Some(refreshed)
-            }
-            None => None,
-        };
-        if let Some(refreshed) = refreshed {
-            self.purge_unrefreshed_family(session, family, &refreshed);
+        if let Some(state) = self.take_restart_family(session, family) {
+            self.purge_unrefreshed_family(session, family, &state.refreshed);
         }
         self.pending_events.push(RouterEvent::Log(format!(
             "session {} received End-of-RIB for AFI {}/SAFI {} — synchronization complete",
@@ -5126,83 +5170,56 @@ impl DefaultRouter {
     /// Drive the RFC 4724 / RFC 9494 retention state machines for all
     /// down-but-retained sessions. Called from [`Self::tick`].
     fn process_graceful_restart(&mut self) {
-        // Phase 1: RFC 4724 restart-window expiry — either purge the
-        // session (no LLGR) or enter the LLGR stale period.
-        let expired: Vec<u64> = self
+        let now = self.now_ms;
+        let due: Vec<_> = self
             .graceful_restart
             .iter()
-            .filter(|(_, st)| !st.marked_stale && st.restart_expires_at_ms <= self.now_ms)
-            .map(|(session, _)| *session)
-            .collect();
-        for session in expired {
-            let Some(mut state) = self.graceful_restart.remove(&session) else {
-                continue;
-            };
-            // A session that already re-established is resynchronizing:
-            // its freshly re-advertised routes are *not* stale. Only a
-            // session that is still down purges wholesale at restart-time
-            // expiry (RFC 4724 §4.2); the re-established case waits for
-            // End-of-RIB, which removes whatever was not refreshed.
-            let established = matches!(
-                self.sessions.get(&session),
-                Some(SessionState::Bgp {
-                    established: true,
-                    ..
+            .flat_map(|(&session, families)| {
+                let established = matches!(
+                    self.sessions.get(&session),
+                    Some(SessionState::Bgp {
+                        established: true,
+                        ..
+                    })
+                );
+                families.iter().filter_map(move |(&family, state)| {
+                    let expiry = match state.llgr_expires_at_ms {
+                        Some(deadline) if deadline <= now => RestartExpiry::LongLived,
+                        Some(_) if !state.marked_stale && state.restart_expires_at_ms <= now => {
+                            RestartExpiry::BeginLongLived
+                        }
+                        // Conventional GR waits for EoR once the session
+                        // re-establishes (RFC 4724 §4.2).
+                        None if !established && state.restart_expires_at_ms <= now => {
+                            RestartExpiry::Graceful
+                        }
+                        _ => return None,
+                    };
+                    Some((session, family, expiry))
                 })
-            );
-            if state.llgr_deadlines.is_empty() {
-                if established {
-                    // Keep the bookkeeping alive so on_end_of_rib can purge
-                    // unrefreshed routes; the restart window itself is moot.
-                    state.marked_stale = true;
-                    self.graceful_restart.insert(session, state);
-                } else {
-                    self.session_down_cleanup(session);
-                    self.pending_events.push(RouterEvent::Log(format!(
-                        "session {} graceful-restart retention expired; purged stale routes",
-                        session
-                    )));
-                }
-            } else {
-                state.marked_stale = true;
-                let deadlines = state.llgr_deadlines.clone();
-                let refreshed = state.refreshed.clone();
-                self.graceful_restart.insert(session, state);
-                self.enter_llgr_period(session, &deadlines, &refreshed);
-            }
-        }
-
-        // Phase 2: per-family LLGR deadline expiry. The timer keeps
-        // running across re-establishment until EoR (RFC 9494 §4.2), so
-        // only routes the peer has not refreshed are removed.
-        let expired_llgr: Vec<(u64, NlriFamily)> = self
-            .graceful_restart
-            .iter()
-            .filter(|(_, st)| st.marked_stale)
-            .flat_map(|(session, st)| {
-                st.llgr_deadlines
-                    .iter()
-                    .filter(|(_, deadline)| **deadline <= self.now_ms)
-                    .map(|(family, _)| (*session, *family))
-                    .collect::<Vec<_>>()
             })
             .collect();
-        for (session, family) in expired_llgr {
-            let Some(state) = self.graceful_restart.get_mut(&session) else {
+        for (session, family, expiry) in due {
+            let Some(mut state) = self.take_restart_family(session, family) else {
                 continue;
             };
-            state.llgr_deadlines.remove(&family);
-            let refreshed = state.refreshed.clone();
-            let done = state.llgr_deadlines.is_empty();
-            if done {
-                self.graceful_restart.remove(&session);
+            if matches!(expiry, RestartExpiry::BeginLongLived) {
+                self.enter_llgr_period(session, family, &state.refreshed);
+                state.marked_stale = true;
+                self.graceful_restart
+                    .entry(session)
+                    .or_default()
+                    .insert(family, state);
+                continue;
             }
-            // When the session is still down every route of the family is
-            // unrefreshed, so this degenerates to a full family purge.
-            self.purge_unrefreshed_family(session, family, &refreshed);
+            self.purge_unrefreshed_family(session, family, &state.refreshed);
+            let timer = match expiry {
+                RestartExpiry::LongLived => "long-lived stale time",
+                _ => "graceful-restart retention",
+            };
             self.pending_events.push(RouterEvent::Log(format!(
-                "session {} long-lived stale time expired for AFI {}/SAFI {}; purged",
-                session, family.afi, family.safi
+                "session {session} {timer} expired for AFI {}/SAFI {}; purged",
+                family.afi, family.safi
             )));
         }
     }
