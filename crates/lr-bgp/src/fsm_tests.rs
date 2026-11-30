@@ -1220,6 +1220,62 @@ fn llgr_negotiated_after_open_exchange() {
     assert_eq!(b.negotiated_graceful_restart_time(), Some(90));
 }
 
+#[test]
+fn mixed_family_open_advertises_legacy_ipv4_restart() {
+    let (mut a, mut b) = make_peer_pair();
+    for (peer, stale_time) in [(&mut a, 60), (&mut b, 120)] {
+        peer.cfg.mp_families = vec![NlriFamily::IPV6_UNICAST];
+        peer.cfg.graceful_restart = true;
+        peer.cfg.long_lived = true;
+        peer.cfg.long_lived_stale_time = stale_time;
+    }
+    establish(&mut a, &mut b);
+
+    let remote = a.peer_capabilities();
+    let mp: Vec<_> = remote
+        .iter()
+        .filter_map(Capability::as_multiprotocol)
+        .collect();
+    assert_eq!(mp, vec![(2, 1)]);
+    assert_eq!(
+        remote
+            .iter()
+            .find_map(Capability::as_graceful_restart_families),
+        Some(vec![(1, 1, true), (2, 1, true)])
+    );
+    assert_eq!(
+        remote.iter().find_map(Capability::as_long_lived_gr),
+        Some(vec![(1, 1, true, 120), (2, 1, true, 120)])
+    );
+    assert_eq!(
+        a.negotiated_llgr_families(),
+        vec![
+            (NlriFamily::IPV4_UNICAST, 120),
+            (NlriFamily::IPV6_UNICAST, 120)
+        ]
+    );
+}
+
+#[test]
+fn llgr_only_retains_locally_enabled_families() {
+    let (mut a, mut b) = make_peer_pair();
+    for peer in [&mut a, &mut b] {
+        peer.cfg.mp_families = vec![NlriFamily::IPV6_UNICAST];
+        peer.cfg.graceful_restart = true;
+        peer.cfg.long_lived = true;
+        peer.cfg.long_lived_stale_time = 60;
+    }
+    a.cfg.default_ipv4_unicast = false;
+    establish(&mut a, &mut b);
+
+    for peer in [&a, &b] {
+        assert_eq!(
+            peer.negotiated_llgr_families(),
+            vec![(NlriFamily::IPV6_UNICAST, 60)]
+        );
+    }
+}
+
 /// RFC 9494 §4.5: an LLGR capability received without the GR
 /// capability MUST be ignored.
 #[test]

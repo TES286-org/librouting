@@ -263,6 +263,65 @@ fn mode3_mp_bgp_single_v6_session() {
     assert_eq!(v4.next_hop, Some(IpAddr::V4([192, 0, 2, 1])));
 }
 
+#[test]
+fn llgr_retains_legacy_ipv4_alongside_mp_ipv6() {
+    use lr_bgp::path::{Community, PathAttributes};
+    use lr_core::time::Instant;
+
+    let config = |local, remote, id, address| {
+        SessionConfig::bgp(Asn(local), Asn(remote), id)
+            .with_mp_families(vec![NlriFamily::IPV6_UNICAST])
+            .with_local_address(IpAddr::V6(address))
+            .with_mrai_ms(0)
+            .with_graceful_restart(1)
+            .with_long_lived_gr(4)
+    };
+    let mut a = DefaultRouter::new();
+    let mut b = DefaultRouter::new();
+    let ha = a
+        .add_session(config(64512, 64513, V4_ROUTER_ID_A, V6_GUA_A))
+        .unwrap();
+    let hb = b
+        .add_session(config(64513, 64512, V4_ROUTER_ID_B, V6_GUA_B))
+        .unwrap();
+    a.start_session(ha).unwrap();
+    b.start_session(hb).unwrap();
+    pump(&mut a, ha, &mut b, hb);
+    assert_established(&b, hb, "restart suite");
+
+    let v4_next_hop = IpAddr::V4([192, 0, 2, 1]);
+    let v4 = a.originate(Prefix::new_v4([203, 0, 113, 0], 24), Some(v4_next_hop));
+    let v6 = a.originate_family(
+        "2001:db8:3::/64".parse().unwrap(),
+        NlriFamily::IPV6_UNICAST,
+        Some(IpAddr::V6(V6_GUA_A)),
+    );
+    pump(&mut a, ha, &mut b, hb);
+    let learned = b.rib_snapshot();
+    assert_eq!(learned.len(), 2);
+    let legacy = learned.iter().find(|route| route.key == v4).unwrap();
+    assert_eq!(legacy.next_hop, Some(v4_next_hop));
+
+    b.close_session(hb);
+    b.tick(Instant(999));
+    assert_eq!(b.rib_len(), 2);
+    b.tick(Instant(1_000));
+    let stale = b.rib_snapshot();
+    for key in [v4, v6] {
+        let route = stale
+            .iter()
+            .find(|route| route.key == key)
+            .expect("route retained after the restart deadline");
+        let attrs: PathAttributes = route.attributes.clone().into();
+        assert!(attrs.has_community(Community::LLGR_STALE));
+    }
+
+    b.tick(Instant(4_999));
+    assert_eq!(b.rib_len(), 2);
+    b.tick(Instant(5_000));
+    assert_eq!(b.rib_len(), 0);
+}
+
 // =============================================================================
 // Mode 4 — MP-BGP + link-local transport
 // =============================================================================
