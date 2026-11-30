@@ -48,6 +48,45 @@ mirroring the seg6 one) pins both properties, and the layout tests'
 attribute walker masks the type bits so a nested attribute still
 matches its plain type.
 
+### Fixed — a §6.8 total-loss pair now recovers in seconds, and the
+daemon E2E tests stop racing each other's ports (native RISC-V CI)
+
+Two failures on the native RISC-V CI job, both traced to the
+machine's slow scheduling rather than arch-specific code:
+
+- **A §6.8 collision pair could lose BOTH transports and then wait
+  out a full hold-time window before the first redial.** The RFC
+  4271 §6.8 procedure is non-convergent under one delivery skew: the
+  lower-identifier speaker legally closes its still-OpenConfirm
+  sibling (its own OPEN on the second transport arrived before the
+  first transport's KEEPALIVE), while the higher-identifier speaker
+  legally kills its own outbound under the Established-protection
+  arm (the sibling finished the handshake in the meantime). All four
+  sessions end up Idle. BIRD and FRR implement the same arms and
+  share the hole; recovery speed is what converges the pair in
+  practice. The connector previously waited out the peer's hold
+  window (clamped 10–120 s — 90 s at the default hold time) after
+  every collision loss, on the premise that the peer holds a live
+  session. In the total-loss shape that premise is false, and a
+  60 s test budget expires before the first redial. The backoff
+  decision (`collision_loss_backoff_ms`) now distinguishes the
+  shapes: the hold window applies when no inbound challenger session
+  exists (the peer's session is unobservable) or the challenger is
+  Established (the peer's surviving transport is our own inbound,
+  and the churn guard holds the connector anyway); a challenger that
+  exists and is not Established means both transports died, and the
+  ordinary doubling ladder redials in seconds. A deterministic
+  router-level test drives the exact interleaving and pins the
+  total loss the daemon must recover from
+  (`collision_delivery_skew_legally_kills_both_transports`).
+- **`unmatched_inbound_connection_is_rejected` shared port 18301
+  with the `bidirectional_collision` daemon.** nextest runs the two
+  test binaries in parallel; on the slow RISC-V runner the collision
+  test's daemons still held the listener when the multi-peer test's
+  daemon spawned, so the bind failed with EADDRINUSE and the
+  `"listening on"` line never appeared. The test now listens on its
+  own port (18601).
+
 ### Fixed — the BGP FSM's hold-time-0 regression, the ORF encoder's
 prefix-length ceiling, and the FSM's misplaced-message arms (issue
 #101)
