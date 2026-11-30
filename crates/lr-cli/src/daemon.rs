@@ -4206,6 +4206,100 @@ impl Drop for ConnectorExitAck {
     }
 }
 
+/// The §6.8 collision-loss reconnect backoff, factored out of the
+/// connector loop so the policy is unit-testable. See the backoff-
+/// policy comment inside `spawn_connector` for the loop context.
+///
+/// `sibling_inbound_established` — the state of this peer's inbound
+/// challenger session (the §6.8 collision sibling the daemon
+/// registers for a bidirectional peer), if one exists:
+///
+/// - `None` — no challenger session exists (the daemon has no
+///   listener for this peer, or the peer is outbound-only): the
+///   peer's surviving session is unobservable from here, so the
+///   hold-window wait is the only protection and applies unchanged.
+/// - `Some(true)` — the challenger is Established: the peer's
+///   surviving transport IS our inbound; the churn guard at the loop
+///   top holds the connector anyway, and the hold-window cadence
+///   keeps any future dial attempts quiet.
+/// - `Some(false)` — the challenger exists and is not Established:
+///   the total-loss shape. The RFC 4271 §6.8 procedure is
+///   non-convergent under a delivery skew — each side legally
+///   resolves against a sibling in OpenConfirm on one side and
+///   Established on the other, so both transports die (BIRD and FRR
+///   implement the same arms and share the hole). The "peer holds a
+///   live session" premise of the hold window is false, so recovery
+///   speed is the convergence tool: the ordinary doubling ladder
+///   redials in seconds, and the churn guard holds the connector
+///   the moment the sibling establishes (a dial that slips through
+///   earlier bounces off the peer's Established-protection rule at
+///   most once per ladder step).
+///
+/// `ladder_ms` is the connector's current ordinary-backoff value
+/// (the doubling ladder state); `hold_window_ms` is the clamped
+/// peer-hold-time wait (`collision_backoff_ms`).
+fn collision_loss_backoff_ms(
+    sibling_inbound_established: Option<bool>,
+    ladder_ms: u64,
+    hold_window_ms: u64,
+) -> u64 {
+    match sibling_inbound_established {
+        None | Some(true) => hold_window_ms,
+        Some(false) => (ladder_ms * 2).clamp(1_000, 30_000),
+    }
+}
+
+/// Unit tests for the §6.8 collision-loss backoff decision
+/// (`collision_loss_backoff_ms`). The E2E shapes are covered by
+/// `crates/lr-cli/tests/daemon_collision.rs` (the total-loss recovery)
+/// and `tests/interop/bgp_collision_backoff.sh` (the no-listener
+/// hold-window wait); these pin the pure decision table.
+#[cfg(test)]
+mod collision_loss_backoff_tests {
+    use super::*;
+
+    /// No inbound challenger session (the daemon has no listener for
+    /// the peer): the peer's surviving session is unobservable, so
+    /// the hold-window wait applies unchanged — the shape the
+    /// `bgp_collision_backoff.sh` interop lab pins end-to-end.
+    #[test]
+    fn no_challenger_session_waits_out_the_hold_window() {
+        assert_eq!(collision_loss_backoff_ms(None, 1_000, 90_000), 90_000);
+        // The ladder value must not leak into the decision.
+        assert_eq!(collision_loss_backoff_ms(None, 30_000, 10_000), 10_000);
+    }
+
+    /// Challenger Established: the peer's surviving transport is our
+    /// own inbound; the churn guard holds the connector and the
+    /// hold-window cadence keeps any future dials quiet.
+    #[test]
+    fn established_challenger_waits_out_the_hold_window() {
+        assert_eq!(collision_loss_backoff_ms(Some(true), 1_000, 90_000), 90_000);
+    }
+
+    /// The total-loss shape (challenger exists, not Established): both
+    /// transports died in the §6.8 race, nobody holds a session, and
+    /// recovery speed converges the pair — the ordinary doubling
+    /// ladder, floored at the base delay and capped at the same
+    /// 30 s ceiling the ordinary path uses.
+    #[test]
+    fn total_loss_uses_the_ordinary_ladder() {
+        assert_eq!(collision_loss_backoff_ms(Some(false), 1_000, 90_000), 2_000);
+        assert_eq!(collision_loss_backoff_ms(Some(false), 4_000, 90_000), 8_000);
+        // Cap and floor.
+        assert_eq!(
+            collision_loss_backoff_ms(Some(false), 30_000, 90_000),
+            30_000
+        );
+        assert_eq!(
+            collision_loss_backoff_ms(Some(false), u64::MAX / 2, 90_000),
+            30_000,
+            "a saturated ladder clamps instead of overflowing"
+        );
+        assert_eq!(collision_loss_backoff_ms(Some(false), 0, 90_000), 1_000);
+    }
+}
+
 /// One outbound peer: connect, run the session until it drops, back
 /// off, repeat — for the lifetime of the daemon.
 fn spawn_connector(
@@ -4246,7 +4340,10 @@ fn spawn_connector(
     // the peer holds a live session we cannot see. Wait out roughly its
     // hold-time window (clamped 10–120 s) before dialing again — BIRD/FRR
     // parity: the losing connection waits out its ConnectRetry instead of
-    // hammering the peer at the base delay.
+    // hammering the peer at the base delay. The connector's end-handling
+    // narrows this to the shapes where the peer's surviving session is
+    // really unobservable from here (no listener) or is our own inbound
+    // challenger — see the backoff-policy comment there.
     let collision_backoff_ms =
         (entry.spec.hold_time.unwrap_or(cfg.hold_time) as u64).clamp(10, 120) * 1_000;
     let bfd = entry.bfd.clone();
@@ -4540,9 +4637,22 @@ fn spawn_connector(
                         // Established-protection rule, RFC 4271 §6.8);
                         // every other failure grows the ladder. The old
                         // string-match on `"collision resolution"` is the
-                        // enum equality above.
+                        // enum equality above. The collision-loss arm
+                        // delegates to `collision_loss_backoff_ms`, which
+                        // narrows the hold-window wait to the shapes where
+                        // the peer's live session is real — see that
+                        // function's docs for the total-loss rationale.
                         if collision_lost {
-                            backoff_ms = collision_backoff_ms;
+                            let sibling_established = sibling_in.map(|hin| {
+                                rt.router
+                                    .read()
+                                    .unwrap()
+                                    .session_peer_state(hin)
+                                    .map(|s| s == "Established")
+                                    .unwrap_or(false)
+                            });
+                            backoff_ms =
+                                collision_loss_backoff_ms(sibling_established, backoff_ms, collision_backoff_ms);
                         } else if !end.is_err_path()
                             || rt.router.read().unwrap().session_was_established(handle)
                         {
