@@ -497,6 +497,113 @@ fn orf_route_refresh_roundtrip() {
     }
 }
 
+/// RFC 5291 §4 / RFC 5292 §3: the ORF Address-Prefix entry's Length
+/// field bounds the address-octet count at the family's address size
+/// (32 for IPv4, 128 for IPv6). `Prefix` exposes public fields and
+/// `Prefix::new_v4` / `Prefix::new_v6` are `const fn` with no
+/// validation — the same shape that let the NLRI encoder corrupt the
+/// stream before it was hardened. The ORF encoder must reject an
+/// unrepresentable `Prefix` up front: the previous shape wrote the
+/// length byte verbatim and truncated the address with `min(4)` /
+/// `min(16)`, so a peer reading `ceil(len / 8)` octets consumed the
+/// next entry's first byte and desynchronised the whole ORF block.
+/// Mirrors `encode_ipv4_nlri`'s "never accept an unrepresentable
+/// Prefix" posture.
+#[test]
+fn orf_encoder_rejects_prefix_length_above_family_ceiling() {
+    use crate::message::route_refresh::{
+        AddressPrefixOrf, OrfAction, OrfEntry, OrfList, OrfRefresh, OrfWhenToRefresh,
+    };
+    use lr_core::addr::Prefix;
+    use lr_core::error::EncodeError;
+
+    // An IPv4 ORF entry whose prefix_len is 40 — `n = ceil(40 / 8) = 5`
+    // octets, but the IPv4 address buffer is only 4. The previous
+    // encoder wrote the length byte (40) and emitted the four address
+    // octets, leaving the decoder one byte short and eating the next
+    // entry's first byte.
+    let malformed_v4 = AddressPrefixOrf {
+        sequence: 1,
+        action: OrfAction::Add,
+        permit: true,
+        prefix: Prefix::new_v4([10, 0, 0, 0], 40),
+        min_len: 0,
+        max_len: 0,
+    };
+    let refresh = RouteRefresh {
+        family: NlriFamily::IPV4_UNICAST,
+        subtype: crate::message::RouteRefreshSubtype::Normal,
+        orf: Some(OrfRefresh {
+            when: OrfWhenToRefresh::Immediate,
+            lists: vec![OrfList {
+                orf_type: OrfList::ADDRESS_PREFIX,
+                entries: vec![OrfEntry::AddressPrefix(malformed_v4)],
+            }],
+        }),
+    };
+    let codec = BgpCodec::new();
+    let res = codec.encode_vec(&BgpMessage::RouteRefresh(refresh));
+    let err = res.expect_err("an ORF entry with prefix_len above the family ceiling must fail");
+    assert!(
+        matches!(err, EncodeError::InvalidValue(_)),
+        "expected InvalidValue, got {err:?}"
+    );
+
+    // Same shape for IPv6: prefix_len 200 is past the 128-bit ceiling.
+    let malformed_v6 = AddressPrefixOrf {
+        sequence: 1,
+        action: OrfAction::Add,
+        permit: true,
+        prefix: Prefix::new_v6(
+            [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+            200,
+        ),
+        min_len: 0,
+        max_len: 0,
+    };
+    let refresh = RouteRefresh {
+        family: NlriFamily::IPV6_UNICAST,
+        subtype: crate::message::RouteRefreshSubtype::Normal,
+        orf: Some(OrfRefresh {
+            when: OrfWhenToRefresh::Immediate,
+            lists: vec![OrfList {
+                orf_type: OrfList::ADDRESS_PREFIX,
+                entries: vec![OrfEntry::AddressPrefix(malformed_v6)],
+            }],
+        }),
+    };
+    let res = codec.encode_vec(&BgpMessage::RouteRefresh(refresh));
+    let err = res.expect_err("an ORF entry with prefix_len above the family ceiling must fail");
+    assert!(
+        matches!(err, EncodeError::InvalidValue(_)),
+        "expected InvalidValue, got {err:?}"
+    );
+
+    // The family ceiling itself stays encodable.
+    let ok_v4 = AddressPrefixOrf {
+        sequence: 1,
+        action: OrfAction::Add,
+        permit: true,
+        prefix: Prefix::new_v4([10, 0, 0, 0], 32),
+        min_len: 0,
+        max_len: 0,
+    };
+    let refresh = RouteRefresh {
+        family: NlriFamily::IPV4_UNICAST,
+        subtype: crate::message::RouteRefreshSubtype::Normal,
+        orf: Some(OrfRefresh {
+            when: OrfWhenToRefresh::Immediate,
+            lists: vec![OrfList {
+                orf_type: OrfList::ADDRESS_PREFIX,
+                entries: vec![OrfEntry::AddressPrefix(ok_v4)],
+            }],
+        }),
+    };
+    codec
+        .encode_vec(&BgpMessage::RouteRefresh(refresh))
+        .expect("a 32-bit IPv4 prefix encodes");
+}
+
 /// RFC 5291 §4: an ORF type this implementation does not understand is
 /// preserved as one raw block so it can be ignored without guessing at
 /// its entry layout.

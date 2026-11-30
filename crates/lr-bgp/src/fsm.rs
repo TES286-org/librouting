@@ -1290,6 +1290,19 @@ impl BgpPeer {
         // session stuck in OpenConfirm: the peer never received the
         // KEEPALIVE that completes the Established transition.
         self.enqueue_keepalive();
+        // RFC 4271 §8.2.1.5 armed a large-value HoldTimer on the
+        // OpenSent entry to bound the OPEN wait. The negotiated value
+        // now supersedes it — cancel unconditionally, then re-arm
+        // only when the negotiated hold time is non-zero (§4.4:
+        // "If the negotiated Hold Time interval is zero, then
+        // periodic KEEPALIVE messages MUST NOT be sent" and §8:
+        // "the HoldTimer and KeepaliveTimer are not started"). A
+        // bare SetTimer would not replace the existing entry —
+        // `TimerQueue::arm` is pure push — so a hold-time-0 session
+        // would carry the four-minute OpenSent timer into Established
+        // and be torn down by (Established, TimerHoldExpired) 240 s
+        // after transport open, in direct violation of §8.
+        actions.push(BgpAction::CancelTimer(timer_ids::HOLD));
         if self.negotiated_hold_time > 0 {
             actions.push(BgpAction::SetTimer(
                 timer_ids::HOLD,
@@ -1317,6 +1330,14 @@ impl BgpPeer {
         // gating the KEEPALIVE on hold-time-0 sessions for the same
         // reason; the BFD release path matched it.
         self.enqueue_keepalive();
+        // Same rationale as the main OPEN path: the OpenSent
+        // large-value HoldTimer (RFC 4271 §8.2.1.5) is still armed
+        // from the Connect/Active → OpenSent transition — the BFD
+        // pending wait happened under it. Cancel it unconditionally
+        // and re-arm only for a non-zero negotiated hold time, or a
+        // hold-time-0 session carries the four-minute timer into
+        // Established and is torn down 240 s after transport open.
+        actions.push(BgpAction::CancelTimer(timer_ids::HOLD));
         if self.negotiated_hold_time > 0 {
             actions.push(BgpAction::SetTimer(
                 timer_ids::HOLD,
@@ -1674,6 +1695,48 @@ impl BgpPeer {
             // OpenConfirm; this arm covers the post-OpenSent case.
             (BgpState::OpenConfirm, BgpEvent::Message(BgpMessage::Open(_)))
             | (BgpState::Established, BgpEvent::Message(BgpMessage::Open(_))) => {
+                self.enqueue_notification(BgpErrorCode::FsmError, 0);
+                self.established = false;
+                my_actions.push(BgpAction::Close);
+                BgpState::Idle
+            }
+            // RFC 4271 §8.2.2 (OpenSent) accepts only OPEN and
+            // NOTIFICATION; §8.2.3 (OpenConfirm) accepts only KEEPALIVE
+            // and NOTIFICATION. A KEEPALIVE in OpenSent (a peer that
+            // skipped the OPEN exchange) or a ROUTE-REFRESH in either
+            // state is a Finite State Machine Error (Error Code 5,
+            // Subcode 0). ROUTE-REFRESH is RFC 2918 §2: "a BGP
+            // speaker MUST NOT send a ROUTE-REFRESH message before the
+            // BGP connection is in the Established state"; a peer that
+            // ignores that rule tears the session down so the embedder
+            // can re-establish cleanly. Without these arms the
+            // catch-all `(s, _) => s` silently swallowed the
+            // misbehaviour — the four-minute OpenSent HoldTimer or the
+            // negotiated hold time was the only signal.
+            //
+            // Exception: draft-ietf-idr-bgp-bfd-strict-mode-19 §8.5.1
+            // holds the FSM in OpenSentBfdUpPending until BFD is Up.
+            // The peer has legitimately transitioned to OpenConfirm
+            // (its own BFD is Up) and sends its KEEPALIVE on the
+            // negotiated keepalive interval; the local FSM is still
+            // gating on BFD and must not advance on the KEEPALIVE.
+            // Swallow the KEEPALIVE while `bfd_pending` is true, the
+            // same way the catch-all used to; once BFD releases the
+            // handshake the OpenConfirm transition sends our own
+            // KEEPALIVE and the next inbound KEEPALIVE (or UPDATE)
+            // drives Established.
+            (BgpState::OpenSent, BgpEvent::Message(BgpMessage::Keepalive(_))) => {
+                if self.bfd_pending {
+                    BgpState::OpenSent
+                } else {
+                    self.enqueue_notification(BgpErrorCode::FsmError, 0);
+                    self.established = false;
+                    my_actions.push(BgpAction::Close);
+                    BgpState::Idle
+                }
+            }
+            (BgpState::OpenSent, BgpEvent::Message(BgpMessage::RouteRefresh(_)))
+            | (BgpState::OpenConfirm, BgpEvent::Message(BgpMessage::RouteRefresh(_))) => {
                 self.enqueue_notification(BgpErrorCode::FsmError, 0);
                 self.established = false;
                 my_actions.push(BgpAction::Close);

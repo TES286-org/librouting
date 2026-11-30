@@ -17,6 +17,63 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the BGP FSM's hold-time-0 regression, the ORF encoder's
+prefix-length ceiling, and the FSM's misplaced-message arms (issue
+#101)
+
+Three findings from the 2.x audit round, each confirmed against the
+code before fixing:
+
+- **A hold-time-0 session was torn down 240 seconds after transport
+  open.** The Connect/Active → OpenSent transition arms the
+  RFC 4271 §8.2.1.5 large-value HoldTimer (four minutes per §10.2)
+  to bound the OPEN wait. `handle_open_in_opensent` and
+  `leave_bfd_pending` re-armed HOLD only when the negotiated hold
+  time was non-zero; the four-minute entry was never cancelled.
+  `TimerQueue::arm` is pure push, not replace, so the entry survived
+  into OpenConfirm and Established. RFC 4271 §8 is explicit: "If the
+  negotiated hold time value is zero, then the HoldTimer and
+  KeepaliveTimer are not started" — the OpenSent timer must
+  disappear once the negotiated value is known. The two paths now
+  cancel HOLD unconditionally and re-arm it only when the negotiated
+  hold time is non-zero. The same fix closes the analogous gap in
+  the BFD release path (`leave_bfd_pending`): a hold-time-0 +
+  BFD-strict session would have carried the four-minute timer into
+  Established once BFD released the pending handshake. A regression
+  test drives the timer queue past 240 s of synthetic time and
+  asserts the session stays Established.
+- **The ORF Address-Prefix encoder accepted a `prefix_len` past the
+  family ceiling.** RFC 5292 §3 bounds the Length field at the
+  family's address size (32 for IPv4, 128 for IPv6). `Prefix`
+  exposes public fields and `Prefix::new_v4` / `Prefix::new_v6` are
+  `const fn` with no validation — the same shape that let the NLRI
+  encoder corrupt the stream before it was hardened. The ORF
+  encoder wrote the length byte verbatim and truncated the address
+  with `min(4)` / `min(16)`, so a peer reading `ceil(len / 8)`
+  octets consumed the next entry's first byte and desynchronised the
+  whole ORF block. The encoder now returns
+  `EncodeError::InvalidValue` for an unrepresentable `Prefix`,
+  mirroring `encode_ipv4_nlri`'s posture; `encode_orf_entry`'s
+  signature returns `Result<(), EncodeError>` (the call site
+  already threaded errors through `encode_route_refresh`).
+- **The FSM's misplaced-message arms still had a residual subset.**
+  RFC 4271 §8.2.2 (OpenSent) accepts only OPEN and NOTIFICATION;
+  §8.2.3 (OpenConfirm) accepts only KEEPALIVE and NOTIFICATION.
+  RFC 2918 §2 forbids ROUTE-REFRESH before Established. The previous
+  batch added FSM Error arms for UPDATE in OpenSent/OpenConfirm and
+  duplicate OPEN in OpenConfirm/Established; a KEEPALIVE in
+  OpenSent and a ROUTE-REFRESH in OpenSent or OpenConfirm still
+  fell into the catch-all `(s, _) => s` and were silently swallowed.
+  The new arms send a Finite State Machine Error (Error Code 5,
+  Subcode 0) and tear the session down. Exception: while
+  `bfd_pending` is true (draft-ietf-idr-bgp-bfd-strict-mode-19
+  §8.5.1), a KEEPALIVE in OpenSent is the peer's legitimate
+  OpenConfirm KEEPALIVE arriving before the local BFD gate
+  releases the handshake — the FSM swallows it the way the
+  catch-all used to, and the OpenConfirm transition (on BFD Up)
+  sends our own KEEPALIVE so the next inbound message drives
+  Established.
+
 ### Fixed — the BGP FSM's RFC 4271 §8.2 timer and event arms close
 up (issue #101)
 
