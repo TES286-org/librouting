@@ -851,7 +851,7 @@ fn mp_reach_reduced_rfc_6396_form_interprets() {
     attrs.extend_from_slice(&[0; 15]);
     attrs.push(1); // ::1
 
-    let entry = RibEntry {
+    let mut entry = RibEntry {
         peer_index: 0,
         originated_time: 0,
         path_id: 0,
@@ -861,6 +861,15 @@ fn mp_reach_reduced_rfc_6396_form_interprets() {
     assert_eq!(
         summary.next_hop,
         Some(IpAddr::V6([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]))
+    );
+
+    // The ordinary NEXT_HOP takes precedence when both are present.
+    entry
+        .attributes
+        .extend_from_slice(&[0x40, 3, 4, 192, 0, 2, 1]);
+    assert_eq!(
+        walk_attributes(&entry).next_hop,
+        Some(IpAddr::V4([192, 0, 2, 1]))
     );
 }
 
