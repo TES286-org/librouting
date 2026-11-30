@@ -6,6 +6,11 @@
 //! and OpenBGPD, and is also parameterized via a [`BestPathConfig`] so an
 //! operator can opt out of any step (e.g. `always_compare_med` to compare
 //! MED across AS boundaries, which is *non-default* and a frequent knob).
+//! Locally originated paths (network origination, aggregates,
+//! redistribution copies) are preferred over learned ones right after
+//! LOCAL_PREF — FRR's bestpath step 3; BIRD's architecture never lets a
+//! locally originated route into the peer comparison, so the step only
+//! exists in the FRR-shaped model lr implements.
 //!
 //! The comparator is **deterministic** (RFC 5004): ties at the last step are
 //! broken by lowest router-id / cluster-list, not by arrival time — this
@@ -297,6 +302,25 @@ impl BestPath {
             return cmp;
         }
 
+        // 2b. Locally originated paths win over learned paths (FRR
+        //     bestpath step 3: BGP_ROUTE_STATIC / BGP_ROUTE_AGGREGATE
+        //     / BGP_ROUTE_REDISTRIBUTE). lr marks them with
+        //     `RouteOrigin::proto == 2` — network origination,
+        //     aggregation and redistribution copies. Without this
+        //     step a local route whose route-map prepended an AS_PATH,
+        //     or an aggregate carrying an AS_SET (path length 1),
+        //     lost to a shorter learned path; LOCAL_PREF stays ahead
+        //     of it, matching FRR's order.
+        let local_a = a.protocol == lr_core::rib::Protocol::Bgp && a.origin.proto == 2;
+        let local_b = b.protocol == lr_core::rib::Protocol::Bgp && b.origin.proto == 2;
+        if local_a != local_b {
+            return if local_a {
+                Ordering::Less
+            } else {
+                Ordering::Greater
+            };
+        }
+
         let len_a = attrs_a
             .as_path()
             .map(|p| Self::as_path_len(&p, cfg))
@@ -449,6 +473,25 @@ impl BestPath {
         let cmp = p_b.cmp(&p_a); // higher LOCAL_PREF is better
         if cmp != Ordering::Equal {
             return cmp;
+        }
+
+        // 2b. Locally originated paths win over learned paths — FRR
+        //     bestpath step 3 (`bgp_path_info_cmp`: network,
+        //     redistribute, aggregate). The marker is
+        //     `RouteOrigin::proto == 2`: network origination,
+        //     aggregates and redistribution copies. A local path
+        //     whose route-map prepended AS numbers, or an aggregate
+        //     whose AS_SET gives it path length 1, must still beat a
+        //     learned path — before AS_PATH length can demote it.
+        //     LOCAL_PREF stays ahead, matching FRR's order.
+        let local_a = a.protocol == lr_core::rib::Protocol::Bgp && a.origin.proto == 2;
+        let local_b = b.protocol == lr_core::rib::Protocol::Bgp && b.origin.proto == 2;
+        if local_a != local_b {
+            return if local_a {
+                Ordering::Less
+            } else {
+                Ordering::Greater
+            };
         }
 
         // 3. AS_PATH length (shorter wins).
@@ -707,6 +750,107 @@ mod tests {
         let routes = [short, long];
         let best = BestPath::select(&routes, &cfg).unwrap();
         assert_eq!(best.origin.peer, 1);
+    }
+
+    fn locally_originated_with_attrs(attrs: &[(u8, Vec<u8>)], peer: u64) -> Route {
+        let mut r = route_with_attrs_many(attrs, peer);
+        r.origin = RouteOrigin { proto: 2, peer };
+        r
+    }
+
+    /// FRR bestpath step 3 (`bgp_path_info_cmp` "Local route check"):
+    /// a locally originated path — network origination, an aggregate, a
+    /// redistribution copy, all marked `RouteOrigin::proto == 2` — is
+    /// preferred over a learned path. Before the step existed, a local
+    /// route whose route-map prepended AS numbers lost to any shorter
+    /// learned path: the empty-AS_PATH side effect of most originated
+    /// routes was the only thing keeping them ahead.
+    #[test]
+    fn locally_originated_beats_shorter_learned_path() {
+        // The local route carries a 3-AS prepended path (route-map
+        // `set as-path prepend` at origination); the learned path has
+        // a single AS.
+        let local =
+            locally_originated_with_attrs(&[(2, vec![2, 3, 0, 0, 100, 0, 0, 200, 0, 0, 250])], 2);
+        let learned = route_with_attrs_many(&[(2, vec![2, 1, 0, 0, 100])], 1);
+        let cfg = BestPathConfig::default();
+        let routes = [learned.clone(), local.clone()];
+        let best = BestPath::select(&routes, &cfg).unwrap();
+        assert_eq!(
+            best.origin.proto, 2,
+            "the locally originated path must win despite its longer AS_PATH"
+        );
+        // Insertion order must not matter.
+        let routes = [local, learned];
+        let best = BestPath::select(&routes, &cfg).unwrap();
+        assert_eq!(best.origin.proto, 2);
+    }
+
+    /// LOCAL_PREF stays ahead of the locally-originated step (FRR's
+    /// order): a learned route carrying LOCAL_PREF 200 beats a locally
+    /// originated route at the absent-attribute default of 100.
+    #[test]
+    fn local_pref_ranks_ahead_of_local_origination() {
+        let local = locally_originated_with_attrs(&[(2, vec![2, 1, 0, 0, 100])], 2);
+        let boosted =
+            route_with_attrs_many(&[(2, vec![2, 1, 0, 0, 100]), (5, vec![0, 0, 0, 200])], 1);
+        let cfg = BestPathConfig::default();
+        let routes = [local, boosted];
+        let best = BestPath::select(&routes, &cfg).unwrap();
+        assert_eq!(
+            best.origin.proto, 0,
+            "LOCAL_PREF 200 on a learned route must beat the local default of 100"
+        );
+    }
+
+    /// An aggregate's AS_SET gives it path length 1 — the same length
+    /// as a single-AS learned path. The locally-originated step decides
+    /// the winner, not the peer-id tiebreaker that the old comparator
+    /// fell through to (the redistributed-copy shape keeps the source
+    /// peer, so the local route can carry the higher peer id).
+    #[test]
+    fn locally_originated_as_set_beats_same_length_learned_path() {
+        // AS_SET {100, 200} (segment type 1) — length 1 by the
+        // AS_SET-counts-as-1 rule, RFC 4271 §9.1.2.2(a).
+        let local = locally_originated_with_attrs(&[(2, vec![1, 2, 0, 0, 100, 0, 0, 200])], 2);
+        let learned = route_with_attrs_many(&[(2, vec![2, 1, 0, 0, 100])], 1);
+        let cfg = BestPathConfig::default();
+        let routes = [local, learned];
+        let best = BestPath::select(&routes, &cfg).unwrap();
+        assert_eq!(
+            best.origin.proto, 2,
+            "the aggregate wins at equal path length, not by peer id"
+        );
+    }
+
+    /// A locally originated path is never multipath-equal to a learned
+    /// path: the local step runs inside `compare_multipath`, so an
+    /// originated route and a learned route with otherwise identical
+    /// attributes no longer join one ECMP set.
+    #[test]
+    fn locally_originated_is_not_multipath_equal_with_learned() {
+        let local = locally_originated_with_attrs(&[(2, vec![2, 1, 0, 0, 100])], 2);
+        let learned = route_with_attrs_many(&[(2, vec![2, 1, 0, 0, 100])], 1);
+        let cfg = BestPathConfig {
+            multipath: 4,
+            multipath_relax: true,
+            ..BestPathConfig::default()
+        };
+        let routes = [local.clone(), learned.clone()];
+        let paths = BestPath::multipath(&routes, &cfg).unwrap();
+        assert_eq!(
+            paths.len(),
+            1,
+            "a locally originated path must not ECMP with a learned path"
+        );
+        assert_eq!(paths[0].origin.proto, 2);
+        // Two learned paths with the same shape still ECMP — the
+        // exclusion comes from the local step, not from the
+        // multipath plumbing.
+        let other = route_with_attrs_many(&[(2, vec![2, 1, 0, 0, 100])], 3);
+        let routes = [learned.clone(), other];
+        let paths = BestPath::multipath(&routes, &cfg).unwrap();
+        assert_eq!(paths.len(), 2);
     }
 
     /// RFC 4271 §9.1.2.2 step (c)(1): LOCAL_PREF is compared for every
