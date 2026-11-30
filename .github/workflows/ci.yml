@@ -61,6 +61,9 @@ jobs:
       - name: docs lint
         timeout-minutes: 2
         run: tests/lint_docs.sh
+      - name: Benchmark report and sampler tests
+        timeout-minutes: 2
+        run: python3 -m unittest discover -s tests/bench
 
   # ABI freeze gate (docs/RELEASE-PLAN.md §2.8 condition 3): between
   # the current pre-1.0 tag and any later commit on main, the C ABI

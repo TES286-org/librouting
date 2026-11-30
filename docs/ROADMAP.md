@@ -109,17 +109,12 @@ ppc64le runner is registered.
 
 ## Tooling and supply chain
 
-**Real-data benchmark: cross-implementation prefix-by-prefix diff.**
-The storage bench and the `--mrt-feed` path landed
-(see [`examples/real_data_benchmark.md`](examples/real_data_benchmark.md)).
-The dump reader (`MrtReader`) is a cursor-based stream decoder, so
-`lr bench replay` and the daemon loader parse multi-hundred-megabyte
-dumps without the quadratic per-record drain. The loader groups
-dump entries by prefix, ranks them with the BGP decision process
-(`BestPath::rank`) and installs the ranked set via
-`LocRib::install_set`. The harness runs `lr mrt diff` between the lr
-target's Loc-RIB dump and BIRD's MRT dump of the same routes to
-surface every divergent prefix.
+**Real-data benchmark: FRR path comparison and live soft reload.**
+Compare FRR's selected paths with the lr-daemon and BIRD dumps.
+Measure peak resident memory during a live soft reload and memory
+retained after the route count settles. See the
+[replay guide](examples/real_data_benchmark.md) for the live feed and
+the storage baseline.
 
 **IDE integration.** The `.lr` configuration DSL and the filter DSL
 have grammar references
