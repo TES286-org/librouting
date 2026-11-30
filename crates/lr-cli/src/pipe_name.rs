@@ -12,7 +12,7 @@
 /// On Windows the runtime API rides a named pipe (`\\.\pipe\<name>`)
 /// rather than a Unix domain socket. The operator configures the path
 /// through `api_socket` / `--api-socket` using the same string on every
-/// platform — `templates/daemon.toml` ships the Unix-style default
+/// platform. `templates/daemon.lr` shows the Unix-style default
 /// `/run/lr-daemon.api`. This helper maps that string to a valid pipe
 /// name so the default works on Windows without a per-platform config.
 ///

@@ -11,7 +11,7 @@
 //! The binary intentionally mirrors the existing `lr` / `lr-daemon`
 //! style: hand-rolled `env::args()` parsing, no clap dependency,
 //! `ExitCode` returns, platform-split modules. The default socket
-//! path matches `templates/daemon.toml` (`/run/lr-daemon.api`) so a
+//! path matches `templates/daemon.lr` (`/run/lr-daemon.api`) so a
 //! stock daemon install works without flags.
 //!
 //! ```text
@@ -40,9 +40,7 @@ use lrctl_pretty::{Format, JsonFormat, Output};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// The default API socket path — matches `templates/daemon.toml`'s
-/// commented-out `api_socket = "/run/lr-daemon.api"` so a stock
-/// daemon install works without `--socket`.
+/// Default API socket path shown in `templates/daemon.lr`.
 const DEFAULT_SOCKET: &str = "/run/lr-daemon.api";
 
 fn main() -> ExitCode {
@@ -235,10 +233,7 @@ fn print_usage() {
     println!("USAGE:");
     println!("    lrctl [--socket PATH] [--format FORMAT] [--color MODE] [--json[=pretty]] <command> [args]");
     println!();
-    println!(
-        "The default socket is {} (matches templates/daemon.toml).",
-        DEFAULT_SOCKET
-    );
+    println!("The default socket is {DEFAULT_SOCKET} (see templates/daemon.lr).");
     println!();
     println!("GLOBAL FLAGS:");
     println!("    --socket PATH       API socket path (default: {DEFAULT_SOCKET})");
@@ -262,6 +257,7 @@ fn print_usage() {
     println!("    show status         Extended summary (per-protocol session counts, memory)");
     println!("    show sessions [detail]  Per-session stats (transitions, uptime, last error)");
     println!("    show session <handle>  Deep dive for one session");
+    println!("    show routes [prefix]  Alias for routes show");
     println!("    show routes count   Loc-RIB grouped by protocol");
     println!("    show memory         Process RSS and virtual size");
     println!("    roa list            ROA table dump (BIRD `show roa` parity)");
@@ -302,73 +298,17 @@ fn routes(socket: &str, rest: &[String], output: Output) -> ExitCode {
         return ExitCode::from(2);
     }
     match rest[0].as_str() {
+        "show" if rest.len() <= 2 => routes_show(socket, rest.get(1).map(String::as_str), output),
         "show" => {
-            // `routes show` → daemon `routes` (no filter, full dump).
-            // `routes show <prefix>` → daemon `routes`, client-side
-            // prefix filter. The daemon API has no parameterised
-            // `routes <prefix>` command today; the filter keeps the
-            // operator's terminal quiet without changing the wire
-            // protocol.
-            let prefix_filter = rest.get(1).map(|s| s.as_str());
-            let raw = match proxy_raw(socket, "routes") {
-                Ok(out) => out,
-                Err(code) => return code,
-            };
-            match prefix_filter {
-                None => match output.format {
-                    Format::Pretty => {
-                        let rendered = lrctl_pretty::render_routes(&raw, output.color);
-                        print!("{rendered}");
-                        if !rendered.ends_with('\n') {
-                            println!();
-                        }
-                        ExitCode::SUCCESS
-                    }
-                    _ => {
-                        print!("{raw}");
-                        ExitCode::SUCCESS
-                    }
-                },
-                Some(needle) => {
-                    let mut matched = 0u64;
-                    for line in raw.lines() {
-                        // A `routes` line starts with the prefix; match
-                        // the leading token exactly so `203.0.113.0/24`
-                        // does not also match `203.0.113.0/25`.
-                        let leading = line.split_whitespace().next().unwrap_or("");
-                        if leading == needle {
-                            println!("{line}");
-                            matched += 1;
-                        }
-                    }
-                    if matched == 0 {
-                        // No match is not an error for a show command —
-                        // FRR `show ip route X` returns 0 with an empty
-                        // body when the prefix is absent. Stay quiet on
-                        // stdout; the operator sees the empty result.
-                        eprintln!("no route for {needle}");
-                    }
-                    ExitCode::SUCCESS
-                }
-            }
+            eprintln!("usage: lrctl routes show [prefix]");
+            ExitCode::from(2)
         }
         // `routes count` is a BIRD-style alias for `show routes
         // count`. The daemon's wire command stays `show routes
         // count`; the alias just routes there. The `--json` flag
         // is honoured: the daemon's `total N / proto=P routes=M`
         // body is parsed into `{"total": N, "by_protocol": [{"protocol": P, "routes": M}, ...]}`.
-        "count" => proxy_with_output(
-            socket,
-            "show routes count",
-            output,
-            parse_routes_count_body,
-            {
-                fn r(body: &str, color: bool) -> String {
-                    lrctl_pretty::render_routes_count(body, color)
-                }
-                r
-            },
-        ),
+        "count" => routes_count(socket, output),
         "dump" => {
             if rest.len() < 2 {
                 eprintln!("usage: lrctl routes dump <path>");
@@ -385,6 +325,47 @@ fn routes(socket: &str, rest: &[String], output: Output) -> ExitCode {
             ExitCode::from(2)
         }
     }
+}
+
+fn routes_show(socket: &str, prefix: Option<&str>, output: Output) -> ExitCode {
+    print_reply(transport::route_dump(socket), output, |body| {
+        let filtered;
+        let body = if let Some(prefix) = prefix {
+            filtered = filter_routes(body, prefix);
+            if filtered.is_empty() && matches!(output.format, Format::Plain) {
+                eprintln!("no route for {prefix}");
+            }
+            &filtered
+        } else {
+            body
+        };
+        if matches!(output.format, Format::Plain) {
+            print!("{body}");
+        } else {
+            print_formatted_body(body, output, parse_routes_body, lrctl_pretty::render_routes);
+        }
+    })
+}
+
+fn filter_routes(body: &str, prefix: &str) -> String {
+    let mut filtered = String::new();
+    for line in body.lines() {
+        if line.split_ascii_whitespace().next() == Some(prefix) {
+            filtered.push_str(line);
+            filtered.push('\n');
+        }
+    }
+    filtered
+}
+
+fn routes_count(socket: &str, output: Output) -> ExitCode {
+    proxy_with_output(
+        socket,
+        "show routes count",
+        output,
+        parse_routes_count_body,
+        lrctl_pretty::render_routes_count,
+    )
 }
 
 /// `lrctl roa <list|count>` — ROADMAP "lrctl roa list"
@@ -499,7 +480,7 @@ fn shutdown(socket: &str, rest: &[String], output: Output) -> ExitCode {
 /// `lrctl show` (no sub) maps to `show status`, mirroring BIRD's
 /// `show` shortcut.
 ///
-/// `--format=json` is honoured for `status`, `sessions`, `routes count`
+/// `--format=json` is honoured for `status`, `sessions`, `routes`
 /// and `memory`. For `session <handle>` the JSON view falls back to
 /// the raw body — the per-session block is multi-line key=value with
 /// nested `stats:` / `last-error:` / `messages:` lines that do not
@@ -595,24 +576,15 @@ fn show(socket: &str, rest: &[String], output: Output) -> ExitCode {
                 }
             }
         }
-        "routes" => {
-            if rest.len() != 2 || rest[1] != "count" {
-                eprintln!("usage: lrctl show routes count");
-                return ExitCode::from(2);
+        "routes" => match &rest[1..] {
+            [sub] if sub == "count" => routes_count(socket, output),
+            [] => routes_show(socket, None, output),
+            [prefix] => routes_show(socket, Some(prefix), output),
+            _ => {
+                eprintln!("usage: lrctl show routes [prefix | count]");
+                ExitCode::from(2)
             }
-            proxy_with_output(
-                socket,
-                "show routes count",
-                output,
-                parse_routes_count_body,
-                {
-                    fn r(body: &str, color: bool) -> String {
-                        lrctl_pretty::render_routes_count(body, color)
-                    }
-                    r
-                },
-            )
-        }
+        },
         "memory" => proxy_with_output(socket, "show memory", output, parse_show_memory_body, {
             fn r(body: &str, color: bool) -> String {
                 lrctl_pretty::render_show_memory(body, color)
@@ -622,7 +594,7 @@ fn show(socket: &str, rest: &[String], output: Output) -> ExitCode {
         other => {
             eprintln!("error: unknown show subcommand '{other}'");
             eprintln!(
-                "usage: lrctl show [status | sessions [detail] | session <handle> | routes count | memory]"
+                "usage: lrctl show [status | sessions [detail] | session <handle> | routes [prefix | count] | memory]"
             );
             ExitCode::from(2)
         }
@@ -969,23 +941,62 @@ fn filter(rest: &[String]) -> ExitCode {
 // above stays platform-agnostic.
 // ---------------------------------------------------------------------------
 
-#[cfg(unix)]
-mod transport {
-    use std::io::{Read, Write};
-    use std::os::unix::net::UnixStream;
-    use std::thread;
+// The daemon processes both commands in order. Closing the connection
+// marks the end of the dump even when it spans many writes or is empty.
+#[cfg(any(unix, windows))]
+const ROUTE_DUMP: &str = "routes\nquit\n";
+
+#[cfg(any(unix, windows))]
+fn read_reply(mut stream: impl std::io::Read, until_eof: bool) -> Result<String, String> {
+    use std::io::ErrorKind;
     use std::time::{Duration, Instant};
 
-    /// Connect to the API socket, send one command, collect the reply
-    /// until a short idle silence, return the body as a `String`.
-    ///
-    /// Mirrors the read-loop shape `daemon_runtime.rs::api_ask` and
-    /// `api.rs::tests` use: non-blocking reads with a deadline so the
-    /// client returns promptly on the first WouldBlock-with-data and
-    /// never hangs forever on a wedged daemon.
+    let timeout = Duration::from_secs(5);
+    let mut deadline = Instant::now() + timeout;
+    let mut body = Vec::new();
+    let mut chunk = [0; 8192];
+    loop {
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(size) => {
+                body.extend_from_slice(&chunk[..size]);
+                if until_eof {
+                    deadline = Instant::now() + timeout;
+                }
+            }
+            Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                if !until_eof && !body.is_empty() {
+                    break;
+                }
+                if Instant::now() >= deadline {
+                    if until_eof {
+                        return Err("read: timed out before the route dump ended".into());
+                    }
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(error) => return Err(format!("read: {error}")),
+        }
+    }
+    String::from_utf8(body).map_err(|error| format!("non-utf8 reply: {error}"))
+}
+
+#[cfg(unix)]
+mod transport {
+    use std::io::Write;
+    use std::os::unix::net::UnixStream;
+
     pub fn round_trip(socket: &str, cmd: &str) -> Result<String, String> {
+        request(socket, cmd, false)
+    }
+
+    pub fn route_dump(socket: &str) -> Result<String, String> {
+        request(socket, super::ROUTE_DUMP, true)
+    }
+
+    fn request(socket: &str, cmd: &str, until_eof: bool) -> Result<String, String> {
         let mut conn = UnixStream::connect(socket).map_err(|e| format!("connect {socket}: {e}"))?;
-        // The server treats a `\n`-terminated line as one command.
         conn.write_all(cmd.as_bytes())
             .map_err(|e| format!("write: {e}"))?;
         if !cmd.ends_with('\n') {
@@ -993,35 +1004,9 @@ mod transport {
                 .map_err(|e| format!("write nl: {e}"))?;
         }
         conn.flush().map_err(|e| format!("flush: {e}"))?;
-
-        // Non-blocking read with an idle-silence terminator: keep
-        // reading until the socket would block AND we already have
-        // some bytes, OR the 5 s deadline expires. The daemon's
-        // response to every command ends with a `\n`-terminated last
-        // line, so a WouldBlock-with-data means the daemon has
-        // finished writing for now.
         conn.set_nonblocking(true)
             .map_err(|e| format!("nonblocking: {e}"))?;
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let mut buf = Vec::new();
-        loop {
-            let mut chunk = [0u8; 4096];
-            match conn.read(&mut chunk) {
-                Ok(0) => break, // EOF — daemon closed after `shutdown`
-                Ok(n) => buf.extend_from_slice(&chunk[..n]),
-                Err(ref e)
-                    if e.kind() == std::io::ErrorKind::WouldBlock
-                        || e.kind() == std::io::ErrorKind::TimedOut =>
-                {
-                    if !buf.is_empty() || Instant::now() >= deadline {
-                        break;
-                    }
-                    thread::sleep(Duration::from_millis(20));
-                }
-                Err(e) => return Err(format!("read: {e}")),
-            }
-        }
-        String::from_utf8(buf).map_err(|e| format!("non-utf8 reply: {e}"))
+        super::read_reply(conn, until_eof)
     }
 }
 
@@ -1046,7 +1031,8 @@ mod transport {
     use std::time::{Duration, Instant};
 
     use windows_sys::Win32::Foundation::{
-        CloseHandle, GetLastError, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
+        CloseHandle, GetLastError, ERROR_PIPE_NOT_CONNECTED, GENERIC_READ, GENERIC_WRITE, HANDLE,
+        INVALID_HANDLE_VALUE,
     };
     use windows_sys::Win32::Storage::FileSystem::{
         CreateFileW, ReadFile, WriteFile, FILE_ATTRIBUTE_NORMAL, OPEN_EXISTING,
@@ -1078,11 +1064,15 @@ mod transport {
     const ERROR_PIPE_BUSY: u32 = 231;
     const ERROR_FILE_NOT_FOUND: u32 = 2;
 
-    /// Connect to the daemon's named pipe, send one command, collect
-    /// the reply until a short idle silence, return the body as a
-    /// `String`. Mirrors the Unix transport's `round_trip` shape so
-    /// `proxy` stays platform-agnostic.
     pub fn round_trip(socket: &str, cmd: &str) -> Result<String, String> {
+        request(socket, cmd, false)
+    }
+
+    pub fn route_dump(socket: &str) -> Result<String, String> {
+        request(socket, super::ROUTE_DUMP, true)
+    }
+
+    fn request(socket: &str, cmd: &str, until_eof: bool) -> Result<String, String> {
         let pipe_name = crate::pipe_name::normalize_pipe_name(socket);
         let name_wide: Vec<u16> = pipe_name.encode_utf16().chain(std::iter::once(0)).collect();
         let handle = connect_with_retry(&name_wide, &pipe_name)?;
@@ -1097,34 +1087,7 @@ mod transport {
         stream.write_all(&buf).map_err(|e| format!("write: {e}"))?;
         stream.flush().map_err(|e| format!("flush: {e}"))?;
 
-        // Read with an idle-silence terminator (same shape as the Unix
-        // transport): keep reading until the pipe has no data AND we
-        // already have some bytes, OR the 5 s deadline expires. The
-        // daemon's response ends with a `\n`-terminated last line, so a
-        // no-data-with-bytes means the daemon has finished writing for
-        // now. `Read` returns `WouldBlock` when `PeekNamedPipe` sees
-        // no bytes — no `PIPE_NOWAIT` mode switch needed (that legacy
-        // mode fails with `ERROR_PIPE_BUSY` on some pipe handles).
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let mut out = Vec::new();
-        let mut chunk = [0u8; 4096];
-        loop {
-            match stream.read(&mut chunk) {
-                Ok(0) => break, // EOF — daemon closed after `shutdown`
-                Ok(n) => out.extend_from_slice(&chunk[..n]),
-                Err(e)
-                    if e.kind() == std::io::ErrorKind::WouldBlock
-                        || e.kind() == std::io::ErrorKind::TimedOut =>
-                {
-                    if !out.is_empty() || Instant::now() >= deadline {
-                        break;
-                    }
-                    thread::sleep(Duration::from_millis(20));
-                }
-                Err(e) => return Err(format!("read: {e}")),
-            }
-        }
-        String::from_utf8(out).map_err(|e| format!("non-utf8 reply: {e}"))
+        super::read_reply(stream, until_eof)
     }
 
     /// Open an existing named pipe via `CreateFileW`. The server hands
@@ -1234,7 +1197,10 @@ mod transport {
                 let err = unsafe { GetLastError() };
                 // ERROR_BROKEN_PIPE / ERROR_NO_DATA: the server closed
                 // (or is closing) its end — EOF.
-                if err == ERROR_BROKEN_PIPE || err == ERROR_NO_DATA {
+                if matches!(
+                    err,
+                    ERROR_BROKEN_PIPE | ERROR_NO_DATA | ERROR_PIPE_NOT_CONNECTED
+                ) {
                     return Ok(0);
                 }
                 return Err(std::io::Error::from_raw_os_error(err as i32));
@@ -1258,7 +1224,10 @@ mod transport {
             };
             if rc == 0 {
                 let err = unsafe { GetLastError() };
-                if err == ERROR_BROKEN_PIPE || err == ERROR_NO_DATA {
+                if matches!(
+                    err,
+                    ERROR_BROKEN_PIPE | ERROR_NO_DATA | ERROR_PIPE_NOT_CONNECTED
+                ) {
                     return Ok(0);
                 }
                 return Err(std::io::Error::from_raw_os_error(err as i32));
@@ -1308,6 +1277,10 @@ mod transport {
 // BSDs, Windows) is covered above; this is the theoretical remainder.
 #[cfg(not(any(unix, windows)))]
 mod transport {
+    pub fn route_dump(socket: &str) -> Result<String, String> {
+        round_trip(socket, "routes")
+    }
+
     pub fn round_trip(_socket: &str, _cmd: &str) -> Result<String, String> {
         Err(
             "runtime API requires Unix domain sockets or Windows named pipes (not supported here)"
@@ -1383,74 +1356,63 @@ fn proxy_with_output(
     parser: fn(&str) -> JValue,
     pretty: fn(&str, bool) -> String,
 ) -> ExitCode {
-    match transport::round_trip(socket, cmd) {
+    print_reply(transport::round_trip(socket, cmd), output, |body| {
+        print_formatted_body(body, output, parser, pretty);
+    })
+}
+
+fn print_reply(
+    reply: Result<String, String>,
+    output: Output,
+    on_success: impl FnOnce(&str),
+) -> ExitCode {
+    match reply {
         Ok(body) => {
-            let is_error = body.lines().any(|l| l.starts_with("error:"));
-            if is_error {
+            if let Some(reason) = body.lines().find_map(|line| line.strip_prefix("error:")) {
                 match output.format {
-                    Format::Json(fmt) => {
-                        let mut o = JObject::new();
-                        o.push_bool("ok", false);
-                        // The first `error:` line carries the reason;
-                        // later lines are typically context. Joining
-                        // the first error line keeps the JSON shape
-                        // flat for the common case.
-                        let reason = body
-                            .lines()
-                            .find(|l| l.starts_with("error:"))
-                            .map(|l| l.trim_start_matches("error:").trim())
-                            .unwrap_or("");
-                        o.push_str("error", reason);
-                        let v = JValue::Object(o);
-                        print_json(&v, fmt);
-                    }
-                    Format::Pretty => {
-                        let rendered = lrctl_pretty::render_error(&body, output.color);
-                        print!("{rendered}");
-                    }
-                    Format::Plain => {
-                        print!("{body}");
-                        if !body.ends_with('\n') {
-                            println!();
-                        }
-                    }
+                    Format::Json(fmt) => print_json_error(reason.trim(), fmt),
+                    Format::Pretty => print!("{}", lrctl_pretty::render_error(&body, output.color)),
+                    Format::Plain => print_line_body(&body),
                 }
                 return ExitCode::from(1);
             }
-            match output.format {
-                Format::Json(fmt) => {
-                    let v = parser(&body);
-                    print_json(&v, fmt);
-                }
-                Format::Pretty => {
-                    let rendered = pretty(&body, output.color);
-                    print!("{rendered}");
-                    if !rendered.ends_with('\n') {
-                        println!();
-                    }
-                }
-                Format::Plain => {
-                    print!("{body}");
-                    if !body.ends_with('\n') {
-                        println!();
-                    }
-                }
-            }
+            on_success(&body);
             ExitCode::SUCCESS
         }
-        Err(e) => match output.format {
-            Format::Json(fmt) => {
-                let mut o = JObject::new();
-                o.push_bool("ok", false).push_str("error", &e);
-                let v = JValue::Object(o);
-                print_json(&v, fmt);
-                ExitCode::from(1)
+        Err(error) => {
+            if let Format::Json(fmt) = output.format {
+                print_json_error(&error, fmt);
+            } else {
+                eprintln!("lrctl: {error}");
             }
-            _ => {
-                eprintln!("lrctl: {e}");
-                ExitCode::from(1)
-            }
-        },
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn print_json_error(reason: &str, fmt: JsonFormat) {
+    let mut error = JObject::new();
+    error.push_bool("ok", false).push_str("error", reason);
+    print_json(&JValue::Object(error), fmt);
+}
+
+fn print_formatted_body(
+    body: &str,
+    output: Output,
+    parser: fn(&str) -> JValue,
+    pretty: fn(&str, bool) -> String,
+) {
+    match output.format {
+        Format::Json(fmt) => print_json(&parser(body), fmt),
+        Format::Pretty => print_line_body(&pretty(body, output.color)),
+        Format::Plain => print_line_body(body),
+    }
+}
+
+fn print_line_body(body: &str) {
+    print!("{body}");
+    if !body.ends_with('\n') {
+        println!();
     }
 }
 
@@ -1472,6 +1434,29 @@ fn print_json(v: &JValue, fmt: JsonFormat) {
 // the same information. The shapes are documented in
 // docs/bindings/lrctl-json.md.
 // ---------------------------------------------------------------------------
+
+fn parse_routes_body(body: &str) -> JValue {
+    let mut routes = JArray::new();
+    for row in body.lines().filter_map(lrctl_pretty::RouteRow::parse) {
+        let mut route = JObject::new();
+        route.push_str("prefix", row.prefix);
+        if row.next_hop == "(none)" {
+            route.push("next_hop", JValue::Null);
+        } else {
+            route.push_str("next_hop", row.next_hop);
+        }
+        route.push_str("protocol", row.proto);
+        push_typed(&mut route, "metric", row.metric);
+        push_typed(&mut route, "path_id", row.path_id);
+        if let Some(label) = row.label {
+            push_typed(&mut route, "label", label);
+        } else {
+            route.push("label", JValue::Null);
+        }
+        routes.push(JValue::Object(route));
+    }
+    JValue::Array(routes)
+}
 
 /// Parse the daemon's `status` reply (`key value\n` lines) into a
 /// JSON object. The keys are normalised to `snake_case` (the daemon
@@ -1719,6 +1704,57 @@ fn push_typed(o: &mut JObject, key: &str, value: &str) {
 /// short (status-line tokens are at most a few dozen bytes).
 fn looks_numeric(value: &str) -> bool {
     value.bytes().any(|b| matches!(b, b'.' | b'e' | b'E'))
+}
+
+#[cfg(test)]
+mod route_output_tests {
+    use super::{filter_routes, parse_routes_body};
+
+    #[test]
+    fn exact_prefix_keeps_every_matching_path() {
+        let body = concat!(
+            "203.0.113.0/24 via 192.0.2.1 proto=Bgp metric=100 path-id=1 label=16000\n",
+            "203.0.113.0/25 via 192.0.2.2 proto=Bgp metric=100 path-id=3\n",
+            "203.0.113.0/24 via (none) proto=Bgp metric=200 path-id=4294967295\n",
+        );
+        let filtered = filter_routes(body, "203.0.113.0/24");
+        assert_eq!(
+            parse_routes_body(&filtered).to_json(),
+            concat!(
+                r#"[{"prefix":"203.0.113.0/24","next_hop":"192.0.2.1","protocol":"Bgp","#,
+                r#""metric":100,"path_id":1,"label":16000},"#,
+                r#"{"prefix":"203.0.113.0/24","next_hop":null,"protocol":"Bgp","#,
+                r#""metric":200,"path_id":4294967295,"label":null}]"#,
+            ),
+        );
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn complete_dump_waits_through_a_gap_between_writes() {
+        use std::io::{self, Read};
+
+        struct Chunks<'a>(std::slice::Iter<'a, Option<&'a [u8]>>);
+
+        impl Read for Chunks<'_> {
+            fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+                match self.0.next() {
+                    Some(Some(chunk)) => {
+                        buffer[..chunk.len()].copy_from_slice(chunk);
+                        Ok(chunk.len())
+                    }
+                    Some(None) => Err(io::ErrorKind::WouldBlock.into()),
+                    None => Ok(0),
+                }
+            }
+        }
+
+        let chunks: [Option<&[u8]>; 3] = [Some(b"first\n"), None, Some(b"second\n")];
+        assert_eq!(
+            super::read_reply(Chunks(chunks.iter()), true).unwrap(),
+            "first\nsecond\n",
+        );
+    }
 }
 
 #[cfg(test)]

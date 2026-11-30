@@ -45,6 +45,14 @@ Loc-RIB outcome through a real eBGP session: the originated path stays
 the best while a shorter learned path is present, and the learned
 path takes over when the origination is withdrawn.
 
+### Fixed — `lrctl` route queries honour the output format
+
+`routes show [prefix]` and its `show routes [prefix]` alias render
+aligned tables or JSON arrays with one entry per path. A prefix
+filter applies in every output format. Transport and daemon errors
+return exit code 1 and use the standard error object in JSON mode.
+The client reads until the daemon closes the connection after the dump.
+
 ### Fixed — a BGP Identifier difference no longer denies multipath
 eligibility (issue #101)
 
