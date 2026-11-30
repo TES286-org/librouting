@@ -1,0 +1,81 @@
+import json
+import time
+import unittest
+from unittest.mock import Mock
+
+from compare_report import metrics
+from sample_metrics import Settlement, read_vty_reply, route_count
+
+
+class RouteCountTests(unittest.TestCase):
+    def test_lr_counts_only_bgp(self):
+        reply = json.dumps({
+            "total": 13,
+            "by_protocol": [
+                {"protocol": "direct", "routes": 10},
+                {"protocol": "bgp", "routes": 3},
+            ],
+        })
+        self.assertEqual(route_count("lr", reply), 3)
+        self.assertEqual(route_count("lr", '{"total": 0}'), 0)
+        self.assertIsNone(route_count("lr", '{"error": "disconnected"}'))
+
+    def test_bird_counts_matching_routes(self):
+        reply = "  Channel ipv4\n    Routes: 4 imported, 14 exported, 3 preferred\n"
+        self.assertEqual(route_count("bird", reply), 4)
+        self.assertIsNone(route_count("bird", "  Channel ipv4\n    State: DOWN\n"))
+
+    def test_frr_counts_received_prefixes_from_the_benchmark_peer(self):
+        summary = {
+            "peers": {
+                "127.0.0.1": {"state": "Established", "pfxRcd": 7, "pfxSnt": 0},
+                "192.0.2.1": {"state": "Established", "pfxRcd": 43, "pfxSnt": 22},
+            },
+            "totalPeers": 2,
+        }
+        for reply in (summary, {"ipv4Unicast": summary}):
+            self.assertEqual(route_count("frr", json.dumps(reply)), 7)
+        summary["peers"]["127.0.0.1"]["state"] = "Active"
+        self.assertIsNone(route_count("frr", json.dumps(summary)))
+
+
+class FrrSocketTests(unittest.TestCase):
+    def test_reads_a_split_status_trailer(self):
+        stream = Mock()
+        stream.recv.side_effect = [b"{}\n\0", b"\0", b"\0\0"]
+        self.assertEqual(read_vty_reply(stream, time.monotonic() + 1), b"{}\n")
+
+    def test_reports_an_unsuccessful_status(self):
+        stream = Mock()
+        stream.recv.return_value = b"% Unknown command\n\0\0\0\x02"
+        with self.assertRaisesRegex(OSError, "Unknown command"):
+            read_vty_reply(stream, time.monotonic() + 1)
+
+
+class SampleTests(unittest.TestCase):
+    def test_settlement_requires_continuous_positive_observations(self):
+        settlement = Settlement(seconds=5)
+        self.assertFalse(settlement.observe(0, 0, 100))
+        self.assertFalse(settlement.observe(1, 2, 100))
+        self.assertFalse(settlement.observe(4, None, 100))
+        self.assertFalse(settlement.observe(6, 2, 100))
+        self.assertFalse(settlement.observe(9, 2, None))
+        self.assertFalse(settlement.observe(11, 2, 100))
+        self.assertFalse(settlement.observe(14, 3, 101))
+        self.assertTrue(settlement.observe(19, 3, 101))
+
+    def test_convergence_includes_initial_wait_and_first_positive_count(self):
+        series = [
+            {"t": 0.2, "routes": None, "rss_kb": 200},
+            {"t": 3.0, "routes": 12, "rss_kb": 300},
+            {"t": 8.0, "routes": 12, "rss_kb": 250},
+        ]
+        result = metrics(series)
+        self.assertEqual(result["convergence_s"], 3.0)
+        self.assertEqual(result["routes_per_sec"], 4.0)
+        self.assertEqual(result["rss_peak_kb"], 300)
+        self.assertEqual(result["rss_final_kb"], 250)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Comparison report generator for the real-data benchmark (issue #101).
+"""Compare route counts, convergence and resident memory for BGP speakers.
 
 Reads one time-series file per BGP speaker and prints a comparison
-table. Each input file is the JSONL output of `sample_metrics.sh`:
+table. Each input file is the JSONL output of `sample_metrics.py`:
 
     {"t": <seconds>, "routes": <n>, "rss_kb": <n>}
     ...
@@ -10,8 +10,8 @@ table. Each input file is the JSONL output of `sample_metrics.sh`:
 The report computes, per speaker:
 
 - **routes_final** — the last non-null route count.
-- **convergence_s** — time from the first sample to the last sample
-  whose route count changed (the "settled" point).
+- **convergence_s** — elapsed time of the last observed route-count
+  change, including the transition from no routes to the first count.
 - **routes_per_sec** — `routes_final / convergence_s` when
   `convergence_s > 0`, else `null`.
 - **rss_peak_kb** — the maximum non-null `rss_kb` across the series.
@@ -71,19 +71,14 @@ def metrics(series: list[dict]) -> dict:
 
     routes_final = route_samples[-1]["routes"] if route_samples else None
 
-    # Convergence: the timestamp of the last sample whose route count
-    # differs from the previous sample's. The first sample's t is the
-    # start of the feed (t=0 or close to it).
+    # A target starts with no learned routes. The first positive
+    # sample is a change even when it arrives before the first poll.
     convergence_s = None
-    if len(route_samples) >= 2:
-        first_t = route_samples[0]["t"]
-        last_change_t = first_t
-        for prev, cur in zip(route_samples, route_samples[1:]):
-            if cur["routes"] != prev["routes"]:
-                last_change_t = cur["t"]
-        convergence_s = last_change_t - first_t
-    elif len(route_samples) == 1:
-        convergence_s = 0
+    previous = 0
+    for sample in route_samples:
+        if sample["routes"] != previous:
+            convergence_s = sample["t"]
+            previous = sample["routes"]
 
     routes_per_sec = None
     if routes_final and convergence_s is not None and convergence_s > 0:
