@@ -536,9 +536,12 @@ impl BabelRuntime {
     /// neighbour's rxcost continuously — without it, lr's history stays
     /// frozen between Hellos and rxcost doesn't reflect packet loss
     /// until the next Hello's seqno gap reveals it. Returns the Loc-RIB
-    /// delta from route expiry (Hello expiry alone does not produce a
-    /// delta unless it causes a neighbour's link cost to flip to
-    /// INFINITY, which `diff` picks up on the next call).
+    /// delta: withdrawals from route expiry or a link cost flip, and
+    /// re-installs when a cost flip recovers a neighbour's routes.
+    /// `diff` consumes the published set as it computes the delta, so
+    /// every delta it produces must be returned — dropping one would
+    /// leave the Loc-RIB permanently behind the runtime's view (an
+    /// improved metric would never reach the RIB).
     pub(super) fn gc(&mut self, now_ms: u64) -> RuntimeDelta {
         // Expire old Hello slots for every neighbour. This shifts the
         // 16-bit bitmask and recomputes rxcost — matching BIRD's
@@ -572,16 +575,29 @@ impl BabelRuntime {
         let expired = self.routes.expire(now_ms);
         if !expired.is_empty() || hello_changed {
             let mut delta = self.diff();
-            if !delta.withdrawn.is_empty() {
-                if delta.withdraw_reason.is_empty() {
-                    delta.withdraw_reason = format!(
+            if !delta.withdrawn.is_empty() && delta.withdraw_reason.is_empty() {
+                // Name the actual cause: route expiry when routes aged
+                // out, a Hello-driven link-cost flip when the sweep
+                // marked the neighbour unreachable instead.
+                delta.withdraw_reason = if !expired.is_empty() {
+                    format!(
                         "babel route hold time expired ({} route(s) aged out at {} ms)",
                         expired.len(),
                         now_ms
-                    );
-                }
-                return delta;
+                    )
+                } else {
+                    format!(
+                        "babel neighbour unreachable (link cost INFINITY at {} ms)",
+                        now_ms
+                    )
+                };
             }
+            // The whole delta travels — including install-only deltas
+            // (a recovered neighbour's routes re-entering the feasible
+            // set, a metric improvement from a decayed RTT penalty):
+            // `diff` already advanced the published set, so a dropped
+            // install would never reappear.
+            return delta;
         }
         RuntimeDelta::default()
     }
