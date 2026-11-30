@@ -103,38 +103,34 @@ pub(crate) fn load(path: &str, cap: usize, max_paths: usize) -> Result<Feed, Str
 }
 
 /// Decode every record in `path`, handing each one to `on_record`.
-/// Stops early when the callback returns `false`.
+/// Stops early when the callback returns `false`. A partial record
+/// at end of input fails the load.
 fn stream_records(path: &str, mut on_record: impl FnMut(MrtRecord) -> bool) -> Result<(), String> {
     use std::io::Read;
 
-    let file = std::fs::File::open(path).map_err(|e| format!("open {path}: {e}"))?;
-    let mut file = std::io::BufReader::with_capacity(1 << 20, file);
+    let mut file = std::fs::File::open(path).map_err(|e| format!("open {path}: {e}"))?;
     let mut reader = MrtReader::new();
     let mut buf = vec![0u8; 1 << 20];
     loop {
         let n = file
             .read(&mut buf)
             .map_err(|e| format!("read {path}: {e}"))?;
-        // Feed the chunk once, then drain every complete record the
-        // carryover now holds. `decode_slice(&[])` only advances the
-        // read cursor; it never copies the unconsumed tail.
-        let mut chunk: &[u8] = &buf[..n];
-        loop {
-            let record = reader
-                .decode_slice(chunk)
-                .map_err(|e| format!("decode {path}: {e}"))?;
-            chunk = &[];
-            match record {
-                Some(record) => {
-                    if !on_record(record) {
-                        return Ok(());
-                    }
-                }
-                None => break,
-            }
-        }
         if n == 0 {
-            return Ok(());
+            return match reader.remaining() {
+                0 => Ok(()),
+                remaining => Err(format!(
+                    "decode {path}: trailing truncation: {remaining} undecoded bytes"
+                )),
+            };
+        }
+        reader.feed(&buf[..n]);
+        while let Some(record) = reader
+            .next_record()
+            .map_err(|e| format!("decode {path}: {e}"))?
+        {
+            if !on_record(record) {
+                return Ok(());
+            }
         }
     }
 }
@@ -208,7 +204,7 @@ mod tests {
     /// Three candidates for one prefix. The shortest AS path is the
     /// middle entry, so a loader that returns the first or last entry
     /// fails the assertion. A second prefix checks the cap.
-    fn write_dump(path: &str, cap_prefixes: usize) -> Feed {
+    fn dump_bytes() -> Vec<u8> {
         let mut dump = MrtRibDump::new(0x0a00_0001, "test");
         dump.add_peer(PeerEntry {
             bgp_id: 0x0a00_0002,
@@ -248,9 +244,7 @@ mod tests {
             add_path: false,
             entries: entries([origin(), origin(), origin()]),
         });
-        let bytes = dump.encode(1_700_000_000).unwrap();
-        std::fs::write(path, bytes).unwrap();
-        load(path, cap_prefixes, 0).expect("load must succeed")
+        dump.encode(1_700_000_000).unwrap()
     }
 
     #[test]
@@ -258,7 +252,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("lr_mrt_feed_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("feed.mrt");
-        let feed = write_dump(path.to_str().unwrap(), 0);
+        std::fs::write(&path, dump_bytes()).unwrap();
+        let feed = load(path.to_str().unwrap(), 0, 0).expect("load complete dump");
         assert_eq!(feed.dump_paths, 6);
         assert_eq!(feed.sets.len(), 2);
         assert_eq!(feed.sets.iter().map(|(_, set)| set.len()).sum::<usize>(), 6);
@@ -278,7 +273,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("lr_mrt_feed_cap_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("feed.mrt");
-        let feed = write_dump(path.to_str().unwrap(), 1);
+        let mut bytes = dump_bytes();
+        // The cap stops the scan after discovering the second prefix.
+        bytes.extend_from_slice(&[0; 4]);
+        std::fs::write(&path, bytes).unwrap();
+        let feed = load(path.to_str().unwrap(), 1, 0).expect("load capped prefix");
         assert_eq!(feed.dump_paths, 3, "the read stops at the capped prefix");
         assert_eq!(feed.sets.len(), 1);
         assert_eq!(
@@ -287,5 +286,22 @@ mod tests {
             "the kept prefix keeps its candidates"
         );
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn full_load_rejects_a_partial_rib_record_at_eof() {
+        let path =
+            std::env::temp_dir().join(format!("lr_mrt_feed_truncated_{}.mrt", std::process::id()));
+        let mut bytes = dump_bytes();
+        bytes.truncate(bytes.len() - 1);
+        std::fs::write(&path, bytes).unwrap();
+
+        let result = load(path.to_str().unwrap(), 0, 0);
+        std::fs::remove_file(&path).unwrap();
+
+        let Err(error) = result else {
+            panic!("load accepted a partial RIB record");
+        };
+        assert!(error.contains("trailing truncation"), "{error}");
     }
 }

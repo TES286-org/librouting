@@ -6,7 +6,7 @@
 //! `lr-bgp` decoders — one source of truth for AS paths, next hops and
 //! communities.
 
-use lr_bgp::path::{AttrType, MpNextHop, PathAttrFlags, PathAttribute, PathAttributes};
+use lr_bgp::path::{AttrType, MpReach, PathAttrFlags, PathAttribute, PathAttributes};
 use lr_core::addr::IpAddr;
 
 use crate::RibEntry;
@@ -101,32 +101,15 @@ fn read_len(bytes: &[u8], extended: bool) -> Option<usize> {
 
 /// The MP_REACH_NLRI (type 14) next hop, when NEXT_HOP is absent.
 ///
-/// RFC 6396 §4.3.4 defines a RIB-entry-specific encoding for this
-/// attribute: "Since the AFI, SAFI, and NLRI information is already
-/// encoded in the RIB Entry Header or RIB_GENERIC Entry Header, only
-/// the Next Hop Address Length and Next Hop Address fields are
-/// included. The Reserved field is omitted." The reduced form is what
-/// conformant dumps carry, but some writers keep the full RFC 4760
-/// UPDATE form, so both are accepted: a value whose length exactly
-/// matches `1 + value[0]` is reduced, anything else is decoded as the
-/// full form.
+/// RFC 6396 §4.3.4 keeps only the next-hop length and address in a
+/// RIB entry. Some writers retain the full RFC 4760 UPDATE form.
 fn mp_reach_next_hop(attrs: &PathAttributes) -> Option<IpAddr> {
-    let a = attrs.get(AttrType::MpReachNlri)?;
-    if a.value.len() == 1 + a.value[0] as usize {
-        // Reduced form: `next_hop_length + next hop(s)`.
-        let nh_len = a.value[0] as usize;
-        return reduced_next_hop(&a.value[1..1 + nh_len]);
+    let value = &attrs.get(AttrType::MpReachNlri)?.value;
+    let (&next_hop_len, next_hop_bytes) = value.split_first()?;
+    if next_hop_bytes.len() == usize::from(next_hop_len) {
+        return reduced_next_hop(next_hop_bytes);
     }
-    let reach = lr_bgp::path::MpReach::decode(&a.value)?;
-    // `reach.next_hop` is an `MpNextHop`; binding it explicitly here
-    // keeps the `MpNextHop` import honest (the type never appears by
-    // name otherwise — `primary()` is the only method the rest of the
-    // crate needs, and Rust's unused-imports lint fires when a name
-    // vanishes behind type inference). The previous form was a bare
-    // `let _ = MpNextHop::V4([0; 4]);` discarded value flagged by
-    // defects.txt L106 as dead code.
-    let nh: &MpNextHop = &reach.next_hop;
-    Some(nh.primary())
+    MpReach::decode(value).map(|reach| reach.next_hop.primary())
 }
 
 /// Decode a bare next-hop blob from the reduced RFC 6396 §4.3.4

@@ -79,6 +79,16 @@ assert result.returncode == 1, result
 assert result.stdout.count("  203.0.113.0/24:") == 2, result
 assert "IDENTICAL" not in result.stdout, result
 print("PASS: both FRR comparisons detected the changed path")
+
+truncated = run / "truncated.mrt"
+truncated.write_bytes(Path(os.environ["LR_BENCH_MRT"]).read_bytes()[:-1])
+result = subprocess.run(
+    [str(bin_dir / "lr"), "bench", "replay", "--mrt", str(truncated),
+     "--cap", "0", "--no-soft-reload", "--json"],
+    capture_output=True, text=True,
+)
+assert result.returncode == 1 and "trailing truncation" in result.stderr, result
+print("PASS: the benchmark rejected a partial final MRT record")
 PY
 
 # A working lr target alone cannot mask an enabled but dead FRR target.

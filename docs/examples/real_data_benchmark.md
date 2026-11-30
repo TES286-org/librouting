@@ -138,6 +138,8 @@ loader groups candidates by prefix and ranks them with `BestPath::rank`.
 The source advertises the best path over BGP.
 
 `lr bench replay` runs the same loader against an in-process Loc-RIB.
+If the loader reads to the end of the file, a partial record fails the
+load. A prefix cap can stop the scan before the end of the file.
 The harness stores its JSON result as `storage.json` using the feed's
 prefix limit. Its correctness counters compare the paths in the table
 with the ranked sets. The live comparisons check path attributes

@@ -132,27 +132,17 @@ fn nssa_routes_type2_with_forwarding_address_intra_cover() {
     // stub network.
     let mut lsdb = Lsdb::new();
     lsdb.install(router_lsa(1, 0, 5, 7), 0);
-    let mut body = Vec::new();
-    body.extend_from_slice(&0u16.to_be_bytes());
-    body.extend_from_slice(&1u16.to_be_bytes());
-    body.extend_from_slice(&0x0a40_4000u32.to_be_bytes()); // stub network
-    body.extend_from_slice(&0x0000_ff00u32.to_be_bytes()); // stub mask
-    body.push(3); // stub network
-    body.push(0);
-    body.extend_from_slice(&2u16.to_be_bytes());
-    let asbr_lsa = Lsa {
-        header: LsaHeader {
-            ls_age: 0,
-            options: 0x02,
-            ls_type: LsaTypeV2::RouterLsa as u16,
-            link_state_id: 5,
-            advertising_router: 5,
-            ls_sequence_number: 0x8000_0001,
-            ls_checksum: 0,
-            length: (LsaHeader::LEN + body.len()) as u16,
-        },
-        body,
-    };
+    let mut asbr_lsa = router_lsa(5, 0, 1, 7);
+    asbr_lsa.body[2..4].copy_from_slice(&2u16.to_be_bytes());
+    asbr_lsa
+        .body
+        .extend_from_slice(&0x0a40_4000u32.to_be_bytes());
+    asbr_lsa
+        .body
+        .extend_from_slice(&0xffff_ff00u32.to_be_bytes());
+    asbr_lsa.body.extend_from_slice(&[3, 0]);
+    asbr_lsa.body.extend_from_slice(&2u16.to_be_bytes());
+    asbr_lsa.header.length = (LsaHeader::LEN + asbr_lsa.body.len()) as u16;
     lsdb.install(asbr_lsa, 0);
 
     let mut dest = ExternalDestination::new(net(0xc000_0200, 24), 40, ExternalMetricType::Type2);
