@@ -89,6 +89,7 @@ fn print_usage() {
     println!("    mrt parse <file>    Decode an MRT dump record by record");
     println!("    mrt rib <file>      Print the RIB an MRT dump carries");
     println!("    mrt diff <a> <b>    Content-diff two MRT RIB dumps");
+    println!("    mrt diff-frr <json> <mrt>...  Compare FRR's selected paths to MRT dumps");
     println!("    parity-replay       Replay a captured BGP stream into an");
     println!("                       offline router, dump the Loc-RIB as MRT");
     println!("    bench replay --mrt <file>");
@@ -273,7 +274,7 @@ fn routes(args: &[String]) -> ExitCode {
 /// `lr mrt <parse|rib> <file>` — MRT dump tooling on top of `lr-mrt`.
 fn mrt(args: &[String]) -> ExitCode {
     if args.len() < 2 {
-        eprintln!("usage: lr mrt <parse|rib> <file.mrt> | lr mrt diff <a.mrt> <b.mrt>");
+        eprintln!("usage: lr mrt <parse|rib|diff|diff-frr> <files...>");
         return ExitCode::from(2);
     }
     let sub = args[0].as_str();
@@ -283,6 +284,13 @@ fn mrt(args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
         return parity::cmd_mrt_diff(&args[1], &args[2]);
+    }
+    if sub == "diff-frr" {
+        if args.len() < 3 {
+            eprintln!("usage: lr mrt diff-frr <frr.json> <reference.mrt>...");
+            return ExitCode::from(2);
+        }
+        return parity::cmd_frr_diff(&args[1], &args[2..]);
     }
     let path = args[1].as_str();
     let records = match lr_mrt::parse_file(path) {

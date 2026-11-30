@@ -130,6 +130,10 @@ if [ -z "${LR_BENCH_NO_BIRD:-}" ] && command -v "$BIRD" >/dev/null; then
     command -v "$BIRDC" >/dev/null || { echo "FAIL: birdc is missing"; exit 1; }
     have_bird=1
 fi
+have_frr=0
+if [ -z "${LR_BENCH_NO_FRR:-}" ] && command -v "$FRR_BGPD" >/dev/null; then
+    have_frr=1
+fi
 
 LR_API="$OUT/lr_target.api"
 "$DAEMON" --local-as "$TARGET_AS" --peer-as "$SOURCE_AS" --router-id 10.0.0.2 \
@@ -138,7 +142,7 @@ LR_API="$OUT/lr_target.api"
 target_pid=$!
 sample_target lr "$LR_API"
 LR_MRT="$OUT/lr_target.mrt"
-if [ "$have_bird" -eq 1 ]; then
+if [ "$have_bird" -eq 1 ] || [ "$have_frr" -eq 1 ]; then
     if ! "$LRCTL" --socket "$LR_API" routes dump "$LR_MRT" >"$OUT/lr_target.dump.log" 2>&1 ||
             [ ! -s "$LR_MRT" ]; then
         echo "FAIL: lr target MRT dump is missing"
@@ -178,7 +182,7 @@ else
     echo "== BIRD target skipped =="
 fi
 
-if [ -z "${LR_BENCH_NO_FRR:-}" ] && command -v "$FRR_BGPD" >/dev/null; then
+if [ "$have_frr" -eq 1 ]; then
     FRR_CTL="$OUT/frr"
     mkdir -- "$FRR_CTL"
     cat >"$FRR_CTL/bgpd.conf" <<EOF
@@ -201,6 +205,12 @@ EOF
         >"$OUT/frr_target.log" 2>&1 &
     target_pid=$!
     sample_target frr "$FRR_CTL/bgpd.vty"
+    FRR_JSON="$OUT/frr_target.json"
+    if ! python3 tests/bench/frr_vty.py "$FRR_CTL/bgpd.vty" "$FRR_JSON" --deadline "$DEADLINE"; then
+        echo "FAIL: FRR selected-path snapshot failed"
+        tail -n 30 "$OUT/frr_target.log"
+        exit 1
+    fi
     finish_target
 else
     echo "== FRR target skipped =="
@@ -211,13 +221,29 @@ source_pid=
 echo "== comparison report =="
 python3 tests/bench/compare_report.py "${targets[@]}" | tee "$OUT/comparison.txt"
 
+references=("$LR_MRT")
+comparison_failed=0
 if [ "$have_bird" -eq 1 ]; then
+    references+=("$BIRD_MRT")
     if ! "$BIN" mrt diff "$LR_MRT" "$BIRD_MRT" >"$OUT/mrt_diff.log" 2>&1; then
         echo "FAIL: lr and BIRD route dumps did not match (see $OUT/mrt_diff.log)"
         head -n 20 "$OUT/mrt_diff.log"
-        exit 1
+        comparison_failed=1
+    else
+        echo "PASS: lr and BIRD route dumps match"
     fi
-    echo "PASS: lr and BIRD route dumps match"
+fi
+if [ "$have_frr" -eq 1 ]; then
+    if ! "$BIN" mrt diff-frr "$FRR_JSON" "${references[@]}" >"$OUT/frr_mrt_diff.log" 2>&1; then
+        echo "FAIL: FRR selected paths did not match the MRT dumps (see $OUT/frr_mrt_diff.log)"
+        head -n 20 "$OUT/frr_mrt_diff.log"
+        comparison_failed=1
+    else
+        echo "PASS: FRR selected paths match the MRT dumps"
+    fi
+fi
+if [ "$comparison_failed" -ne 0 ]; then
+    exit 1
 fi
 
 echo "== Loc-RIB storage benchmark =="

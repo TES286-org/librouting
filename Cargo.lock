@@ -719,6 +719,8 @@ dependencies = [
  "lr-rib",
  "lr-router",
  "mio",
+ "serde",
+ "serde_json",
  "siphasher",
  "socket2",
  "ureq",

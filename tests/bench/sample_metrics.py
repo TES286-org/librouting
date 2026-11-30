@@ -5,11 +5,12 @@ import argparse
 import json
 import os
 import re
-import socket
 import subprocess
 import sys
 import time
 from pathlib import Path
+
+from frr_vty import summary
 
 
 def route_count(kind: str, output: str | bytes) -> int | None:
@@ -36,7 +37,7 @@ def route_count(kind: str, output: str | bytes) -> int | None:
 
 def read_routes(kind: str, endpoint: str, timeout: float) -> int | None:
     if kind == "frr":
-        return route_count(kind, frr_summary(endpoint, timeout))
+        return route_count(kind, summary(endpoint, timeout))
     if kind == "lr":
         command = ["lrctl", "--socket", endpoint, "--json", "routes", "count"]
     else:
@@ -46,34 +47,6 @@ def read_routes(kind: str, endpoint: str, timeout: float) -> int | None:
         ]
     reply = subprocess.check_output(command, text=True, stderr=subprocess.PIPE, timeout=timeout)
     return route_count(kind, reply)
-
-
-def frr_summary(endpoint: str, timeout: float) -> bytes:
-    deadline = time.monotonic() + timeout
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as stream:
-        stream.settimeout(timeout)
-        stream.connect(endpoint)
-        stream.settimeout(max(0, deadline - time.monotonic()))
-        stream.sendall(b"show bgp ipv4 unicast summary json\0")
-        return read_vty_reply(stream, deadline)
-
-
-def read_vty_reply(stream: socket.socket, deadline: float) -> bytes:
-    # FRR's lib/vty.c vtysh_read appends three NUL bytes and a status
-    # byte. Read the whole trailer even when it spans socket reads.
-    reply = bytearray()
-    while (remaining := deadline - time.monotonic()) > 0:
-        stream.settimeout(remaining)
-        chunk = stream.recv(4096)
-        if not chunk:
-            raise OSError("FRR closed the VTY socket before the reply ended")
-        reply.extend(chunk)
-        end = reply.find(b"\0")
-        if end >= 0 and len(reply) - end >= 4:
-            if reply[end:] != b"\0\0\0\0":
-                raise OSError(f"FRR summary failed: {bytes(reply[:end])!r}")
-            return bytes(reply[:end])
-    raise TimeoutError("FRR summary reply timed out")
 
 
 def resident_kb(pid: int) -> int | None:

@@ -81,7 +81,7 @@ privilege — `CAP_NET_ADMIN` on Linux, Administrator on Windows — and
 where only the `stub` backend exists the connect fails and the command
 exits 1.
 
-### `lr mrt parse|rib|diff`
+### `lr mrt parse|rib|diff|diff-frr`
 
 MRT (RFC 6396) tooling on top of `lr-mrt`.
 
@@ -96,8 +96,14 @@ MRT (RFC 6396) tooling on top of `lr-mrt`.
   compares AS path, next hop, MED and communities, each as a set. It
   prints `IDENTICAL (<n> prefixes)` and exits 0, or `DIFFER (<a> vs
   <b>):` with one line per difference and exits 1.
+- `mrt diff-frr <frr.json> <reference.mrt>...` compares FRR's overall
+  best IPv4 unicast path for each prefix with each MRT reference. Get
+  the snapshot with `show bgp ipv4 unicast detail json`. The command
+  exits 1 on an invalid snapshot, missing prefix, or attribute
+  difference. See the [real-data benchmark](examples/real_data_benchmark.md)
+  for the capture and report paths.
 
-`mrt diff` deliberately does **not** compare LOCAL_PREF.
+`mrt diff` and `mrt diff-frr` omit LOCAL_PREF.
 `RouteFingerprint` in `crates/lr-cli/src/parity.rs` leaves it out:
 LOCAL_PREF is iBGP-only on the wire (RFC 4271 §4.3), so a dump shows
 the viewer's own default rather than anything the sender advertised.

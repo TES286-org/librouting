@@ -34,7 +34,7 @@ route dump difference fails the run.
 | `LR_BENCH_BIN_DIR` | Directory containing `lr`, `lr-daemon`, and `lrctl` |
 | `LR_BENCH_PORT` | Source BGP port. Set a free port for parallel runs |
 | `LR_BENCH_BIRD_PORT` | BIRD's local BGP port |
-| `LR_BENCH_DEADLINE` | Per-target sampling deadline in seconds |
+| `LR_BENCH_DEADLINE` | Deadline in seconds for sampling each target and for capturing the FRR snapshot |
 | `LR_BENCH_NO_BIRD` | Skip BIRD when nonempty |
 | `LR_BENCH_NO_FRR` | Skip FRR when nonempty |
 | `BIRD`, `BIRDC`, `FRR_BGPD` | Override the reference binary paths |
@@ -42,7 +42,8 @@ route dump difference fails the run.
 If a reference daemon is absent, the harness runs the available
 targets. The nightly benchmark installs both reference daemons. It runs
 [the smoke test](../../tests/bench/smoke.sh) before the public replay.
-The smoke test sends a local MRT fixture to each speaker and checks that
+The smoke test feeds all targets from a local MRT fixture. It checks
+that changing a selected FRR path makes both comparisons fail and that
 an enabled FRR process that exits early fails the run.
 
 ## Read the comparison
@@ -66,12 +67,29 @@ The time is an estimate at the sampler's resolution. It includes the
 wait for the first routes and excludes the subsequent stability window.
 The reported peak uses sampled values.
 
-When BIRD runs, the harness dumps the lr-daemon Loc-RIB and BIRD's
-`master4` table while each target is up. `lr mrt diff` compares the
-prefixes and path attributes in those dumps. The comparison uses
-AS_PATH, next hop, the multi-exit discriminator (MED), and communities.
-It skips entries with empty attributes, such as connected routes. See
-`mrt_diff.log` in the run directory for the differing prefixes and paths.
+## Compare selected paths
+
+The source advertises one ranked path per prefix from the input dump.
+Each target receives the same advertisements. The comparison checks
+the selected routes on that feed.
+
+The harness dumps the lr-daemon Loc-RIB and BIRD's `master4` table
+while each target is up. `lr mrt diff` compares these MRT dumps and
+records the result in `mrt_diff.log`.
+
+The harness captures FRR's `show bgp ipv4 unicast detail json` reply
+as `frr_target.json`. `lr mrt diff-frr` selects the path marked
+`bestpath.overall` for each prefix and compares it separately with
+each available MRT dump. Read `frr_mrt_diff.log` for missing prefixes
+and different paths. A snapshot error or any difference fails the run.
+
+Both comparisons use AS_PATH, next hop, the multi-exit discriminator
+(MED), and standard BGP communities. They ignore MRT entries with
+empty attributes, such as connected routes. They compare AS sets as
+unordered sets (RFC 4271 §4.3) and use the same community values for
+FRR's display names and the numeric MRT attributes.
+Import-time attribute changes appear in the report. For example,
+FRR can add `NO_EXPORT` when it receives `BLACKHOLE` (RFC 7999 §3.2).
 
 ## Run the storage benchmark directly
 
@@ -82,7 +100,7 @@ The source advertises the best path over BGP.
 `lr bench replay` runs the same loader against an in-process Loc-RIB.
 The harness stores its JSON result as `storage.json` using the feed's
 prefix limit. Its correctness counters compare the paths in the table
-with the ranked sets. The live BIRD comparison checks path attributes
+with the ranked sets. The live comparisons check path attributes
 across implementations.
 
 ```sh

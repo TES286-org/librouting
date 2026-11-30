@@ -21,7 +21,10 @@ def record(subtype, body):
 # RFC 6396 §4.3.1–2. One four-octet-AS peer and two IPv4 RIB records.
 peer_ip = IPv4Address("192.0.2.30").packed
 peer_table = peer_ip + pack("!HHB", 0, 1, 2) + peer_ip * 2 + pack("!I", 64496)
-attrs = bytes.fromhex("40010100 40020602010000fbf0 400304") + peer_ip
+attrs = (
+    bytes.fromhex("40010100 40020602010000fbf0 400304") + peer_ip
+    + bytes.fromhex("80040400000007 c00808 fc000007 ffff0000")
+)
 entry = pack("!HIH", 0, 0, len(attrs)) + attrs
 dump = record(1, peer_table)
 for sequence, prefix in enumerate(("198.51.100.0", "203.0.113.0")):
@@ -36,12 +39,38 @@ LR_BENCH_OUT="$smoke/positive" bash tests/bench/real_data.sh
 python3 - "$smoke/positive" <<'PY'
 from pathlib import Path
 import json
+import os
+import subprocess
 import sys
 
 report, = Path(sys.argv[1]).glob("run.*/comparison.txt")
 targets = json.loads(report.read_text().splitlines()[-1])["targets"]
 assert {row["label"]: row["routes_final"] for row in targets} == {"lr": 2, "bird": 2, "frr": 2}
 assert all(row["rss_final_kb"] > 0 and row["convergence_s"] > 0 for row in targets)
+
+run = report.parent
+assert (run / "frr_mrt_diff.log").read_text().count("IDENTICAL (2 prefixes)") == 2
+
+snapshot = json.loads((run / "frr_target.json").read_text())
+selected, = (
+    path for path in snapshot["routes"]["203.0.113.0/24"]
+    if path.get("bestpath", {}).get("overall")
+)
+selected["metric"] = (selected.get("metric") or 0) + 1
+changed = run / "frr_changed.json"
+changed.write_text(json.dumps(snapshot))
+bin_dir = Path(os.environ.get("LR_BENCH_BIN_DIR") or "target/release")
+if not (bin_dir / "lr").is_file():
+    bin_dir = Path("target/debug")
+result = subprocess.run(
+    [str(bin_dir / "lr"), "mrt", "diff-frr", str(changed),
+     str(run / "lr_target.mrt"), str(run / "bird_target.mrt")],
+    capture_output=True, text=True,
+)
+assert result.returncode == 1, result
+assert result.stdout.count("  203.0.113.0/24:") == 2, result
+assert "IDENTICAL" not in result.stdout, result
+print("PASS: both FRR comparisons detected the changed path")
 PY
 
 # A working lr target alone cannot mask an enabled but dead FRR target.

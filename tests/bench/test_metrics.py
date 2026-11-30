@@ -1,10 +1,12 @@
 import json
+from io import BytesIO
 import time
 import unittest
 from unittest.mock import Mock
 
 from compare_report import metrics
-from sample_metrics import Settlement, read_vty_reply, route_count
+from frr_vty import copy_vty_reply
+from sample_metrics import Settlement, route_count
 
 
 class RouteCountTests(unittest.TestCase):
@@ -42,14 +44,24 @@ class RouteCountTests(unittest.TestCase):
 class FrrSocketTests(unittest.TestCase):
     def test_reads_a_split_status_trailer(self):
         stream = Mock()
-        stream.recv.side_effect = [b"{}\n\0", b"\0", b"\0\0"]
-        self.assertEqual(read_vty_reply(stream, time.monotonic() + 1), b"{}\n")
+        stream.recv.side_effect = [b"{", b"}\n\0", b"\0", b"\0\0"]
+        output = BytesIO()
+        copy_vty_reply(stream, time.monotonic() + 1, output)
+        self.assertEqual(output.getvalue(), b"{}\n")
 
     def test_reports_an_unsuccessful_status(self):
         stream = Mock()
         stream.recv.return_value = b"% Unknown command\n\0\0\0\x02"
-        with self.assertRaisesRegex(OSError, "Unknown command"):
-            read_vty_reply(stream, time.monotonic() + 1)
+        output = BytesIO()
+        with self.assertRaisesRegex(OSError, "status 2"):
+            copy_vty_reply(stream, time.monotonic() + 1, output)
+        self.assertEqual(output.getvalue(), b"% Unknown command\n")
+
+    def test_rejects_eof_before_the_trailer(self):
+        stream = Mock()
+        stream.recv.side_effect = [b"{}\n", b""]
+        with self.assertRaisesRegex(OSError, "before the reply ended"):
+            copy_vty_reply(stream, time.monotonic() + 1, BytesIO())
 
 
 class SampleTests(unittest.TestCase):

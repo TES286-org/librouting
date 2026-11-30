@@ -12,10 +12,10 @@
 //!    a fresh `DefaultRouter` exactly as the wire delivered it and
 //!    dumps the resulting Loc-RIB as an MRT TABLE_DUMP_V2 file (RFC
 //!    6396), the same shape the daemon's runtime API produces.
-//! 3. **Diff** (`lr mrt diff A B`) — compares two MRT RIB dumps on
-//!    route *content* (per prefix: AS path, next hop, local-pref, MED,
-//!    communities) ignoring dump-specific noise (timestamps, peer
-//!    indexes, view names).
+//! 3. **Diff** compares AS paths, next hops, MED and standard
+//!    communities per prefix. `lr mrt diff A B` reads two MRT dumps.
+//!    `lr mrt diff-frr` reads FRR's selected paths and compares them
+//!    with each MRT reference.
 //!
 //! The reference implementation's RIB at capture time is the ground
 //! truth: replaying the same wire stream into lr must reproduce it, or
@@ -30,6 +30,9 @@ use lr_core::addr::{Asn, RouterId};
 use lr_mrt::{MrtRecord, MrtRibDump, PeerEntry, RibEntry, RibTable};
 use lr_router::session::SessionConfig;
 use lr_router::{DefaultRouter, RouterInstance};
+
+mod frr;
+pub(crate) use frr::cmd_frr_diff;
 
 // ---------------------------------------------------------------------------
 // Capture files
@@ -317,18 +320,56 @@ impl RouteFingerprint {
         if s.next_hop.is_none() && s.as_path.is_empty() {
             return None;
         }
-        let mut communities = s.communities.clone();
-        communities.sort();
-        Some(RouteFingerprint {
-            as_path: s.as_path,
-            next_hop: s
-                .next_hop
+        Some(Self::new(
+            s.as_path,
+            s.next_hop
                 .map(|n| n.to_string())
                 .unwrap_or_else(|| "-".into()),
-            med: s.med,
-            communities,
-        })
+            s.med,
+            s.communities,
+        ))
     }
+
+    fn new(
+        as_path: String,
+        next_hop: String,
+        med: Option<u32>,
+        mut communities: Vec<String>,
+    ) -> Self {
+        communities.sort_unstable();
+        communities.dedup();
+        Self {
+            as_path: canonical_as_path(as_path),
+            next_hop,
+            med,
+            communities,
+        }
+    }
+}
+
+fn canonical_as_path(path: String) -> String {
+    // AsPath's display puts each set in braces without internal spaces.
+    // A set is unordered (RFC 4271 §4.3), while sequences keep their order.
+    if !path.contains('{') {
+        return path;
+    }
+    let mut canonical = String::with_capacity(path.len());
+    for segment in path.split_ascii_whitespace() {
+        if !canonical.is_empty() {
+            canonical.push(' ');
+        }
+        if let Some(members) = segment.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
+            let mut members: Vec<&str> = members.split(',').collect();
+            members.sort_unstable();
+            members.dedup();
+            canonical.push('{');
+            canonical.push_str(&members.join(","));
+            canonical.push('}');
+        } else {
+            canonical.push_str(segment);
+        }
+    }
+    canonical
 }
 
 /// The content comparison of two RIB dumps.
@@ -384,14 +425,17 @@ fn rib_map(records: &[MrtRecord]) -> RibMap {
 
 /// Diff two MRT RIB dumps on route content.
 pub fn diff_rib_dumps(a: &[MrtRecord], b: &[MrtRecord]) -> DiffReport {
-    let (ma, mb) = (rib_map(a), rib_map(b));
+    diff_rib_maps(&rib_map(a), &rib_map(b))
+}
+
+fn diff_rib_maps(ma: &RibMap, mb: &RibMap) -> DiffReport {
     let mut report = DiffReport {
         only_in_a: Vec::new(),
         only_in_b: Vec::new(),
         mismatched: Vec::new(),
         identical: 0,
     };
-    for (prefix, set_a) in &ma {
+    for (prefix, set_a) in ma {
         match mb.get(prefix) {
             None => report.only_in_a.push(*prefix),
             Some(set_b) if set_a == set_b => report.identical += 1,
