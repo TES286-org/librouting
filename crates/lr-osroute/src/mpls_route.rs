@@ -77,6 +77,16 @@ const RTA_NEWDST: u16 = 19;
 const RTA_ENCAP_TYPE: u16 = 21;
 const RTA_ENCAP: u16 = 22;
 
+/// `NLA_F_NESTED` — the flag bit marking an attribute whose payload is
+/// itself a netlink attribute list (`rta_nest()` in iproute2 sets it).
+/// The kernel's strict attribute validation requires it on nested
+/// attributes; `RTA_ENCAP` carries it.
+const NLA_F_NESTED: u16 = 0x8000;
+/// The attribute-type bits after masking off the flag bits
+/// (`NLA_F_NESTED`, `NLA_F_NET_BYTEORDER`), not the type itself.
+#[allow(dead_code)] // used by the tests' `find_attr` (mpls_route_tests.rs)
+const NLA_TYPE_MASK: u16 = 0x3fff;
+
 // Address families (2-byte `sa_family_t` in `struct rtvia`).
 const AF_INET: u16 = 2;
 const AF_INET6: u16 = 10;
@@ -623,14 +633,25 @@ impl MplsNetlink {
         if if_index != 0 {
             attrs.extend(Self::build_rta_attribute(RTA_OIF, &if_index.to_ne_bytes()));
         }
+        // RTA_ENCAP_TYPE is a plain `NLA_U16` in the kernel's route
+        // policies (net/ipv4/fib_frontend.c `rtm_ipv4_policy`, net/ipv6/
+        // route.c `rtm_ipv6_policy`): iproute2 sends `addattr16`'s
+        // two-byte form, and the kernel reads it back with
+        // `nla_get_u16` (net/core/lwtunnel.c). A four-byte payload only
+        // worked on little-endian by coincidence — on big-endian s390x
+        // the first two bytes are zero and the kernel reads encap type
+        // 0, failing every MPLS route installation with EINVAL.
         attrs.extend(Self::build_rta_attribute(
             RTA_ENCAP_TYPE,
-            &LWTUNNEL_ENCAP_MPLS.to_ne_bytes(),
+            &(LWTUNNEL_ENCAP_MPLS as u16).to_ne_bytes(),
         ));
         // RTA_ENCAP is nested: the payload is itself a list of netlink
-        // attributes (here a single MPLS_IPTUNNEL_DST label-stack entry).
+        // attributes (here a single MPLS_IPTUNNEL_DST label-stack entry),
+        // and the NLA_F_NESTED flag marks that — iproute2's `rta_nest()`
+        // sets it, and the kernel's strict validation rejects a nested
+        // attribute that carries the plain type only.
         let encap = Self::build_rta_attribute(MPLS_IPTUNNEL_DST, &nl_label_stack(stack));
-        attrs.extend(Self::build_rta_attribute(RTA_ENCAP, &encap));
+        attrs.extend(Self::build_rta_attribute(RTA_ENCAP | NLA_F_NESTED, &encap));
 
         // Pad to 4-byte alignment.
         while attrs.len() % 4 != 0 {
