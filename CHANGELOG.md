@@ -17,6 +17,34 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — locally originated paths are preferred over learned paths
+in the best-path comparator (issue #101)
+
+The comparator had no locally-originated step: FRR's
+`bgp_path_info_cmp` step 3 (its "Local route check" — network,
+redistribute, aggregate paths) prefers a locally originated path over
+a learned one right after LOCAL_PREF, and lr merges originated routes
+with learned routes in the same Loc-RIB candidates exactly the way
+FRR's single table does. In lr a locally originated route usually
+carries an empty AS_PATH, so it kept winning through the shorter-path
+rule as a side effect — but the shapes where that artifact fails went
+wrong: a `network` route whose route-map prepended AS numbers lost to
+any shorter learned path (FRR keeps preferring the local one), an
+aggregate whose AS_SET gives it path length 1 fell through to the
+peer-id tiebreaker where a learned path could win, and the
+`redistribute_route` feedback-loop comment asserted a preference the
+comparator never implemented.
+
+The step now runs in both `compare` and `compare_multipath` (a locally
+originated path is never multipath-equal to a learned one), between
+LOCAL_PREF and AS_PATH length — FRR's order, so an inbound
+`set local-pref` policy still outranks a local route. Four comparator
+regression tests pin the shapes (prepend, AS_SET, LOCAL_PREF order,
+multipath exclusion), and a router-level reselect test pins the
+Loc-RIB outcome through a real eBGP session: the originated path stays
+the best while a shorter learned path is present, and the learned
+path takes over when the origination is withdrawn.
+
 ### Fixed — a BGP Identifier difference no longer denies multipath
 eligibility (issue #101)
 
