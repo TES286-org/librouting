@@ -195,9 +195,9 @@ pub fn decode_v3_ri_tlvs(body: &[u8]) -> Option<Vec<(u16, Vec<u8>)>> {
 pub type NodeMsd = (u8, u8);
 
 /// The SRv6-relevant projection of an OSPFv3 Router Information LSA
-/// body (RFC 9513 §2-§4): capabilities, algorithms and node MSDs. The
-/// §2 first-occurrence rule (repeat TLVs ignored) is applied by the
-/// database projection; this type holds what one body advertises.
+/// body (RFC 9513 §2-§4): capabilities, algorithms and node MSDs.
+/// The decoder uses the first SRv6 Capabilities and Node MSD TLVs
+/// within the body. The database projection selects among LSAs.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Srv6RiBlock {
     /// The SRv6 Capabilities TLV flags ([`SRV6_CAP_O_FLAG`] is the only
@@ -232,13 +232,16 @@ pub fn encode_v3_srv6_ri(capabilities: u16, algorithms: &[u8], msds: &[NodeMsd])
         pad4(&mut body, algorithms.len());
     }
     if !msds.is_empty() {
-        // Node MSD TLV (RFC 8476 §2): (MSD-Type, MSD-Value) pairs.
+        // Node MSD values contain two-octet pairs (RFC 8476 §2).
+        // RFC 7770 §2.3 aligns the TLV without counting padding in Length.
+        let value_len = msds.len() * 2;
         body.extend_from_slice(&RI_TLV_NODE_MSD.to_be_bytes());
-        body.extend_from_slice(&(msds.len() as u16 * 2).to_be_bytes());
+        body.extend_from_slice(&(value_len as u16).to_be_bytes());
         for (t, v) in msds {
             body.push(*t);
             body.push(*v);
         }
+        pad4(&mut body, value_len);
     }
     body
 }
@@ -261,8 +264,9 @@ pub fn decode_v3_srv6_ri(body: &[u8]) -> Option<Srv6RiBlock> {
             x if x == RI_TLV_SR_ALGORITHM => {
                 block.algorithms = v.clone();
             }
-            x if x == RI_TLV_NODE_MSD => {
-                if v.len() % 2 != 0 {
+            // RFC 8476 §2: keep the first occurrence in this LSA.
+            RI_TLV_NODE_MSD if block.msds.is_empty() => {
+                if v.is_empty() || v.len() % 2 != 0 {
                     return None;
                 }
                 block.msds = v.as_chunks::<2>().0.iter().map(|p| (p[0], p[1])).collect();

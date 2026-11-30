@@ -91,8 +91,13 @@ the Node MSD values are configuration-file keys.
 ## Originating the LSAs
 
 The RI LSA carries the SRv6 Capabilities TLV, the SR-Algorithm TLV and
-the Node MSD TLV; the Locator LSA carries one Locator TLV per locator,
-each with its End SID:
+the Node MSD TLV. Each Node MSD entry is a two-octet pair. The encoder
+pads the TLV to a four-octet boundary outside its declared value length
+(RFC 7770 §2.3). The receiver uses the first Node MSD TLV in an RI LSA
+(RFC 8476 §2).
+
+The Locator LSA carries one Locator TLV per locator, each with its End
+SID.
 
 ```rust
 // Cargo.toml:
