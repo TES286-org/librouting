@@ -239,7 +239,14 @@ fn inbound_peer_matching_by_source_address() {
 fn unmatched_inbound_connection_is_rejected() {
     let dir = std::env::temp_dir().join(format!("lr-daemon-mp-reject-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let port_a = 18301u16;
+    // 18601: this test's own port. It previously shared 18301 with the
+    // `bidirectional_collision_converges_to_one_session` daemon in
+    // daemon_collision.rs — nextest runs the two test binaries in
+    // parallel, and on a slow runner (the native RISC-V CI job) the
+    // collision test's daemons still held the listener when this
+    // test's daemon spawned, so the bind failed with EADDRINUSE and
+    // the "listening on" line never appeared.
+    let port_a = 18601u16;
 
     // The configured peer expects connections from 127.0.0.99 — the
     // connector below dials from 127.0.0.1 and must be rejected.

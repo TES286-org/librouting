@@ -35,6 +35,76 @@ multipath set, while different CLUSTER_LIST lengths still gate it
 (FRR's same-cluster-length semantics). The `ARCHITECTURE.md`
 multipath paragraph now states the real contract.
 
+### Fixed — the MPLS route-install wire form: RTA_ENCAP_TYPE is the
+kernel's NLA_U16 and RTA_ENCAP carries NLA_F_NESTED (issue #101)
+
+An audit finding from the platform batch, confirmed against the
+kernel's own route-message policies before fixing. The
+`build_encap_request` wire form had two deviations from the form the
+kernel and iproute2 exchange:
+
+- **`RTA_ENCAP_TYPE` was sent as a four-byte payload.** The kernel's
+  route policies declare the attribute `NLA_U16` (`rtm_ipv4_policy` in
+  `net/ipv4/fib_frontend.c`, `rtm_ipv6_policy` in `net/ipv6/route.c`)
+  and read it back with `nla_get_u16`; iproute2 sends
+  `addattr16`'s two-byte form. The four-byte form only worked on
+  little-endian by coincidence — on big-endian s390x the first two
+  bytes are zero, the kernel reads encap type 0, and every MPLS route
+  installation fails with EINVAL. The s390x CI leg is a cross-build
+  (no runtime), so nothing mechanical catches it. The attribute is
+  now the two-byte `NLA_U16` form, matching the seg6 builder (which
+  had the same defect and was fixed earlier).
+- **`RTA_ENCAP` did not carry `NLA_F_NESTED`.** The attribute's
+  payload is itself a netlink attribute list (the
+  `MPLS_IPTUNNEL_DST` label-stack entry); iproute2's `rta_nest()`
+  sets the flag, and the kernel's strict attribute validation rejects
+  a nested attribute that carries the plain type only. The flag is
+  set now.
+
+A wire-form test (`rta_encap_carries_the_nested_flag_and_u16_encap_type`,
+mirroring the seg6 one) pins both properties, and the layout tests'
+attribute walker masks the type bits so a nested attribute still
+matches its plain type.
+
+### Fixed — a §6.8 total-loss pair now recovers in seconds, and the
+daemon E2E tests stop racing each other's ports (native RISC-V CI)
+
+Two failures on the native RISC-V CI job, both traced to the
+machine's slow scheduling rather than arch-specific code:
+
+- **A §6.8 collision pair could lose BOTH transports and then wait
+  out a full hold-time window before the first redial.** The RFC
+  4271 §6.8 procedure is non-convergent under one delivery skew: the
+  lower-identifier speaker legally closes its still-OpenConfirm
+  sibling (its own OPEN on the second transport arrived before the
+  first transport's KEEPALIVE), while the higher-identifier speaker
+  legally kills its own outbound under the Established-protection
+  arm (the sibling finished the handshake in the meantime). All four
+  sessions end up Idle. BIRD and FRR implement the same arms and
+  share the hole; recovery speed is what converges the pair in
+  practice. The connector previously waited out the peer's hold
+  window (clamped 10–120 s — 90 s at the default hold time) after
+  every collision loss, on the premise that the peer holds a live
+  session. In the total-loss shape that premise is false, and a
+  60 s test budget expires before the first redial. The backoff
+  decision (`collision_loss_backoff_ms`) now distinguishes the
+  shapes: the hold window applies when no inbound challenger session
+  exists (the peer's session is unobservable) or the challenger is
+  Established (the peer's surviving transport is our own inbound,
+  and the churn guard holds the connector anyway); a challenger that
+  exists and is not Established means both transports died, and the
+  ordinary doubling ladder redials in seconds. A deterministic
+  router-level test drives the exact interleaving and pins the
+  total loss the daemon must recover from
+  (`collision_delivery_skew_legally_kills_both_transports`).
+- **`unmatched_inbound_connection_is_rejected` shared port 18301
+  with the `bidirectional_collision` daemon.** nextest runs the two
+  test binaries in parallel; on the slow RISC-V runner the collision
+  test's daemons still held the listener when the multi-peer test's
+  daemon spawned, so the bind failed with EADDRINUSE and the
+  `"listening on"` line never appeared. The test now listens on its
+  own port (18601).
+
 ### Fixed — the BGP FSM's hold-time-0 regression, the ORF encoder's
 prefix-length ceiling, and the FSM's misplaced-message arms (issue
 #101)

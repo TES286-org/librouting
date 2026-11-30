@@ -12,6 +12,8 @@ fn test_netlink() -> MplsNetlink {
 
 /// Walk the RTA attributes of a built request (they start at offset 28)
 /// and return the payload of the one with type `want`, if present.
+/// The attribute-type bits are masked with `NLA_TYPE_MASK` so a nested
+/// attribute (type | NLA_F_NESTED) still matches its plain type.
 fn find_attr(req: &[u8], want: u16) -> Option<&[u8]> {
     let msg_len = u32::from_ne_bytes(req[0..4].try_into().unwrap()) as usize;
     let mut cursor = 28;
@@ -20,7 +22,7 @@ fn find_attr(req: &[u8], want: u16) -> Option<&[u8]> {
         if rta_len < 4 || cursor + rta_len > req.len() {
             return None;
         }
-        let rta_type = u16::from_ne_bytes([req[cursor + 2], req[cursor + 3]]);
+        let rta_type = u16::from_ne_bytes([req[cursor + 2], req[cursor + 3]]) & NLA_TYPE_MASK;
         if rta_type == want {
             return Some(&req[cursor + 4..cursor + rta_len]);
         }
@@ -207,8 +209,11 @@ fn build_encap_request_ipv4_layout() {
     assert!(find_attr(&req, RTA_OIF).is_none(), "OIF=0 must be omitted");
     let encap_type = find_attr(&req, RTA_ENCAP_TYPE).expect("RTA_ENCAP_TYPE");
     assert_eq!(
-        u32::from_ne_bytes(encap_type.try_into().unwrap()),
-        LWTUNNEL_ENCAP_MPLS
+        encap_type,
+        (LWTUNNEL_ENCAP_MPLS as u16).to_ne_bytes().as_slice(),
+        "RTA_ENCAP_TYPE is a two-byte NLA_U16 payload (the kernel's route \
+         policies declare it NLA_U16; a four-byte form reads back as 0 on \
+         big-endian s390x and fails with EINVAL)"
     );
     // The nested RTA_ENCAP payload is itself a netlink attribute list:
     // MPLS_IPTUNNEL_DST with the 4-byte label entry.
@@ -253,6 +258,58 @@ fn build_encap_request_ipv6_multilabel_layout() {
     assert_eq!(first & 0x100, 0, "non-bottom label must not carry BOS");
     assert_eq!(last >> 12, 200);
     assert_eq!(last & 0x100, 0x100, "last label must carry BOS");
+}
+
+/// iproute2's `rta_nest()` marks `RTA_ENCAP` with `NLA_F_NESTED` and sends
+/// `RTA_ENCAP_TYPE` as the policy's `NLA_U16` (two-byte payload) — the
+/// canonical wire form the kernel's nested parsers are written against.
+/// This mirrors the seg6 wire-form pin: before it, the MPLS builder sent a
+/// four-byte encap type (which reads back as 0 on big-endian s390x —
+/// every MPLS route install failing with EINVAL) and left the nested
+/// flag off `RTA_ENCAP` (which the kernel's strict attribute validation
+/// rejects outright).
+#[test]
+fn rta_encap_carries_the_nested_flag_and_u16_encap_type() {
+    let nl = test_netlink();
+    let prefix: lr_core::addr::Prefix = "198.51.100.0/24".parse().unwrap();
+    let req = nl
+        .build_encap_request(
+            RTM_NEWROUTE,
+            ADD_ROUTE_FLAGS,
+            &prefix,
+            &LabelStack::from_values([100]),
+            IpAddr::V4([192, 0, 2, 1]),
+            0,
+        )
+        .unwrap();
+    let msg_len = u32::from_ne_bytes(req[0..4].try_into().unwrap()) as usize;
+    let mut cursor = 28;
+    let mut encap_type_payload: Option<Vec<u8>> = None;
+    let mut encap_nested = false;
+    while cursor + 4 <= msg_len {
+        let attr_len = u16::from_ne_bytes([req[cursor], req[cursor + 1]]) as usize;
+        if attr_len < 4 || cursor + attr_len > msg_len {
+            break;
+        }
+        let attr_type = u16::from_ne_bytes([req[cursor + 2], req[cursor + 3]]);
+        match attr_type & NLA_TYPE_MASK {
+            RTA_ENCAP_TYPE => {
+                assert_eq!(attr_len, 6, "two-byte payload plus the four-byte header");
+                encap_type_payload = Some(req[cursor + 4..cursor + attr_len].to_vec());
+            }
+            RTA_ENCAP => {
+                encap_nested = attr_type & NLA_F_NESTED != 0;
+            }
+            _ => {}
+        }
+        cursor += (attr_len + 3) & !3;
+    }
+    assert_eq!(
+        encap_type_payload.as_deref(),
+        Some((LWTUNNEL_ENCAP_MPLS as u16).to_ne_bytes().as_slice()),
+        "RTA_ENCAP_TYPE is a two-byte NLA_U16 payload"
+    );
+    assert!(encap_nested, "RTA_ENCAP must carry NLA_F_NESTED");
 }
 
 /// Label 3 never appears in an encapsulation (kernel `nla_get_labels`

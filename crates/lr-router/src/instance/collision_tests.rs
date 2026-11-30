@@ -391,3 +391,134 @@ fn gr_retention_only_for_established_sessions() {
         "a never-established session must not enter retention"
     );
 }
+
+/// Two full routers (both running the §6.8 resolver), cross-connected
+/// as a bidirectional pair: `a` is the LOWER identifier (10.0.0.1),
+/// `b` the HIGHER (10.0.0.2). The X transport connects a's outbound
+/// to b's inbound; the Y transport connects b's outbound to a's
+/// inbound.
+fn skew_router_pair() -> (
+    DefaultRouter,
+    DefaultRouter,
+    SessionHandle,
+    SessionHandle,
+    SessionHandle,
+    SessionHandle,
+) {
+    let mut a = DefaultRouter::new();
+    let mut b = DefaultRouter::new();
+    let mut out_cfg = SessionConfig::bgp(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    out_cfg.collision_group = Some(1);
+    out_cfg.locally_initiated = true;
+    let a_out = a.add_session(out_cfg).unwrap();
+    let mut in_cfg = SessionConfig::bgp(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    in_cfg.collision_group = Some(1);
+    in_cfg.locally_initiated = false;
+    let a_in = a.add_session(in_cfg).unwrap();
+    // b's sessions are the mirror image (local AS 64513, peer AS
+    // 64512, local BGP Identifier 10.0.0.2).
+    let mut out_cfg_b =
+        SessionConfig::bgp(Asn(64513), Asn(64512), RouterId::from_v4([10, 0, 0, 2]));
+    out_cfg_b.collision_group = Some(1);
+    out_cfg_b.locally_initiated = true;
+    let b_out = b.add_session(out_cfg_b).unwrap();
+    let mut in_cfg_b = SessionConfig::bgp(Asn(64513), Asn(64512), RouterId::from_v4([10, 0, 0, 2]));
+    in_cfg_b.collision_group = Some(1);
+    in_cfg_b.locally_initiated = false;
+    let b_in = b.add_session(in_cfg_b).unwrap();
+    (a, b, a_out, a_in, b_out, b_in)
+}
+
+/// The §6.8 procedure is non-convergent under a cross-socket delivery
+/// skew — the interleaving that motivates the daemon's total-loss
+/// recovery policy (`collision_loss_backoff_ms` in lr-cli). Every step
+/// below is RFC 4271 §6.8-legal on both sides, yet both transports
+/// die:
+///
+/// 1. a's outbound (X) completes its OPEN exchange while a's inbound
+///    challenger is not yet started — no collision exists, so the
+///    KEEPALIVE is dispatched and b's inbound goes Established
+///    (b's own outbound is not started yet either).
+/// 2. The inbound challengers start. a's inbound (Y) now receives b's
+///    OPEN while a's outbound is still in OpenConfirm — b's KEEPALIVE
+///    for X is sitting unread in the socket — so a's §6.8 procedure
+///    (local ID lower → close the OpenConfirm sibling) legally kills
+///    a's outbound, the transport b holds Established.
+/// 3. b's outbound (Y) receives a's OPEN while b's inbound (X) is
+///    Established — the Established-protection arm legally kills b's
+///    outbound, the transport a just accepted.
+///
+/// Both transports are now closed from one end each; the crossed
+/// Cease/7 NOTIFICATIONs finish the survivors. BIRD and FRR implement
+/// the same arms and share the hole — recovery speed is what
+/// converges the pair in practice. If a future resolver change makes
+/// this interleaving keep a single transport, update this test to pin
+/// that outcome.
+#[test]
+fn collision_delivery_skew_legally_kills_both_transports() {
+    let (mut a, mut b, a_out, a_in, b_out, b_in) = skew_router_pair();
+
+    // X: a's outbound ↔ b's inbound. Both ends start (OpenSent).
+    a.start_session(a_out).unwrap();
+    b.start_session(b_in).unwrap();
+    let a_open = a.drain_output(a_out);
+    let b_open = b.drain_output(b_in);
+
+    // (1) a's outbound receives b's OPEN while a's inbound challenger
+    // does not exist yet: no collision, OpenConfirm, KEEPALIVE out.
+    a.feed_input(a_out, &b_open).unwrap();
+    assert_eq!(a.session_peer_state(a_out), Some("OpenConfirm"));
+    let a_keepalive = a.drain_output(a_out);
+
+    // (1 cont.) b's inbound receives a's OPEN + KEEPALIVE while b's
+    // outbound challenger does not exist yet: no collision, and the
+    // handshake completes — X is Established on b's side.
+    b.feed_input(b_in, &a_open).unwrap();
+    b.feed_input(b_in, &a_keepalive).unwrap();
+    assert_eq!(b.session_peer_state(b_in), Some("Established"));
+    let _b_keepalive = b.drain_output(b_in);
+
+    // (2) The Y challengers start (a's inbound, b's outbound).
+    a.start_session(a_in).unwrap();
+    b.start_session(b_out).unwrap();
+    let a_open_y = a.drain_output(a_in);
+    let b_open_y = b.drain_output(b_out);
+
+    // (2 cont.) a's inbound receives b's OPEN while a's outbound is
+    // still in OpenConfirm (b's KEEPALIVE for X is unread — the
+    // cross-socket delivery inversion). Local ID lower → close the
+    // OpenConfirm sibling: a kills its own outbound, the transport b
+    // holds Established.
+    a.feed_input(a_in, &b_open_y).unwrap();
+    assert_eq!(a.session_peer_state(a_in), Some("OpenConfirm"));
+    assert_eq!(a.session_peer_state(a_out), Some("Idle"));
+    let a_loss = a.drain_output(a_out);
+    assert_eq!(notification_codes(&a_loss), vec![(6, 7)]);
+
+    // (3) b's outbound receives a's OPEN while b's inbound (X) is
+    // Established: the Established-protection arm kills b's own
+    // outbound, the transport a just accepted.
+    b.feed_input(b_out, &a_open_y).unwrap();
+    assert_eq!(b.session_peer_state(b_out), Some("Idle"));
+    assert_eq!(b.session_peer_state(b_in), Some("Established"));
+    let b_loss = b.drain_output(b_out);
+    assert_eq!(notification_codes(&b_loss), vec![(6, 7)]);
+
+    // The crossed NOTIFICATIONs finish the survivors: a's inbound gets
+    // b's Cease/7, b's inbound gets a's Cease/7.
+    a.feed_input(a_in, &b_loss).unwrap();
+    b.feed_input(b_in, &a_loss).unwrap();
+    assert_eq!(a.session_peer_state(a_in), Some("Idle"));
+    assert_eq!(b.session_peer_state(b_in), Some("Idle"));
+
+    // The total loss: all four sessions Idle, no transport survives —
+    // the shape the daemon's ordinary-ladder redial recovers from.
+    for state in [
+        a.session_peer_state(a_out),
+        a.session_peer_state(a_in),
+        b.session_peer_state(b_out),
+        b.session_peer_state(b_in),
+    ] {
+        assert_eq!(state, Some("Idle"), "every session of the pair is down");
+    }
+}
