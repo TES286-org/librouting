@@ -650,9 +650,13 @@ extensions:
 11. Shortest CLUSTER_LIST (RFC 4456).
 12. Lowest peer IP or peer id.
 
-`multipath()` collects every route that ties on steps 1 to 11, since the
-final peer-id tiebreaker is by definition different for different peers.
-`multipath_relax = true` allows mixing neighbors.
+`multipath()` collects every route that ties on steps 1 through 7 plus
+the cluster-list step 11. The ORIGINATOR_ID (step 10) and peer-id
+(step 12) tiebreakers order the best-path selection but never deny
+multipath candidacy — FRR's multipath equality is decided ahead of its
+router-id step, and with the peer BGP Identifier every learned route
+carries, gating on it would keep eBGP ECMP from ever forming across two
+peers. `multipath_relax = true` allows mixing neighbors.
 
 ## BGP topology
 
