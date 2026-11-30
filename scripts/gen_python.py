@@ -102,7 +102,11 @@ def render_struct(handle: str, info: dict) -> str:
         return f"typedef struct {info['alias_of']} {handle};"
     lines = [f"typedef struct {info['c_struct']} {{"]
     for f in info["fields"]:
-        if f["array"] is not None:
+        if "raw" in f:
+            # Function-pointer field: the verbatim declaration is the
+            # only faithful rendering (`ret (*name)(params)`).
+            lines.append(f"    {f['raw']};")
+        elif f["array"] is not None:
             lines.append(f"    {f['type']} {f['name']}[{f['array']}];")
         else:
             lines.append(f"    {f['type']} {f['name']};")
