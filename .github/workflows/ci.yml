@@ -61,7 +61,7 @@ jobs:
       - name: docs lint
         timeout-minutes: 2
         run: tests/lint_docs.sh
-      - name: Benchmark report and sampler tests
+      - name: Benchmark report, sampler and soft-reload tests
         timeout-minutes: 2
         run: python3 -m unittest discover -s tests/bench
 
@@ -1221,6 +1221,9 @@ jobs:
       - name: Build lr-daemon
         timeout-minutes: 15
         run: cargo build -p lr-cli
+      - name: Three-speaker MRT path parity and live soft-reload smoke test
+        timeout-minutes: 5
+        run: bash tests/bench/smoke.sh
       - name: Conversion corpus gate (lr-daemon translate x golden .expected.toml)
         # The corpus under tests/corpus/ pairs every representative
         # BIRD/FRR config with the exact TOML the converter emits.

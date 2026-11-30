@@ -125,6 +125,18 @@ sample_target() {
     targets+=("$kind:$series")
 }
 
+measure_reload() {
+    local kind=$1 endpoint=$2
+    echo "== measuring $kind inbound soft reload =="
+    if ! python3 tests/bench/measure_reload.py "$kind" "$target_pid" "$endpoint" "$SOURCE_API" \
+            --deadline "$DEADLINE" >"$OUT/${kind}_reload.json" 2>"$OUT/${kind}_reload.log"; then
+        echo "FAIL: $kind did not settle after an inbound soft reload"
+        cat "$OUT/${kind}_reload.log"
+        tail -n 30 "$OUT/${kind}_target.log" "$OUT/source.log"
+        exit 1
+    fi
+}
+
 have_bird=0
 if [ -z "${LR_BENCH_NO_BIRD:-}" ] && command -v "$BIRD" >/dev/null; then
     command -v "$BIRDC" >/dev/null || { echo "FAIL: birdc is missing"; exit 1; }
@@ -141,6 +153,7 @@ LR_API="$OUT/lr_target.api"
     --api-socket "$LR_API" >"$OUT/lr_target.log" 2>&1 &
 target_pid=$!
 sample_target lr "$LR_API"
+measure_reload lr "$LR_API"
 LR_MRT="$OUT/lr_target.mrt"
 if [ "$have_bird" -eq 1 ] || [ "$have_frr" -eq 1 ]; then
     if ! "$LRCTL" --socket "$LR_API" routes dump "$LR_MRT" >"$OUT/lr_target.dump.log" 2>&1 ||
@@ -170,6 +183,7 @@ EOF
         >"$OUT/bird_target.log" 2>&1 &
     target_pid=$!
     sample_target bird "$BIRD_CTL"
+    measure_reload bird "$BIRD_CTL"
     BIRD_MRT="$OUT/bird_target.mrt"
     if ! "$BIRDC" -s "$BIRD_CTL" mrt dump table \"master4\" to \"$BIRD_MRT\" \
             >"$OUT/bird_dump.log" 2>&1 || [ ! -s "$BIRD_MRT" ]; then
@@ -205,6 +219,7 @@ EOF
         >"$OUT/frr_target.log" 2>&1 &
     target_pid=$!
     sample_target frr "$FRR_CTL/bgpd.vty"
+    measure_reload frr "$FRR_CTL/bgpd.vty"
     FRR_JSON="$OUT/frr_target.json"
     if ! python3 tests/bench/frr_vty.py "$FRR_CTL/bgpd.vty" "$FRR_JSON" --deadline "$DEADLINE"; then
         echo "FAIL: FRR selected-path snapshot failed"
@@ -219,7 +234,7 @@ stop_process "$source_pid"
 source_pid=
 
 echo "== comparison report =="
-python3 tests/bench/compare_report.py "${targets[@]}" | tee "$OUT/comparison.txt"
+python3 tests/bench/compare_report.py --reload-dir "$OUT" "${targets[@]}" | tee "$OUT/comparison.txt"
 
 references=("$LR_MRT")
 comparison_failed=0

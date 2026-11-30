@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Check sequential delivery to all three speakers without a public dump.
+# Check path parity and online soft reload with a local MRT fixture.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -49,6 +49,14 @@ assert {row["label"]: row["routes_final"] for row in targets} == {"lr": 2, "bird
 assert all(row["rss_final_kb"] > 0 and row["convergence_s"] > 0 for row in targets)
 
 run = report.parent
+for target in targets:
+    reload = target["soft_reload"]
+    assert reload == json.loads((run / f"{target['label']}_reload.json").read_text())
+    assert reload["routes_final"] == target["routes_final"]
+    assert reload["source_refresh_requests"] == 1 and reload["source_updates_sent"] > 0
+    assert reload["settled_s"] >= 5 and reload["rss_before_kb"] > 0
+    assert 0 < reload["rss_final_kb"] <= reload["rss_peak_kb"]
+
 assert (run / "frr_mrt_diff.log").read_text().count("IDENTICAL (2 prefixes)") == 2
 
 snapshot = json.loads((run / "frr_target.json").read_text())
@@ -81,3 +89,22 @@ if LR_BENCH_OUT="$smoke/negative" LR_BENCH_NO_BIRD=1 FRR_BGPD=false \
 fi
 grep -Fq 'FAIL: frr did not produce a settled BGP route count and RSS' "$smoke/negative.log"
 echo "PASS: the benchmark detected the failed FRR target"
+
+# A reload acknowledgment without a BGP request must fail even with stable routes.
+export REAL_BIRDC=${BIRDC:-birdc}
+cat >"$smoke/noop-birdc" <<'SH'
+#!/usr/bin/env bash
+if [[ "$*" == *" reload in lrfeed" ]]; then
+    printf '0015-lrfeed: reloading\n'
+    exit 0
+fi
+exec "$REAL_BIRDC" "$@"
+SH
+chmod +x "$smoke/noop-birdc"
+if LR_BENCH_OUT="$smoke/noop" LR_BENCH_DEADLINE=20 LR_BENCH_NO_FRR=1 BIRDC="$smoke/noop-birdc" \
+        bash tests/bench/real_data.sh >"$smoke/noop.log" 2>&1; then
+    echo "FAIL: the benchmark accepted an acknowledged reload without a BGP request"
+    exit 1
+fi
+grep -Fq 'bird soft reload: routes did not settle after a live refresh; source requests 0' "$smoke/noop.log"
+echo "PASS: the benchmark detected a reload acknowledgment without a BGP request"

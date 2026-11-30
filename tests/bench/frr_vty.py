@@ -33,11 +33,17 @@ def copy_vty_reply(stream: socket.socket, deadline: float, output: BinaryIO) -> 
     raise TimeoutError("FRR VTY reply timed out")
 
 
-def query(endpoint: str, command: bytes, timeout: float, output: BinaryIO) -> None:
+def query(
+    endpoint: str, command: bytes, timeout: float, output: BinaryIO, *, enable: bool = False
+) -> None:
     deadline = time.monotonic() + timeout
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as stream:
         stream.settimeout(timeout)
         stream.connect(endpoint)
+        if enable:
+            stream.settimeout(max(0, deadline - time.monotonic()))
+            stream.sendall(b"enable\0")
+            copy_vty_reply(stream, deadline, BytesIO())
         stream.settimeout(max(0, deadline - time.monotonic()))
         stream.sendall(command + b"\0")
         copy_vty_reply(stream, deadline, output)

@@ -12,6 +12,8 @@ from pathlib import Path
 
 from frr_vty import summary
 
+SETTLE_SECONDS = 5
+
 
 def route_count(kind: str, output: str | bytes) -> int | None:
     if kind == "bird":
@@ -20,14 +22,11 @@ def route_count(kind: str, output: str | bytes) -> int | None:
 
     reply = json.loads(output)
     if kind == "lr":
-        if "total" not in reply:
+        if not isinstance(reply, list):
             return None
-        learned = [
-            entry["routes"]
-            for entry in reply.get("by_protocol", [])
-            if entry["protocol"] == "bgp"
-        ]
-        return sum(learned) if all(type(count) is int and count >= 0 for count in learned) else None
+        peers = [s for s in reply if s["kind"] == "bgp" and s["established"]]
+        count = peers[0]["adj_rib_in"] if len(peers) == 1 else None
+        return count if type(count) is int and count >= 0 else None
 
     family = reply.get("ipv4Unicast", reply)
     peer = family.get("peers", {}).get("127.0.0.1", {})
@@ -39,7 +38,8 @@ def read_routes(kind: str, endpoint: str, timeout: float) -> int | None:
     if kind == "frr":
         return route_count(kind, summary(endpoint, timeout))
     if kind == "lr":
-        command = ["lrctl", "--socket", endpoint, "--json", "routes", "count"]
+        # Read the established feed peer's count without cloning the Loc-RIB.
+        command = ["lrctl", "--socket", endpoint, "--json", "sessions"]
     else:
         command = [
             os.environ.get("BIRDC", "birdc"), "-s", endpoint,
@@ -77,7 +77,7 @@ class Settlement:
 def sample(kind: str, pid: int, endpoint: str, series: Path, deadline: float) -> bool:
     start = time.monotonic()
     end = start + deadline
-    settlement = Settlement(seconds=5)
+    settlement = Settlement(seconds=SETTLE_SECONDS)
     last_error = "no stable nonzero learned-route count"
     with series.open("w", encoding="utf-8") as samples:
         while (poll_start := time.monotonic()) < end:

@@ -142,6 +142,7 @@ files of the `lr-cli` binary crate, which is not a library.
 | BMP codec, split feed, peer headers (RFC 7854) | yes | `lr-bmp` |
 | MRT TABLE_DUMP_V2 read and write with the RFC 8050 Add-Path subtypes and the §4.3.4 reduced MP_REACH form, BGP4MP including the `_LOCAL` subtypes and header timestamps (RFC 6396) | yes | `lr-mrt` |
 | IPv4 MRT replay and reference path comparison | yes | [Real-data benchmark](examples/real_data_benchmark.md) |
+| Live IPv4 soft-reload memory comparison | yes | [Inbound Route Refresh benchmark](examples/real_data_benchmark.md#measure-a-live-inbound-soft-reload) |
 | Route flap damping figure of merit (RFC 2439) | yes | `lr-damping` |
 | Per-peer flap suppression | yes | `lr-peer-health`, `lr-policy::hooks::{PeerHealthImportHook, PeerHealthShadowSelectionHook}`, `lr-router::PeerHealthLookup` (dynamic tiering in `reselect`), `lr-bgp::best_path::BestPath::rank_tiered` (stamp-based fallback), `lr-cli::peer_health_view` (`show peer-health`), SIGHUP live rollout-mode reload |
 
