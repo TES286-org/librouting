@@ -17,6 +17,14 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — `lrctl` route queries honour the output format
+
+`routes show [prefix]` and its `show routes [prefix]` alias render
+aligned tables or JSON arrays with one entry per path. A prefix
+filter applies in every output format. Transport and daemon errors
+return exit code 1 and use the standard error object in JSON mode.
+The client reads until the daemon closes the connection after the dump.
+
 ### Fixed — a BGP Identifier difference no longer denies multipath
 eligibility (issue #101)
 

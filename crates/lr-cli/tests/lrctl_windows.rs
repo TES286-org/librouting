@@ -289,6 +289,42 @@ fn lrctl_status_round_trips_over_named_pipe() {
         "show routes count must show the BGP-originated network: {count_stdout}"
     );
 
+    let (ok, stdout, stderr) = lrctl(&[
+        "--socket",
+        &pipe,
+        "--format=json",
+        "routes",
+        "show",
+        "203.0.113.0/24",
+    ]);
+    assert!(
+        ok,
+        "lrctl routes show over the named pipe: {stdout} {stderr}"
+    );
+    assert_eq!(
+        stdout.trim(),
+        concat!(
+            r#"[{"prefix":"203.0.113.0/24","next_hop":null,"protocol":"Bgp","#,
+            r#""metric":0,"path_id":0,"label":null}]"#,
+        ),
+    );
+
+    let (ok, stdout, stderr) = lrctl(&[
+        "--socket",
+        &pipe,
+        "--format=pretty",
+        "--color=never",
+        "show",
+        "routes",
+        "192.0.2.0/24",
+    ]);
+    assert!(
+        ok,
+        "lrctl show routes over the named pipe: {stdout} {stderr}"
+    );
+    assert!(stdout.contains("(no routes)"), "{stdout}");
+    assert!(stderr.is_empty(), "{stderr}");
+
     // Clean up via `lrctl shutdown` — exercises the shutdown path
     // too. The shutdown round-trip has been racy on the Windows
     // named-pipe transport (server-side `ConnectNamedPipe` and
@@ -388,7 +424,7 @@ fn lrctl_sessions_lists_configured_session() {
     let _ = d.wait_exit();
 }
 
-/// A Unix-style `--api-socket` path (the `templates/daemon.toml`
+/// A Unix-style `--api-socket` path (the `templates/daemon.lr`
 /// default `/run/lr-daemon.api`) is normalized to a valid pipe name by
 /// both the daemon and `lrctl`, so the same config string works on
 /// every platform. This is the cross-platform-config regression: an

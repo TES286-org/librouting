@@ -249,8 +249,7 @@ fn lrctl_sessions_lists_configured_session() {
     let _ = d.wait_exit();
 }
 
-/// `lrctl routes show` dumps the Loc-RIB; `routes show <prefix>`
-/// filters to the matching prefix only.
+/// Route queries honor the selected format with or without a prefix.
 #[test]
 fn lrctl_routes_show_and_filter() {
     let socket =
@@ -269,7 +268,7 @@ fn lrctl_routes_show_and_filter() {
             "--network",
             "203.0.113.0/24",
             "--network",
-            "198.51.100.0/24",
+            "203.0.113.0/25",
             "--api-socket",
             socket.to_str().unwrap(),
         ],
@@ -281,10 +280,7 @@ fn lrctl_routes_show_and_filter() {
     let (ok, stdout, stderr) = lrctl(&["--socket", socket.to_str().unwrap(), "routes", "show"]);
     assert!(ok, "lrctl routes show failed: stderr={stderr}");
     assert!(stdout.contains("203.0.113.0/24"), "routes stdout: {stdout}");
-    assert!(
-        stdout.contains("198.51.100.0/24"),
-        "routes stdout: {stdout}"
-    );
+    assert!(stdout.contains("203.0.113.0/25"), "routes stdout: {stdout}");
 
     // Filtered — only the requested prefix.
     let (ok, stdout, stderr) = lrctl(&[
@@ -300,7 +296,7 @@ fn lrctl_routes_show_and_filter() {
         "filtered stdout: {stdout}"
     );
     assert!(
-        !stdout.contains("198.51.100.0/24"),
+        !stdout.contains("203.0.113.0/25"),
         "filtered stdout should not contain unrequested prefix: {stdout}"
     );
 
@@ -313,11 +309,63 @@ fn lrctl_routes_show_and_filter() {
         "10.99.99.0/24",
     ]);
     assert!(ok, "lrctl routes show <missing> should exit 0");
-    assert!(!stdout.contains("/24"), "stdout should be empty: {stdout}");
+    assert!(stdout.is_empty(), "stdout should be empty: {stdout}");
     assert!(
         stderr.contains("no route"),
         "stderr should note absence: {stderr}"
     );
+
+    let query = |format, command: &[&str]| {
+        let mut args = vec![
+            "--socket",
+            socket.to_str().unwrap(),
+            format,
+            "--color=never",
+        ];
+        args.extend_from_slice(command);
+        let (ok, stdout, stderr) = lrctl(&args);
+        assert!(ok, "{command:?} {format}: {stderr}");
+        assert!(stderr.is_empty(), "{command:?} {format}: {stderr}");
+        stdout
+    };
+
+    let full = query("--format=json", &["routes", "show"]);
+    assert!(full.starts_with("[{"), "{full}");
+    assert!(full.contains(r#""prefix":"203.0.113.0/24""#), "{full}");
+    assert!(full.contains(r#""prefix":"203.0.113.0/25""#), "{full}");
+
+    let alias = query("--format=plain", &["show", "routes"]);
+    assert!(alias.contains("203.0.113.0/24 via"), "{alias}");
+    assert!(alias.contains("203.0.113.0/25 via"), "{alias}");
+
+    let filtered = query("--format=json", &["show", "routes", "203.0.113.0/24"]);
+    assert_eq!(
+        filtered.trim(),
+        concat!(
+            r#"[{"prefix":"203.0.113.0/24","next_hop":null,"protocol":"Bgp","#,
+            r#""metric":0,"path_id":0,"label":null}]"#,
+        ),
+    );
+
+    let json_pretty = query(
+        "--format=json:pretty",
+        &["routes", "show", "203.0.113.0/25"],
+    );
+    assert!(json_pretty.starts_with("[\n  {\n"), "{json_pretty}");
+    assert!(
+        json_pretty.contains(r#""prefix": "203.0.113.0/25""#),
+        "{json_pretty}"
+    );
+    assert!(!json_pretty.contains("203.0.113.0/24"), "{json_pretty}");
+
+    let pretty = query("--format=pretty", &["routes", "show", "203.0.113.0/24"]);
+    assert!(pretty.contains("PREFIX"), "{pretty}");
+    assert!(pretty.contains("203.0.113.0/24"), "{pretty}");
+    assert!(!pretty.contains("203.0.113.0/25"), "{pretty}");
+
+    let missing = &["show", "routes", "192.0.2.0/24"];
+    assert_eq!(query("--format=json", missing).trim(), "[]");
+    assert!(query("--format=pretty", missing).contains("(no routes)"));
 
     lrctl(&["--socket", socket.to_str().unwrap(), "shutdown"]);
     let _ = d.wait_exit();
