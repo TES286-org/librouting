@@ -1758,7 +1758,11 @@ impl DefaultRouter {
         for mut route in raw_routes {
             route.age_ms = self.now_ms;
             let is_ebgp = route.protocol == Protocol::Bgp && route.origin.proto == 0;
-            if !self.import_admission(&route, is_ebgp) {
+            // Local policy can admit more cached paths than fit. Apply
+            // the negotiated cap while rebuilding, without sending Cease.
+            if self.exceeded_paths_limit(&route).is_some()
+                || !self.import_admission(&route, is_ebgp)
+            {
                 continue;
             }
             if matches!(hooks.run_import(&mut route), HookVerdict::Drop) {
@@ -2853,97 +2857,87 @@ impl DefaultRouter {
         true
     }
 
+    /// Check the negotiated per-prefix receive cap for new path IDs
+    /// (draft-ietf-idr-addpath-paths-limit-00 §§3–5).
+    fn exceeded_paths_limit(
+        &self,
+        route: &Route,
+    ) -> Option<(u16, lr_bgp::PathsLimitAction, Option<u8>)> {
+        let SessionState::Bgp { peer, .. } = self.sessions.get(&route.origin.peer)? else {
+            return None;
+        };
+        let limit = peer.paths_limit_rx_for(route.key.family)?;
+        if self
+            .adj_rib_in
+            .get(route.origin, &route.key, route.path_id)
+            .is_some()
+            || self.adj_rib_in.paths_len_for(route.origin, &route.key) < usize::from(limit)
+        {
+            return None;
+        }
+        let cfg = peer.config();
+        Some((limit, cfg.paths_limit_action, cfg.paths_limit_cease_subcode))
+    }
+
     fn import_route(&mut self, route: Route) {
         let is_ebgp = route.protocol == Protocol::Bgp && route.origin.proto == 0;
-        // draft-ietf-idr-addpath-paths-limit-00 §3/§5: cap the number
-        // of Add-Path paths retained for one prefix at the locally
-        // advertised receive limit. The default action discards the
-        // excess paths — the graceful handling §5 recommends over
-        // tearing the session down; the §4 `Teardown` action
-        // terminates the peering with the "Maximum Number of Paths
-        // Reached" Cease NOTIFICATION (see below). Re-announcing an
-        // existing path_id replaces in place and is always admitted.
-        //
-        // `paths_limit_rx_for` already applies the §4 MUST NOT gates:
-        // it answers `Some` only for a family with a non-zero locally
-        // advertised limit AND Add-Path receive negotiated, so the
-        // subcode can never fire where the draft forbids it.
-        let paths_limit = self
-            .sessions
-            .get(&route.origin.peer)
-            .and_then(|state| match state {
-                SessionState::Bgp { peer, .. } => {
-                    let limit = peer.paths_limit_rx_for(route.key.family)?;
-                    let cfg = peer.config();
-                    Some((limit, cfg.paths_limit_action, cfg.paths_limit_cease_subcode))
-                }
-                _ => None,
-            });
-        if let Some((limit, action, cease_subcode)) = paths_limit {
-            let known = self
-                .adj_rib_in
-                .get(route.origin, &route.key, route.path_id)
-                .is_some();
-            if !known
-                && self.adj_rib_in.paths_len_for(route.origin, &route.key) >= usize::from(limit)
-            {
-                let session = route.origin.peer;
-                let st = self.session_policy.entry(session).or_default();
-                if !st.warned_paths_limit {
-                    st.warned_paths_limit = true;
-                    self.pending_events.push(RouterEvent::Log(format!(
-                        "session {session}: PATHS-LIMIT {limit} reached for {}; \
+        if let Some((limit, action, cease_subcode)) = self.exceeded_paths_limit(&route) {
+            let session = route.origin.peer;
+            let st = self.session_policy.entry(session).or_default();
+            if !st.warned_paths_limit {
+                st.warned_paths_limit = true;
+                self.pending_events.push(RouterEvent::Log(format!(
+                    "session {session}: PATHS-LIMIT {limit} reached for {}; \
                          discarding excess Add-Path paths",
-                        route.key.prefix
-                    )));
-                }
-                // §4: when the operator chose to terminate the peering
-                // over the excess (and supplied a wire value for the
-                // still-TBD subcode — §7.2), send the Cease /
-                // "Maximum Number of Paths Reached" NOTIFICATION with
-                // the Figure 2 Data field (AFI, SAFI, the advertised
-                // limit). Like the max-prefix teardown, the message
-                // is queued and flushed; the peer closes on receipt
-                // (RFC 4271 §6.5) and the ordinary teardown path
-                // purges or retains the session's routes.
-                if action == lr_bgp::PathsLimitAction::Teardown {
-                    if let Some(subcode) = cease_subcode {
-                        // One NOTIFICATION per session lifetime; a
-                        // re-established session re-arms (the latch
-                        // clears in `teardown_bgp_session`).
-                        let fire = {
-                            let st = self.session_policy.entry(session).or_default();
-                            if st.torndown_paths_limit {
-                                false
-                            } else {
-                                st.torndown_paths_limit = true;
-                                true
-                            }
-                        };
-                        if fire {
-                            if let Some(SessionState::Bgp { peer, .. }) =
-                                self.sessions.get_mut(&session)
-                            {
-                                peer.enqueue_notification_with_data(
-                                    lr_bgp::BgpErrorCode::Cease,
-                                    subcode,
-                                    lr_bgp::extensions::paths_limit::cease_data(
-                                        route.key.family,
-                                        limit,
-                                    ),
-                                );
-                            }
-                            self.pending_events.push(RouterEvent::Log(format!(
-                                "session {session}: PATHS-LIMIT {limit} exceeded for {}; \
-                                 tearing down (Cease/{subcode} Maximum Number of Paths Reached)",
-                                route.key.prefix
-                            )));
-                            self.flush_peer_output(session);
+                    route.key.prefix
+                )));
+            }
+            // §4: when the operator chose to terminate the peering
+            // over the excess (and supplied a wire value for the
+            // still-TBD subcode — §7.2), send the Cease /
+            // "Maximum Number of Paths Reached" NOTIFICATION with
+            // the Figure 2 Data field (AFI, SAFI, the advertised
+            // limit). Like the max-prefix teardown, the message
+            // is queued and flushed; the peer closes on receipt
+            // (RFC 4271 §6.5) and the ordinary teardown path
+            // purges or retains the session's routes.
+            if action == lr_bgp::PathsLimitAction::Teardown {
+                if let Some(subcode) = cease_subcode {
+                    // One NOTIFICATION per session lifetime; a
+                    // re-established session re-arms (the latch
+                    // clears in `teardown_bgp_session`).
+                    let fire = {
+                        let st = self.session_policy.entry(session).or_default();
+                        if st.torndown_paths_limit {
+                            false
+                        } else {
+                            st.torndown_paths_limit = true;
+                            true
                         }
+                    };
+                    if fire {
+                        if let Some(SessionState::Bgp { peer, .. }) =
+                            self.sessions.get_mut(&session)
+                        {
+                            peer.enqueue_notification_with_data(
+                                lr_bgp::BgpErrorCode::Cease,
+                                subcode,
+                                lr_bgp::extensions::paths_limit::cease_data(
+                                    route.key.family,
+                                    limit,
+                                ),
+                            );
+                        }
+                        self.pending_events.push(RouterEvent::Log(format!(
+                            "session {session}: PATHS-LIMIT {limit} exceeded for {}; \
+                                 tearing down (Cease/{subcode} Maximum Number of Paths Reached)",
+                            route.key.prefix
+                        )));
+                        self.flush_peer_output(session);
                     }
                 }
-                return;
             }
+            return;
         }
         // Exchange plane (feature `exchange-plane`): snapshot the
         // private record store off the raw route before the admission

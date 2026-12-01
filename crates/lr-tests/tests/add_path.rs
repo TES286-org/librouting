@@ -513,6 +513,73 @@ fn paths_limit_teardown_sends_cease_with_figure_2_data() {
     assert_eq!(retained.len(), 1, "only the permitted path was retained");
 }
 
+#[test]
+fn soft_reconfiguration_respects_the_negotiated_paths_limit() {
+    use lr_bgp::message::{update::Nlri, update::Update, BgpMessage};
+    use lr_bgp::path::{AsPath, AttrType, PathAttrFlags, PathAttribute};
+    use lr_bgp::PathsLimitAction;
+    use lr_core::rib::Route;
+    use lr_policy::hooks::{HookVerdict, ImportHook};
+
+    struct DropAll;
+    impl ImportHook for DropAll {
+        fn on_import(&self, _route: &mut Route) -> HookVerdict {
+            HookVerdict::Drop
+        }
+    }
+
+    let family = NlriFamily::IPV4_UNICAST;
+    let prefix = Prefix::new_v4([198, 51, 100, 0], 24);
+    let other = Prefix::new_v4([203, 0, 113, 0], 24);
+    let mut receiver = DefaultRouter::new();
+    let mut sender = DefaultRouter::new();
+    receiver.hooks_mut().import.push(Box::new(DropAll));
+    let mut receiver_config = SessionConfig::bgp(Asn(64512), Asn(64513), RouterId::from_u32(1))
+        .with_add_path()
+        .with_paths_limit(family, 1)
+        .with_paths_limit_action(PathsLimitAction::Teardown)
+        .with_paths_limit_cease_subcode(64);
+    receiver_config.soft_reconfig_inbound = true;
+    let (rx, _) = wire(
+        &mut receiver,
+        &mut sender,
+        receiver_config,
+        SessionConfig::bgp(Asn(64513), Asn(64512), RouterId::from_u32(2)).with_add_path(),
+    );
+
+    let mut update = Update::new();
+    for (kind, value) in [
+        (AttrType::Origin, vec![0]),
+        (
+            AttrType::AsPath,
+            AsPath::from_sequence([Asn(64513)]).encode_4(),
+        ),
+        (AttrType::NextHop, vec![192, 0, 2, 2]),
+    ] {
+        update.attributes.insert(PathAttribute::new(
+            PathAttrFlags::new().set_transitive(true),
+            kind,
+            value,
+        ));
+    }
+    update.nlri = [(prefix, 1), (prefix, 2), (other, 1)]
+        .into_iter()
+        .map(|(prefix, path_id)| Nlri::new(path_id, prefix))
+        .collect();
+    let mut codec = lr_bgp::BgpCodec::new().with_asn4(true);
+    codec.set_add_path(vec![family], Vec::new());
+    let bytes = codec.encode_vec(&BgpMessage::Update(update)).unwrap();
+    receiver.feed_input(rx, &bytes).unwrap();
+    assert_eq!(receiver.rib_len(), 0);
+
+    receiver.hooks_mut().import.clear();
+    assert_eq!(receiver.soft_reconfig_inbound(rx).unwrap(), 2);
+    let paths = receiver.rib_paths_snapshot();
+    assert_eq!(paths.iter().filter(|p| p.key.prefix == prefix).count(), 1);
+    assert_eq!(paths.iter().filter(|p| p.key.prefix == other).count(), 1);
+    assert!(find_notification_with_data(&receiver.drain_output(rx)).is_none());
+}
+
 /// draft-ietf-idr-addpath-paths-limit-00 §4/§7.2: the subcode's IANA
 /// registration is still TBD, so `Teardown` without an
 /// operator-chosen wire value must NOT invent one — the enforcement

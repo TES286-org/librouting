@@ -169,7 +169,10 @@ The struct holds four kinds of state:
 
 `pre_policy_adj_rib_in` backs soft reconfiguration inbound: it keeps the
 pre-policy copy of each path so an import-policy change can be replayed
-without a route refresh.
+without a route refresh. Replaying the cache applies the negotiated
+Add-Path receive limit per prefix and address family. Any excess paths
+stay out of the post-policy Adj-RIB-In. The PATHS-LIMIT teardown action
+applies to incoming UPDATEs.
 
 `add_session` mints a monotonic `u64` handle. Every per-session
 `BTreeMap` is keyed on that handle, so a session teardown removes its
