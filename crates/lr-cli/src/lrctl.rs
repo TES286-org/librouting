@@ -946,13 +946,46 @@ fn filter(rest: &[String]) -> ExitCode {
 #[cfg(any(unix, windows))]
 const ROUTE_DUMP: &str = "routes\nquit\n";
 
+/// The inter-chunk silence budget for short request/reply commands.
+/// The daemon answers those in one write, so a 5 s gap means it hung.
 #[cfg(any(unix, windows))]
-fn read_reply(mut stream: impl std::io::Read, until_eof: bool) -> Result<String, String> {
+const REPLY_SILENCE: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The inter-chunk silence budget for route dumps. The daemon streams
+/// a whole Loc-RIB — the client's own socket buffer holds only a slice
+/// of it, so the gap between two writes is the daemon iterating the
+/// next slice. On a loaded machine (a benchmark feed running
+/// concurrently, a starved CI runner) that gap can exceed a
+/// short-command budget, and the old fixed 5 s discarded the whole
+/// dump — every route already received — on the first slow slice. The
+/// dump has its own termination signal (EOF after `quit`), so the
+/// budget only guards a hung daemon; 60 s keeps that guard while
+/// riding out slow slices.
+#[cfg(any(unix, windows))]
+const DUMP_SILENCE: std::time::Duration = std::time::Duration::from_secs(60);
+
+#[cfg(any(unix, windows))]
+fn read_reply(stream: impl std::io::Read, until_eof: bool) -> Result<String, String> {
+    let silence = if until_eof {
+        DUMP_SILENCE
+    } else {
+        REPLY_SILENCE
+    };
+    read_reply_silence(stream, until_eof, silence)
+}
+
+/// [`read_reply`] with the silence budget injected, so the timeout
+/// path is testable in milliseconds instead of the real budgets.
+#[cfg(any(unix, windows))]
+fn read_reply_silence(
+    mut stream: impl std::io::Read,
+    until_eof: bool,
+    silence: std::time::Duration,
+) -> Result<String, String> {
     use std::io::ErrorKind;
     use std::time::{Duration, Instant};
 
-    let timeout = Duration::from_secs(5);
-    let mut deadline = Instant::now() + timeout;
+    let mut deadline = Instant::now() + silence;
     let mut body = Vec::new();
     let mut chunk = [0; 8192];
     loop {
@@ -961,7 +994,7 @@ fn read_reply(mut stream: impl std::io::Read, until_eof: bool) -> Result<String,
             Ok(size) => {
                 body.extend_from_slice(&chunk[..size]);
                 if until_eof {
-                    deadline = Instant::now() + timeout;
+                    deadline = Instant::now() + silence;
                 }
             }
             Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
@@ -1753,6 +1786,78 @@ mod route_output_tests {
         assert_eq!(
             super::read_reply(Chunks(chunks.iter()), true).unwrap(),
             "first\nsecond\n",
+        );
+    }
+
+    /// A dump whose producer stays silent past the budget fails with
+    /// the dump-timeout error (rather than silently swallowing the
+    /// already-received slice); a short command in the same shape
+    /// completes with the partial body instead. Exercises the budget
+    /// through [`super::read_reply_silence`] with a millisecond-scale
+    /// deadline so the test does not wait the real budgets out.
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn silence_past_the_budget_ends_the_read() {
+        use std::io::{self, Read};
+        use std::time::Duration;
+
+        /// Yields the scripted chunks, then `WouldBlock` forever.
+        struct SlowDead<'a> {
+            chunks: std::slice::Iter<'a, &'a [u8]>,
+        }
+
+        impl Read for SlowDead<'_> {
+            fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+                match self.chunks.next() {
+                    Some(chunk) => {
+                        buffer[..chunk.len()].copy_from_slice(chunk);
+                        Ok(chunk.len())
+                    }
+                    None => Err(io::ErrorKind::WouldBlock.into()),
+                }
+            }
+        }
+
+        let dump_line: &[u8] = b"203.0.113.0/24 via 192.0.2.1 proto=Bgp metric=100 path-id=1\n";
+        let dump_chunks = [dump_line];
+        let dumped = SlowDead {
+            chunks: dump_chunks.iter(),
+        };
+        assert_eq!(
+            super::read_reply_silence(dumped, true, Duration::from_millis(40)),
+            Err("read: timed out before the route dump ended".to_string()),
+            "a dump read fails loudly when the producer goes silent"
+        );
+
+        let ok_chunks = [b"ok\n".as_slice()];
+        let answered = SlowDead {
+            chunks: ok_chunks.iter(),
+        };
+        assert_eq!(
+            super::read_reply_silence(answered, false, Duration::from_millis(40)).unwrap(),
+            "ok\n",
+            "a short command completes on the first WouldBlock after data"
+        );
+    }
+
+    /// The dump budget must stay well above the short-command budget:
+    /// a route dump is terminated by EOF, and the silence budget only
+    /// guards a hung daemon — a single short-command budget (the old
+    /// fixed 5 s) discarded every route already received the first
+    /// time a loaded machine made the daemon's next slice slower than
+    /// the budget. Pin the relationship so a refactor cannot quietly
+    /// fold the two budgets back together.
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn dump_silence_budget_outrides_a_slow_slice() {
+        use std::time::Duration;
+        assert!(
+            super::DUMP_SILENCE >= Duration::from_secs(60),
+            "a full-table dump must ride out slow slices on a loaded machine"
+        );
+        assert!(
+            super::DUMP_SILENCE > super::REPLY_SILENCE,
+            "the dump budget is strictly more generous than the short-command one"
         );
     }
 }
