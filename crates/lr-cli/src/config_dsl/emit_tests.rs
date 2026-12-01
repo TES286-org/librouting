@@ -44,6 +44,31 @@ cost = 10
 }
 
 #[test]
+fn round_trips_explicitly_empty_peer_overrides() {
+    let toml = r#"
+[bgp]
+tcp_ao_keys = ["1:alpha"]
+mp_families = ["ipv6-unicast"]
+paths_limit = "2:1:32"
+orf = "1:1:64:both"
+orf_entries = "1:1 10 permit 10.0.0.0/8 0 24"
+
+[[peer]]
+name = "overrides"
+tcp_ao_keys = []
+mp_families = []
+paths_limit = ""
+orf = ""
+orf_entries = ""
+
+[[peer]]
+name = "inherits"
+"#;
+    let (first, second) = round_trip(toml);
+    assert_eq!(first, second);
+}
+
+#[test]
 fn round_trips_the_shipped_template() {
     let toml = std::fs::read_to_string("../../templates/daemon.toml").expect("template exists");
     let (first, second) = round_trip(&toml);
