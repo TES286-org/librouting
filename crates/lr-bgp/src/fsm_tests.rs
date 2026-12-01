@@ -2183,6 +2183,117 @@ fn bfd_strict_mode_not_advertised_without_bfd() {
     );
 }
 
+/// A second OPEN while the BFD strict-mode gate holds the FSM in
+/// OpenSent is a duplicate of the one already processed — the same
+/// Finite State Machine Error (RFC 4271 §6.6, code 5) the OpenConfirm
+/// and Established arms raise. The normal arm used to re-run the whole
+/// OPEN negotiation on it.
+#[test]
+fn duplicate_open_while_bfd_pending_is_an_fsm_error() {
+    let (mut a, mut b) = bfd_strict_pair(90);
+    // Drive the OPEN exchange manually (the shared helper drains and
+    // discards the OPEN bytes; the test needs them again).
+    a.set_bfd_state(Some(BfdState::Down));
+    b.set_bfd_state(Some(BfdState::Down));
+    a.step(BgpEvent::ManualStart);
+    a.step(BgpEvent::TransportOpen);
+    b.step(BgpEvent::ManualStart);
+    b.step(BgpEvent::TransportOpen);
+    let a_open = a.drain_outgoing();
+    let b_open = b.drain_outgoing();
+    b.feed_bytes(&a_open).unwrap();
+    a.feed_bytes(&b_open).unwrap();
+    assert_eq!(a.state(), BgpState::OpenSent);
+    assert!(a.bfd_pending());
+    assert!(a.peer_bgp_id().is_some(), "the first OPEN was accepted");
+
+    // Re-feed the peer's OPEN bytes: a duplicate of the message the
+    // FSM already processed.
+    let _ = a.drain_outgoing();
+    let actions = a.feed_bytes(&b_open).unwrap();
+    assert_eq!(a.state(), BgpState::Idle, "the duplicate OPEN goes Idle");
+    assert!(
+        actions.iter().any(|a| matches!(a, BgpAction::Close)),
+        "Close action emitted"
+    );
+    let out = a.drain_outgoing();
+    assert_eq!(out[18], 3, "NOTIFICATION");
+    assert_eq!(out[19], BgpErrorCode::FsmError as u8, "code 5");
+    assert_eq!(out[20], 0, "subcode 0");
+
+    // The session restarts clean: reset() clears the accepted-OPEN
+    // marker, so the next incarnation's first OPEN is the normal arm
+    // again.
+    a.reset();
+    a.step(BgpEvent::ManualStart);
+    a.step(BgpEvent::TransportOpen);
+    assert_eq!(a.state(), BgpState::OpenSent);
+    assert!(a.peer_bgp_id().is_none());
+}
+
+/// The duplicate marker is the BFD pending hold, not the surviving
+/// `peer_bgp_id`: `bfd_down_close` tears a pending session down to
+/// Idle without clearing the accepted-OPEN identity, so a restart
+/// that does not call `reset()` first still sees `peer_bgp_id` set
+/// when its first OPEN arrives. That first OPEN must run the normal
+/// arm — the fresh OPEN processing overwrites the stale session
+/// state — rather than a duplicate error; discriminating on
+/// `peer_bgp_id` instead turned it into a Finite State Machine Error.
+#[test]
+fn first_open_after_a_teardown_without_reset_takes_the_normal_arm() {
+    let (mut a, mut b) = bfd_strict_pair(0);
+    // Hold time 0: the draft §3 BfdHoldTimer (default 30 s) bounds the
+    // pending wait, so the teardown below is reachable directly.
+    a.set_bfd_state(Some(BfdState::Down));
+    b.set_bfd_state(Some(BfdState::Down));
+    a.step(BgpEvent::ManualStart);
+    a.step(BgpEvent::TransportOpen);
+    b.step(BgpEvent::ManualStart);
+    b.step(BgpEvent::TransportOpen);
+    let b_open = b.drain_outgoing();
+    let a_open = a.drain_outgoing();
+    b.feed_bytes(&a_open).unwrap();
+    a.feed_bytes(&b_open).unwrap();
+    assert_eq!(a.state(), BgpState::OpenSent);
+    assert!(a.bfd_pending());
+
+    // The BFD hold timer fires: the session tears down to Idle, but
+    // the accepted-OPEN identity survives the teardown.
+    let _ = a.drain_outgoing();
+    a.step(BgpEvent::TimerBfdHoldExpired);
+    assert_eq!(a.state(), BgpState::Idle);
+    assert!(!a.bfd_pending());
+    assert!(
+        a.peer_bgp_id().is_some(),
+        "the teardown leaves the accepted-OPEN identity in place"
+    );
+
+    // A fresh transport incarnation without an intervening reset():
+    // its first OPEN must take the normal arm — accepted, and the
+    // still-Down BFD gate holds the handshake again — not a duplicate
+    // error.
+    a.step(BgpEvent::ManualStart);
+    a.step(BgpEvent::TransportOpen);
+    assert_eq!(a.state(), BgpState::OpenSent);
+    let _ = a.drain_outgoing();
+    let actions = a.feed_bytes(&b_open).unwrap();
+    assert_eq!(
+        a.state(),
+        BgpState::OpenSent,
+        "the gate holds the fresh incarnation again — no FSM Error"
+    );
+    assert!(a.bfd_pending());
+    assert!(
+        !actions.iter().any(|a| matches!(a, BgpAction::Close)),
+        "the first OPEN of a fresh incarnation never closes"
+    );
+    let out = a.drain_outgoing();
+    assert!(
+        out.is_empty(),
+        "no NOTIFICATION for a legitimate first OPEN"
+    );
+}
+
 // ---------------------------------------------------------------------------
 // RFC 5291 / RFC 5292 Outbound Route Filtering.
 // ---------------------------------------------------------------------------
