@@ -816,18 +816,16 @@ pub fn encode_attributes(attrs: &lr_core::attr::Attributes) -> Vec<u8> {
         } else {
             &a.value
         };
-        // RFC 4271 §4.3: values longer than 255 octets use the
-        // extended-length form — the Extended-Length flag bit (0x10)
-        // set in the flags octet, plus a 2-octet length field. The
-        // 1-octet length stays in use for values that fit.
-        let extended = value.len() > 255;
-        out.push(if extended {
+        // RFC 4271 §4.3 permits a two-octet length even for a short
+        // value. Preserve that encoding when rewriting dump attributes.
+        let flags = if value.len() > 255 {
             a.flags | ATTR_FLAG_EXT_LEN
         } else {
             a.flags
-        });
+        };
+        out.push(flags);
         out.push(a.tag.0);
-        if extended {
+        if flags & ATTR_FLAG_EXT_LEN != 0 {
             out.extend_from_slice(&(value.len() as u16).to_be_bytes());
         } else {
             out.push(value.len() as u8);
