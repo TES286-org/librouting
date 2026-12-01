@@ -17,6 +17,54 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — UPDATE attribute defects are graded per RFC 7606 instead of
+silently skipping or resetting the session (issue #101)
+
+RFC 4271 §6.3 answered every attribute defect in an UPDATE with a
+session reset, and the FSM answered most of them with silence: an
+announcement that lacked ORIGIN, AS_PATH or NEXT_HOP was skipped
+without withdrawing anything, so a route the peer had advertised
+earlier stayed installed behind the defect; a malformed ORIGIN, MED,
+community list or next-hop length was never checked at all; a
+LOCAL_PREF, ORIGINATOR_ID or CLUSTER_LIST arriving from an external
+peer was installed verbatim against RFC 4271 §5.1.5 and RFC 4456 §8;
+attribute flags that conflicted with the attribute's specification and
+unrecognized well-known attributes passed unexamined; an
+MP_REACH_NLRI or MP_UNREACH_NLRI whose framing could not be parsed —
+a next-hop length running past the attribute, a header shorter than
+its fixed part, NLRI entries that do not parse — was silently
+dropped, and a syntactically incorrect Withdrawed Routes or NLRI field
+was reported as a generic codec failure.
+
+`lr-bgp::update_error` now grades each defect the way RFC 7606 §2-§7
+and both reference implementations do. A defect in an attribute the
+route's validity depends on — flag conflicts, malformed ORIGIN /
+AS_PATH (a zero-length path segment included) / NEXT_HOP /
+MULTI_EXIT_DISC / LOCAL_PREF / COMMUNITIES / EXTENDED_COMMUNITIES /
+LARGE_COMMUNITIES / OTC values, an unrecognized well-known attribute,
+a missing mandatory attribute for a message carrying reachable NLRI —
+treats every route in the message as withdrawn while the session
+stays up, and logs the reason (RFC 7606 §6). An attribute that never
+affects selection is discarded and processing continues: LOCAL_PREF,
+ORIGINATOR_ID and CLUSTER_LIST from an external peer, a malformed
+AGGREGATOR or ATOMIC_AGGREGATE, a malformed AS4_PATH (RFC 6793 §6).
+The strongest action wins when a message carries several defects
+(§3h). A well-known NEXT_HOP longer than four octets is malformed per
+RFC 4271 §5.1.3 — the 16-octet IPv6 form belongs to MP_REACH_NLRI
+(RFC 8950 §3), never to the well-known attribute.
+
+Session resets survive where RFC 7606 §5.3 and §7.11 keep them, now
+with the right NOTIFICATION: a repeated MP_REACH_NLRI or
+MP_UNREACH_NLRI is a Malformed Attribute List error, while any other
+repeated attribute keeps its first occurrence and the message
+continues (§3g); an MP attribute whose framing cannot be parsed, and a
+syntactically incorrect Withdrawed Routes or NLRI field (Invalid
+Network Field, subcode 11), reset the session. AS_CONFED_* segments
+from a non-confederation peer (RFC 5065 §5) join the treat-as-withdraw
+handling instead of only rejecting the announcements, and the FSM's
+`attrs_ok` silent skip is gone — a message that reaches the
+announcement path has passed validation.
+
 ### Fixed — multipath members come back best-first with the selected
 winner always in the set, a duplicate OPEN during the BFD hold is an
 FSM error, and route dumps get their own read budget (issue #101)

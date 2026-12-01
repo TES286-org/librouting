@@ -1549,21 +1549,33 @@ impl BgpPeer {
                 } else {
                     unreachable!()
                 };
-                my_actions.extend(self.handle_update_in_established(&update));
-                // Feasibility: re-arm the hold timer — any valid message
-                // refreshes it (RFC 4271 §4.4), except when the negotiated
-                // Hold Time is zero: §4.4 leaves those sessions with no
-                // hold timer at all, so arming a zero-interval timer
-                // would fire it on the next tick and tear the session
-                // down after the first UPDATE.
-                if self.negotiated_hold_time > 0 {
-                    my_actions.push(BgpAction::CancelTimer(timer_ids::HOLD));
-                    my_actions.push(BgpAction::SetTimer(
-                        timer_ids::HOLD,
-                        TimerSpec::once((self.negotiated_hold_time as u64) * 1000),
-                    ));
+                let (actions, fatal) = self.handle_update_in_established(&update);
+                my_actions.extend(actions);
+                if let Some(n) = fatal {
+                    // RFC 4271 §6.3 as narrowed by RFC 7606 §5.3: a
+                    // framing error the MP decoders found — send the
+                    // NOTIFICATION, close the transport, go Idle. The
+                    // hold timer is not re-armed for a dying session.
+                    self.send_msg(&BgpMessage::Notification(n));
+                    self.established = false;
+                    my_actions.push(BgpAction::Close);
+                    BgpState::Idle
+                } else {
+                    // Feasibility: re-arm the hold timer — any valid message
+                    // refreshes it (RFC 4271 §4.4), except when the negotiated
+                    // Hold Time is zero: §4.4 leaves those sessions with no
+                    // hold timer at all, so arming a zero-interval timer
+                    // would fire it on the next tick and tear the session
+                    // down after the first UPDATE.
+                    if self.negotiated_hold_time > 0 {
+                        my_actions.push(BgpAction::CancelTimer(timer_ids::HOLD));
+                        my_actions.push(BgpAction::SetTimer(
+                            timer_ids::HOLD,
+                            TimerSpec::once((self.negotiated_hold_time as u64) * 1000),
+                        ));
+                    }
+                    BgpState::Established
                 }
-                BgpState::Established
             }
             (BgpState::Established, BgpEvent::TimerKeepalive) => {
                 self.enqueue_keepalive();
@@ -1871,7 +1883,10 @@ impl BgpPeer {
     ///   [`crate::best_path::BestPath`]).
     /// - `Preference::metric` carries the AS-path length so cross-protocol
     ///   merging has a comparable figure of merit.
-    fn handle_update_in_established(&mut self, u: &Update) -> Vec<BgpAction> {
+    fn handle_update_in_established(
+        &mut self,
+        u: &Update,
+    ) -> (Vec<BgpAction>, Option<BgpNotification>) {
         let mut actions: Vec<BgpAction> = Vec::new();
 
         // --- End-of-RIB detection (RFC 4724 §4) ---
@@ -1940,19 +1955,29 @@ impl BgpPeer {
         // The plain MP_UNREACH decoder assumes NLRI is `<plen><prefix>`;
         // RFC 8277 labelled NLRI is `<plen><labels><prefix>`. Dispatch on
         // the family read from the first 3 bytes of the attribute value so
-        // labelled families go through the labelled decoder only.
+        // labelled families go through the labelled decoder only. A
+        // framing failure — an attribute shorter than its AFI/SAFI header,
+        // or IPv4/IPv6 NLRI entries that do not parse — leaves the NLRI
+        // unlocatable, so the session resets (RFC 7606 §5.3); a family the
+        // codec does not model keeps its old skip semantics.
         #[cfg(feature = "labeled_unicast")]
         if let Some(attr) = u.attributes.get(crate::path::AttrType::MpUnreachNlri) {
-            if attr.value.len() >= 3 {
-                let fam = NlriFamily {
-                    afi: u16::from_be_bytes([attr.value[0], attr.value[1]]),
-                    safi: attr.value[2],
-                };
-                let add_path = self.add_path_rx_for(fam);
-                if fam.is_labeled_unicast() {
-                    if let Some((family, entries)) =
-                        crate::path::decode_labeled_mp_unreach(&attr.value, add_path)
-                    {
+            if attr.value.len() < 3 {
+                return (
+                    actions,
+                    Some(malformed_attribute_list(
+                        "MP_UNREACH_NLRI shorter than its AFI/SAFI header",
+                    )),
+                );
+            }
+            let fam = NlriFamily {
+                afi: u16::from_be_bytes([attr.value[0], attr.value[1]]),
+                safi: attr.value[2],
+            };
+            let add_path = self.add_path_rx_for(fam);
+            if fam.is_labeled_unicast() {
+                match crate::path::decode_labeled_mp_unreach(&attr.value, add_path) {
+                    Some((family, entries)) => {
                         for e in &entries {
                             actions.push(BgpAction::WithdrawRoute {
                                 key: RouteKey::new(e.prefix, family),
@@ -1960,46 +1985,105 @@ impl BgpPeer {
                             });
                         }
                     }
-                } else if let Some(mp) = crate::path::MpUnreach::decode_ex(&attr.value, add_path) {
-                    for w in &mp.nlri {
-                        actions.push(BgpAction::WithdrawRoute {
-                            key: RouteKey::new(w.prefix, mp.family),
-                            path_id: w.path_id,
-                        });
+                    None => {
+                        return (
+                            actions,
+                            Some(malformed_attribute_list(
+                                "malformed labelled MP_UNREACH_NLRI",
+                            )),
+                        );
+                    }
+                }
+            } else {
+                match crate::path::MpUnreach::decode_ex(&attr.value, add_path) {
+                    Some(mp) => {
+                        for w in &mp.nlri {
+                            actions.push(BgpAction::WithdrawRoute {
+                                key: RouteKey::new(w.prefix, mp.family),
+                                path_id: w.path_id,
+                            });
+                        }
+                    }
+                    None => {
+                        if matches!(fam.afi, 1 | 2) {
+                            return (
+                                actions,
+                                Some(malformed_attribute_list("malformed MP_UNREACH_NLRI NLRI")),
+                            );
+                        }
+                        // A family the codec does not model: skipped.
                     }
                 }
             }
         }
         #[cfg(not(feature = "labeled_unicast"))]
-        if let Some(mp) = u
-            .attributes
-            .mp_unreach_with(|fam| self.add_path_rx_for(fam))
-        {
-            for w in &mp.nlri {
-                actions.push(BgpAction::WithdrawRoute {
-                    key: RouteKey::new(w.prefix, mp.family),
-                    path_id: w.path_id,
-                });
+        if let Some(attr) = u.attributes.get(crate::path::AttrType::MpUnreachNlri) {
+            if attr.value.len() < 3 {
+                return (
+                    actions,
+                    Some(malformed_attribute_list(
+                        "MP_UNREACH_NLRI shorter than its AFI/SAFI header",
+                    )),
+                );
+            }
+            let fam = NlriFamily {
+                afi: u16::from_be_bytes([attr.value[0], attr.value[1]]),
+                safi: attr.value[2],
+            };
+            if let Some(mp) =
+                crate::path::MpUnreach::decode_ex(&attr.value, self.add_path_rx_for(fam))
+            {
+                for w in &mp.nlri {
+                    actions.push(BgpAction::WithdrawRoute {
+                        key: RouteKey::new(w.prefix, mp.family),
+                        path_id: w.path_id,
+                    });
+                }
+            } else if matches!(fam.afi, 1 | 2) && !fam.is_labeled_unicast() {
+                return (
+                    actions,
+                    Some(malformed_attribute_list("malformed MP_UNREACH_NLRI NLRI")),
+                );
             }
         }
 
+        // --- MP_REACH_NLRI pre-decode (RFC 4760 + RFC 8277) ---
+        // Decoded once here: the treat-as-withdraw walk below and the
+        // announcement path at the end consume the same result. A
+        // framing failure returns the NOTIFICATION that resets the
+        // session (RFC 7606 §5.3/§7.11).
+        let mp_reach = match self.decode_mp_reach(u) {
+            Ok(d) => d,
+            Err(n) => return (actions, Some(n)),
+        };
+
+        // --- Attribute validation (RFC 4271 §6.3 / RFC 7606) ---
+        // Flag conflicts, malformed values, unrecognized well-known
+        // attributes and missing mandatory attributes are graded per
+        // RFC 7606: the session survives, and either the defective
+        // attributes are discarded or every route the message
+        // advertises is withdrawn.
+        let negotiated_asn4 = self.codec.asn4_active();
+        let session = crate::update_error::UpdateSession {
+            internal: topo.role.is_internal(),
+            asn4: negotiated_asn4,
+        };
+        let discard = match crate::update_error::validate_update(u, &session) {
+            crate::update_error::UpdateVerdict::Withdraw(reason) => {
+                actions.extend(self.treat_as_withdraw_actions(u, &mp_reach, reason));
+                return (actions, None);
+            }
+            crate::update_error::UpdateVerdict::Discard(list) => list,
+        };
+
         // --- Announcements ---
         // A valid announcement needs at least ORIGIN, AS_PATH and NEXT_HOP
-        // (RFC 4271 §6.3); rather than tearing the session down we skip
-        // malformed NLRI — the safety net at the router layer reports it.
+        // (RFC 4271 §6.3); the validation above has already handled a
+        // message that lacks them — every route it advertises was
+        // withdrawn (RFC 7606 §3d) and this code never runs for it.
         // The NEXT_HOP may live in the well-known attribute (IPv4) or in
-        // MP_REACH_NLRI (RFC 4760 / RFC 8277) — checking for the attribute's
-        // presence is enough; the per-family decoder validates the body.
-        // The AS_PATH is validated at the session's negotiated width
-        // (RFC 6793 §4.1): a 2-byte-encoded path from an OLD speaker never
-        // decodes at the 4-byte width, so the unconditional check used to
-        // drop every announcement from a 2-byte-only peer.
-        let negotiated_asn4 = self.codec.asn4_active();
-        let attrs_ok = u.attributes.origin().is_some()
-            && (u.attributes.as_path_wire(negotiated_asn4).is_some()
-                || u.attributes.as4_path().is_some())
-            && (u.attributes.next_hop().is_some()
-                || u.attributes.get(AttrType::MpReachNlri).is_some());
+        // MP_REACH_NLRI (RFC 4760 / RFC 8277); the per-family decoder
+        // validated the body above.
 
         // Normalize the attribute bag: the route's internal AS_PATH is
         // always 4-byte-encoded (canonical form) so that downstream
@@ -2008,6 +2092,13 @@ impl BgpPeer {
         // §4.2.3 (count comparison + leading-segment reconstruction) and
         // dropped.
         let mut normalized: PathAttributes = u.attributes.clone();
+        // RFC 7606 §2 "attribute discard": drop the attributes the
+        // validation condemned (LOCAL_PREF / ORIGINATOR_ID /
+        // CLUSTER_LIST from an external peer, a malformed AGGREGATOR,
+        // ATOMIC_AGGREGATE with a body, a malformed AS4_PATH).
+        for ty in discard {
+            normalized.remove(ty);
+        }
 
         // Exchange plane ingress (feature `exchange-plane`): take
         // over the wire attribute (type 251) before the bag is normalized
@@ -2081,23 +2172,22 @@ impl BgpPeer {
         // valid only between members of the same confederation. A peer
         // that is not a member of the local confederation (including the
         // no-confederation case) MUST NOT send them; receiving them is a
-        // malformed AS_PATH. Consistent with the malformed-NLRI posture
-        // above, the routes are rejected rather than tearing the session
-        // down — the safety net surfaces the rejection so the operator
-        // sees the misbehaving peer.
+        // malformed AS_PATH, handled the RFC 7606 §7.2 way: every route
+        // the message advertises is withdrawn while the session stays
+        // up, so the log is the operator's trace to the peer.
         let confed_peer = self
             .cfg
             .confederation
             .as_ref()
             .map(|c| c.contains(self.cfg.peer_as.0))
             .unwrap_or(false);
-        let mut attrs_ok = attrs_ok;
         if !confed_peer && canonical_path.has_confed() {
-            attrs_ok = false;
-            actions.push(BgpAction::Emit(lr_core::event::Event::Log(format!(
-                "bgp: peer {}: AS_PATH carries AS_CONFED_* segments from a non-confederation peer (RFC 5065 §5); routes rejected",
-                self.cfg.peer_as
-            ))));
+            actions.extend(self.treat_as_withdraw_actions(
+                u,
+                &mp_reach,
+                "AS_PATH carries AS_CONFED_* segments from a non-confederation peer (RFC 5065 §5)",
+            ));
+            return (actions, None);
         }
 
         let announce = |prefix: lr_core::addr::Prefix,
@@ -2105,9 +2195,6 @@ impl BgpPeer {
                         path_id: u32,
                         next_hop: Option<lr_core::addr::IpAddr>,
                         actions: &mut Vec<BgpAction>| {
-            if !attrs_ok {
-                return;
-            }
             let metric = canonical_path.length() as u32;
             let route = Route {
                 key: RouteKey::new(prefix, family),
@@ -2142,73 +2229,15 @@ impl BgpPeer {
         }
 
         // MP_REACH_NLRI (RFC 4760 + RFC 8277): family + next-hop from the
-        // attribute. For labelled families the NLRI carries a label stack
-        // before the prefix; the route stores it under the private
-        // `LrMplsLabelStack` attribute so egress can put it back into the
-        // NLRI on re-advertisement.
-        if let Some(attr) = u.attributes.get(AttrType::MpReachNlri) {
-            #[cfg(feature = "labeled_unicast")]
-            if attr.value.len() >= 3 {
-                let fam = NlriFamily {
-                    afi: u16::from_be_bytes([attr.value[0], attr.value[1]]),
-                    safi: attr.value[2],
-                };
-                let add_path = self.add_path_rx_for(fam);
-                if fam.is_labeled_unicast() {
-                    if let Some((family, mp_nh, entries)) =
-                        crate::path::decode_labeled_mp_reach(&attr.value, add_path)
-                    {
-                        let nh = mp_next_hop_to_ip(&mp_nh);
-                        let link_local_only =
-                            matches!(mp_nh, crate::path::MpNextHop::V6LinkLocal(_));
-                        for e in &entries {
-                            if link_local_only && !link_local_ok {
-                                actions.push(BgpAction::WithdrawRoute {
-                                    key: RouteKey::new(e.prefix, family),
-                                    path_id: e.path_id,
-                                });
-                                continue;
-                            }
-                            let mut attrs = normalized.clone();
-                            attrs.set_label_stack(&e.label_stack);
-                            let metric = canonical_path.length() as u32;
-                            if attrs_ok {
-                                let route = Route {
-                                    key: RouteKey::new(e.prefix, family),
-                                    origin,
-                                    protocol: Protocol::Bgp,
-                                    preference: Preference::new(
-                                        Protocol::Bgp.default_admin_distance(),
-                                        metric,
-                                    ),
-                                    next_hop: nh,
-                                    attributes: attrs.into(),
-                                    age_ms: 0,
-                                    path_id: e.path_id,
-                                    tag: None,
-                                };
-                                actions.push(BgpAction::InstallRoute(route));
-                            }
-                        }
-                    }
-                } else if let Some(mp) = crate::path::MpReach::decode_ex(&attr.value, add_path) {
-                    let nh = mp_next_hop_to_ip(&mp.next_hop);
-                    let link_local_only =
-                        matches!(mp.next_hop, crate::path::MpNextHop::V6LinkLocal(_));
-                    for entry in &mp.nlri {
-                        if link_local_only && !link_local_ok {
-                            actions.push(BgpAction::WithdrawRoute {
-                                key: RouteKey::new(entry.prefix, mp.family),
-                                path_id: entry.path_id,
-                            });
-                            continue;
-                        }
-                        announce(entry.prefix, mp.family, entry.path_id, nh, &mut actions);
-                    }
-                }
-            }
-            #[cfg(not(feature = "labeled_unicast"))]
-            if let Some(mp) = u.attributes.mp_reach_with(|fam| self.add_path_rx_for(fam)) {
+        // attribute, decoded once above (`mp_reach`) — an RFC 7606 framing
+        // failure has already reset the session, and a family the codec
+        // does not model skips its routes here. For labelled families the
+        // NLRI carries a label stack before the prefix; the route stores
+        // it under the private `LrMplsLabelStack` attribute so egress can
+        // put it back into the NLRI on re-advertisement.
+        match &mp_reach {
+            MpReachDecoded::Absent | MpReachDecoded::Unsupported => {}
+            MpReachDecoded::Plain(mp) => {
                 let nh = mp_next_hop_to_ip(&mp.next_hop);
                 let link_local_only = matches!(mp.next_hop, crate::path::MpNextHop::V6LinkLocal(_));
                 for entry in &mp.nlri {
@@ -2222,10 +2251,166 @@ impl BgpPeer {
                     announce(entry.prefix, mp.family, entry.path_id, nh, &mut actions);
                 }
             }
+            #[cfg(feature = "labeled_unicast")]
+            MpReachDecoded::Labeled(family, mp_nh, entries) => {
+                let nh = mp_next_hop_to_ip(mp_nh);
+                let link_local_only = matches!(mp_nh, crate::path::MpNextHop::V6LinkLocal(_));
+                for e in entries {
+                    if link_local_only && !link_local_ok {
+                        actions.push(BgpAction::WithdrawRoute {
+                            key: RouteKey::new(e.prefix, *family),
+                            path_id: e.path_id,
+                        });
+                        continue;
+                    }
+                    let mut attrs = normalized.clone();
+                    attrs.set_label_stack(&e.label_stack);
+                    let metric = canonical_path.length() as u32;
+                    let route = Route {
+                        key: RouteKey::new(e.prefix, *family),
+                        origin,
+                        protocol: Protocol::Bgp,
+                        preference: Preference::new(Protocol::Bgp.default_admin_distance(), metric),
+                        next_hop: nh,
+                        attributes: attrs.into(),
+                        age_ms: 0,
+                        path_id: e.path_id,
+                        tag: None,
+                    };
+                    actions.push(BgpAction::InstallRoute(route));
+                }
+            }
         }
 
+        (actions, None)
+    }
+
+    /// Decode the MP_REACH_NLRI attribute (RFC 4760 §3; RFC 8277 §3 for
+    /// the labelled families). `Err` carries the NOTIFICATION that
+    /// resets the session: an attribute too short for its fixed
+    /// AFI/SAFI/next-hop header, a next-hop length that runs past the
+    /// attribute, or an IPv4/IPv6 family whose NLRI entries do not
+    /// parse all leave the NLRI unlocatable (RFC 7606 §5.3, §7.11).
+    fn decode_mp_reach(&self, u: &Update) -> Result<MpReachDecoded, BgpNotification> {
+        let Some(attr) = u.attributes.get(AttrType::MpReachNlri) else {
+            return Ok(MpReachDecoded::Absent);
+        };
+        // RFC 7606 §5.3: an MP_REACH_NLRI shorter than its fixed header
+        // (2 AFI + 1 SAFI + 1 next-hop length + 1 reserved), or one whose
+        // next-hop length runs past the end of the attribute, is
+        // incorrect — session reset.
+        if attr.value.len() < 5 || attr.value[3] as usize + 5 > attr.value.len() {
+            return Err(malformed_attribute_list("MP_REACH_NLRI framing error"));
+        }
+        let family = NlriFamily {
+            afi: u16::from_be_bytes([attr.value[0], attr.value[1]]),
+            safi: attr.value[2],
+        };
+        let add_path = self.add_path_rx_for(family);
+        #[cfg(feature = "labeled_unicast")]
+        if family.is_labeled_unicast() {
+            return match crate::path::decode_labeled_mp_reach(&attr.value, add_path) {
+                Some((family, mp_nh, entries)) => {
+                    Ok(MpReachDecoded::Labeled(family, mp_nh, entries))
+                }
+                None => Err(malformed_attribute_list("malformed labelled MP_REACH_NLRI")),
+            };
+        }
+        match crate::path::MpReach::decode_ex(&attr.value, add_path) {
+            Some(mp) => Ok(MpReachDecoded::Plain(mp)),
+            None => {
+                // A known address family whose NLRI did not parse is
+                // malformed; an AFI the codec does not model is simply
+                // unsupported and its routes are skipped.
+                if matches!(family.afi, 1 | 2) && !family.is_labeled_unicast() {
+                    Err(malformed_attribute_list("malformed MP_REACH_NLRI NLRI"))
+                } else {
+                    Ok(MpReachDecoded::Unsupported)
+                }
+            }
+        }
+    }
+
+    /// An RFC 7606 §2 "treat-as-withdraw" walk: every route the message
+    /// advertises — the legacy IPv4 NLRI section and the MP_REACH_NLRI
+    /// attribute alike — is withdrawn from the Adj-RIB-In while the
+    /// session stays up. Withdrawals the message itself lists are
+    /// processed by the caller before this runs. RFC 7606 §6 asks for
+    /// a log naming the defect; it rides the returned actions.
+    fn treat_as_withdraw_actions(
+        &self,
+        u: &Update,
+        mp_reach: &MpReachDecoded,
+        reason: &str,
+    ) -> Vec<BgpAction> {
+        let mut actions = Vec::new();
+        // FRR `no bgp default ipv4-unicast`: a peer not activated for
+        // IPv4 unicast never had its legacy-section routes installed,
+        // so there is nothing to withdraw.
+        if self.cfg.ipv4_unicast_active() {
+            for entry in &u.nlri {
+                actions.push(BgpAction::WithdrawRoute {
+                    key: RouteKey::new(entry.prefix, NlriFamily::IPV4_UNICAST),
+                    path_id: entry.path_id,
+                });
+            }
+        }
+        match mp_reach {
+            MpReachDecoded::Plain(mp) => {
+                for entry in &mp.nlri {
+                    actions.push(BgpAction::WithdrawRoute {
+                        key: RouteKey::new(entry.prefix, mp.family),
+                        path_id: entry.path_id,
+                    });
+                }
+            }
+            #[cfg(feature = "labeled_unicast")]
+            MpReachDecoded::Labeled(family, _, entries) => {
+                for entry in entries {
+                    actions.push(BgpAction::WithdrawRoute {
+                        key: RouteKey::new(entry.prefix, *family),
+                        path_id: entry.path_id,
+                    });
+                }
+            }
+            MpReachDecoded::Absent | MpReachDecoded::Unsupported => {}
+        }
+        actions.push(BgpAction::Emit(lr_core::event::Event::Log(format!(
+            "bgp: peer {}: UPDATE treated as withdraw (RFC 7606): {}",
+            self.cfg.peer_as, reason
+        ))));
         actions
     }
+}
+
+/// The MP_REACH_NLRI content of one UPDATE, decoded once for both the
+/// treat-as-withdraw walk and the announcement path.
+enum MpReachDecoded {
+    /// No MP_REACH_NLRI attribute in the message.
+    Absent,
+    /// A family whose NLRI the codec does not model (BGP-LS AFI 16388,
+    /// an unassigned AFI): the routes are skipped.
+    Unsupported,
+    Plain(crate::path::MpReach),
+    #[cfg(feature = "labeled_unicast")]
+    Labeled(
+        NlriFamily,
+        crate::path::MpNextHop,
+        Vec<crate::path::LabeledNlri>,
+    ),
+}
+
+/// The RFC 4271 §6.3 Malformed Attribute List NOTIFICATION used for the
+/// MP framing failures (RFC 7606 §5.3): the attribute data a
+/// treat-as-withdraw walk needs can no longer be located, so the
+/// session resets. The reason text rides the Data field for
+/// diagnostics.
+fn malformed_attribute_list(reason: &str) -> BgpNotification {
+    BgpNotification::new(
+        BgpErrorCode::Update as u8,
+        crate::error::BgpUpdateErrorSubcode::MalformedAttributeList as u8,
+        reason.as_bytes().to_vec(),
+    )
 }
 
 /// Convert an [`MpNextHop`] into the [`IpAddr`] carried by a route.

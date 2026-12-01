@@ -420,7 +420,12 @@ fn decode_update(body: &[u8], rx_v4_add_path: bool) -> Result<Update, BgpError> 
         )));
     }
     let withdrawn_bytes = &body[2..2 + withdrawn_len];
-    let withdrawn = decode_nlri_set(withdrawn_bytes, rx_v4_add_path).map_err(BgpError::Codec)?;
+    // RFC 4271 §6.3: a syntactically incorrect Withdrawn Routes or NLRI
+    // field is the Invalid Network Field error — the field cannot be
+    // walked, so the session resets (RFC 7606 §5.3 applies the same
+    // syntax rules to both fields).
+    let withdrawn =
+        decode_nlri_set(withdrawn_bytes, rx_v4_add_path).map_err(invalid_network_field)?;
     let mut i = 2 + withdrawn_len;
     if i + 2 > body.len() {
         return Err(BgpError::Notification(BgpNotification::new(
@@ -441,7 +446,7 @@ fn decode_update(body: &[u8], rx_v4_add_path: bool) -> Result<Update, BgpError> 
     let attr_bytes = &body[i..i + attr_len];
     let attributes = decode_path_attributes(attr_bytes)?;
     i += attr_len;
-    let nlri = decode_nlri_set(&body[i..], rx_v4_add_path).map_err(BgpError::Codec)?;
+    let nlri = decode_nlri_set(&body[i..], rx_v4_add_path).map_err(invalid_network_field)?;
     Ok(Update {
         withdrawn,
         attributes,
@@ -498,6 +503,18 @@ fn is_private_codepoint(code: u8) -> bool {
         code,
         243..=247 | 249 | 250 | 252..=255
     )
+}
+
+/// Map a Withdrawn Routes / NLRI syntax error to the RFC 4271 §6.3
+/// Invalid Network Field NOTIFICATION. The reason text rides the Data
+/// field for diagnostics; RFC 4271 leaves that field's content
+/// unspecified for this subcode.
+fn invalid_network_field(reason: String) -> BgpError {
+    BgpError::Notification(BgpNotification::new(
+        crate::error::BgpErrorCode::Update as u8,
+        crate::error::BgpUpdateErrorSubcode::InvalidNetworkField as u8,
+        reason.into_bytes(),
+    ))
 }
 
 fn decode_path_attributes(bytes: &[u8]) -> Result<PathAttributes, BgpError> {
@@ -559,15 +576,25 @@ fn decode_path_attributes(bytes: &[u8]) -> Result<PathAttributes, BgpError> {
             },
             value,
         };
-        // RFC 4271 §6.3: an attribute appearing more than once is a
-        // Malformed Attribute List error — silent last-wins hides peer
-        // misbehaviour and is not interoperable.
+        // RFC 7606 §3g: a repeated MP_REACH_NLRI or MP_UNREACH_NLRI is
+        // a Malformed Attribute List error — the two fields a
+        // treat-as-withdraw walk depends on can no longer be told
+        // apart. Any other attribute appearing more than once keeps
+        // its first occurrence; the later ones are discarded and the
+        // message continues to be processed.
         if out.get(attr.attr_type).is_some() {
-            return Err(BgpError::Notification(BgpNotification::new(
-                crate::error::BgpErrorCode::Update as u8,
-                crate::error::BgpUpdateErrorSubcode::MalformedAttributeList as u8,
-                vec![ty_byte],
-            )));
+            if matches!(
+                attr.attr_type,
+                AttrType::MpReachNlri | AttrType::MpUnreachNlri
+            ) {
+                return Err(BgpError::Notification(BgpNotification::new(
+                    crate::error::BgpErrorCode::Update as u8,
+                    crate::error::BgpUpdateErrorSubcode::MalformedAttributeList as u8,
+                    vec![ty_byte],
+                )));
+            }
+            i = value_start + attr_len;
+            continue;
         }
         out.insert(attr);
         i = value_start + attr_len;

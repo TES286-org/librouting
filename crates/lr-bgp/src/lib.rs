@@ -48,6 +48,7 @@ pub mod roa_store;
 mod roa_trie;
 pub mod role;
 pub mod rtr;
+pub mod update_error;
 
 pub use capabilities::CapabilityLengthError;
 pub use codec::BgpCodec;

@@ -128,6 +128,9 @@ implements the pipeline end to end:
 ```text
 inbound bytes
   -> BgpPeer::feed_bytes -> InstallRoute / WithdrawRoute actions
+       (RFC 7606 grading: an UPDATE with a defective attribute becomes
+        withdrawals of its routes plus a log; an unparseable frame or
+        MP attribute becomes a NOTIFICATION)
   -> SafetyNet::check            (AS loop, martian, next-hop sanity)
   -> HookChain::run_import       (import hooks)
   -> AdjRibIn

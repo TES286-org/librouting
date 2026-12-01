@@ -1,0 +1,794 @@
+//! RFC 7606 revised error handling for BGP UPDATE messages.
+//!
+//! RFC 4271 §6.3 answered every attribute defect with a session reset.
+//! RFC 7606 grades the response by what the speaker still trusts:
+//!
+//! - *session reset* — the framing is broken and the NLRI cannot be
+//!   located; the codec raises these while parsing (the Malformed
+//!   Attribute List / Attribute Length / Invalid Network Field
+//!   NOTIFICATIONs, and the MP_REACH_NLRI / MP_UNREACH_NLRI framing
+//!   failures the FSM checks before it consults this module).
+//! - *treat-as-withdraw* — the attribute is one a route's validity
+//!   depends on, so every route the message advertises is withdrawn
+//!   from the Adj-RIB-In while the session stays up.
+//! - *attribute discard* — the attribute never affects route
+//!   selection, so it is dropped and the message continues.
+//!
+//! [`validate_update`] implements the attribute-level half: flag
+//! conflicts, malformed values, unrecognized well-known attributes and
+//! missing mandatory attributes. When several defects are found the
+//! strongest action wins (RFC 7606 §3h: treat-as-withdraw outranks
+//! attribute discard).
+//!
+//! Two deliberate divergences from the 2006 base text, both shared by
+//! BIRD and FRRouting:
+//!
+//! - An unrecognized well-known attribute (RFC 4271 §6.3 subcode 2)
+//!   is treated as withdraw, not a session reset. A distant speaker
+//!   can forge one; the session should survive it (the reasoning
+//!   draft-scudder-idr-optional-transitive codified).
+//! - The RFC 7606 §5.2 escalation — session reset when a defective
+//!   message carries no reachable NLRI — cannot arise here: the codec
+//!   validates the message framing before the FSM runs this module,
+//!   so the NLRI field is always locatable by the time an attribute
+//!   defect is found. Withdrawing the routes of a message that
+//!   carries none is a no-op, which is what BIRD and FRRouting do.
+//!
+//! A malformed AS4_PATH or AS4_AGGREGATOR is an attribute discard
+//! (RFC 6793 §6); the FSM's AS_PATH normalization already drops the
+//! attribute when its decoder rejects it.
+
+use crate::message::update::Update;
+use crate::path::{well_known, AttrType};
+
+/// Session facts the per-attribute checks depend on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UpdateSession {
+    /// True on an iBGP session. LOCAL_PREF, ORIGINATOR_ID and
+    /// CLUSTER_LIST are iBGP-only attributes: from an external peer
+    /// they are discarded (RFC 4271 §5.1.5, RFC 4456 §8).
+    pub internal: bool,
+    /// True when the 4-octet AS number capability was negotiated both
+    /// ways (RFC 6793): AGGREGATOR carries a 4-octet AS instead of 2.
+    pub asn4: bool,
+}
+
+/// What the speaker does with an UPDATE whose attributes are defective.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UpdateVerdict {
+    /// Process the message after dropping these attributes
+    /// (RFC 7606 §2 "attribute discard").
+    Discard(Vec<AttrType>),
+    /// Treat every route the message advertises as withdrawn
+    /// (RFC 7606 §2 "treat-as-withdraw"). The string is the log line
+    /// RFC 7606 §6 asks for.
+    Withdraw(&'static str),
+}
+
+/// The Optional/Transitive flag pair the attribute's specification
+/// assigns (RFC 4271 §5.1 for the base set). `None` for private code
+/// points — which never appear on the wire, the codec's ingress
+/// filter maps them to [`AttrType::Other`] — and for codes this
+/// library does not model; an unmodeled code is only checked for the
+/// Optional bit (RFC 4271 §6.3 "Unrecognized Well-known Attribute").
+const fn expected_flags(ty: AttrType) -> Option<(bool, bool)> {
+    match ty {
+        // Well-known: not optional, transitive (RFC 4271 §5.1).
+        AttrType::Origin
+        | AttrType::AsPath
+        | AttrType::NextHop
+        | AttrType::LocalPref
+        | AttrType::AtomicAggregate => Some((false, true)),
+        // Optional, non-transitive.
+        AttrType::MultiExitDisc
+        | AttrType::OriginatorId
+        | AttrType::ClusterList
+        | AttrType::MpReachNlri
+        | AttrType::MpUnreachNlri
+        | AttrType::Aigp => Some((true, false)),
+        // Optional, transitive.
+        AttrType::Aggregator
+        | AttrType::Communities
+        | AttrType::ExtendedCommunities
+        | AttrType::As4Path
+        | AttrType::As4Aggregator
+        | AttrType::PmsiTunnel
+        | AttrType::TunnelEncap
+        | AttrType::TrafficEngineering
+        | AttrType::BgpLsAttribute
+        | AttrType::LargeCommunities
+        | AttrType::Otc => Some((true, true)),
+        _ => None,
+    }
+}
+
+/// Grade the attribute defects of one UPDATE (RFC 4271 §6.3 as revised
+/// by RFC 7606 §3 and §7).
+///
+/// The mandatory-attribute rules only apply to a message that carries
+/// reachable NLRI (RFC 4271 §6.3 checks ORIGIN, AS_PATH and NEXT_HOP
+/// "in an UPDATE message that carries NLRI"); a withdrawal, an
+/// End-of-RIB marker or an attribute-only message passes without
+/// them. The well-known NEXT_HOP is only mandatory for the legacy
+/// IPv4 NLRI section — an MP_REACH_NLRI-only message carries its next
+/// hop inside the attribute (RFC 4760 §3, reclassifying NEXT_HOP as
+/// effectively discretionary).
+pub fn validate_update(u: &Update, session: &UpdateSession) -> UpdateVerdict {
+    let attrs = &u.attributes;
+    let legacy_nlri = !u.nlri.is_empty();
+    let mp_reach = attrs.get(AttrType::MpReachNlri).is_some();
+    let reachable_nlri = legacy_nlri || mp_reach;
+
+    let mut discard: Vec<AttrType> = Vec::new();
+    let mut withdraw: Option<&'static str> = None;
+
+    // RFC 7606 §3h: a treat-as-withdraw finding outranks every
+    // attribute discard found before or after it.
+    let mut flag_withdraw = |reason| {
+        if withdraw.is_none() {
+            withdraw = Some(reason);
+        }
+    };
+
+    for attr in attrs.iter() {
+        let ty = attr.attr_type;
+        // Flag conflicts (RFC 7606 §3c) and unrecognized well-known
+        // attributes (RFC 4271 §6.3).
+        match expected_flags(ty) {
+            Some((optional, transitive)) => {
+                if attr.flags.optional() != optional || attr.flags.transitive() != transitive {
+                    flag_withdraw(
+                        "attribute flags conflict with the attribute's specification \
+                         (RFC 7606 §3c)",
+                    );
+                }
+            }
+            None => {
+                if !attr.flags.optional() {
+                    // A code this library does not model, arriving
+                    // without the Optional bit, is by definition an
+                    // unrecognized well-known attribute.
+                    flag_withdraw(
+                        "unrecognized well-known attribute (RFC 4271 §6.3); \
+                         treating the message as withdrawn",
+                    );
+                }
+            }
+        }
+
+        // Value checks (RFC 7606 §7, matching the FRRouting and BIRD
+        // handlers attribute by attribute).
+        let len = attr.value.len();
+        let malformed = match ty {
+            AttrType::Origin => well_known::Origin::decode(&attr.value).is_none(),
+            AttrType::AsPath => {
+                // Syntactic validity at the negotiated width: unknown
+                // segment type, overrun, underrun or a zero-length
+                // segment (RFC 7606 §7.2). An empty attribute is a
+                // valid AS_PATH (RFC 7606 §4).
+                !attr.value.is_empty()
+                    && (if session.asn4 {
+                        crate::path::AsPath::decode_4(&attr.value)
+                    } else {
+                        crate::path::AsPath::decode(&attr.value)
+                    })
+                    .is_none()
+            }
+            // RFC 4271 §5.1.3: the well-known NEXT_HOP is exactly four
+            // octets. The 16/32-octet IPv6 forms belong to MP_REACH_NLRI
+            // (RFC 4760 §3, RFC 8950 §3), never to this attribute.
+            AttrType::NextHop => len != 4,
+            AttrType::MultiExitDisc => len != 4,
+            AttrType::LocalPref => {
+                if session.internal {
+                    len != 4
+                } else {
+                    // RFC 4271 §5.1.5: ignored from an external peer.
+                    discard.push(ty);
+                    false
+                }
+            }
+            AttrType::AtomicAggregate => {
+                // RFC 7606 §7.6: the attribute never affects selection,
+                // so a body is discarded, not fatal.
+                if len != 0 {
+                    discard.push(ty);
+                }
+                false
+            }
+            AttrType::Aggregator => {
+                // RFC 7606 §7.7 + RFC 6793 §2: informational only —
+                // attribute discard, at the negotiated AS width.
+                if len != if session.asn4 { 8 } else { 6 } {
+                    discard.push(ty);
+                }
+                false
+            }
+            AttrType::Communities => len == 0 || len % 4 != 0,
+            AttrType::OriginatorId => {
+                if session.internal {
+                    len != 4
+                } else {
+                    // RFC 4456 §8: discarded from an external peer.
+                    discard.push(ty);
+                    false
+                }
+            }
+            AttrType::ClusterList => {
+                if session.internal {
+                    len == 0 || len % 4 != 0
+                } else {
+                    // RFC 4456 §8: discarded from an external peer.
+                    discard.push(ty);
+                    false
+                }
+            }
+            AttrType::ExtendedCommunities => len == 0 || len % 8 != 0,
+            AttrType::LargeCommunities => len == 0 || len % 12 != 0,
+            AttrType::Otc => len != 4,
+            AttrType::As4Path => {
+                // RFC 6793 §6: a malformed AS4_PATH is discarded, and
+                // the FSM's normalization drops it either way.
+                if crate::path::AsPath::decode_4(&attr.value).is_none() && !attr.value.is_empty() {
+                    discard.push(ty);
+                }
+                false
+            }
+            AttrType::As4Aggregator => {
+                if len != 8 {
+                    discard.push(ty);
+                }
+                false
+            }
+            _ => false,
+        };
+        if malformed {
+            flag_withdraw("malformed attribute value (RFC 7606 §7)");
+        }
+    }
+
+    // Missing well-known mandatory attributes (RFC 7606 §3d).
+    if reachable_nlri {
+        if attrs.get(AttrType::Origin).is_none() {
+            flag_withdraw("missing mandatory ORIGIN attribute (RFC 7606 §3d)");
+        }
+        if attrs.get(AttrType::AsPath).is_none() {
+            flag_withdraw("missing mandatory AS_PATH attribute (RFC 7606 §3d)");
+        }
+        if legacy_nlri && attrs.get(AttrType::NextHop).is_none() {
+            flag_withdraw("missing mandatory NEXT_HOP attribute (RFC 7606 §3d)");
+        }
+    }
+
+    if let Some(reason) = withdraw {
+        UpdateVerdict::Withdraw(reason)
+    } else {
+        UpdateVerdict::Discard(discard)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::path::{
+        AsPath, AsPathSegment, AsPathType, PathAttrFlags, PathAttribute, PathAttributes,
+    };
+    use lr_core::addr::Prefix;
+
+    fn attr(ty: AttrType, flags: PathAttrFlags, value: &[u8]) -> PathAttribute {
+        PathAttribute::new(flags, ty, value.to_vec())
+    }
+
+    /// The well-known flag set (transitive, not optional).
+    const WK: PathAttrFlags = PathAttrFlags(0x40);
+    /// The optional non-transitive flag set.
+    const ONT: PathAttrFlags = PathAttrFlags(0x80);
+    /// The optional transitive flag set.
+    const OT: PathAttrFlags = PathAttrFlags(0xc0);
+
+    /// A minimal valid attribute set for a legacy IPv4 announcement,
+    /// with the AS_PATH encoded at the session's AS width.
+    fn valid_announcement(asn4: bool) -> PathAttributes {
+        let mut attrs = PathAttributes::new();
+        attrs.insert(attr(AttrType::Origin, WK, &[0]));
+        attrs.insert(attr(AttrType::AsPath, WK, &{
+            let mut p = AsPath::new();
+            p.segments.push(AsPathSegment {
+                kind: AsPathType::Sequence,
+                ases: vec![lr_core::addr::Asn(64512)],
+            });
+            if asn4 {
+                p.encode_4()
+            } else {
+                p.encode_2()
+            }
+        }));
+        attrs.insert(attr(AttrType::NextHop, WK, &[192, 0, 2, 1]));
+        attrs
+    }
+
+    fn update(attrs: PathAttributes, nlri: &[u8]) -> Update {
+        Update {
+            withdrawn: vec![],
+            attributes: attrs,
+            nlri: nlri
+                .iter()
+                .map(|p| crate::message::update::Nlri::plain(Prefix::new_v4([*p, 0, 0, 0], 24)))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_valid_announcement_passes() {
+        let u = update(valid_announcement(true), &[203]);
+        let v = validate_update(
+            &u,
+            &UpdateSession {
+                internal: false,
+                asn4: true,
+            },
+        );
+        assert_eq!(v, UpdateVerdict::Discard(vec![]));
+    }
+
+    #[test]
+    fn a_withdrawal_or_end_of_rib_needs_no_mandatory_attributes() {
+        let u = Update {
+            withdrawn: vec![crate::message::update::Nlri::plain(Prefix::new_v4(
+                [203, 0, 113, 0],
+                24,
+            ))],
+            attributes: PathAttributes::new(),
+            nlri: vec![],
+        };
+        assert_eq!(
+            validate_update(
+                &u,
+                &UpdateSession {
+                    internal: false,
+                    asn4: false
+                }
+            ),
+            UpdateVerdict::Discard(vec![])
+        );
+    }
+
+    #[test]
+    fn missing_origin_is_treated_as_withdraw() {
+        let mut attrs = valid_announcement(true);
+        attrs.remove(AttrType::Origin);
+        let u = update(attrs, &[203]);
+        assert!(matches!(
+            validate_update(
+                &u,
+                &UpdateSession {
+                    internal: false,
+                    asn4: true
+                }
+            ),
+            UpdateVerdict::Withdraw(_)
+        ));
+    }
+
+    #[test]
+    fn missing_next_hop_matters_only_for_legacy_nlri() {
+        let mut attrs = valid_announcement(true);
+        attrs.remove(AttrType::NextHop);
+        // Legacy NLRI without NEXT_HOP: malformed.
+        let u = update(attrs.clone(), &[203]);
+        assert!(matches!(
+            validate_update(
+                &u,
+                &UpdateSession {
+                    internal: false,
+                    asn4: true
+                }
+            ),
+            UpdateVerdict::Withdraw(_)
+        ));
+        // MP_REACH-only: the next hop rides the attribute, so the
+        // well-known NEXT_HOP is not required (RFC 4760 §3).
+        let mut mp = attrs;
+        mp.insert(attr(
+            AttrType::MpReachNlri,
+            ONT,
+            &[
+                0, 2, 1, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0x40, 0x20, 0x01,
+            ],
+        ));
+        let u = Update {
+            withdrawn: vec![],
+            attributes: mp,
+            nlri: vec![],
+        };
+        assert_eq!(
+            validate_update(
+                &u,
+                &UpdateSession {
+                    internal: false,
+                    asn4: true
+                }
+            ),
+            UpdateVerdict::Discard(vec![])
+        );
+    }
+
+    #[test]
+    fn unrecognized_well_known_attribute_is_treated_as_withdraw() {
+        let mut attrs = valid_announcement(true);
+        // Code 99 is unassigned; arriving without the Optional bit it
+        // is an unrecognized well-known attribute (RFC 4271 §6.3).
+        attrs.insert(attr(AttrType::Other(99), WK, &[1, 2, 3]));
+        let u = update(attrs, &[203]);
+        assert!(matches!(
+            validate_update(
+                &u,
+                &UpdateSession {
+                    internal: false,
+                    asn4: true
+                }
+            ),
+            UpdateVerdict::Withdraw(_)
+        ));
+    }
+
+    #[test]
+    fn unknown_optional_attribute_passes() {
+        let mut attrs = valid_announcement(true);
+        attrs.insert(attr(AttrType::Other(99), OT, &[1, 2, 3]));
+        let u = update(attrs, &[203]);
+        assert_eq!(
+            validate_update(
+                &u,
+                &UpdateSession {
+                    internal: false,
+                    asn4: true
+                }
+            ),
+            UpdateVerdict::Discard(vec![])
+        );
+    }
+
+    #[test]
+    fn flag_conflicts_are_treated_as_withdraw() {
+        // ORIGIN with the Optional bit set conflicts with its
+        // well-known flag assignment (RFC 4271 §5.1).
+        let mut attrs = valid_announcement(true);
+        attrs.insert(attr(AttrType::Origin, OT, &[0]));
+        let u = update(attrs, &[203]);
+        assert!(matches!(
+            validate_update(
+                &u,
+                &UpdateSession {
+                    internal: false,
+                    asn4: true
+                }
+            ),
+            UpdateVerdict::Withdraw(_)
+        ));
+        // COMMUNITIES without the Optional bit: same rule.
+        let mut attrs = valid_announcement(true);
+        attrs.insert(attr(AttrType::Communities, WK, &[0, 0, 0, 1]));
+        let u = update(attrs, &[203]);
+        assert!(matches!(
+            validate_update(
+                &u,
+                &UpdateSession {
+                    internal: false,
+                    asn4: true
+                }
+            ),
+            UpdateVerdict::Withdraw(_)
+        ));
+    }
+
+    #[test]
+    fn malformed_origin_is_treated_as_withdraw() {
+        let mut attrs = valid_announcement(true);
+        attrs.insert(attr(AttrType::Origin, WK, &[7])); // undefined value
+        let u = update(attrs.clone(), &[203]);
+        assert!(matches!(
+            validate_update(
+                &u,
+                &UpdateSession {
+                    internal: false,
+                    asn4: true
+                }
+            ),
+            UpdateVerdict::Withdraw(_)
+        ));
+        let attrs2 = {
+            let mut a = attrs;
+            a.insert(attr(AttrType::Origin, WK, &[0, 1])); // wrong length
+            a
+        };
+        let u = update(attrs2, &[203]);
+        assert!(matches!(
+            validate_update(
+                &u,
+                &UpdateSession {
+                    internal: false,
+                    asn4: true
+                }
+            ),
+            UpdateVerdict::Withdraw(_)
+        ));
+    }
+
+    #[test]
+    fn next_hop_longer_than_four_octets_is_malformed() {
+        let mut attrs = valid_announcement(true);
+        // A 16-octet well-known NEXT_HOP is not a valid wire form:
+        // RFC 8950 carries the IPv6 next hop in MP_REACH_NLRI.
+        let mut nh = [0u8; 16];
+        nh[0] = 0x20;
+        attrs.insert(attr(AttrType::NextHop, WK, &nh));
+        let u = update(attrs, &[203]);
+        assert!(matches!(
+            validate_update(
+                &u,
+                &UpdateSession {
+                    internal: false,
+                    asn4: true
+                }
+            ),
+            UpdateVerdict::Withdraw(_)
+        ));
+    }
+
+    #[test]
+    fn local_pref_from_an_external_peer_is_discarded() {
+        let mut attrs = valid_announcement(true);
+        attrs.insert(attr(AttrType::LocalPref, WK, &[0, 0, 0, 200]));
+        let u = update(attrs, &[203]);
+        assert_eq!(
+            validate_update(
+                &u,
+                &UpdateSession {
+                    internal: false,
+                    asn4: true
+                }
+            ),
+            UpdateVerdict::Discard(vec![AttrType::LocalPref])
+        );
+        // The same attribute from an internal peer is kept.
+        let mut attrs = valid_announcement(true);
+        attrs.insert(attr(AttrType::LocalPref, WK, &[0, 0, 0, 200]));
+        let u = update(attrs, &[203]);
+        assert_eq!(
+            validate_update(
+                &u,
+                &UpdateSession {
+                    internal: true,
+                    asn4: true
+                }
+            ),
+            UpdateVerdict::Discard(vec![])
+        );
+        // From an internal peer with the wrong length: malformed.
+        let mut attrs = valid_announcement(true);
+        attrs.insert(attr(AttrType::LocalPref, WK, &[0, 0, 0]));
+        let u = update(attrs, &[203]);
+        assert!(matches!(
+            validate_update(
+                &u,
+                &UpdateSession {
+                    internal: true,
+                    asn4: true
+                }
+            ),
+            UpdateVerdict::Withdraw(_)
+        ));
+    }
+
+    #[test]
+    fn originator_id_and_cluster_list_follow_the_internal_rule() {
+        // From an external peer: discarded whatever their length.
+        let mut attrs = valid_announcement(true);
+        attrs.insert(attr(AttrType::OriginatorId, ONT, &[10, 0, 0, 1]));
+        attrs.insert(attr(AttrType::ClusterList, ONT, &[10, 0, 0, 1]));
+        let u = update(attrs, &[203]);
+        assert_eq!(
+            validate_update(
+                &u,
+                &UpdateSession {
+                    internal: false,
+                    asn4: true
+                }
+            ),
+            UpdateVerdict::Discard(vec![AttrType::OriginatorId, AttrType::ClusterList])
+        );
+        // From an internal peer with a bad length: treated as withdraw.
+        let mut attrs = valid_announcement(true);
+        attrs.insert(attr(AttrType::OriginatorId, ONT, &[1, 2, 3]));
+        let u = update(attrs, &[203]);
+        assert!(matches!(
+            validate_update(
+                &u,
+                &UpdateSession {
+                    internal: true,
+                    asn4: true
+                }
+            ),
+            UpdateVerdict::Withdraw(_)
+        ));
+        let mut attrs = valid_announcement(true);
+        attrs.insert(attr(AttrType::ClusterList, ONT, &[])); // zero length
+        let u = update(attrs, &[203]);
+        assert!(matches!(
+            validate_update(
+                &u,
+                &UpdateSession {
+                    internal: true,
+                    asn4: true
+                }
+            ),
+            UpdateVerdict::Withdraw(_)
+        ));
+    }
+
+    #[test]
+    fn community_lengths_are_validated() {
+        for (ty, width) in [
+            (AttrType::Communities, 4),
+            (AttrType::ExtendedCommunities, 8),
+            (AttrType::LargeCommunities, 12),
+        ] {
+            // Non-zero multiple of the entry width: fine.
+            let mut attrs = valid_announcement(true);
+            attrs.insert(attr(ty, OT, &vec![0u8; width]));
+            let u = update(attrs, &[203]);
+            assert_eq!(
+                validate_update(
+                    &u,
+                    &UpdateSession {
+                        internal: false,
+                        asn4: true
+                    }
+                ),
+                UpdateVerdict::Discard(vec![]),
+                "{ty:?}: well-formed"
+            );
+            // Zero length: malformed.
+            let mut attrs = valid_announcement(true);
+            attrs.insert(attr(ty, OT, &[]));
+            let u = update(attrs, &[203]);
+            assert!(
+                matches!(
+                    validate_update(
+                        &u,
+                        &UpdateSession {
+                            internal: false,
+                            asn4: true
+                        }
+                    ),
+                    UpdateVerdict::Withdraw(_)
+                ),
+                "{ty:?}: zero length"
+            );
+            // Off-width: malformed.
+            let mut attrs = valid_announcement(true);
+            attrs.insert(attr(ty, OT, &vec![0u8; width + 1]));
+            let u = update(attrs, &[203]);
+            assert!(
+                matches!(
+                    validate_update(
+                        &u,
+                        &UpdateSession {
+                            internal: false,
+                            asn4: true
+                        }
+                    ),
+                    UpdateVerdict::Withdraw(_)
+                ),
+                "{ty:?}: off-width"
+            );
+        }
+    }
+
+    #[test]
+    fn aggregator_width_follows_the_negotiated_as_width() {
+        // 2-octet AS session: 6-octet AGGREGATOR is well-formed, 8 is not.
+        let mut attrs = valid_announcement(false);
+        attrs.insert(attr(AttrType::Aggregator, OT, &[0xfd, 0xf0, 1, 2, 3, 4]));
+        let u = update(attrs, &[203]);
+        assert_eq!(
+            validate_update(
+                &u,
+                &UpdateSession {
+                    internal: false,
+                    asn4: false
+                }
+            ),
+            UpdateVerdict::Discard(vec![])
+        );
+        let mut attrs = valid_announcement(false);
+        attrs.insert(attr(
+            AttrType::Aggregator,
+            OT,
+            &[0, 0, 0xfd, 0xf0, 1, 2, 3, 4],
+        ));
+        let u = update(attrs, &[203]);
+        assert_eq!(
+            validate_update(
+                &u,
+                &UpdateSession {
+                    internal: false,
+                    asn4: false
+                }
+            ),
+            UpdateVerdict::Discard(vec![AttrType::Aggregator])
+        );
+        // The verdict flips with the negotiated width.
+        let mut attrs = valid_announcement(true);
+        attrs.insert(attr(
+            AttrType::Aggregator,
+            OT,
+            &[0, 0, 0xfd, 0xf0, 1, 2, 3, 4],
+        ));
+        let u = update(attrs, &[203]);
+        assert_eq!(
+            validate_update(
+                &u,
+                &UpdateSession {
+                    internal: false,
+                    asn4: true
+                }
+            ),
+            UpdateVerdict::Discard(vec![])
+        );
+    }
+
+    #[test]
+    fn atomic_aggregate_with_a_body_is_discarded() {
+        let mut attrs = valid_announcement(true);
+        attrs.insert(attr(AttrType::AtomicAggregate, WK, &[1]));
+        let u = update(attrs, &[203]);
+        assert_eq!(
+            validate_update(
+                &u,
+                &UpdateSession {
+                    internal: false,
+                    asn4: true
+                }
+            ),
+            UpdateVerdict::Discard(vec![AttrType::AtomicAggregate])
+        );
+    }
+
+    #[test]
+    fn malformed_as4_path_is_discarded_not_fatal() {
+        let mut attrs = valid_announcement(false);
+        // Segment header promising more octets than the attribute has.
+        attrs.insert(attr(AttrType::As4Path, OT, &[2, 3, 0, 0, 0, 1]));
+        let u = update(attrs, &[203]);
+        assert_eq!(
+            validate_update(
+                &u,
+                &UpdateSession {
+                    internal: false,
+                    asn4: false
+                }
+            ),
+            UpdateVerdict::Discard(vec![AttrType::As4Path])
+        );
+    }
+
+    #[test]
+    fn a_treat_as_withdraw_defect_outranks_a_discard() {
+        let mut attrs = valid_announcement(true);
+        attrs.insert(attr(AttrType::LocalPref, WK, &[0, 0, 0, 200])); // eBGP: discard
+        attrs.insert(attr(AttrType::MultiExitDisc, ONT, &[0, 0])); // wrong length: withdraw
+        let u = update(attrs, &[203]);
+        assert!(matches!(
+            validate_update(
+                &u,
+                &UpdateSession {
+                    internal: false,
+                    asn4: true
+                }
+            ),
+            UpdateVerdict::Withdraw(_)
+        ));
+    }
+}
