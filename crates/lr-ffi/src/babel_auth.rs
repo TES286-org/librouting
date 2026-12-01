@@ -483,6 +483,10 @@ pub unsafe extern "C" fn lr_babel_codec_encode_authenticated(
 /// §4.3 / RFC 9467 §3). On success, writes a freshly-allocated
 /// `lr_babel_frame_t` to `*out`.
 ///
+/// `keys` points to `keys_count` key handles when `keys_count` is
+/// non-zero; a NULL `keys` with a non-zero `keys_count` is rejected
+/// without dereferencing it.
+///
 /// Returns 0 on success, `LR_ERR_NULL` (-1) on a NULL argument,
 /// `LR_ERR_INVALID_HANDLE` (-2) on a bad key handle,
 /// `LR_ERR_OTHER` (-6) when the bytes hold an incomplete frame or
@@ -502,6 +506,9 @@ pub unsafe extern "C" fn lr_babel_codec_decode_authenticated_slice(
     guarded(
         || unsafe {
             if packet.is_null() && len != 0 {
+                return LR_ERR_NULL;
+            }
+            if keys.is_null() && keys_count != 0 {
                 return LR_ERR_NULL;
             }
             let packet_slice = if len == 0 {
@@ -634,6 +641,43 @@ mod tests {
             lr_babel_replay_protection_free(std::ptr::null_mut());
         }
     }
+    #[test]
+    fn ffi_decode_authenticated_rejects_null_keys_with_nonzero_count() {
+        let codec_h = crate::babel_codec::lr_babel_codec_new();
+        let ph = unsafe {
+            lr_babel_pseudo_header_new_v4(
+                [10, 0, 0, 1].as_ptr(),
+                6666,
+                [10, 0, 0, 2].as_ptr(),
+                6666,
+            )
+        };
+        let rp = lr_babel_replay_protection_new();
+        let mut frame: crate::babel::lr_babel_frame_t = std::ptr::null_mut();
+        // A NULL `keys` array with a non-zero count must be rejected
+        // with LR_ERR_NULL, not dereferenced (slice::from_raw_parts on
+        // a NULL pointer is immediate undefined behaviour).
+        let rc = unsafe {
+            lr_babel_codec_decode_authenticated_slice(
+                codec_h,
+                [0u8; 4].as_ptr(),
+                4,
+                ph,
+                std::ptr::null(),
+                2,
+                rp,
+                &raw mut frame,
+            )
+        };
+        assert_eq!(rc, LR_ERR_NULL);
+        assert!(frame.is_null());
+        unsafe {
+            lr_babel_pseudo_header_free(ph);
+            lr_babel_replay_protection_free(rp);
+            crate::babel_codec::lr_babel_codec_free(codec_h);
+        }
+    }
+
     #[test]
     fn ffi_encode_decode_round_trip() {
         use lr_babel::codec::BabelCodec;

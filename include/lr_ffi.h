@@ -5315,6 +5315,10 @@ int32_t lr_babel_codec_encode_authenticated(lr_babel_codec_t codec,
  * §4.3 / RFC 9467 §3). On success, writes a freshly-allocated
  * `lr_babel_frame_t` to `*out`.
  *
+ * `keys` points to `keys_count` key handles when `keys_count` is
+ * non-zero; a NULL `keys` with a non-zero `keys_count` is rejected
+ * without dereferencing it.
+ *
  * Returns 0 on success, `LR_ERR_NULL` (-1) on a NULL argument,
  * `LR_ERR_INVALID_HANDLE` (-2) on a bad key handle,
  * `LR_ERR_OTHER` (-6) when the bytes hold an incomplete frame or
