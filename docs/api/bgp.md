@@ -138,6 +138,20 @@ area)`, `::ospfv3(rid, area)` or `::babel(local_addr)`, then chain
 
 ## Router-level API
 
+### UPDATE error handling (RFC 7606)
+
+Every inbound UPDATE is graded before its routes reach the Adj-RIB-In:
+`lr_bgp::update_error::validate_update(&Update, &UpdateSession)`
+returns `UpdateVerdict::Withdraw(reason)` — every route in the message
+is withdrawn, the session stays up, the reason is logged — or
+`UpdateVerdict::Discard(attrs)` — the listed attributes are dropped
+and processing continues. `BgpPeer` applies the verdict itself; the
+function is public for replay tooling and tests. Framing failures the
+codec or the MP_REACH_NLRI / MP_UNREACH_NLRI decoders find still reset
+the session with the RFC 4271 §6.3 NOTIFICATION (a repeated MP
+attribute is a Malformed Attribute List error; a bad Withdrawn Routes
+or NLRI field is Invalid Network Field).
+
 All of these live on `DefaultRouter` and return `Result<_, String>`
 unless noted. The session mutators must be called after `add_session`
 and before `start_session`; they reject an already-established session
@@ -289,7 +303,8 @@ override.
 
 ## RFCs
 
-- RFC 4271 — message format, FSM, decision process, MRAI, aggregation.
+- RFC 4271 — message format, FSM, decision process, MRAI, aggregation;
+  RFC 7606 grades its §6.3 UPDATE error handling (see above).
 - RFC 4456 route reflection, RFC 5065 confederations, RFC 7947 route
   servers, RFC 9234 OTC, RFC 4271 §6.8 collision resolution.
 - RFC 4760 MP-BGP, RFC 5549 and RFC 8950 extended next-hop, RFC 7911
