@@ -2557,6 +2557,11 @@ fn run_bgp_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHost>) -
     // inbound connections are matched to peers by source address.
     let strict_inbound = cfg.explicit_peers || cfg.peers.len() > 1;
     let mut listener: Option<std::net::TcpListener> = None;
+    // The serving listener's armed identity — recorded once here and
+    // handed to the reload context below, so the reload's diff and
+    // restore work from exactly what startup armed, never a
+    // re-derivation that could drift from it.
+    let mut armed_listener = daemon_peer_reload::ArmedListener::none();
     if let Some(listen_addr) = cfg.listen_addr.clone() {
         let sockaddr = match resolve(&listen_addr) {
             Some(a) => a,
@@ -2613,6 +2618,11 @@ fn run_bgp_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHost>) -
             return ExitCode::from(1);
         }
         listener = Some(l);
+        armed_listener = daemon_peer_reload::ArmedListener {
+            addr: Some(listen_addr.clone()),
+            auth: inbound_auth.clone(),
+            gtsm: inbound_gtsm,
+        };
     }
 
     // Privileged work is done (the listener, BFD raw sockets and any
@@ -2665,11 +2675,6 @@ fn run_bgp_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHost>) -
     // reach it through the engine registry.
     {
         let strict_inbound = cfg.explicit_peers || cfg.peers.len() > 1;
-        let armed_auth = if cfg.listen_addr.is_some() {
-            listener_auth(cfg, &registry.read().unwrap()).unwrap_or(TcpAuth::None)
-        } else {
-            TcpAuth::None
-        };
         let router_for_reload = Arc::clone(&runtime.router);
         let reload_ctx: Arc<daemon_peer_reload::BgpReloadContext> =
             Arc::new(daemon_peer_reload::BgpReloadContext {
@@ -2684,8 +2689,7 @@ fn run_bgp_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHost>) -
                 gs_exempt: Arc::clone(&gs_exempt_sessions),
                 session_labels: Arc::clone(&session_labels_arc),
                 live_sessions: Arc::clone(&live_sessions),
-                listen_addr: Mutex::new(cfg.listen_addr.clone()),
-                armed_auth: Mutex::new(armed_auth),
+                listener: Mutex::new(armed_listener),
                 strict_inbound,
                 current_config: Arc::new(Mutex::new(cfg.clone())),
                 // Startup handed out collision groups `1..=N`; the

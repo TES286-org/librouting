@@ -966,6 +966,80 @@ fn sighup_rearm_listener_on_same_address() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A GTSM-only change re-arms the listener (issue #101): the RFC 5082
+/// min-TTL filter is a socket option on the listener socket, so a
+/// reload that only changes the peer's hop count must replace the
+/// socket — a peer restart alone would leave the stale filter
+/// serving. The test proves the filter is live after the reload:
+/// single-hop GTSM (min-TTL 255) drops the loopback connection's
+/// TTL-64 SYN in the kernel, where the pre-reload listener accepted
+/// it (and rejected it at the gate).
+///
+/// Linux-only: the min-TTL arming is a Linux socket option in
+/// librouting (the daemon fails closed at startup elsewhere).
+#[cfg(target_os = "linux")]
+#[test]
+fn sighup_gtsm_change_re_arms_the_listener() {
+    let dir = std::env::temp_dir().join(format!("lr-daemon-pr-lgtsm-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // 18628: this file's own port (see `sighup_moves_the_listener`).
+    let port = 18628u16;
+
+    let conf = dir.join("a.toml");
+    let write_conf = |gtsm: bool| {
+        std::fs::write(
+            &conf,
+            format!(
+                "[bgp]\n\
+                 local_as = 64512\n\
+                 peer_as = 64513\n\
+                 router_id = \"10.0.0.1\"\n\
+                 listen_addr = \"127.0.0.1:{port}\"\n\n\
+                 [[peer]]\n\
+                 name = \"never-matches\"\n\
+                 address = \"127.0.0.99\"{}\n",
+                if gtsm { "\ngtsm = 1" } else { "" }
+            ),
+        )
+        .unwrap();
+    };
+    write_conf(false);
+    let mut a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "lgtsm-a");
+    wait_log_all(&a.log, &["listening on"]);
+
+    // Without GTSM the listener accepts the loopback connection — the
+    // gate's rejection line is the proof the socket served it.
+    let sock = connect_with_retry(port).expect("the unfiltered listener must accept");
+    wait_log_all(&a.log, &["rejected: no configured peer matches"]);
+    drop(sock);
+
+    // A GTSM-only change: same address, same peer table, one hop.
+    write_conf(true);
+    a.signal(SIGHUP);
+    wait_log_all(
+        &a.log,
+        &[&format!("reload: listener replaced on 127.0.0.1:{port}")],
+    );
+
+    // The re-armed listener filters: a loopback SYN carries TTL 64,
+    // the single-hop filter requires 255, so the kernel drops it —
+    // the handshake never completes and the gate never runs.
+    let addr: std::net::SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
+    let filtered = std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(3));
+    assert!(
+        filtered.is_err(),
+        "a TTL-64 loopback SYN must be dropped by the min-TTL 255 filter"
+    );
+    let text = std::fs::read_to_string(&a.log).unwrap_or_default();
+    assert_eq!(
+        text.matches("rejected: no configured peer matches").count(),
+        1,
+        "the filtered connection must not reach the gate; log:\n{text}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Concurrent reloads serialize (issue #101): both reload entry paths
 /// — SIGHUP on the daemon's main loop and the runtime API's `reload`
 /// command on its own connection thread — drive the same reload
