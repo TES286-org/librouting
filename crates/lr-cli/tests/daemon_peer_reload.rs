@@ -10,6 +10,7 @@
 
 #![cfg(unix)]
 
+use std::net::ToSocketAddrs;
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -102,9 +103,14 @@ fn wait_log_all(path: &std::path::Path, needles: &[&str]) -> String {
 /// the reactor thread's processing of the listener submission).
 /// Returns `None` when the deadline passes without a connection.
 fn connect_with_retry(port: u16) -> Option<std::net::TcpStream> {
+    connect_addr_with_retry(("127.0.0.1", port))
+}
+
+/// [`connect_with_retry`] for an arbitrary address.
+fn connect_addr_with_retry<A: ToSocketAddrs>(addr: A) -> Option<std::net::TcpStream> {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
-        if let Ok(s) = std::net::TcpStream::connect(("127.0.0.1", port)) {
+        if let Ok(s) = std::net::TcpStream::connect(&addr) {
             return Some(s);
         }
         if Instant::now() > deadline {
@@ -727,11 +733,13 @@ fn sighup_moves_the_listener() {
 }
 
 /// A listener replacement whose fresh port cannot be bound (another
-/// process holds it) fails the reload's apply step and RESTORES the
-/// previous listener: the daemon keeps serving on the old address
-/// instead of going deaf, and the log says which of the two happened.
+/// process holds it) fails the reload without touching the previous
+/// listener: the old address never stops serving — a direct connect
+/// works the instant the reload reports the failure — and the log
+/// says the previous listener keeps serving. No restore runs, so no
+/// deaf window can open between a detach and a rebind.
 #[test]
-fn sighup_listener_rebind_failure_restores_service() {
+fn sighup_listener_rebind_failure_keeps_old_listener_serving() {
     let dir = std::env::temp_dir().join(format!("lr-daemon-pr-lfail-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     // 18621/18622: this file's own ports (see `sighup_moves_the_listener`).
@@ -762,7 +770,7 @@ fn sighup_listener_rebind_failure_restores_service() {
         .expect("the test must hold the fresh port");
 
     // Move the listener to the held port: the reload must fail the
-    // replacement and restore the previous listener.
+    // replacement and keep the previous listener serving untouched.
     std::fs::write(
         &conf,
         format!(
@@ -778,21 +786,173 @@ fn sighup_listener_rebind_failure_restores_service() {
     )
     .unwrap();
     a.signal(SIGHUP);
-    wait_log_all(
+    let text = wait_log_all(
         &a.log,
         &[
             "reload: listener replacement failed",
-            "the previous listener was restored",
+            "the previous listener keeps serving",
         ],
     );
+    // The failure was attributed to the foreign holder, not to a
+    // detach-then-restore cycle.
+    assert!(
+        !text.contains("the previous listener was restored"),
+        "a foreign-held port must fail without detaching the old listener; log:\n{text}"
+    );
 
-    // The previous listener still serves: a fresh inbound connection
-    // reaches the gate on the old port.
-    let sock =
-        connect_with_retry(port_old).expect("the restored listener must still accept connections");
+    // The previous listener serves without a gap: a direct connect —
+    // no retry budget — must succeed the moment the reload has
+    // reported the failure, proving the old socket never closed.
+    let sock = std::net::TcpStream::connect(("127.0.0.1", port_old))
+        .expect("the previous listener must serve without a gap");
     wait_log_all(&a.log, &["rejected: no configured peer matches"]);
     drop(sock);
 
     drop(squatter);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A move that reuses the old listener's own port — a wildcard →
+/// specific move — cannot bind while the wildcard socket still holds
+/// the port, so the reload takes the detach-first path: the old
+/// listener closes, the fresh specific address binds, and only the
+/// specific address serves afterwards (a connection to another
+/// loopback address on the same port is refused, proving the wildcard
+/// was replaced rather than duplicated).
+#[test]
+fn sighup_moves_wildcard_listener_to_specific_same_port() {
+    let dir = std::env::temp_dir().join(format!("lr-daemon-pr-lwild-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // 18623: this file's own port (see `sighup_moves_the_listener`).
+    let port = 18623u16;
+
+    let conf = dir.join("a.toml");
+    std::fs::write(
+        &conf,
+        format!(
+            "[bgp]\n\
+             local_as = 64512\n\
+             peer_as = 64513\n\
+             router_id = \"10.0.0.1\"\n\
+             listen_addr = \"0.0.0.0:{port}\"\n\n\
+             [[peer]]\n\
+             name = \"never-matches\"\n\
+             address = \"127.0.0.99\"\n"
+        ),
+    )
+    .unwrap();
+    let mut a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "lwild-a");
+    wait_log_all(&a.log, &["listening on"]);
+
+    // Both loopback addresses answer while the wildcard serves.
+    let probe = connect_with_retry(port);
+    assert!(probe.is_some(), "the wildcard listener must accept connections");
+    drop(probe);
+
+    // Narrow the listener to one specific address on the same port.
+    std::fs::write(
+        &conf,
+        format!(
+            "[bgp]\n\
+             local_as = 64512\n\
+             peer_as = 64513\n\
+             router_id = \"10.0.0.1\"\n\
+             listen_addr = \"127.0.0.1:{port}\"\n\n\
+             [[peer]]\n\
+             name = \"never-matches\"\n\
+             address = \"127.0.0.99\"\n"
+        ),
+    )
+    .unwrap();
+    a.signal(SIGHUP);
+    wait_log_all(
+        &a.log,
+        &[&format!("reload: listener replaced on 127.0.0.1:{port}")],
+    );
+
+    // The specific address serves.
+    let sock = connect_with_retry(port).expect("the fresh specific listener must serve");
+    wait_log_all(&a.log, &["rejected: no configured peer matches"]);
+    drop(sock);
+
+    // Another loopback address on the same port is refused: the
+    // wildcard listener is gone, replaced by the specific one.
+    let other = std::net::SocketAddr::new(
+        std::net::IpAddr::V4(std::net::Ipv4Addr::new(127, 0, 0, 2)),
+        port,
+    );
+    let wildcard_probe = connect_addr_with_retry(other);
+    assert!(
+        wildcard_probe.is_none(),
+        "the wildcard listener must be replaced, not kept alongside the specific one"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A same-address re-arm — the armed auth set changes while the
+/// listen address stays — takes the detach-first path on purpose:
+/// the old socket must close before the fresh one can bind the same
+/// address. The daemon starts with the inbound peer's MD5 key armed
+/// on the listener (a plain connection is dropped while a wildcard
+/// key is installed) and the reload removes the key: a plain
+/// connection succeeds afterwards, proving the swap really replaced
+/// the MD5-armed socket with a fresh one on the same address.
+#[test]
+fn sighup_rearm_listener_on_same_address() {
+    let dir = std::env::temp_dir().join(format!("lr-daemon-pr-larm-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // 18624: this file's own port (see `sighup_moves_the_listener`).
+    let port = 18624u16;
+
+    let conf = dir.join("a.toml");
+    std::fs::write(
+        &conf,
+        format!(
+            "[bgp]\n\
+             local_as = 64512\n\
+             peer_as = 64513\n\
+             router_id = \"10.0.0.1\"\n\
+             listen_addr = \"127.0.0.1:{port}\"\n\n\
+             [[peer]]\n\
+             name = \"never-matches\"\n\
+             address = \"127.0.0.99\"\n\
+             md5_key = \"rearm-secret\"\n"
+        ),
+    )
+    .unwrap();
+    let mut a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "larm-a");
+    wait_log_all(&a.log, &["listening on"]);
+
+    // Re-arm the same address with no auth at all: the inbound peer
+    // loses its MD5 key, so the listener's armed auth set changes
+    // while the address stays.
+    std::fs::write(
+        &conf,
+        format!(
+            "[bgp]\n\
+             local_as = 64512\n\
+             peer_as = 64513\n\
+             router_id = \"10.0.0.1\"\n\
+             listen_addr = \"127.0.0.1:{port}\"\n\n\
+             [[peer]]\n\
+             name = \"never-matches\"\n\
+             address = \"127.0.0.99\"\n"
+        ),
+    )
+    .unwrap();
+    a.signal(SIGHUP);
+    wait_log_all(
+        &a.log,
+        &[&format!("reload: listener replaced on 127.0.0.1:{port}")],
+    );
+
+    // The re-armed listener serves the same address, and a plain
+    // connection survives: the MD5-armed socket is gone.
+    let sock =
+        connect_with_retry(port).expect("the re-armed listener must serve the same address");
+    wait_log_all(&a.log, &["rejected: no configured peer matches"]);
+    drop(sock);
+
     let _ = std::fs::remove_dir_all(&dir);
 }

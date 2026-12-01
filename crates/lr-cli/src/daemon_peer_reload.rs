@@ -24,9 +24,12 @@
 //!   of the armed session-auth set replaces the listener socket: the
 //!   reload builds and arms the fresh socket first — while the old one
 //!   still serves, whenever the fresh port is free — and the reactor's
-//!   attach step swaps the two in one go. A same-address re-arm closes
-//!   the old socket before the bind; a failure in that window restores
-//!   the previous listener rather than leaving the daemon deaf.
+//!   attach step swaps the two in one go. A fresh port another process
+//!   holds fails the reload without touching the previous listener, so
+//!   the old address never stops serving. A same-address re-arm (or a
+//!   move that reuses the old listener's own port) closes the old
+//!   socket before the bind; a failure in that window restores the
+//!   previous listener rather than leaving the daemon deaf.
 //! - **BFD sessions are per-peer units** driven through the
 //!   supervisor's command channel; the `[bfd]` timer triple re-points
 //!   every session through `BfdSession::update_timers` (RFC 5880
@@ -1129,36 +1132,56 @@ impl BgpReloadContext {
     /// with the fresh config's auth and GTSM filters, then hand it to
     /// the reactor — the attach replaces the previous listener in one
     /// reactor step, so a moved listen address never has a window
-    /// with no listener.
+    /// with no listener. When the fresh port cannot be bound the
+    /// previous listener is never touched: the reload fails, the old
+    /// address keeps serving, and the returned error says so.
     ///
-    /// A same-address replacement (an auth re-arm) cannot bind while
-    /// the old socket still holds the port; that shape detaches first,
-    /// and a failure after the detach restores the previous listener
-    /// from its recorded address and auth set, so a failed reload
-    /// leaves the daemon serving instead of deaf. Only when the
-    /// restore itself fails does the daemon end up with no listener,
-    /// and the returned error says so.
+    /// Two shapes cannot bind while the old socket still holds the
+    /// port and detach first: a same-address replacement (an auth
+    /// re-arm) and a move that reuses the old listener's own port (a
+    /// wildcard-to-specific move). A failure after the detach
+    /// restores the previous listener from its recorded address and
+    /// auth set, so a failed reload leaves the daemon serving instead
+    /// of deaf. Only when the restore itself fails does the daemon
+    /// end up with no listener, and the returned error says so.
     fn replace_listener(&self, addr: &str, fresh: &DaemonConfig) -> Result<(), String> {
         let sockaddr = resolve(addr).ok_or_else(|| format!("cannot resolve {addr}"))?;
         let old_addr = self.listen_addr.lock().unwrap().clone();
         let old_auth = self.armed_auth.lock().unwrap().clone();
         if old_addr.as_deref() != Some(addr) {
-            // The listen address moved (or the listener is new): the
-            // fresh port is free, so build the fresh listener while
-            // the old one still serves. A port another process holds
-            // falls through to the swap path below — the build will
-            // fail after the detach too, and the restore there keeps
-            // the old address serving.
-            if let Ok((l, inbound_auth)) = self.bind_armed_listener(sockaddr, fresh) {
-                return self.attach_replacement(l, addr, inbound_auth);
+            // The listen address moved (or the listener is new): build
+            // the fresh listener while the old one still serves.
+            match self.bind_armed_listener(sockaddr, fresh) {
+                Ok((l, inbound_auth)) => return self.attach_replacement(l, addr, inbound_auth),
+                // Only a conflict the daemon's own listener causes
+                // can be cured by closing it: the fresh sockaddr
+                // overlaps the old one (the same port, one of the two
+                // addresses wildcard). Any other failure — a foreign
+                // process holding the fresh port, an address that is
+                // not local, an arming failure — survives the detach
+                // unchanged, so the previous listener keeps serving
+                // and the reload reports the error instead.
+                Err(ListenerBuildError::Conflict(_))
+                    if old_addr
+                        .as_deref()
+                        .and_then(resolve)
+                        .is_some_and(|old| listeners_overlap(old, sockaddr)) => {}
+                Err(e) => {
+                    return Err(match old_addr.as_deref() {
+                        Some(prev) => {
+                            format!("{e} — the previous listener keeps serving on {prev}")
+                        }
+                        None => e.to_string(),
+                    });
+                }
             }
         }
-        // Same-address path (an auth re-arm) — the old socket must
-        // close before the fresh one can bind the port. A failure from
-        // here on restores the previous listener from its recorded
-        // address and auth set, so the daemon keeps serving instead of
-        // going deaf; only a failed restore leaves it without a
-        // listener.
+        // Same-address path (an auth re-arm) or a move that reuses
+        // the old listener's own port — the old socket must close
+        // before the fresh one can bind it. A failure from here on
+        // restores the previous listener from its recorded address
+        // and auth set, so the daemon keeps serving instead of going
+        // deaf; only a failed restore leaves it without a listener.
         self.reactor.detach_listener()?;
         match self.bind_armed_listener(sockaddr, fresh) {
             Ok((l, inbound_auth)) => self.attach_replacement(l, addr, inbound_auth),
@@ -1224,13 +1247,16 @@ impl BgpReloadContext {
     /// Bind and arm one listener: the bounded bind retry (a racing
     /// process can hold the port), the fresh auth set and the GTSM
     /// filter. Every fallible step of a listener replacement happens
-    /// here, before the old listener is touched.
+    /// here, before the old listener is touched. The error carries
+    /// whether the bind failed on a port conflict — the one failure
+    /// class closing the daemon's own overlapping listener can cure.
     fn bind_armed_listener(
         &self,
         sockaddr: std::net::SocketAddr,
         fresh: &DaemonConfig,
-    ) -> Result<(StdTcpListener, TcpAuth), String> {
+    ) -> Result<(StdTcpListener, TcpAuth), ListenerBuildError> {
         let mut listener: Option<StdTcpListener> = None;
+        let mut conflict = false;
         let mut last_err = String::new();
         for _ in 0..5 {
             match bind_tcp_reuse(sockaddr) {
@@ -1239,29 +1265,39 @@ impl BgpReloadContext {
                     break;
                 }
                 Err(e) => {
+                    conflict |= e.kind() == std::io::ErrorKind::AddrInUse;
                     last_err = e.to_string();
                     std::thread::sleep(Duration::from_millis(100));
                 }
             }
         }
-        let l = listener.ok_or_else(|| format!("bind {sockaddr} failed: {last_err}"))?;
+        let l = listener.ok_or_else(|| {
+            let message = format!("bind {sockaddr} failed: {last_err}");
+            if conflict {
+                ListenerBuildError::Conflict(message)
+            } else {
+                ListenerBuildError::Other(message)
+            }
+        })?;
         // Arm auth + GTSM from the fresh table, exactly like startup.
         let inbound_auth = {
             let registry = self.registry.read().unwrap();
-            listener_auth(fresh, &registry).map_err(|e| format!("session auth arming: {e}"))?
+            listener_auth(fresh, &registry)
+                .map_err(|e| ListenerBuildError::Other(format!("session auth arming: {e}")))?
         };
         lr_osroute::tcp_auth::arm_listener(&l, &inbound_auth)
-            .map_err(|e| format!("session auth arming: {e}"))?;
+            .map_err(|e| ListenerBuildError::Other(format!("session auth arming: {e}")))?;
         let inbound_gtsm = {
             let registry = self.registry.read().unwrap();
             listener_gtsm(fresh, &registry)
         };
         if !inbound_gtsm.is_disabled() {
             lr_osroute::gtsm::arm_listener_gtsm(&l, &inbound_gtsm)
-                .map_err(|e| format!("GTSM arming: {e}"))?;
+                .map_err(|e| ListenerBuildError::Other(format!("GTSM arming: {e}")))?;
         }
-        l.set_nonblocking(true)
-            .map_err(|e| format!("cannot set listener non-blocking: {e}"))?;
+        l.set_nonblocking(true).map_err(|e| {
+            ListenerBuildError::Other(format!("cannot set listener non-blocking: {e}"))
+        })?;
         Ok((l, inbound_auth))
     }
 
@@ -1285,6 +1321,47 @@ impl BgpReloadContext {
         *self.listen_addr.lock().unwrap() = Some(addr.to_string());
         *self.armed_auth.lock().unwrap() = inbound_auth;
         Ok(())
+    }
+}
+
+/// Why [`BgpReloadContext::bind_armed_listener`] failed.
+#[derive(Debug)]
+enum ListenerBuildError {
+    /// The address could not be bound because the port is in use (the
+    /// `EADDRINUSE` class). Only this failure class can be cured by
+    /// closing the daemon's own overlapping listener; the same error
+    /// from a foreign process cannot, and the caller must tell the
+    /// two apart by comparing addresses, not by the error alone.
+    Conflict(String),
+    /// Every other failure: a bind error closing the old listener
+    /// cannot fix (`EACCES`, an address that is not local) or an
+    /// arming failure on a socket that did bind.
+    Other(String),
+}
+
+impl std::fmt::Display for ListenerBuildError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ListenerBuildError::Conflict(m) | ListenerBuildError::Other(m) => f.write_str(m),
+        }
+    }
+}
+
+/// Whether two listening addresses can hold the same port in the
+/// kernel's bind table: the ports match, and the addresses are equal
+/// or one of them is wildcard. A wildcard IPv6 listener also occupies
+/// the IPv4 port (the kernel's default dual-stack bind), so an IPv6
+/// wildcard address overlaps every address of the other family on
+/// that port; a wildcard IPv4 address never blocks an IPv6 bind.
+fn listeners_overlap(a: std::net::SocketAddr, b: std::net::SocketAddr) -> bool {
+    use std::net::IpAddr::{V4, V6};
+    if a.port() != b.port() {
+        return false;
+    }
+    match (a.ip(), b.ip()) {
+        (V4(x), V4(y)) => x == y || x.is_unspecified() || y.is_unspecified(),
+        (V6(x), V6(y)) => x == y || x.is_unspecified() || y.is_unspecified(),
+        (V6(x), V4(_)) | (V4(_), V6(x)) => x.is_unspecified(),
     }
 }
 
@@ -1349,6 +1426,39 @@ mod tests {
             ),
             PeerAction::Keep
         );
+    }
+
+    fn sa(s: &str) -> std::net::SocketAddr {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn overlapping_listeners_share_the_port() {
+        // Same address: the same-address re-arm shape.
+        assert!(listeners_overlap(sa("127.0.0.1:179"), sa("127.0.0.1:179")));
+        // Wildcard on either side owns every specific address.
+        assert!(listeners_overlap(sa("0.0.0.0:179"), sa("127.0.0.1:179")));
+        assert!(listeners_overlap(sa("127.0.0.1:179"), sa("0.0.0.0:179")));
+        assert!(listeners_overlap(sa("[::]:179"), sa("[::1]:179")));
+        assert!(listeners_overlap(sa("[::1]:179"), sa("[::]:179")));
+        // A wildcard IPv6 listener is dual-stack: it occupies the
+        // IPv4 port too, in both argument orders.
+        assert!(listeners_overlap(sa("[::]:179"), sa("127.0.0.1:179")));
+        assert!(listeners_overlap(sa("127.0.0.1:179"), sa("[::]:179")));
+    }
+
+    #[test]
+    fn distinct_listeners_do_not_overlap() {
+        // Different ports never overlap, whatever the addresses.
+        assert!(!listeners_overlap(sa("0.0.0.0:179"), sa("0.0.0.0:180")));
+        // Same port, distinct specific addresses.
+        assert!(!listeners_overlap(sa("127.0.0.1:179"), sa("127.0.0.2:179")));
+        assert!(!listeners_overlap(sa("[::1]:179"), sa("[::2]:179")));
+        // A wildcard IPv4 listener never blocks an IPv6 bind, and a
+        // specific address of one family never blocks the other.
+        assert!(!listeners_overlap(sa("0.0.0.0:179"), sa("[::1]:179")));
+        assert!(!listeners_overlap(sa("[::1]:179"), sa("0.0.0.0:179")));
+        assert!(!listeners_overlap(sa("127.0.0.1:179"), sa("[2001:db8::1]:179")));
     }
 
     #[test]
