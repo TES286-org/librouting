@@ -2438,6 +2438,7 @@ fn run_bgp_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHost>) -
             Arc::new(Runtime {
                 event_bus: lr_router::event_bus::EventBus::new(),
                 kernel_mirror: std::sync::OnceLock::new(),
+                reload_gate: Arc::new(Mutex::new(())),
                 reload: Arc::new({
                     let router = Arc::clone(&router);
                     let current_networks = Arc::clone(&current_networks);
@@ -5910,6 +5911,7 @@ fn run_bmp_collector(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
     let runtime = Arc::new(Runtime {
         event_bus: lr_router::event_bus::EventBus::new(),
         kernel_mirror: std::sync::OnceLock::new(),
+        reload_gate: Arc::new(Mutex::new(())),
         reload: Arc::new(|| {
             // BMP collector reload is not supported (the collector is a
             // passive listener that accepts BMP sessions from routers;
@@ -6516,6 +6518,7 @@ fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> ExitCode {
         None => Arc::new(Runtime {
             event_bus: lr_router::event_bus::EventBus::new(),
             kernel_mirror: std::sync::OnceLock::new(),
+            reload_gate: Arc::new(Mutex::new(())),
             reload: Arc::new({
                 let router = Arc::clone(&router);
                 let config_path = cfg.config_path.clone();
@@ -9761,6 +9764,15 @@ struct Runtime {
     kernel_mirror: std::sync::OnceLock<Arc<KernelMirrorThread>>,
     /// Re-apply the configuration file (SIGHUP / API `reload`).
     reload: Arc<dyn Fn() -> Vec<String> + Send + Sync>,
+    /// Serializes reload executions (issue #101). Both reload paths —
+    /// SIGHUP on the main loop and the runtime API's `reload` command
+    /// on a per-connection thread — call the same [`Self::reload`]
+    /// closure, and a reload plans against a snapshot of the live
+    /// state (the peer registry) before applying that plan to the
+    /// live state itself: two overlapping reloads would apply one
+    /// reload's plan to a registry the other had already reordered.
+    /// [`Self::run_reload`] holds this gate for the whole execution.
+    reload_gate: Arc<Mutex<()>>,
     /// Protocol-specific extra `status` lines for the runtime API
     /// (e.g. LDP counters). Empty for the BGP/Babel/OSPF/BMP modes.
     status_lines: Arc<dyn Fn() -> Vec<String> + Send + Sync>,
@@ -9854,6 +9866,20 @@ impl Runtime {
         self.speaker_identity.read().unwrap().clone()
     }
 
+    /// Run one reload through [`Self::reload`], serialized against
+    /// every concurrent reload by [`Self::reload_gate`]. A poisoned
+    /// gate — a reload that panicked midway — still admits the next
+    /// reload: reloading is an operator's recovery action, and one
+    /// panicked reload must not retire the daemon's ability to
+    /// reconfigure itself.
+    pub(crate) fn run_reload(&self) -> Vec<String> {
+        let _guard = self
+            .reload_gate
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        (self.reload)()
+    }
+
     /// The event-bus shutdown handshake:
     /// close the bus (no further publish is accepted; subscribers
     /// drain their queues then observe `Disconnected`) and wait for
@@ -9885,7 +9911,7 @@ fn dispatch_pending_signals(rt: &Runtime) {
                     Component::Daemon,
                     "SIGHUP received — reloading configuration"
                 );
-                for line in (rt.reload)() {
+                for line in rt.run_reload() {
                     log_info!(Component::Daemon, "{}", line);
                 }
             }
@@ -9958,7 +9984,7 @@ fn spawn_api(cfg: &DaemonConfig, rt: &Arc<Runtime>) -> Result<(), String> {
         running: Arc::clone(&rt.running),
         reload: Box::new({
             let rt = Arc::clone(rt);
-            move || (rt.reload)()
+            move || rt.run_reload()
         }),
         status_lines: Box::new({
             let rt = Arc::clone(rt);

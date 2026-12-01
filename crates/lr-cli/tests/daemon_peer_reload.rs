@@ -10,6 +10,7 @@
 
 #![cfg(unix)]
 
+use std::io::Write;
 use std::net::ToSocketAddrs;
 use std::process::{Child, Command, Stdio};
 use std::thread;
@@ -955,4 +956,145 @@ fn sighup_rearm_listener_on_same_address() {
     drop(sock);
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Concurrent reloads serialize (issue #101): both reload entry paths
+/// — SIGHUP on the daemon's main loop and the runtime API's `reload`
+/// command on its own connection thread — drive the same reload
+/// closure, and a reload plans against a snapshot of the live state
+/// before applying the plan to that state. Two overlapping reloads
+/// that both move the listener to the same fresh port race their
+/// builds: the loser's bind hits the winner's fresh socket, and the
+/// reload reports a listener replacement that a serialized execution
+/// would never attempt. The storm fires one API reload and one SIGHUP
+/// per round, each round moving the listener again; afterwards every
+/// reload must have succeeded and the daemon serves exactly the last
+/// address.
+#[test]
+fn concurrent_reloads_serialize_on_the_listener() {
+    let dir = std::env::temp_dir().join(format!("lr-daemon-pr-race-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // 18625/18626: this file's own ports (see `sighup_moves_the_listener`).
+    let port_a = 18625u16;
+    let port_b = 18626u16;
+    let api = dir.join("api.sock");
+
+    let conf = dir.join("a.toml");
+    let write_conf = |listen_port: u16| {
+        std::fs::write(
+            &conf,
+            format!(
+                "api_socket = \"{}\"\n\n\
+                 [bgp]\n\
+                 local_as = 64512\n\
+                 peer_as = 64513\n\
+                 router_id = \"10.0.0.1\"\n\
+                 listen_addr = \"127.0.0.1:{listen_port}\"\n\n\
+                 [[peer]]\n\
+                 name = \"never-matches\"\n\
+                 address = \"127.0.0.99\"\n",
+                api.display()
+            ),
+        )
+        .unwrap();
+    };
+
+    write_conf(port_a);
+    let mut a = Daemon::spawn(
+        &["--config", conf.to_str().unwrap()],
+        "race-a",
+    );
+    wait_log_all(&a.log, &["listening on", "runtime API on"]);
+
+    // One reload over the runtime API: send `reload`, half-close, and
+    // read the reply to EOF (the daemon flushes each command's
+    // response and closes on the client's EOF).
+    fn api_reload(sock_path: &std::path::Path) -> String {
+        let mut s = std::os::unix::net::UnixStream::connect(sock_path)
+            .expect("the API socket must accept connections");
+        s.write_all(b"reload\n").unwrap();
+        let _ = s.shutdown(std::net::Shutdown::Write);
+        let mut reply = String::new();
+        s.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+        use std::io::Read;
+        s.read_to_string(&mut reply).unwrap();
+        reply
+    }
+
+    // The storm: every round moves the listener to the other port
+    // while two API reloads of the very same configuration run
+    // concurrently (the API serves each connection on its own
+    // thread, so two connections mean two reload bodies in flight)
+    // and a SIGHUP lands in the same window. A serialized group is
+    // one move plus no-ops; an overlapping group races several
+    // builds of the same fresh port.
+    let mut completed_notes = 0usize;
+    for round in 0..12 {
+        let target = if round % 2 == 0 { port_b } else { port_a };
+        write_conf(target);
+
+        let api_path = api.clone();
+        let first = {
+            let api_path = api_path.clone();
+            thread::spawn(move || api_reload(&api_path))
+        };
+        let second = thread::spawn(move || api_reload(&api_path));
+        // Fire the SIGHUP into the same window.
+        a.signal(SIGHUP);
+
+        for (name, reply) in [("first", first), ("second", second)] {
+            let reply = reply.join().expect("the API reload must answer");
+            assert!(
+                !reply.contains("listener replacement failed"),
+                "round {round} ({name}): a serialized reload group never races the \
+                 listener build; reply:\n{reply}"
+            );
+        }
+        // The SIGHUP reload completed when its report lands in the log.
+        completed_notes += 1;
+        let needle = "reload: note: peer, auth, BFD";
+        wait_log_count(&a.log, needle, completed_notes);
+    }
+
+    let text = std::fs::read_to_string(&a.log).unwrap_or_default();
+    assert!(
+        !text.contains("listener replacement failed"),
+        "a serialized reload pair never races the listener build; log:\n{text}"
+    );
+    assert_eq!(
+        text.matches("librouting daemon (lr-daemon)").count(),
+        1,
+        "the daemon must not restart during the storm; log:\n{text}"
+    );
+
+    // The daemon serves exactly the last address: the final port
+    // answers and the other one is refused.
+    let final_port = if (12 - 1) % 2 == 0 { port_b } else { port_a };
+    let other_port = if final_port == port_b { port_a } else { port_b };
+    let sock = connect_with_retry(final_port)
+        .expect("the final listener must serve after the storm");
+    wait_log_all(&a.log, &["rejected: no configured peer matches"]);
+    drop(sock);
+    assert!(
+        connect_with_retry(other_port).is_none(),
+        "the previous listener's port must be released after the storm"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Wait until `needle` appears in the log at least `count` times.
+fn wait_log_count(path: &std::path::Path, needle: &str, count: usize) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while Instant::now() < deadline {
+        let text = std::fs::read_to_string(path).unwrap_or_default();
+        if text.matches(needle).count() >= count {
+            return;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    panic!(
+        "log never contained {count} occurrences of {needle:?}; last:\n{text}"
+    );
 }

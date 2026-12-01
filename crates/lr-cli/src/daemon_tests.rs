@@ -2579,6 +2579,7 @@ mod event_bus_wiring_tests {
     /// `spawn_ticker` / `shutdown_event_bus` pair on it.
     fn wiring_runtime() -> Arc<Runtime> {
         Arc::new(Runtime {
+            reload_gate: Arc::new(Mutex::new(())),
             reload: Arc::new(Vec::new),
             router: Arc::new(RwLock::new(DefaultRouter::new())),
             event_bus: lr_router::event_bus::EventBus::new(),
@@ -2706,6 +2707,120 @@ mod event_bus_wiring_tests {
             .key
             .prefix,
             prefix
+        );
+    }
+}
+
+/// The reload gate (issue #101): a reload plans against a snapshot of
+/// the live state before applying the plan to that state, so two
+/// overlapping reloads would apply one reload's plan to a registry the
+/// other had already reordered. Both reload entry paths — SIGHUP on
+/// the main loop and the runtime API's `reload` command on a
+/// per-connection thread — go through `Runtime::run_reload`, and these
+/// tests pin that contract.
+mod reload_gate_tests {
+    use super::*;
+
+    /// A `Runtime` carrying the given gate and reload closure, built
+    /// the way the daemon modes build theirs.
+    fn gated_runtime(
+        gate: Arc<Mutex<()>>,
+        reload: Arc<dyn Fn() -> Vec<String> + Send + Sync>,
+    ) -> Arc<Runtime> {
+        Arc::new(Runtime {
+            reload_gate: gate,
+            reload,
+            router: Arc::new(RwLock::new(DefaultRouter::new())),
+            event_bus: lr_router::event_bus::EventBus::new(),
+            kernel_mirror: std::sync::OnceLock::new(),
+            running: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            status_lines: Arc::new(Vec::new),
+            roa_len: None,
+            roa_store: None,
+            peer_health_table: None,
+            filter_metrics: Mutex::new(None),
+            session_labels: Arc::new(Mutex::new(std::collections::HashMap::new())),
+            engine_reloads: Arc::new(Mutex::new(Vec::new())),
+            shutdown: None,
+            speaker_identity: RwLock::new((0, String::new())),
+        })
+    }
+
+    /// Concurrent `run_reload` calls never overlap: the gate holds
+    /// each reload for its whole execution, so a slow reload blocks
+    /// the next one instead of interleaving with it. Four threads
+    /// drive a closure that sleeps mid-reload and counts its own
+    /// residency; any overlap fails the test.
+    #[test]
+    fn run_reload_serializes_concurrent_reloads() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let active = Arc::new(AtomicUsize::new(0));
+        let overlaps = Arc::new(AtomicUsize::new(0));
+        let rt = gated_runtime(
+            Arc::new(Mutex::new(())),
+            {
+                let active = Arc::clone(&active);
+                let overlaps = Arc::clone(&overlaps);
+                Arc::new(move || {
+                    if active.fetch_add(1, Ordering::SeqCst) != 0 {
+                        overlaps.fetch_add(1, Ordering::SeqCst);
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    active.fetch_sub(1, Ordering::SeqCst);
+                    Vec::new()
+                })
+            },
+        );
+
+        let handles: Vec<_> = (0..4)
+            .map(|_| {
+                let rt = Arc::clone(&rt);
+                std::thread::spawn(move || rt.run_reload())
+            })
+            .collect();
+        for h in handles {
+            h.join().expect("the reload threads must not panic");
+        }
+        assert_eq!(
+            overlaps.load(Ordering::SeqCst),
+            0,
+            "run_reload must serialize reload executions"
+        );
+    }
+
+    /// A poisoned gate — a reload that panicked midway — still admits
+    /// the next reload: reloading is an operator's recovery action, so
+    /// one panicked reload must not retire the daemon's ability to
+    /// reconfigure itself. The first runtime's closure panics under
+    /// the gate; a second runtime sharing that gate runs a healthy
+    /// reload through `run_reload` without panicking.
+    #[test]
+    fn run_reload_survives_a_poisoned_gate() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let gate = Arc::new(Mutex::new(()));
+        let first = gated_runtime(gate.clone(), Arc::new(|| panic!("a reload dies midway")));
+        let poisoned =
+            std::thread::spawn(move || first.run_reload()).join();
+        assert!(poisoned.is_err(), "the first reload must panic");
+
+        let ran = Arc::new(AtomicBool::new(false));
+        let second = gated_runtime(
+            gate,
+            Arc::new({
+                let ran = Arc::clone(&ran);
+                move || {
+                    ran.store(true, Ordering::SeqCst);
+                    vec!["ok".into()]
+                }
+            }),
+        );
+        let lines = second.run_reload();
+        assert_eq!(lines, vec!["ok".to_string()]);
+        assert!(
+            ran.load(Ordering::SeqCst),
+            "a poisoned reload gate must still admit the next reload"
         );
     }
 }
