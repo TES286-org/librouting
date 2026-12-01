@@ -1800,24 +1800,17 @@ pub unsafe extern "C" fn lr_ldp_engine_take_events(
             if out.is_null() || cap == 0 {
                 return 0;
             }
-            let events = engine.take_events();
-            let total = events.len();
-            let to_write = total.min(cap);
+            // Drain only what fits the caller's buffer: the engine
+            // keeps the events beyond `cap` queued at the front, in
+            // order, so repeated polls with a small buffer deliver
+            // every event exactly once and nothing is lost.
+            let events = engine.take_events_up_to(cap);
+            let to_write = events.len();
+            debug_assert!(to_write <= cap);
             for (i, ev) in events.into_iter().enumerate() {
-                if i < to_write {
-                    let c_event = engine_event_to_c(ev);
-                    unsafe {
-                        *out.add(i) = c_event;
-                    }
-                } else {
-                    // Requeue: push to the front, preserving order.
-                    // The engine's VecDeque is private, so we
-                    // re-feed via a separate method. For now we
-                    // simply drop the leftover (matching the
-                    // existing behavior of take_events which drains
-                    // everything). A future iteration will add a
-                    // public requeue surface.
-                    let _ = ev;
+                let c_event = engine_event_to_c(ev);
+                unsafe {
+                    *out.add(i) = c_event;
                 }
             }
             to_write
@@ -2010,6 +2003,63 @@ mod tests {
         ];
         let n = unsafe { lr_ldp_engine_take_events(e, buf.as_mut_ptr(), buf.len()) };
         assert_eq!(n, 0);
+        unsafe { lr_ldp_engine_free(e) };
+    }
+
+    /// `lr_ldp_engine_take_events` must not lose events the caller's
+    /// buffer cannot hold: the documented contract keeps them queued
+    /// at the front, so polling with a one-slot buffer delivers every
+    /// queued event in order.
+    #[test]
+    fn engine_take_events_with_small_buffer_loses_nothing() {
+        use lr_core::buf::WriteBuf;
+        use lr_core::codec::Encoder;
+        use lr_ldp::message::{HelloMsg, LdpCodec, LdpMessage, LdpPdu};
+        use lr_ldp::tlv::{HelloParams, TransportAddress};
+
+        // Local transport 10.0.0.2, peer advertises 10.0.0.1: the
+        // local address is greater, so the local speaker takes the
+        // active role (RFC 5036 §2.5 / RFC 7552 §6.1.1) and the
+        // engine queues AdjacencyUp *and* EstablishTransport.
+        let c = unsafe { lr_ldp_engine_config_new(0x01020304, 0, [10u8, 0, 0, 2].as_ptr()) };
+        let e = unsafe { lr_ldp_engine_new(c) };
+        let hello = LdpPdu {
+            version: 1,
+            sender: LdpId::new([10, 0, 0, 2], 0),
+            messages: vec![LdpMessage::Hello(HelloMsg {
+                message_id: 1,
+                params: HelloParams {
+                    hold_time: 45,
+                    targeted: false,
+                    request_targeted: false,
+                },
+                transport_addr: Some(TransportAddress(lr_core::addr::IpAddr::V4([10, 0, 0, 1]))),
+                transport_addr_v6: None,
+                config_seq: None,
+                dual_stack: None,
+                unknown_tlvs: Vec::new(),
+            })],
+        };
+        let mut bytes = [0u8; 1024];
+        let mut w = WriteBuf::new(&mut bytes);
+        let n = LdpCodec.encode(&hello, &mut w).unwrap();
+        let datagram = &w.written()[..n];
+        let from = [10u8, 0, 0, 1];
+        let rc = unsafe {
+            lr_ldp_engine_feed_udp(e, 0, from.as_ptr(), std::ptr::null(), datagram.as_ptr(), n)
+        };
+        assert_eq!(rc, 0);
+
+        let mut buf: [lr_ldp_engine_event_t; 1] = [lr_ldp_engine_event_t::default()];
+        let first = unsafe { lr_ldp_engine_take_events(e, buf.as_mut_ptr(), buf.len()) };
+        assert_eq!(first, 1, "a one-slot buffer must deliver one event");
+        let second = unsafe { lr_ldp_engine_take_events(e, buf.as_mut_ptr(), buf.len()) };
+        assert_eq!(
+            second, 1,
+            "the event that did not fit must stay queued, not be dropped"
+        );
+        let third = unsafe { lr_ldp_engine_take_events(e, buf.as_mut_ptr(), buf.len()) };
+        assert_eq!(third, 0, "the queue must now be empty");
         unsafe { lr_ldp_engine_free(e) };
     }
 

@@ -17,6 +17,42 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the FFI ownership and drain batch: the LDP session feed/send
+entry points borrow, the engine event drain loses nothing, the Babel
+authenticated decode rejects a NULL keys array (issue #101)
+
+`lr_ldp_session_feed_pdu` freed the PDU handle it was given, and the
+`lr_ldp_session_send_label_*` family consumed the FEC (unbox) and freed
+the label (explicit free) on every call site in the family. No doc
+comment declared the consumption, so the C header said nothing about
+ownership either — and every binding wrapper owns its objects: the Go
+layer registers a finalizer that frees the same pointer and the Python
+layer frees it in `__del__`, so every call from Go or Python ended in a
+double free, and any use of the object in between was a use-after-free.
+Each entry point now borrows the handles it is given — the caller keeps
+ownership and frees each handle once, the same contract the rest of the
+FFI surface follows — and the doc comments (and therefore the header)
+declare it. No C ABI signature changes; the header diff is the new doc
+comments only.
+
+`lr_ldp_engine_take_events` published a different contract than it
+implemented: the doc (and the header it generates) said events that do
+not fit the caller's buffer are requeued at the front of the queue, in
+order, so polling with a small buffer loses nothing — the body drained
+the whole queue and dropped the overflow. An LDP adjacency that queued
+`AdjacencyUp` and `EstablishTransport` together surfaced only the first
+event to a one-slot poller. `LdpEngine::take_events_up_to(cap)` drains
+at most `cap` events and keeps the rest queued at the front; the FFI
+entry point takes only what fits the caller's buffer, so repeated
+small-buffer polls deliver every queued event exactly once.
+
+`lr_babel_codec_decode_authenticated_slice` checked every pointer-shaped
+argument except the keys array: a NULL `keys` with a non-zero
+`keys_count` went straight into `slice::from_raw_parts(NULL, count)` —
+immediate undefined behaviour. The NULL pair is now rejected with
+`LR_ERR_NULL` without dereferencing it, and the doc comment names the
+keys contract.
+
 ### Fixed — the Python cdef carries the C structs' inline arrays, and
 the Go wrappers forward their explicit arguments (issue #101)
 

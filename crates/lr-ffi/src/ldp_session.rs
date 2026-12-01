@@ -403,6 +403,13 @@ pub unsafe extern "C" fn lr_ldp_session_shutdown(r: lr_ldp_session_t, now_ms: u6
 
 // ---- feed_pdu + send_label_* + enqueue_notification ----
 
+/// Drive the FSM with a received, decoded PDU (RFC 5036 §2.5.4 —
+/// every message the peer sent rides the session's receive path).
+/// `now_ms` is the wall-clock millisecond timestamp. The `pdu`
+/// handle is borrowed, not consumed: the caller keeps ownership and
+/// frees it via `lr_ldp_pdu_free` when done. Returns 0 on success;
+/// the outbound PDU buffer is drained separately via
+/// [`lr_ldp_session_drain_outgoing`].
 #[no_mangle]
 pub unsafe extern "C" fn lr_ldp_session_feed_pdu(
     r: lr_ldp_session_t,
@@ -418,13 +425,18 @@ pub unsafe extern "C" fn lr_ldp_session_feed_pdu(
                 return LR_ERR_NULL;
             };
             let _ = s.feed_pdu(p, Instant(now_ms));
-            crate::ldp::lr_ldp_pdu_free(pdu);
             0
         },
         LR_ERR_PANIC,
     )
 }
 
+/// Queue a Label Mapping message (RFC 5036 §3.4.1). The `fec` and
+/// `label` handles are borrowed, not consumed: the caller keeps
+/// ownership and frees them via `lr_ldp_fec_free` /
+/// `lr_ldp_label_free` when done. Returns 0 on success; the outbound
+/// PDU buffer is drained separately via
+/// [`lr_ldp_session_drain_outgoing`].
 #[no_mangle]
 pub unsafe extern "C" fn lr_ldp_session_send_label_mapping(
     r: lr_ldp_session_t,
@@ -437,7 +449,7 @@ pub unsafe extern "C" fn lr_ldp_session_send_label_mapping(
             let Some(s) = borrow_session_mut(r) else {
                 return LR_ERR_NULL;
             };
-            let Some(f) = crate::ldp_tlv::unbox_fec(fec) else {
+            let Some(f) = crate::ldp_tlv::borrow_fec(fec) else {
                 return LR_ERR_NULL;
             };
             let Some(l) = crate::ldp_tlv::borrow_label(label) else {
@@ -445,20 +457,25 @@ pub unsafe extern "C" fn lr_ldp_session_send_label_mapping(
             };
             s.send_label_mapping(lr_ldp::message::LabelMappingMsg {
                 message_id,
-                fec: *f,
+                fec: f.clone(),
                 label: *l,
                 hop_count: None,
                 path_vector: None,
                 request_message_id: None,
                 unknown_tlvs: Vec::new(),
             });
-            crate::ldp_tlv::lr_ldp_label_free(label);
             0
         },
         LR_ERR_PANIC,
     )
 }
 
+/// Queue a Label Withdraw message (RFC 5036 §3.4.2). A NULL `label`
+/// withdraws every label for the FEC. The `fec` and `label` handles
+/// are borrowed, not consumed: the caller keeps ownership and frees
+/// them via `lr_ldp_fec_free` / `lr_ldp_label_free` when done.
+/// Returns 0 on success; the outbound PDU buffer is drained
+/// separately via [`lr_ldp_session_drain_outgoing`].
 #[no_mangle]
 pub unsafe extern "C" fn lr_ldp_session_send_label_withdraw(
     r: lr_ldp_session_t,
@@ -471,7 +488,7 @@ pub unsafe extern "C" fn lr_ldp_session_send_label_withdraw(
             let Some(s) = borrow_session_mut(r) else {
                 return LR_ERR_NULL;
             };
-            let Some(f) = crate::ldp_tlv::unbox_fec(fec) else {
+            let Some(f) = crate::ldp_tlv::borrow_fec(fec) else {
                 return LR_ERR_NULL;
             };
             let label_opt = if label.is_null() {
@@ -484,19 +501,21 @@ pub unsafe extern "C" fn lr_ldp_session_send_label_withdraw(
             };
             s.send_label_withdraw(lr_ldp::message::LabelWithdrawMsg {
                 message_id,
-                fec: *f,
+                fec: f.clone(),
                 label: label_opt,
                 unknown_tlvs: Vec::new(),
             });
-            if !label.is_null() {
-                crate::ldp_tlv::lr_ldp_label_free(label);
-            }
             0
         },
         LR_ERR_PANIC,
     )
 }
 
+/// Queue a Label Request message (RFC 5036 §3.4.3). The `fec` handle
+/// is borrowed, not consumed: the caller keeps ownership and frees it
+/// via `lr_ldp_fec_free` when done. Returns 0 on success; the outbound
+/// PDU buffer is drained separately via
+/// [`lr_ldp_session_drain_outgoing`].
 #[no_mangle]
 pub unsafe extern "C" fn lr_ldp_session_send_label_request(
     r: lr_ldp_session_t,
@@ -508,12 +527,12 @@ pub unsafe extern "C" fn lr_ldp_session_send_label_request(
             let Some(s) = borrow_session_mut(r) else {
                 return LR_ERR_NULL;
             };
-            let Some(f) = crate::ldp_tlv::unbox_fec(fec) else {
+            let Some(f) = crate::ldp_tlv::borrow_fec(fec) else {
                 return LR_ERR_NULL;
             };
             s.send_label_request(lr_ldp::message::LabelRequestMsg {
                 message_id,
-                fec: *f,
+                fec: f.clone(),
                 hop_count: None,
                 path_vector: None,
                 unknown_tlvs: Vec::new(),
@@ -524,6 +543,13 @@ pub unsafe extern "C" fn lr_ldp_session_send_label_request(
     )
 }
 
+/// Queue a Label Release message (RFC 5036 §3.4.4). A NULL `label`
+/// releases every label for the FEC; a zero `status_code` omits
+/// the Status TLV. The `fec` and `label` handles are borrowed, not
+/// consumed: the caller keeps ownership and frees them via
+/// `lr_ldp_fec_free` / `lr_ldp_label_free` when done. Returns 0 on
+/// success; the outbound PDU buffer is drained separately via
+/// [`lr_ldp_session_drain_outgoing`].
 #[no_mangle]
 pub unsafe extern "C" fn lr_ldp_session_send_label_release(
     r: lr_ldp_session_t,
@@ -537,7 +563,7 @@ pub unsafe extern "C" fn lr_ldp_session_send_label_release(
             let Some(s) = borrow_session_mut(r) else {
                 return LR_ERR_NULL;
             };
-            let Some(f) = crate::ldp_tlv::unbox_fec(fec) else {
+            let Some(f) = crate::ldp_tlv::borrow_fec(fec) else {
                 return LR_ERR_NULL;
             };
             let label_opt = if label.is_null() {
@@ -559,14 +585,11 @@ pub unsafe extern "C" fn lr_ldp_session_send_label_release(
             };
             s.send_label_release(lr_ldp::message::LabelReleaseMsg {
                 message_id,
-                fec: *f,
+                fec: f.clone(),
                 label: label_opt,
                 status: status_opt,
                 unknown_tlvs: Vec::new(),
             });
-            if !label.is_null() {
-                crate::ldp_tlv::lr_ldp_label_free(label);
-            }
             0
         },
         LR_ERR_PANIC,
@@ -745,6 +768,67 @@ mod tests {
         let mut max_pdu: u16 = 0;
         let rc = unsafe { lr_ldp_session_negotiated(s, &raw mut keepalive, &raw mut max_pdu) };
         assert_eq!(rc, 1, "fresh session has no negotiated params yet");
+        unsafe { lr_ldp_session_free(s) };
+    }
+
+    /// The feed/send entry points borrow the `pdu` / `fec` / `label`
+    /// handles: the caller keeps ownership and frees each handle
+    /// exactly once. The Go and Python wrappers free on finalization,
+    /// so a consuming entry point would double-free every handle it
+    /// touched; the borrow contract is what makes that pattern sound.
+    #[test]
+    fn ffi_session_feed_and_send_entry_points_borrow_their_handles() {
+        use lr_core::buf::WriteBuf;
+        use lr_core::codec::Encoder;
+        use lr_ldp::message::{KeepAliveMsg, LdpCodec, LdpMessage, LdpPdu};
+        use lr_ldp::pdu::LdpId;
+
+        let s = lr_ldp_session_new(0x0a000001, 0, 0x0a000002, 0, 0, 0);
+
+        // feed_pdu borrows the pdu handle: the handle stays valid after
+        // the call (the reads below), a second feed is sound, and the
+        // caller frees the handle exactly once.
+        let pdu_val = LdpPdu {
+            version: 1,
+            sender: LdpId::new([10, 0, 0, 2], 0),
+            messages: vec![LdpMessage::KeepAlive(KeepAliveMsg { message_id: 7 })],
+        };
+        let mut bytes = [0u8; 1024];
+        let mut w = WriteBuf::new(&mut bytes);
+        let n = LdpCodec.encode(&pdu_val, &mut w).unwrap();
+        let mut pdu: crate::ldp::lr_ldp_pdu_t = std::ptr::null_mut();
+        let rc = unsafe { crate::ldp::lr_ldp_decode(bytes.as_ptr(), n, &raw mut pdu) };
+        assert_eq!(rc, 0);
+        let rc = unsafe { lr_ldp_session_feed_pdu(s, pdu, 0) };
+        assert_eq!(rc, 0);
+        assert_eq!(
+            unsafe { crate::ldp::lr_ldp_pdu_version(pdu) },
+            1,
+            "the pdu handle must stay valid after feed_pdu"
+        );
+        assert_eq!(unsafe { crate::ldp::lr_ldp_pdu_message_count(pdu) }, 1);
+        let rc = unsafe { lr_ldp_session_feed_pdu(s, pdu, 10) };
+        assert_eq!(rc, 0);
+        unsafe { crate::ldp::lr_ldp_pdu_free(pdu) };
+
+        // send_label_mapping borrows the fec and label handles: both
+        // stay valid after the call and the caller frees each once.
+        let fec = unsafe {
+            crate::ldp_tlv::lr_ldp_fec_new_prefix([10, 0, 0, 1].as_ptr(), std::ptr::null(), 24)
+        };
+        let label = crate::ldp_tlv::lr_ldp_label_new(1001);
+        let rc = unsafe { lr_ldp_session_send_label_mapping(s, 1, fec, label) };
+        assert_eq!(rc, 0);
+        assert_eq!(
+            unsafe { crate::ldp_tlv::lr_ldp_label_value(label) },
+            1001,
+            "the label handle must stay valid after send_label_mapping"
+        );
+        unsafe {
+            crate::ldp_tlv::lr_ldp_fec_free(fec);
+            crate::ldp_tlv::lr_ldp_label_free(label);
+        }
+
         unsafe { lr_ldp_session_free(s) };
     }
 

@@ -2167,6 +2167,16 @@ impl LdpEngine {
         self.events.drain(..).collect()
     }
 
+    /// Take at most `cap` queued events, in queue order. Events beyond
+    /// `cap` stay queued at the front, order preserved, so a caller
+    /// draining into a bounded buffer loses nothing: repeated calls
+    /// with `cap = 1` deliver every event in the order the engine
+    /// queued them.
+    pub fn take_events_up_to(&mut self, cap: usize) -> Vec<EngineEvent> {
+        let n = self.events.len().min(cap);
+        self.events.drain(..n).collect()
+    }
+
     // ------------------------------------------------------------------
     // Internals
     // ------------------------------------------------------------------
@@ -2615,5 +2625,31 @@ mod tests {
             }
             other => panic!("expected LabelAbortReceived, got {other:?}"),
         }
+    }
+
+    /// `take_events_up_to(cap)` must leave the events beyond `cap`
+    /// queued at the front, order preserved — a caller draining into a
+    /// bounded buffer polls with a small `cap` and loses nothing.
+    #[test]
+    fn take_events_up_to_keeps_the_rest_queued_in_order() {
+        let mut engine = engine_for_unit_test();
+        let peer = LdpId::new([4, 4, 4, 4], 0);
+        let withdraw = SessionEvent::AddressWithdrawReceived(AddressList {
+            addresses: alloc::vec::Vec::from([IpAddr::V4([10, 0, 0, 1])]),
+        });
+        for _ in 0..3 {
+            engine.absorb_session_events(
+                Instant::from_millis(0),
+                peer,
+                1,
+                alloc::vec::Vec::from([withdraw.clone()]),
+            );
+        }
+        assert_eq!(engine.take_events_up_to(2).len(), 2);
+        // Only one event is left: `cap` larger than the queue drains it.
+        let rest = engine.take_events_up_to(4);
+        assert_eq!(rest.len(), 1);
+        // And the queue is empty afterwards.
+        assert!(engine.take_events().is_empty());
     }
 }

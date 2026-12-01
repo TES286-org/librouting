@@ -64,6 +64,9 @@ for event in engine.take_events() {
     // AdjacencyUp, SessionUp(negotiated), AddressReceived,
     // MappingLearned, MappingWithdrawn, MappingReleased, ...
 }
+// take_events_up_to(cap) drains at most `cap` events and keeps the
+// rest queued, in order — the bounded-buffer poll shape the FFI
+// entry point `lr_ldp_engine_take_events` exposes.
 
 let prefix = Prefix::new_v4([198, 51, 100, 0], 24);
 engine.advertise_mapping(prefix, GenericLabel(100));
