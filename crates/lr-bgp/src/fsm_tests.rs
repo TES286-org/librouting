@@ -335,6 +335,34 @@ fn as4_old_peer_session_wire_bytes() {
     );
 }
 
+#[test]
+fn as4_legacy_session_transfers_a_full_sequence_after_prepend() {
+    let mut sender = BgpPeer::new(PeerConfig::new(
+        Asn(64512),
+        Asn(64513),
+        RouterId::from_v4([10, 0, 0, 1]),
+    ));
+    let mut legacy = PeerConfig::new(Asn(64513), Asn(64512), RouterId::from_v4([10, 0, 0, 2]));
+    legacy.asn4 = false;
+    let mut receiver = BgpPeer::new(legacy);
+    establish(&mut sender, &mut receiver);
+    let original = vec![70000; usize::from(u8::MAX)];
+    assert!(sender.advertise(&as4_route(&original)));
+    let actions = receiver.feed_bytes(&sender.drain_outgoing()).unwrap();
+    let path = actions
+        .into_iter()
+        .find_map(|action| match action {
+            BgpAction::InstallRoute(route) => {
+                crate::path::PathAttributes::from(route.attributes).as_path()
+            }
+            _ => None,
+        })
+        .expect("the legacy session must install the path");
+    assert_eq!(path.segments.len(), 2);
+    assert_eq!(path.segments[0].ases, [Asn(64512)]);
+    assert_eq!(path.segments[1].ases, vec![Asn(70000); original.len()]);
+}
+
 /// RFC 6793 §4.1: between NEW speakers the AS_PATH is 4-byte in both
 /// directions and an AS4_PATH that arrives anyway is discarded — the
 /// wire AS_PATH is the canonical path, not overridable by the

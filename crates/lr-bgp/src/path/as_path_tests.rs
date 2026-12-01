@@ -1,6 +1,88 @@
 use super::*;
 
 #[test]
+fn prepend_keeps_the_local_as_in_the_first_wire_segment() {
+    for (set, sequence, prepend) in [
+        (
+            AsPathType::Set,
+            AsPathType::Sequence,
+            AsPath::prepend as fn(&mut AsPath, Asn),
+        ),
+        (
+            AsPathType::ConfedSet,
+            AsPathType::ConfedSequence,
+            AsPath::prepend_confed,
+        ),
+    ] {
+        for (kind, len) in [(set, 2), (sequence, usize::from(u8::MAX))] {
+            let mut path = AsPath {
+                segments: vec![
+                    AsPathSegment {
+                        kind,
+                        ases: vec![Asn(64500); len],
+                    },
+                    AsPathSegment {
+                        kind: sequence,
+                        ases: vec![Asn(64501)],
+                    },
+                ],
+            };
+            let original = path.segments.clone();
+            prepend(&mut path, Asn(64512));
+            assert_eq!(
+                path.segments[0],
+                AsPathSegment {
+                    kind: sequence,
+                    ases: vec![Asn(64512)]
+                }
+            );
+            assert_eq!(path.segments[1..], original);
+            assert_eq!(AsPath::decode(&path.encode_2()), Some(path.clone()));
+            assert_eq!(AsPath::decode_4(&path.encode_4()), Some(path));
+        }
+    }
+}
+
+#[test]
+fn as4_reconstruction_keeps_confed_segments_at_the_splice() {
+    let confed = AsPathSegment {
+        kind: AsPathType::ConfedSequence,
+        ases: vec![Asn(65001), Asn(65002)],
+    };
+    let set = AsPathSegment {
+        kind: AsPathType::Set,
+        ases: vec![Asn(64501), Asn(64502)],
+    };
+    let adjacent = AsPathSegment {
+        kind: AsPathType::ConfedSet,
+        ases: vec![Asn(65003), Asn(65004)],
+    };
+    let legacy_suffix = AsPath::from_sequence([Asn(AS_TRANS)]).segments.remove(0);
+    let as4 = AsPath::from_sequence([Asn(70000)]);
+    let wire = AsPath {
+        segments: vec![
+            confed.clone(),
+            set.clone(),
+            adjacent.clone(),
+            legacy_suffix.clone(),
+        ],
+    };
+    let merged = reconcile_as4(&wire, Some(&as4));
+    assert_eq!(
+        merged.segments,
+        [confed.clone(), set, adjacent, as4.segments[0].clone()]
+    );
+    assert_eq!(merged.length(), wire.length());
+
+    let equal_length = AsPath {
+        segments: vec![confed.clone(), legacy_suffix],
+    };
+    let merged = reconcile_as4(&equal_length, Some(&as4));
+    assert_eq!(merged.segments, [confed, as4.segments[0].clone()]);
+    assert_eq!(merged.length(), equal_length.length());
+}
+
+#[test]
 fn roundtrip_2byte() {
     let mut p = AsPath::from_sequence([Asn(100), Asn(200)]);
     p.prepend(Asn(50));
