@@ -33,6 +33,45 @@ fn established_peer_with_dummy(cfg: PeerConfig, dummy_cfg: PeerConfig) -> BgpPee
     p
 }
 
+#[test]
+fn multiprotocol_updates_require_the_family_in_both_opens() {
+    let family = NlriFamily::IPV6_UNICAST;
+    let prefix = "2001:db8:1::/64".parse().unwrap();
+    let mut route = bgp_route(&[64500], [192, 0, 2, 1], [203, 0, 113, 0], 24, 0);
+    route.key = RouteKey::new(prefix, family);
+    route.next_hop = Some("2001:db8::1".parse().unwrap());
+    for (local, remote) in [(vec![family], vec![]), (vec![], vec![family])] {
+        let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_u32(1));
+        cfg.mp_families = local;
+        let mut dummy = PeerConfig::new(Asn(64513), Asn(64512), RouterId::from_u32(2));
+        dummy.mp_families = remote;
+        let mut peer = established_peer_with_dummy(cfg, dummy);
+
+        let advertised = peer.advertise(&route);
+        peer.withdraw(&[prefix], family);
+        assert!(!advertised);
+        assert!(peer.drain_outgoing().is_empty());
+    }
+}
+
+#[test]
+fn extended_next_hop_cannot_enable_multiprotocol_ipv4() {
+    let mut local = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_u32(1));
+    local.mp_families = vec![NlriFamily::IPV4_UNICAST];
+    local.extended_next_hop = vec![(1, 1, 2)];
+    let mut remote = PeerConfig::new(Asn(64513), Asn(64512), RouterId::from_u32(2));
+    remote.extended_next_hop = local.extended_next_hop.clone();
+    let mut peer = established_peer_with_dummy(local, remote);
+    assert!(peer.extended_next_hop_for(1, 1, 2));
+
+    let mut route = bgp_route(&[64500], [192, 0, 2, 1], [203, 0, 113, 0], 24, 0);
+    assert!(peer.advertise(&route));
+    assert!(!peer.drain_outgoing().is_empty());
+    route.next_hop = Some("2001:db8::1".parse().unwrap());
+    assert!(!peer.advertise(&route));
+    assert!(peer.drain_outgoing().is_empty());
+}
+
 fn bgp_route(as_path: &[u32], next_hop: [u8; 4], prefix: [u8; 4], pl: u8, origin: u32) -> Route {
     let mut attrs = PathAttributes::new();
     attrs.insert(PathAttribute::new(
@@ -900,6 +939,22 @@ fn advertise_bgpls_skips_peer_without_ls_family() {
     assert!(peer.drain_outgoing().is_empty());
 }
 
+#[cfg(feature = "bgp_ls")]
+#[test]
+fn bgp_ls_updates_require_remote_family_capability() {
+    use crate::path::bgp_ls_attr::{BgpLsAttr, BgpLsAttrTlv};
+
+    let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_u32(1));
+    cfg.mp_families = vec![NlriFamily::BGP_LS];
+    let mut peer = established_peer(cfg);
+    let nlr = [sample_bgpls_node_nlri()];
+    let attr = BgpLsAttr::new(vec![BgpLsAttrTlv::NodeFlagBits(0x01)]);
+    assert!(!peer.advertise_bgpls(&nlr));
+    assert!(!peer.advertise_bgpls_with_attr(&nlr, &attr));
+    assert!(!peer.withdraw_bgpls(&nlr));
+    assert!(peer.drain_outgoing().is_empty());
+}
+
 /// `advertise_bgpls` with an empty slice is a no-op (the daemon calls
 /// it after every diff that turns out to be all-unchanged).
 #[cfg(feature = "bgp_ls")]
@@ -1073,9 +1128,11 @@ fn ipv4_unicast_ipv6_next_hop_without_enh_is_withheld() {
 fn ipv4_unicast_ipv6_next_hop_with_enh_uses_mp_reach() {
     let cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
     let mut peer_cfg = cfg.clone();
+    peer_cfg.mp_families = vec![NlriFamily::IPV4_UNICAST];
     peer_cfg.extended_next_hop = vec![(1, 1, 2)];
     let mut dummy_cfg =
         PeerConfig::new(cfg.peer_as, cfg.local_as, RouterId::from_v4([10, 9, 9, 9]));
+    dummy_cfg.mp_families = peer_cfg.mp_families.clone();
     dummy_cfg.extended_next_hop = vec![(1, 1, 2)];
     let mut peer = established_peer_with_dummy(peer_cfg, dummy_cfg);
     assert!(peer.extended_next_hop_for(1, 1, 2));
