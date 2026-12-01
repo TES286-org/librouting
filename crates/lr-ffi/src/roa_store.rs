@@ -375,12 +375,7 @@ pub unsafe extern "C" fn lr_roa_store_add_static(
                     return LrError::Other as i32;
                 }
             };
-            // SAFETY: RoaStore is Send+Sync; the lock_roa_store borrow
-            // pattern transmutes &'static, but the embedder's destroy
-            // contract forbids racing with lr_roa_store_free.
-            let s_mut: &'static mut lr_bgp::RoaStore =
-                unsafe { &mut *(store as *const lr_bgp::RoaStore as *mut lr_bgp::RoaStore) };
-            s_mut.add_static(parsed) as i32
+            store.add_static(parsed) as i32
         },
         LrError::Panic as i32,
     )
@@ -413,9 +408,7 @@ pub unsafe extern "C" fn lr_roa_store_remove_static(
                     return LrError::Other as i32;
                 }
             };
-            let s_mut: &'static mut lr_bgp::RoaStore =
-                unsafe { &mut *(store as *const lr_bgp::RoaStore as *mut lr_bgp::RoaStore) };
-            s_mut.remove_static(&parsed) as i32
+            store.remove_static(&parsed) as i32
         },
         LrError::Panic as i32,
     )
