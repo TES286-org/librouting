@@ -253,9 +253,7 @@ fn parse_ipv6(s: &str) -> Option<[u8; 16]> {
         let mut pos = 0;
         let hextet_count = left_groups.len() - if has_quad { 1 } else { 0 };
         for g in left_groups.iter().take(hextet_count) {
-            let v = u16::from_str_radix(g, 16).ok()?;
-            out[pos] = (v >> 8) as u8;
-            out[pos + 1] = v as u8;
+            out[pos..pos + 2].copy_from_slice(&parse_hextet(g)?.to_be_bytes());
             pos += 2;
         }
         if has_quad {
@@ -272,9 +270,7 @@ fn parse_ipv6(s: &str) -> Option<[u8; 16]> {
     let mut out = [0u8; 16];
     let mut pos = 0;
     for g in &left_groups {
-        let v = parse_group(g, false)?;
-        let bytes = parse_group_to_bytes(v)?;
-        out[pos..pos + 2].copy_from_slice(&bytes);
+        out[pos..pos + 2].copy_from_slice(&parse_hextet(g)?.to_be_bytes());
         pos += 2;
     }
     pos += zeros * 2; // skip zero-filled middle
@@ -289,23 +285,18 @@ fn parse_ipv6(s: &str) -> Option<[u8; 16]> {
             out[pos..pos + 4].copy_from_slice(&quad_bytes);
             break;
         }
-        let v = parse_group(g, false)?;
-        let bytes = parse_group_to_bytes(v)?;
-        out[pos..pos + 2].copy_from_slice(&bytes);
+        out[pos..pos + 2].copy_from_slice(&parse_hextet(g)?.to_be_bytes());
         pos += 2;
     }
     Some(out)
 }
 
-fn parse_group(g: &str, _strict: bool) -> Option<u16> {
-    if g.is_empty() || g.len() > 4 {
+fn parse_hextet(g: &str) -> Option<u16> {
+    // The integer parser accepts a leading '+' and extra leading zeroes.
+    if g.len() > 4 || g.starts_with('+') {
         return None;
     }
     u16::from_str_radix(g, 16).ok()
-}
-
-fn parse_group_to_bytes(v: u16) -> Option<[u8; 2]> {
-    Some([(v >> 8) as u8, v as u8])
 }
 
 fn to_ipv6_string(b: &[u8; 16]) -> String {
@@ -839,5 +830,20 @@ mod tests {
     fn ipv4_rejects_plus_prefix() {
         assert!("+1.2.3.4".parse::<IpAddr>().is_err());
         assert!("1.2.3.4".parse::<IpAddr>().is_ok());
+    }
+
+    /// RFC 4291 §2.2 allows one to four hexadecimal digits per IPv6 group.
+    #[test]
+    fn ipv6_hextets_require_one_to_four_hex_digits() {
+        for invalid in [
+            "1:2:3:4:5:6:7:00008",
+            "1:2:3:4:5:6:7:+8",
+            "+1::",
+            "::+1",
+            "0:0:0:0:0:00000:192.0.2.1",
+        ] {
+            assert!(invalid.parse::<IpAddr>().is_err(), "{invalid}");
+        }
+        assert!("0000:00Ab:0:0:0:0:0:FFFF".parse::<IpAddr>().is_ok());
     }
 }
