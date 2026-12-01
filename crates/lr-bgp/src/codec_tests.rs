@@ -604,6 +604,62 @@ fn orf_encoder_rejects_prefix_length_above_family_ceiling() {
         .expect("a 32-bit IPv4 prefix encodes");
 }
 
+/// RFC 5292 §3 bounds Min and Max by the address family the same way
+/// it bounds Length. The decoder already flags a violation as
+/// `OrfAction::Unknown` (RFC 5291 §6 removes the entry); the encoder
+/// holds the other half of the contract and never emits one.
+#[test]
+fn orf_encoder_rejects_min_max_above_family_ceiling() {
+    use crate::message::route_refresh::{
+        AddressPrefixOrf, OrfAction, OrfEntry, OrfList, OrfRefresh, OrfWhenToRefresh,
+    };
+    use lr_core::addr::Prefix;
+    use lr_core::error::EncodeError;
+
+    let refresh_with = |min_len: u8, max_len: u8| RouteRefresh {
+        family: NlriFamily::IPV4_UNICAST,
+        subtype: crate::message::RouteRefreshSubtype::Normal,
+        orf: Some(OrfRefresh {
+            when: OrfWhenToRefresh::Immediate,
+            lists: vec![OrfList {
+                orf_type: OrfList::ADDRESS_PREFIX,
+                entries: vec![OrfEntry::AddressPrefix(AddressPrefixOrf {
+                    sequence: 1,
+                    action: OrfAction::Add,
+                    permit: true,
+                    prefix: Prefix::new_v4([10, 0, 0, 0], 24),
+                    min_len,
+                    max_len,
+                })],
+            }],
+        }),
+    };
+    let codec = BgpCodec::new();
+    for (min_len, max_len) in [(40, 0), (0, 40), (40, 40)] {
+        let err = codec
+            .encode_vec(&BgpMessage::RouteRefresh(refresh_with(min_len, max_len)))
+            .expect_err("an ORF entry with Min/Max above the family ceiling must fail");
+        assert!(
+            matches!(err, EncodeError::InvalidValue(_)),
+            "expected InvalidValue, got {err:?}"
+        );
+    }
+    // Min above Max (both specified) is a semantic violation the
+    // decoder also rejects — the encoder must not produce it either.
+    let err = codec
+        .encode_vec(&BgpMessage::RouteRefresh(refresh_with(30, 28)))
+        .expect_err("an ORF entry with Min above Max must fail");
+    assert!(
+        matches!(err, EncodeError::InvalidValue(_)),
+        "expected InvalidValue, got {err:?}"
+    );
+    // The ceiling values themselves stay encodable, and Min = Max is
+    // a legitimate "exactly this length" filter (RFC 5292 §3).
+    codec
+        .encode_vec(&BgpMessage::RouteRefresh(refresh_with(32, 32)))
+        .expect("Min = Max = the family ceiling encodes");
+}
+
 /// RFC 5291 §4: an ORF type this implementation does not understand is
 /// preserved as one raw block so it can be ignored without guessing at
 /// its entry layout.

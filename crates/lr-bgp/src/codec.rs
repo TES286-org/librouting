@@ -1013,6 +1013,24 @@ fn encode_orf_entry(
             "orf prefix length exceeds the address family ceiling",
         ));
     }
+    // RFC 5292 §3 bounds Min and Max by the family the same way it
+    // bounds Length, and the decoder marks an entry that violates the
+    // bounds as `OrfAction::Unknown` (RFC 5291 §6 removes it). The
+    // encoder holds the other half of that contract: it never emits an
+    // entry its own decoder would drop — `min_len`/`max_len` are
+    // fixed-width fields, so an out-of-range value desynchronises
+    // nothing, but a peer still has to reject the entry, and an
+    // operator should hear about it at the producer instead.
+    if value.min_len > max_len || value.max_len > max_len {
+        return Err(EncodeError::InvalidValue(
+            "orf min/max length exceeds the address family ceiling",
+        ));
+    }
+    if value.min_len != 0 && value.max_len != 0 && value.min_len > value.max_len {
+        return Err(EncodeError::InvalidValue(
+            "orf min length exceeds max length",
+        ));
+    }
     out.extend_from_slice(&value.sequence.to_be_bytes());
     out.push(value.min_len);
     out.push(value.max_len);
