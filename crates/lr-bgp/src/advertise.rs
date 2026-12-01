@@ -35,6 +35,29 @@ use lr_core::nlri::NlriFamily;
 use lr_core::rib::Route;
 
 impl BgpPeer {
+    /// RFC 4760 §8: both speakers advertise the MP address family.
+    fn multiprotocol_family_active(&self, family: NlriFamily) -> bool {
+        self.cfg.mp_families.contains(&family)
+            && self
+                .peer_capabilities()
+                .iter()
+                .any(|cap| cap.as_multiprotocol() == Some((family.afi, family.safi)))
+    }
+
+    fn update_family_active(&self, family: NlriFamily) -> bool {
+        if family == NlriFamily::IPV4_UNICAST {
+            self.cfg.ipv4_unicast_active()
+        } else {
+            self.multiprotocol_family_active(family)
+        }
+    }
+
+    /// RFC 8950 §4: next-hop encoding does not enable an address family.
+    fn ipv4_over_ipv6_active(&self) -> bool {
+        self.extended_next_hop_for(1, 1, 2)
+            && self.multiprotocol_family_active(NlriFamily::IPV4_UNICAST)
+    }
+
     /// Advertise a route to this peer. Applies egress rules, encodes the
     /// UPDATE and appends it to the outbound buffer. Returns `false` (and
     /// sends nothing) when the route is not advertisable to this peer —
@@ -88,16 +111,7 @@ impl BgpPeer {
         originator_bgp_id: Option<RouterId>,
         origin_is_rr_client: bool,
     ) -> bool {
-        if !self.is_established() {
-            return false;
-        }
-        // FRR `no bgp default ipv4-unicast`: a peer not activated
-        // for IPv4 unicast must not receive IPv4 NLRI — neither the
-        // legacy section nor the RFC 5549 ENH MP_REACH form. Returning
-        // `false` here makes the router skip the Adj-RIB-Out entry, so
-        // the peer sees nothing for the family (matches FRR's "the
-        // neighbor is not activated for IPv4 unicast" behaviour).
-        if route.key.family == NlriFamily::IPV4_UNICAST && !self.cfg.ipv4_unicast_active() {
+        if !self.is_established() || !self.update_family_active(route.key.family) {
             return false;
         }
         let topo = self.cfg.compute_topology();
@@ -247,8 +261,8 @@ impl BgpPeer {
             .or_else(|| attrs.next_hop().map(|n| n.to_ip()));
         if topo.role.rewrites_next_hop() && !topo.rs_client {
             if let Some(local) = self.cfg.local_address {
-                let enh_ipv4_over_v6 = route.key.family == NlriFamily::IPV4_UNICAST
-                    && self.extended_next_hop_for(1, 1, 2);
+                let enh_ipv4_over_v6 =
+                    route.key.family == NlriFamily::IPV4_UNICAST && self.ipv4_over_ipv6_active();
                 match (local, route.key.family, enh_ipv4_over_v6) {
                     // IPv6 NLRI with an IPv6 local source: next-hop-self
                     // rewrites the MP_REACH next-hop to the local IPv6.
@@ -458,8 +472,8 @@ impl BgpPeer {
         // NEXT_HOP attribute even with ENH negotiated, so MP_REACH is the
         // interoperable form.
         let enh_ipv4_over_v6 = family == NlriFamily::IPV4_UNICAST
-            && self.extended_next_hop_for(1, 1, 2)
-            && matches!(next_hop, Some(lr_core::addr::IpAddr::V6(_)));
+            && matches!(next_hop, Some(lr_core::addr::IpAddr::V6(_)))
+            && self.ipv4_over_ipv6_active();
         if enh_ipv4_over_v6 {
             // The `enh_ipv4_over_v6` guard above narrows `next_hop` to
             // `Some(IpAddr::V6(_))`; `let`-`else` makes the proof local
@@ -540,15 +554,7 @@ impl BgpPeer {
     /// entry carries the RFC 7911 path identifier it was advertised under
     /// (0 in single-path mode, where the identifier is simply not encoded).
     pub fn withdraw_paths(&mut self, entries: &[Nlri], family: NlriFamily) {
-        if !self.is_established() {
-            return;
-        }
-        // FRR `no bgp default ipv4-unicast`: a peer not activated
-        // for IPv4 unicast must not have IPv4 withdrawals sent to it —
-        // since the advertise() side already refused to send the routes,
-        // a withdrawal would be a no-op anyway. Skip to keep the wire
-        // clean.
-        if family == NlriFamily::IPV4_UNICAST && !self.cfg.ipv4_unicast_active() {
+        if !self.is_established() || !self.update_family_active(family) {
             return;
         }
         let mut update = Update::new();
@@ -589,8 +595,7 @@ impl BgpPeer {
         // via MP_UNREACH (the legacy `withdrawn` field would not match the
         // original MP_REACH advertisement for a peer that tracks routes by
         // the MP-BGP family).
-        let enh_ipv4_over_v6 =
-            family == NlriFamily::IPV4_UNICAST && self.extended_next_hop_for(1, 1, 2);
+        let enh_ipv4_over_v6 = family == NlriFamily::IPV4_UNICAST && self.ipv4_over_ipv6_active();
         match family {
             NlriFamily::IPV4_UNICAST if !enh_ipv4_over_v6 => {
                 update.withdrawn.extend_from_slice(entries)
@@ -618,16 +623,7 @@ impl BgpPeer {
     /// The session must be Established and MP families must be
     /// configured locally and advertised in the peer's OPEN.
     pub fn send_end_of_rib_for(&mut self, family: NlriFamily) {
-        let active = if family == NlriFamily::IPV4_UNICAST {
-            self.cfg.ipv4_unicast_active()
-        } else {
-            self.cfg.mp_families.contains(&family)
-                && self
-                    .peer_capabilities()
-                    .iter()
-                    .any(|cap| cap.as_multiprotocol() == Some((family.afi, family.safi)))
-        };
-        if !self.is_established() || !active {
+        if !self.is_established() || !self.update_family_active(family) {
             return;
         }
         let mut update = Update::new();
@@ -662,7 +658,7 @@ impl BgpPeer {
         if !self.is_established() || added.is_empty() {
             return false;
         }
-        if !self.cfg.mp_families.contains(&NlriFamily::BGP_LS) {
+        if !self.multiprotocol_family_active(NlriFamily::BGP_LS) {
             return false;
         }
         let body = encode_bgpls_mp_reach(added);
@@ -686,7 +682,7 @@ impl BgpPeer {
         if !self.is_established() || removed.is_empty() {
             return false;
         }
-        if !self.cfg.mp_families.contains(&NlriFamily::BGP_LS) {
+        if !self.multiprotocol_family_active(NlriFamily::BGP_LS) {
             return false;
         }
         let body = encode_bgpls_mp_unreach(removed);
@@ -724,7 +720,7 @@ impl BgpPeer {
         if !self.is_established() || added.is_empty() || attr.is_empty() {
             return false;
         }
-        if !self.cfg.mp_families.contains(&NlriFamily::BGP_LS) {
+        if !self.multiprotocol_family_active(NlriFamily::BGP_LS) {
             return false;
         }
         let body = encode_bgpls_mp_reach(added);

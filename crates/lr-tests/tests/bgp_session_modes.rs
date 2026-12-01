@@ -63,6 +63,75 @@ const V6_GUA_B: [u8; 16] = [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 const V6_LL_A: [u8; 16] = [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
 const V6_LL_B: [u8; 16] = [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2];
 
+#[test]
+fn steady_state_exports_only_negotiated_multiprotocol_families() {
+    let v6_family = NlriFamily::IPV6_UNICAST;
+    let mut sender = DefaultRouter::new();
+    let mut v4_only = DefaultRouter::new();
+    let mut dual_stack = DefaultRouter::new();
+    let (to_v4, v4_session) = (
+        sender
+            .add_session(
+                SessionConfig::bgp(Asn(64512), Asn(64513), V4_ROUTER_ID_A)
+                    .with_mp_families(vec![v6_family])
+                    .with_mrai_ms(0),
+            )
+            .unwrap(),
+        v4_only
+            .add_session(SessionConfig::bgp(Asn(64513), Asn(64512), V4_ROUTER_ID_B))
+            .unwrap(),
+    );
+    let (to_dual, dual_session) = (
+        sender
+            .add_session(
+                SessionConfig::bgp(Asn(64512), Asn(64514), V4_ROUTER_ID_A)
+                    .with_mp_families(vec![v6_family])
+                    .with_mrai_ms(0),
+            )
+            .unwrap(),
+        dual_stack
+            .add_session(
+                SessionConfig::bgp(Asn(64514), Asn(64512), V4_ROUTER_ID_B)
+                    .with_mp_families(vec![v6_family]),
+            )
+            .unwrap(),
+    );
+    sender.start_session(to_v4).unwrap();
+    sender.start_session(to_dual).unwrap();
+    v4_only.start_session(v4_session).unwrap();
+    dual_stack.start_session(dual_session).unwrap();
+    pump(&mut sender, to_v4, &mut v4_only, v4_session);
+    pump(&mut sender, to_dual, &mut dual_stack, dual_session);
+    assert_established(&sender, to_v4, "IPv4 peer");
+    assert_established(&sender, to_dual, "dual-stack peer");
+
+    sender.originate(
+        "192.0.2.0/24".parse().unwrap(),
+        Some(IpAddr::V4([192, 0, 2, 1])),
+    );
+    pump(&mut sender, to_v4, &mut v4_only, v4_session);
+    pump(&mut sender, to_dual, &mut dual_stack, dual_session);
+    assert_eq!(v4_only.rib_len(), 1);
+    assert_eq!(dual_stack.rib_len(), 1);
+
+    let key = sender.originate_family(
+        "2001:db8:1::/64".parse().unwrap(),
+        v6_family,
+        Some(IpAddr::V6(V6_GUA_A)),
+    );
+    assert!(sender.drain_output(to_v4).is_empty());
+    pump(&mut sender, to_dual, &mut dual_stack, dual_session);
+    assert!(dual_stack
+        .rib_snapshot()
+        .iter()
+        .any(|route| route.key == key));
+
+    sender.unoriginate(&key);
+    assert!(sender.drain_output(to_v4).is_empty());
+    pump(&mut sender, to_dual, &mut dual_stack, dual_session);
+    assert_eq!(dual_stack.rib_len(), 1);
+}
+
 // =============================================================================
 // Mode 1 — Standard dual-stack (two independent BGP sessions: v4 + v6)
 // =============================================================================

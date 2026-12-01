@@ -206,6 +206,12 @@ max-prefix, are in [`../examples/`](../examples/).
   empty MP_UNREACH_NLRI. Embedders driving a peer directly can call
   `BgpPeer::send_end_of_rib_for(family)` or the C ABI
   `lr_bgp_peer_send_end_of_rib` after sending that family's table.
+- **Multiprotocol egress** (RFC 4760 §8). Both OPEN messages must
+  advertise the family before the peer sends multiprotocol
+  announcements, withdrawals, or End-of-RIB markers, including BGP-LS
+  UPDATEs. Classic IPv4 unicast follows the local IPv4 activation
+  setting. An IPv6 next hop for IPv4 unicast also requires the
+  negotiated Extended Next Hop tuple (RFC 8950 §4).
 - **Aggregation** (RFC 4271 §9.2.2.2). `add_aggregate(prefix)`
   originates the aggregate while a more specific is in the Loc-RIB, with
   an empty AS_PATH, ATOMIC_AGGREGATE and AGGREGATOR, and withdraws it
