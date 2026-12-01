@@ -82,8 +82,10 @@ import and export pipeline reads. `role_override` and `confederation`
 Best-path selection is a pure function over a route slice; `multipath`
 returns `Option<Vec<&Route>>` — `None` only for an empty input,
 otherwise the best path and its equal-cost peers, capped at
-`cfg.multipath`. `rank` is the full best-first ordering, which is what
-Add-Path advertises from:
+`cfg.multipath`. The members come back best-first: the first one is
+the path `select` returns, and the cap keeps the best of the
+equal-cost candidates. `rank` is the full best-first ordering, which
+is what Add-Path advertises from:
 
 ```rust
 use lr_bgp::best_path::{BestPath, BestPathConfig};

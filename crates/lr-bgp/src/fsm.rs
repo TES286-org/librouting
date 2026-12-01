@@ -1397,14 +1397,40 @@ impl BgpPeer {
             }
             (BgpState::Connect, BgpEvent::TimerConnectRetry) => BgpState::Active,
             (BgpState::OpenSent, BgpEvent::Message(BgpMessage::Open(_))) => {
-                let open = if let BgpEvent::Message(BgpMessage::Open(ref o)) = ev {
-                    o.clone()
+                // RFC 4271 §8.2.2: an OPEN in OpenSent is the normal
+                // transition — but only the first. A second one is a
+                // duplicate of an already-processed OPEN, the same
+                // Finite State Machine Error the OpenConfirm and
+                // Established arms below raise. The only way to still
+                // be in OpenSent after accepting an OPEN is the BFD
+                // strict-mode gate holding the handshake
+                // (draft-ietf-idr-bgp-bfd-strict-mode-19 §8.5.1), and
+                // `bfd_pending` is set exactly for that hold — cleared
+                // the moment the gate releases (leave_bfd_pending) or
+                // tears the session down (bfd_down_close, reset), so
+                // it is the precise duplicate marker: a teardown that
+                // leaves `peer_bgp_id` set (bfd_down_close does not
+                // clear it) must not poison the next incarnation's
+                // first OPEN into an error. Re-running the normal arm
+                // on a duplicate would redo the whole negotiation —
+                // capabilities, timers, the exchange-plane replay
+                // window — on a message the peer had no cause to
+                // retransmit.
+                if self.bfd_pending {
+                    self.enqueue_notification(BgpErrorCode::FsmError, 0);
+                    self.established = false;
+                    my_actions.push(BgpAction::Close);
+                    BgpState::Idle
                 } else {
-                    unreachable!()
-                };
-                let (s, a) = self.handle_open_in_opensent(&open);
-                my_actions.extend(a);
-                s
+                    let open = if let BgpEvent::Message(BgpMessage::Open(ref o)) = ev {
+                        o.clone()
+                    } else {
+                        unreachable!()
+                    };
+                    let (s, a) = self.handle_open_in_opensent(&open);
+                    my_actions.extend(a);
+                    s
+                }
             }
             (BgpState::OpenConfirm, BgpEvent::Message(BgpMessage::Keepalive(_))) => {
                 self.established = true;

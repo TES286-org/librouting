@@ -152,25 +152,49 @@ impl BestPath {
     /// BGP Identifiers — neither difference may deny multipath
     /// eligibility or eBGP ECMP would never form across a dual-homed
     /// pair.
+    ///
+    /// The members come back **best-first** — the same full `compare`
+    /// order [`rank`](Self::rank) produces — and the first member is
+    /// always the path [`select`](Self::select) picks. The members tie
+    /// on every multipath step, so the order is decided by the
+    /// tiebreakers that survive them (ORIGINATOR_ID, CLUSTER_LIST,
+    /// peer id) — a consumer that installs, exports or just displays
+    /// the set may treat the first member as the best path without
+    /// re-running the selection. This mirrors FRR's multipath walk:
+    /// its path list is kept best-first and `bgp_maximum_pathes`
+    /// collects the first `maximum-paths` eligible members starting
+    /// from the best, so the selected best path is always in (and
+    /// first of) the set.
     pub fn multipath<'a>(routes: &'a [Route], cfg: &BestPathConfig) -> Option<Vec<&'a Route>> {
         let best = Self::select(routes, cfg)?;
         if cfg.multipath <= 1 {
             return Some(vec![best]);
         }
+        // Collect every equal-cost member first, then order and cap.
+        // Collecting under the cap could stop the walk before `best`
+        // itself was reached — the input order is arbitrary, and `best`
+        // is only guaranteed to be *somewhere* in it — so the capped
+        // set could miss the very path `select` picked and install an
+        // inferior member in its place.
         let mut out: Vec<&Route> = Vec::new();
         for r in routes {
             if Self::compare_multipath(r, best, cfg) == Ordering::Equal
                 && (cfg.multipath_relax || Self::same_neighbor(r, best))
             {
                 out.push(r);
-                if out.len() as u32 >= cfg.multipath {
-                    break;
-                }
             }
         }
         if out.is_empty() {
             out.push(best);
         }
+        // Best-first: the collection pass walks the input order, and
+        // nothing in it tracks the selection order. `compare` is a
+        // total order (the peer-id/ip step never ties two distinct
+        // routes), so the sort is deterministic, the first member is
+        // the same route `select` picked, and the cap keeps the best
+        // members rather than whichever tied first in input order.
+        out.sort_by(|a, b| Self::compare(a, b, cfg));
+        out.truncate(cfg.multipath as usize);
         Some(out)
     }
 
@@ -220,6 +244,9 @@ impl BestPath {
 
     /// Multipath with tiering and stale exclusion (issue #99 §Recovery:
     /// 'Stale paths are excluded from ECMP until re-admitted').
+    /// The members come back best-first like [`Self::multipath`]; a
+    /// stale best path is excluded from the walk, so the first member
+    /// is the best of the non-stale eligible paths.
     pub fn multipath_tiered<'a>(
         routes: &'a [Route],
         cfg: &BestPathConfig,
@@ -228,6 +255,10 @@ impl BestPath {
         if cfg.multipath <= 1 {
             return Some(vec![best]);
         }
+        // Collect every non-stale equal-cost member first, then order
+        // and cap — same shape as [`Self::multipath`], so the cap
+        // keeps the best members rather than whichever tied first in
+        // input order.
         let mut out: Vec<&Route> = Vec::new();
         for r in routes {
             let attrs: PathAttributes = r.attributes.clone().into();
@@ -238,14 +269,17 @@ impl BestPath {
                 && (cfg.multipath_relax || Self::same_neighbor(r, best))
             {
                 out.push(r);
-                if out.len() as u32 >= cfg.multipath {
-                    break;
-                }
             }
         }
         if out.is_empty() {
             out.push(best);
         }
+        // Best-first: `compare` is a total order (the peer-id/ip step
+        // never ties two distinct routes), so the sort is
+        // deterministic and the first member is the best of the
+        // collected set.
+        out.sort_by(|a, b| Self::compare(a, b, cfg));
+        out.truncate(cfg.multipath as usize);
         Some(out)
     }
 
@@ -852,6 +886,75 @@ mod tests {
         let routes = [learned.clone(), other];
         let paths = BestPath::multipath(&routes, &cfg).unwrap();
         assert_eq!(paths.len(), 2);
+    }
+
+    /// The multipath set comes back best-first: the members tie on
+    /// every multipath step, and the surviving tiebreakers (peer id
+    /// here) order them the same way `select` picks the winner. The
+    /// collection pass used to return the input order, so a consumer
+    /// that treated the first member as the best path (the natural
+    /// reading, and what `rank` and `select` both guarantee) got an
+    /// arbitrary member instead.
+    #[test]
+    fn multipath_members_come_back_best_first() {
+        let cfg = BestPathConfig {
+            multipath: 8,
+            multipath_relax: true,
+            ..BestPathConfig::default()
+        };
+        // Three equal-cost learned paths from peers 3, 1 and 2 — the
+        // input order is deliberately not the selection order.
+        let routes = [
+            route_with_attrs_many(&[(2, vec![2, 1, 0, 0, 100])], 3),
+            route_with_attrs_many(&[(2, vec![2, 1, 0, 0, 100])], 1),
+            route_with_attrs_many(&[(2, vec![2, 1, 0, 0, 100])], 2),
+        ];
+        let best = BestPath::select(&routes, &cfg).unwrap();
+        assert_eq!(best.origin.peer, 1, "lowest peer id wins the tie");
+        let mp = BestPath::multipath(&routes, &cfg).unwrap();
+        assert_eq!(mp.len(), 3);
+        let peers: Vec<u64> = mp.iter().map(|r| r.origin.peer).collect();
+        assert_eq!(peers, vec![1, 2, 3], "members are best-first");
+        assert_eq!(
+            mp[0].key, best.key,
+            "the first member is the route select() picked"
+        );
+        assert_eq!(mp[0].origin.peer, best.origin.peer);
+    }
+
+    /// The multipath cap keeps the best members, not whichever tied
+    /// first in input order: with more equal-cost paths than the
+    /// `multipath` budget and the selection winner late in the input,
+    /// the collection walk used to fill the budget before reaching it
+    /// and the returned set missed the very path `select` picked.
+    /// FRR's walk starts at the best path of its best-first ordered
+    /// list, so the selected winner is always in (and first of) the
+    /// capped set.
+    #[test]
+    fn multipath_cap_keeps_the_selected_best() {
+        let cfg = BestPathConfig {
+            multipath: 2,
+            multipath_relax: true,
+            ..BestPathConfig::default()
+        };
+        // Four equal-cost paths; the selection winner (lowest peer id)
+        // is deliberately last in the input.
+        let routes = [
+            route_with_attrs_many(&[(2, vec![2, 1, 0, 0, 100])], 4),
+            route_with_attrs_many(&[(2, vec![2, 1, 0, 0, 100])], 3),
+            route_with_attrs_many(&[(2, vec![2, 1, 0, 0, 100])], 2),
+            route_with_attrs_many(&[(2, vec![2, 1, 0, 0, 100])], 1),
+        ];
+        let best = BestPath::select(&routes, &cfg).unwrap();
+        assert_eq!(best.origin.peer, 1);
+        let mp = BestPath::multipath(&routes, &cfg).unwrap();
+        assert_eq!(mp.len(), 2, "the set is capped at the budget");
+        let peers: Vec<u64> = mp.iter().map(|r| r.origin.peer).collect();
+        assert_eq!(
+            peers,
+            vec![1, 2],
+            "the cap keeps the selected best and the next-best tie"
+        );
     }
 
     /// RFC 4271 §9.1.2.2 step (c)(1): LOCAL_PREF is compared for every
