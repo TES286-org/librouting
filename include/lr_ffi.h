@@ -13286,22 +13286,63 @@ int32_t lr_ldp_session_transport_closed(lr_ldp_session_t r);
  */
 int32_t lr_ldp_session_shutdown(lr_ldp_session_t r, uint64_t now_ms);
 
+/**
+ * Drive the FSM with a received, decoded PDU (RFC 5036 §2.5.4 —
+ * every message the peer sent rides the session's receive path).
+ * `now_ms` is the wall-clock millisecond timestamp. The `pdu`
+ * handle is borrowed, not consumed: the caller keeps ownership and
+ * frees it via `lr_ldp_pdu_free` when done. Returns 0 on success;
+ * the outbound PDU buffer is drained separately via
+ * [`lr_ldp_session_drain_outgoing`].
+ */
 int32_t lr_ldp_session_feed_pdu(lr_ldp_session_t r, lr_ldp_pdu_t pdu, uint64_t now_ms);
 
+/**
+ * Queue a Label Mapping message (RFC 5036 §3.4.1). The `fec` and
+ * `label` handles are borrowed, not consumed: the caller keeps
+ * ownership and frees them via `lr_ldp_fec_free` /
+ * `lr_ldp_label_free` when done. Returns 0 on success; the outbound
+ * PDU buffer is drained separately via
+ * [`lr_ldp_session_drain_outgoing`].
+ */
 int32_t lr_ldp_session_send_label_mapping(lr_ldp_session_t r,
                                           uint32_t message_id,
                                           lr_ldp_fec_t fec,
                                           lr_ldp_label_t label);
 
+/**
+ * Queue a Label Withdraw message (RFC 5036 §3.4.2). A NULL `label`
+ * withdraws every label for the FEC. The `fec` and `label` handles
+ * are borrowed, not consumed: the caller keeps ownership and frees
+ * them via `lr_ldp_fec_free` / `lr_ldp_label_free` when done.
+ * Returns 0 on success; the outbound PDU buffer is drained
+ * separately via [`lr_ldp_session_drain_outgoing`].
+ */
 int32_t lr_ldp_session_send_label_withdraw(lr_ldp_session_t r,
                                            uint32_t message_id,
                                            lr_ldp_fec_t fec,
                                            lr_ldp_label_t label);
 
+/**
+ * Queue a Label Request message (RFC 5036 §3.4.3). The `fec` handle
+ * is borrowed, not consumed: the caller keeps ownership and frees it
+ * via `lr_ldp_fec_free` when done. Returns 0 on success; the outbound
+ * PDU buffer is drained separately via
+ * [`lr_ldp_session_drain_outgoing`].
+ */
 int32_t lr_ldp_session_send_label_request(lr_ldp_session_t r,
                                           uint32_t message_id,
                                           lr_ldp_fec_t fec);
 
+/**
+ * Queue a Label Release message (RFC 5036 §3.4.4). A NULL `label`
+ * releases every label for the FEC; a zero `status_code` omits
+ * the Status TLV. The `fec` and `label` handles are borrowed, not
+ * consumed: the caller keeps ownership and frees them via
+ * `lr_ldp_fec_free` / `lr_ldp_label_free` when done. Returns 0 on
+ * success; the outbound PDU buffer is drained separately via
+ * [`lr_ldp_session_drain_outgoing`].
+ */
 int32_t lr_ldp_session_send_label_release(lr_ldp_session_t r,
                                           uint32_t message_id,
                                           lr_ldp_fec_t fec,
