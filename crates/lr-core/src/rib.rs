@@ -139,3 +139,31 @@ pub struct Route {
     /// through.
     pub tag: Option<u32>,
 }
+
+impl Route {
+    /// Whether `self` and `other` describe the same path: every field
+    /// but `age_ms`, the arrival timestamp.
+    ///
+    /// The RIB differentials compare paths with this, so a re-arrival
+    /// with unchanged attributes is a no-op — FRR's `bgp_update` takes
+    /// the same shape: an unchanged route re-enters neither the
+    /// decision-process events nor Adj-RIB-Out. `age_ms` is excluded
+    /// because every re-import refreshes it (a soft reconfiguration,
+    /// a live re-announcement of an unchanged route), so including it
+    /// in the identity would make every unchanged re-arrival look like
+    /// a change.
+    ///
+    /// `path_id` stays in the identity: a peer's Add-Path identifier
+    /// (RFC 7911) distinguishes paths, and egress slot assignment
+    /// happens on clones after this comparison.
+    pub fn same_path(&self, other: &Route) -> bool {
+        self.key == other.key
+            && self.origin == other.origin
+            && self.protocol == other.protocol
+            && self.preference == other.preference
+            && self.next_hop == other.next_hop
+            && self.attributes == other.attributes
+            && self.path_id == other.path_id
+            && self.tag == other.tag
+    }
+}

@@ -3395,7 +3395,16 @@ impl DefaultRouter {
         }
         let new_best = ranked[0].clone();
         self.loc_rib.install_set(key, ranked.clone());
-        if old_best.as_ref() != Some(&new_best) {
+        // The best-path change detector is `Route::same_path`, not
+        // `==`: every re-import refreshes `age_ms` (a soft
+        // reconfiguration, a live re-announcement), and an unchanged
+        // re-arrival must not re-fire `RouteInstalled`, re-redistribute
+        // or re-monitor — FRR's `bgp_update` re-enters nothing for an
+        // unchanged route.
+        if old_best
+            .as_ref()
+            .is_none_or(|old| !old.same_path(&new_best))
+        {
             self.pending_events
                 .push(RouterEvent::RouteInstalled(new_best.clone()));
             self.redistribute_route(&new_best);
@@ -3532,7 +3541,9 @@ impl DefaultRouter {
 
     /// Whether two entries are the same BGP path for export purposes.
     /// Egress assigns a per-session path identifier to a clone, so the
-    /// identifier itself is not part of the identity.
+    /// identifier itself is not part of the identity; `age_ms` is not
+    /// either — it is an arrival timestamp, never wire content, and a
+    /// re-import refreshes it (see `Route::same_path`).
     fn same_export_path(a: &Route, b: &Route) -> bool {
         a.key == b.key
             && a.origin == b.origin
@@ -3541,7 +3552,6 @@ impl DefaultRouter {
             && a.next_hop == b.next_hop
             && a.attributes == b.attributes
             && a.tag == b.tag
-            && a.age_ms == b.age_ms
     }
 
     /// Per-session slice of [`Self::export_selection`]: the (advertise,
@@ -3692,7 +3702,12 @@ impl DefaultRouter {
         for (id, cur) in &current {
             match desired.iter().find(|r| r.path_id == *id) {
                 None => withdraw_ids.push(*id),
-                Some(new) if new == cur => {}
+                // `same_path`, not `==`: a re-arrival with unchanged
+                // attributes refreshes only `age_ms`, and re-advertising
+                // an unchanged path to every established peer is exactly
+                // what FRR's Adj-RIB-Out diff (its `bgp_update` walk)
+                // never does.
+                Some(new) if new.same_path(cur) => {}
                 Some(new) => advertise.push(new.clone()),
             }
         }

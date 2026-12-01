@@ -140,9 +140,10 @@ impl BestPath {
     }
 
     /// Select the best route and all equal-cost paths up to `cfg.multipath`.
-    /// "Equal cost" means the decision steps through the IGP metric tie
-    /// (LOCAL_PREF, AS_PATH length, ORIGIN, MED, eBGP/iBGP, IGP metric,
-    /// cluster-list) — FRR's `paths_eq` determination, which its route
+    /// "Equal cost" means the decision steps through the cluster-list tie
+    /// (LOCAL_PREF, local origination, AS_PATH length, ORIGIN, MED,
+    /// eBGP/iBGP, IGP metric, NEXT_HOP self, cluster-list) — FRR's
+    /// `paths_eq` determination, which its route
     /// selection computes at the maximum-path step (its step 12) while the
     /// router-id and peer-address steps run after and only ORDER the
     /// candidates. Both of those last tiebreakers are therefore allowed to

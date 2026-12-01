@@ -3097,6 +3097,191 @@ fn soft_reconfig_inbound_reapplies_the_safety_net() {
     );
 }
 
+/// Count the UPDATE frames in a drained BGP output stream (RFC 4271
+/// §4.1 message type 2). KEEPALIVEs and NOTIFICATIONs pass by.
+fn count_update_frames(bytes: &[u8]) -> usize {
+    let mut i = 0;
+    let mut updates = 0;
+    while i + 19 <= bytes.len() {
+        let len = u16::from_be_bytes([bytes[i + 16], bytes[i + 17]]) as usize;
+        if len < 19 || i + len > bytes.len() {
+            break;
+        }
+        if bytes[i + 18] == 2 {
+            updates += 1;
+        }
+        i += len;
+    }
+    updates
+}
+
+/// A soft reconfiguration whose import policy did not change is a
+/// no-op downstream: FRR's `clear soft in` feeds the retained routes
+/// back through `bgp_update`, which re-enters nothing for a route
+/// with unchanged attributes. Regression: the arrival age took part
+/// in the Loc-RIB best-path and Adj-RIB-Out differentials, so the age
+/// refresh alone re-fired `RouteInstalled` and re-advertised the whole
+/// table toward every established peer.
+#[test]
+fn soft_reconfig_with_unchanged_policy_is_a_wire_noop() {
+    // A learns from B and re-advertises to C.
+    let mut a = DefaultRouter::new();
+    let mut b = DefaultRouter::new();
+    let mut c = DefaultRouter::new();
+    let ab = a
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]))
+                .with_mrai_ms(0),
+        )
+        .unwrap();
+    let ba = b
+        .add_session(
+            SessionConfig::bgp(Asn(64513), Asn(64512), RouterId::from_v4([10, 0, 0, 2]))
+                .with_mrai_ms(0),
+        )
+        .unwrap();
+    let ac = a
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64514), RouterId::from_v4([10, 0, 0, 1]))
+                .with_mrai_ms(0),
+        )
+        .unwrap();
+    let ca = c
+        .add_session(
+            SessionConfig::bgp(Asn(64514), Asn(64512), RouterId::from_v4([10, 0, 0, 3]))
+                .with_mrai_ms(0),
+        )
+        .unwrap();
+    a.set_session_soft_reconfig_inbound(ab, true).unwrap();
+    establish(&mut a, ab, &mut b, ba);
+    establish(&mut a, ac, &mut c, ca);
+    // Clear the End-of-RIB marker each establishment leaves in the
+    // output, so every later drain counts only fresh UPDATEs.
+    let _ = a.drain_output(ac);
+    b_advertise_to_a(&mut a, ab, &mut b, ba);
+    // The route crossed A to C.
+    let first_hop = a.drain_output(ac);
+    assert_eq!(
+        count_update_frames(&first_hop),
+        1,
+        "C receives the route once"
+    );
+    c.feed_input(ca, &first_hop).unwrap();
+    assert_eq!(c.rib_len(), 1);
+    // Clear the decision-process event backlog from the first import.
+    let _ = a.poll_events();
+    // Advance the clock so the re-import's age refresh is visible
+    // (the import and the re-import no longer share an age).
+    a.tick(Instant(1_000));
+    let n = a.soft_reconfig_inbound(ab).unwrap();
+    assert_eq!(n, 1, "the route was re-evaluated");
+    assert_eq!(a.rib_len(), 1);
+    // No UPDATE goes back out toward C...
+    let re_export = a.drain_output(ac);
+    assert_eq!(
+        count_update_frames(&re_export),
+        0,
+        "an unchanged route is not re-advertised (FRR bgp_update parity)"
+    );
+    // ...and no decision-process events re-fire for the key.
+    let key = RouteKey::new(
+        Prefix::new_v4([198, 51, 100, 0], 24),
+        NlriFamily::IPV4_UNICAST,
+    );
+    let events = a.poll_events();
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, RouterEvent::RouteInstalled(rt) if rt.key == key)),
+        "an unchanged re-import must not re-fire RouteInstalled"
+    );
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, RouterEvent::PrefixAdvertised(p) if *p == key.prefix)),
+        "an unchanged re-import must not re-advertise"
+    );
+}
+
+/// A duplicate UPDATE — the same NLRI and attributes re-announced at a
+/// later time — refreshes only the arrival age; the route's identity
+/// is unchanged, so nothing re-fires downstream. Same regression class
+/// as the soft-reconfiguration walk, reached through the live import
+/// path instead.
+#[test]
+fn unchanged_reannouncement_is_a_downstream_noop() {
+    let mut a = DefaultRouter::new();
+    let mut b = DefaultRouter::new();
+    let mut c = DefaultRouter::new();
+    let ab = a
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]))
+                .with_mrai_ms(0),
+        )
+        .unwrap();
+    let ba = b
+        .add_session(
+            SessionConfig::bgp(Asn(64513), Asn(64512), RouterId::from_v4([10, 0, 0, 2]))
+                .with_mrai_ms(0),
+        )
+        .unwrap();
+    let ac = a
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64514), RouterId::from_v4([10, 0, 0, 1]))
+                .with_mrai_ms(0),
+        )
+        .unwrap();
+    let ca = c
+        .add_session(
+            SessionConfig::bgp(Asn(64514), Asn(64512), RouterId::from_v4([10, 0, 0, 3]))
+                .with_mrai_ms(0),
+        )
+        .unwrap();
+    establish(&mut a, ab, &mut b, ba);
+    establish(&mut a, ac, &mut c, ca);
+    // Clear the End-of-RIB markers the establishments leave behind.
+    let _ = b.drain_output(ba);
+    let _ = a.drain_output(ac);
+    b.originate(
+        Prefix::new_v4([198, 51, 100, 0], 24),
+        Some(IpAddr::V4([192, 0, 2, 10])),
+    );
+    let advertisement = b.drain_output(ba);
+    assert_eq!(count_update_frames(&advertisement), 1);
+    a.feed_input(ab, &advertisement).unwrap();
+    assert_eq!(a.rib_len(), 1);
+    let first_hop = a.drain_output(ac);
+    assert_eq!(
+        count_update_frames(&first_hop),
+        1,
+        "C receives the route once"
+    );
+    c.feed_input(ca, &first_hop).unwrap();
+    assert_eq!(c.rib_len(), 1);
+    let _ = a.poll_events();
+    // The same UPDATE bytes arrive again at a later time — an
+    // unchanged re-announcement, not a changed route.
+    a.tick(Instant(1_000));
+    a.feed_input(ab, &advertisement).unwrap();
+    assert_eq!(a.rib_len(), 1);
+    assert_eq!(
+        count_update_frames(&a.drain_output(ac)),
+        0,
+        "an unchanged re-announcement is not re-advertised to C"
+    );
+    let key = RouteKey::new(
+        Prefix::new_v4([198, 51, 100, 0], 24),
+        NlriFamily::IPV4_UNICAST,
+    );
+    let events = a.poll_events();
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, RouterEvent::RouteInstalled(rt) if rt.key == key)),
+        "an unchanged re-announcement must not re-fire RouteInstalled"
+    );
+}
+
 // ===== audit regression tests =====
 
 /// Walk a stream of framed BGP messages and return the (error code,

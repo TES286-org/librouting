@@ -17,6 +17,44 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — RIB differentials compare path identity, not the arrival
+age; the ORF encoder's Min/Max bounds (issue #101)
+
+Every re-import refreshes a route's arrival age: a soft
+reconfiguration re-imports the retained Adj-RIB-In, a live UPDATE
+re-announces a route the session already carried. The Loc-RIB
+best-path change detector and the Adj-RIB-Out re-advertisement diff
+both used full `Route` equality, which counts `age_ms`, so the age
+refresh alone made the re-arrival look like a change. Every
+`clear soft in` with an unchanged policy re-fired `RouteInstalled`,
+re-redistributed and re-monitored each route and re-advertised the
+whole table toward every established peer, and a duplicate UPDATE from
+a live peer did the same one route at a time. `Route::same_path` —
+every field but `age_ms` — is now the identity both differentials use,
+the rule the redistribute unchanged-guard already followed and FRR's
+`bgp_update` walk applies: an unchanged route re-enters nothing. The
+`same_export_path` helper follows the same identity. Router-level
+regression tests pin both surfaces: a policy-unchanged soft
+reconfiguration emits no UPDATE and no decision-process event, and a
+duplicate re-announcement is a no-op downstream.
+
+The ORF Address-Prefix encoder (RFC 5292 §3) validated the prefix
+length against the address family ceiling but wrote `min_len` and
+`max_len` verbatim. The decoder flags an entry whose Min or Max
+exceeds the family — or whose Min exceeds its Max — as
+`OrfAction::Unknown`, so the encoder could emit an entry its own
+decoder would drop. The encoder now rejects those values up front, the
+same posture it already takes for an over-long prefix.
+
+Two claims in the documents now match the code. The multipath step
+enumeration in `docs/ARCHITECTURE.md` and the `multipath()` doc
+comment list the NEXT_HOP-self step (and, in the doc comment, the
+local-origination step) that `compare_multipath` gates, and the
+LOCAL_PREF step is described as compared for every route — an absent
+attribute counts as 100 — as the comparator does. The three residual
+"`lrctl` is Unix-only" claims in the daemon documents are gone:
+`lrctl` carries the same line protocol over the Windows named pipe.
+
 ### Fixed — the FFI ownership and drain batch: the LDP session feed/send
 entry points borrow, the engine event drain loses nothing, the Babel
 authenticated decode rejects a NULL keys array (issue #101)

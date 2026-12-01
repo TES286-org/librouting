@@ -404,8 +404,9 @@ The drain is wired into every daemon mode: BGP standalone, the
 multi-protocol supervisor, and the standalone OSPF / OSPFv3 / LDP
 engines. The runtime API dispatch is identical on Unix and Windows (named pipes
 mirror the Unix domain socket path verbatim), so the same
-`shutdown drain|status|abort` commands work on both. The `lrctl` client
-is Unix-only; on Windows drive the pipe directly.
+`shutdown drain|status|abort` commands work on both. `lrctl` carries
+the same commands over the Windows named pipe, so it drives a daemon
+on either platform.
 
 ## Configuration keys
 
