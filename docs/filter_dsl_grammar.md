@@ -32,10 +32,8 @@ translation surface.
 ### 1.1 Character set
 
 The lexer operates on `&[u8]` and is byte-oriented. Source files are UTF-8.
-Identifiers are ASCII-only, matching BIRD. A string literal accepts any byte,
-but the lexer widens each byte to a `char` as it builds the `String`, so a
-multi-byte character inside a literal does not survive byte-for-byte; keep
-non-ASCII text out of a filter.
+Identifiers use ASCII. String literals preserve UTF-8 text, including in
+rejection reasons. Diagnostic columns count bytes.
 
 ### 1.2 Whitespace and comments
 

@@ -913,9 +913,7 @@ fn peer_block(peer: &crate::daemon_config::PeerSpec) -> Result<Vec<(String, Stri
         v.push(("md5_key".into(), fmt_string(x)));
     }
     if let Some(x) = &peer.tcp_ao_keys {
-        if !x.is_empty() {
-            v.push(("tcp_ao_keys".into(), list_value(x)?));
-        }
+        v.push(("tcp_ao_keys".into(), list_value(x)?));
     }
     if let Some(x) = &peer.tcp_ao_algorithm {
         v.push(("tcp_ao_algorithm".into(), fmt_string(x)));
@@ -930,9 +928,7 @@ fn peer_block(peer: &crate::daemon_config::PeerSpec) -> Result<Vec<(String, Stri
         v.push(("add_path_max_paths".into(), x.to_string()));
     }
     if let Some(x) = &peer.mp_families {
-        if !x.is_empty() {
-            v.push(("mp_families".into(), list_value(x)?));
-        }
+        v.push(("mp_families".into(), list_value(x)?));
     }
     if let Some(x) = peer.default_ipv4_unicast {
         v.push(("default_ipv4_unicast".into(), x.to_string()));
@@ -975,9 +971,7 @@ fn peer_block(peer: &crate::daemon_config::PeerSpec) -> Result<Vec<(String, Stri
         v.push(("software_version_encoding".into(), fmt_string(x.as_str())));
     }
     if let Some(x) = &peer.paths_limit {
-        if !x.is_empty() {
-            v.push(("paths_limit".into(), fmt_string(&paths_limit_value(x))));
-        }
+        v.push(("paths_limit".into(), fmt_string(&paths_limit_value(x))));
     }
     if let Some(x) = peer.paths_limit_action {
         v.push(("paths_limit_action".into(), fmt_string(x.name())));
@@ -989,17 +983,13 @@ fn peer_block(peer: &crate::daemon_config::PeerSpec) -> Result<Vec<(String, Stri
         v.push(("link_local_next_hop".into(), x.to_string()));
     }
     if let Some(x) = &peer.orf {
-        if !x.is_empty() {
-            v.push(("orf".into(), fmt_string(&orf_entries_value(x))));
-        }
+        v.push(("orf".into(), fmt_string(&orf_entries_value(x))));
     }
     if let Some(x) = &peer.orf_entries {
-        if !x.is_empty() {
-            v.push((
-                "orf_entries".into(),
-                fmt_string(&orf_prefix_entries_value(x)),
-            ));
-        }
+        v.push((
+            "orf_entries".into(),
+            fmt_string(&orf_prefix_entries_value(x)),
+        ));
     }
     if let Some(x) = peer.gtsm_hops {
         v.push(("gtsm".into(), x.to_string()));

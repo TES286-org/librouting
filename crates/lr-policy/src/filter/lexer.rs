@@ -561,7 +561,7 @@ impl<'a> Lexer<'a> {
     fn lex_string(&mut self, start: usize, line: u32, col: u32) -> Result<Token, LexerError> {
         // Opening `"` already at self.pos.
         self.advance(); // consume `"`
-        let mut buf = String::new();
+        let mut buf = Vec::new();
         loop {
             match self.peek() {
                 None => {
@@ -588,12 +588,11 @@ impl<'a> Lexer<'a> {
                     };
                     self.advance();
                     match esc {
-                        b'\\' => buf.push('\\'),
-                        b'"' => buf.push('"'),
-                        b'n' => buf.push('\n'),
-                        b't' => buf.push('\t'),
-                        b'r' => buf.push('\r'),
-                        b'0' => buf.push('\0'),
+                        b'\\' | b'"' => buf.push(esc),
+                        b'n' => buf.push(b'\n'),
+                        b't' => buf.push(b'\t'),
+                        b'r' => buf.push(b'\r'),
+                        b'0' => buf.push(b'\0'),
                         other => {
                             return Err(LexerError {
                                 span: Span::point(self.pos - 1),
@@ -606,16 +605,12 @@ impl<'a> Lexer<'a> {
                 }
                 Some(b) => {
                     self.advance();
-                    // Bytes are ASCII / UTF-8 — push as a char. UTF-8
-                    // multi-byte sequences are accumulated byte by
-                    // byte into the buffer; Rust strings are UTF-8
-                    // so this is a no-op for ASCII and reconstructs
-                    // the original bytes for non-ASCII.
-                    buf.push(b as char);
+                    buf.push(b);
                 }
             }
         }
-        Ok(self.token(TokenKind::Str(buf), self.span_since(start), line, col))
+        let value = String::from_utf8(buf).expect("only ASCII escapes are replaced in UTF-8 input");
+        Ok(self.token(TokenKind::Str(value), self.span_since(start), line, col))
     }
 
     fn lex_punctuation(&mut self, start: usize, line: u32, col: u32) -> Result<Token, LexerError> {
