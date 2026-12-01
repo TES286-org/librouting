@@ -195,12 +195,17 @@ max-prefix, are in [`../examples/`](../examples/).
 - **Labelled unicast** (RFC 8277, feature `labeled_unicast`, on by
   default). Add `NlriFamily::IPV4_LABELED_UNICAST` to `mp_families` and
   originate with `originate_labeled`.
-- **Graceful restart** (RFC 4724). Sessions advertise it by default;
-  `with_graceful_restart(secs)` sets the window. When an established
-  peer's transport closes, its imported routes stay selectable until the
-  peer reconnects or the window expires, so keep calling
-  `DefaultRouter::tick`, which enforces expiry. `long_lived` adds
-  RFC 9494 on top.
+- **Graceful restart** (RFC 4724). `with_graceful_restart(secs)` sets
+  the restart window. After a transport failure, `DefaultRouter::tick`
+  enforces each family's retention deadline. When the peer reconnects,
+  the End-of-RIB marker clears the unrefreshed paths for its address
+  family. `long_lived` adds per-family stale time (RFC 9494 §4.2).
+- **End-of-RIB** (RFC 4724 §2). The router sends one marker after the
+  initial routing table for each active family in its Loc-RIB pipeline.
+  IPv4 unicast uses an empty UPDATE. Multiprotocol families use an
+  empty MP_UNREACH_NLRI. Embedders driving a peer directly can call
+  `BgpPeer::send_end_of_rib_for(family)` or the C ABI
+  `lr_bgp_peer_send_end_of_rib` after sending that family's table.
 - **Aggregation** (RFC 4271 §9.2.2.2). `add_aggregate(prefix)`
   originates the aggregate while a more specific is in the Loc-RIB, with
   an empty AS_PATH, ATOMIC_AGGREGATE and AGGREGATOR, and withdraws it

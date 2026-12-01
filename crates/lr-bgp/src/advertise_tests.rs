@@ -566,6 +566,35 @@ fn end_of_rib_is_empty_update() {
     }
 }
 
+#[test]
+fn end_of_rib_marks_only_negotiated_families() {
+    let mut local = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    local.default_ipv4_unicast = false;
+    local.mp_families = vec![NlriFamily::IPV6_UNICAST, NlriFamily::IPV4_LABELED_UNICAST];
+    let mut remote = PeerConfig::new(Asn(64513), Asn(64512), RouterId::from_v4([10, 0, 0, 2]));
+    remote.mp_families = vec![NlriFamily::IPV6_UNICAST];
+    let mut peer = established_peer_with_dummy(local, remote);
+
+    peer.send_end_of_rib_for(NlriFamily::IPV4_LABELED_UNICAST);
+    peer.send_end_of_rib();
+    assert!(peer.drain_outgoing().is_empty());
+
+    peer.send_end_of_rib_for(NlriFamily::IPV6_UNICAST);
+    let bytes = peer.drain_outgoing();
+    let mut reader = lr_core::buf::ReadBuf::new(&bytes);
+    let Some(BgpMessage::Update(update)) =
+        crate::codec::BgpCodec::new().decode(&mut reader).unwrap()
+    else {
+        panic!("expected an IPv6 End-of-RIB UPDATE");
+    };
+    assert!(update.nlri.is_empty() && update.withdrawn.is_empty());
+    let attr = update.attributes.get(AttrType::MpUnreachNlri).unwrap();
+    assert!(attr.flags.optional() && !attr.flags.transitive());
+    assert_eq!(attr.value, [0, 2, 1]);
+    assert_eq!(update.attributes.len(), 1);
+    assert_eq!(reader.remaining(), 0);
+}
+
 fn llgr_peer(long_lived: bool) -> BgpPeer {
     let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
     cfg.graceful_restart = true;

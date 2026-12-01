@@ -1754,6 +1754,16 @@ fn route_refresh_reannounces_current_family() {
     a.feed_input(a_session, &request).unwrap();
     let refreshed = a.drain_output(a_session);
     assert!(!refreshed.is_empty());
+    let mut codec = lr_bgp::codec::BgpCodec::new();
+    let mut reader = lr_core::buf::ReadBuf::new(&refreshed);
+    while let Some(message) = codec.decode(&mut reader).unwrap() {
+        if let lr_bgp::message::BgpMessage::Update(update) = message {
+            assert!(
+                !update.nlri.is_empty() || !update.withdrawn.is_empty(),
+                "a Route Refresh must not emit an initial End-of-RIB marker"
+            );
+        }
+    }
     b.feed_input(b_session, &refreshed).unwrap();
     assert_eq!(b.rib_len(), 1);
 }
@@ -1855,6 +1865,134 @@ fn plain_gr_retains_then_purges() {
     assert_eq!(a.rib_len(), 1, "still inside the restart window");
     a.tick(Instant(1_500));
     assert_eq!(a.rib_len(), 0, "restart window expired — purge");
+}
+
+/// Drive both EoR wire forms through the full router pipeline. The
+/// first marker completes only its AFI/SAFI (RFC 4724 §4.2). LLST
+/// keeps running for the other family during resync (RFC 9494 §4.2).
+#[test]
+fn restart_completes_each_family_independently() {
+    use lr_bgp::message::{update::Update, BgpMessage};
+    use lr_bgp::path::AttrType;
+    use lr_core::buf::ReadBuf;
+
+    fn take_update(wire: &[u8]) -> (Update, &[u8], &[u8]) {
+        let length = usize::from(u16::from_be_bytes([wire[16], wire[17]]));
+        let (frame, remainder) = wire.split_at(length);
+        let Some(BgpMessage::Update(update)) = lr_bgp::codec::BgpCodec::new()
+            .decode(&mut ReadBuf::new(frame))
+            .unwrap()
+        else {
+            panic!("expected a BGP UPDATE");
+        };
+        (update, frame, remainder)
+    }
+
+    for llgr in [false, true] {
+        let config = |local, remote, id| {
+            let config = SessionConfig::bgp(Asn(local), Asn(remote), RouterId::from_u32(id))
+                .with_mp_families(vec![NlriFamily::IPV4_UNICAST, NlriFamily::IPV6_UNICAST])
+                .with_mrai_ms(0)
+                .with_graceful_restart(1);
+            if llgr {
+                config.with_long_lived_gr(3)
+            } else {
+                config
+            }
+        };
+        let mut a = DefaultRouter::new();
+        let mut b = DefaultRouter::new();
+        let ha = a.add_session(config(64512, 64513, 0x0a000001)).unwrap();
+        let hb = b.add_session(config(64513, 64512, 0x0a000002)).unwrap();
+        a.set_session_soft_reconfig_inbound(ha, true).unwrap();
+        establish(&mut a, ha, &mut b, hb);
+
+        let nh6 = Some("2001:db8::1".parse().unwrap());
+        let stale_v4 = b.originate(
+            "198.51.100.0/24".parse().unwrap(),
+            Some(IpAddr::V4([192, 0, 2, 1])),
+        );
+        let stale_v6 = b.originate_family(
+            "2001:db8:10::/48".parse().unwrap(),
+            NlriFamily::IPV6_UNICAST,
+            nh6,
+        );
+        let fresh_v6 = b.originate_family(
+            "2001:db8:20::/48".parse().unwrap(),
+            NlriFamily::IPV6_UNICAST,
+            nh6,
+        );
+        a.feed_input(ha, &b.drain_output(hb)).unwrap();
+        assert_eq!(a.rib_len(), 3);
+        a.close_session(ha);
+        b.close_session(hb);
+        b.unoriginate(&stale_v4);
+        b.unoriginate(&stale_v6);
+        if llgr {
+            a.tick(Instant(1_000));
+        }
+        assert_eq!(a.rib_len(), 3);
+        establish(&mut a, ha, &mut b, hb);
+        assert_eq!(a.rib_len(), 3, "reconnect, LLGR={llgr}");
+        let wire = b.drain_output(hb);
+        let (announcement, announcement_wire, markers) = take_update(&wire);
+        assert!(announcement.attributes.get(AttrType::MpReachNlri).is_some());
+        a.feed_input(ha, announcement_wire).unwrap();
+        assert_eq!(a.rib_len(), 3, "before EoR, LLGR={llgr}");
+
+        let (v4_eor, v4_wire, v6_marker) = take_update(markers);
+        assert!(
+            v4_eor.nlri.is_empty() && v4_eor.withdrawn.is_empty() && v4_eor.attributes.is_empty()
+        );
+        a.feed_input(ha, v4_wire).unwrap();
+        a.feed_input(ha, v4_wire).unwrap();
+        let keys = |router: &DefaultRouter| {
+            router
+                .rib_snapshot()
+                .into_iter()
+                .map(|route| route.key)
+                .collect::<BTreeSet<_>>()
+        };
+        assert_eq!(
+            keys(&a),
+            BTreeSet::from([stale_v6.clone(), fresh_v6.clone()]),
+            "after IPv4 EoR, LLGR={llgr}",
+        );
+        assert_eq!(a.soft_reconfig_inbound(ha).unwrap(), 2);
+        assert_eq!(
+            keys(&a),
+            BTreeSet::from([stale_v6.clone(), fresh_v6.clone()])
+        );
+        if llgr {
+            let stale = a
+                .rib_snapshot()
+                .into_iter()
+                .find(|route| route.key == stale_v6)
+                .unwrap();
+            assert!(PathAttributes::from(stale.attributes).has_community(Community::LLGR_STALE));
+        }
+
+        let (v6_eor, v6_wire, remainder) = take_update(v6_marker);
+        assert!(v6_eor.nlri.is_empty() && v6_eor.withdrawn.is_empty());
+        assert_eq!(v6_eor.attributes.len(), 1);
+        assert_eq!(
+            v6_eor
+                .attributes
+                .get(AttrType::MpUnreachNlri)
+                .unwrap()
+                .value,
+            [0, 2, 1]
+        );
+        assert!(remainder.is_empty());
+        if llgr {
+            a.tick(Instant(4_000));
+        } else {
+            a.feed_input(ha, v6_wire).unwrap();
+        }
+        assert_eq!(keys(&a), BTreeSet::from([fresh_v6.clone()]));
+        assert_eq!(a.soft_reconfig_inbound(ha).unwrap(), 1);
+        assert_eq!(keys(&a), BTreeSet::from([fresh_v6]));
+    }
 }
 
 /// RFC 9494 §4.2: after the restart window the routes are marked
