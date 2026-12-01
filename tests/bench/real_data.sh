@@ -43,9 +43,9 @@ MRT=${LR_BENCH_MRT:-}
 if [ -z "$MRT" ]; then
     echo "== fetching a public MRT RIB dump =="
     if ! GZ=$("$BIN" bench fetch --to "$OUT" 2>"$OUT/fetch.err") || [ ! -s "$GZ" ]; then
-        echo "SKIP: could not fetch the public RIB dump"
-        cat "$OUT/fetch.err"
-        exit 0
+        echo "FAIL: could not fetch the public RIB dump" >&2
+        cat "$OUT/fetch.err" >&2
+        exit 1
     fi
     MRT="$OUT/bview.mrt"
     if ! gzip -dc -- "$GZ" >"$MRT" 2>"$OUT/gunzip.err"; then

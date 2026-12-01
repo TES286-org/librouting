@@ -16,8 +16,10 @@ cargo build --release -p lr-cli
 ## `lr` — the inspection CLI
 
 The subcommands are `version`, `decode <kind> <hex>`, `routes
-<list|add|del>`, `mrt <parse|rib|diff>` and `parity-replay`; bare `lr`
-or `lr help` prints the banner. Exit codes:
+<list|add|del>`, `mrt <parse|rib|diff|diff-frr>`, `parity-replay`,
+and `bench <replay|diff|fetch>`. Run `lr help` to print the banner.
+
+The command uses these exit codes.
 
 | Code | When |
 | --- | --- |
@@ -138,6 +140,15 @@ reaches Established exits 1. There is no `--help` — an unknown option
 prints the usage line and exits 2. `lr-cli` declares no library target,
 so there is no in-process capture writer to call from another crate;
 outside the crate's own tests the wire proxy is the only writer.
+
+### `lr bench replay|diff|fetch`
+
+`lr bench replay --mrt <file>` loads an MRT dump into the Loc-RIB and
+reports timing, memory, and path checks. `lr bench diff` compares two
+dumps. `lr bench fetch --to <dir>` downloads a public MRT dump and
+prints the saved path on success. A download failure exits 1.
+See the [real-data benchmark guide](examples/real_data_benchmark.md)
+for the BGP replay and reference-router comparison.
 
 ## `lrctl` — the operational CLI
 

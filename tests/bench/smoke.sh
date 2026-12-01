@@ -7,6 +7,16 @@ root=${LR_BENCH_OUT:-/tmp/lr_bench}
 mkdir -p -- "$root"
 smoke=$(mktemp -d "$root/smoke.XXXXXX")
 
+# Exercise the real CLI fetch failure without depending on a network.
+if LR_BENCH_MRT= LR_BENCH_MRT_URL=invalid://fixture/bview.mrt.gz \
+        LR_BENCH_OUT="$smoke/fetch" bash tests/bench/real_data.sh >"$smoke/fetch.log" 2>&1; then
+    echo "FAIL: the benchmark accepted a failed public MRT download"
+    exit 1
+fi
+grep -Fq 'FAIL: could not fetch the public RIB dump' "$smoke/fetch.log"
+grep -Fq 'bench fetch: GET invalid://fixture/bview.mrt.gz:' "$smoke/fetch.log"
+echo "PASS: the benchmark detected a failed public MRT download"
+
 python3 - "$smoke/fixture.mrt" <<'PY'
 from ipaddress import IPv4Address
 from pathlib import Path
