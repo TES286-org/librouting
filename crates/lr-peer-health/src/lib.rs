@@ -241,6 +241,8 @@ pub struct TickReport {
 pub struct PeerHealthTable {
     cfg: PeerHealthConfig,
     sessions: BTreeMap<(u64, NlriFamily), SessionState>,
+    /// Latest event or tick time used to age the windows in snapshots.
+    observed_ms: u64,
     degraded_session_count: u32,
     /// Degraded-session count by the state machine's OWN tiers,
     /// independent of the rollout mask. The budget gates read this so
@@ -256,6 +258,7 @@ impl PeerHealthTable {
         Self {
             cfg,
             sessions: BTreeMap::new(),
+            observed_ms: 0,
             degraded_session_count: 0,
             internal_degraded_count: 0,
             peak_tier: PeerHealthTier::L0,
@@ -334,6 +337,7 @@ impl PeerHealthTable {
         if self.cfg.rollout == RolloutMode::Off {
             return PeerHealthTier::L0;
         }
+        self.observed_ms = self.observed_ms.max(now_ms);
         let entry = self
             .sessions
             .entry((peer_id, family))
@@ -343,10 +347,15 @@ impl PeerHealthTable {
         } else {
             entry.counters.withdraws = entry.counters.withdraws.saturating_add(1);
         }
-        entry.record_event(now_ms);
         entry.exclusions.retain(|w| now_ms < w.end_ms);
         let longest_s = self.cfg.longest_window_s();
         entry.prune_events(now_ms.saturating_sub(longest_s.saturating_mul(1000)));
+        if entry.is_excluded(now_ms).is_some() {
+            // Count the traffic for operators, but keep it out of the
+            // detection windows and the EWMA sample after the exclusion.
+            return self.cfg.effective_tier(entry.tier);
+        }
+        entry.record_event(now_ms);
         // An event-driven run has no tick budget of its own to spend;
         // a fresh one means the soft-budget rate limit applies per
         // event rather than per tick — acceptable because event-driven
@@ -456,7 +465,7 @@ impl PeerHealthTable {
 
     pub fn session_snapshot(&self, peer_id: u64, family: NlriFamily) -> Option<SessionSnapshot> {
         let s = self.sessions.get(&(peer_id, family))?;
-        let now_ms = s.events.last().copied().unwrap_or(s.last_baseline_ms);
+        let now_ms = self.observed_ms;
         Some(SessionSnapshot {
             peer_id,
             family,
@@ -543,6 +552,7 @@ impl PeerHealthTable {
         if self.cfg.rollout == RolloutMode::Off {
             return report;
         }
+        self.observed_ms = self.observed_ms.max(now_ms);
         let longest_s = self.cfg.longest_window_s();
         let cutoff = now_ms.saturating_sub(longest_s.saturating_mul(1000));
         let keys: Vec<(u64, NlriFamily)> = self.sessions.keys().copied().collect();
@@ -756,6 +766,7 @@ impl PeerHealthTable {
 
     pub fn reset(&mut self) {
         self.sessions.clear();
+        self.observed_ms = 0;
         self.degraded_session_count = 0;
         self.internal_degraded_count = 0;
         self.peak_tier = PeerHealthTier::L0;
@@ -941,6 +952,45 @@ mod tests {
         );
         train_then_burst(&mut t, 1, NlriFamily::IPV4_UNICAST, 10_000, 200, 10);
         assert_eq!(t.tier(1, NlriFamily::IPV4_UNICAST), PeerHealthTier::L0);
+    }
+
+    #[test]
+    fn refresh_burst_does_not_degrade_peer_when_exclusion_ends() {
+        let mut t = PeerHealthTable::new(cfg_test());
+        let family = NlriFamily::IPV4_UNICAST;
+        t.account_update(1, family, 99);
+        t.mark_exclusion(1, family, ExclusionKind::RouteRefresh, 100, 200);
+        for now in 100..200 {
+            t.account_update(1, family, now);
+            t.account_withdraw(1, family, now);
+        }
+
+        t.tick(200);
+        assert_eq!(t.tier(1, family), PeerHealthTier::L0);
+        t.account_withdraw(1, family, 200);
+        let snap = t.session_snapshot(1, family).unwrap();
+        assert_eq!(snap.counters.updates, 101);
+        assert_eq!(snap.counters.withdraws, 101);
+        assert_eq!(snap.short_window_count, 2);
+        assert_eq!(snap.mid_window_count, 2);
+        assert_eq!(snap.long_window_count, 2);
+    }
+
+    #[test]
+    fn excluded_traffic_and_quiet_ticks_age_the_snapshot_windows() {
+        let mut t = PeerHealthTable::new(cfg_test());
+        let family = NlriFamily::IPV4_UNICAST;
+        t.account_update(1, family, 0);
+        t.mark_exclusion(1, family, ExclusionKind::Maintenance, 1, 40_000);
+        t.account_update(1, family, 6_000);
+        let snap = t.session_snapshot(1, family).unwrap();
+        assert_eq!(snap.short_window_count, 0);
+        assert_eq!(snap.mid_window_count, 1);
+
+        t.tick(31_000);
+        let snap = t.session_snapshot(1, family).unwrap();
+        assert_eq!(snap.mid_window_count, 0);
+        assert_eq!(snap.long_window_count, 1);
     }
 
     #[test]
