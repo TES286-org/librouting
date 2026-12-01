@@ -673,6 +673,12 @@ carries, gating on it would keep eBGP ECMP from ever forming across two
 peers. A locally originated path (step 3) is never multipath-equal to a
 learned one. `multipath_relax = true` allows mixing neighbors.
 
+The set comes back best-first and the cap keeps the best members: the
+first element is the route the full comparison (steps 1 through 13)
+ranks first — the same route `select` returns — so a consumer may
+treat it as the best path without re-running the selection, the way
+FRR's best-first path list lets its multipath walk start at the winner.
+
 ## BGP topology
 
 A `PeerTopology` carries the relationship of the local speaker to the

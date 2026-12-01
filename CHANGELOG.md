@@ -17,6 +17,40 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — multipath members come back best-first with the selected
+winner always in the set, a duplicate OPEN during the BFD hold is an
+FSM error, and route dumps get their own read budget (issue #101)
+
+`BestPath::multipath` returned its members in input order, and the
+collection walk could fill the `multipath` budget before it ever
+reached the path `select` picked — the input order is arbitrary, so a
+capped set could miss the selection winner and hand a consumer an
+inferior member as its "best". The members now come back best-first —
+the same full `compare` order `rank` produces — and the cap keeps the
+best of the equal-cost candidates, mirroring FRR's multipath walk over
+its best-first path list. The first member is always the path `select`
+returns, so a consumer that installs, exports or displays the set (the
+FFI surface exposes it as `lr_best_path_multipath`) may treat it as
+the best path without re-running the selection. `multipath_tiered`
+gets the same treatment, with the stale-path exclusion preserved.
+
+A duplicate OPEN received while the BFD strict-mode gate held the FSM
+in OpenSent re-ran the whole OPEN negotiation — capabilities, timers,
+the exchange-plane replay window — on a message RFC 4271 gives the
+peer no cause to retransmit. It is now the same Finite State Machine
+Error (code 5, subcode 0) the OpenConfirm and Established arms raise
+for a post-handshake OPEN. The duplicate marker is the BFD pending
+hold itself, not the accepted-OPEN identity: a BfdHoldTimer teardown
+leaves `peer_bgp_id` set, and a restart that does not `reset()` in
+between must not have its first OPEN mistaken for a duplicate.
+
+An `lrctl routes` dump whose producer paused longer than five seconds
+between two writes was discarded whole — every route already received
+— because the inter-chunk silence budget was the short-command one. A
+dump is terminated by EOF, and its silence budget only guards a hung
+daemon; it now has its own, far more generous budget while short
+request/reply commands keep the tight one.
+
 ### Fixed — the daemon lifecycle batch: a foreign-held port never
 detaches the listener, reloads serialize, a peer restart re-points its
 BFD session (issue #101)
