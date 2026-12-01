@@ -72,23 +72,14 @@ pub struct lr_roa_delta_t {
 impl lr_roa_entry_t {
     /// Convert a validated wire entry into a checked `RoaEntry`.
     pub fn parse(&self) -> Result<RoaEntry, String> {
-        let (addr, family_max) = if self.is_ipv6 == 0 {
+        let addr = if self.is_ipv6 == 0 {
             let mut o = [0u8; 4];
             o.copy_from_slice(&self.addr[..4]);
-            (IpAddr::V4(o), 32u8)
+            IpAddr::V4(o)
         } else {
-            (IpAddr::V6(self.addr), 128u8)
+            IpAddr::V6(self.addr)
         };
-        let prefix = Prefix {
-            addr,
-            prefix_len: self.prefix_len,
-        };
-        if self.prefix_len > family_max {
-            return Err(format!(
-                "prefix_len {} exceeds the family width {family_max}",
-                self.prefix_len
-            ));
-        }
+        let prefix = checked_prefix(addr, self.prefix_len)?;
         let asn = Asn(self.asn);
         if self.max_length == self.prefix_len {
             Ok(RoaEntry::exact(prefix, asn))
@@ -96,6 +87,16 @@ impl lr_roa_entry_t {
             RoaEntry::with_max_length(prefix, self.max_length, asn).map_err(|e| e.to_string())
         }
     }
+}
+
+fn checked_prefix(addr: IpAddr, prefix_len: u8) -> Result<Prefix, String> {
+    let family_max = if addr.is_ipv4() { 32 } else { 128 };
+    if prefix_len > family_max {
+        return Err(format!(
+            "prefix_len {prefix_len} exceeds the family width {family_max}"
+        ));
+    }
+    Ok(Prefix { addr, prefix_len })
 }
 
 /// Create an empty ROA store. NULL on panic (last-error set).
@@ -246,9 +247,9 @@ pub unsafe extern "C" fn lr_roa_store_len(s: lr_roa_store_t) -> usize {
 
 /// RFC 6811 §2 validation against the current snapshot. Writes
 /// `LR_ROA_VALID` / `LR_ROA_NOT_FOUND` / `LR_ROA_INVALID` to
-/// `out_state`. A NULL `origin_as` (no AS_PATH) validates as
-/// `LR_ROA_NOT_FOUND` — a route without an origin AS is not covered
-/// by any ROA.
+/// `out_state`. A zero `has_origin_as` flag (no origin AS) yields
+/// `LR_ROA_NOT_FOUND`. A prefix length above the address family width returns
+/// `LR_ERR_OTHER` and leaves `out_state` untouched.
 ///
 /// # Safety
 /// `s` must be a live store handle; `addr_v4` (4 bytes) or `addr_v6`
@@ -280,7 +281,13 @@ pub unsafe extern "C" fn lr_roa_store_validate(
                     return LrError::Null as i32;
                 }
             };
-            let prefix = Prefix { addr, prefix_len };
+            let prefix = match checked_prefix(addr, prefix_len) {
+                Ok(prefix) => prefix,
+                Err(e) => {
+                    set_last_error(format!("lr_roa_store_validate: {e}"));
+                    return LrError::Other as i32;
+                }
+            };
             let origin = if has_origin_as == 0 {
                 None
             } else {
@@ -375,12 +382,7 @@ pub unsafe extern "C" fn lr_roa_store_add_static(
                     return LrError::Other as i32;
                 }
             };
-            // SAFETY: RoaStore is Send+Sync; the lock_roa_store borrow
-            // pattern transmutes &'static, but the embedder's destroy
-            // contract forbids racing with lr_roa_store_free.
-            let s_mut: &'static mut lr_bgp::RoaStore =
-                unsafe { &mut *(store as *const lr_bgp::RoaStore as *mut lr_bgp::RoaStore) };
-            s_mut.add_static(parsed) as i32
+            store.add_static(parsed) as i32
         },
         LrError::Panic as i32,
     )
@@ -413,9 +415,7 @@ pub unsafe extern "C" fn lr_roa_store_remove_static(
                     return LrError::Other as i32;
                 }
             };
-            let s_mut: &'static mut lr_bgp::RoaStore =
-                unsafe { &mut *(store as *const lr_bgp::RoaStore as *mut lr_bgp::RoaStore) };
-            s_mut.remove_static(&parsed) as i32
+            store.remove_static(&parsed) as i32
         },
         LrError::Panic as i32,
     )
@@ -655,6 +655,45 @@ mod tests {
         assert_eq!(state, LR_ROA_NOT_FOUND);
 
         unsafe { lr_roa_store_free(s) };
+    }
+
+    #[test]
+    fn validate_checks_prefix_length_before_writing_the_state() {
+        let store = lr_roa_store_new();
+        let v4 = [192, 0, 2, 1];
+        let v6 = [0u8; 16];
+        for (addr_v4, addr_v6, width) in [
+            (v4.as_ptr(), std::ptr::null(), 32),
+            (std::ptr::null(), v6.as_ptr(), 128),
+        ] {
+            for has_origin in [0, 1] {
+                let mut state = 0xff;
+                let rc = unsafe {
+                    lr_roa_store_validate(
+                        store,
+                        addr_v4,
+                        addr_v6,
+                        width + 1,
+                        64512,
+                        has_origin,
+                        &mut state,
+                    )
+                };
+                assert_eq!(rc, LrError::Other as i32);
+                assert!(last_error().contains("prefix_len"));
+                assert_eq!(state, 0xff);
+                for len in [0, width] {
+                    let rc = unsafe {
+                        lr_roa_store_validate(
+                            store, addr_v4, addr_v6, len, 64512, has_origin, &mut state,
+                        )
+                    };
+                    assert_eq!(rc, 0);
+                    assert_eq!(state, LR_ROA_NOT_FOUND);
+                }
+            }
+        }
+        unsafe { lr_roa_store_free(store) };
     }
 
     #[test]

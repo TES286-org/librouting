@@ -18734,9 +18734,9 @@ uintptr_t lr_roa_store_len(lr_roa_store_t s);
 /**
  * RFC 6811 §2 validation against the current snapshot. Writes
  * `LR_ROA_VALID` / `LR_ROA_NOT_FOUND` / `LR_ROA_INVALID` to
- * `out_state`. A NULL `origin_as` (no AS_PATH) validates as
- * `LR_ROA_NOT_FOUND` — a route without an origin AS is not covered
- * by any ROA.
+ * `out_state`. A zero `has_origin_as` flag (no origin AS) yields
+ * `LR_ROA_NOT_FOUND`. A prefix length above the address family width returns
+ * `LR_ERR_OTHER` and leaves `out_state` untouched.
  *
  * # Safety
  * `s` must be a live store handle; `addr_v4` (4 bytes) or `addr_v6`
