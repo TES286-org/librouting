@@ -328,9 +328,8 @@ pub unsafe extern "C" fn lr_bgp_as_path_segment_ases(
     )
 }
 
-/// Prepend an AS to the path (RFC 4271 §5.1.2 — prepended to the
-/// most-recent AS_SEQUENCE segment, or wrapped in a new segment when
-/// the path is empty or starts with an AS_SET).
+/// Prepend an AS to the path (RFC 4271 §5.1.2). Enlarge the first
+/// segment if it is an AS_SEQUENCE with room, or insert a new segment.
 ///
 /// # Safety
 /// `p` must be a valid AsPath handle.
@@ -348,8 +347,8 @@ pub unsafe extern "C" fn lr_bgp_as_path_prepend(p: lr_bgp_as_path_t, as_: u32) -
     )
 }
 
-/// Prepend a confederation AS (RFC 5065 §4.1(b) — adds to the most
-/// recent AS_CONFED_SEQUENCE segment, or wraps in a new one).
+/// Prepend a confederation AS (RFC 5065 §4.1(b)). Enlarge the first
+/// segment if it is an AS_CONFED_SEQUENCE with room, or insert a new one.
 ///
 /// # Safety
 /// See [`lr_bgp_as_path_prepend`].

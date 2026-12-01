@@ -109,22 +109,10 @@ impl AsPath {
             .any(|s| s.ases.contains(&my_as))
     }
 
-    /// Prepend `as` to the leftmost sequence segment, creating one if none.
-    /// (Standard BGP behavior when advertising to eBGP peers.)
+    /// Prepend an AS at the start of the path (RFC 4271 §5.1.2).
+    /// Extend the first segment if it is a sequence with room.
     pub fn prepend(&mut self, as_: Asn) {
-        for seg in &mut self.segments {
-            if seg.kind == AsPathType::Sequence {
-                seg.ases.insert(0, as_);
-                return;
-            }
-        }
-        self.segments.insert(
-            0,
-            AsPathSegment {
-                kind: AsPathType::Sequence,
-                ases: vec![as_],
-            },
-        );
+        self.prepend_to_path(AsPathType::Sequence, as_);
     }
 
     /// Prepend `as` as an `AS_CONFED_SEQUENCE` segment (RFC 5065 §4.1(b)):
@@ -134,21 +122,23 @@ impl AsPath {
     /// confederation identifier is substituted on egress (see
     /// [`AsPath::strip_confed`]).
     ///
-    /// An existing leftmost `AS_CONFED_SEQUENCE` is extended in place so the
-    /// path keeps one confed segment (mirrors the `prepend` rule for
-    /// `AS_SEQUENCE`); otherwise a fresh segment is inserted at the head.
+    /// Extend the first segment if it is a confederation sequence with room.
     pub fn prepend_confed(&mut self, as_: Asn) {
-        for seg in &mut self.segments {
-            if seg.kind == AsPathType::ConfedSequence {
-                seg.ases.insert(0, as_);
+        self.prepend_to_path(AsPathType::ConfedSequence, as_);
+    }
+
+    fn prepend_to_path(&mut self, kind: AsPathType, asn: Asn) {
+        if let Some(first) = self.segments.first_mut() {
+            if first.kind == kind && first.ases.len() < usize::from(u8::MAX) {
+                first.ases.insert(0, asn);
                 return;
             }
         }
         self.segments.insert(
             0,
             AsPathSegment {
-                kind: AsPathType::ConfedSequence,
-                ases: vec![as_],
+                kind,
+                ases: vec![asn],
             },
         );
     }
@@ -280,8 +270,8 @@ impl AsPath {
 /// - If the AS_PATH count is smaller than the AS4_PATH count, the AS4_PATH
 ///   is ignored and the wire path is used.
 /// - Otherwise the leading `count(AS_PATH) − count(AS4_PATH)` AS numbers
-///   (whole leading segments, per the RFC's segment rule) are taken from
-///   the wire path and prepended to the AS4_PATH.
+///   are taken from the wire path and prepended to the AS4_PATH. The
+///   prefix includes leading and adjacent confederation segments.
 ///
 /// Both inputs are already decoded; `wire` is the AS_PATH decoded at the
 /// session's negotiated width (2-byte when talking to an OLD speaker).
@@ -290,90 +280,29 @@ pub fn reconcile_as4(wire: &AsPath, as4: Option<&AsPath>) -> AsPath {
         Some(a) if !a.segments.is_empty() => a,
         _ => return wire.clone(),
     };
-    let wire_count = as_path_count(wire);
-    let as4_count = as_path_count(as4);
-    if wire_count < as4_count {
+    let Some(mut remaining) = wire.length().checked_sub(as4.length()) else {
         return wire.clone();
-    }
-    if wire_count == as4_count {
-        return as4.clone();
-    }
+    };
 
-    // Take whole leading segments from the wire path until we have taken
-    // `need` AS numbers, then prepend them to the AS4_PATH.
-    let need = wire_count - as4_count;
-    let mut taken = Vec::new();
-    let mut taken_count = 0usize;
+    let mut segments = Vec::new();
     for seg in &wire.segments {
-        if taken_count >= need {
-            break;
-        }
-        // Only sequence/set segments carry count; confed segments are
-        // prepended when adjacent per the RFC, so include them whole.
-        let seg_count = match seg.kind {
-            AsPathType::Sequence | AsPathType::ConfedSequence => seg.ases.len(),
-            AsPathType::Set | AsPathType::ConfedSet => 1,
-        };
-        if taken_count + seg_count > need {
-            break;
-        }
-        taken.push(seg.clone());
-        taken_count += seg_count;
-    }
-    // A segment straddling the `need` boundary is split: RFC 6793
-    // §4.2.3 takes "as many ... as necessary" from the leading part
-    // of the AS_PATH. The continuation picks up *after* the AS count
-    // the whole segments already consumed — restarting the walk from
-    // the first segment duplicated the ASes already prepended.
-    let mut result = AsPath { segments: taken };
-    if taken_count < need {
-        let deficit = need - taken_count;
-        // Advance an iterator past the `taken_count` leading ASes,
-        // then take the head of the next AS_SEQUENCE segment(s).
-        let mut walk = wire.segments.iter();
-        let mut walked = 0usize;
-        while walked < taken_count {
-            let Some(seg) = walk.next() else {
-                break;
-            };
-            walked += match seg.kind {
-                AsPathType::Sequence | AsPathType::ConfedSequence => seg.ases.len(),
-                AsPathType::Set | AsPathType::ConfedSet => 1,
-            };
-        }
-        let mut remaining = deficit;
-        for seg in walk {
-            if remaining == 0 {
-                break;
-            }
-            if seg.kind != AsPathType::Sequence {
-                continue;
-            }
-            let take = seg.ases.len().min(remaining);
-            if take > 0 {
-                result.segments.push(AsPathSegment {
+        match seg.kind {
+            AsPathType::ConfedSequence | AsPathType::ConfedSet => {}
+            _ if remaining == 0 => break,
+            AsPathType::Set => remaining -= 1,
+            AsPathType::Sequence if seg.ases.len() <= remaining => remaining -= seg.ases.len(),
+            AsPathType::Sequence => {
+                segments.push(AsPathSegment {
                     kind: AsPathType::Sequence,
-                    ases: seg.ases[..take].to_vec(),
+                    ases: seg.ases[..remaining].to_vec(),
                 });
-                remaining -= take;
+                break;
             }
         }
+        segments.push(seg.clone());
     }
-    result.segments.extend(as4.segments.clone());
-    result
-}
-
-/// RFC 4271 §9.1.2.2(a) AS count: AS_SEQUENCE members + 1 per AS_SET;
-/// confederation segments count per RFC 5065 §5.3(3) as zero.
-fn as_path_count(path: &AsPath) -> usize {
-    path.segments
-        .iter()
-        .map(|s| match s.kind {
-            AsPathType::Sequence => s.ases.len(),
-            AsPathType::Set => 1,
-            AsPathType::ConfedSequence | AsPathType::ConfedSet => 0,
-        })
-        .sum()
+    segments.extend(as4.segments.iter().cloned());
+    AsPath { segments }
 }
 
 impl fmt::Display for AsPath {
