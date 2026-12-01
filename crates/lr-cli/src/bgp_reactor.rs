@@ -319,6 +319,10 @@ enum Submission {
     Listener {
         listener: StdTcpListener,
         gate: InboundGate,
+        /// Fires after the reactor registered the socket (or with the
+        /// registration error), so the submitter records the listener
+        /// only once the reactor actually serves it.
+        done: std::sync::mpsc::Sender<Result<(), String>>,
     },
     /// Close every slot carrying `handle` with the RFC 4486 §4.1
     /// Cease subcode (configuration reload). `done` fires once the
@@ -419,15 +423,36 @@ impl BgpReactor {
     /// exponential backoff sleep was the idle wakeup cadence — an
     /// inbound connection that completes the handshake now wakes
     /// the loop immediately.
+    ///
+    /// The reply is confirmed, not fire-and-forget: the reactor
+    /// registers the socket (replacing the previous listener, which
+    /// it drops in the same step) and only then releases the caller,
+    /// so the return value carries a registration failure instead of
+    /// leaving the daemon recording a listener the reactor never
+    /// registered — the same acknowledgement contract
+    /// [`BgpReactor::detach_listener`] keeps.
     pub(crate) fn attach_listener(
         &self,
         listener: StdTcpListener,
         gate: InboundGate,
     ) -> Result<(), String> {
+        let (done, done_rx) = mpsc::channel::<Result<(), String>>();
         self.tx
-            .send(Submission::Listener { listener, gate })
+            .send(Submission::Listener {
+                listener,
+                gate,
+                done,
+            })
             .map_err(|_| "reactor thread is gone".to_string())?;
-        self.waker.wake().map_err(|e| format!("waker: {e}"))
+        self.waker.wake().map_err(|e| format!("waker: {e}"))?;
+        match done_rx.recv_timeout(Duration::from_secs(5)) {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(e)) => Err(e),
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                Err("reactor did not confirm the listener in time".to_string())
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err("reactor thread is gone".to_string()),
+        }
     }
 
     /// Gracefully close every live slot carrying `handle` — the
@@ -555,34 +580,52 @@ fn reactor_main(
                                 now_ms,
                             );
                         }
-                        Submission::Listener { listener: l, gate } => {
+                        Submission::Listener {
+                            listener: l,
+                            gate,
+                            done,
+                        } => {
                             let _ = l.set_nonblocking(true);
                             let mut mio = MioTcpListener::from_std(l);
-                            if let Err(e) =
-                                registry.register(&mut mio, LISTENER_TOKEN, Interest::READABLE)
-                            {
-                                log_error!(crate::Component::Bgp, "listener register: {e}");
-                                continue;
-                            }
-                            listener = Some(ListenerSlot { mio, gate });
-                            // Edge-trigger fix, listener half: a peer
-                            // can complete its TCP handshake between
-                            // the daemon's bind and this registration;
-                            // the queued connection produces no
-                            // edge. One accept pass drains it (the
-                            // common case costs one EAGAIN accept).
-                            if let Some(ls) = listener.as_mut() {
-                                if running.load(Ordering::Relaxed) {
-                                    accept_batch(
-                                        ls,
-                                        &mut slots,
-                                        &mut free,
-                                        &registry,
-                                        &router,
-                                        &mut read_buf,
-                                        &mut accept_backoff_until,
-                                        now_ms,
-                                    );
+                            match registry.register(&mut mio, LISTENER_TOKEN, Interest::READABLE) {
+                                Ok(()) => {
+                                    // The swap drops the previous
+                                    // listener's socket in this step —
+                                    // its closed fd leaves the epoll
+                                    // set on its own.
+                                    listener = Some(ListenerSlot { mio, gate });
+                                    // Edge-trigger fix, listener half: a
+                                    // peer can complete its TCP handshake
+                                    // between the daemon's bind and this
+                                    // registration; the queued connection
+                                    // produces no edge. One accept pass
+                                    // drains it (the common case costs one
+                                    // EAGAIN accept).
+                                    if let Some(ls) = listener.as_mut() {
+                                        if running.load(Ordering::Relaxed) {
+                                            accept_batch(
+                                                ls,
+                                                &mut slots,
+                                                &mut free,
+                                                &registry,
+                                                &router,
+                                                &mut read_buf,
+                                                &mut accept_backoff_until,
+                                                now_ms,
+                                            );
+                                        }
+                                    }
+                                    let _ = done.send(Ok(()));
+                                }
+                                Err(e) => {
+                                    // The socket is dropped (closed) here;
+                                    // the previous listener, if any, keeps
+                                    // serving — the submitter hears the
+                                    // failure instead of recording a
+                                    // listener the reactor never
+                                    // registered.
+                                    log_error!(crate::Component::Bgp, "listener register: {e}");
+                                    let _ = done.send(Err(format!("listener register: {e}")));
                                 }
                             }
                         }
