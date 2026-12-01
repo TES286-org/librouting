@@ -1098,3 +1098,82 @@ fn wait_log_count(path: &std::path::Path, needle: &str, count: usize) {
         "log never contained {count} occurrences of {needle:?}; last:\n{text}"
     );
 }
+
+/// A peer restart re-points its BFD registration to the fresh
+/// configuration (issue #101). The session a restarted peer owns
+/// survives only when its supervision key — peer address, local
+/// address, mode — is unchanged: `bfd` turned off removes it (the
+/// pre-fix code leaked the session into the supervisor forever),
+/// turning it back on builds exactly one replacement, and a
+/// `bfd_multihop` flip replaces the session instead of keeping the
+/// old mode. The daemon runs one inbound BFD peer on its own loopback
+/// addresses (127.0.0.4 local, 127.0.0.5 expected peer) so the
+/// well-known BFD ports cannot collide with the other BFD tests.
+#[test]
+fn sighup_repoints_a_restarted_peers_bfd_session() {
+    let dir = std::env::temp_dir().join(format!("lr-daemon-pr-bfd-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // 18627: this file's own port (see `sighup_moves_the_listener`).
+    let port = 18627u16;
+
+    let conf = dir.join("a.toml");
+    let write_conf = |bfd: bool, multihop: bool| {
+        let multihop_line = if multihop { "    bfd_multihop = true\n" } else { "" };
+        std::fs::write(
+            &conf,
+            format!(
+                "[bgp]\n\
+                 local_as = 64512\n\
+                 peer_as = 64513\n\
+                 router_id = \"10.0.0.1\"\n\
+                 listen_addr = \"127.0.0.4:{port}\"\n\
+                 local_address = \"127.0.0.4\"\n\n\
+                 [[peer]]\n\
+                 name = \"bfd-peer\"\n\
+                 address = \"127.0.0.5\"\n\
+                 bfd = {bfd}\n\
+                 {multihop_line}"
+            ),
+        )
+        .unwrap();
+    };
+
+    // Startup: the single-hop session binds the BGP peer's rx socket.
+    write_conf(true, false);
+    let mut a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "bfd-a");
+    wait_log_all(&a.log, &["listening on 127.0.0.4:3784 (single-hop)"]);
+
+    // `bfd = false`: the restart removes the session — no leak.
+    write_conf(false, false);
+    a.signal(SIGHUP);
+    wait_log_all(
+        &a.log,
+        &["peer bfd-peer: BFD session removed (single-hop supervision)"],
+    );
+
+    // `bfd = true` again: exactly one replacement session is built —
+    // the removal freed the rx slot, so the rebind is observable.
+    write_conf(true, false);
+    a.signal(SIGHUP);
+    wait_log_count(&a.log, "listening on 127.0.0.4:3784 (single-hop)", 2);
+
+    // A `bfd_multihop` flip replaces the session: the single-hop one
+    // comes out (a second removal line) and the multihop replacement
+    // binds the multihop port.
+    write_conf(true, true);
+    a.signal(SIGHUP);
+    wait_log_all(&a.log, &["listening on 127.0.0.4:4784 (multihop)"]);
+    let text = std::fs::read_to_string(&a.log).unwrap_or_default();
+    assert_eq!(
+        text.matches("BFD session removed (single-hop supervision)").count(),
+        2,
+        "the mode flip must replace the single-hop session; log:\n{text}"
+    );
+    assert_eq!(
+        text.matches("BFD session removed (multihop supervision)").count(),
+        0,
+        "the multihop replacement must stay; log:\n{text}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

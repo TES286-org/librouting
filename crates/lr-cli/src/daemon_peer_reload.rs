@@ -33,7 +33,12 @@
 //! - **BFD sessions are per-peer units** driven through the
 //!   supervisor's command channel; the `[bfd]` timer triple re-points
 //!   every session through `BfdSession::update_timers` (RFC 5880
-//!   §6.8.3).
+//!   §6.8.3). A peer restart re-points its session to the fresh
+//!   configuration: a session whose supervision key (peer address,
+//!   local address, mode) is unchanged survives in place, any other
+//!   change — `bfd` turned off, a `bfd_multihop` flip, a re-pointed
+//!   local address — tears the old session down and builds its
+//!   replacement.
 //! - **The speaker identity is one daemon-wide unit.** A `local_as`
 //!   or `router_id` change is applied as a restart of every peer's
 //!   sessions (RFC 4486 §4.1 Cease/4 Administrative Reset — the FRR
@@ -455,25 +460,34 @@ impl BgpReloadContext {
         }
     }
 
-    /// Add (or keep) one peer's BFD session. Returns the liveness
-    /// flags: the freshly created session's on first enable, or the
-    /// surviving session's when the peer restarts with `bfd`
-    /// unchanged (the BFD session is independent of the BGP
-    /// transport).
-    fn bfd_add(
+    /// Add (or keep) one peer's BFD session — the Add path
+    /// (`old` = `None`) and the restart path both come through here.
+    ///
+    /// The decision table for a peer the registry already carries:
+    ///
+    /// - the fresh config drops `bfd`: the old session, if any, is
+    ///   removed and none is built;
+    /// - the fresh config keeps `bfd` and the supervision key
+    ///   `(peer_ip, local_ip, mode)` is unchanged: the session
+    ///   survives the BGP restart in place — no BFD flap for a
+    ///   BGP-only reconfiguration, the session being independent of
+    ///   the BGP transport;
+    /// - the fresh config keeps `bfd` and the key moved (a
+    ///   `bfd_multihop` flip, a re-pointed local address): the old
+    ///   session is removed and its replacement built with the fresh
+    ///   key.
+    fn bfd_repoint(
         &self,
-        cfg: &DaemonConfig,
+        current: &DaemonConfig,
+        fresh: &DaemonConfig,
+        old: Option<&PeerEntry>,
         spec: &PeerSpec,
-        prior: Option<&BfdFlags>,
     ) -> Result<Option<BfdFlags>, String> {
-        if !cfg.effective_bfd(spec) {
+        if !fresh.effective_bfd(spec) {
+            if let Some(old) = old {
+                self.bfd_remove(old);
+            }
             return Ok(None);
-        }
-        // A surviving session keeps its flags — the peer address and
-        // mode are the peer's identity, which a restart leaves
-        // unchanged by definition.
-        if let Some(flags) = prior {
-            return Ok(Some(flags.clone()));
         }
         let Some(peer_ip) = expected_peer_ip(spec) else {
             return Err(format!(
@@ -482,18 +496,37 @@ impl BgpReloadContext {
                 spec.label()
             ));
         };
-        let Some(local_ip) = dial_local_address(cfg, spec, peer_ip.is_ipv6()) else {
+        let Some(local_ip) = dial_local_address(fresh, spec, peer_ip.is_ipv6()) else {
             return Err(format!(
                 "peer {}: bfd requires a local address of the peer's family \
                  (--local-address / local_address; local_address_v6 for an IPv6 peer)",
                 spec.label()
             ));
         };
-        let mode = if cfg.effective_bfd_multihop(spec) {
+        let mode = if fresh.effective_bfd_multihop(spec) {
             lr_osroute::bfd_transport::BfdMode::Multihop
         } else {
             lr_osroute::bfd_transport::BfdMode::SingleHop
         };
+        if let Some(old) = old {
+            // The session the old entry owns survives only when the
+            // fresh key is the key it was built with: the peer
+            // address, the local address and the mode are the
+            // session's identity, and a BGP-only restart must not
+            // flap BFD.
+            let unchanged = old.bfd.is_some()
+                && expected_peer_ip(&old.spec) == Some(peer_ip)
+                && dial_local_address(current, &old.spec, peer_ip.is_ipv6())
+                    == Some(local_ip)
+                && bfd_mode_of(current, &old.spec) == mode;
+            if unchanged {
+                return Ok(old.bfd.clone());
+            }
+            // The key moved, or the old entry never had a session:
+            // whatever session the old entry still owns comes out
+            // before the fresh one goes in.
+            self.bfd_remove(old);
+        }
         let flags = self.bfd.lock().unwrap().add_peer(daemon_bfd::BfdPeerSpec {
             label: spec.label().to_string(),
             peer_ip: to_std_ip(peer_ip),
@@ -644,13 +677,24 @@ impl BgpReloadContext {
             build_peer_tcp_auth(fresh, spec)
                 .map_err(|e| format!("peer {}: {}", spec.label(), e))?;
             // BFD prerequisites for the peers that will need a *new*
-            // session (first enable; an unchanged bfd survives the
-            // peer restart).
+            // session: a first enable, a peer without one, or a
+            // restart whose supervision key moved (a `bfd_multihop`
+            // flip, a re-pointed local address — the surviving
+            // session's key no longer covers the fresh config).
             let needs_bfd = fresh.effective_bfd(spec)
-                && live
+                && match live
                     .iter()
                     .find(|e| peer_identity(&e.spec) == peer_identity(spec))
-                    .is_none_or(|e| e.bfd.is_none());
+                {
+                    None => true,
+                    Some(e) => match e.bfd.as_ref() {
+                        None => true,
+                        Some(_) => {
+                            bfd_supervision_key(&current, &e.spec)
+                                != bfd_supervision_key(fresh, spec)
+                        }
+                    },
+                };
             if needs_bfd {
                 let Some(peer_ip) = expected_peer_ip(spec) else {
                     return Err(format!(
@@ -842,15 +886,16 @@ impl BgpReloadContext {
             *registry = new_entries;
         }
 
-        // Restarted peers: BFD first (a session whose config did not
-        // change survives the BGP restart), then the fresh sessions.
+        // Restarted peers: BFD first (a session whose supervision key
+        // did not change survives the BGP restart), then the fresh
+        // sessions.
         for old in &restarted {
             let spec = fresh
                 .peers
                 .iter()
                 .find(|p| peer_identity(p) == peer_identity(&old.spec))
                 .expect("the plan matched it");
-            match self.bfd_add(fresh, spec, old.bfd.as_ref()) {
+            match self.bfd_repoint(&current, fresh, Some(old), spec) {
                 Ok(bfd) => {
                     let group = self.alloc_collision_group();
                     match self.build_peer_entry(fresh, spec, group) {
@@ -891,7 +936,7 @@ impl BgpReloadContext {
         // Additions.
         for planned in plan.peers.iter().filter(|p| p.action == PeerAction::Add) {
             let spec = &fresh.peers[planned.fresh_index];
-            match self.bfd_add(fresh, spec, None) {
+            match self.bfd_repoint(&current, fresh, None, spec) {
                 Ok(bfd) => {
                     let group = self.alloc_collision_group();
                     match self.build_peer_entry(fresh, spec, group) {
@@ -1324,6 +1369,29 @@ impl BgpReloadContext {
     }
 }
 
+/// The BFD mode a peer resolves to under one configuration.
+fn bfd_mode_of(cfg: &DaemonConfig, spec: &PeerSpec) -> lr_osroute::bfd_transport::BfdMode {
+    if cfg.effective_bfd_multihop(spec) {
+        lr_osroute::bfd_transport::BfdMode::Multihop
+    } else {
+        lr_osroute::bfd_transport::BfdMode::SingleHop
+    }
+}
+
+/// The supervision key a BFD session for `spec` carries under `cfg`:
+/// `(peer_ip, local_ip, mode)`. `None` when BFD's prerequisites are
+/// missing — no resolvable peer address, no local address of the
+/// peer's family — the same prerequisites [`BgpReloadContext::
+/// bfd_repoint`] refuses a peer over.
+fn bfd_supervision_key(
+    cfg: &DaemonConfig,
+    spec: &PeerSpec,
+) -> Option<(lr_core::addr::IpAddr, lr_core::addr::IpAddr, lr_osroute::bfd_transport::BfdMode)> {
+    let peer_ip = expected_peer_ip(spec)?;
+    let local_ip = dial_local_address(cfg, spec, peer_ip.is_ipv6())?;
+    Some((peer_ip, local_ip, bfd_mode_of(cfg, spec)))
+}
+
 /// Why [`BgpReloadContext::bind_armed_listener`] failed.
 #[derive(Debug)]
 enum ListenerBuildError {
@@ -1430,6 +1498,46 @@ mod tests {
 
     fn sa(s: &str) -> std::net::SocketAddr {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn bfd_supervision_key_tracks_mode_and_local_address() {
+        let cfg = crate::daemon_config::DaemonConfig::with_defaults();
+        let mut p = spec(Some("192.0.2.10:179"), None);
+        p.local_address = Some("192.0.2.1".into());
+        p.bfd = Some(true);
+
+        let single =
+            bfd_supervision_key(&cfg, &p).expect("a resolvable key for a bfd peer");
+        assert_eq!(single.0, "192.0.2.10".parse::<lr_core::addr::IpAddr>().unwrap());
+        assert_eq!(single.1, "192.0.2.1".parse::<lr_core::addr::IpAddr>().unwrap());
+        assert_eq!(
+            single.2,
+            lr_osroute::bfd_transport::BfdMode::SingleHop
+        );
+
+        // A `bfd_multihop` flip moves the key — the surviving session
+        // no longer covers the fresh configuration.
+        p.bfd_multihop = Some(true);
+        let multi = bfd_supervision_key(&cfg, &p).expect("a resolvable key");
+        assert_ne!(single, multi);
+        assert_eq!(multi.2, lr_osroute::bfd_transport::BfdMode::Multihop);
+
+        // A re-pointed local address moves the key too.
+        p.bfd_multihop = Some(false);
+        p.local_address = Some("192.0.2.2".into());
+        let moved = bfd_supervision_key(&cfg, &p).expect("a resolvable key");
+        assert_ne!(single, moved);
+        assert_eq!(moved.2, lr_osroute::bfd_transport::BfdMode::SingleHop);
+
+        // An unchanged configuration yields an unchanged key.
+        let again = bfd_supervision_key(&cfg, &p).expect("a resolvable key");
+        assert_eq!(moved, again);
+
+        // A peer without a resolvable address has no key — the
+        // prerequisites `bfd_repoint` refuses a peer over.
+        let keyless = spec(None, None);
+        assert!(bfd_supervision_key(&cfg, &keyless).is_none());
     }
 
     #[test]
