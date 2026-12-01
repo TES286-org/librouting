@@ -655,7 +655,10 @@ mod tests {
             local_addrs: Vec::new(),
         };
         let prefix = Prefix::new_v4([8, 0, 0, 0], 8);
-        let route = make_route(prefix, vec![2, 0]); // 0 ASes
+        // A zero-length AS_PATH attribute (RFC 7606 §4): the empty-path
+        // shape that survives the FSM's RFC 7606 §7.2 validation — a
+        // zero-count path segment is malformed and never gets this far.
+        let route = make_route(prefix, vec![]);
         assert!(matches!(
             safety.check(&route, true),
             Err(SafetyViolation::EmptyAsPathEbgp { .. })

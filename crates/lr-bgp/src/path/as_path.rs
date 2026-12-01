@@ -187,6 +187,12 @@ impl AsPath {
             let kind = AsPathType::from_u8(b[i])?;
             let count = b[i + 1] as usize;
             i += 2;
+            // RFC 7606 §7.2: a Path Segment Length of zero is a
+            // malformed segment. Reject the attribute rather than
+            // carrying an empty segment no conforming peer emits.
+            if count == 0 {
+                return None;
+            }
             if i + count * as_width > b.len() {
                 return None;
             }

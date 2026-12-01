@@ -481,17 +481,19 @@ fn malformed_update_produces_notification_and_closes() {
     let _ = b.feed_bytes(&a.drain_outgoing()).unwrap();
     assert!(a.is_established());
 
-    // Craft an UPDATE with a duplicate well-known attribute (RFC 4271
-    // §6.3 Malformed Attribute List): two ORIGIN attributes.
+    // Craft an UPDATE with a duplicate MP_REACH_NLRI attribute. RFC 7606
+    // §3g keeps that one a session reset — a repeated
+    // MP_REACH_NLRI/MP_UNREACH_NLRI is a Malformed Attribute List error —
+    // while any other repeated attribute now keeps its first occurrence.
     let mut frame = vec![0xffu8; 16];
-    frame.extend_from_slice(&(19 + 12u16).to_be_bytes());
+    frame.extend_from_slice(&(19 + 18u16).to_be_bytes());
     frame.push(2); // UPDATE
     frame.extend_from_slice(&0u16.to_be_bytes()); // withdrawn len
-    frame.extend_from_slice(&8u16.to_be_bytes()); // attrs len
-                                                  // ORIGIN(1) flags=0x40, len=1, value=0
-    frame.extend_from_slice(&[0x40, 1, 1, 0]);
-    // ORIGIN(1) again — duplicate.
-    frame.extend_from_slice(&[0x40, 1, 1, 0]);
+    frame.extend_from_slice(&14u16.to_be_bytes()); // attrs len
+                                                   // MP_REACH_NLRI(14) flags=0x80, len=4, AFI/SAFI + next-hop length.
+    frame.extend_from_slice(&[0x80, 14, 4, 0, 2, 1, 0]);
+    // MP_REACH_NLRI(14) again — duplicate: Malformed Attribute List.
+    frame.extend_from_slice(&[0x80, 14, 4, 0, 2, 1, 0]);
     // No NLRI.
     let actions = a.feed_bytes(&frame).unwrap();
     assert_eq!(
@@ -599,14 +601,15 @@ fn message_stats_count_parse_error_exchange() {
     let _ = b.feed_bytes(&a.drain_outgoing()).unwrap();
     assert!(a.is_established());
 
-    // Malformed UPDATE (duplicate ORIGIN — RFC 4271 §6.3).
+    // Malformed UPDATE (duplicate MP_REACH_NLRI — RFC 7606 §3g keeps a
+    // repeated MP_REACH/MP_UNREACH a Malformed Attribute List error).
     let mut frame = vec![0xffu8; 16];
-    frame.extend_from_slice(&(19 + 12u16).to_be_bytes());
+    frame.extend_from_slice(&(19 + 18u16).to_be_bytes());
     frame.push(2); // UPDATE
     frame.extend_from_slice(&0u16.to_be_bytes()); // withdrawn len
-    frame.extend_from_slice(&8u16.to_be_bytes()); // attrs len
-    frame.extend_from_slice(&[0x40, 1, 1, 0]); // ORIGIN
-    frame.extend_from_slice(&[0x40, 1, 1, 0]); // duplicate ORIGIN
+    frame.extend_from_slice(&14u16.to_be_bytes()); // attrs len
+    frame.extend_from_slice(&[0x80, 14, 4, 0, 2, 1, 0]); // MP_REACH_NLRI
+    frame.extend_from_slice(&[0x80, 14, 4, 0, 2, 1, 0]); // duplicate
     let _ = a.feed_bytes(&frame).unwrap();
     assert_eq!(a.state(), BgpState::Idle);
     let _ = a.drain_outgoing();
@@ -3296,4 +3299,332 @@ fn leave_bfd_pending_cancels_opensent_hold_timer_on_zero_hold_time() {
         "hold-time-0 sessions must not arm a HoldTimer on BFD release: \
          {actions:?}"
     );
+}
+
+// ===== RFC 7606 revised UPDATE error handling ===============================
+
+/// A well-formed legacy IPv4 announcement for the stepping-based tests
+/// below: ORIGIN/AS_PATH/NEXT_HOP at the 4-byte AS width both peers of
+/// [`make_peer_pair`] negotiate.
+fn rfc7606_announcement(prefix_octets: [u8; 4]) -> Update {
+    let mut attrs = PathAttributes::new();
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags(0x40),
+        AttrType::Origin,
+        vec![0],
+    ));
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags(0x40),
+        AttrType::AsPath,
+        AsPath::from_sequence([Asn(64513)]).encode_4(),
+    ));
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags(0x40),
+        AttrType::NextHop,
+        vec![192, 0, 2, 1],
+    ));
+    Update {
+        withdrawn: vec![],
+        attributes: attrs,
+        nlri: vec![Nlri::plain(Prefix::new_v4(prefix_octets, 24))],
+    }
+}
+
+/// A route already advertised must come back out of the Adj-RIB-In when
+/// a later UPDATE for it carries a malformed ORIGIN: RFC 7606 §7.1
+/// treats the message as withdrawn instead of leaving the stale route
+/// installed, and the session survives (no NOTIFICATION, no Close).
+#[test]
+fn malformed_origin_treats_the_message_as_withdrawn() {
+    let (mut a, mut b) = make_peer_pair();
+    establish(&mut a, &mut b);
+
+    let actions = a.step(BgpEvent::Message(BgpMessage::Update(rfc7606_announcement(
+        [203, 0, 113, 0],
+    ))));
+    assert!(
+        actions
+            .iter()
+            .any(|x| matches!(x, BgpAction::InstallRoute(_))),
+        "the valid announcement installs"
+    );
+
+    // The same NLRI with an undefined ORIGIN value: treat-as-withdraw.
+    let mut u = rfc7606_announcement([203, 0, 113, 0]);
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags(0x40),
+        AttrType::Origin,
+        vec![7], // no ORIGIN value 3 is defined (RFC 4271 §5.1.1)
+    ));
+    let actions = a.step(BgpEvent::Message(BgpMessage::Update(u)));
+    let withdraws: Vec<_> = actions
+        .iter()
+        .filter_map(|x| match x {
+            BgpAction::WithdrawRoute { key, .. } => Some(key.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        withdraws.len(),
+        1,
+        "the malformed announcement withdraws its NLRI: {actions:?}"
+    );
+    assert_eq!(withdraws[0].prefix, Prefix::new_v4([203, 0, 113, 0], 24));
+    assert!(
+        !actions
+            .iter()
+            .any(|x| matches!(x, BgpAction::InstallRoute(_))),
+        "no route is installed from a treat-as-withdraw message"
+    );
+    assert!(
+        actions.iter().any(|x| matches!(x, BgpAction::Emit(_))),
+        "RFC 7606 §6: the defect is logged"
+    );
+    assert!(a.is_established(), "the session survives");
+    assert!(
+        a.drain_outgoing().is_empty(),
+        "no NOTIFICATION for a treat-as-withdraw defect"
+    );
+}
+
+/// An unmodeled attribute code arriving without the Optional bit is an
+/// unrecognized well-known attribute (RFC 4271 §6.3): both BIRD and FRR
+/// treat the message as withdrawn rather than resetting, and so does
+/// this FSM.
+#[test]
+fn unrecognized_well_known_attribute_treats_the_message_as_withdrawn() {
+    let (mut a, mut b) = make_peer_pair();
+    establish(&mut a, &mut b);
+
+    let mut u = rfc7606_announcement([198, 51, 100, 0]);
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags(0x40), // no Optional bit: well-known
+        AttrType::Other(99), // unassigned code
+        vec![1, 2, 3],
+    ));
+    let actions = a.step(BgpEvent::Message(BgpMessage::Update(u)));
+    assert!(
+        actions.iter().any(
+            |x| matches!(x, BgpAction::WithdrawRoute { key, .. } if key.prefix
+                == Prefix::new_v4([198, 51, 100, 0], 24))
+        ),
+        "the NLRI is withdrawn: {actions:?}"
+    );
+    assert!(a.is_established(), "the session survives");
+}
+
+/// An UPDATE whose NLRI arrives without the mandatory attributes used to
+/// be dropped silently — the route the peer advertised earlier stayed
+/// installed. RFC 7606 §3d withdraws it.
+#[test]
+fn missing_mandatory_attributes_withdraw_the_nlri() {
+    let (mut a, mut b) = make_peer_pair();
+    establish(&mut a, &mut b);
+
+    // Advertise the prefix validly first.
+    a.step(BgpEvent::Message(BgpMessage::Update(rfc7606_announcement(
+        [192, 0, 2, 0],
+    ))));
+
+    // Then a re-announcement with ORIGIN and AS_PATH stripped.
+    let mut u = rfc7606_announcement([192, 0, 2, 0]);
+    u.attributes.remove(AttrType::Origin);
+    u.attributes.remove(AttrType::AsPath);
+    let actions = a.step(BgpEvent::Message(BgpMessage::Update(u)));
+    assert!(
+        actions.iter().any(
+            |x| matches!(x, BgpAction::WithdrawRoute { key, .. } if key.prefix
+                == Prefix::new_v4([192, 0, 2, 0], 24))
+        ),
+        "the re-announcement withdraws the previously advertised prefix: {actions:?}"
+    );
+    assert!(a.is_established());
+}
+
+/// RFC 4271 §5.1.5: LOCAL_PREF from an external peer is ignored. The
+/// route installs without the attribute; the session and the route both
+/// survive. From an internal peer the attribute is kept.
+#[test]
+fn local_pref_from_an_external_peer_is_discarded_not_installed() {
+    let (mut a, mut b) = make_peer_pair();
+    establish(&mut a, &mut b); // eBGP pair: AS 64512 <-> AS 64513
+
+    let mut u = rfc7606_announcement([203, 0, 113, 0]);
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags(0x40),
+        AttrType::LocalPref,
+        vec![0, 0, 0, 200],
+    ));
+    let actions = a.step(BgpEvent::Message(BgpMessage::Update(u)));
+    let installed: Vec<_> = actions
+        .iter()
+        .filter_map(|x| match x {
+            BgpAction::InstallRoute(r) => Some(r.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(installed.len(), 1, "the route installs");
+    let bag: PathAttributes = installed[0].attributes.clone().into();
+    assert!(
+        bag.get(AttrType::LocalPref).is_none(),
+        "LOCAL_PREF from an external peer does not reach the route bag"
+    );
+    assert!(a.is_established());
+}
+
+/// RFC 7606 §3g: an attribute other than MP_REACH_NLRI/MP_UNREACH_NLRI
+/// appearing twice keeps its first occurrence and the message continues
+/// to be processed — no session reset, no silent skip.
+#[test]
+fn duplicate_attribute_keeps_the_first_occurrence() {
+    let (mut a, mut b) = make_peer_pair();
+    establish(&mut a, &mut b);
+
+    // Wire form: two ORIGIN attributes (first IGP, second undefined),
+    // then a valid AS_PATH and NEXT_HOP and one NLRI.
+    let mut attrs: Vec<u8> = Vec::new();
+    attrs.extend_from_slice(&[0x40, 1, 1, 0]); // ORIGIN = IGP
+    attrs.extend_from_slice(&[0x40, 1, 1, 1]); // ORIGIN = EGP (duplicate)
+    let as_path = AsPath::from_sequence([Asn(64513)]).encode_4();
+    attrs.push(0x40);
+    attrs.push(2);
+    attrs.push(as_path.len() as u8);
+    attrs.extend_from_slice(&as_path);
+    attrs.extend_from_slice(&[0x40, 3, 4, 192, 0, 2, 1]); // NEXT_HOP
+    let nlri = [24u8, 203, 0, 113];
+
+    let mut frame = vec![0xffu8; 16];
+    frame.extend_from_slice(&((19 + 2 + 2 + attrs.len() + nlri.len()) as u16).to_be_bytes());
+    frame.push(2); // UPDATE
+    frame.extend_from_slice(&0u16.to_be_bytes()); // withdrawn len
+    frame.extend_from_slice(&(attrs.len() as u16).to_be_bytes());
+    frame.extend_from_slice(&attrs);
+    frame.extend_from_slice(&nlri);
+
+    let actions = a.feed_bytes(&frame).unwrap();
+    let installed: Vec<_> = actions
+        .iter()
+        .filter_map(|x| match x {
+            BgpAction::InstallRoute(r) => Some(r.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(installed.len(), 1, "the route installs from the first copy");
+    let bag: PathAttributes = installed[0].attributes.clone().into();
+    assert_eq!(
+        bag.origin().map(|o| o.0 as u8),
+        Some(0),
+        "the first ORIGIN wins"
+    );
+    assert!(
+        a.is_established(),
+        "a repeated non-MP attribute does not reset the session"
+    );
+    assert!(
+        a.drain_outgoing().is_empty(),
+        "no NOTIFICATION for a repeated non-MP attribute"
+    );
+}
+
+/// RFC 7606 §5.3/§7.11: an MP_REACH_NLRI whose next-hop length runs
+/// past the attribute leaves the NLRI unlocatable — the session resets
+/// with a Malformed Attribute List NOTIFICATION. The previous code
+/// skipped the message silently.
+#[test]
+fn malformed_mp_reach_framing_resets_the_session() {
+    let (mut a, mut b) = make_peer_pair();
+    establish(&mut a, &mut b);
+
+    // MP_REACH: AFI 2 / SAFI 1, next-hop length 32 but only 4 octets of
+    // attribute value after the header — the reserved octet and NLRI are
+    // inside the "next hop".
+    let mp = [0x80, 14, 8, 0, 2, 1, 32, 0, 0, 0, 0];
+    let mut frame = vec![0xffu8; 16];
+    frame.extend_from_slice(&((19 + 2 + 2 + mp.len()) as u16).to_be_bytes());
+    frame.push(2); // UPDATE
+    frame.extend_from_slice(&0u16.to_be_bytes());
+    frame.extend_from_slice(&(mp.len() as u16).to_be_bytes());
+    frame.extend_from_slice(&mp);
+
+    let actions = a.feed_bytes(&frame).unwrap();
+    assert_eq!(a.state(), BgpState::Idle, "the session resets");
+    assert!(actions.iter().any(|x| matches!(x, BgpAction::Close)));
+    let out = a.drain_outgoing();
+    assert_eq!(out[18], 3, "NOTIFICATION");
+    assert_eq!(out[19], 3, "UPDATE Message Error");
+    assert_eq!(out[20], 1, "Malformed Attribute List");
+}
+
+/// RFC 4271 §6.3: a syntactically incorrect NLRI field is the Invalid
+/// Network Field error (subcode 11), not a generic codec failure — the
+/// prefix length overruns the address family.
+#[test]
+fn invalid_network_field_notification_for_bad_nlri() {
+    let (mut a, mut b) = make_peer_pair();
+    establish(&mut a, &mut b);
+
+    let mut attrs: Vec<u8> = Vec::new();
+    attrs.extend_from_slice(&[0x40, 1, 1, 0]); // ORIGIN
+    let as_path = AsPath::from_sequence([Asn(64513)]).encode_4();
+    attrs.push(0x40);
+    attrs.push(2);
+    attrs.push(as_path.len() as u8);
+    attrs.extend_from_slice(&as_path);
+    attrs.extend_from_slice(&[0x40, 3, 4, 192, 0, 2, 1]); // NEXT_HOP
+    let nlri = [33u8, 203, 0, 113, 0]; // prefix length 33 > 32
+
+    let mut frame = vec![0xffu8; 16];
+    frame.extend_from_slice(&((19 + 2 + 2 + attrs.len() + nlri.len()) as u16).to_be_bytes());
+    frame.push(2); // UPDATE
+    frame.extend_from_slice(&0u16.to_be_bytes());
+    frame.extend_from_slice(&(attrs.len() as u16).to_be_bytes());
+    frame.extend_from_slice(&attrs);
+    frame.extend_from_slice(&nlri);
+
+    let actions = a.feed_bytes(&frame).unwrap();
+    assert_eq!(a.state(), BgpState::Idle, "the session resets");
+    assert!(actions.iter().any(|x| matches!(x, BgpAction::Close)));
+    let out = a.drain_outgoing();
+    assert_eq!(out[18], 3, "NOTIFICATION");
+    assert_eq!(out[19], 3, "UPDATE Message Error");
+    assert_eq!(out[20], 11, "Invalid Network Field");
+}
+
+/// RFC 5065 §5 + RFC 7606 §7.2: AS_CONFED_* segments from a
+/// non-confederation peer are a malformed AS_PATH — every route the
+/// message advertises is withdrawn (the session survives). The previous
+/// code only rejected the announcements, leaving an earlier valid route
+/// for the same prefix installed.
+#[test]
+fn confederation_segments_from_a_plain_peer_withdraw_the_message() {
+    let (mut a, mut b) = make_peer_pair();
+    establish(&mut a, &mut b);
+
+    a.step(BgpEvent::Message(BgpMessage::Update(rfc7606_announcement(
+        [203, 0, 113, 0],
+    ))));
+
+    let mut u = rfc7606_announcement([203, 0, 113, 0]);
+    let confed_path = {
+        let mut p = AsPath::new();
+        p.segments.push(crate::path::AsPathSegment {
+            kind: crate::path::AsPathType::ConfedSequence,
+            ases: vec![Asn(64513)],
+        });
+        p.encode_4()
+    };
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags(0x40),
+        AttrType::AsPath,
+        confed_path,
+    ));
+    let actions = a.step(BgpEvent::Message(BgpMessage::Update(u)));
+    assert!(
+        actions.iter().any(
+            |x| matches!(x, BgpAction::WithdrawRoute { key, .. } if key.prefix
+                == Prefix::new_v4([203, 0, 113, 0], 24))
+        ),
+        "the previously advertised prefix is withdrawn: {actions:?}"
+    );
+    assert!(a.is_established(), "the session survives");
 }
