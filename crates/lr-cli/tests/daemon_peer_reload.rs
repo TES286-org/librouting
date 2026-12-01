@@ -902,6 +902,12 @@ fn sighup_moves_wildcard_listener_to_specific_same_port() {
 /// key is installed) and the reload removes the key: a plain
 /// connection succeeds afterwards, proving the swap really replaced
 /// the MD5-armed socket with a fresh one on the same address.
+///
+/// Linux-only: the listener's TCP-MD5 arming is a Linux socket
+/// option in librouting (the daemon fails closed at startup
+/// elsewhere), so the re-arm shape cannot be built on the other
+/// platforms.
+#[cfg(target_os = "linux")]
 #[test]
 fn sighup_rearm_listener_on_same_address() {
     let dir = std::env::temp_dir().join(format!("lr-daemon-pr-larm-{}", std::process::id()));
@@ -1106,6 +1112,12 @@ fn wait_log_count(path: &std::path::Path, needle: &str, count: usize) {
 /// old mode. The daemon runs one inbound BFD peer on its own loopback
 /// addresses (127.0.0.4 local, 127.0.0.5 expected peer) so the
 /// well-known BFD ports cannot collide with the other BFD tests.
+///
+/// Linux-only for the same reason the `daemon_bfd` suite is: the
+/// session sockets bind a loopback address outside 127.0.0.1, which
+/// only Linux's implicit 127/8 route serves without an interface
+/// alias.
+#[cfg(target_os = "linux")]
 #[test]
 fn sighup_repoints_a_restarted_peers_bfd_session() {
     let dir = std::env::temp_dir().join(format!("lr-daemon-pr-bfd-{}", std::process::id()));
