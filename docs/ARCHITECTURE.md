@@ -293,7 +293,10 @@ only the routes that survived the earlier ones:
 6. **Diff against Adj-RIB-Out**: the desired set is diffed against the
    session's `adj_rib_out` view. Paths that fell out of the ranking, or
    that are no longer exported, become withdrawals; new and changed
-   paths become UPDATEs.
+   paths become UPDATEs. Path identity is `Route::same_path` — every
+   field but the arrival `age_ms` — so an unchanged re-arrival (a
+   duplicate UPDATE, a policy-unchanged soft reconfiguration) is a
+   no-op, the same rule FRR's `bgp_update` walk applies.
 
 The hook chain borrows `&self` while session enumeration needs
 `&mut self`, so the export pipeline runs in two phases: collect the
@@ -635,7 +638,9 @@ half of the 1.0 freeze.
 extensions:
 
 1. Weight (vendor-specific; set through policy).
-2. LOCAL_PREF (iBGP only; eBGP is approximated as 100).
+2. LOCAL_PREF, compared for every route; a path without the
+   attribute counts as 100 (so an eBGP path honors an inbound
+   `set local-pref`).
 3. Locally originated paths (`RouteOrigin::proto == 2`: network
    origination, aggregates, redistribution copies) over learned paths —
    FRR's bestpath step 3. BIRD never locally originates into the peer
@@ -654,8 +659,10 @@ extensions:
 12. Shortest CLUSTER_LIST (RFC 4456).
 13. Lowest peer IP or peer id.
 
-`multipath()` collects every route that ties on steps 1 through 8 plus
-the cluster-list step 12. The ORIGINATOR_ID (step 11) and peer-id
+`multipath()` collects every route that ties on steps 1 through 9 plus
+the cluster-list step 12 — the step-9 comparison runs under its
+`prefer_next_hop_self` flag like every other configured step. The
+ORIGINATOR_ID (step 11) and peer-id
 (step 13) tiebreakers order the best-path selection but never deny
 multipath candidacy — FRR's multipath equality is decided ahead of its
 router-id step, and with the peer BGP Identifier every learned route

@@ -335,8 +335,9 @@ manual-path and router-id changes require a restart; the multi-protocol
 supervisor's covers every registered engine. The OSPF / OSPFv3 / LDP
 engines report their own unit diffs in the same stream.
 
-Windows has no `SIGHUP`. Send the runtime API `reload` command over the
-pipe; `lrctl` is Unix-only.
+Windows has no `SIGHUP`. Send the runtime API `reload` command over
+the pipe with [`lrctl`](lr-cli.md), whose transport is a named-pipe
+client on Windows.
 
 ## Dropping privileges
 
@@ -370,9 +371,9 @@ Connect with `socat - UNIX-CONNECT:/run/lr-daemon.api` or use
 [`lrctl`](lr-cli.md), and send one command per line. On Unix the socket
 file is unlinked before binding, so a stale file from an unclean
 shutdown never blocks startup, and it is unlinked again on `shutdown`
-and on thread exit. `lrctl` itself is Unix-only: its transport refuses
-on Windows with `runtime API requires Unix domain sockets (not supported
-here)`, so a Windows daemon is driven directly over the pipe.
+and on thread exit. `lrctl` speaks the same line protocol over the
+Windows named pipe: `\\.\pipe\<name>` is a full transport, not a
+fallback, so the same commands drive a daemon on either platform.
 
 The command surface is small: `status`, `sessions`, `routes`,
 `mrt PATH`, `reload`, `shutdown`, `help` and `quit`. The `show …` family
