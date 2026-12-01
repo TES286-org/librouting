@@ -2757,21 +2757,18 @@ mod reload_gate_tests {
 
         let active = Arc::new(AtomicUsize::new(0));
         let overlaps = Arc::new(AtomicUsize::new(0));
-        let rt = gated_runtime(
-            Arc::new(Mutex::new(())),
-            {
-                let active = Arc::clone(&active);
-                let overlaps = Arc::clone(&overlaps);
-                Arc::new(move || {
-                    if active.fetch_add(1, Ordering::SeqCst) != 0 {
-                        overlaps.fetch_add(1, Ordering::SeqCst);
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(50));
-                    active.fetch_sub(1, Ordering::SeqCst);
-                    Vec::new()
-                })
-            },
-        );
+        let rt = gated_runtime(Arc::new(Mutex::new(())), {
+            let active = Arc::clone(&active);
+            let overlaps = Arc::clone(&overlaps);
+            Arc::new(move || {
+                if active.fetch_add(1, Ordering::SeqCst) != 0 {
+                    overlaps.fetch_add(1, Ordering::SeqCst);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                active.fetch_sub(1, Ordering::SeqCst);
+                Vec::new()
+            })
+        });
 
         let handles: Vec<_> = (0..4)
             .map(|_| {
@@ -2801,8 +2798,7 @@ mod reload_gate_tests {
 
         let gate = Arc::new(Mutex::new(()));
         let first = gated_runtime(gate.clone(), Arc::new(|| panic!("a reload dies midway")));
-        let poisoned =
-            std::thread::spawn(move || first.run_reload()).join();
+        let poisoned = std::thread::spawn(move || first.run_reload()).join();
         assert!(poisoned.is_err(), "the first reload must panic");
 
         let ran = Arc::new(AtomicBool::new(false));

@@ -847,7 +847,10 @@ fn sighup_moves_wildcard_listener_to_specific_same_port() {
 
     // Both loopback addresses answer while the wildcard serves.
     let probe = connect_with_retry(port);
-    assert!(probe.is_some(), "the wildcard listener must accept connections");
+    assert!(
+        probe.is_some(),
+        "the wildcard listener must accept connections"
+    );
     drop(probe);
 
     // Narrow the listener to one specific address on the same port.
@@ -950,8 +953,7 @@ fn sighup_rearm_listener_on_same_address() {
 
     // The re-armed listener serves the same address, and a plain
     // connection survives: the MD5-armed socket is gone.
-    let sock =
-        connect_with_retry(port).expect("the re-armed listener must serve the same address");
+    let sock = connect_with_retry(port).expect("the re-armed listener must serve the same address");
     wait_log_all(&a.log, &["rejected: no configured peer matches"]);
     drop(sock);
 
@@ -1000,10 +1002,7 @@ fn concurrent_reloads_serialize_on_the_listener() {
     };
 
     write_conf(port_a);
-    let mut a = Daemon::spawn(
-        &["--config", conf.to_str().unwrap()],
-        "race-a",
-    );
+    let mut a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "race-a");
     wait_log_all(&a.log, &["listening on", "runtime API on"]);
 
     // One reload over the runtime API: send `reload`, half-close, and
@@ -1071,8 +1070,8 @@ fn concurrent_reloads_serialize_on_the_listener() {
     // answers and the other one is refused.
     let final_port = if (12 - 1) % 2 == 0 { port_b } else { port_a };
     let other_port = if final_port == port_b { port_a } else { port_b };
-    let sock = connect_with_retry(final_port)
-        .expect("the final listener must serve after the storm");
+    let sock =
+        connect_with_retry(final_port).expect("the final listener must serve after the storm");
     wait_log_all(&a.log, &["rejected: no configured peer matches"]);
     drop(sock);
     assert!(
@@ -1094,9 +1093,7 @@ fn wait_log_count(path: &std::path::Path, needle: &str, count: usize) {
         thread::sleep(Duration::from_millis(100));
     }
     let text = std::fs::read_to_string(path).unwrap_or_default();
-    panic!(
-        "log never contained {count} occurrences of {needle:?}; last:\n{text}"
-    );
+    panic!("log never contained {count} occurrences of {needle:?}; last:\n{text}");
 }
 
 /// A peer restart re-points its BFD registration to the fresh
@@ -1118,7 +1115,11 @@ fn sighup_repoints_a_restarted_peers_bfd_session() {
 
     let conf = dir.join("a.toml");
     let write_conf = |bfd: bool, multihop: bool| {
-        let multihop_line = if multihop { "    bfd_multihop = true\n" } else { "" };
+        let multihop_line = if multihop {
+            "    bfd_multihop = true\n"
+        } else {
+            ""
+        };
         std::fs::write(
             &conf,
             format!(
@@ -1165,12 +1166,14 @@ fn sighup_repoints_a_restarted_peers_bfd_session() {
     wait_log_all(&a.log, &["listening on 127.0.0.4:4784 (multihop)"]);
     let text = std::fs::read_to_string(&a.log).unwrap_or_default();
     assert_eq!(
-        text.matches("BFD session removed (single-hop supervision)").count(),
+        text.matches("BFD session removed (single-hop supervision)")
+            .count(),
         2,
         "the mode flip must replace the single-hop session; log:\n{text}"
     );
     assert_eq!(
-        text.matches("BFD session removed (multihop supervision)").count(),
+        text.matches("BFD session removed (multihop supervision)")
+            .count(),
         0,
         "the multihop replacement must stay; log:\n{text}"
     );

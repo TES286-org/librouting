@@ -516,8 +516,7 @@ impl BgpReloadContext {
             // flap BFD.
             let unchanged = old.bfd.is_some()
                 && expected_peer_ip(&old.spec) == Some(peer_ip)
-                && dial_local_address(current, &old.spec, peer_ip.is_ipv6())
-                    == Some(local_ip)
+                && dial_local_address(current, &old.spec, peer_ip.is_ipv6()) == Some(local_ip)
                 && bfd_mode_of(current, &old.spec) == mode;
             if unchanged {
                 return Ok(old.bfd.clone());
@@ -1386,7 +1385,11 @@ fn bfd_mode_of(cfg: &DaemonConfig, spec: &PeerSpec) -> lr_osroute::bfd_transport
 fn bfd_supervision_key(
     cfg: &DaemonConfig,
     spec: &PeerSpec,
-) -> Option<(lr_core::addr::IpAddr, lr_core::addr::IpAddr, lr_osroute::bfd_transport::BfdMode)> {
+) -> Option<(
+    lr_core::addr::IpAddr,
+    lr_core::addr::IpAddr,
+    lr_osroute::bfd_transport::BfdMode,
+)> {
     let peer_ip = expected_peer_ip(spec)?;
     let local_ip = dial_local_address(cfg, spec, peer_ip.is_ipv6())?;
     Some((peer_ip, local_ip, bfd_mode_of(cfg, spec)))
@@ -1507,14 +1510,16 @@ mod tests {
         p.local_address = Some("192.0.2.1".into());
         p.bfd = Some(true);
 
-        let single =
-            bfd_supervision_key(&cfg, &p).expect("a resolvable key for a bfd peer");
-        assert_eq!(single.0, "192.0.2.10".parse::<lr_core::addr::IpAddr>().unwrap());
-        assert_eq!(single.1, "192.0.2.1".parse::<lr_core::addr::IpAddr>().unwrap());
+        let single = bfd_supervision_key(&cfg, &p).expect("a resolvable key for a bfd peer");
         assert_eq!(
-            single.2,
-            lr_osroute::bfd_transport::BfdMode::SingleHop
+            single.0,
+            "192.0.2.10".parse::<lr_core::addr::IpAddr>().unwrap()
         );
+        assert_eq!(
+            single.1,
+            "192.0.2.1".parse::<lr_core::addr::IpAddr>().unwrap()
+        );
+        assert_eq!(single.2, lr_osroute::bfd_transport::BfdMode::SingleHop);
 
         // A `bfd_multihop` flip moves the key — the surviving session
         // no longer covers the fresh configuration.
@@ -1566,7 +1571,10 @@ mod tests {
         // specific address of one family never blocks the other.
         assert!(!listeners_overlap(sa("0.0.0.0:179"), sa("[::1]:179")));
         assert!(!listeners_overlap(sa("[::1]:179"), sa("0.0.0.0:179")));
-        assert!(!listeners_overlap(sa("127.0.0.1:179"), sa("[2001:db8::1]:179")));
+        assert!(!listeners_overlap(
+            sa("127.0.0.1:179"),
+            sa("[2001:db8::1]:179")
+        ));
     }
 
     #[test]
