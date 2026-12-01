@@ -1251,6 +1251,12 @@ mod tests {
     /// through `remove_peer`: exactly one removal succeeds per
     /// session, so a duplicated (label, peer_ip) leaves a second
     /// removal that still returns true.
+    ///
+    /// Linux-only: the session sockets bind a loopback address outside
+    /// 127.0.0.1 (parallel-safe with the other BFD tests' binds),
+    /// which only Linux's implicit 127/8 route serves without an
+    /// interface alias.
+    #[cfg(target_os = "linux")]
     #[test]
     fn add_peer_is_idempotent_and_replaces_a_moved_key() {
         let running = Arc::new(AtomicBool::new(true));
