@@ -757,11 +757,11 @@ impl BfdSession {
 
     fn enqueue_packet(&mut self, now: Instant, final_bit: bool) {
         let mut flags = PacketFlags::empty();
-        if self.poll_active {
-            flags |= PacketFlags::POLL;
-        }
+        // RFC 5880 §6.8.7: a Final response clears P even during a local Poll sequence.
         if final_bit {
             flags |= PacketFlags::FINAL;
+        } else if self.poll_active {
+            flags |= PacketFlags::POLL;
         }
         // RFC 5880 §6.7: the auth section carries one auth type per
         // packet. The keyed-hash auth (§4.3 / §4.4) takes precedence

@@ -500,6 +500,19 @@ fn core_attributes_encode_as_wire_tlvs() {
 }
 
 #[test]
+fn short_attribute_with_extended_length_roundtrips() {
+    let wire = [
+        0x50, 1, 0, 1, 0, // ORIGIN, extended length, IGP
+        0x40, 3, 4, 192, 0, 2, 1, // NEXT_HOP, one-octet length
+    ];
+    let attrs = decode_attributes(&wire);
+    assert_eq!(attrs.len(), 2);
+    let encoded = encode_attributes(&attrs);
+    assert_eq!(decode_attributes(&encoded), attrs);
+    assert_eq!(encoded, wire);
+}
+
+#[test]
 fn extended_length_attribute_uses_two_octet_length() {
     use lr_core::attr::{AttrTag, Attribute};
     // RFC 4271 §4.3: values > 255 octets use the extended-length form:

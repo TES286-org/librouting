@@ -499,6 +499,42 @@ fn poll_gets_immediate_final_response() {
     assert!(saw_final, "no Final response in {} bytes", out.len());
 }
 
+/// RFC 5880 §6.5 and §6.8.7: crossing Polls each receive a Final.
+#[test]
+fn simultaneous_timer_polls_complete_on_both_peers() {
+    let mut a = BfdSession::new(cfg_100ms(), 1);
+    let mut b = BfdSession::new(cfg_100ms(), 2);
+    a.start(Instant(0));
+    b.start(Instant(0));
+    for t in 0..3 {
+        let from_a = a.drain_outgoing();
+        let from_b = b.drain_outgoing();
+        a.feed_bytes(Instant(t), &from_b);
+        b.feed_bytes(Instant(t), &from_a);
+    }
+    assert!(a.is_up() && b.is_up());
+
+    a.update_timers(Instant(10), 200_000, 100_000);
+    b.update_timers(Instant(10), 300_000, 100_000);
+    a.tick(Instant(120));
+    b.tick(Instant(120));
+    let poll_a = a.drain_outgoing();
+    let poll_b = b.drain_outgoing();
+    a.feed_bytes(Instant(121), &poll_b);
+    b.feed_bytes(Instant(121), &poll_a);
+    assert!(a.poll_active() && b.poll_active());
+
+    let final_a = a.drain_outgoing();
+    let final_b = b.drain_outgoing();
+    assert_eq!(decode_first(&final_a).flags, PacketFlags::FINAL);
+    assert_eq!(decode_first(&final_b).flags, PacketFlags::FINAL);
+    a.feed_bytes(Instant(122), &final_b);
+    b.feed_bytes(Instant(122), &final_a);
+    assert!(!a.poll_active() && !b.poll_active());
+    assert_eq!(a.tx_interval_us(), 200_000);
+    assert_eq!(b.tx_interval_us(), 300_000);
+}
+
 /// §6.8.3 + §6.5: an increased tx interval while Up is advertised
 /// immediately on the periodic (Poll-flagged) packets but takes
 /// effect only after the peer's Final.
