@@ -17,6 +17,54 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the daemon lifecycle batch: a foreign-held port never
+detaches the listener, reloads serialize, a peer restart re-points its
+BFD session (issue #101)
+
+A listener replacement whose address moved fell through to the
+detach-first path whenever the fresh bind failed, whatever the
+failure: a port a foreign process held made the reload close the
+still-serving old listener, retry the doomed bind, then restore the
+old address — a half-second window with no listener at all, for a
+port the detach could never free. Only a bind conflict with an
+address that overlaps the daemon's own listener (the same port, one
+of the two addresses wildcard — a wildcard-to-specific move) can be
+cured by closing it; every other failure now returns with the
+previous listener untouched, the reload fails, and the old address
+never stops serving. The end-to-end rebind-failure test pins it: the
+reload log says the previous listener keeps serving, and a direct
+connect to the old port works the moment the reload reports the
+failure.
+
+Concurrent reloads were not serialized. Both reload entry paths —
+SIGHUP on the daemon's main loop and the runtime API's `reload`
+command on a per-connection thread — drive the same reload closure,
+and a reload plans against a snapshot of the live state before
+applying the plan to that state, so an `lrctl reload` racing a SIGHUP
+could apply one reload's plan to a peer registry and listener
+bookkeeping the other had already rewritten; two reloads that both
+move the listener race their builds and the loser reports a
+replacement failure a serialized execution would never attempt.
+`Runtime::run_reload` now takes one gate for the whole reload
+execution and both paths go through it; a poisoned gate (a reload
+that panicked midway) still admits the next reload. The storm test
+fires two concurrent API reloads plus a SIGHUP per round, each round
+moving the listener, and fails on the ungated code in the first
+round.
+
+A restarted peer's BFD session was kept whenever the old entry
+carried one, whatever the fresh configuration said: turning `bfd` off
+leaked the session into the supervisor forever, a `bfd_multihop` flip
+kept it on the old mode, and re-enabling `bfd` after the leak
+registered a second session for the same peer. The reload now
+re-points the session to the fresh configuration: a session whose
+supervision key (peer address, local address, mode) is unchanged
+survives the BGP restart in place — no BFD flap for a BGP-only
+reconfiguration — and any other change tears the old session out
+before the replacement goes in. The supervisor's `add_peer` is
+idempotent in `(label, peer_ip)`, the key `remove_peer` matches, so a
+stray re-add returns the session it finds instead of duplicating it.
+
 ### Fixed — RIB differentials compare path identity, not the arrival
 age; the ORF encoder's Min/Max bounds (issue #101)
 

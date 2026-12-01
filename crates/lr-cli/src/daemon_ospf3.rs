@@ -1443,6 +1443,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
             Arc::new(crate::Runtime {
                 event_bus: event_bus.clone(),
                 kernel_mirror: std::sync::OnceLock::new(),
+                reload_gate: Arc::new(Mutex::new(())),
                 reload: Arc::new({
                     let engine_reload = Arc::clone(&engine_reload);
                     let config_path = cfg.config_path.clone();

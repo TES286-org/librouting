@@ -120,6 +120,7 @@ struct RxSlot {
 }
 
 /// The per-peer BFD description the daemon resolves from its config.
+#[derive(Clone)]
 pub(crate) struct BfdPeerSpec {
     pub label: String,
     /// The peer's BFD address (well-known port is implied by `mode`).
@@ -254,24 +255,51 @@ impl SupervisorState {
             .any(|p| p.local_ip == slot.local_ip && p.mode == slot.mode)
     }
 
-    /// Add one supervised session. The session starts (Down, TX timer
-    /// armed) and the initial control packet flushes before the reply.
+    /// Add one supervised session, idempotent in `(label, peer_ip)` —
+    /// the key [`Self::remove_peer`] matches. A session whose
+    /// `(local_ip, mode)` also match is returned as-is: a re-add must
+    /// not duplicate the session or reset its liveness. A session
+    /// whose supervision key moved (a mode or local-address re-point)
+    /// is replaced: the old session comes out, the fresh one goes in,
+    /// and the liveness flags restart from Down.
     fn add_peer(
         &mut self,
         spec: BfdPeerSpec,
         start: &WallClock,
-    ) -> (Result<BfdFlags, String>, Option<RxSlotEffect>) {
+    ) -> (Result<BfdFlags, String>, Vec<RxSlotEffect>) {
+        let mut effects = Vec::new();
+        if let Some(index) = self
+            .peers
+            .iter()
+            .position(|p| p.label == spec.label && p.peer_ip == spec.peer_ip)
+        {
+            let existing = &self.peers[index];
+            if existing.local_ip == spec.local_ip && existing.mode == spec.mode {
+                log_info!(
+                    Component::Bfd,
+                    "peer {}: BFD session already supervised ({} supervision)",
+                    existing.label,
+                    existing.mode
+                );
+                return (Ok(existing.flags.clone()), effects);
+            }
+            // The supervision key moved: the old session makes room
+            // for its replacement (an emptied rx slot deregisters).
+            let (_, effect) = self.remove_peer(&spec.label, spec.peer_ip);
+            effects.extend(effect);
+        }
         let (slot_index, effect) = match self.rx_slot_for(spec.local_ip, spec.mode) {
             Ok(x) => x,
-            Err(e) => return (Err(e), None),
+            Err(e) => return (Err(e), effects),
         };
         let _ = slot_index;
+        effects.extend(effect);
         let tx = match BfdTxSocket::bind_session(Some(spec.local_ip), spec.mode) {
             Ok(tx) => tx,
             Err(e) => {
                 return (
                     Err(format!("bfd peer {}: session socket: {}", spec.label, e)),
-                    effect,
+                    effects,
                 )
             }
         };
@@ -303,7 +331,7 @@ impl SupervisorState {
         let flags = peer.flags.clone();
         self.peers.push(peer);
         self.rebuild_demux();
-        (Ok(flags), effect)
+        (Ok(flags), effects)
     }
 
     /// Remove one supervised session by `(label, peer_ip)`. `true`
@@ -594,9 +622,9 @@ fn handle_command(
 ) -> Vec<RxSlotEffect> {
     match cmd {
         BfdCommand::Add(spec, reply) => {
-            let (result, effect) = state.add_peer(spec, start);
+            let (result, effects) = state.add_peer(spec, start);
             let _ = reply.send(result);
-            effect.into_iter().collect()
+            effects
         }
         BfdCommand::Remove {
             label,
@@ -1213,5 +1241,78 @@ mod tests {
              strong_count = {} (Waker may not be firing)",
             running_weak.strong_count()
         );
+    }
+
+    /// `add_peer` is idempotent in `(label, peer_ip)` — the key
+    /// `remove_peer` matches: a re-add of the same supervision key
+    /// returns the session it finds (the liveness flags are the same
+    /// Arcs, not a fresh Down set), and a key that moved replaces the
+    /// session instead of duplicating it. The membership is observable
+    /// through `remove_peer`: exactly one removal succeeds per
+    /// session, so a duplicated (label, peer_ip) leaves a second
+    /// removal that still returns true.
+    ///
+    /// Linux-only: the session sockets bind a loopback address outside
+    /// 127.0.0.1 (parallel-safe with the other BFD tests' binds),
+    /// which only Linux's implicit 127/8 route serves without an
+    /// interface alias.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn add_peer_is_idempotent_and_replaces_a_moved_key() {
+        let running = Arc::new(AtomicBool::new(true));
+        let mut supervisor = BfdSupervisor::new(100, 100, 3, Arc::clone(&running));
+        let peer_ip = std::net::IpAddr::V4(std::net::Ipv4Addr::new(127, 0, 0, 4));
+        let local_ip = IpAddr::V4(std::net::Ipv4Addr::new(127, 0, 0, 4));
+        let single = BfdPeerSpec {
+            label: "repoint-peer".into(),
+            peer_ip,
+            local_ip,
+            mode: BfdMode::SingleHop,
+        };
+
+        // The first add starts a session; the re-add of the same key
+        // must return that session's flags, not a second session.
+        let first = supervisor.add_peer(single.clone()).expect("first add");
+        let again = supervisor.add_peer(single.clone()).expect("re-add");
+        assert!(
+            Arc::ptr_eq(&first.up, &again.up),
+            "a re-add of the same supervision key must return the same session's flags"
+        );
+        // Exactly one session exists: the first removal takes it, the
+        // second finds nothing.
+        assert!(
+            supervisor.remove_peer("repoint-peer", peer_ip),
+            "the session must be removable"
+        );
+        assert!(
+            !supervisor.remove_peer("repoint-peer", peer_ip),
+            "a re-add must not leave a duplicate session behind"
+        );
+
+        // A key that moved replaces: the multihop add lands while no
+        // session exists, then a single-hop add for the same
+        // (label, peer_ip) replaces it — one session, fresh flags.
+        let multi = BfdPeerSpec {
+            mode: BfdMode::Multihop,
+            ..single.clone()
+        };
+        let mh = supervisor.add_peer(multi).expect("multihop add");
+        let replaced = supervisor
+            .add_peer(single)
+            .expect("the single-hop add replaces the multihop session");
+        assert!(
+            !Arc::ptr_eq(&mh.up, &replaced.up),
+            "a moved supervision key must rebuild the session, not keep the old one"
+        );
+        assert!(
+            supervisor.remove_peer("repoint-peer", peer_ip),
+            "the replacement session must be removable"
+        );
+        assert!(
+            !supervisor.remove_peer("repoint-peer", peer_ip),
+            "the replacement must not leave the old session behind"
+        );
+
+        running.store(false, Ordering::Relaxed);
     }
 }

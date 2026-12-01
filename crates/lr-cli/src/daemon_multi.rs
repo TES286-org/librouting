@@ -303,6 +303,7 @@ pub(crate) fn run_multi_daemon(cfg: &DaemonConfig, rid: RouterId, set: &[String]
     let runtime = Arc::new(crate::Runtime {
         event_bus: lr_router::event_bus::EventBus::new(),
         kernel_mirror: std::sync::OnceLock::new(),
+        reload_gate: Arc::new(Mutex::new(())),
         reload: Arc::new({
             let router = Arc::clone(&router);
             let current_networks = Arc::clone(&current_networks);

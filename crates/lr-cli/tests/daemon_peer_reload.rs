@@ -10,6 +10,8 @@
 
 #![cfg(unix)]
 
+use std::io::Write;
+use std::net::ToSocketAddrs;
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -102,9 +104,14 @@ fn wait_log_all(path: &std::path::Path, needles: &[&str]) -> String {
 /// the reactor thread's processing of the listener submission).
 /// Returns `None` when the deadline passes without a connection.
 fn connect_with_retry(port: u16) -> Option<std::net::TcpStream> {
+    connect_addr_with_retry(("127.0.0.1", port))
+}
+
+/// [`connect_with_retry`] for an arbitrary address.
+fn connect_addr_with_retry<A: ToSocketAddrs>(addr: A) -> Option<std::net::TcpStream> {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
-        if let Ok(s) = std::net::TcpStream::connect(("127.0.0.1", port)) {
+        if let Ok(s) = std::net::TcpStream::connect(&addr) {
             return Some(s);
         }
         if Instant::now() > deadline {
@@ -727,11 +734,13 @@ fn sighup_moves_the_listener() {
 }
 
 /// A listener replacement whose fresh port cannot be bound (another
-/// process holds it) fails the reload's apply step and RESTORES the
-/// previous listener: the daemon keeps serving on the old address
-/// instead of going deaf, and the log says which of the two happened.
+/// process holds it) fails the reload without touching the previous
+/// listener: the old address never stops serving — a direct connect
+/// works the instant the reload reports the failure — and the log
+/// says the previous listener keeps serving. No restore runs, so no
+/// deaf window can open between a detach and a rebind.
 #[test]
-fn sighup_listener_rebind_failure_restores_service() {
+fn sighup_listener_rebind_failure_keeps_old_listener_serving() {
     let dir = std::env::temp_dir().join(format!("lr-daemon-pr-lfail-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     // 18621/18622: this file's own ports (see `sighup_moves_the_listener`).
@@ -762,7 +771,7 @@ fn sighup_listener_rebind_failure_restores_service() {
         .expect("the test must hold the fresh port");
 
     // Move the listener to the held port: the reload must fail the
-    // replacement and restore the previous listener.
+    // replacement and keep the previous listener serving untouched.
     std::fs::write(
         &conf,
         format!(
@@ -778,21 +787,408 @@ fn sighup_listener_rebind_failure_restores_service() {
     )
     .unwrap();
     a.signal(SIGHUP);
-    wait_log_all(
+    let text = wait_log_all(
         &a.log,
         &[
             "reload: listener replacement failed",
-            "the previous listener was restored",
+            "the previous listener keeps serving",
         ],
     );
+    // The failure was attributed to the foreign holder, not to a
+    // detach-then-restore cycle.
+    assert!(
+        !text.contains("the previous listener was restored"),
+        "a foreign-held port must fail without detaching the old listener; log:\n{text}"
+    );
 
-    // The previous listener still serves: a fresh inbound connection
-    // reaches the gate on the old port.
-    let sock =
-        connect_with_retry(port_old).expect("the restored listener must still accept connections");
+    // The previous listener serves without a gap: a direct connect —
+    // no retry budget — must succeed the moment the reload has
+    // reported the failure, proving the old socket never closed.
+    let sock = std::net::TcpStream::connect(("127.0.0.1", port_old))
+        .expect("the previous listener must serve without a gap");
     wait_log_all(&a.log, &["rejected: no configured peer matches"]);
     drop(sock);
 
     drop(squatter);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A move that reuses the old listener's own port — a wildcard →
+/// specific move — cannot bind while the wildcard socket still holds
+/// the port, so the reload takes the detach-first path: the old
+/// listener closes, the fresh specific address binds, and only the
+/// specific address serves afterwards (a connection to another
+/// loopback address on the same port is refused, proving the wildcard
+/// was replaced rather than duplicated).
+#[test]
+fn sighup_moves_wildcard_listener_to_specific_same_port() {
+    let dir = std::env::temp_dir().join(format!("lr-daemon-pr-lwild-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // 18623: this file's own port (see `sighup_moves_the_listener`).
+    let port = 18623u16;
+
+    let conf = dir.join("a.toml");
+    std::fs::write(
+        &conf,
+        format!(
+            "[bgp]\n\
+             local_as = 64512\n\
+             peer_as = 64513\n\
+             router_id = \"10.0.0.1\"\n\
+             listen_addr = \"0.0.0.0:{port}\"\n\n\
+             [[peer]]\n\
+             name = \"never-matches\"\n\
+             address = \"127.0.0.99\"\n"
+        ),
+    )
+    .unwrap();
+    let mut a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "lwild-a");
+    wait_log_all(&a.log, &["listening on"]);
+
+    // Both loopback addresses answer while the wildcard serves.
+    let probe = connect_with_retry(port);
+    assert!(
+        probe.is_some(),
+        "the wildcard listener must accept connections"
+    );
+    drop(probe);
+
+    // Narrow the listener to one specific address on the same port.
+    std::fs::write(
+        &conf,
+        format!(
+            "[bgp]\n\
+             local_as = 64512\n\
+             peer_as = 64513\n\
+             router_id = \"10.0.0.1\"\n\
+             listen_addr = \"127.0.0.1:{port}\"\n\n\
+             [[peer]]\n\
+             name = \"never-matches\"\n\
+             address = \"127.0.0.99\"\n"
+        ),
+    )
+    .unwrap();
+    a.signal(SIGHUP);
+    wait_log_all(
+        &a.log,
+        &[&format!("reload: listener replaced on 127.0.0.1:{port}")],
+    );
+
+    // The specific address serves.
+    let sock = connect_with_retry(port).expect("the fresh specific listener must serve");
+    wait_log_all(&a.log, &["rejected: no configured peer matches"]);
+    drop(sock);
+
+    // Another loopback address on the same port is refused: the
+    // wildcard listener is gone, replaced by the specific one.
+    let other = std::net::SocketAddr::new(
+        std::net::IpAddr::V4(std::net::Ipv4Addr::new(127, 0, 0, 2)),
+        port,
+    );
+    let wildcard_probe = connect_addr_with_retry(other);
+    assert!(
+        wildcard_probe.is_none(),
+        "the wildcard listener must be replaced, not kept alongside the specific one"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A same-address re-arm — the armed auth set changes while the
+/// listen address stays — takes the detach-first path on purpose:
+/// the old socket must close before the fresh one can bind the same
+/// address. The daemon starts with the inbound peer's MD5 key armed
+/// on the listener (a plain connection is dropped while a wildcard
+/// key is installed) and the reload removes the key: a plain
+/// connection succeeds afterwards, proving the swap really replaced
+/// the MD5-armed socket with a fresh one on the same address.
+///
+/// Linux-only: the listener's TCP-MD5 arming is a Linux socket
+/// option in librouting (the daemon fails closed at startup
+/// elsewhere), so the re-arm shape cannot be built on the other
+/// platforms.
+#[cfg(target_os = "linux")]
+#[test]
+fn sighup_rearm_listener_on_same_address() {
+    let dir = std::env::temp_dir().join(format!("lr-daemon-pr-larm-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // 18624: this file's own port (see `sighup_moves_the_listener`).
+    let port = 18624u16;
+
+    let conf = dir.join("a.toml");
+    std::fs::write(
+        &conf,
+        format!(
+            "[bgp]\n\
+             local_as = 64512\n\
+             peer_as = 64513\n\
+             router_id = \"10.0.0.1\"\n\
+             listen_addr = \"127.0.0.1:{port}\"\n\n\
+             [[peer]]\n\
+             name = \"never-matches\"\n\
+             address = \"127.0.0.99\"\n\
+             md5_key = \"rearm-secret\"\n"
+        ),
+    )
+    .unwrap();
+    let mut a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "larm-a");
+    wait_log_all(&a.log, &["listening on"]);
+
+    // Re-arm the same address with no auth at all: the inbound peer
+    // loses its MD5 key, so the listener's armed auth set changes
+    // while the address stays.
+    std::fs::write(
+        &conf,
+        format!(
+            "[bgp]\n\
+             local_as = 64512\n\
+             peer_as = 64513\n\
+             router_id = \"10.0.0.1\"\n\
+             listen_addr = \"127.0.0.1:{port}\"\n\n\
+             [[peer]]\n\
+             name = \"never-matches\"\n\
+             address = \"127.0.0.99\"\n"
+        ),
+    )
+    .unwrap();
+    a.signal(SIGHUP);
+    wait_log_all(
+        &a.log,
+        &[&format!("reload: listener replaced on 127.0.0.1:{port}")],
+    );
+
+    // The re-armed listener serves the same address, and a plain
+    // connection survives: the MD5-armed socket is gone.
+    let sock = connect_with_retry(port).expect("the re-armed listener must serve the same address");
+    wait_log_all(&a.log, &["rejected: no configured peer matches"]);
+    drop(sock);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Concurrent reloads serialize (issue #101): both reload entry paths
+/// — SIGHUP on the daemon's main loop and the runtime API's `reload`
+/// command on its own connection thread — drive the same reload
+/// closure, and a reload plans against a snapshot of the live state
+/// before applying the plan to that state. Two overlapping reloads
+/// that both move the listener to the same fresh port race their
+/// builds: the loser's bind hits the winner's fresh socket, and the
+/// reload reports a listener replacement that a serialized execution
+/// would never attempt. The storm fires one API reload and one SIGHUP
+/// per round, each round moving the listener again; afterwards every
+/// reload must have succeeded and the daemon serves exactly the last
+/// address.
+#[test]
+fn concurrent_reloads_serialize_on_the_listener() {
+    let dir = std::env::temp_dir().join(format!("lr-daemon-pr-race-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // 18625/18626: this file's own ports (see `sighup_moves_the_listener`).
+    let port_a = 18625u16;
+    let port_b = 18626u16;
+    let api = dir.join("api.sock");
+
+    let conf = dir.join("a.toml");
+    let write_conf = |listen_port: u16| {
+        std::fs::write(
+            &conf,
+            format!(
+                "api_socket = \"{}\"\n\n\
+                 [bgp]\n\
+                 local_as = 64512\n\
+                 peer_as = 64513\n\
+                 router_id = \"10.0.0.1\"\n\
+                 listen_addr = \"127.0.0.1:{listen_port}\"\n\n\
+                 [[peer]]\n\
+                 name = \"never-matches\"\n\
+                 address = \"127.0.0.99\"\n",
+                api.display()
+            ),
+        )
+        .unwrap();
+    };
+
+    write_conf(port_a);
+    let mut a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "race-a");
+    wait_log_all(&a.log, &["listening on", "runtime API on"]);
+
+    // One reload over the runtime API: send `reload`, half-close, and
+    // read the reply to EOF (the daemon flushes each command's
+    // response and closes on the client's EOF).
+    fn api_reload(sock_path: &std::path::Path) -> String {
+        let mut s = std::os::unix::net::UnixStream::connect(sock_path)
+            .expect("the API socket must accept connections");
+        s.write_all(b"reload\n").unwrap();
+        let _ = s.shutdown(std::net::Shutdown::Write);
+        let mut reply = String::new();
+        s.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+        use std::io::Read;
+        s.read_to_string(&mut reply).unwrap();
+        reply
+    }
+
+    // The storm: every round moves the listener to the other port
+    // while two API reloads of the very same configuration run
+    // concurrently (the API serves each connection on its own
+    // thread, so two connections mean two reload bodies in flight)
+    // and a SIGHUP lands in the same window. A serialized group is
+    // one move plus no-ops; an overlapping group races several
+    // builds of the same fresh port.
+    let mut completed_notes = 0usize;
+    for round in 0..12 {
+        let target = if round % 2 == 0 { port_b } else { port_a };
+        write_conf(target);
+
+        let api_path = api.clone();
+        let first = {
+            let api_path = api_path.clone();
+            thread::spawn(move || api_reload(&api_path))
+        };
+        let second = thread::spawn(move || api_reload(&api_path));
+        // Fire the SIGHUP into the same window.
+        a.signal(SIGHUP);
+
+        for (name, reply) in [("first", first), ("second", second)] {
+            let reply = reply.join().expect("the API reload must answer");
+            assert!(
+                !reply.contains("listener replacement failed"),
+                "round {round} ({name}): a serialized reload group never races the \
+                 listener build; reply:\n{reply}"
+            );
+        }
+        // The SIGHUP reload completed when its report lands in the log.
+        completed_notes += 1;
+        let needle = "reload: note: peer, auth, BFD";
+        wait_log_count(&a.log, needle, completed_notes);
+    }
+
+    let text = std::fs::read_to_string(&a.log).unwrap_or_default();
+    assert!(
+        !text.contains("listener replacement failed"),
+        "a serialized reload pair never races the listener build; log:\n{text}"
+    );
+    assert_eq!(
+        text.matches("librouting daemon (lr-daemon)").count(),
+        1,
+        "the daemon must not restart during the storm; log:\n{text}"
+    );
+
+    // The daemon serves exactly the last address: the final port
+    // answers and the other one is refused.
+    let final_port = if (12 - 1) % 2 == 0 { port_b } else { port_a };
+    let other_port = if final_port == port_b { port_a } else { port_b };
+    let sock =
+        connect_with_retry(final_port).expect("the final listener must serve after the storm");
+    wait_log_all(&a.log, &["rejected: no configured peer matches"]);
+    drop(sock);
+    assert!(
+        connect_with_retry(other_port).is_none(),
+        "the previous listener's port must be released after the storm"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Wait until `needle` appears in the log at least `count` times.
+fn wait_log_count(path: &std::path::Path, needle: &str, count: usize) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while Instant::now() < deadline {
+        let text = std::fs::read_to_string(path).unwrap_or_default();
+        if text.matches(needle).count() >= count {
+            return;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    panic!("log never contained {count} occurrences of {needle:?}; last:\n{text}");
+}
+
+/// A peer restart re-points its BFD registration to the fresh
+/// configuration (issue #101). The session a restarted peer owns
+/// survives only when its supervision key — peer address, local
+/// address, mode — is unchanged: `bfd` turned off removes it (the
+/// pre-fix code leaked the session into the supervisor forever),
+/// turning it back on builds exactly one replacement, and a
+/// `bfd_multihop` flip replaces the session instead of keeping the
+/// old mode. The daemon runs one inbound BFD peer on its own loopback
+/// addresses (127.0.0.4 local, 127.0.0.5 expected peer) so the
+/// well-known BFD ports cannot collide with the other BFD tests.
+///
+/// Linux-only for the same reason the `daemon_bfd` suite is: the
+/// session sockets bind a loopback address outside 127.0.0.1, which
+/// only Linux's implicit 127/8 route serves without an interface
+/// alias.
+#[cfg(target_os = "linux")]
+#[test]
+fn sighup_repoints_a_restarted_peers_bfd_session() {
+    let dir = std::env::temp_dir().join(format!("lr-daemon-pr-bfd-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // 18627: this file's own port (see `sighup_moves_the_listener`).
+    let port = 18627u16;
+
+    let conf = dir.join("a.toml");
+    let write_conf = |bfd: bool, multihop: bool| {
+        let multihop_line = if multihop {
+            "    bfd_multihop = true\n"
+        } else {
+            ""
+        };
+        std::fs::write(
+            &conf,
+            format!(
+                "[bgp]\n\
+                 local_as = 64512\n\
+                 peer_as = 64513\n\
+                 router_id = \"10.0.0.1\"\n\
+                 listen_addr = \"127.0.0.4:{port}\"\n\
+                 local_address = \"127.0.0.4\"\n\n\
+                 [[peer]]\n\
+                 name = \"bfd-peer\"\n\
+                 address = \"127.0.0.5\"\n\
+                 bfd = {bfd}\n\
+                 {multihop_line}"
+            ),
+        )
+        .unwrap();
+    };
+
+    // Startup: the single-hop session binds the BGP peer's rx socket.
+    write_conf(true, false);
+    let mut a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "bfd-a");
+    wait_log_all(&a.log, &["listening on 127.0.0.4:3784 (single-hop)"]);
+
+    // `bfd = false`: the restart removes the session — no leak.
+    write_conf(false, false);
+    a.signal(SIGHUP);
+    wait_log_all(
+        &a.log,
+        &["peer bfd-peer: BFD session removed (single-hop supervision)"],
+    );
+
+    // `bfd = true` again: exactly one replacement session is built —
+    // the removal freed the rx slot, so the rebind is observable.
+    write_conf(true, false);
+    a.signal(SIGHUP);
+    wait_log_count(&a.log, "listening on 127.0.0.4:3784 (single-hop)", 2);
+
+    // A `bfd_multihop` flip replaces the session: the single-hop one
+    // comes out (a second removal line) and the multihop replacement
+    // binds the multihop port.
+    write_conf(true, true);
+    a.signal(SIGHUP);
+    wait_log_all(&a.log, &["listening on 127.0.0.4:4784 (multihop)"]);
+    let text = std::fs::read_to_string(&a.log).unwrap_or_default();
+    assert_eq!(
+        text.matches("BFD session removed (single-hop supervision)")
+            .count(),
+        2,
+        "the mode flip must replace the single-hop session; log:\n{text}"
+    );
+    assert_eq!(
+        text.matches("BFD session removed (multihop supervision)")
+            .count(),
+        0,
+        "the multihop replacement must stay; log:\n{text}"
+    );
+
     let _ = std::fs::remove_dir_all(&dir);
 }
