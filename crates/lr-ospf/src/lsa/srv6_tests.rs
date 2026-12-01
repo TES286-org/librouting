@@ -570,12 +570,50 @@ fn ri_body_wire_shape_and_decode() {
     );
 }
 
+#[test]
+fn ri_body_pads_an_odd_number_of_node_msd_pairs() {
+    let msds = [(msd_type::SRH_MAX_SL, 8)];
+    let body = encode_v3_srv6_ri(0, &[], &msds);
+    // RFC 7770 §2.3: padding occupies two octets outside the value.
+    assert_eq!(&body[8..], &[0, 12, 0, 2, msds[0].0, 8, 0, 0]);
+    assert_eq!(decode_v3_srv6_ri(&body).unwrap().msds, msds);
+    let unpadded = &body[..body.len() - 2];
+    assert_eq!(decode_v3_srv6_ri(unpadded).unwrap().msds, msds);
+}
+
+#[test]
+fn ri_body_uses_the_first_node_msd_tlv() {
+    let body = [
+        0,
+        12,
+        0,
+        2,
+        msd_type::SRH_MAX_SL,
+        8,
+        0,
+        0,
+        0,
+        12,
+        0,
+        2,
+        msd_type::SRH_MAX_SL,
+        16,
+        0,
+        0,
+    ];
+    assert_eq!(
+        decode_v3_srv6_ri(&body).unwrap().msds,
+        [(msd_type::SRH_MAX_SL, 8)],
+    );
+}
+
 /// A truncated RI TLV body is malformed (None), not silently
-/// short-parsed; an odd-length Node MSD value is malformed too.
+/// short-parsed. Node MSD requires at least one whole pair.
 #[test]
 fn ri_body_truncation_is_rejected() {
     assert!(decode_v3_srv6_ri(&[0x00, 0x14, 0x00, 0x08, 0x00]).is_none());
-    assert!(decode_v3_srv6_ri(&[0x00, 0x0c, 0x00, 0x03, 41, 8, 45]).is_none());
+    assert!(decode_v3_srv6_ri(&[0x00, 0x0c, 0x00, 0x03, 41, 8, 45, 0]).is_none());
+    assert!(decode_v3_srv6_ri(&[0x00, 0x0c, 0x00, 0x00]).is_none());
 }
 
 /// RFC 9513 §11 Table 1: the behaviors valid inside an End SID
