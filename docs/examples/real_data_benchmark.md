@@ -21,9 +21,10 @@ starting the next target.
 
 The harness writes each run to a new directory under `LR_BENCH_OUT`.
 It keeps per-target logs, JSON Lines samples, soft-reload measurements,
-the comparison report, and the Loc-RIB storage result. A failed public
-download skips the replay. A missing explicit input file, a failed
-enabled target, or a route dump difference fails the run.
+the comparison report, and the Loc-RIB storage result. A failed
+download, missing input file, failed enabled target, or route dump
+difference fails the run. The harness saves download errors in
+`fetch.err`. Set `LR_BENCH_MRT` to replay a local dump offline.
 
 | Environment variable | Purpose |
 | --- | --- |
@@ -42,10 +43,11 @@ enabled target, or a route dump difference fails the run.
 If a reference daemon is absent, the harness runs the available
 targets. The pull-request and nightly jobs install both reference daemons
 and run [the smoke test](../../tests/bench/smoke.sh) with a local MRT
-fixture. The nightly job also runs the public replay. The smoke test
-checks the memory report and rejects a reload acknowledgment without a
-BGP request. It also rejects a changed FRR path and an enabled FRR
-process that exits early.
+fixture. The nightly job also runs the public replay and a synthetic
+Criterion benchmark, which can still run if the public replay fails.
+The smoke test checks the memory report and rejects a failed download,
+a reload acknowledgment without a BGP request, a changed FRR path,
+and an enabled FRR process that exits early.
 
 ## Read the comparison
 

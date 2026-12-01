@@ -407,6 +407,7 @@ jobs:
       - name: Allow the private FRR sockets and pid file under /tmp
         run: sudo ./tests/interop/_unconfine_frr.sh
       - name: Build benchmark binaries
+        id: build-bench
         run: cargo build --release -p lr-cli --bin lr --bin lr-daemon --bin lrctl
       - name: Verify path parity and live soft reload with a local MRT fixture
         run: bash tests/bench/smoke.sh
@@ -425,7 +426,8 @@ jobs:
             !/tmp/lr_bench/**/bview.mrt
           if-no-files-found: ignore
           retention-days: 30
-      - name: Run the criterion replay bench (synthetic fallback)
+      - name: Run the synthetic Criterion replay benchmark
+        if: ${{ !cancelled() && steps.build-bench.outcome == 'success' }}
         run: |
           cargo bench -p lr-mrt --bench mrt_replay -- \
             --sample-size 10 \

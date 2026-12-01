@@ -114,9 +114,8 @@ diff:
 fetch:
     Download a public RIB dump (RIPE RIS RRC26 latest-bview.gz by
     default) into <dir>. The URL is overridable through
-    LR_BENCH_MRT_URL. Prints the local path on
-    success. The harness skips with exit 0 when the download fails
-    or the runner has no network egress.";
+    LR_BENCH_MRT_URL. Prints the local path on success and exits
+    with status 1 on a download or write failure.";
 
 // ---------------------------------------------------------------------------
 // replay
@@ -529,7 +528,7 @@ fn cmd_fetch(args: &[String]) -> ExitCode {
         }
         Err(e) => {
             eprintln!("bench fetch: {e}");
-            ExitCode::SUCCESS // SKIP posture — the harness must not fail CI
+            ExitCode::FAILURE
         }
     }
 }
