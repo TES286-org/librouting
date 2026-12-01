@@ -267,6 +267,15 @@ fn reject_with_reason() {
 }
 
 #[test]
+fn reject_reason_preserves_utf8_and_escapes() {
+    let mut route = route_with("203.0.113.0/24", 100, 0);
+    assert_eq!(
+        run(r#"reject with "café\t🚦";"#, &mut route),
+        EvalResult::Reject(Some("café\t🚦".into()))
+    );
+}
+
+#[test]
 fn if_local_pref_high_accepts() {
     let mut r = route_with("203.0.113.0/24", 200, 0);
     let src = "if bgp.local_pref > 100 then accept; reject;";
