@@ -30,6 +30,33 @@ fn alive_after_hello() {
 }
 
 #[test]
+fn expired_hello_is_counted_once_across_seqno_wrap() {
+    let mut n = BabelNeighbor::new(IpAddr::V4([10, 0, 0, 1]), 0);
+    n.hello(u16::MAX - 2, 100, 0);
+    n.hello(u16::MAX - 1, 100, 1_000);
+    assert!(n.expire_hellos(2_500));
+    assert_eq!(n.next_hello_seqno, 0);
+
+    n.hello(0, 100, 3_000);
+    assert_eq!(n.hello_map, 0b1101);
+    assert_eq!(n.hello_cnt, 4);
+    assert_eq!(n.rxcost, 96);
+}
+
+#[test]
+fn late_and_duplicate_hellos_replace_their_history_slot() {
+    let mut n = BabelNeighbor::new(IpAddr::V4([10, 0, 0, 1]), 0);
+    n.hello(10, 100, 0);
+    assert!(n.expire_hellos(2_500)); // Slots 11 and 12 elapsed.
+    for now_ms in [2_600, 2_700] {
+        n.hello(11, 100, now_ms);
+        assert_eq!(n.hello_map, 0b11);
+        assert_eq!(n.hello_cnt, 2);
+        assert_eq!(n.next_hello_seqno, 12);
+    }
+}
+
+#[test]
 fn rtt_exchange_measures_the_round_trip() {
     let mut n = BabelNeighbor::new(IpAddr::V4([10, 0, 0, 1]), 0);
     // d1 = 2 ms toward the peer, d2 = 1.5 ms back: RTT = 3.5 ms.

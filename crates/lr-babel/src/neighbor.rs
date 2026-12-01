@@ -149,14 +149,10 @@ impl BabelNeighbor {
         self.rxcost = compute_rxcost(self.hello_map, self.hello_cnt, 12);
     }
 
-    /// BIRD's `babel_update_hello_history`: shift the bitmask by the
-    /// seqno delta, then set the current bit. A delta of 0 means a
-    /// duplicate (retransmission) — the bit is already set, no shift.
-    /// A delta of 1..=16 shifts left by delta, filling gaps with 0s
-    /// (missed Hellos). A large backwards delta (>= 0xfff0) means the
-    /// peer decreased its interval — undo history by shifting right.
-    /// Any other delta means the peer restarted with a very different
-    /// seqno — flush the history.
+    /// Align the history to the received sequence number, then append
+    /// the received slot (RFC 8966 §A.1). Forward gaps add missed slots.
+    /// A late or duplicate Hello rewinds the window to its sequence number.
+    /// A jump of more than one window starts a fresh history.
     fn update_hello_history(&mut self, seqno: u16, now_ms: u64) {
         let delta = seqno.wrapping_sub(self.next_hello_seqno);
         if self.hello_cnt == 0 || delta == 0 {
@@ -169,8 +165,8 @@ impl BabelNeighbor {
             self.hello_map = self.hello_map.checked_shl(delta as u32).unwrap_or(0);
             self.hello_cnt = (self.hello_cnt.saturating_add(delta as u8)).min(16);
         } else if delta >= 0xfff0 {
-            // Backwards: peer decreased its interval, undo history.
-            let diff = (0xffff - delta) as u8;
+            // Undo the arriving slot as well, since it is appended below.
+            let diff = self.next_hello_seqno.wrapping_sub(seqno) as u8;
             self.hello_map = self.hello_map.checked_shr(diff as u32).unwrap_or(0);
             self.hello_cnt = self.hello_cnt.saturating_sub(diff);
         } else {
@@ -192,7 +188,8 @@ impl BabelNeighbor {
 
     /// Expire old Hello slots (BIRD `babel_expire_hello`). Called by the
     /// daemon's gc loop every second. Each expired slot shifts the
-    /// bitmask left by 1 (dropping the oldest bit, adding a 0). When
+    /// bitmask left by 1 and advances the expected sequence number
+    /// (RFC 8966 §A.1). When
     /// the bitmask is fully clear (`hello_map == 0`), the neighbour is
     /// considered dead — the caller should flush it.
     pub fn expire_hellos(&mut self, now_ms: u64) -> bool {
@@ -202,6 +199,7 @@ impl BabelNeighbor {
         let mut changed = false;
         while self.hello_map != 0 && now_ms >= self.hello_expiry_ms {
             self.hello_map <<= 1;
+            self.next_hello_seqno = self.next_hello_seqno.wrapping_add(1);
             if self.hello_cnt < 16 {
                 self.hello_cnt += 1;
             }
