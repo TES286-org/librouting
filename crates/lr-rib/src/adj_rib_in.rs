@@ -116,12 +116,18 @@ impl AdjRibIn {
         self.inner.values()
     }
 
-    /// Iterate every origin that contributed to a key.
+    /// Iterate each origin that contributed to a key once, in origin order.
     pub fn origins_for<'a>(&'a self, key: &'a RouteKey) -> impl Iterator<Item = RouteOrigin> + 'a {
-        self.inner
-            .keys()
-            .filter(move |(_, k, _)| k == key)
-            .map(|(o, _, _)| *o)
+        // All paths from the same origin are contiguous in map order.
+        let mut previous = None;
+        self.inner.keys().filter_map(move |(origin, route_key, _)| {
+            if route_key == key && previous != Some(*origin) {
+                previous = Some(*origin);
+                Some(*origin)
+            } else {
+                None
+            }
+        })
     }
 
     pub fn len(&self) -> usize {
@@ -215,6 +221,26 @@ mod tests {
         // A re-advertisement under the same identifier replaces in place.
         rib.feed_pre_policy(o, route([203, 0, 113, 0], 24, o, 2));
         assert_eq!(rib.len(), 1);
+    }
+
+    #[test]
+    fn origins_for_counts_each_peer_until_its_last_path_is_withdrawn() {
+        let mut rib = AdjRibIn::new();
+        let first = RouteOrigin { proto: 0, peer: 1 };
+        let second = RouteOrigin { proto: 0, peer: 2 };
+        let other = RouteOrigin { proto: 0, peer: 3 };
+        let prefix = [203, 0, 113, 0];
+        let key = route(prefix, 24, first, 1).key;
+        rib.feed_pre_policy(second, route(prefix, 24, second, 1));
+        rib.feed_pre_policy(first, route(prefix, 24, first, 2));
+        rib.feed_pre_policy(first, route(prefix, 24, first, 1));
+        rib.feed_pre_policy(other, route([198, 51, 100, 0], 24, other, 1));
+
+        assert_eq!(rib.origins_for(&key).collect::<Vec<_>>(), [first, second]);
+        rib.withdraw(first, &key, 1);
+        assert_eq!(rib.origins_for(&key).collect::<Vec<_>>(), [first, second]);
+        rib.withdraw(first, &key, 2);
+        assert_eq!(rib.origins_for(&key).collect::<Vec<_>>(), [second]);
     }
 
     /// `paths_len_for` counts exactly one origin's paths for one key —
