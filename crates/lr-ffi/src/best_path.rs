@@ -321,6 +321,12 @@ pub unsafe extern "C" fn lr_best_path_rank(
 /// `*out` is NULL with `len = 0` when there is no multipath set
 /// (only a single best path).
 ///
+/// The members come back best-first: the first handle is the path
+/// `lr_best_path_select` would pick, and the set is capped at
+/// `cfg.multipath` members — the cap keeps the best of the
+/// equal-cost candidates, not whichever tied first in the input
+/// order.
+///
 /// # Safety
 /// See [`lr_best_path_rank`].
 #[no_mangle]
