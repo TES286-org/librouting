@@ -4,16 +4,31 @@ use std::collections::BTreeMap;
 
 use lr_core::rib::{Route, RouteKey, RouteOrigin};
 
-/// Per-peer pre-policy RIB. Keyed by `(origin, route key, path_id)`.
+/// Per-peer pre-policy RIB. Primary map keyed by
+/// `(origin, route key, path_id)`, plus a secondary index from route
+/// key to the `(origin, path_id)` pairs that contributed it.
 ///
 /// The third key element is the RFC 7911 Add-Path identifier: a peer that
 /// negotiated Add-Path may advertise several paths to the same prefix,
 /// distinguished by their path identifiers. For single-path operation
 /// every identifier is 0, so the map degenerates to one entry per
 /// `(origin, key)` — exactly the pre-Add-Path behaviour.
+///
+/// The primary ordering answers session-scoped questions in one
+/// `range` walk — every path of one origin is contiguous
+/// ([`iter_origin`], [`mutate_origin`], [`clear_for`]). The
+/// secondary index answers the prefix-scoped questions the primary
+/// ordering cannot: the paths of one prefix are scattered across the
+/// origin-ordered map, so re-selecting one prefix
+/// ([`iter_key`]) would otherwise scan the whole table — and a
+/// full-table convergence re-selects every prefix, which made the
+/// whole convergence O(R²). The index lists each key's
+/// `(origin, path_id)` contributors in the order the primary map
+/// visits them, so the two views never disagree.
 #[derive(Default)]
 pub struct AdjRibIn {
     inner: BTreeMap<(RouteOrigin, RouteKey, u32), Route>,
+    by_key: BTreeMap<RouteKey, Vec<(RouteOrigin, u32)>>,
 }
 
 impl AdjRibIn {
@@ -22,14 +37,34 @@ impl AdjRibIn {
     }
 
     pub fn feed_pre_policy(&mut self, origin: RouteOrigin, route: Route) {
-        let key = (origin, route.key.clone(), route.path_id);
+        let route_key = route.key.clone();
+        let id = (origin, route.path_id);
+        let key = (origin, route_key.clone(), route.path_id);
         self.inner.insert(key, route);
+        // Sorted insert keeps `by_key` in `(origin, path_id)` order —
+        // the order the primary map visits the same paths in. A
+        // re-advertisement under the same identifier is a no-op
+        // here; the `insert` above already replaced the route body.
+        let contributors = self.by_key.entry(route_key).or_default();
+        match contributors.binary_search(&id) {
+            Ok(_) => {}
+            Err(pos) => contributors.insert(pos, id),
+        }
     }
 
     /// Remove one path: `(origin, key, path_id)`. Returns the removed
     /// route when it existed.
     pub fn withdraw(&mut self, origin: RouteOrigin, key: &RouteKey, path_id: u32) -> Option<Route> {
-        self.inner.remove(&(origin, key.clone(), path_id))
+        let route = self.inner.remove(&(origin, key.clone(), path_id))?;
+        if let Some(contributors) = self.by_key.get_mut(key) {
+            if let Ok(pos) = contributors.binary_search(&(origin, path_id)) {
+                contributors.remove(pos);
+            }
+            if contributors.is_empty() {
+                self.by_key.remove(key);
+            }
+        }
+        Some(route)
     }
 
     /// Every route contributed by `origin`, across all address families.
@@ -53,6 +88,28 @@ impl AdjRibIn {
 
     pub fn get(&self, origin: RouteOrigin, key: &RouteKey, path_id: u32) -> Option<&Route> {
         self.inner.get(&(origin, key.clone(), path_id))
+    }
+
+    /// Every route for one route key, across every origin, in
+    /// `(origin, path_id)` order — the candidate set the decision
+    /// process re-selects a prefix from. Index-backed: the cost is
+    /// the paths of that prefix, not the whole Adj-RIB-In. The
+    /// previous shape — a full `iter_all().filter(key)` scan —
+    /// visited every route of every peer to re-select one prefix,
+    /// which made a full-table convergence O(R²).
+    pub fn iter_key<'a>(&'a self, key: &'a RouteKey) -> impl Iterator<Item = &'a Route> + 'a {
+        self.by_key
+            .get(key)
+            .into_iter()
+            .flatten()
+            .filter_map(move |&(origin, path_id)| self.inner.get(&(origin, key.clone(), path_id)))
+    }
+
+    /// Whether any origin contributed a path for `key` — a presence
+    /// check for callers that only branch, cheaper than driving
+    /// [`iter_key`] to exhaustion.
+    pub fn contains_key(&self, key: &RouteKey) -> bool {
+        self.by_key.contains_key(key)
     }
 
     /// Number of paths `origin` contributed for one route key.
@@ -105,10 +162,24 @@ impl AdjRibIn {
             if let Some(r) = f(route) {
                 self.inner.insert(k, r);
             } else {
+                self.index_withdraw(&k);
                 removed += 1;
             }
         }
         removed
+    }
+
+    /// Drop the secondary-index entry for `(origin, key, path_id)`,
+    /// and the key's bucket when the last contributor leaves it.
+    fn index_withdraw(&mut self, key: &(RouteOrigin, RouteKey, u32)) {
+        if let Some(contributors) = self.by_key.get_mut(&key.1) {
+            if let Ok(pos) = contributors.binary_search(&(key.0, key.2)) {
+                contributors.remove(pos);
+            }
+            if contributors.is_empty() {
+                self.by_key.remove(&key.1);
+            }
+        }
     }
 
     /// Iterate every route in the Adj-RIB-In across all origins.
@@ -116,18 +187,27 @@ impl AdjRibIn {
         self.inner.values()
     }
 
-    /// Iterate each origin that contributed to a key once, in origin order.
+    /// Iterate each origin that contributed to a key once, in origin
+    /// order. Reads the secondary index — the previous shape scanned
+    /// the whole primary map (`keys().filter()`) to answer a
+    /// prefix-scoped question, the same class of walk the index
+    /// exists to avoid.
     pub fn origins_for<'a>(&'a self, key: &'a RouteKey) -> impl Iterator<Item = RouteOrigin> + 'a {
-        // All paths from the same origin are contiguous in map order.
+        // The index lists `(origin, path_id)` pairs sorted by origin,
+        // so the distinct origins fall out of one dedup pass.
         let mut previous = None;
-        self.inner.keys().filter_map(move |(origin, route_key, _)| {
-            if route_key == key && previous != Some(*origin) {
-                previous = Some(*origin);
-                Some(*origin)
-            } else {
-                None
-            }
-        })
+        self.by_key
+            .get(key)
+            .into_iter()
+            .flatten()
+            .filter_map(move |&(origin, _)| {
+                if previous != Some(origin) {
+                    previous = Some(origin);
+                    Some(origin)
+                } else {
+                    None
+                }
+            })
     }
 
     pub fn len(&self) -> usize {
@@ -138,6 +218,7 @@ impl AdjRibIn {
     }
     pub fn clear(&mut self) {
         self.inner.clear();
+        self.by_key.clear();
     }
     /// Drop every route `origin` contributed. Range-bounded to the
     /// origin's slot in the (origin, key, path_id) ordering — the old
@@ -154,6 +235,7 @@ impl AdjRibIn {
             .collect();
         for k in keys {
             self.inner.remove(&k);
+            self.index_withdraw(&k);
         }
     }
 }
@@ -199,6 +281,162 @@ mod tests {
         assert!(r.is_some());
         rib.withdraw(o, &k, 0);
         assert_eq!(rib.len(), 0);
+    }
+
+    /// `iter_key` must return exactly the paths `iter_all().filter()`
+    /// returned — the same routes, in the same `(origin, path_id)`
+    /// order — across Add-Path identifiers and multiple origins.
+    #[test]
+    fn iter_key_matches_the_flat_map_view() {
+        let mut rib = AdjRibIn::new();
+        let a = RouteOrigin { proto: 0, peer: 1 };
+        let b = RouteOrigin { proto: 0, peer: 2 };
+        let c = RouteOrigin { proto: 1, peer: 1 };
+        let prefix = [203, 0, 113, 0];
+        rib.feed_pre_policy(b, route(prefix, 24, b, 0));
+        rib.feed_pre_policy(a, route(prefix, 24, a, 5));
+        rib.feed_pre_policy(a, route(prefix, 24, a, 1));
+        rib.feed_pre_policy(c, route(prefix, 24, c, 0));
+        rib.feed_pre_policy(b, route([198, 51, 100, 0], 24, b, 0));
+        let k = RouteKey::new(Prefix::new_v4(prefix, 24), NlriFamily::IPV4_UNICAST);
+
+        let flat: Vec<Route> = rib.iter_all().filter(|r| r.key == k).cloned().collect();
+        let indexed: Vec<Route> = rib.iter_key(&k).cloned().collect();
+        assert_eq!(indexed, flat);
+        assert_eq!(indexed.len(), 4, "all four paths of the prefix");
+        // (origin, path_id) order: (0,1,1), (0,1,5), (0,2,0), (1,1,0).
+        let order: Vec<(RouteOrigin, u32)> =
+            indexed.iter().map(|r| (r.origin, r.path_id)).collect();
+        assert_eq!(
+            order,
+            vec![
+                (RouteOrigin { proto: 0, peer: 1 }, 1),
+                (RouteOrigin { proto: 0, peer: 1 }, 5),
+                (RouteOrigin { proto: 0, peer: 2 }, 0),
+                (RouteOrigin { proto: 1, peer: 1 }, 0),
+            ]
+        );
+        // A key with no contributors iterates empty.
+        let absent = RouteKey::new(Prefix::new_v4([192, 0, 2, 0], 24), NlriFamily::IPV4_UNICAST);
+        assert_eq!(rib.iter_key(&absent).count(), 0);
+    }
+
+    /// `contains_key` tracks presence across every mutation shape:
+    /// feed, withdraw (including the last contributor leaving),
+    /// re-advertisement under the same identifier, and `clear_for`.
+    #[test]
+    fn contains_key_tracks_presence_across_mutations() {
+        let mut rib = AdjRibIn::new();
+        let a = RouteOrigin { proto: 0, peer: 1 };
+        let b = RouteOrigin { proto: 0, peer: 2 };
+        let k = RouteKey::new(
+            Prefix::new_v4([203, 0, 113, 0], 24),
+            NlriFamily::IPV4_UNICAST,
+        );
+        assert!(!rib.contains_key(&k));
+        rib.feed_pre_policy(a, route([203, 0, 113, 0], 24, a, 0));
+        assert!(rib.contains_key(&k));
+        // A second contributor joins, then the first leaves.
+        rib.feed_pre_policy(b, route([203, 0, 113, 0], 24, b, 0));
+        assert!(rib.contains_key(&k));
+        rib.withdraw(a, &k, 0);
+        assert!(rib.contains_key(&k), "b still contributes");
+        // The last contributor leaves — the key's bucket goes too.
+        rib.withdraw(b, &k, 0);
+        assert!(!rib.contains_key(&k));
+        assert_eq!(rib.iter_key(&k).count(), 0);
+        // A re-advertisement under the same identifier neither
+        // duplicates the index entry nor loses presence.
+        rib.feed_pre_policy(a, route([203, 0, 113, 0], 24, a, 0));
+        rib.feed_pre_policy(a, route([203, 0, 113, 0], 24, a, 0));
+        assert!(rib.contains_key(&k));
+        assert_eq!(rib.iter_key(&k).count(), 1);
+        // `clear_for` drops the origin's index entries with its paths.
+        rib.feed_pre_policy(b, route([203, 0, 113, 0], 24, b, 0));
+        rib.clear_for(a);
+        assert!(rib.contains_key(&k), "b still contributes");
+        rib.clear_for(b);
+        assert!(!rib.contains_key(&k));
+    }
+
+    /// `mutate_origin` removing routes must keep the index exact —
+    /// the GR / LLGR retention pass (RFC 4724 §4, RFC 9494 §4.2)
+    /// purges one origin's stale paths through it.
+    #[test]
+    fn mutate_origin_removal_keeps_the_index_exact() {
+        let mut rib = AdjRibIn::new();
+        let a = RouteOrigin { proto: 0, peer: 1 };
+        let b = RouteOrigin { proto: 0, peer: 2 };
+        rib.feed_pre_policy(a, route([203, 0, 113, 0], 24, a, 0));
+        rib.feed_pre_policy(b, route([203, 0, 113, 0], 24, b, 0));
+        rib.feed_pre_policy(b, route([203, 0, 113, 0], 24, b, 3));
+        let k = RouteKey::new(
+            Prefix::new_v4([203, 0, 113, 0], 24),
+            NlriFamily::IPV4_UNICAST,
+        );
+        // Purge a; b keeps two paths.
+        assert_eq!(rib.mutate_origin(a, |_| None), 1);
+        assert_eq!(rib.iter_key(&k).count(), 2);
+        assert!(rib.contains_key(&k));
+        // Purge b; the key empties out.
+        assert_eq!(rib.mutate_origin(b, |_| None), 2);
+        assert!(!rib.contains_key(&k));
+        assert_eq!(rib.iter_key(&k).count(), 0);
+    }
+
+    /// A mixed mutation sequence (deterministic LCG-driven) keeps the
+    /// index and the flat map in lockstep: after every step,
+    /// `iter_key` returns exactly the flat `iter_all().filter()`
+    /// view for every key that ever appeared, and `contains_key`
+    /// agrees with whether that view is non-empty.
+    #[test]
+    fn index_stays_in_lockstep_with_the_flat_map() {
+        let mut rib = AdjRibIn::new();
+        let mut seen_keys: std::collections::BTreeSet<RouteKey> = std::collections::BTreeSet::new();
+        // Deterministic LCG so a failure reproduces exactly.
+        let mut state = 0x2545_f491_4f6c_dd1du64;
+        let mut next = || {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            state >> 33
+        };
+        for _ in 0..300 {
+            let key = RouteKey::new(
+                Prefix::new_v4([10, (next() % 8) as u8, (next() % 4) as u8, 0], 24),
+                NlriFamily::IPV4_UNICAST,
+            );
+            seen_keys.insert(key.clone());
+            let origin = RouteOrigin {
+                proto: (next() % 2) as u32,
+                peer: 1 + next() % 4,
+            };
+            let path_id = (next() % 3) as u32;
+            match next() % 4 {
+                0 | 1 => {
+                    let mut r = route([10, 0, 0, 0], 24, origin, path_id);
+                    r.key = key.clone();
+                    rib.feed_pre_policy(origin, r);
+                }
+                2 => {
+                    rib.withdraw(origin, &key, path_id);
+                }
+                _ => {
+                    rib.clear_for(origin);
+                }
+            }
+            for k in &seen_keys {
+                let flat: Vec<&Route> = rib.iter_all().filter(|r| &r.key == k).collect();
+                let indexed: Vec<&Route> = rib.iter_key(k).collect();
+                assert_eq!(indexed, flat, "key {:?} diverged", k);
+                assert_eq!(
+                    rib.contains_key(k),
+                    !flat.is_empty(),
+                    "key {:?} presence",
+                    k
+                );
+            }
+        }
     }
 
     /// RFC 7911: two paths to the same prefix from one peer coexist when
