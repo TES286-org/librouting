@@ -416,7 +416,7 @@ mod peer_local_address_tests {
     fn falls_back_to_listen_addr_when_no_router_id() {
         let mut cfg = DaemonConfig::with_defaults();
         cfg.router_id = String::new();
-        cfg.listen_addr = Some("0.0.0.0:179".to_string());
+        cfg.listen_addrs = vec!["0.0.0.0:179".to_string()];
         let peer = PeerSpec::default();
         assert_eq!(
             peer_local_address(&cfg, &peer),
@@ -500,7 +500,7 @@ mod peer_local_address_tests {
         let mut cfg = DaemonConfig::with_defaults();
         cfg.router_id = "172.23.10.102".to_string();
         cfg.local_address = Some("172.23.10.102".to_string());
-        cfg.listen_addr = Some("0.0.0.0:179".to_string());
+        cfg.listen_addrs = vec!["0.0.0.0:179".to_string()];
         let peer = PeerSpec::default();
         assert_eq!(dial_local_address(&cfg, &peer, true), None);
     }

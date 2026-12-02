@@ -701,11 +701,15 @@ fn sighup_moves_the_listener() {
     )
     .unwrap();
     a.signal(SIGHUP);
+    // A move is an add plus a removal under the multi-address table:
+    // the fresh socket binds while the old one serves, then the old
+    // one detaches.
     wait_log_all(
         &a.log,
-        &[&format!(
-            "reload: listener replaced on 127.0.0.1:{port_new}"
-        )],
+        &[
+            &format!("reload: listener added on 127.0.0.1:{port_new}"),
+            &format!("reload: listener removed (127.0.0.1:{port_old})"),
+        ],
     );
 
     // The new port serves: an inbound connection from 127.0.0.1 matches
@@ -787,11 +791,16 @@ fn sighup_listener_rebind_failure_keeps_old_listener_serving() {
     )
     .unwrap();
     a.signal(SIGHUP);
+    // A move is an add plus a removal: the add fails on the foreign
+    // holder (nothing is detached for it), and the removals are then
+    // skipped because no address the fresh table wants is serving —
+    // the previous table keeps serving, the same fail-safe the
+    // single-listener reload kept.
     let text = wait_log_all(
         &a.log,
         &[
-            "reload: listener replacement failed",
-            "the previous listener keeps serving",
+            &format!("reload: listener add on 127.0.0.1:{port_held} failed"),
+            "reload: listener removals skipped — no fresh listener serves",
         ],
     );
     // The failure was attributed to the foreign holder, not to a
@@ -871,7 +880,10 @@ fn sighup_moves_wildcard_listener_to_specific_same_port() {
     a.signal(SIGHUP);
     wait_log_all(
         &a.log,
-        &[&format!("reload: listener replaced on 127.0.0.1:{port}")],
+        &[
+            &format!("reload: listener added on 127.0.0.1:{port}"),
+            &format!("reload: listener removed (0.0.0.0:{port})"),
+        ],
     );
 
     // The specific address serves.
@@ -1163,6 +1175,27 @@ fn concurrent_reloads_serialize_on_the_listener() {
 }
 
 /// Wait until `needle` appears in the log at least `count` times.
+/// Wait for the daemon to exit on its own (a startup refusal) and
+/// return its log. Bounded: a daemon that never exits is killed and
+/// the test panics with the log.
+fn wait_exit_and_log(daemon: &mut Daemon, needles: &[&str]) -> String {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        match daemon.child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let log = std::fs::read_to_string(&daemon.log).unwrap_or_default();
+                    panic!("daemon did not exit within 15 s; log:\n{log}");
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+            Err(_) => break,
+        }
+    }
+    wait_log_all(&daemon.log, needles)
+}
+
 fn wait_log_count(path: &std::path::Path, needle: &str, count: usize) {
     let deadline = Instant::now() + Duration::from_secs(60);
     while Instant::now() < deadline {
@@ -1263,6 +1296,181 @@ fn sighup_repoints_a_restarted_peers_bfd_session() {
         0,
         "the multihop replacement must stay; log:\n{text}"
     );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Multiple simultaneous listen addresses: the daemon serves two
+/// loopback addresses at once, a reload adds a third without
+/// disturbing the two, and removing one keeps the others serving.
+/// Pre-fix the speaker could bind exactly one address; the second
+/// `listen_addr` statement was unreachable (a `Vec` of one, last
+/// write wins at the TOML schema level, one socket at the reactor
+/// level).
+#[test]
+fn multiple_listen_addresses_serve_simultaneously() {
+    let dir = std::env::temp_dir().join(format!("lr-daemon-pr-multi-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // 18631/18632/18633: this file's own ports (see
+    // `sighup_moves_the_listener` for the isolation convention).
+    let port_a = 18631u16;
+    let port_b = 18632u16;
+    let port_c = 18633u16;
+
+    let conf = dir.join("daemon.lr");
+    let write_conf = |addrs: &[String]| {
+        let listens: String = addrs
+            .iter()
+            .map(|a| format!("  listen_addr \"{a}\";\n"))
+            .collect();
+        std::fs::write(
+            &conf,
+            format!(
+                "bgp {{\n  local_as 64512;\n  peer_as 64513;\n  router_id \"10.0.0.1\";\n{listens}}}\n\n\
+                 peer \"never-matches\" {{\n  address \"127.0.0.99\";\n}}\n"
+            ),
+        )
+        .unwrap();
+    };
+    write_conf(&[format!("127.0.0.1:{port_a}"), format!("127.0.0.1:{port_b}")]);
+    let mut a = Daemon::spawn(
+        &["--config", conf.to_str().unwrap(), "--config-dialect", "lr"],
+        "multi-a",
+    );
+    wait_log_all(
+        &a.log,
+        &[
+            &format!("listening on 127.0.0.1:{port_a}"),
+            &format!("listening on 127.0.0.1:{port_b}"),
+        ],
+    );
+
+    // Both addresses serve: an inbound connection on each matches no
+    // configured peer, so the gate rejects both — proof both sockets
+    // are attached and armed.
+    for port in [port_a, port_b] {
+        let sock = connect_with_retry(port).expect("both listeners must serve");
+        drop(sock);
+    }
+    wait_log_count(&a.log, "rejected: no configured peer matches", 2);
+
+    // A reload adds a third address: the two serving sockets are
+    // untouched (no re-arm lines), the third is added.
+    write_conf(&[
+        format!("127.0.0.1:{port_a}"),
+        format!("127.0.0.1:{port_b}"),
+        format!("127.0.0.1:{port_c}"),
+    ]);
+    a.signal(SIGHUP);
+    wait_log_all(
+        &a.log,
+        &[&format!("reload: listener added on 127.0.0.1:{port_c}")],
+    );
+    let text = std::fs::read_to_string(&a.log).unwrap_or_default();
+    assert!(
+        !text.contains("listener replacement failed"),
+        "adding an address must not disturb the serving ones; log:\n{text}"
+    );
+    let sock = connect_with_retry(port_c).expect("the third listener must serve");
+    drop(sock);
+    wait_log_count(&a.log, "rejected: no configured peer matches", 3);
+
+    // A reload drops the first address: the other two keep serving
+    // without a gap (a direct connect on each must succeed).
+    write_conf(&[format!("127.0.0.1:{port_b}"), format!("127.0.0.1:{port_c}")]);
+    a.signal(SIGHUP);
+    wait_log_all(
+        &a.log,
+        &[&format!("reload: listener removed (127.0.0.1:{port_a})")],
+    );
+    let _ = std::net::TcpStream::connect(("127.0.0.1", port_b))
+        .expect("the second listener must keep serving without a gap");
+    let _ = std::net::TcpStream::connect(("127.0.0.1", port_c))
+        .expect("the third listener must keep serving without a gap");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Two listen addresses that share one kernel bind slot (a wildcard
+/// and a specific address on the same port) cannot both serve: the
+/// daemon refuses to start over the pair, naming both addresses.
+#[test]
+fn overlapping_listen_addresses_refuse_startup() {
+    let dir = std::env::temp_dir().join(format!("lr-daemon-pr-ovl-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // 18634: this file's own port.
+    let port = 18634u16;
+
+    let conf = dir.join("daemon.lr");
+    std::fs::write(
+        &conf,
+        format!(
+            "bgp {{\n  local_as 64512;\n  peer_as 64513;\n  router_id \"10.0.0.1\";\n\
+             \x20 listen_addr \"0.0.0.0:{port}\";\n\
+             \x20 listen_addr \"127.0.0.1:{port}\";\n}}\n\n\
+             peer \"never-matches\" {{\n  address \"127.0.0.99\";\n}}\n"
+        ),
+    )
+    .unwrap();
+    let mut a = Daemon::spawn(
+        &["--config", conf.to_str().unwrap(), "--config-dialect", "lr"],
+        "ovl-a",
+    );
+    // The daemon must refuse to start over the overlapping pair and
+    // name both addresses.
+    let text = wait_exit_and_log(&mut a, &["overlap (same kernel bind slot)"]);
+    assert!(
+        text.contains(&format!("0.0.0.0:{port}")) && text.contains(&format!("127.0.0.1:{port}")),
+        "the refusal names both overlapping addresses; log:\n{text}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The IPv4 and IPv6 loopback listeners on distinct ports serve
+/// simultaneously — one socket per address family, both armed from
+/// the same table.
+#[cfg(target_os = "linux")]
+#[test]
+fn dual_family_listen_addresses_serve_simultaneously() {
+    let dir = std::env::temp_dir().join(format!("lr-daemon-pr-dual-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // 18635/18636: this file's own ports.
+    let port_v4 = 18635u16;
+    let port_v6 = 18636u16;
+
+    let conf = dir.join("daemon.lr");
+    std::fs::write(
+        &conf,
+        format!(
+            "bgp {{\n  local_as 64512;\n  peer_as 64513;\n  router_id \"10.0.0.1\";\n\
+             \x20 listen_addr \"127.0.0.1:{port_v4}\";\n\
+             \x20 listen_addr \"[::1]:{port_v6}\";\n}}\n\n\
+             peer \"never-matches\" {{\n  address \"127.0.0.99\";\n}}\n"
+        ),
+    )
+    .unwrap();
+    let a = Daemon::spawn(
+        &["--config", conf.to_str().unwrap(), "--config-dialect", "lr"],
+        "dual-a",
+    );
+    wait_log_all(
+        &a.log,
+        &[
+            &format!("listening on 127.0.0.1:{port_v4}"),
+            &format!("listening on [::1]:{port_v6}"),
+        ],
+    );
+
+    // The IPv4 listener serves.
+    let sock = connect_with_retry(port_v4).expect("the IPv4 listener must serve");
+    drop(sock);
+    // The IPv6 loopback listener serves.
+    let v6: std::net::SocketAddr = format!("[::1]:{port_v6}").parse().unwrap();
+    let sock = std::net::TcpStream::connect_timeout(&v6, Duration::from_secs(5))
+        .expect("the IPv6 listener must serve");
+    drop(sock);
+    wait_log_count(&a.log, "rejected: no configured peer matches", 2);
 
     let _ = std::fs::remove_dir_all(&dir);
 }

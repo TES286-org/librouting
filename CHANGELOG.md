@@ -47,6 +47,51 @@ LDP config parser canonicalizes alongside the runtime `normalize_v6`
 the socket layer already applied. Every other spelling — hex case,
 long forms, `%zone` suffixes, hostnames — passes through verbatim.
 
+### Added — multi-address BGP listening: one socket per `listen_addr`,
+several addresses serve simultaneously (issue #101)
+
+The BGP speaker bound exactly one listen address end to end: the
+configuration carried a single `listen_addr` value, the reactor kept
+one reserved token and one listener slot, and the reload replaced one
+listener. Serving two addresses at once (an IPv4 and an IPv6 loopback,
+two ports during a migration) needed two daemons.
+
+The `listen_addr` statement is now repeatable — the DSL accepts it
+once per address, `--listen` is repeatable, and each address gets its
+own bound, armed socket:
+
+- the configuration stores a `listen_addrs` list (the shared dispatch
+  deduplicates; the TOML subset keeps its one-key-per-file schema, so
+  a multi-address table is a DSL surface)
+- the reactor holds a listener slab: one token per listener carved
+  from the top of the token range (session tokens grow upward), an
+  attach that returns the slot id, and a detach by that id — the
+  same confirmed-acknowledgement contract the single listener kept
+- startup refuses two addresses that share one kernel bind slot (a
+  wildcard and a specific address on the same port, a wildcard IPv6
+  pair with the IPv4 port), naming the pair — one socket would win
+  the bind and the other would serve nothing
+- the reload diffs the listener table per address: an added address
+  binds and attaches while the serving sockets keep running; a
+  removed address detaches only after every fresh socket the plan
+  built is serving (no fresh address serving — a foreign process
+  holds the fresh port — skips the removals and keeps the previous
+  table, the same fail-safe the single-listener reload kept); a kept
+  address whose armed identity changed takes the detach-first re-arm
+  with restore-on-failure; and a fresh address that overlaps a bind
+  slot the same reload frees (a wildcard-to-specific move) closes the
+  old socket before the retry and restores it on failure
+- the per-address report lines (`listener added on`, `listener
+  replaced on … (re-armed)`, `listener removed (…)`) replace the
+  single `listener replaced on` line
+
+The inbound gate, the session auth and GTSM arming, the BMP collector
+bind and the single-address fallbacks all keep their contracts: the
+gate reads the live registry per connection (unchanged), one auth
+derivation arms every socket (the same shared-key-set rule), and
+`listen_addr` as a single value still binds exactly one listener.
+
+
 ### Fixed — the listener's armed identity is one unit across a reload:
 GTSM re-arms, a failed replacement restores what served, heterogeneous
 auth refuses (issue #101)

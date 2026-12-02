@@ -129,8 +129,8 @@ struct PlannedPeer {
 /// The fresh config's peer table classified against the live set.
 struct PeerReloadPlan {
     peers: Vec<PlannedPeer>,
-    /// The listener must be replaced (address or armed-auth change).
-    replace_listener: bool,
+    /// The listener-table plan (see [`ListenerPlan`]).
+    listener: ListenerPlan,
     /// The `[bfd]` timer triple changed and every session must
     /// re-point.
     bfd_timers_changed: bool,
@@ -140,6 +140,37 @@ struct PeerReloadPlan {
     /// net, the router-id in every OPEN — so no session can survive
     /// an identity change).
     identity_changed: bool,
+}
+
+/// What a reload does to the serving listener table, one entry per
+/// address. The three sets are disjoint and their order is the apply
+/// order:
+///
+/// - `attach` — addresses the fresh table adds. The fresh socket is
+///   built and armed while every live listener keeps serving, so an
+///   added address never opens a window without a listener. The one
+///   exception is an address whose kernel bind slot overlaps a
+///   listener the same reload removes (a wildcard-to-specific move):
+///   the old socket must close first, and a failure after that
+///   restores it.
+/// - `rearm` — addresses both tables share whose armed identity (the
+///   auth set or the GTSM filter) changed. The old socket must close
+///   before the fresh one can bind the same address; a failure in
+///   that window restores the recorded identity.
+/// - `detach` — addresses the fresh table drops, released only after
+///   every attach and rearm has been attempted, so a failed step
+///   leaves the previous table serving wherever it can.
+#[derive(Default, Debug, PartialEq, Eq)]
+struct ListenerPlan {
+    attach: Vec<String>,
+    rearm: Vec<String>,
+    detach: Vec<String>,
+}
+
+impl ListenerPlan {
+    fn is_empty(&self) -> bool {
+        self.attach.is_empty() && self.rearm.is_empty() && self.detach.is_empty()
+    }
 }
 
 /// The transport identity of a peer: `(remote, address)` after
@@ -224,10 +255,12 @@ pub(super) fn classify_peer_change(old: &PeerSpec, new: &PeerSpec) -> PeerAction
 fn plan_peer_reload(
     live: &[PeerEntry],
     fresh: &DaemonConfig,
-    live_listener: &ArmedListener,
+    live_listeners: &[ArmedListener],
     // The listener identity the fresh table arms, validated upstream
     // (`listener_auth_of` already rejected a heterogeneous key set).
-    fresh_listener: &ArmedListener,
+    // One entry per fresh listen address, all sharing the derived
+    // auth set and GTSM filter.
+    fresh_listeners: &[ArmedListener],
     live_bfd_timers: (u32, u32, u8),
     identity_changed: bool,
 ) -> PeerReloadPlan {
@@ -271,24 +304,42 @@ fn plan_peer_reload(
             });
         }
     }
-    // Listener replacement: a bind-address change, or a change of the
-    // armed identity — the auth set or the GTSM filter the listener
-    // socket carries (computed exactly like startup's
-    // `listener_auth` / `listener_gtsm`, from the fresh table). A
-    // GTSM-only change re-arms the same address: the min-TTL filter
+    // Listener table: one plan entry per address. Addresses the
+    // fresh table adds are attached while the old sockets still
+    // serve; addresses both tables share are re-armed when the armed
+    // identity — the auth set or the GTSM filter the listener socket
+    // carries — changed (computed exactly like startup's
+    // `listener_auth` / `listener_gtsm`, from the fresh table; a
+    // GTSM-only change re-arms every address: the min-TTL filter
     // lives on the listener socket, so the peer restart alone would
-    // leave inbound connections filtered at the stale threshold.
-    let replace_listener = match live_listener.addr.as_deref() {
-        Some(old_addr) => match fresh_listener.addr.as_deref() {
-            None => true,
-            Some(new_addr) => {
-                new_addr != old_addr
-                    || fresh_listener.auth != live_listener.auth
-                    || fresh_listener.gtsm != live_listener.gtsm
-            }
-        },
-        // No listener today: a fresh listen address needs a new one.
-        None => fresh_listener.addr.is_some(),
+    // leave inbound connections filtered at the stale threshold);
+    // addresses the fresh table drops are detached last.
+    //
+    // The auth set and GTSM filter are table-wide (one derivation
+    // per configuration, the same rule startup arms every socket
+    // with), so a change re-arms every shared address.
+    let listener_identity_changed = match (live_listeners.first(), fresh_listeners.first()) {
+        (Some(live), Some(fresh)) => live.auth != fresh.auth || live.gtsm != fresh.gtsm,
+        _ => false,
+    };
+    let listener = ListenerPlan {
+        attach: fresh_listeners
+            .iter()
+            .filter(|f| !live_listeners.iter().any(|l| l.addr == f.addr))
+            .map(|f| f.addr.clone())
+            .collect(),
+        rearm: fresh_listeners
+            .iter()
+            .filter(|f| {
+                listener_identity_changed && live_listeners.iter().any(|l| l.addr == f.addr)
+            })
+            .map(|f| f.addr.clone())
+            .collect(),
+        detach: live_listeners
+            .iter()
+            .filter(|l| !fresh_listeners.iter().any(|f| f.addr == l.addr))
+            .map(|l| l.addr.clone())
+            .collect(),
     };
     let bfd_timers_changed = live_bfd_timers
         != (
@@ -298,38 +349,34 @@ fn plan_peer_reload(
         );
     PeerReloadPlan {
         peers,
-        replace_listener,
+        listener,
         bfd_timers_changed,
         identity_changed,
     }
 }
 
-/// The serving listener's armed identity: the address, the session-auth
-/// key set and the GTSM filter the socket was armed with. A reload
-/// replaces the listener when any of the three changes, and a failed
-/// replacement restores the recorded triple — so the identity is
-/// recorded and compared as one value, never re-derived from a
-/// configuration half of it.
+/// One serving listener's armed identity: the address, the
+/// session-auth key set and the GTSM filter the socket was armed
+/// with, plus the reactor slot id of the serving socket. A reload
+/// re-arms a listener when any of the identity's three configuration
+/// parts changes, and a failed re-arm restores the recorded triple —
+/// so the identity is recorded and compared as one value, never
+/// re-derived from a configuration half of it. The table holds one
+/// entry per serving address; an empty table means no listener at
+/// all.
 #[derive(Clone)]
 pub(super) struct ArmedListener {
-    /// The address the socket serves (`None` when no listener is
-    /// attached).
-    pub(super) addr: Option<String>,
+    /// The address the socket serves.
+    pub(super) addr: String,
     /// The TCP-MD5 / TCP-AO key set the socket was armed with.
     pub(super) auth: TcpAuth,
     /// The RFC 5082 min-TTL filter the socket was armed with.
     pub(super) gtsm: Gtsm,
-}
-
-impl ArmedListener {
-    /// No listener at all: no address, no auth, no filter.
-    pub(super) fn none() -> Self {
-        Self {
-            addr: None,
-            auth: TcpAuth::None,
-            gtsm: Gtsm::default(),
-        }
-    }
+    /// The reactor slot id of the serving socket — the handle a later
+    /// reload detaches it by. `usize::MAX` while the socket is not
+    /// attached (the attach that fills it is confirmed by the
+    /// reactor).
+    pub(super) id: usize,
 }
 
 /// The auth configuration a shared listener must be armed with —
@@ -345,7 +392,7 @@ fn listener_auth_of(fresh: &DaemonConfig) -> Result<TcpAuth, String> {
         fresh
             .peers
             .iter()
-            .filter(|p| p.is_inbound() || (p.is_outbound() && fresh.listen_addr.is_some()))
+            .filter(|p| p.is_inbound() || (p.is_outbound() && !fresh.listen_addrs.is_empty()))
             .collect()
     } else {
         fresh.peers.iter().take(1).collect()
@@ -380,7 +427,7 @@ fn listener_gtsm_of(fresh: &DaemonConfig) -> Gtsm {
         fresh
             .peers
             .iter()
-            .filter(|p| p.is_inbound() || (p.is_outbound() && fresh.listen_addr.is_some()))
+            .filter(|p| p.is_inbound() || (p.is_outbound() && !fresh.listen_addrs.is_empty()))
             .collect::<Vec<_>>()
     } else {
         fresh.peers.iter().take(1).collect::<Vec<_>>()
@@ -417,12 +464,14 @@ pub(super) struct BgpReloadContext {
     pub(super) gs_exempt: Arc<RwLock<BTreeSet<u64>>>,
     pub(super) session_labels: Arc<Mutex<HashMap<u64, String>>>,
     pub(super) live_sessions: Arc<AtomicUsize>,
-    /// The serving listener's armed identity: the address, the
-    /// session-auth key set and the GTSM filter. One value behind one
+    /// The serving listeners' armed identities: one entry per serving
+    /// address, each recording the address, the session-auth key set,
+    /// the GTSM filter and the reactor slot id of its socket. One
     /// lock so a reader never observes a fresh address paired with a
-    /// stale key set (the pre-reload triple is also what a failed
-    /// replacement restores).
-    pub(super) listener: Mutex<ArmedListener>,
+    /// stale key set (the pre-reload identities are also what a
+    /// failed replacement restores). An empty table means no
+    /// listener at all.
+    pub(super) listeners: Mutex<Vec<ArmedListener>>,
     pub(super) strict_inbound: bool,
     /// The daemon-wide configuration as last applied (the diff base
     /// for policy-change detection). Updated by the daemon-level
@@ -625,7 +674,8 @@ impl BgpReloadContext {
         let auth = build_peer_tcp_auth(cfg, spec)?;
         let gtsm = build_peer_gtsm(cfg, spec);
         let sc = build_session_config(cfg, spec, *self.rid.lock().unwrap());
-        let bidirectional = spec.is_outbound() && (spec.is_inbound() || cfg.listen_addr.is_some());
+        let bidirectional =
+            spec.is_outbound() && (spec.is_inbound() || !cfg.listen_addrs.is_empty());
         let mut sc_out = sc.clone();
         let mut sc_in: Option<lr_router::SessionConfig> = None;
         if bidirectional {
@@ -703,7 +753,7 @@ impl BgpReloadContext {
     pub(super) fn reload_peers(&self, fresh: &DaemonConfig) -> Result<Vec<String>, String> {
         let current = self.current_config.lock().unwrap().clone();
         let live: Vec<PeerEntry> = self.registry.read().unwrap().clone();
-        let live_listener = self.listener.lock().unwrap().clone();
+        let live_listeners = self.listeners.lock().unwrap().clone();
         let live_bfd = {
             let bfd = self.bfd.lock().unwrap();
             (bfd.min_tx_ms(), bfd.min_rx_ms(), bfd.detect_multiplier())
@@ -724,16 +774,23 @@ impl BgpReloadContext {
         // before anything is applied: the rule startup fails closed
         // over, so a configuration startup refuses cannot enter
         // through a reload either.
-        let fresh_listener = ArmedListener {
-            addr: fresh.listen_addr.clone(),
-            auth: listener_auth_of(fresh)?,
-            gtsm: listener_gtsm_of(fresh),
-        };
+        let fresh_auth = listener_auth_of(fresh)?;
+        let fresh_gtsm = listener_gtsm_of(fresh);
+        let fresh_listeners: Vec<ArmedListener> = fresh
+            .listen_addrs
+            .iter()
+            .map(|addr| ArmedListener {
+                addr: addr.clone(),
+                auth: fresh_auth.clone(),
+                gtsm: fresh_gtsm,
+                id: usize::MAX,
+            })
+            .collect();
         let plan = plan_peer_reload(
             &live,
             fresh,
-            &live_listener,
-            &fresh_listener,
+            &live_listeners,
+            &fresh_listeners,
             live_bfd,
             identity_changed,
         );
@@ -756,7 +813,7 @@ impl BgpReloadContext {
                     spec.label()
                 ));
             }
-            if spec.is_inbound() && fresh.listen_addr.is_none() {
+            if spec.is_inbound() && fresh.listen_addrs.is_empty() {
                 return Err(format!(
                     "peer {}: inbound peers require --listen",
                     spec.label()
@@ -821,12 +878,66 @@ impl BgpReloadContext {
                 }
             }
         }
-        // Listener replacement prerequisite: the fresh address must
-        // resolve (the bind itself is retried in the apply phase).
-        if plan.replace_listener && fresh.listen_addr.is_some() {
-            let addr = fresh.listen_addr.as_deref().expect("checked is_some");
-            if resolve(addr).is_none() {
-                return Err(format!("cannot resolve {addr}"));
+        // Listener-table prerequisites, all fallible, all before any
+        // mutation. Every address the plan attaches must resolve (the
+        // bind itself is retried in the apply phase). No two fresh
+        // addresses may share a kernel bind slot, and no attached
+        // address may overlap an address the plan *keeps* serving —
+        // the kernel refuses the second bind of either shape, and the
+        // reload reports the pair instead of half-applying a table.
+        // (An attached address MAY overlap an address the same reload
+        // detaches — a wildcard-to-specific move reuses the port; the
+        // apply phase closes the old socket first.)
+        if !plan.listener.is_empty() {
+            // The addresses that keep serving untouched: live entries
+            // the plan neither detaches nor re-arms. A re-arm target's
+            // own entry is excluded — the same-address detach-then-bind
+            // shape is the point of a re-arm, not an overlap.
+            let kept: Vec<&str> = live_listeners
+                .iter()
+                .map(|l| l.addr.as_str())
+                .filter(|a| {
+                    !plan.listener.detach.iter().any(|d| d == a)
+                        && !plan.listener.rearm.iter().any(|d| d == a)
+                })
+                .collect();
+            for addr in plan
+                .listener
+                .attach
+                .iter()
+                .chain(plan.listener.rearm.iter())
+            {
+                let Some(sockaddr) = resolve(addr) else {
+                    return Err(format!("cannot resolve {addr}"));
+                };
+                // Two fresh addresses may not share a kernel bind slot.
+                for other in fresh.listen_addrs.iter().filter(|o| *o != addr) {
+                    let Some(other_sa) = resolve(other) else {
+                        continue;
+                    };
+                    if listeners_overlap(sockaddr, other_sa) {
+                        return Err(format!(
+                            "listen addresses {addr} and {other} overlap \
+                             (same kernel bind slot)"
+                        ));
+                    }
+                }
+                // A fresh address may not share a bind slot with an
+                // address the plan keeps serving — except an address
+                // the same plan detaches (a wildcard-to-specific move
+                // reuses the port; the apply phase closes the old
+                // socket first).
+                for kept_addr in &kept {
+                    let Some(kept_sa) = resolve(kept_addr) else {
+                        continue;
+                    };
+                    if listeners_overlap(sockaddr, kept_sa) {
+                        return Err(format!(
+                            "listen address {addr} overlaps the serving \
+                             {kept_addr}; configure non-overlapping addresses"
+                        ));
+                    }
+                }
             }
         }
 
@@ -1236,108 +1347,270 @@ impl BgpReloadContext {
             *self.session_labels.lock().unwrap() = labels;
         }
 
-        // Listener replacement (bind-address change or armed-auth
-        // change): the fresh socket is built and armed before the old
-        // one is touched wherever possible, and the attach swaps the
-        // two in one reactor step. A same-address re-arm needs the old
-        // socket closed first; a failure in that window restores the
-        // previous listener instead of leaving the daemon deaf.
-        if plan.replace_listener {
-            if let Some(addr) = fresh.listen_addr.clone() {
-                match self.replace_listener(&addr, fresh) {
-                    Ok(()) => lines.push(format!("reload: listener replaced on {addr} (re-armed)")),
-                    Err(e) => lines.push(format!("reload: listener replacement failed ({e})")),
-                }
-            } else if self.reactor.detach_listener().is_ok() {
-                // The fresh config dropped --listen: the listener goes.
-                *self.listener.lock().unwrap() = ArmedListener::none();
-                lines.push("reload: listener removed (no --listen in the fresh config)".into());
-            }
+        // Listener table swap (added addresses, re-armed identities,
+        // removed addresses): every fresh socket is built and armed
+        // before the old one it replaces is touched wherever possible,
+        // so an added address never opens a window without a listener.
+        // A same-address re-arm needs the old socket closed first; a
+        // failure in that window restores the recorded identity
+        // instead of leaving that address deaf.
+        if !plan.listener.is_empty() {
+            lines.extend(self.apply_listener_plan(&plan.listener, fresh));
         }
 
         Ok(lines)
     }
 
-    /// Swap the listening socket: build and arm the fresh listener
-    /// with the fresh config's auth and GTSM filters, then hand it to
-    /// the reactor — the attach replaces the previous listener in one
-    /// reactor step, so a moved listen address never has a window
-    /// with no listener. When the fresh port cannot be bound the
-    /// previous listener is never touched: the reload fails, the old
-    /// address keeps serving, and the returned error says so.
-    ///
-    /// Two shapes cannot bind while the old socket still holds the
-    /// port and detach first: a same-address replacement (an auth or
-    /// GTSM re-arm) and a move that reuses the old listener's own
-    /// port (a wildcard-to-specific move). A failure after the detach
-    /// — the bind or the reactor's attach — restores the previous
-    /// listener from its recorded identity (address, auth set, GTSM
-    /// filter), so a failed reload leaves the daemon serving the
-    /// previous listener instead of deaf. Only when the restore
-    /// itself fails does the daemon end up with no listener, and the
-    /// returned error says so.
-    fn replace_listener(&self, addr: &str, fresh: &DaemonConfig) -> Result<(), String> {
-        let sockaddr = resolve(addr).ok_or_else(|| format!("cannot resolve {addr}"))?;
-        let old = self.listener.lock().unwrap().clone();
-        if old.addr.as_deref() != Some(addr) {
-            // The listen address moved (or the listener is new): build
-            // the fresh listener while the old one still serves.
-            match self.bind_armed_listener(sockaddr, fresh) {
-                Ok((l, auth, gtsm)) => {
-                    return self.attach_replacement(l, addr, auth, gtsm).map_err(|e| {
-                        match old.addr.as_deref() {
-                            Some(prev) => {
-                                format!("{e} — the previous listener keeps serving on {prev}")
-                            }
-                            None => e,
-                        }
-                    });
-                }
-                // Only a conflict the daemon's own listener causes
-                // can be cured by closing it: the fresh sockaddr
-                // overlaps the old one (the same port, one of the two
-                // addresses wildcard). Any other failure — a foreign
-                // process holding the fresh port, an address that is
-                // not local, an arming failure — survives the detach
-                // unchanged, so the previous listener keeps serving
-                // and the reload reports the error instead.
-                Err(ListenerBuildError::Conflict(_))
-                    if old
-                        .addr
-                        .as_deref()
-                        .and_then(resolve)
-                        .is_some_and(|prev_sa| listeners_overlap(prev_sa, sockaddr)) => {}
+    /// Apply the listener plan: attach the added addresses, re-arm
+    /// the identity-changed ones, detach the removed ones — in that
+    /// order, so the removals only release their ports after every
+    /// fresh socket that can exist is serving. Each step reports its
+    /// own outcome; a failed step never stops the others (the same
+    /// per-unit reporting the peer table gets), and a failed step
+    /// restores what it touched so the daemon keeps serving the
+    /// previous table wherever it can.
+    fn apply_listener_plan(&self, plan: &ListenerPlan, fresh: &DaemonConfig) -> Vec<String> {
+        let mut lines = Vec::new();
+        // The addresses the plan removes, for the attach path's
+        // overlap exception: a fresh address may share a kernel bind
+        // slot with one of them (a wildcard-to-specific move reuses
+        // the port), and that old socket must close before the fresh
+        // bind can succeed.
+        let detaching: Vec<String> = plan.detach.clone();
+        let mut failures = 0usize;
+        for addr in &plan.attach {
+            match self.add_listener(addr, fresh, &detaching) {
+                Ok(()) => lines.push(format!("reload: listener added on {addr}")),
                 Err(e) => {
-                    return Err(match old.addr.as_deref() {
-                        Some(prev) => {
-                            format!("{e} — the previous listener keeps serving on {prev}")
-                        }
-                        None => e.to_string(),
-                    });
+                    failures += 1;
+                    lines.push(format!("reload: listener add on {addr} failed ({e})"));
                 }
             }
         }
-        // Same-address path (an auth or GTSM re-arm) or a move that
-        // reuses the old listener's own port — the old socket must
-        // close before the fresh one can bind it. A failure from here
-        // on restores the previous listener from its recorded
-        // identity, so the daemon keeps serving instead of going
-        // deaf; only a failed restore leaves it without a listener.
-        self.reactor.detach_listener()?;
-        match self.bind_armed_listener(sockaddr, fresh) {
-            Ok((l, auth, gtsm)) => self.attach_replacement(l, addr, auth, gtsm),
-            Err(e) => {
-                let restored_addr = old.addr.clone().filter(|_| self.restore_listener(&old));
-                match restored_addr {
-                    Some(prev) => Err(format!(
-                        "{e} — the previous listener was restored on {prev}"
-                    )),
-                    None => Err(format!(
-                        "{e} — the daemon has no listener now; inbound connections \
-                         are refused until a reload binds one"
-                    )),
+        for addr in &plan.rearm {
+            match self.rearm_listener(addr, fresh) {
+                Ok(()) => lines.push(format!("reload: listener replaced on {addr} (re-armed)")),
+                Err(e) => {
+                    failures += 1;
+                    lines.push(format!("reload: listener replacement failed ({e})"));
                 }
             }
+        }
+        // The removals only run once at least one address the fresh
+        // table wants is actually serving: a reload whose every add
+        // and re-arm failed but whose removals ran anyway would leave
+        // the daemon deaf — exactly the failed-replacement shape the
+        // single-listener reload never allowed. When no fresh address
+        // serves but the fresh table still wants listeners, the old
+        // table keeps serving and the report says why (the add and
+        // re-arm lines above already named every failure).
+        let fresh_serves = {
+            let armed = self.listeners.lock().unwrap();
+            fresh.listen_addrs.is_empty()
+                || fresh
+                    .listen_addrs
+                    .iter()
+                    .any(|a| armed.iter().any(|e| e.addr == *a))
+        };
+        if !fresh_serves && !plan.detach.is_empty() {
+            lines.push(
+                "reload: listener removals skipped — no fresh listener serves; \
+                 the previous table keeps serving"
+                    .into(),
+            );
+            return lines;
+        }
+        for addr in &plan.detach {
+            match self.remove_listener(addr) {
+                Ok(()) => lines.push(format!("reload: listener removed ({addr})")),
+                Err(e) => {
+                    failures += 1;
+                    lines.push(format!("reload: listener removal failed ({e})"));
+                }
+            }
+        }
+        if plan.attach.is_empty()
+            && plan.rearm.is_empty()
+            && plan.detach.is_empty()
+            && self.listeners.lock().unwrap().is_empty()
+        {
+            // The fresh config dropped every --listen: the table is
+            // empty and the report says why, the same voice the
+            // single-listener reload used.
+            lines.push("reload: listener removed (no --listen in the fresh config)".into());
+        }
+        let _ = failures;
+        lines
+    }
+
+    /// Bind and attach one *added* listen address: the fresh socket
+    /// is built and armed while every serving listener keeps serving,
+    /// so the added address never opens a window without a listener.
+    /// When the fresh port cannot be bound nothing is touched: the
+    /// reload reports the error and the serving table is unchanged.
+    ///
+    /// The one shape that cannot bind while the old socket still
+    /// holds the port is an address whose kernel bind slot overlaps a
+    /// listener the same plan removes (a wildcard-to-specific move
+    /// reusing the port): `detaching` carries those addresses, and
+    /// the overlapping old sockets close before the retry — a failure
+    /// after that restores them, so a failed add leaves the previous
+    /// table serving. A conflict no detaching listener explains (a
+    /// foreign process holding the port, an address that is not
+    /// local) is reported without touching anything.
+    fn add_listener(
+        &self,
+        addr: &str,
+        fresh: &DaemonConfig,
+        detaching: &[String],
+    ) -> Result<(), String> {
+        let sockaddr = resolve(addr).ok_or_else(|| format!("cannot resolve {addr}"))?;
+        match self.bind_armed_listener(sockaddr, fresh) {
+            Ok((l, auth, gtsm)) => self.attach_listener_on(l, addr, auth, gtsm),
+            Err(ListenerBuildError::Conflict(e)) => {
+                // Only a conflict one of the plan's own removals can
+                // cure: the fresh sockaddr overlaps a detaching
+                // listener's address (the same port, one of the two
+                // wildcard). Detach exactly those sockets — the
+                // detach deregisters and closes the socket, releasing
+                // the bind slot — then retry. A failure from here on
+                // restores each closed listener from its recorded
+                // identity.
+                let overlapping: Vec<ArmedListener> = self
+                    .listeners
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|l| {
+                        detaching.contains(&l.addr)
+                            && resolve(&l.addr)
+                                .is_some_and(|prev_sa| listeners_overlap(prev_sa, sockaddr))
+                    })
+                    .cloned()
+                    .collect();
+                if overlapping.is_empty() {
+                    return Err(e);
+                }
+                let mut closed: Vec<ArmedListener> = Vec::new();
+                let mut detach_err: Option<String> = None;
+                for old in overlapping {
+                    match self.take_armed(&old.addr) {
+                        Ok(taken) => {
+                            if let Err(err) = self.reactor.detach_listener(taken.id) {
+                                // The socket could not be detached —
+                                // put the identity back untouched.
+                                self.listeners.lock().unwrap().push(taken);
+                                detach_err = Some(format!("detach {}: {err}", old.addr));
+                                break;
+                            }
+                            closed.push(taken);
+                        }
+                        Err(err) => {
+                            detach_err = Some(format!(
+                                "the serving listener on {} is gone ({})",
+                                old.addr, err
+                            ));
+                            break;
+                        }
+                    }
+                }
+                if let Some(err) = detach_err {
+                    self.restore_detached(&closed);
+                    return Err(err);
+                }
+                match self.bind_armed_listener(sockaddr, fresh) {
+                    Ok((l, auth, gtsm)) => match self.attach_listener_on(l, addr, auth, gtsm) {
+                        Ok(()) => Ok(()),
+                        Err(err) => {
+                            self.restore_detached(&closed);
+                            Err(err)
+                        }
+                    },
+                    Err(err) => {
+                        self.restore_detached(&closed);
+                        Err(err.to_string())
+                    }
+                }
+            }
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    /// Re-arm one *kept* listen address whose armed identity changed:
+    /// the old socket must close before the fresh one can bind the
+    /// same address, so the close is first and a failure from there
+    /// on restores the recorded identity — so a failed re-arm leaves
+    /// exactly the listener that served before it, and only a failed
+    /// restore leaves the address deaf (the error says so).
+    fn rearm_listener(&self, addr: &str, fresh: &DaemonConfig) -> Result<(), String> {
+        let sockaddr = resolve(addr).ok_or_else(|| format!("cannot resolve {addr}"))?;
+        let old = self
+            .take_armed(addr)
+            .map_err(|e| format!("the serving listener on {addr} is gone ({e})"))?;
+        self.reactor
+            .detach_listener(old.id)
+            .map_err(|e| format!("detach {addr}: {e}"))?;
+        match self.bind_armed_listener(sockaddr, fresh) {
+            Ok((l, auth, gtsm)) => self.attach_listener_on(l, addr, auth, gtsm).map_err(|e| {
+                if self.restore_listener(&old) {
+                    format!("{e} — the previous listener was restored on {addr}")
+                } else {
+                    format!(
+                        "{e} — the address {addr} has no listener now; inbound \
+                         connections are refused until a reload binds one"
+                    )
+                }
+            }),
+            Err(e) => {
+                if self.restore_listener(&old) {
+                    Err(format!(
+                        "{e} — the previous listener was restored on {addr}"
+                    ))
+                } else {
+                    Err(format!(
+                        "{e} — the address {addr} has no listener now; inbound \
+                         connections are refused until a reload binds one"
+                    ))
+                }
+            }
+        }
+    }
+
+    /// Detach one *removed* listen address: the socket is
+    /// deregistered, the port released, the armed identity dropped
+    /// from the table. The other listeners keep serving untouched.
+    /// An address with no table entry confirms — the removal may
+    /// already have happened (the add path's overlap exception
+    /// detaches a removed wildcard early to free the bind slot), and
+    /// the caller wants the port released, which it is.
+    fn remove_listener(&self, addr: &str) -> Result<(), String> {
+        let Ok(old) = self.take_armed(addr) else {
+            return Ok(());
+        };
+        self.reactor
+            .detach_listener(old.id)
+            .map_err(|e| format!("detach {addr}: {e}"))
+    }
+
+    /// Take one armed identity out of the table (the socket keeps
+    /// serving — the caller detaches it, or restores the entry on a
+    /// failure).
+    fn take_armed(&self, addr: &str) -> Result<ArmedListener, String> {
+        let mut listeners = self.listeners.lock().unwrap();
+        let index = listeners
+            .iter()
+            .position(|l| l.addr == addr)
+            .ok_or_else(|| "no listener serves it".to_string())?;
+        Ok(listeners.remove(index))
+    }
+
+    /// Restore the listeners a failed step closed early: each is
+    /// re-bound and re-attached from its recorded identity. Best
+    /// effort — when one fails, its address stays deaf and the caller
+    /// has already reported the failure.
+    fn restore_detached(&self, closed: &[ArmedListener]) {
+        for old in closed {
+            self.restore_listener(old);
         }
     }
 
@@ -1347,16 +1620,10 @@ impl BgpReloadContext {
     /// exactly as it served before, so a failed reload leaves the
     /// previous listener serving rather than a mix of the old address
     /// and the fresh filters. Best effort — when this fails too, the
-    /// caller reports the daemon as deaf (there is nothing left to
+    /// caller reports the address as deaf (there is nothing left to
     /// serve on).
     fn restore_listener(&self, old: &ArmedListener) -> bool {
-        let Some(addr) = old.addr.as_deref() else {
-            // No listener served before the failed replacement (the
-            // replacement was building the daemon's first one) —
-            // there is nothing to restore.
-            return false;
-        };
-        let Some(sockaddr) = resolve(addr) else {
+        let Some(sockaddr) = resolve(&old.addr) else {
             return false;
         };
         // A bounded retry: the failed replacement's bind window is
@@ -1377,12 +1644,17 @@ impl BgpReloadContext {
             if l.set_nonblocking(true).is_err() {
                 return false;
             }
-            let gate = build_inbound_gate(
-                Arc::clone(&self.registry),
-                self.strict_inbound,
-                Arc::clone(&self.live_sessions),
-            );
-            return self.reactor.attach_listener(l, gate).is_ok();
+            return match self.attach_listener_on(l, &old.addr.clone(), old.auth.clone(), old.gtsm) {
+                Ok(()) => true,
+                Err(e) => {
+                    log_error!(
+                        crate::Component::Bgp,
+                        "listener restore on {} failed: {e}",
+                        old.addr
+                    );
+                    false
+                }
+            };
         }
         false
     }
@@ -1445,15 +1717,17 @@ impl BgpReloadContext {
     }
 
     /// Register the freshly built listener with the reactor and
-    /// record it as the serving listener — the address, the auth set
-    /// and the GTSM filter it was armed with, as one value, so the
-    /// next reload's diff sees exactly what this one armed (and a
-    /// failure restores exactly what served before). The reactor
-    /// drops the previous listener in the same step that installs
-    /// this one, and the attach is confirmed: by the time this
-    /// returns the reactor serves the fresh socket, or the caller
-    /// hears the failure and the recorded identity never moved.
-    fn attach_replacement(
+    /// record it as a serving listener — the address, the auth set
+    /// and the GTSM filter it was armed with, plus the reactor slot
+    /// id the confirmed attach returned, as one value, so the next
+    /// reload's diff sees exactly what this one armed (and a failure
+    /// restores exactly what served before). The attach is confirmed:
+    /// by the time this returns the reactor serves the fresh socket,
+    /// or the caller hears the failure and the recorded identity
+    /// never moved. Any stale entry for the same address (a re-arm
+    /// whose detach failed) is replaced, keeping one entry per
+    /// serving address.
+    fn attach_listener_on(
         &self,
         l: StdTcpListener,
         addr: &str,
@@ -1465,12 +1739,15 @@ impl BgpReloadContext {
             self.strict_inbound,
             Arc::clone(&self.live_sessions),
         );
-        self.reactor.attach_listener(l, gate)?;
-        *self.listener.lock().unwrap() = ArmedListener {
-            addr: Some(addr.to_string()),
+        let id = self.reactor.attach_listener(l, gate)?;
+        let mut listeners = self.listeners.lock().unwrap();
+        listeners.retain(|e| e.addr != addr);
+        listeners.push(ArmedListener {
+            addr: addr.to_string(),
             auth: armed_auth,
             gtsm: armed_gtsm,
-        };
+            id,
+        });
         Ok(())
     }
 }
@@ -1531,7 +1808,9 @@ impl std::fmt::Display for ListenerBuildError {
 /// the IPv4 port (the kernel's default dual-stack bind), so an IPv6
 /// wildcard address overlaps every address of the other family on
 /// that port; a wildcard IPv4 address never blocks an IPv6 bind.
-fn listeners_overlap(a: std::net::SocketAddr, b: std::net::SocketAddr) -> bool {
+/// Startup's multi-address validation and the reload's overlap
+/// checks both run on this predicate.
+pub(super) fn listeners_overlap(a: std::net::SocketAddr, b: std::net::SocketAddr) -> bool {
     use std::net::IpAddr::{V4, V6};
     if a.port() != b.port() {
         return false;
@@ -1595,13 +1874,34 @@ mod tests {
         }
     }
 
-    /// An armed listener identity for the plan tests.
-    fn armed(addr: Option<&str>, auth: TcpAuth, gtsm: Gtsm) -> ArmedListener {
-        ArmedListener {
-            addr: addr.map(str::to_string),
-            auth,
-            gtsm,
-        }
+    /// The serving table for the plan tests: one entry per address
+    /// (`None` is the empty table — no listener at all).
+    fn armed(addrs: &[&str], auth: TcpAuth, gtsm: Gtsm) -> Vec<ArmedListener> {
+        addrs
+            .iter()
+            .map(|addr| ArmedListener {
+                addr: (*addr).to_string(),
+                auth: auth.clone(),
+                gtsm,
+                id: usize::MAX,
+            })
+            .collect()
+    }
+
+    /// The fresh table's listener identities: one entry per fresh
+    /// listen address, all sharing the armed auth set and GTSM filter
+    /// (the table-wide derivation the reload builds).
+    fn fresh_listeners(fresh: &DaemonConfig, auth: TcpAuth, gtsm: Gtsm) -> Vec<ArmedListener> {
+        fresh
+            .listen_addrs
+            .iter()
+            .map(|addr| ArmedListener {
+                addr: addr.clone(),
+                auth: auth.clone(),
+                gtsm,
+                id: usize::MAX,
+            })
+            .collect()
     }
 
     #[test]
@@ -1749,23 +2049,24 @@ mod tests {
             ..spec(Some("10.0.0.1:179"), None)
         };
         let fresh = DaemonConfig {
-            listen_addr: Some("0.0.0.0:179".into()),
+            listen_addrs: vec!["0.0.0.0:179".into()],
             peers: vec![keep_spec.clone(), spec(None, Some("10.0.0.2"))],
             ..DaemonConfig::default()
         };
         let plan = plan_peer_reload(
             &[entry_of(keep_spec)],
             &fresh,
-            &armed(None, TcpAuth::None, Gtsm::default()),
-            &armed(Some("0.0.0.0:179"), TcpAuth::None, Gtsm::default()),
+            &armed(&[], TcpAuth::None, Gtsm::default()),
+            &fresh_listeners(&fresh, TcpAuth::None, Gtsm::default()),
             (base.bfd_min_tx_ms, base.bfd_min_rx_ms, base.bfd_multiplier),
             false,
         );
         assert_eq!(plan.peers.len(), 2);
         assert_eq!(plan.peers[0].action, PeerAction::Keep);
         assert_eq!(plan.peers[1].action, PeerAction::Add);
-        assert!(
-            plan.replace_listener,
+        assert_eq!(
+            plan.listener.attach,
+            vec!["0.0.0.0:179".to_string()],
             "a listen address appearing needs a listener"
         );
         assert!(!plan.bfd_timers_changed);
@@ -1805,8 +2106,8 @@ mod tests {
         let plan = plan_peer_reload(
             &live,
             &fresh,
-            &armed(None, TcpAuth::None, Gtsm::default()),
-            &armed(None, TcpAuth::None, Gtsm::default()),
+            &armed(&[], TcpAuth::None, Gtsm::default()),
+            &armed(&[], TcpAuth::None, Gtsm::default()),
             (0, 0, 0),
             false,
         );
@@ -1817,8 +2118,8 @@ mod tests {
         let plan = plan_peer_reload(
             &live,
             &fresh,
-            &armed(None, TcpAuth::None, Gtsm::default()),
-            &armed(None, TcpAuth::None, Gtsm::default()),
+            &armed(&[], TcpAuth::None, Gtsm::default()),
+            &armed(&[], TcpAuth::None, Gtsm::default()),
             (0, 0, 0),
             true,
         );
@@ -1841,8 +2142,8 @@ mod tests {
         let plan = plan_peer_reload(
             &[entry_of(spec(Some("10.0.0.1:179"), None))],
             &fresh,
-            &armed(None, TcpAuth::None, Gtsm::default()),
-            &armed(None, TcpAuth::None, Gtsm::default()),
+            &armed(&[], TcpAuth::None, Gtsm::default()),
+            &armed(&[], TcpAuth::None, Gtsm::default()),
             (0, 0, 0),
             false,
         );
@@ -1871,39 +2172,40 @@ mod tests {
             ..spec(Some("10.0.0.1:179"), None)
         };
         let mut fresh = DaemonConfig {
-            listen_addr: Some("0.0.0.0:179".into()),
+            listen_addrs: vec!["0.0.0.0:179".into()],
             peers: vec![keep_spec.clone()],
             ..DaemonConfig::default()
         };
-        let live = armed(Some("0.0.0.0:179"), TcpAuth::None, Gtsm::default());
+        let live = armed(&["0.0.0.0:179"], TcpAuth::None, Gtsm::default());
         // An identical armed identity (same address, same auth, same
-        // filter) plans no replacement.
+        // filter) plans no re-arm.
         let plan = plan_peer_reload(
             &[entry_of(keep_spec)],
             &fresh,
             &live,
-            &armed(Some("0.0.0.0:179"), TcpAuth::None, Gtsm::default()),
+            &fresh_listeners(&fresh, TcpAuth::None, Gtsm::default()),
             (0, 0, 0),
             false,
         );
         assert!(
-            !plan.replace_listener,
-            "an identical armed identity needs no replacement"
+            plan.listener.is_empty(),
+            "an identical armed identity needs no re-arm"
         );
 
-        // The fresh table turns GTSM on: the plan must replace the
-        // listener, whatever the peer diff does.
+        // The fresh table turns GTSM on: the plan must re-arm every
+        // kept address, whatever the peer diff does.
         fresh.peers[0].gtsm_hops = Some(1);
         let plan = plan_peer_reload(
             &[entry_of(spec(Some("10.0.0.1:179"), None))],
             &fresh,
             &live,
-            &armed(Some("0.0.0.0:179"), TcpAuth::None, Gtsm::single_hop()),
+            &fresh_listeners(&fresh, TcpAuth::None, Gtsm::single_hop()),
             (0, 0, 0),
             false,
         );
-        assert!(
-            plan.replace_listener,
+        assert_eq!(
+            plan.listener.rearm,
+            vec!["0.0.0.0:179".to_string()],
             "a changed GTSM filter needs a listener re-arm"
         );
     }
@@ -1914,7 +2216,7 @@ mod tests {
     #[test]
     fn auth_only_change_replaces_the_listener() {
         let fresh = DaemonConfig {
-            listen_addr: Some("0.0.0.0:179".into()),
+            listen_addrs: vec!["0.0.0.0:179".into()],
             peers: vec![PeerSpec {
                 peer_as: 65001,
                 ..spec(Some("10.0.0.1:179"), None)
@@ -1925,13 +2227,13 @@ mod tests {
         let plan = plan_peer_reload(
             &[entry_of(spec(Some("10.0.0.1:179"), None))],
             &fresh,
-            &armed(Some("0.0.0.0:179"), TcpAuth::None, Gtsm::default()),
-            &armed(Some("0.0.0.0:179"), md5, Gtsm::default()),
+            &armed(&["0.0.0.0:179"], TcpAuth::None, Gtsm::default()),
+            &armed(&["0.0.0.0:179"], md5, Gtsm::default()),
             (0, 0, 0),
             false,
         );
         assert!(
-            plan.replace_listener,
+            !plan.listener.rearm.is_empty(),
             "a changed auth set needs a listener re-arm"
         );
     }
@@ -1955,7 +2257,7 @@ mod tests {
         };
         b.md5_key = Some("two".into());
         let fresh = DaemonConfig {
-            listen_addr: Some("0.0.0.0:179".into()),
+            listen_addrs: vec!["0.0.0.0:179".into()],
             explicit_peers: true,
             peers: vec![a, b],
             ..DaemonConfig::default()

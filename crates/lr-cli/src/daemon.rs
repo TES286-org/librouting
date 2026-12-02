@@ -208,6 +208,7 @@ mod yang;
 
 use daemon_bfd::BfdFlags;
 use daemon_config::{parse_daemon_protocol, DaemonConfig, PeerSpec};
+use daemon_peer_reload::listeners_overlap;
 
 fn print_usage() {
     println!(
@@ -1353,7 +1354,7 @@ fn run_bgp_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHost>) -
                 );
                 return ExitCode::from(2);
             }
-            if spec.is_inbound() && cfg.listen_addr.is_none() {
+            if spec.is_inbound() && cfg.listen_addrs.is_empty() {
                 log_error!(
                     Component::Bgp,
                     "peer {}: inbound peers require --listen",
@@ -1395,7 +1396,7 @@ fn run_bgp_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHost>) -
             // field remains an optional override of the expected
             // source IP; it does not change the collision semantics.
             let bidirectional =
-                spec.is_outbound() && (spec.is_inbound() || cfg.listen_addr.is_some());
+                spec.is_outbound() && (spec.is_inbound() || !cfg.listen_addrs.is_empty());
             let group = (entries.len() + 1) as u64;
             let mut sc_out = sc.clone();
             let mut sc_in: Option<SessionConfig> = None;
@@ -1519,7 +1520,7 @@ fn run_bgp_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHost>) -
                             spec.label(),
                             if spec.address.is_some() {
                                 " + address"
-                            } else if cfg.listen_addr.is_some() {
+                            } else if !cfg.listen_addrs.is_empty() {
                                 " + listener"
                             } else {
                                 ""
@@ -2550,39 +2551,29 @@ fn run_bgp_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHost>) -
         );
     }
 
-    // ---- Listener (inbound), if configured. ----
-    // Legacy mode (no [[peer]] tables, a single peer): the listener
+    // ---- Listeners (inbound), if configured. ----
+    // Legacy mode (no [[peer]] tables, a single peer): every listener
     // accepts any connection on session #1, and `--listen` wins over
     // `--peer` exactly as the historical daemon did. Explicit mode:
     // inbound connections are matched to peers by source address.
+    // Each `listen_addr` entry gets its own bound, armed socket — one
+    // speaker can serve several addresses at once.
     let strict_inbound = cfg.explicit_peers || cfg.peers.len() > 1;
-    let mut listener: Option<std::net::TcpListener> = None;
-    // The serving listener's armed identity — recorded once here and
+    let mut listeners: Vec<(std::net::TcpListener, String)> = Vec::new();
+    // The serving listeners' armed identity — recorded once here and
     // handed to the reload context below, so the reload's diff and
     // restore work from exactly what startup armed, never a
-    // re-derivation that could drift from it.
-    let mut armed_listener = daemon_peer_reload::ArmedListener::none();
-    if let Some(listen_addr) = cfg.listen_addr.clone() {
-        let sockaddr = match resolve(&listen_addr) {
-            Some(a) => a,
-            None => {
-                log_error!(Component::Daemon, "cannot resolve {listen_addr}");
-                return ExitCode::from(1);
-            }
-        };
-        let l = match bind_tcp_reuse(sockaddr) {
-            Ok(l) => l,
-            Err(e) => {
-                log_error!(Component::Daemon, "bind {listen_addr} failed: {e}");
-                return ExitCode::from(1);
-            }
-        };
-        log_info!(Component::Daemon, "listening on {listen_addr}");
+    // re-derivation that could drift from it. Entry `i` pairs with
+    // `listeners[i]`; the reactor slot id is filled in when the
+    // listener is attached (the attach confirms the registration).
+    let mut armed_listeners: Vec<daemon_peer_reload::ArmedListener> = Vec::new();
+    if !cfg.listen_addrs.is_empty() {
         // Fail closed: if session authentication is configured but cannot
-        // be armed on the listener (missing kernel support, bad key), stop
+        // be armed on a listener (missing kernel support, bad key), stop
         // instead of accepting unauthenticated connections. All inbound
         // peers must share one auth configuration — heterogeneous
-        // listener keys are future work.
+        // listener keys are future work. One derivation arms every
+        // listener socket, exactly like the reload's re-arm.
         let inbound_auth = match listener_auth(cfg, &registry.read().unwrap()) {
             Ok(a) => a,
             Err(e) => {
@@ -2590,9 +2581,64 @@ fn run_bgp_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHost>) -
                 return ExitCode::from(1);
             }
         };
-        if let Err(e) = lr_osroute::tcp_auth::arm_listener(&l, &inbound_auth) {
-            log_error!(Component::Daemon, "session auth arming failed: {e}");
-            return ExitCode::from(1);
+        // RFC 5082 GTSM: arm each listener with the min-TTL filter. Fail
+        // closed when the kernel does not support IP_MINTTL — running
+        // without the filter would defeat the purpose of configuring
+        // GTSM. Like auth, the filter is listener-wide.
+        let inbound_gtsm = listener_gtsm(cfg, &registry.read().unwrap());
+        // Two listen addresses that share one kernel bind slot cannot
+        // both serve (a wildcard and a specific address on the same
+        // port, a wildcard IPv6 pair with the IPv4 port): refuse the
+        // whole table before any socket is bound, naming the pair.
+        let resolved: Vec<(String, std::net::SocketAddr)> = cfg
+            .listen_addrs
+            .iter()
+            .filter_map(|a| resolve(a).map(|sa| (a.clone(), sa)))
+            .collect();
+        for (i, (addr, sockaddr)) in resolved.iter().enumerate() {
+            if let Some((other, _)) = resolved[i + 1..]
+                .iter()
+                .find(|(_, other_sa)| listeners_overlap(*sockaddr, *other_sa))
+            {
+                log_error!(
+                    Component::Daemon,
+                    "listen addresses {addr} and {other} overlap (same kernel bind slot); \
+                     configure non-overlapping addresses"
+                );
+                return ExitCode::from(1);
+            }
+        }
+        for listen_addr in cfg.listen_addrs.clone() {
+            let sockaddr = match resolve(&listen_addr) {
+                Some(a) => a,
+                None => {
+                    log_error!(Component::Daemon, "cannot resolve {listen_addr}");
+                    return ExitCode::from(1);
+                }
+            };
+            let l = match bind_tcp_reuse(sockaddr) {
+                Ok(l) => l,
+                Err(e) => {
+                    log_error!(Component::Daemon, "bind {listen_addr} failed: {e}");
+                    return ExitCode::from(1);
+                }
+            };
+            log_info!(Component::Daemon, "listening on {listen_addr}");
+            if let Err(e) = lr_osroute::tcp_auth::arm_listener(&l, &inbound_auth) {
+                log_error!(Component::Daemon, "session auth arming failed: {e}");
+                return ExitCode::from(1);
+            }
+            if !inbound_gtsm.is_disabled() {
+                if let Err(e) = lr_osroute::gtsm::arm_listener_gtsm(&l, &inbound_gtsm) {
+                    log_error!(Component::Daemon, "GTSM arming failed: {e}");
+                    return ExitCode::from(1);
+                }
+            }
+            if let Err(e) = l.set_nonblocking(true) {
+                log_error!(Component::Daemon, "cannot set listener non-blocking: {e}");
+                return ExitCode::from(1);
+            }
+            listeners.push((l, listen_addr));
         }
         if !inbound_auth.is_none() {
             log_info!(
@@ -2601,36 +2647,27 @@ fn run_bgp_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHost>) -
                 inbound_auth.describe()
             );
         }
-        // RFC 5082 GTSM: arm the listener with the min-TTL filter. Fail
-        // closed when the kernel does not support IP_MINTTL — running
-        // without the filter would defeat the purpose of configuring GTSM.
-        // Like auth, the filter is listener-wide.
-        let inbound_gtsm = listener_gtsm(cfg, &registry.read().unwrap());
         if !inbound_gtsm.is_disabled() {
-            if let Err(e) = lr_osroute::gtsm::arm_listener_gtsm(&l, &inbound_gtsm) {
-                log_error!(Component::Daemon, "GTSM arming failed: {e}");
-                return ExitCode::from(1);
-            }
             log_info!(Component::Daemon, "GTSM armed ({inbound_gtsm})");
         }
-        if let Err(e) = l.set_nonblocking(true) {
-            log_error!(Component::Daemon, "cannot set listener non-blocking: {e}");
-            return ExitCode::from(1);
-        }
-        listener = Some(l);
-        armed_listener = daemon_peer_reload::ArmedListener {
-            addr: Some(listen_addr.clone()),
-            auth: inbound_auth.clone(),
-            gtsm: inbound_gtsm,
-        };
+        armed_listeners = listeners
+            .iter()
+            .map(|(_, addr)| daemon_peer_reload::ArmedListener {
+                addr: addr.clone(),
+                auth: inbound_auth.clone(),
+                gtsm: inbound_gtsm,
+                id: usize::MAX, // filled in at the attach below
+            })
+            .collect();
     }
 
-    // Privileged work is done (the listener, BFD raw sockets and any
+    // Privileged work is done (the listeners, BFD raw sockets and any
     // TCP-MD5/GTSM arming happened above). Standalone: drop root, then
     // create the management socket as the reduced user. Embedded: the
     // same two steps happen in the supervisor — report readiness and
     // block on the startup gate so every engine binds before the drop
     // and no connector dials before the API socket exists.
+    let has_listeners = !listeners.is_empty();
     let standalone = host.is_none();
     match host {
         None => {
@@ -2675,6 +2712,27 @@ fn run_bgp_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHost>) -
     // reach it through the engine registry.
     {
         let strict_inbound = cfg.explicit_peers || cfg.peers.len() > 1;
+        // Attach the startup listeners first: the attach confirms
+        // each registration (the reactor's own acknowledgement) and
+        // returns the slot id the armed identity records, so the
+        // reload context is handed exactly what serves — the same
+        // record-what-was-armed rule the bind path follows.
+        for (i, (listener, _addr)) in listeners.into_iter().enumerate() {
+            let gate = build_inbound_gate(
+                Arc::clone(&registry),
+                strict_inbound,
+                Arc::clone(&live_sessions),
+            );
+            match reactor.attach_listener(listener, gate) {
+                Ok(id) => armed_listeners[i].id = id,
+                Err(e) => {
+                    // The reactor thread is gone — the daemon is
+                    // exiting anyway (the connectors' completions see
+                    // the same).
+                    log_error!(Component::Bgp, "listener attach: {e}");
+                }
+            }
+        }
         let router_for_reload = Arc::clone(&runtime.router);
         let reload_ctx: Arc<daemon_peer_reload::BgpReloadContext> =
             Arc::new(daemon_peer_reload::BgpReloadContext {
@@ -2689,7 +2747,7 @@ fn run_bgp_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHost>) -
                 gs_exempt: Arc::clone(&gs_exempt_sessions),
                 session_labels: Arc::clone(&session_labels_arc),
                 live_sessions: Arc::clone(&live_sessions),
-                listener: Mutex::new(armed_listener),
+                listeners: Mutex::new(armed_listeners),
                 strict_inbound,
                 current_config: Arc::new(Mutex::new(cfg.clone())),
                 // Startup handed out collision groups `1..=N`; the
@@ -2723,7 +2781,7 @@ fn run_bgp_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHost>) -
     // ---- Outbound connectors: one thread per remote peer. ----
     // Legacy listen precedence: with a single peer and --listen, the
     // historical daemon ignored --peer entirely (listen mode wins).
-    let legacy_listen_only = !strict_inbound && listener.is_some();
+    let legacy_listen_only = !strict_inbound && has_listeners;
     if !legacy_listen_only {
         // Source-address compatibility diagnostic: ask the kernel what
         // source IP it would use to reach each outbound peer, and warn
@@ -2767,27 +2825,15 @@ fn run_bgp_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHost>) -
     }
 
     // ---- Main thread: supervise; the reactor owns every session
-    // and, when configured, the listener. ----
-    if let Some(listener) = listener {
-        // The inbound gate carries the accept policy the main
-        // thread's accept loop used to run, on the reactor's thread:
-        // the same checks, the same logs, the same submission
-        // completion (see `build_inbound_gate`).
-        let gate = build_inbound_gate(
-            Arc::clone(&registry),
-            strict_inbound,
-            Arc::clone(&live_sessions),
-        );
-        if let Err(e) = reactor.attach_listener(listener, gate) {
-            // The reactor thread is gone — the daemon is exiting
-            // anyway (the connectors' completions see the same).
-            log_error!(Component::Bgp, "listener attach: {e}");
-        }
-    } else if !registry
-        .read()
-        .unwrap()
-        .iter()
-        .any(|e| e.spec.is_outbound())
+    // and, when configured, the listeners (attached above, inside the
+    // reload-context block, so their slot ids are recorded on the
+    // armed identities the reload diffs against). ----
+    if !has_listeners
+        && !registry
+            .read()
+            .unwrap()
+            .iter()
+            .any(|e| e.spec.is_outbound())
     {
         log_info!(
             Component::Daemon,
@@ -3072,12 +3118,17 @@ fn build_session_config(g: &DaemonConfig, p: &PeerSpec, rid: RouterId) -> Sessio
         if let Ok(ip) = IpAddr::from_str(v6) {
             if matches!(ip, IpAddr::V6(_)) {
                 // The session transport: the remote address for outbound
-                // peers, the listener for inbound/legacy ones.
-                let transport = p.remote.as_deref().or(g.listen_addr.as_deref());
-                let transport_is_v6 = transport
-                    .and_then(transport_ip)
-                    .map(|ip| matches!(ip, IpAddr::V6(_)))
-                    .unwrap_or(false);
+                // peers, the listeners for inbound/legacy ones (any
+                // IPv6 listener makes an IPv6 transport possible — the
+                // inbound session lands on whichever address the peer
+                // dialed).
+                let transport_is_v6 = match p.remote.as_deref() {
+                    Some(remote) => transport_ip(remote).is_some_and(|ip| ip.is_ipv6()),
+                    None => g
+                        .listen_addrs
+                        .iter()
+                        .any(|a| transport_ip(a).is_some_and(|ip| ip.is_ipv6())),
+                };
                 if transport_is_v6 || p.extended_next_hop.unwrap_or(g.extended_next_hop) {
                     sc = sc.with_local_address(ip);
                 }
@@ -3448,7 +3499,7 @@ fn listener_auth(g: &DaemonConfig, entries: &[PeerEntry]) -> Result<TcpAuth, Str
     let inbound: Vec<&PeerEntry> = if strict {
         entries
             .iter()
-            .filter(|e| e.spec.is_inbound() || (e.spec.is_outbound() && g.listen_addr.is_some()))
+            .filter(|e| e.spec.is_inbound() || (e.spec.is_outbound() && !g.listen_addrs.is_empty()))
             .collect()
     } else {
         entries.iter().take(1).collect() // legacy: the single peer
@@ -3478,7 +3529,7 @@ fn listener_gtsm(g: &DaemonConfig, entries: &[PeerEntry]) -> Gtsm {
     let inbound: Vec<&PeerEntry> = if strict {
         entries
             .iter()
-            .filter(|e| e.spec.is_inbound() || (e.spec.is_outbound() && g.listen_addr.is_some()))
+            .filter(|e| e.spec.is_inbound() || (e.spec.is_outbound() && !g.listen_addrs.is_empty()))
             .collect()
     } else {
         entries.iter().take(1).collect()
@@ -3533,12 +3584,12 @@ fn peer_local_address(g: &DaemonConfig, p: &PeerSpec) -> Option<IpAddr> {
         return Some(IpAddr::V4(v4.octets()));
     }
     if g.explicit_peers {
-        g.listen_addr.as_deref().and_then(transport_ip)
+        g.listen_addrs.iter().find_map(|a| transport_ip(a))
     } else {
         g.peer_addr
             .as_deref()
-            .or(g.listen_addr.as_deref())
             .and_then(transport_ip)
+            .or_else(|| g.listen_addrs.iter().find_map(|a| transport_ip(a)))
     }
 }
 
@@ -3618,12 +3669,16 @@ fn dial_local_address(g: &DaemonConfig, p: &PeerSpec, peer_is_v6: bool) -> Optio
     {
         return Some(IpAddr::V4(v4.octets()));
     }
-    let fallback = if g.explicit_peers {
-        g.listen_addr.as_deref()
+    let from_peer_addr = if g.explicit_peers {
+        None
     } else {
-        g.peer_addr.as_deref().or(g.listen_addr.as_deref())
+        g.peer_addr.as_deref().and_then(transport_ip)
     };
-    fallback.and_then(transport_ip).filter(matches_family)
+    from_peer_addr.filter(matches_family).or_else(|| {
+        g.listen_addrs
+            .iter()
+            .find_map(|a| transport_ip(a).filter(matches_family))
+    })
 }
 
 /// Match an inbound connection's source address to a configured peer
@@ -5890,7 +5945,7 @@ impl KernelMirror {
 /// is an operational view, not a full Adj-RIB-In replay (W5.3's
 /// wire-parity harness will build that).
 fn run_bmp_collector(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
-    let Some(listen) = cfg.listen_addr.as_deref() else {
+    let Some(listen) = cfg.listen_addr() else {
         log_error!(Component::Bmp, "--protocol bmp requires --listen ADDR:PORT");
         return ExitCode::from(2);
     };
@@ -7437,7 +7492,7 @@ fn resolve_babel_interfaces(cfg: &DaemonConfig) -> Result<Vec<BabelIface>, Strin
         let local_str = cfg
             .local_address
             .as_deref()
-            .or(cfg.listen_addr.as_deref())
+            .or_else(|| cfg.listen_addr())
             .ok_or_else(|| {
                 "requires --local-address (IPv6 link-local or IPv4) or a [[babel.interface]] block"
                     .to_string()

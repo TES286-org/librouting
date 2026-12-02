@@ -107,7 +107,7 @@ removal in 2.x.
 | `--peer-as AS` | `[bgp] peer_as` | — | Shared by every `--peer` |
 | `--router-id A.B.C.D` | `[bgp] router_id` | — | Required except in Babel-only mode |
 | `--peer ADDR:PORT` | `[[peer]] remote` | — | Repeatable; outbound only |
-| `--listen ADDR:PORT` | `[bgp] listen_addr` | — | Required for inbound peers |
+| `--listen ADDR:PORT` | `[bgp] listen_addr` | — | Repeatable; each occurrence is one inbound listener. Required for inbound peers |
 | `--local-address ADDR` | `[bgp] local_address` | — | Source for next-hop-self |
 | `--local-address-v6 ADDR` | `[bgp] local_address_v6` | — | IPv6 source for v6/ENH egress |
 | `--network PREFIX` | `[bgp] networks` | — | Repeatable |
@@ -456,7 +456,7 @@ warning, not a value.
 | `peer_as` | int | — | Legacy single-peer |
 | `router_id` | string | — | Dotted quad |
 | `peer_addr` | string | — | Legacy single-peer remote |
-| `listen_addr` | string | — | Inbound listener |
+| `listen_addr` | string | — | Inbound listener. Repeatable in the DSL and on the CLI; the TOML subset carries one value per file (matching its one-key schema), so a multi-address table needs the DSL |
 | `local_address` | string | — | next-hop-self source; also the preferred source the kernel mirror stamps on FIB rows (`RTA_PREFSRC`, BIRD `krt_prefsrc`) |
 | `local_address_v6` | string | — | Same for IPv6 rows (see `[kernel]` below) |
 | `networks` | array | — | |

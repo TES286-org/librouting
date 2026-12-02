@@ -370,7 +370,7 @@ protocol bgp uplink {
         assert_eq!(cfg.peers.len(), 1);
         assert_eq!(cfg.peers[0].peer_as, 64513);
         assert_eq!(cfg.peers[0].max_prefixes, Some(5000));
-        assert_eq!(cfg.listen_addr.as_deref(), Some("127.0.0.1:1179"));
+        assert_eq!(cfg.listen_addr(), Some("127.0.0.1:1179"));
         assert!(cfg.install_kernel);
         // Dialect default: accept-all eBGP policy.
         assert_eq!(cfg.ebgp_policy, "accept-all");

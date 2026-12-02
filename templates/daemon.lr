@@ -52,10 +52,13 @@ bgp {
     peer_addr "192.0.2.2:179";
 
     # Inbound: accept BGP connections. With only the legacy single peer
-    # the listener accepts any connection on session #1 (historical
+    # the listeners accept any connection on session #1 (historical
     # behaviour); once `peer` blocks exist, inbound connections are
     # matched to peers by source address and unmatched connections are
-    # rejected.
+    # rejected. The statement is repeatable — one listener per
+    # address, several addresses serve simultaneously (two addresses
+    # sharing one kernel bind slot, e.g. a wildcard and a specific
+    # address on the same port, are refused at startup).
     # listen_addr "0.0.0.0:179";
 
     # Source address for next-hop-self egress. Required when the daemon
