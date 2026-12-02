@@ -3688,7 +3688,7 @@ fn address_keys_store_the_canonical_spelling() {
         &mut cfg,
     )
     .unwrap();
-    assert_eq!(cfg.listen_addr.as_deref(), Some("[127.0.0.1]:1179"));
+    assert_eq!(cfg.listen_addrs, ["[127.0.0.1]:1179"]);
     assert_eq!(cfg.local_address.as_deref(), Some("127.0.0.1"));
     assert_eq!(cfg.local_address_v6.as_deref(), Some("::1"));
     assert_eq!(cfg.peers[0].remote.as_deref(), Some("192.0.2.7:179"));
@@ -3717,7 +3717,7 @@ fn dsl_address_keys_store_the_same_canonical_spelling() {
         &mut dsl_cfg,
     )
     .unwrap();
-    assert_eq!(toml_cfg.listen_addr, dsl_cfg.listen_addr);
+    assert_eq!(toml_cfg.listen_addrs, dsl_cfg.listen_addrs);
     // The DSL peer block carries a name; the address fields are the
     // comparison target here.
     assert_eq!(
@@ -3725,7 +3725,7 @@ fn dsl_address_keys_store_the_same_canonical_spelling() {
         "the two frontends must store the same canonical remote"
     );
     assert_eq!(toml_cfg.peers[0].peer_as, dsl_cfg.peers[0].peer_as);
-    assert_eq!(dsl_cfg.listen_addr.as_deref(), Some("[127.0.0.1]:1179"));
+    assert_eq!(dsl_cfg.listen_addrs, ["[127.0.0.1]:1179"]);
     assert_eq!(dsl_cfg.peers[0].remote.as_deref(), Some("192.0.2.7:179"));
 }
 
