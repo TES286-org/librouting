@@ -144,23 +144,22 @@ fn redistribute_pipe_honours_allow_list() {
     std::fs::write(
         &cfg_b,
         format!(
-            r#"
-[bgp]
-local_as = 64513
-router_id = "10.0.0.2"
-listen_addr = "127.0.0.1:{port_b}"
-local_address = "192.0.2.2"
-ebgp_policy = "accept-all"
-
-[[peer]]
-remote = "127.0.0.1:{port_a}"
-peer_as = 64512
-
-[[redistribute]]
-source = "bgp"
-target = "bgp"
-allow = ["203.0.113.0/24"]
-"#,
+            r#"bgp {{
+local_as 64513;
+router_id "10.0.0.2";
+listen_addr "127.0.0.1:{port_b}";
+local_address "192.0.2.2";
+ebgp_policy "accept-all";
+}}
+peer {{
+remote "127.0.0.1:{port_a}";
+peer_as 64512;
+}}
+redistribute {{
+source "bgp";
+target "bgp";
+allow ["203.0.113.0/24"];
+}}"#,
         ),
     )
     .unwrap();
@@ -221,25 +220,24 @@ fn aggregate_reaches_a_downstream_peer() {
     std::fs::write(
         &cfg_b,
         format!(
-            r#"
-[bgp]
-local_as = 64513
-router_id = "10.0.0.2"
-listen_addr = "127.0.0.1:{port_b}"
-local_address = "192.0.2.2"
-ebgp_policy = "accept-all"
-
-[[peer]]
-remote = "127.0.0.1:{port_a}"
-peer_as = 64512
-
-[[peer]]
-remote = "127.0.0.1:{port_c}"
-peer_as = 64514
-
-[[aggregate]]
-prefix = "198.51.100.0/23"
-"#,
+            r#"bgp {{
+local_as 64513;
+router_id "10.0.0.2";
+listen_addr "127.0.0.1:{port_b}";
+local_address "192.0.2.2";
+ebgp_policy "accept-all";
+}}
+peer {{
+remote "127.0.0.1:{port_a}";
+peer_as 64512;
+}}
+peer {{
+remote "127.0.0.1:{port_c}";
+peer_as 64514;
+}}
+aggregate {{
+prefix "198.51.100.0/23";
+}}"#,
         ),
     )
     .unwrap();

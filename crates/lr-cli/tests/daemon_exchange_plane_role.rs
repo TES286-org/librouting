@@ -97,7 +97,7 @@ fn help_advertises_exchange_plane_policy_role_flag() {
 #[test]
 fn config_check_accepts_exchange_plane_policy_role_global_and_per_peer() {
     let path = std::env::temp_dir().join(format!(
-        "lr-config-check-xp-role-{}-{}.toml",
+        "lr-config-check-xp-role-{}-{}.lr",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -106,10 +106,16 @@ fn config_check_accepts_exchange_plane_policy_role_global_and_per_peer() {
     ));
     std::fs::write(
         &path,
-        "[bgp]\nlocal_as = 64512\nrouter_id = \"10.0.0.1\"\n\
-         exchange_plane_policy_role = \"customer\"\n\n\
-         [[peer]]\nremote = \"192.0.2.2\"\npeer_as = 64513\n\
-         exchange_plane_policy_role = \"peer\"\n",
+        "bgp {\n\
+             local_as 64512;\n\
+             router_id \"10.0.0.1\";\n\
+             exchange_plane_policy_role \"customer\";\n\
+             }\n\
+             peer {\n\
+             remote \"192.0.2.2\";\n\
+             peer_as 64513;\n\
+             exchange_plane_policy_role \"peer\";\n\
+             }\n",
     )
     .expect("write fixture");
     let out = Command::new(BIN)
@@ -136,7 +142,7 @@ fn config_check_accepts_exchange_plane_policy_role_global_and_per_peer() {
 #[test]
 fn config_check_accepts_explicit_unset_role() {
     let path = std::env::temp_dir().join(format!(
-        "lr-config-check-xp-unset-{}-{}.toml",
+        "lr-config-check-xp-unset-{}-{}.lr",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -145,8 +151,11 @@ fn config_check_accepts_explicit_unset_role() {
     ));
     std::fs::write(
         &path,
-        "[bgp]\nlocal_as = 64512\nrouter_id = \"10.0.0.1\"\n\
-         exchange_plane_policy_role = \"unset\"\n",
+        "bgp {\n\
+             local_as 64512;\n\
+             router_id \"10.0.0.1\";\n\
+             exchange_plane_policy_role \"unset\";\n\
+             }\n",
     )
     .expect("write fixture");
     let out = Command::new(BIN)
@@ -175,7 +184,7 @@ fn config_check_accepts_explicit_unset_role() {
 #[test]
 fn config_check_rejects_typo_role() {
     let path = std::env::temp_dir().join(format!(
-        "lr-config-check-xp-typo-{}-{}.toml",
+        "lr-config-check-xp-typo-{}-{}.lr",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -184,8 +193,11 @@ fn config_check_rejects_typo_role() {
     ));
     std::fs::write(
         &path,
-        "[bgp]\nlocal_as = 64512\nrouter_id = \"10.0.0.1\"\n\
-         exchange_plane_policy_role = \"providor\"\n",
+        "bgp {\n\
+             local_as 64512;\n\
+             router_id \"10.0.0.1\";\n\
+             exchange_plane_policy_role \"providor\";\n\
+             }\n",
     )
     .expect("write fixture");
     let out = Command::new(BIN)
@@ -220,7 +232,7 @@ fn config_check_rejects_typo_role() {
 #[test]
 fn config_check_rejects_typo_peer_role() {
     let path = std::env::temp_dir().join(format!(
-        "lr-config-check-xp-peer-typo-{}-{}.toml",
+        "lr-config-check-xp-peer-typo-{}-{}.lr",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -229,9 +241,15 @@ fn config_check_rejects_typo_peer_role() {
     ));
     std::fs::write(
         &path,
-        "[bgp]\nlocal_as = 64512\nrouter_id = \"10.0.0.1\"\n\n\
-         [[peer]]\nremote = \"192.0.2.2\"\npeer_as = 64513\n\
-         exchange_plane_policy_role = \"cust0mer\"\n",
+        "bgp {\n\
+             local_as 64512;\n\
+             router_id \"10.0.0.1\";\n\
+             }\n\
+             peer {\n\
+             remote \"192.0.2.2\";\n\
+             peer_as 64513;\n\
+             exchange_plane_policy_role \"cust0mer\";\n\
+             }\n",
     )
     .expect("write fixture");
     let out = Command::new(BIN)

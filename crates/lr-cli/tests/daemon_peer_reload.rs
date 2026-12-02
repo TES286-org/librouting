@@ -175,17 +175,19 @@ fn sighup_replaces_peer_without_restart() {
     );
     let _c = listener_daemon("repl-c", "64514", "10.0.0.3", port_c, None);
 
-    let conf = dir.join("a.toml");
+    let conf = dir.join("daemon.lr");
     std::fs::write(
         &conf,
         format!(
-            "[bgp]\n\
-             local_as = 64512\n\
-             peer_as = 64513\n\
-             router_id = \"10.0.0.1\"\n\
-             ebgp_policy = \"accept-all\"\n\n\
-             [[peer]]\n\
-             remote = \"127.0.0.1:{port_b}\"\n"
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             ebgp_policy \"accept-all\";\n\
+             }}\n\
+             peer {{\n\
+             remote \"127.0.0.1:{port_b}\";\n\
+             }}\n"
         ),
     )
     .unwrap();
@@ -196,13 +198,15 @@ fn sighup_replaces_peer_without_restart() {
     std::fs::write(
         &conf,
         format!(
-            "[bgp]\n\
-             local_as = 64512\n\
-             peer_as = 64514\n\
-             router_id = \"10.0.0.1\"\n\
-             ebgp_policy = \"accept-all\"\n\n\
-             [[peer]]\n\
-             remote = \"127.0.0.1:{port_c}\"\n"
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64514;\n\
+             router_id \"10.0.0.1\";\n\
+             ebgp_policy \"accept-all\";\n\
+             }}\n\
+             peer {{\n\
+             remote \"127.0.0.1:{port_c}\";\n\
+             }}\n"
         ),
     )
     .unwrap();
@@ -248,19 +252,21 @@ fn sighup_restarts_reconfigured_peer_sessions() {
 
     let b = listener_daemon("rst-b", "64513", "10.0.0.2", port_b, None);
 
-    let conf = dir.join("a.toml");
+    let conf = dir.join("daemon.lr");
     let write_conf = |hold: u16| {
         std::fs::write(
             &conf,
             format!(
-                "[bgp]\n\
-                 local_as = 64512\n\
-                 peer_as = 64513\n\
-                 router_id = \"10.0.0.1\"\n\
-                 ebgp_policy = \"accept-all\"\n\n\
-                 [[peer]]\n\
-                 remote = \"127.0.0.1:{port_b}\"\n\
-                 hold_time = {hold}\n"
+                "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             ebgp_policy \"accept-all\";\n\
+             }}\n\
+             peer {{\n\
+             remote \"127.0.0.1:{port_b}\";\n\
+             hold_time {hold};\n\
+             }}\n"
             ),
         )
         .unwrap();
@@ -306,22 +312,24 @@ fn sighup_swaps_import_filter_without_session_bounce() {
         Some("198.51.100.0/24"),
     );
 
-    let conf = dir.join("a.toml");
+    let conf = dir.join("daemon.lr");
     let write_conf = |body: &str| {
         std::fs::write(
             &conf,
             format!(
-                "[bgp]\n\
-                 local_as = 64512\n\
-                 peer_as = 64513\n\
-                 router_id = \"10.0.0.1\"\n\
-                 ebgp_policy = \"accept-all\"\n\n\
-                 [[peer]]\n\
-                 remote = \"127.0.0.1:{port_b}\"\n\
-                 import_filter = \"in-filter\"\n\n\
-                 [[filter]]\n\
-                 name = \"in-filter\"\n\
-                 body = \"{body}\"\n"
+                "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             ebgp_policy \"accept-all\";\n\
+             }}\n\
+             peer {{\n\
+             remote \"127.0.0.1:{port_b}\";\n\
+             import_filter \"in-filter\";\n\
+             }}\n\
+             filter \"in-filter\" {{\n\
+             {body}\n\
+             }}\n"
             ),
         )
         .unwrap();
@@ -365,19 +373,21 @@ fn sighup_toggles_peer_shutdown() {
 
     let b = listener_daemon("shut-b", "64513", "10.0.0.2", port_b, None);
 
-    let conf = dir.join("a.toml");
+    let conf = dir.join("daemon.lr");
     let write_conf = |shutdown: bool| {
         std::fs::write(
             &conf,
             format!(
-                "[bgp]\n\
-                 local_as = 64512\n\
-                 peer_as = 64513\n\
-                 router_id = \"10.0.0.1\"\n\
-                 ebgp_policy = \"accept-all\"\n\n\
-                 [[peer]]\n\
-                 remote = \"127.0.0.1:{port_b}\"\n\
-                 shutdown = {shutdown}\n"
+                "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             ebgp_policy \"accept-all\";\n\
+             }}\n\
+             peer {{\n\
+             remote \"127.0.0.1:{port_b}\";\n\
+             shutdown {shutdown};\n\
+             }}\n"
             ),
         )
         .unwrap();
@@ -433,16 +443,18 @@ fn sighup_invalid_reload_changes_nothing() {
 
     let _b = listener_daemon("atom-b", "64513", "10.0.0.2", port_b, None);
 
-    let conf = dir.join("a.toml");
+    let conf = dir.join("daemon.lr");
     let good = format!(
-        "[bgp]\n\
-         local_as = 64512\n\
-         peer_as = 64513\n\
-         router_id = \"10.0.0.1\"\n\
-         ebgp_policy = \"accept-all\"\n\n\
-         networks = [\"203.0.113.0/24\"]\n\n\
-         [[peer]]\n\
-         remote = \"127.0.0.1:{port_b}\"\n"
+        "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             ebgp_policy \"accept-all\";\n\
+             networks [\"203.0.113.0/24\"];\n\
+             }}\n\
+             peer {{\n\
+             remote \"127.0.0.1:{port_b}\";\n\
+             }}\n"
     );
     std::fs::write(&conf, &good).unwrap();
     let mut a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "atom-a");
@@ -453,15 +465,17 @@ fn sighup_invalid_reload_changes_nothing() {
     std::fs::write(
         &conf,
         format!(
-            "[bgp]\n\
-             local_as = 64512\n\
-             peer_as = 64513\n\
-             router_id = \"10.0.0.1\"\n\
-             ebgp_policy = \"accept-all\"\n\n\
-             networks = [\"198.51.100.0/24\"]\n\n\
-             [[peer]]\n\
-             remote = \"127.0.0.1:{port_b}\"\n\
-             import = \"does-not-exist\"\n"
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             ebgp_policy \"accept-all\";\n\
+             networks [\"198.51.100.0/24\"];\n\
+             }}\n\
+             peer {{\n\
+             remote \"127.0.0.1:{port_b}\";\n\
+             import \"does-not-exist\";\n\
+             }}\n"
         ),
     )
     .unwrap();
@@ -490,13 +504,15 @@ fn sighup_invalid_reload_changes_nothing() {
     //    swap and the session restart, not a re-establishment.
     std::fs::write(
         &conf,
-        "[bgp]\n\
-         local_as = 64599\n\
-         peer_as = 64513\n\
-         router_id = \"10.0.0.1\"\n\
-         ebgp_policy = \"accept-all\"\n\n\
-         [[peer]]\n\
-         remote = \"127.0.0.1:18341\"\n",
+        "bgp {\n\
+             local_as 64599;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             ebgp_policy \"accept-all\";\n\
+             }\n\
+             peer {\n\
+             remote \"127.0.0.1:18341\";\n\
+             }\n",
     )
     .unwrap();
     a.signal(SIGHUP);
@@ -526,18 +542,20 @@ fn sighup_router_id_change_restarts_and_reestablishes() {
 
     let _b = listener_daemon("rid-b", "64513", "10.0.0.2", port_b, None);
 
-    let conf = dir.join("a.toml");
+    let conf = dir.join("daemon.lr");
     let write_conf = |router_id: &str| {
         std::fs::write(
             &conf,
             format!(
-                "[bgp]\n\
-                 local_as = 64512\n\
-                 peer_as = 64513\n\
-                 router_id = \"{router_id}\"\n\
-                 ebgp_policy = \"accept-all\"\n\n\
-                 [[peer]]\n\
-                 remote = \"127.0.0.1:{port_b}\"\n"
+                "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"{router_id}\";\n\
+             ebgp_policy \"accept-all\";\n\
+             }}\n\
+             peer {{\n\
+             remote \"127.0.0.1:{port_b}\";\n\
+             }}\n"
             ),
         )
         .unwrap();
@@ -594,17 +612,19 @@ fn sighup_adding_a_peer_leaves_the_incumbent_alone() {
     let b = listener_daemon("add-b", "64513", "10.0.0.2", port_b, None);
     let _c = listener_daemon("add-c", "64514", "10.0.0.3", port_c, None);
 
-    let conf = dir.join("a.toml");
+    let conf = dir.join("daemon.lr");
     std::fs::write(
         &conf,
         format!(
-            "[bgp]\n\
-             local_as = 64512\n\
-             peer_as = 64513\n\
-             router_id = \"10.0.0.1\"\n\
-             ebgp_policy = \"accept-all\"\n\n\
-             [[peer]]\n\
-             remote = \"127.0.0.1:{port_b}\"\n"
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             ebgp_policy \"accept-all\";\n\
+             }}\n\
+             peer {{\n\
+             remote \"127.0.0.1:{port_b}\";\n\
+             }}\n"
         ),
     )
     .unwrap();
@@ -616,16 +636,19 @@ fn sighup_adding_a_peer_leaves_the_incumbent_alone() {
     std::fs::write(
         &conf,
         format!(
-            "[bgp]\n\
-             local_as = 64512\n\
-             peer_as = 64513\n\
-             router_id = \"10.0.0.1\"\n\
-             ebgp_policy = \"accept-all\"\n\n\
-             [[peer]]\n\
-             remote = \"127.0.0.1:{port_b}\"\n\n\
-             [[peer]]\n\
-             remote = \"127.0.0.1:{port_c}\"\n\
-             peer_as = 64514\n"
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             ebgp_policy \"accept-all\";\n\
+             }}\n\
+             peer {{\n\
+             remote \"127.0.0.1:{port_b}\";\n\
+             }}\n\
+             peer {{\n\
+             remote \"127.0.0.1:{port_c}\";\n\
+             peer_as 64514;\n\
+             }}\n"
         ),
     )
     .unwrap();
@@ -667,18 +690,19 @@ fn sighup_moves_the_listener() {
     let port_old = 18611u16;
     let port_new = 18612u16;
 
-    let conf = dir.join("a.toml");
+    let conf = dir.join("daemon.lr");
     std::fs::write(
         &conf,
         format!(
-            "[bgp]\n\
-             local_as = 64512\n\
-             peer_as = 64513\n\
-             router_id = \"10.0.0.1\"\n\
-             listen_addr = \"127.0.0.1:{port_old}\"\n\n\
-             [[peer]]\n\
-             name = \"never-matches\"\n\
-             address = \"127.0.0.99\"\n"
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             listen_addr \"127.0.0.1:{port_old}\";\n\
+             }}\n\
+             peer \"never-matches\" {{\n\
+             address \"127.0.0.99\";\n\
+             }}\n"
         ),
     )
     .unwrap();
@@ -689,14 +713,15 @@ fn sighup_moves_the_listener() {
     std::fs::write(
         &conf,
         format!(
-            "[bgp]\n\
-             local_as = 64512\n\
-             peer_as = 64513\n\
-             router_id = \"10.0.0.1\"\n\
-             listen_addr = \"127.0.0.1:{port_new}\"\n\n\
-             [[peer]]\n\
-             name = \"never-matches\"\n\
-             address = \"127.0.0.99\"\n"
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             listen_addr \"127.0.0.1:{port_new}\";\n\
+             }}\n\
+             peer \"never-matches\" {{\n\
+             address \"127.0.0.99\";\n\
+             }}\n"
         ),
     )
     .unwrap();
@@ -747,18 +772,19 @@ fn sighup_listener_rebind_failure_keeps_old_listener_serving() {
     let port_old = 18621u16;
     let port_held = 18622u16;
 
-    let conf = dir.join("a.toml");
+    let conf = dir.join("daemon.lr");
     std::fs::write(
         &conf,
         format!(
-            "[bgp]\n\
-             local_as = 64512\n\
-             peer_as = 64513\n\
-             router_id = \"10.0.0.1\"\n\
-             listen_addr = \"127.0.0.1:{port_old}\"\n\n\
-             [[peer]]\n\
-             name = \"never-matches\"\n\
-             address = \"127.0.0.99\"\n"
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             listen_addr \"127.0.0.1:{port_old}\";\n\
+             }}\n\
+             peer \"never-matches\" {{\n\
+             address \"127.0.0.99\";\n\
+             }}\n"
         ),
     )
     .unwrap();
@@ -775,14 +801,15 @@ fn sighup_listener_rebind_failure_keeps_old_listener_serving() {
     std::fs::write(
         &conf,
         format!(
-            "[bgp]\n\
-             local_as = 64512\n\
-             peer_as = 64513\n\
-             router_id = \"10.0.0.1\"\n\
-             listen_addr = \"127.0.0.1:{port_held}\"\n\n\
-             [[peer]]\n\
-             name = \"never-matches\"\n\
-             address = \"127.0.0.99\"\n"
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             listen_addr \"127.0.0.1:{port_held}\";\n\
+             }}\n\
+             peer \"never-matches\" {{\n\
+             address \"127.0.0.99\";\n\
+             }}\n"
         ),
     )
     .unwrap();
@@ -827,18 +854,19 @@ fn sighup_moves_wildcard_listener_to_specific_same_port() {
     // 18623: this file's own port (see `sighup_moves_the_listener`).
     let port = 18623u16;
 
-    let conf = dir.join("a.toml");
+    let conf = dir.join("daemon.lr");
     std::fs::write(
         &conf,
         format!(
-            "[bgp]\n\
-             local_as = 64512\n\
-             peer_as = 64513\n\
-             router_id = \"10.0.0.1\"\n\
-             listen_addr = \"0.0.0.0:{port}\"\n\n\
-             [[peer]]\n\
-             name = \"never-matches\"\n\
-             address = \"127.0.0.99\"\n"
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             listen_addr \"0.0.0.0:{port}\";\n\
+             }}\n\
+             peer \"never-matches\" {{\n\
+             address \"127.0.0.99\";\n\
+             }}\n"
         ),
     )
     .unwrap();
@@ -857,14 +885,15 @@ fn sighup_moves_wildcard_listener_to_specific_same_port() {
     std::fs::write(
         &conf,
         format!(
-            "[bgp]\n\
-             local_as = 64512\n\
-             peer_as = 64513\n\
-             router_id = \"10.0.0.1\"\n\
-             listen_addr = \"127.0.0.1:{port}\"\n\n\
-             [[peer]]\n\
-             name = \"never-matches\"\n\
-             address = \"127.0.0.99\"\n"
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             listen_addr \"127.0.0.1:{port}\";\n\
+             }}\n\
+             peer \"never-matches\" {{\n\
+             address \"127.0.0.99\";\n\
+             }}\n"
         ),
     )
     .unwrap();
@@ -915,19 +944,20 @@ fn sighup_rearm_listener_on_same_address() {
     // 18624: this file's own port (see `sighup_moves_the_listener`).
     let port = 18624u16;
 
-    let conf = dir.join("a.toml");
+    let conf = dir.join("daemon.lr");
     std::fs::write(
         &conf,
         format!(
-            "[bgp]\n\
-             local_as = 64512\n\
-             peer_as = 64513\n\
-             router_id = \"10.0.0.1\"\n\
-             listen_addr = \"127.0.0.1:{port}\"\n\n\
-             [[peer]]\n\
-             name = \"never-matches\"\n\
-             address = \"127.0.0.99\"\n\
-             md5_key = \"rearm-secret\"\n"
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             listen_addr \"127.0.0.1:{port}\";\n\
+             }}\n\
+             peer \"never-matches\" {{\n\
+             address \"127.0.0.99\";\n\
+             md5_key \"rearm-secret\";\n\
+             }}\n"
         ),
     )
     .unwrap();
@@ -940,14 +970,15 @@ fn sighup_rearm_listener_on_same_address() {
     std::fs::write(
         &conf,
         format!(
-            "[bgp]\n\
-             local_as = 64512\n\
-             peer_as = 64513\n\
-             router_id = \"10.0.0.1\"\n\
-             listen_addr = \"127.0.0.1:{port}\"\n\n\
-             [[peer]]\n\
-             name = \"never-matches\"\n\
-             address = \"127.0.0.99\"\n"
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             listen_addr \"127.0.0.1:{port}\";\n\
+             }}\n\
+             peer \"never-matches\" {{\n\
+             address \"127.0.0.99\";\n\
+             }}\n"
         ),
     )
     .unwrap();
@@ -985,20 +1016,21 @@ fn sighup_gtsm_change_re_arms_the_listener() {
     // 18628: this file's own port (see `sighup_moves_the_listener`).
     let port = 18628u16;
 
-    let conf = dir.join("a.toml");
+    let conf = dir.join("daemon.lr");
     let write_conf = |gtsm: bool| {
         std::fs::write(
             &conf,
             format!(
-                "[bgp]\n\
-                 local_as = 64512\n\
-                 peer_as = 64513\n\
-                 router_id = \"10.0.0.1\"\n\
-                 listen_addr = \"127.0.0.1:{port}\"\n\n\
-                 [[peer]]\n\
-                 name = \"never-matches\"\n\
-                 address = \"127.0.0.99\"{}\n",
-                if gtsm { "\ngtsm = 1" } else { "" }
+                "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             listen_addr \"127.0.0.1:{port}\";\n\
+             }}\n\
+             peer \"never-matches\" {{\n\
+             address \"127.0.0.99\";{}\n\
+             }}\n",
+                if gtsm { " gtsm 1;" } else { "" }
             ),
         )
         .unwrap();
@@ -1061,20 +1093,21 @@ fn concurrent_reloads_serialize_on_the_listener() {
     let port_b = 18626u16;
     let api = dir.join("api.sock");
 
-    let conf = dir.join("a.toml");
+    let conf = dir.join("daemon.lr");
     let write_conf = |listen_port: u16| {
         std::fs::write(
             &conf,
             format!(
-                "api_socket = \"{}\"\n\n\
-                 [bgp]\n\
-                 local_as = 64512\n\
-                 peer_as = 64513\n\
-                 router_id = \"10.0.0.1\"\n\
-                 listen_addr = \"127.0.0.1:{listen_port}\"\n\n\
-                 [[peer]]\n\
-                 name = \"never-matches\"\n\
-                 address = \"127.0.0.99\"\n",
+                "api_socket \"{}\";\n\
+             bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             listen_addr \"127.0.0.1:{listen_port}\";\n\
+             }}\n\
+             peer \"never-matches\" {{\n\
+             address \"127.0.0.99\";\n\
+             }}\n",
                 api.display()
             ),
         )
@@ -1199,27 +1232,28 @@ fn sighup_repoints_a_restarted_peers_bfd_session() {
     // 18627: this file's own port (see `sighup_moves_the_listener`).
     let port = 18627u16;
 
-    let conf = dir.join("a.toml");
+    let conf = dir.join("daemon.lr");
     let write_conf = |bfd: bool, multihop: bool| {
         let multihop_line = if multihop {
-            "    bfd_multihop = true\n"
+            "  bfd_multihop true;\n"
         } else {
             ""
         };
         std::fs::write(
             &conf,
             format!(
-                "[bgp]\n\
-                 local_as = 64512\n\
-                 peer_as = 64513\n\
-                 router_id = \"10.0.0.1\"\n\
-                 listen_addr = \"127.0.0.4:{port}\"\n\
-                 local_address = \"127.0.0.4\"\n\n\
-                 [[peer]]\n\
-                 name = \"bfd-peer\"\n\
-                 address = \"127.0.0.5\"\n\
-                 bfd = {bfd}\n\
-                 {multihop_line}"
+                "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             listen_addr \"127.0.0.4:{port}\";\n\
+             local_address \"127.0.0.4\";\n\
+             }}\n\
+             peer \"bfd-peer\" {{\n\
+             address \"127.0.0.5\";\n\
+             bfd {bfd};\n\
+             {multihop_line}\n\
+             }}\n"
             ),
         )
         .unwrap();

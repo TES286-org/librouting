@@ -17,6 +17,29 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Changed — the test suite generates its daemon configurations in the
+native `.lr` dialect (issue #101)
+
+The e2e and config-surface tests wrote their daemon configurations as
+TOML heredocs — the dialect the 2.x plan deprecates. Every generated
+config in `crates/lr-cli/tests/` that has no special reason to stay
+TOML now writes the DSL: the peer-reload, policy, collision, multi-peer,
+graceful-shutdown, ROA-source, RPKI, exchange-plane, peer-shutdown,
+source-check, redistribute, RFC 8212, BFD, metrics, filter-diagnostics,
+OSPF-retransmit and LDP-reload suites, plus `daemon_runtime`'s reload
+and Babel/static-route tests, the runtime API tests and the `lrctl`
+ROA fixture. The configs the TOML surface itself pins stay TOML on
+purpose: the deprecation-notice tests (the TOML dialect's own
+behaviour), the `config to-dsl` converter fixtures (TOML is their
+input), the shipped-template checks, the deliberate TOML-surface twins
+(`daemon_bgpls`, `daemon_multi_protocol`, `daemon_ospf_auth`) and the
+yang fixtures (`lr-daemon yang render` parses TOML only).
+
+The filter-only fixture in `daemon_filter_diagnostics` names
+`--config-dialect lr` explicitly — a `.lr` file whose first block is a
+`filter` carries no `bgp {`-style header, so content detection cannot
+tell it from a BIRD filter file (the documented contract).
+
 ### Fixed — one address, one spelling: IPv4-mapped IPv6 forms are
 canonicalized on both sides of every address comparison (issue #101)
 

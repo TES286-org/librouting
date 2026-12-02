@@ -312,14 +312,21 @@ fn roa_source_file_loads_at_startup() {
         std::process::id()
     ));
     let config = std::env::temp_dir().join(format!(
-        "lr-daemon-roa-source-file-{}.toml",
+        "lr-daemon-roa-source-file-{}.lr",
         std::process::id()
     ));
     std::fs::write(
         &config,
         format!(
-            "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\n\
-             [[bgp.roa_source]]\npath = {:?}\nformat = \"bird\"\n",
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             }}\n\
+             bgp.roa_source {{\n\
+             path {:?};\n\
+             format \"bird\";\n\
+             }}\n",
             roas_file.to_string_lossy()
         ),
     )
@@ -363,7 +370,7 @@ fn roa_source_url_fetches_at_startup() {
         std::process::id()
     ));
     let config = std::env::temp_dir().join(format!(
-        "lr-daemon-roa-source-url-{}.toml",
+        "lr-daemon-roa-source-url-{}.lr",
         std::process::id()
     ));
     // Write the jq transform program to a file so the TOML
@@ -382,8 +389,17 @@ fn roa_source_url_fetches_at_startup() {
     std::fs::write(
         &config,
         format!(
-            "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\n\
-             [[bgp.roa_source]]\nurl = \"http://127.0.0.1:{}/roas.json\"\nformat = \"jq\"\nprogram_file = \"{}\"\ninterval = 60\n",
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             }}\n\
+             bgp.roa_source {{\n\
+             url \"http://127.0.0.1:{}/roas.json\";\n\
+             format \"jq\";\n\
+             program_file \"{}\";\n\
+             interval 60;\n\
+             }}\n",
             http.port,
             prog.display()
         ),
@@ -434,14 +450,21 @@ fn roa_source_file_reloads_on_mtime_change() {
         std::process::id()
     ));
     let config = std::env::temp_dir().join(format!(
-        "lr-daemon-roa-source-reload-{}.toml",
+        "lr-daemon-roa-source-reload-{}.lr",
         std::process::id()
     ));
     std::fs::write(
         &config,
         format!(
-            "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\n\
-             [[bgp.roa_source]]\npath = {:?}\nformat = \"bird\"\n",
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             }}\n\
+             bgp.roa_source {{\n\
+             path {:?};\n\
+             format \"bird\";\n\
+             }}\n",
             roas_file.to_string_lossy()
         ),
     )
@@ -490,7 +513,7 @@ fn roa_source_url_fetch_failure_keeps_previous_snapshot() {
         std::process::id()
     ));
     let config = std::env::temp_dir().join(format!(
-        "lr-daemon-roa-source-fail-{}.toml",
+        "lr-daemon-roa-source-fail-{}.lr",
         std::process::id()
     ));
     let prog = std::env::temp_dir().join(format!(
@@ -505,8 +528,17 @@ fn roa_source_url_fetch_failure_keeps_previous_snapshot() {
     std::fs::write(
         &config,
         format!(
-            "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\n\
-             [[bgp.roa_source]]\nurl = \"http://127.0.0.1:{}/roas.json\"\nformat = \"jq\"\nprogram_file = \"{}\"\ninterval = 60\n",
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             }}\n\
+             bgp.roa_source {{\n\
+             url \"http://127.0.0.1:{}/roas.json\";\n\
+             format \"jq\";\n\
+             program_file \"{}\";\n\
+             interval 60;\n\
+             }}\n",
             http.port,
             prog.display()
         ),
@@ -558,15 +590,25 @@ fn roa_source_multiple_sources_load() {
         std::process::id()
     ));
     let config = std::env::temp_dir().join(format!(
-        "lr-daemon-roa-source-multi-{}.toml",
+        "lr-daemon-roa-source-multi-{}.lr",
         std::process::id()
     ));
     std::fs::write(
         &config,
         format!(
-            "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\n\
-             [[bgp.roa_source]]\npath = {:?}\nformat = \"bird\"\n\n\
-             [[bgp.roa_source]]\npath = {:?}\nformat = \"bird\"\n",
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             }}\n\
+             bgp.roa_source {{\n\
+             path {:?};\n\
+             format \"bird\";\n\
+             }}\n\
+             bgp.roa_source {{\n\
+             path {:?};\n\
+             format \"bird\";\n\
+             }}\n",
             roas_file_a.to_string_lossy(),
             roas_file_b.to_string_lossy()
         ),
@@ -625,14 +667,21 @@ fn roa_source_sighup_repoints_to_new_file() {
         std::process::id()
     ));
     let config = std::env::temp_dir().join(format!(
-        "lr-daemon-roa-source-sighup-{}.toml",
+        "lr-daemon-roa-source-sighup-{}.lr",
         std::process::id()
     ));
     std::fs::write(
         &config,
         format!(
-            "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\n\
-             [[bgp.roa_source]]\npath = {:?}\nformat = \"bird\"\n",
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             }}\n\
+             bgp.roa_source {{\n\
+             path {:?};\n\
+             format \"bird\";\n\
+             }}\n",
             roas_file_a.to_string_lossy()
         ),
     )
@@ -654,8 +703,15 @@ fn roa_source_sighup_repoints_to_new_file() {
     std::fs::write(
         &config,
         format!(
-            "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\n\
-             [[bgp.roa_source]]\npath = {:?}\nformat = \"bird\"\n",
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             }}\n\
+             bgp.roa_source {{\n\
+             path {:?};\n\
+             format \"bird\";\n\
+             }}\n",
             roas_file_b.to_string_lossy()
         ),
     )
@@ -692,7 +748,7 @@ fn roa_source_url_reload_picks_up_new_body() {
         std::process::id()
     ));
     let config = std::env::temp_dir().join(format!(
-        "lr-daemon-roa-source-urlreload-{}.toml",
+        "lr-daemon-roa-source-urlreload-{}.lr",
         std::process::id()
     ));
     let prog = std::env::temp_dir().join(format!(
@@ -707,8 +763,17 @@ fn roa_source_url_reload_picks_up_new_body() {
     std::fs::write(
         &config,
         format!(
-            "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\n\
-             [[bgp.roa_source]]\nurl = \"http://127.0.0.1:{}/roas.json\"\nformat = \"jq\"\nprogram_file = \"{}\"\ninterval = 60\n",
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             }}\n\
+             bgp.roa_source {{\n\
+             url \"http://127.0.0.1:{}/roas.json\";\n\
+             format \"jq\";\n\
+             program_file \"{}\";\n\
+             interval 60;\n\
+             }}\n",
             http.port,
             prog.display()
         ),

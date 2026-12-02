@@ -627,7 +627,7 @@ fn metrics_updates_and_filter_histograms() {
     // import + export DSL filter on the B peer, exports metrics.
     // The filter bindings double as the peer's RFC 8212 explicit
     // policy (both directions bound — no default-deny warning).
-    let conf = dir.join("a.toml");
+    let conf = dir.join("daemon.lr");
     std::fs::write(
         &conf,
         format!(

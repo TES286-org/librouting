@@ -1262,28 +1262,29 @@ fn lrctl_metrics_proxies_prometheus_exposition() {
 /// IPv4 exact-match and one IPv4 with `max_length`. Returns the path
 /// the daemon can be pointed at with `--config`.
 fn write_roa_config(dir: &std::path::Path) -> std::path::PathBuf {
-    let cfg = dir.join("daemon.toml");
+    let cfg = dir.join("daemon.lr");
     std::fs::write(
         &cfg,
-        r#"# Minimal test config: two [[roa]] entries, no peers.
+        r#"
+        # Minimal test config: two [[roa]] entries, no peers.
 # The daemon does not need a BGP listener to populate the ROA store —
 # `build_roa_table` runs unconditionally at startup (so the filter DSL's
 # `roa.state` accessor works even when `roa_validate = false`).
-[bgp]
-local_as = 64512
-peer_as  = 64513
-router_id = "10.0.0.1"
-
-[[roa]]
-prefix = "203.0.113.0/24"
-asn = 64512
+bgp {
+local_as 64512;
+peer_as  64513;
+router_id "10.0.0.1";
+}
+roa {
+prefix "203.0.113.0/24";
+asn 64512;
+}
 # max_length defaults to 24 (exact match).
-
-[[roa]]
-prefix = "198.51.100.0/24"
-asn = 64513
-max_length = 26
-"#,
+roa {
+prefix "198.51.100.0/24";
+asn 64513;
+max_length 26;
+}"#,
     )
     .expect("write test config");
     cfg

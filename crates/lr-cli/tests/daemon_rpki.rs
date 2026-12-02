@@ -308,13 +308,25 @@ fn rpki_sync_populates_the_roa_store() {
     let socket =
         std::env::temp_dir().join(format!("lr-daemon-rpki-sync-{}.sock", std::process::id()));
     let config =
-        std::env::temp_dir().join(format!("lr-daemon-rpki-sync-{}.toml", std::process::id()));
+        std::env::temp_dir().join(format!("lr-daemon-rpki-sync-{}.lr", std::process::id()));
     std::fs::write(
         &config,
         format!(
-            "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\n\
-             [bgp.rpki]\ncache = \"127.0.0.1:{}\"\nretry_interval = 1\n\n\
-             [[roa]]\nprefix = \"198.51.100.0/24\"\nasn = 64513\n",
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             }}\n\
+             bgp {{\n\
+             rpki {{\n\
+             cache \"127.0.0.1:{}\";\n\
+             retry_interval 1;\n\
+             }}\n\
+             }}\n\
+             roa {{\n\
+             prefix \"198.51.100.0/24\";\n\
+             asn 64513;\n\
+             }}\n",
             cache.port
         ),
     )
@@ -372,12 +384,21 @@ fn rpki_client_reconnects_and_resyncs() {
     let cache = spawn_mock_cache(0x00ff, 1, dataset(), false);
 
     let config =
-        std::env::temp_dir().join(format!("lr-daemon-rpki-reconn-{}.toml", std::process::id()));
+        std::env::temp_dir().join(format!("lr-daemon-rpki-reconn-{}.lr", std::process::id()));
     std::fs::write(
         &config,
         format!(
-            "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\n\
-             [bgp.rpki]\ncache = \"127.0.0.1:{}\"\nretry_interval = 1\n",
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             }}\n\
+             bgp {{\n\
+             rpki {{\n\
+             cache \"127.0.0.1:{}\";\n\
+             retry_interval 1;\n\
+             }}\n\
+             }}\n",
             cache.port
         ),
     )
@@ -418,13 +439,25 @@ fn rpki_reload_repoints_the_cache_and_roa_table() {
     let socket =
         std::env::temp_dir().join(format!("lr-daemon-rpki-reload-{}.sock", std::process::id()));
     let config =
-        std::env::temp_dir().join(format!("lr-daemon-rpki-reload-{}.toml", std::process::id()));
+        std::env::temp_dir().join(format!("lr-daemon-rpki-reload-{}.lr", std::process::id()));
     std::fs::write(
         &config,
         format!(
-            "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\n\
-             [bgp.rpki]\ncache = \"127.0.0.1:{}\"\nretry_interval = 1\n\n\
-             [[roa]]\nprefix = \"198.51.100.0/24\"\nasn = 64513\n",
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             }}\n\
+             bgp {{\n\
+             rpki {{\n\
+             cache \"127.0.0.1:{}\";\n\
+             retry_interval 1;\n\
+             }}\n\
+             }}\n\
+             roa {{\n\
+             prefix \"198.51.100.0/24\";\n\
+             asn 64513;\n\
+             }}\n",
             cache_a.port
         ),
     )
@@ -445,10 +478,25 @@ fn rpki_reload_repoints_the_cache_and_roa_table() {
     std::fs::write(
         &config,
         format!(
-            "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\n\
-             [bgp.rpki]\ncache = \"127.0.0.1:{}\"\nretry_interval = 1\n\n\
-             [[roa]]\nprefix = \"198.51.100.0/24\"\nasn = 64513\n\n\
-             [[roa]]\nprefix = \"203.0.113.0/24\"\nasn = 64512\n",
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             }}\n\
+             bgp {{\n\
+             rpki {{\n\
+             cache \"127.0.0.1:{}\";\n\
+             retry_interval 1;\n\
+             }}\n\
+             }}\n\
+             roa {{\n\
+             prefix \"198.51.100.0/24\";\n\
+             asn 64513;\n\
+             }}\n\
+             roa {{\n\
+             prefix \"203.0.113.0/24\";\n\
+             asn 64512;\n\
+             }}\n",
             cache_b.port
         ),
     )
@@ -493,16 +541,26 @@ fn rpki_reload_removing_cache_stops_thread_and_withdraws_rtr_roas() {
         "lr-daemon-rpki-shutdown-{}.sock",
         std::process::id()
     ));
-    let config = std::env::temp_dir().join(format!(
-        "lr-daemon-rpki-shutdown-{}.toml",
-        std::process::id()
-    ));
+    let config =
+        std::env::temp_dir().join(format!("lr-daemon-rpki-shutdown-{}.lr", std::process::id()));
     std::fs::write(
         &config,
         format!(
-            "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\n\
-             [bgp.rpki]\ncache = \"127.0.0.1:{}\"\nretry_interval = 1\n\n\
-             [[roa]]\nprefix = \"198.51.100.0/24\"\nasn = 64513\n",
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             }}\n\
+             bgp {{\n\
+             rpki {{\n\
+             cache \"127.0.0.1:{}\";\n\
+             retry_interval 1;\n\
+             }}\n\
+             }}\n\
+             roa {{\n\
+             prefix \"198.51.100.0/24\";\n\
+             asn 64513;\n\
+             }}\n",
             cache.port
         ),
     )
@@ -540,8 +598,15 @@ fn rpki_reload_removing_cache_stops_thread_and_withdraws_rtr_roas() {
     // every ROA in the store.
     std::fs::write(
         &config,
-        "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\n\
-         [[roa]]\nprefix = \"198.51.100.0/24\"\nasn = 64513\n",
+        "bgp {\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             }\n\
+             roa {\n\
+             prefix \"198.51.100.0/24\";\n\
+             asn 64513;\n\
+             }\n",
     )
     .unwrap();
 

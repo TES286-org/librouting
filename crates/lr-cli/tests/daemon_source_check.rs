@@ -140,15 +140,22 @@ fn loopback_local_loopback_peer_is_ok() {
     // diagnostic runs first.
     let port = 18471u16;
 
-    let conf = dir.join("a.toml");
+    let conf = dir.join("daemon.lr");
     std::fs::write(
         &conf,
         format!(
-            "[bgp]\nlocal_as = 64512\nrouter_id = \"10.0.0.1\"\nebgp_policy = \"accept-all\"\n\
-             listen_addr = \"127.0.0.1:18481\"\n\
-             local_address = \"127.0.0.1\"\n\
-             networks = [\"203.0.113.0/24\"]\n\n\
-             [[peer]]\nname = \"unreachable\"\nremote = \"127.0.0.1:{port}\"\npeer_as = 64513\n"
+            "bgp {{\n\
+             local_as 64512;\n\
+             router_id \"10.0.0.1\";\n\
+             ebgp_policy \"accept-all\";\n\
+             listen_addr \"127.0.0.1:18481\";\n\
+             local_address \"127.0.0.1\";\n\
+             networks [\"203.0.113.0/24\"];\n\
+             }}\n\
+             peer \"unreachable\" {{\n\
+             remote \"127.0.0.1:{port}\";\n\
+             peer_as 64513;\n\
+             }}\n"
         ),
     )
     .unwrap();
@@ -196,14 +203,21 @@ fn loopback_local_routable_peer_logs_mismatch() {
     // kernel's RTM_GETROUTE returns a real route with a non-loopback
     // preferred source (the egress interface's address). No listener
     // is on the far side, but the diagnostic runs before the dial.
-    let conf = dir.join("a.toml");
+    let conf = dir.join("daemon.lr");
     std::fs::write(
         &conf,
-        "[bgp]\nlocal_as = 64512\nrouter_id = \"10.0.0.1\"\nebgp_policy = \"accept-all\"\n\
-         listen_addr = \"127.0.0.1:18491\"\n\
-         local_address = \"127.0.0.1\"\n\
-         networks = [\"203.0.113.0/24\"]\n\n\
-         [[peer]]\nname = \"cloudflare-dns\"\nremote = \"1.1.1.1:179\"\npeer_as = 64513\n",
+        "bgp {\n\
+             local_as 64512;\n\
+             router_id \"10.0.0.1\";\n\
+             ebgp_policy \"accept-all\";\n\
+             listen_addr \"127.0.0.1:18491\";\n\
+             local_address \"127.0.0.1\";\n\
+             networks [\"203.0.113.0/24\"];\n\
+             }\n\
+             peer \"cloudflare-dns\" {\n\
+             remote \"1.1.1.1:179\";\n\
+             peer_as 64513;\n\
+             }\n",
     )
     .unwrap();
 
