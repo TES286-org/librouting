@@ -41,6 +41,11 @@ origin-bounded `range` they already had. Convergence is linear: the
 10 000-route transfer above takes 82 ms, and a 2 000-route transfer
 under a registered aggregate drops from 1.56 s to 9.2 ms.
 
+The index is one flat entry per path — the route key plus the path's
+`(origin, path_id)` identity in key-first order, no per-key
+allocation: at a 1 000 000-route single-path table the Adj-RIB-In's
+peak RSS grows from 365 MB to 487 MB.
+
 A deterministic 300-step mixed mutation sequence (feed, withdraw,
 `clear_for`) pins the index against the flat-map view after every
 step, and a new criterion bench (`reselect_convergence`) measures the
