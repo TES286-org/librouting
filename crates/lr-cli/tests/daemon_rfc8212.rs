@@ -201,23 +201,21 @@ fn explicit_permit_all_route_maps_restore_flow() {
     std::fs::write(
         &cfg_a,
         format!(
-            r#"
-[bgp]
-local_as = 64512
-router_id = "10.0.0.1"
-local_address = "192.0.2.1"
-networks = ["203.0.113.0/24"]
-
-[[route-map]]
-name = "export-all"
-entry = 10
-permit = true
-
-[[peer]]
-remote = "127.0.0.1:{port_b}"
-peer_as = 64513
-export = "export-all"
-"#,
+            r#"bgp {{
+local_as 64512;
+router_id "10.0.0.1";
+local_address "192.0.2.1";
+networks ["203.0.113.0/24"];
+}}
+route-map "export-all" {{
+entry 10;
+permit true;
+}}
+peer {{
+remote "127.0.0.1:{port_b}";
+peer_as 64513;
+export "export-all";
+}}"#,
         ),
     )
     .unwrap();
@@ -226,23 +224,21 @@ export = "export-all"
     std::fs::write(
         &cfg_b,
         format!(
-            r#"
-[bgp]
-local_as = 64513
-peer_as = 64512
-router_id = "10.0.0.2"
-listen_addr = "127.0.0.1:{port_b}"
-local_address = "192.0.2.2"
-
-[[route-map]]
-name = "import-all"
-entry = 10
-permit = true
-
-[[peer]]
-address = "127.0.0.1"
-import = "import-all"
-"#,
+            r#"bgp {{
+local_as 64513;
+peer_as 64512;
+router_id "10.0.0.2";
+listen_addr "127.0.0.1:{port_b}";
+local_address "192.0.2.2";
+}}
+route-map "import-all" {{
+entry 10;
+permit true;
+}}
+peer {{
+address "127.0.0.1";
+import "import-all";
+}}"#,
         ),
     )
     .unwrap();

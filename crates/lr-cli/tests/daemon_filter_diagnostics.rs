@@ -20,10 +20,9 @@ const DAEMON: &str = env!("CARGO_BIN_EXE_lr-daemon");
 /// --config <path>`, returning (exit status, combined output). The
 /// daemon is expected to fail fast on an invalid filter, so a bounded
 /// wait on process exit is enough.
-fn run_daemon_with_config(tag: &str, toml: &str) -> (Option<i32>, String) {
-    let path =
-        std::env::temp_dir().join(format!("lr-filter-diag-{tag}-{}.toml", std::process::id()));
-    std::fs::write(&path, toml).expect("write config");
+fn run_daemon_with_config(tag: &str, config: &str) -> (Option<i32>, String) {
+    let path = std::env::temp_dir().join(format!("lr-filter-diag-{tag}-{}.lr", std::process::id()));
+    std::fs::write(&path, config).expect("write config");
     static LOG_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let seq = LOG_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let log = std::env::temp_dir().join(format!(
@@ -49,6 +48,12 @@ fn run_daemon_with_config(tag: &str, toml: &str) -> (Option<i32>, String) {
         ])
         .arg("--config")
         .arg(&path)
+        // A filter-only `.lr` file carries no `bgp {`-style block
+        // header, so content detection cannot tell it from a BIRD
+        // filter file (the documented contract — see
+        // `compat::detect_dialect`); name the dialect explicitly.
+        .arg("--config-dialect")
+        .arg("lr")
         .stdout(Stdio::from(log_file.try_clone().expect("clone stdout")))
         .stderr(Stdio::from(log_file))
         .spawn()
@@ -93,8 +98,8 @@ fn invalid_filter_body_fails_startup_with_positioned_snippet() {
     // span points at the `typo` identifier on the body's second line.
     // The multi-line body (a TOML `\n` escape) proves the reported
     // line/col are body-relative, not config-file-relative.
-    let toml = "[[filter]]\nname = \"bad-in\"\nbody = \"accept;\\nbgp.typo = 1;\"\n";
-    let (code, out) = run_daemon_with_config("bad-filter", toml);
+    let config = "filter \"bad-in\" {accept;\nbgp.typo = 1;}\n";
+    let (code, out) = run_daemon_with_config("bad-filter", config);
     assert_eq!(
         code,
         Some(2),
@@ -119,8 +124,8 @@ fn valid_filter_body_still_starts_clean() {
     // filter error (the daemon proceeds past filter compilation — it
     // will fail later on missing peer/protocol config, or idle; we
     // only assert the filter error is absent).
-    let toml = "[[filter]]\nname = \"ok-in\"\nbody = \"accept;\"\n";
-    let (_code, out) = run_daemon_with_config("ok-filter", toml);
+    let config = "filter \"ok-in\" {accept;}\n";
+    let (_code, out) = run_daemon_with_config("ok-filter", config);
     assert!(
         !out.contains("filter 'ok-in': parse error"),
         "no filter error expected; output:\n{out}"

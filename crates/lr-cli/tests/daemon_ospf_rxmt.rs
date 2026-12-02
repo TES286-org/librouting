@@ -80,7 +80,7 @@ fn help_advertises_ospf_rxmt_interval_flag() {
 #[test]
 fn config_check_accepts_ospf_rxmt_interval_key() {
     let path = std::env::temp_dir().join(format!(
-        "lr-config-check-ospf-rxmt-{}-{}.toml",
+        "lr-config-check-ospf-rxmt-{}-{}.lr",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -89,8 +89,14 @@ fn config_check_accepts_ospf_rxmt_interval_key() {
     ));
     std::fs::write(
         &path,
-        "[ospf]\nrxmt_interval = 8\n\n\
-         [[ospf.interface]]\nname = \"lo\"\nrxmt_interval = 30\n",
+        "ospf {\n\
+             rxmt_interval 8;\n\
+             }\n\
+             ospf {\n\
+             interface \"lo\" {\n\
+             rxmt_interval 30;\n\
+             }\n\
+             }\n",
     )
     .expect("write fixture");
     let out = Command::new(BIN)
@@ -109,7 +115,7 @@ fn config_check_accepts_ospf_rxmt_interval_key() {
         "lr-daemon config check exited non-zero for a config with `rxmt_interval`; output:\n{combined}"
     );
     assert!(
-        combined.contains("OK (dialect toml)"),
+        combined.contains("OK (dialect lr)"),
         "expected OK in config check output; got:\n{combined}"
     );
     assert!(
@@ -126,7 +132,7 @@ fn config_check_accepts_ospf_rxmt_interval_key() {
 #[test]
 fn config_check_accepts_ospf_retransmit_interval_alias() {
     let path = std::env::temp_dir().join(format!(
-        "lr-config-check-ospf-retransmit-alias-{}-{}.toml",
+        "lr-config-check-ospf-retransmit-alias-{}-{}.lr",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -135,8 +141,14 @@ fn config_check_accepts_ospf_retransmit_interval_alias() {
     ));
     std::fs::write(
         &path,
-        "[ospf]\nretransmit_interval = 8\n\n\
-         [[ospf.interface]]\nname = \"lo\"\nretransmit_interval = 30\n",
+        "ospf {\n\
+             retransmit_interval 8;\n\
+             }\n\
+             ospf {\n\
+             interface \"lo\" {\n\
+             retransmit_interval 30;\n\
+             }\n\
+             }\n",
     )
     .expect("write fixture");
     let out = Command::new(BIN)
@@ -155,7 +167,7 @@ fn config_check_accepts_ospf_retransmit_interval_alias() {
         "lr-daemon config check exited non-zero for the alias `retransmit_interval`; output:\n{combined}"
     );
     assert!(
-        combined.contains("OK (dialect toml)"),
+        combined.contains("OK (dialect lr)"),
         "expected OK in config check output for the alias; got:\n{combined}"
     );
 }
@@ -168,14 +180,20 @@ fn config_check_accepts_ospf_retransmit_interval_alias() {
 #[test]
 fn config_check_rejects_ospf_rxmt_interval_zero() {
     let path = std::env::temp_dir().join(format!(
-        "lr-config-check-ospf-rxmt-zero-{}-{}.toml",
+        "lr-config-check-ospf-rxmt-zero-{}-{}.lr",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_millis()
     ));
-    std::fs::write(&path, "[ospf]\nrxmt_interval = 0\n").expect("write fixture");
+    std::fs::write(
+        &path,
+        "ospf {\n\
+             rxmt_interval 0;\n\
+             }\n",
+    )
+    .expect("write fixture");
     let out = Command::new(BIN)
         .args(["config", "check", path.to_str().unwrap()])
         .stdin(Stdio::null())

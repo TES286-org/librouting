@@ -559,8 +559,13 @@ fn sighup_reopens_log_file_for_rotation() {
     std::fs::write(
         &conf,
         format!(
-            "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\
-             listen_addr = \"{listen_addr}\"\n\nnetworks = [\"203.0.113.0/24\"]\n",
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             listen_addr \"{listen_addr}\";\n\
+             networks [\"203.0.113.0/24\"];\n\
+             }}\n",
         ),
     )
     .unwrap();
@@ -727,8 +732,13 @@ fn api_reload_command_matches_sighup() {
 
     std::fs::write(
         &conf,
-        "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\
-         listen_addr = \"127.0.0.1:17985\"\n\nnetworks = [\"203.0.113.0/24\"]\n",
+        "bgp {\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             listen_addr \"127.0.0.1:17985\";\n\
+             networks [\"203.0.113.0/24\"];\n\
+             }\n",
     )
     .unwrap();
 
@@ -748,8 +758,13 @@ fn api_reload_command_matches_sighup() {
 
     std::fs::write(
         &conf,
-        "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\
-         listen_addr = \"127.0.0.1:17985\"\n\nnetworks = [\"203.0.113.0/24\", \"198.51.100.0/24\"]\n",
+        "bgp {\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             listen_addr \"127.0.0.1:17985\";\n\
+             networks [\"203.0.113.0/24\", \"198.51.100.0/24\"];\n\
+             }\n",
     )
     .unwrap();
 
@@ -811,13 +826,15 @@ fn babel_sighup_reloads_networks_from_config_file() {
     // An odd port avoids colliding with a system babeld.
     std::fs::write(
         &conf,
-        "protocol = \"babel\"\n\
-         [bgp]\n\
-         router_id = \"10.0.0.1\"\n\
-         local_address = \"127.0.0.1\"\n\
-         networks = [\"203.0.113.0/24\"]\n\
-         [babel]\n\
-         port = 16697\n",
+        "protocol \"babel\";\n\
+             bgp {\n\
+             router_id \"10.0.0.1\";\n\
+             local_address \"127.0.0.1\";\n\
+             networks [\"203.0.113.0/24\"];\n\
+             }\n\
+             babel {\n\
+             port 16697;\n\
+             }\n",
     )
     .unwrap();
 
@@ -843,13 +860,15 @@ fn babel_sighup_reloads_networks_from_config_file() {
     // SIGHUP must apply the change without a restart.
     std::fs::write(
         &conf,
-        "protocol = \"babel\"\n\
-         [bgp]\n\
-         router_id = \"10.0.0.1\"\n\
-         local_address = \"127.0.0.1\"\n\
-         networks = [\"198.51.100.0/24\"]\n\
-         [babel]\n\
-         port = 16697\n",
+        "protocol \"babel\";\n\
+             bgp {\n\
+             router_id \"10.0.0.1\";\n\
+             local_address \"127.0.0.1\";\n\
+             networks [\"198.51.100.0/24\"];\n\
+             }\n\
+             babel {\n\
+             port 16697;\n\
+             }\n",
     )
     .unwrap();
     d.signal(SIGHUP);
@@ -888,21 +907,23 @@ fn babel_filters_attach_at_startup_and_unknown_name_fails() {
     let socket = dir.join("daemon.api");
     std::fs::write(
         &conf,
-        "protocol = \"babel\"\n\
-         [bgp]\n\
-         router_id = \"10.0.0.1\"\n\
-         local_address = \"127.0.0.1\"\n\
-         networks = [\"203.0.113.0/24\"]\n\
-         [babel]\n\
-         port = 16698\n\
-         import_filter = \"babel-in\"\n\
-         export_filter = \"babel-out\"\n\
-         [[filter]]\n\
-         name = \"babel-in\"\n\
-         body = \"if net ~ [ 10.0.0.0/8 ] then accept; reject;\"\n\
-         [[filter]]\n\
-         name = \"babel-out\"\n\
-         body = \"accept;\"\n",
+        "protocol \"babel\";\n\
+             bgp {\n\
+             router_id \"10.0.0.1\";\n\
+             local_address \"127.0.0.1\";\n\
+             networks [\"203.0.113.0/24\"];\n\
+             }\n\
+             babel {\n\
+             port 16698;\n\
+             import_filter \"babel-in\";\n\
+             export_filter \"babel-out\";\n\
+             }\n\
+             filter \"babel-in\" {\n\
+             if net ~ [ 10.0.0.0/8 ] then accept; reject;\n\
+             }\n\
+             filter \"babel-out\" {\n\
+             accept;\n\
+             }\n",
     )
     .unwrap();
 
@@ -933,13 +954,15 @@ fn babel_filters_attach_at_startup_and_unknown_name_fails() {
     let conf2 = dir.join("daemon-bad.toml");
     std::fs::write(
         &conf2,
-        "protocol = \"babel\"\n\
-         [bgp]\n\
-         router_id = \"10.0.0.1\"\n\
-         local_address = \"127.0.0.1\"\n\
-         [babel]\n\
-         port = 16699\n\
-         import_filter = \"ghost\"\n",
+        "protocol \"babel\";\n\
+             bgp {\n\
+             router_id \"10.0.0.1\";\n\
+             local_address \"127.0.0.1\";\n\
+             }\n\
+             babel {\n\
+             port 16699;\n\
+             import_filter \"ghost\";\n\
+             }\n",
     )
     .unwrap();
     let out = Command::new(BIN)
@@ -977,13 +1000,15 @@ fn babel_daemon_does_not_import_kernel_routes_by_default() {
     let socket = dir.join("daemon.api");
     std::fs::write(
         &conf,
-        "protocol = \"babel\"\n\
-         [bgp]\n\
-         router_id = \"10.0.0.1\"\n\
-         local_address = \"127.0.0.1\"\n\
-         networks = [\"203.0.113.0/24\"]\n\
-         [babel]\n\
-         port = 16701\n",
+        "protocol \"babel\";\n\
+             bgp {\n\
+             router_id \"10.0.0.1\";\n\
+             local_address \"127.0.0.1\";\n\
+             networks [\"203.0.113.0/24\"];\n\
+             }\n\
+             babel {\n\
+             port 16701;\n\
+             }\n",
     )
     .unwrap();
 
@@ -1032,14 +1057,16 @@ fn babel_daemon_imports_kernel_routes_with_the_opt_in() {
     let socket = dir.join("daemon.api");
     std::fs::write(
         &conf,
-        "protocol = \"babel\"\n\
-         [bgp]\n\
-         router_id = \"10.0.0.1\"\n\
-         local_address = \"127.0.0.1\"\n\
-         networks = [\"203.0.113.0/24\"]\n\
-         [babel]\n\
-         port = 16702\n\
-         import_kernel_routes = true\n",
+        "protocol \"babel\";\n\
+             bgp {\n\
+             router_id \"10.0.0.1\";\n\
+             local_address \"127.0.0.1\";\n\
+             networks [\"203.0.113.0/24\"];\n\
+             }\n\
+             babel {\n\
+             port 16702;\n\
+             import_kernel_routes true;\n\
+             }\n",
     )
     .unwrap();
 
@@ -1090,10 +1117,23 @@ fn static_routes_install_and_reload() {
     std::fs::write(
         &conf,
         format!(
-            "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\
-             listen_addr = \"{listen_addr}\"\n\n\
-             [[static.route]]\nprefix = \"203.0.113.0/24\"\nnext_hop = \"198.51.100.1\"\nmetric = 10\n\n\
-             [[static.route]]\nprefix = \"10.0.0.0/8\"\nnext_hop = \"blackhole\"\n",
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             listen_addr \"{listen_addr}\";\n\
+             }}\n\
+             static {{\n\
+             route \"203.0.113.0/24\" {{\n\
+             next_hop \"198.51.100.1\";\n\
+             metric 10;\n\
+             }}\n\
+             }}\n\
+             static {{\n\
+             route \"10.0.0.0/8\" {{\n\
+             next_hop \"blackhole\";\n\
+             }}\n\
+             }}\n",
         ),
     )
     .unwrap();
@@ -1131,10 +1171,23 @@ fn static_routes_install_and_reload() {
     std::fs::write(
         &conf,
         format!(
-            "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\
-             listen_addr = \"{listen_addr}\"\n\n\
-             [[static.route]]\nprefix = \"203.0.113.0/24\"\nnext_hop = \"198.51.100.2\"\nmetric = 10\n\n\
-             [[static.route]]\nprefix = \"198.51.100.0/24\"\nnext_hop = \"blackhole\"\n",
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             listen_addr \"{listen_addr}\";\n\
+             }}\n\
+             static {{\n\
+             route \"203.0.113.0/24\" {{\n\
+             next_hop \"198.51.100.2\";\n\
+             metric 10;\n\
+             }}\n\
+             }}\n\
+             static {{\n\
+             route \"198.51.100.0/24\" {{\n\
+             next_hop \"blackhole\";\n\
+             }}\n\
+             }}\n",
         ),
     )
     .unwrap();

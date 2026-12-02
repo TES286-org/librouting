@@ -155,14 +155,25 @@ fn multi_peer_fanout_and_transit() {
     // with the legacy single-peer flags. `networks` must precede the
     // [[peer]] tables (TOML: keys after an array-of-tables header belong
     // to that table).
-    let conf = dir.join("a.toml");
+    let conf = dir.join("daemon.lr");
     std::fs::write(
         &conf,
         format!(
-            "[bgp]\nlocal_as = 64512\nrouter_id = \"10.0.0.1\"\nebgp_policy = \"accept-all\"\n\
-             local_address = \"192.0.2.1\"\nnetworks = [\"203.0.113.0/24\"]\n\n\
-             [[peer]]\nname = \"b\"\nremote = \"127.0.0.1:{port_b}\"\npeer_as = 64513\n\n\
-             [[peer]]\nname = \"c\"\nremote = \"127.0.0.1:{port_c}\"\npeer_as = 64514\n"
+            "bgp {{\n\
+             local_as 64512;\n\
+             router_id \"10.0.0.1\";\n\
+             ebgp_policy \"accept-all\";\n\
+             local_address \"192.0.2.1\";\n\
+             networks [\"203.0.113.0/24\"];\n\
+             }}\n\
+             peer \"b\" {{\n\
+             remote \"127.0.0.1:{port_b}\";\n\
+             peer_as 64513;\n\
+             }}\n\
+             peer \"c\" {{\n\
+             remote \"127.0.0.1:{port_c}\";\n\
+             peer_as 64514;\n\
+             }}\n"
         ),
     )
     .unwrap();
@@ -192,14 +203,22 @@ fn inbound_peer_matching_by_source_address() {
     std::fs::create_dir_all(&dir).unwrap();
     let port_a = 18201u16;
 
-    let conf = dir.join("a.toml");
+    let conf = dir.join("daemon.lr");
     std::fs::write(
         &conf,
         format!(
-            "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\nebgp_policy = \"accept-all\"\n\
-             listen_addr = \"127.0.0.1:{port_a}\"\nlocal_address = \"192.0.2.1\"\n\
-             networks = [\"203.0.113.0/24\"]\n\n\
-             [[peer]]\nname = \"b\"\naddress = \"127.0.0.1\"\n"
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             ebgp_policy \"accept-all\";\n\
+             listen_addr \"127.0.0.1:{port_a}\";\n\
+             local_address \"192.0.2.1\";\n\
+             networks [\"203.0.113.0/24\"];\n\
+             }}\n\
+             peer \"b\" {{\n\
+             address \"127.0.0.1\";\n\
+             }}\n"
         ),
     )
     .unwrap();
@@ -250,13 +269,19 @@ fn unmatched_inbound_connection_is_rejected() {
 
     // The configured peer expects connections from 127.0.0.99 — the
     // connector below dials from 127.0.0.1 and must be rejected.
-    let conf = dir.join("a.toml");
+    let conf = dir.join("daemon.lr");
     std::fs::write(
         &conf,
         format!(
-            "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\
-             listen_addr = \"127.0.0.1:{port_a}\"\n\n\
-             [[peer]]\nname = \"b\"\naddress = \"127.0.0.99\"\n"
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             listen_addr \"127.0.0.1:{port_a}\";\n\
+             }}\n\
+             peer \"b\" {{\n\
+             address \"127.0.0.99\";\n\
+             }}\n"
         ),
     )
     .unwrap();
@@ -342,14 +367,25 @@ fn per_peer_hold_time_reaches_the_session() {
     );
     wait_log_all(&c.log, &["listening on"]);
 
-    let conf = dir.join("a.toml");
+    let conf = dir.join("daemon.lr");
     std::fs::write(
         &conf,
         format!(
-            "[bgp]\nlocal_as = 64512\nrouter_id = \"10.0.0.1\"\nhold_time = 90\n\
-             local_address = \"192.0.2.1\"\n\n\
-             [[peer]]\nname = \"b\"\nremote = \"127.0.0.1:{port_b}\"\npeer_as = 64513\n\n\
-             [[peer]]\nname = \"c\"\nremote = \"127.0.0.1:{port_c}\"\npeer_as = 64514\nhold_time = 30\n"
+            "bgp {{\n\
+             local_as 64512;\n\
+             router_id \"10.0.0.1\";\n\
+             hold_time 90;\n\
+             local_address \"192.0.2.1\";\n\
+             }}\n\
+             peer \"b\" {{\n\
+             remote \"127.0.0.1:{port_b}\";\n\
+             peer_as 64513;\n\
+             }}\n\
+             peer \"c\" {{\n\
+             remote \"127.0.0.1:{port_c}\";\n\
+             peer_as 64514;\n\
+             hold_time 30;\n\
+             }}\n"
         ),
     )
     .unwrap();
@@ -440,16 +476,28 @@ fn per_peer_import_filter_does_not_affect_other_peers() {
     );
     wait_log_all(&c.log, &["listening on"]);
 
-    let conf = dir.join("a.toml");
+    let conf = dir.join("daemon.lr");
     std::fs::write(
         &conf,
         format!(
-            "[bgp]\nlocal_as = 64512\nrouter_id = \"10.0.0.1\"\n\
-             ebgp_policy = \"accept-all\"\nlocal_address = \"192.0.2.1\"\n\n\
-             [[filter]]\nname = \"receive-only\"\nbody = \"reject;\"\n\n\
-             [[peer]]\nname = \"b\"\nremote = \"127.0.0.1:{port_b}\"\npeer_as = 64513\n\n\
-             [[peer]]\nname = \"c\"\nremote = \"127.0.0.1:{port_c}\"\npeer_as = 64514\n\
-             import_filter = \"receive-only\"\n"
+            "bgp {{\n\
+             local_as 64512;\n\
+             router_id \"10.0.0.1\";\n\
+             ebgp_policy \"accept-all\";\n\
+             local_address \"192.0.2.1\";\n\
+             }}\n\
+             filter \"receive-only\" {{\n\
+             reject;\n\
+             }}\n\
+             peer \"b\" {{\n\
+             remote \"127.0.0.1:{port_b}\";\n\
+             peer_as 64513;\n\
+             }}\n\
+             peer \"c\" {{\n\
+             remote \"127.0.0.1:{port_c}\";\n\
+             peer_as 64514;\n\
+             import_filter \"receive-only\";\n\
+             }}\n"
         ),
     )
     .unwrap();
@@ -483,13 +531,19 @@ fn mapped_peer_spelling_matches_ipv4_inbound() {
 
     // The peer address is spelled in the IPv4-mapped form; the
     // inbound gate must canonicalize it onto the plain IPv4 source.
-    let conf = dir.join("a.toml");
+    let conf = dir.join("daemon.lr");
     std::fs::write(
         &conf,
         format!(
-            "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\
-             listen_addr = \"127.0.0.1:{port_a}\"\n\n\
-             [[peer]]\nname = \"b\"\naddress = \"::ffff:127.0.0.1\"\n"
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             listen_addr \"127.0.0.1:{port_a}\";\n\
+             }}\n\
+             peer \"b\" {{\n\
+             address \"::ffff:127.0.0.1\";\n\
+             }}\n"
         ),
     )
     .unwrap();
@@ -537,13 +591,19 @@ fn dual_stack_listener_matches_ipv4_inbound() {
 
     // A listens on the dual-stack wildcard: the kernel accepts the
     // IPv4 handshake and reports the source as ::ffff:127.0.0.1.
-    let conf = dir.join("a.toml");
+    let conf = dir.join("daemon.lr");
     std::fs::write(
         &conf,
         format!(
-            "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\
-             listen_addr = \"[::]:{port_a}\"\n\n\
-             [[peer]]\nname = \"b\"\naddress = \"127.0.0.1\"\n"
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             listen_addr \"[::]:{port_a}\";\n\
+             }}\n\
+             peer \"b\" {{\n\
+             address \"127.0.0.1\";\n\
+             }}\n"
         ),
     )
     .unwrap();

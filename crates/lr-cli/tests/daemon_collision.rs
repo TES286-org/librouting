@@ -263,27 +263,43 @@ fn bidirectional_collision_converges_to_one_session() {
     let port_a = 18301u16;
     let port_b = 18302u16;
 
-    let conf_a = dir.join("a.toml");
+    let conf_a = dir.join("daemon.lr");
     std::fs::write(
         &conf_a,
         format!(
-            "[bgp]\nlocal_as = 64512\nrouter_id = \"10.0.0.1\"\nebgp_policy = \"accept-all\"\n\
-             local_address = \"192.0.2.1\"\nlisten_addr = \"127.0.0.1:{port_a}\"\n\
-             networks = [\"203.0.113.0/24\"]\n\n\
-             [[peer]]\nname = \"b\"\nremote = \"127.0.0.1:{port_b}\"\n\
-             address = \"127.0.0.1\"\npeer_as = 64513\n"
+            "bgp {{\n\
+             local_as 64512;\n\
+             router_id \"10.0.0.1\";\n\
+             ebgp_policy \"accept-all\";\n\
+             local_address \"192.0.2.1\";\n\
+             listen_addr \"127.0.0.1:{port_a}\";\n\
+             networks [\"203.0.113.0/24\"];\n\
+             }}\n\
+             peer \"b\" {{\n\
+             remote \"127.0.0.1:{port_b}\";\n\
+             address \"127.0.0.1\";\n\
+             peer_as 64513;\n\
+             }}\n"
         ),
     )
     .unwrap();
-    let conf_b = dir.join("b.toml");
+    let conf_b = dir.join("daemon-b.lr");
     std::fs::write(
         &conf_b,
         format!(
-            "[bgp]\nlocal_as = 64513\nrouter_id = \"10.0.0.2\"\nebgp_policy = \"accept-all\"\n\
-             local_address = \"192.0.2.2\"\nlisten_addr = \"127.0.0.1:{port_b}\"\n\
-             networks = [\"198.51.100.0/24\"]\n\n\
-             [[peer]]\nname = \"a\"\nremote = \"127.0.0.1:{port_a}\"\n\
-             address = \"127.0.0.1\"\npeer_as = 64512\n"
+            "bgp {{\n\
+             local_as 64513;\n\
+             router_id \"10.0.0.2\";\n\
+             ebgp_policy \"accept-all\";\n\
+             local_address \"192.0.2.2\";\n\
+             listen_addr \"127.0.0.1:{port_b}\";\n\
+             networks [\"198.51.100.0/24\"];\n\
+             }}\n\
+             peer \"a\" {{\n\
+             remote \"127.0.0.1:{port_a}\";\n\
+             address \"127.0.0.1\";\n\
+             peer_as 64512;\n\
+             }}\n"
         ),
     )
     .unwrap();
@@ -346,25 +362,39 @@ fn outbound_only_with_listener_converges_to_one_session() {
     // No `address` field on either side: the listener still matches
     // the inbound to the right peer via `expected_peer_ip`'s fallback
     // to the host of `remote`.
-    let conf_a = dir.join("a.toml");
+    let conf_a = dir.join("daemon.lr");
     std::fs::write(
         &conf_a,
         format!(
-            "[bgp]\nlocal_as = 64512\nrouter_id = \"10.0.0.1\"\nebgp_policy = \"accept-all\"\n\
-             listen_addr = \"127.0.0.1:{port_a}\"\n\
-             networks = [\"203.0.113.0/24\"]\n\n\
-             [[peer]]\nname = \"b\"\nremote = \"127.0.0.1:{port_b}\"\npeer_as = 64513\n"
+            "bgp {{\n\
+             local_as 64512;\n\
+             router_id \"10.0.0.1\";\n\
+             ebgp_policy \"accept-all\";\n\
+             listen_addr \"127.0.0.1:{port_a}\";\n\
+             networks [\"203.0.113.0/24\"];\n\
+             }}\n\
+             peer \"b\" {{\n\
+             remote \"127.0.0.1:{port_b}\";\n\
+             peer_as 64513;\n\
+             }}\n"
         ),
     )
     .unwrap();
-    let conf_b = dir.join("b.toml");
+    let conf_b = dir.join("daemon-b.lr");
     std::fs::write(
         &conf_b,
         format!(
-            "[bgp]\nlocal_as = 64513\nrouter_id = \"10.0.0.2\"\nebgp_policy = \"accept-all\"\n\
-             listen_addr = \"127.0.0.1:{port_b}\"\n\
-             networks = [\"198.51.100.0/24\"]\n\n\
-             [[peer]]\nname = \"a\"\nremote = \"127.0.0.1:{port_a}\"\npeer_as = 64512\n"
+            "bgp {{\n\
+             local_as 64513;\n\
+             router_id \"10.0.0.2\";\n\
+             ebgp_policy \"accept-all\";\n\
+             listen_addr \"127.0.0.1:{port_b}\";\n\
+             networks [\"198.51.100.0/24\"];\n\
+             }}\n\
+             peer \"a\" {{\n\
+             remote \"127.0.0.1:{port_a}\";\n\
+             peer_as 64512;\n\
+             }}\n"
         ),
     )
     .unwrap();
@@ -439,23 +469,39 @@ fn outbound_dial_log_shows_both_endpoints() {
     let port_a = 18321u16;
     let port_b = 18322u16;
 
-    let conf_a = dir.join("a.toml");
+    let conf_a = dir.join("daemon.lr");
     std::fs::write(
         &conf_a,
         format!(
-            "[bgp]\nlocal_as = 64512\nrouter_id = \"10.0.0.1\"\nebgp_policy = \"accept-all\"\n\
-             listen_addr = \"127.0.0.1:{port_a}\"\nnetworks = [\"203.0.113.0/24\"]\n\n\
-             [[peer]]\nname = \"b\"\nremote = \"127.0.0.1:{port_b}\"\npeer_as = 64513\n"
+            "bgp {{\n\
+             local_as 64512;\n\
+             router_id \"10.0.0.1\";\n\
+             ebgp_policy \"accept-all\";\n\
+             listen_addr \"127.0.0.1:{port_a}\";\n\
+             networks [\"203.0.113.0/24\"];\n\
+             }}\n\
+             peer \"b\" {{\n\
+             remote \"127.0.0.1:{port_b}\";\n\
+             peer_as 64513;\n\
+             }}\n"
         ),
     )
     .unwrap();
-    let conf_b = dir.join("b.toml");
+    let conf_b = dir.join("daemon-b.lr");
     std::fs::write(
         &conf_b,
         format!(
-            "[bgp]\nlocal_as = 64513\nrouter_id = \"10.0.0.2\"\nebgp_policy = \"accept-all\"\n\
-             listen_addr = \"127.0.0.1:{port_b}\"\nnetworks = [\"198.51.100.0/24\"]\n\n\
-             [[peer]]\nname = \"a\"\nremote = \"127.0.0.1:{port_a}\"\npeer_as = 64512\n"
+            "bgp {{\n\
+             local_as 64513;\n\
+             router_id \"10.0.0.2\";\n\
+             ebgp_policy \"accept-all\";\n\
+             listen_addr \"127.0.0.1:{port_b}\";\n\
+             networks [\"198.51.100.0/24\"];\n\
+             }}\n\
+             peer \"a\" {{\n\
+             remote \"127.0.0.1:{port_a}\";\n\
+             peer_as 64512;\n\
+             }}\n"
         ),
     )
     .unwrap();
@@ -552,32 +598,50 @@ fn static_blackhole_for_own_listener_ip_skips_kernel_install() {
     // firing during the OPEN exchange) retries within the 60 s
     // wait_log_any budget instead of waiting out the default 90 s
     // hold window.
-    let conf_a = dir.join("a.toml");
+    let conf_a = dir.join("daemon.lr");
     std::fs::write(
         &conf_a,
         format!(
-            "[bgp]\nlocal_as = 64512\nrouter_id = \"10.0.0.1\"\nebgp_policy = \"accept-all\"\n\
-             listen_addr = \"127.0.0.1:{port_a}\"\n\
-             local_address = \"192.0.2.1\"\n\
-             hold_time = 9\n\
-             install_kernel = true\n\
-             networks = [\"203.0.113.0/24\"]\n\n\
-             [[static.route]]\nprefix = \"127.0.0.1/32\"\nnext_hop = \"blackhole\"\n\n\
-             [[peer]]\nname = \"b\"\nremote = \"127.0.0.1:{port_b}\"\npeer_as = 64513\n"
+            "bgp {{\n\
+             local_as 64512;\n\
+             router_id \"10.0.0.1\";\n\
+             ebgp_policy \"accept-all\";\n\
+             listen_addr \"127.0.0.1:{port_a}\";\n\
+             local_address \"192.0.2.1\";\n\
+             hold_time 9;\n\
+             install_kernel true;\n\
+             networks [\"203.0.113.0/24\"];\n\
+             }}\n\
+             static {{\n\
+             route \"127.0.0.1/32\" {{\n\
+             next_hop \"blackhole\";\n\
+             }}\n\
+             }}\n\
+             peer \"b\" {{\n\
+             remote \"127.0.0.1:{port_b}\";\n\
+             peer_as 64513;\n\
+             }}\n"
         ),
     )
     .unwrap();
-    let conf_b = dir.join("b.toml");
+    let conf_b = dir.join("daemon-b.lr");
     std::fs::write(
         &conf_b,
         format!(
-            "[bgp]\nlocal_as = 64513\nrouter_id = \"10.0.0.2\"\nebgp_policy = \"accept-all\"\n\
-             listen_addr = \"127.0.0.1:{port_b}\"\n\
-             local_address = \"192.0.2.2\"\n\
-             hold_time = 9\n\
-             install_kernel = true\n\
-             networks = [\"198.51.100.0/24\"]\n\n\
-             [[peer]]\nname = \"a\"\nremote = \"127.0.0.1:{port_a}\"\npeer_as = 64512\n"
+            "bgp {{\n\
+             local_as 64513;\n\
+             router_id \"10.0.0.2\";\n\
+             ebgp_policy \"accept-all\";\n\
+             listen_addr \"127.0.0.1:{port_b}\";\n\
+             local_address \"192.0.2.2\";\n\
+             hold_time 9;\n\
+             install_kernel true;\n\
+             networks [\"198.51.100.0/24\"];\n\
+             }}\n\
+             peer \"a\" {{\n\
+             remote \"127.0.0.1:{port_a}\";\n\
+             peer_as 64512;\n\
+             }}\n"
         ),
     )
     .unwrap();

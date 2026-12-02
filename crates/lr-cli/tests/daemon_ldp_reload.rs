@@ -40,7 +40,7 @@ const BIN: &str = env!("CARGO_BIN_EXE_lr-daemon");
 #[test]
 fn config_check_accepts_single_ldp_bind() {
     let path = std::env::temp_dir().join(format!(
-        "lr-config-check-ldp-bind-single-{}-{}.toml",
+        "lr-config-check-ldp-bind-single-{}-{}.lr",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -49,11 +49,23 @@ fn config_check_accepts_single_ldp_bind() {
     ));
     std::fs::write(
         &path,
-        "protocol = \"ldp\"\n\n\
-         [ldp]\nlabel_min = 1000\nlabel_max = 50000\nkeepalive_time = 15\n\
-         link_hold_time = 15\ntargeted_hold_time = 45\n\n\
-         [[ldp.targeted]]\naddress = \"192.0.2.5\"\n\n\
-         [[ldp.bind]]\nprefix = \"203.0.113.0/24\"\nlabel = 24000\n",
+        "protocol \"ldp\";\n\
+             ldp {\n\
+             label_min 1000;\n\
+             label_max 50000;\n\
+             keepalive_time 15;\n\
+             link_hold_time 15;\n\
+             targeted_hold_time 45;\n\
+             }\n\
+             ldp {\n\
+             targeted \"192.0.2.5\" {\n\
+             }\n\
+             }\n\
+             ldp {\n\
+             bind \"203.0.113.0/24\" {\n\
+             label 24000;\n\
+             }\n\
+             }\n",
     )
     .expect("write fixture");
     let out = Command::new(BIN)
@@ -82,7 +94,7 @@ fn config_check_accepts_single_ldp_bind() {
 #[test]
 fn config_check_accepts_multiple_ldp_binds() {
     let path = std::env::temp_dir().join(format!(
-        "lr-config-check-ldp-bind-multi-{}-{}.toml",
+        "lr-config-check-ldp-bind-multi-{}-{}.lr",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -91,13 +103,33 @@ fn config_check_accepts_multiple_ldp_binds() {
     ));
     std::fs::write(
         &path,
-        "protocol = \"ldp\"\n\n\
-         [ldp]\nlabel_min = 1000\nlabel_max = 50000\nkeepalive_time = 15\n\
-         link_hold_time = 15\ntargeted_hold_time = 45\n\n\
-         [[ldp.targeted]]\naddress = \"192.0.2.5\"\n\n\
-         [[ldp.bind]]\nprefix = \"203.0.113.0/24\"\nlabel = 24000\n\n\
-         [[ldp.bind]]\nprefix = \"198.51.100.0/24\"\nlabel = 24001\n\n\
-         [[ldp.bind]]\nprefix = \"192.0.2.0/24\"\nlabel = 24002\n",
+        "protocol \"ldp\";\n\
+             ldp {\n\
+             label_min 1000;\n\
+             label_max 50000;\n\
+             keepalive_time 15;\n\
+             link_hold_time 15;\n\
+             targeted_hold_time 45;\n\
+             }\n\
+             ldp {\n\
+             targeted \"192.0.2.5\" {\n\
+             }\n\
+             }\n\
+             ldp {\n\
+             bind \"203.0.113.0/24\" {\n\
+             label 24000;\n\
+             }\n\
+             }\n\
+             ldp {\n\
+             bind \"198.51.100.0/24\" {\n\
+             label 24001;\n\
+             }\n\
+             }\n\
+             ldp {\n\
+             bind \"192.0.2.0/24\" {\n\
+             label 24002;\n\
+             }\n\
+             }\n",
     )
     .expect("write fixture");
     let out = Command::new(BIN)
@@ -127,7 +159,7 @@ fn config_check_accepts_multiple_ldp_binds() {
 #[test]
 fn config_check_accepts_auto_allocate_label_zero() {
     let path = std::env::temp_dir().join(format!(
-        "lr-config-check-ldp-bind-auto-{}-{}.toml",
+        "lr-config-check-ldp-bind-auto-{}-{}.lr",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -136,11 +168,23 @@ fn config_check_accepts_auto_allocate_label_zero() {
     ));
     std::fs::write(
         &path,
-        "protocol = \"ldp\"\n\n\
-         [ldp]\nlabel_min = 1000\nlabel_max = 2000\nkeepalive_time = 15\n\
-         link_hold_time = 15\ntargeted_hold_time = 45\n\n\
-         [[ldp.targeted]]\naddress = \"192.0.2.5\"\n\n\
-         [[ldp.bind]]\nprefix = \"203.0.113.0/24\"\nlabel = 0\n",
+        "protocol \"ldp\";\n\
+             ldp {\n\
+             label_min 1000;\n\
+             label_max 2000;\n\
+             keepalive_time 15;\n\
+             link_hold_time 15;\n\
+             targeted_hold_time 45;\n\
+             }\n\
+             ldp {\n\
+             targeted \"192.0.2.5\" {\n\
+             }\n\
+             }\n\
+             ldp {\n\
+             bind \"203.0.113.0/24\" {\n\
+             label 0;\n\
+             }\n\
+             }\n",
     )
     .expect("write fixture");
     let out = Command::new(BIN)
@@ -169,7 +213,7 @@ fn config_check_accepts_auto_allocate_label_zero() {
 #[test]
 fn config_check_rejects_duplicate_ldp_bind_prefix() {
     let path = std::env::temp_dir().join(format!(
-        "lr-config-check-ldp-bind-dup-{}-{}.toml",
+        "lr-config-check-ldp-bind-dup-{}-{}.lr",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -178,12 +222,28 @@ fn config_check_rejects_duplicate_ldp_bind_prefix() {
     ));
     std::fs::write(
         &path,
-        "protocol = \"ldp\"\n\n\
-         [ldp]\nlabel_min = 1000\nlabel_max = 50000\nkeepalive_time = 15\n\
-         link_hold_time = 15\ntargeted_hold_time = 45\n\n\
-         [[ldp.targeted]]\naddress = \"192.0.2.5\"\n\n\
-         [[ldp.bind]]\nprefix = \"203.0.113.0/24\"\nlabel = 24000\n\n\
-         [[ldp.bind]]\nprefix = \"203.0.113.0/24\"\nlabel = 24001\n",
+        "protocol \"ldp\";\n\
+             ldp {\n\
+             label_min 1000;\n\
+             label_max 50000;\n\
+             keepalive_time 15;\n\
+             link_hold_time 15;\n\
+             targeted_hold_time 45;\n\
+             }\n\
+             ldp {\n\
+             targeted \"192.0.2.5\" {\n\
+             }\n\
+             }\n\
+             ldp {\n\
+             bind \"203.0.113.0/24\" {\n\
+             label 24000;\n\
+             }\n\
+             }\n\
+             ldp {\n\
+             bind \"203.0.113.0/24\" {\n\
+             label 24001;\n\
+             }\n\
+             }\n",
     )
     .expect("write fixture");
     let out = Command::new(BIN)
@@ -213,7 +273,7 @@ fn config_check_rejects_duplicate_ldp_bind_prefix() {
 #[test]
 fn config_check_rejects_label_out_of_range() {
     let path = std::env::temp_dir().join(format!(
-        "lr-config-check-ldp-bind-labelrange-{}-{}.toml",
+        "lr-config-check-ldp-bind-labelrange-{}-{}.lr",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -222,11 +282,23 @@ fn config_check_rejects_label_out_of_range() {
     ));
     std::fs::write(
         &path,
-        "protocol = \"ldp\"\n\n\
-         [ldp]\nlabel_min = 1000\nlabel_max = 50000\nkeepalive_time = 15\n\
-         link_hold_time = 15\ntargeted_hold_time = 45\n\n\
-         [[ldp.targeted]]\naddress = \"192.0.2.5\"\n\n\
-         [[ldp.bind]]\nprefix = \"203.0.113.0/24\"\nlabel = 8\n",
+        "protocol \"ldp\";\n\
+             ldp {\n\
+             label_min 1000;\n\
+             label_max 50000;\n\
+             keepalive_time 15;\n\
+             link_hold_time 15;\n\
+             targeted_hold_time 45;\n\
+             }\n\
+             ldp {\n\
+             targeted \"192.0.2.5\" {\n\
+             }\n\
+             }\n\
+             ldp {\n\
+             bind \"203.0.113.0/24\" {\n\
+             label 8;\n\
+             }\n\
+             }\n",
     )
     .expect("write fixture");
     let out = Command::new(BIN)

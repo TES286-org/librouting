@@ -129,38 +129,34 @@ fn free_port() -> u16 {
 fn export_route_map_filters_prefixes() {
     let port_a = free_port();
     let port_b = free_port();
-    let cfg_a = std::env::temp_dir().join(format!("lr-pol-a-{}.toml", std::process::id()));
+    let cfg_a = std::env::temp_dir().join(format!("lr-pol-a-{}.lr", std::process::id()));
     std::fs::write(
         &cfg_a,
         format!(
-            r#"
-[bgp]
-local_as = 64512
-router_id = "10.0.0.1"
-listen_addr = "127.0.0.1:{port_a}"
-local_address = "192.0.2.1"
-networks = ["203.0.113.0/24", "198.51.100.0/24"]
-
-[[prefix-list]]
-name = "allowed-out"
-prefix = "203.0.113.0/24"
-
-[[route-map]]
-name = "to-b"
-entry = 10
-match_prefix = "allowed-out"
-permit = true
-
-[[route-map]]
-name = "to-b"
-entry = 20
-permit = false
-
-[[peer]]
-remote = "127.0.0.1:{port_b}"
-peer_as = 64513
-export = "to-b"
-"#,
+            r#"bgp {{
+local_as 64512;
+router_id "10.0.0.1";
+listen_addr "127.0.0.1:{port_a}";
+local_address "192.0.2.1";
+networks ["203.0.113.0/24", "198.51.100.0/24"];
+}}
+prefix-list "allowed-out" {{
+prefix "203.0.113.0/24";
+}}
+route-map "to-b" {{
+entry 10;
+match_prefix "allowed-out";
+permit true;
+}}
+route-map "to-b" {{
+entry 20;
+permit false;
+}}
+peer {{
+remote "127.0.0.1:{port_b}";
+peer_as 64513;
+export "to-b";
+}}"#,
         ),
     )
     .unwrap();
@@ -210,37 +206,33 @@ export = "to-b"
 fn import_route_map_filters_prefixes() {
     let port_a = free_port();
     let port_b = free_port();
-    let cfg_b = std::env::temp_dir().join(format!("lr-pol-b-{}.toml", std::process::id()));
+    let cfg_b = std::env::temp_dir().join(format!("lr-pol-b-{}.lr", std::process::id()));
     std::fs::write(
         &cfg_b,
         format!(
-            r#"
-[bgp]
-local_as = 64513
-router_id = "10.0.0.2"
-listen_addr = "127.0.0.1:{port_b}"
-local_address = "192.0.2.2"
-
-[[prefix-list]]
-name = "reject-doc"
-prefix = "198.51.100.0/24"
-
-[[route-map]]
-name = "from-a"
-entry = 10
-match_prefix = "reject-doc"
-permit = false
-
-[[route-map]]
-name = "from-a"
-entry = 20
-permit = true
-
-[[peer]]
-remote = "127.0.0.1:{port_a}"
-peer_as = 64512
-import = "from-a"
-"#,
+            r#"bgp {{
+local_as 64513;
+router_id "10.0.0.2";
+listen_addr "127.0.0.1:{port_b}";
+local_address "192.0.2.2";
+}}
+prefix-list "reject-doc" {{
+prefix "198.51.100.0/24";
+}}
+route-map "from-a" {{
+entry 10;
+match_prefix "reject-doc";
+permit false;
+}}
+route-map "from-a" {{
+entry 20;
+permit true;
+}}
+peer {{
+remote "127.0.0.1:{port_a}";
+peer_as 64512;
+import "from-a";
+}}"#,
         ),
     )
     .unwrap();
@@ -285,32 +277,30 @@ import = "from-a"
 fn export_route_map_set_actions_keep_route() {
     let port_a = free_port();
     let port_b = free_port();
-    let cfg_a = std::env::temp_dir().join(format!("lr-pol-s-{}.toml", std::process::id()));
+    let cfg_a = std::env::temp_dir().join(format!("lr-pol-s-{}.lr", std::process::id()));
     std::fs::write(
         &cfg_a,
         format!(
-            r#"
-[bgp]
-local_as = 64512
-router_id = "10.0.0.1"
-listen_addr = "127.0.0.1:{port_a}"
-local_address = "192.0.2.1"
-networks = ["203.0.113.0/24"]
-
-[[route-map]]
-name = "mark"
-entry = 10
-set_local_pref = 250
-set_med = 42
-add_community = "64512:100"
-prepend = "64512"
-permit = true
-
-[[peer]]
-remote = "127.0.0.1:{port_b}"
-peer_as = 64513
-export = "mark"
-"#,
+            r#"bgp {{
+local_as 64512;
+router_id "10.0.0.1";
+listen_addr "127.0.0.1:{port_a}";
+local_address "192.0.2.1";
+networks ["203.0.113.0/24"];
+}}
+route-map "mark" {{
+entry 10;
+set_local_pref 250;
+set_med 42;
+add_community "64512:100";
+prepend "64512";
+permit true;
+}}
+peer {{
+remote "127.0.0.1:{port_b}";
+peer_as 64513;
+export "mark";
+}}"#,
         ),
     )
     .unwrap();
@@ -343,19 +333,19 @@ export = "mark"
 /// (fail closed), not silently pass traffic.
 #[test]
 fn unknown_route_map_reference_fails_startup() {
-    let cfg = std::env::temp_dir().join(format!("lr-pol-x-{}.toml", std::process::id()));
+    let cfg = std::env::temp_dir().join(format!("lr-pol-x-{}.lr", std::process::id()));
     std::fs::write(
         &cfg,
         r#"
-[bgp]
-local_as = 64512
-router_id = "10.0.0.1"
-
-[[peer]]
-remote = "127.0.0.1:1179"
-peer_as = 64513
-import = "ghost"
-"#,
+        bgp {
+local_as 64512;
+router_id "10.0.0.1";
+}
+peer {
+remote "127.0.0.1:1179";
+peer_as 64513;
+import "ghost";
+}"#,
     )
     .unwrap();
 
@@ -380,41 +370,38 @@ fn peer_templates_share_policy_and_establish() {
     let port_a = free_port();
     let port_b = free_port();
     let port_c = free_port();
-    let cfg_a = std::env::temp_dir().join(format!("lr-pol-t-{}.toml", std::process::id()));
+    let cfg_a = std::env::temp_dir().join(format!("lr-pol-t-{}.lr", std::process::id()));
     std::fs::write(
         &cfg_a,
         format!(
-            r#"
-[bgp]
-local_as = 64512
-router_id = "10.0.0.1"
-local_address = "192.0.2.1"
-listen_addr = "127.0.0.1:{port_a}"
-networks = ["203.0.113.0/24"]
-
-[[prefix-list]]
-name = "allowed"
-prefix = "203.0.113.0/24"
-
-[[route-map]]
-name = "out"
-entry = 10
-match_prefix = "allowed"
-permit = true
-
-[peer-template.customer]
-peer_as = 64513
-hold_time = 30
-export = "out"
-
-[[peer]]
-extends = "customer"
-remote = "127.0.0.1:{port_b}"
-
-[[peer]]
-extends = "customer"
-remote = "127.0.0.1:{port_c}"
-"#
+            r#"bgp {{
+local_as 64512;
+router_id "10.0.0.1";
+local_address "192.0.2.1";
+listen_addr "127.0.0.1:{port_a}";
+networks ["203.0.113.0/24"];
+}}
+prefix-list "allowed" {{
+prefix "203.0.113.0/24";
+}}
+route-map "out" {{
+entry 10;
+match_prefix "allowed";
+permit true;
+}}
+peer-template "customer" {{
+peer_as 64513;
+hold_time 30;
+export "out";
+}}
+peer {{
+extends "customer";
+remote "127.0.0.1:{port_b}";
+}}
+peer {{
+extends "customer";
+remote "127.0.0.1:{port_c}";
+}}"#
         ),
     )
     .unwrap();
@@ -482,33 +469,31 @@ remote = "127.0.0.1:{port_c}"
 fn network_route_map_permit_originate_and_peer_installs() {
     let port_a = free_port();
     let port_b = free_port();
-    let cfg_a = std::env::temp_dir().join(format!("lr-nrm-p-{}.toml", std::process::id()));
+    let cfg_a = std::env::temp_dir().join(format!("lr-nrm-p-{}.lr", std::process::id()));
     std::fs::write(
         &cfg_a,
         format!(
-            r#"
-[bgp]
-local_as = 64512
-router_id = "10.0.0.1"
-listen_addr = "127.0.0.1:{port_a}"
-local_address = "192.0.2.1"
-networks = ["203.0.113.0/24"]
-ebgp_policy = "accept-all"
-
-[[route-map]]
-name = "mark"
-entry = 10
-set_local_pref = 250
-permit = true
-
-[[bgp.network_route_map]]
-prefix = "203.0.113.0/24"
-route_map = "mark"
-
-[[peer]]
-remote = "127.0.0.1:{port_b}"
-peer_as = 64513
-"#,
+            r#"bgp {{
+local_as 64512;
+router_id "10.0.0.1";
+listen_addr "127.0.0.1:{port_a}";
+local_address "192.0.2.1";
+networks ["203.0.113.0/24"];
+ebgp_policy "accept-all";
+}}
+route-map "mark" {{
+entry 10;
+set_local_pref 250;
+permit true;
+}}
+bgp.network_route_map {{
+prefix "203.0.113.0/24";
+route_map "mark";
+}}
+peer {{
+remote "127.0.0.1:{port_b}";
+peer_as 64513;
+}}"#,
         ),
     )
     .unwrap();
@@ -546,32 +531,30 @@ peer_as = 64513
 fn network_route_map_deny_suppresses_origination() {
     let port_a = free_port();
     let port_b = free_port();
-    let cfg_a = std::env::temp_dir().join(format!("lr-nrm-d-{}.toml", std::process::id()));
+    let cfg_a = std::env::temp_dir().join(format!("lr-nrm-d-{}.lr", std::process::id()));
     std::fs::write(
         &cfg_a,
         format!(
-            r#"
-[bgp]
-local_as = 64512
-router_id = "10.0.0.1"
-listen_addr = "127.0.0.1:{port_a}"
-local_address = "192.0.2.1"
-networks = ["203.0.113.0/24"]
-ebgp_policy = "accept-all"
-
-[[route-map]]
-name = "block"
-entry = 10
-permit = false
-
-[[bgp.network_route_map]]
-prefix = "203.0.113.0/24"
-route_map = "block"
-
-[[peer]]
-remote = "127.0.0.1:{port_b}"
-peer_as = 64513
-"#,
+            r#"bgp {{
+local_as 64512;
+router_id "10.0.0.1";
+listen_addr "127.0.0.1:{port_a}";
+local_address "192.0.2.1";
+networks ["203.0.113.0/24"];
+ebgp_policy "accept-all";
+}}
+route-map "block" {{
+entry 10;
+permit false;
+}}
+bgp.network_route_map {{
+prefix "203.0.113.0/24";
+route_map "block";
+}}
+peer {{
+remote "127.0.0.1:{port_b}";
+peer_as 64513;
+}}"#,
         ),
     )
     .unwrap();
@@ -613,19 +596,19 @@ peer_as = 64513
 /// The daemon's stderr carries the diagnostic the operator needs.
 #[test]
 fn network_route_map_unknown_route_map_name_fails_startup() {
-    let cfg = std::env::temp_dir().join(format!("lr-nrm-x-{}.toml", std::process::id()));
+    let cfg = std::env::temp_dir().join(format!("lr-nrm-x-{}.lr", std::process::id()));
     std::fs::write(
         &cfg,
         r#"
-[bgp]
-local_as = 64512
-router_id = "10.0.0.1"
-networks = ["203.0.113.0/24"]
-
-[[bgp.network_route_map]]
-prefix = "203.0.113.0/24"
-route_map = "ghost"
-"#,
+        bgp {
+local_as 64512;
+router_id "10.0.0.1";
+networks ["203.0.113.0/24"];
+}
+bgp.network_route_map {
+prefix "203.0.113.0/24";
+route_map "ghost";
+}"#,
     )
     .unwrap();
 
@@ -647,24 +630,23 @@ route_map = "ghost"
 /// not a way to originate a network the operator did not list.
 #[test]
 fn network_route_map_prefix_not_in_networks_fails_startup() {
-    let cfg = std::env::temp_dir().join(format!("lr-nrm-n-{}.toml", std::process::id()));
+    let cfg = std::env::temp_dir().join(format!("lr-nrm-n-{}.lr", std::process::id()));
     std::fs::write(
         &cfg,
         r#"
-[bgp]
-local_as = 64512
-router_id = "10.0.0.1"
-networks = ["203.0.113.0/24"]
-
-[[route-map]]
-name = "mark"
-entry = 10
-permit = true
-
-[[bgp.network_route_map]]
-prefix = "198.51.100.0/24"
-route_map = "mark"
-"#,
+        bgp {
+local_as 64512;
+router_id "10.0.0.1";
+networks ["203.0.113.0/24"];
+}
+route-map "mark" {
+entry 10;
+permit true;
+}
+bgp.network_route_map {
+prefix "198.51.100.0/24";
+route_map "mark";
+}"#,
     )
     .unwrap();
 

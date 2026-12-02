@@ -129,28 +129,62 @@ fn wait_log_all(path: &std::path::Path, needles: &[&str]) -> String {
 fn write_xp_config(path: &std::path::Path, outbound: bool, port: u16, key: &str) {
     let bgp = if outbound {
         format!(
-            "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\
-             local_address = \"192.0.2.1\"\nebgp_policy = \"accept-all\"\n\
-             networks = [\"203.0.113.0/24\"]\n\
-             exchange_plane = true\nexchange_plane_keys = [\"1:{key}\"]\n\n"
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             local_address \"192.0.2.1\";\n\
+             ebgp_policy \"accept-all\";\n\
+             networks [\"203.0.113.0/24\"];\n\
+             exchange_plane true;\n\
+             exchange_plane_keys [\"1:{key}\"];\n\
+             }}\n"
         )
     } else {
         format!(
-            "[bgp]\nlocal_as = 64513\npeer_as = 64512\nrouter_id = \"10.0.0.2\"\n\
-             listen_addr = \"127.0.0.1:{port}\"\n\
-             local_address = \"192.0.2.2\"\nebgp_policy = \"accept-all\"\n\
-             exchange_plane = true\nexchange_plane_keys = [\"1:{key}\"]\n\n"
+            "bgp {{\n\
+             local_as 64513;\n\
+             peer_as 64512;\n\
+             router_id \"10.0.0.2\";\n\
+             listen_addr \"127.0.0.1:{port}\";\n\
+             local_address \"192.0.2.2\";\n\
+             ebgp_policy \"accept-all\";\n\
+             exchange_plane true;\n\
+             exchange_plane_keys [\"1:{key}\"];\n\
+             }}\n"
         )
     };
-    let policy = "\
-        [[prefix-list]]\nname = \"all-v4\"\nprefix = \"0.0.0.0/0\"\nge = 0\nle = 32\npermit = true\n\n\
-        [[route-map]]\nname = \"pol\"\nentry = 10\nmatch_prefix = \"all-v4\"\npermit = true\n\n";
+    let policy = "prefix-list \"all-v4\" {\n\
+          prefix \"0.0.0.0/0\";\n\
+          ge 0;\n\
+          le 32;\n\
+          permit true;\n\
+        }\n\
+        \x20\n\
+        route-map \"pol\" {\n\
+          entry 10;\n\
+          match_prefix \"all-v4\";\n\
+          permit true;\n\
+        }\n\
+        ";
     let peer = if outbound {
-        format!("[[peer]]\nremote = \"127.0.0.1:{port}\"\nimport = \"pol\"\nexport = \"pol\"\n")
+        format!(
+            "peer {{\n\
+             remote \"127.0.0.1:{port}\";\n\
+             import \"pol\";\n\
+             export \"pol\";\n\
+             }}\n"
+        )
     } else {
         // The TCP source of the outbound peer on loopback is 127.0.0.1 —
         // the inbound matcher is fail-closed on the configured address.
-        "[[peer]]\naddress = \"127.0.0.1\"\nimport = \"pol\"\nexport = \"pol\"\n".to_string()
+        "peer {\n\
+          address \"127.0.0.1\";\n\
+          import \"pol\";\n\
+          export \"pol\";\n\
+        }\n\
+        "
+        .to_string()
     };
     std::fs::write(path, format!("{bgp}{policy}{peer}")).unwrap();
 }
@@ -165,8 +199,8 @@ fn exchange_plane_negotiates_and_records_flow() {
     let port_b = free_port();
     let dir = std::env::temp_dir().join(format!("lr-w63-flow-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let cfg_a = dir.join("a.toml");
-    let cfg_b = dir.join("b.toml");
+    let cfg_a = dir.join("daemon.lr");
+    let cfg_b = dir.join("daemon-b.lr");
     write_xp_config(&cfg_a, true, port_b, "alpha");
     write_xp_config(&cfg_b, false, port_b, "alpha");
 

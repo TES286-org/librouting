@@ -190,26 +190,27 @@ fn bfd_fast_fail_beats_hold_time() {
     // B listens and matches A by source address; its BFD session needs
     // A's address, which the implicit listen-mode peer cannot express —
     // an explicit inbound [[peer]] with `address` provides it.
-    let b_config =
-        std::env::temp_dir().join(format!("lr-daemon-bfd-b-{}.toml", std::process::id()));
+    let b_config = std::env::temp_dir().join(format!("lr-daemon-bfd-b-{}.lr", std::process::id()));
     std::fs::write(
         &b_config,
         format!(
-            "[bgp]\n\
-             local_as = 64513\n\
-             peer_as = 64512\n\
-             router_id = \"10.0.0.2\"\n\
-             listen_addr = \"{b_addr}:{b_port}\"\n\
-             local_address = \"{b_addr}\"\n\
-             hold_time = 60\n\
-             ebgp_policy = \"accept-all\"\n\
-             bfd = true\n\
-             bfd_min_tx_ms = 100\n\
-             bfd_min_rx_ms = 100\n\
-             bfd_multiplier = 3\n\n\
-             [[peer]]\n\
-             address = \"{a_addr}\"\n\
-             bfd = true\n"
+            "bgp {{\n\
+             local_as 64513;\n\
+             peer_as 64512;\n\
+             router_id \"10.0.0.2\";\n\
+             listen_addr \"{b_addr}:{b_port}\";\n\
+             local_address \"{b_addr}\";\n\
+             hold_time 60;\n\
+             ebgp_policy \"accept-all\";\n\
+             bfd true;\n\
+             bfd_min_tx_ms 100;\n\
+             bfd_min_rx_ms 100;\n\
+             bfd_multiplier 3;\n\
+             }}\n\
+             peer {{\n\
+             address \"{a_addr}\";\n\
+             bfd true;\n\
+             }}\n"
         ),
     )
     .expect("write b config");

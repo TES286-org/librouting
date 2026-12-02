@@ -172,88 +172,81 @@ fn spawn_receiver_topology(tag: &str, b_graceful_shutdown: bool) -> (Daemon, Dae
     let gs_line = if b_graceful_shutdown {
         String::new()
     } else {
-        "graceful_shutdown = false\n".to_string()
+        "graceful_shutdown false;\n".to_string()
     };
 
-    let cfg_a = std::env::temp_dir().join(format!("lr-gshut-{tag}-a.toml"));
+    let cfg_a = std::env::temp_dir().join(format!("lr-gshut-{tag}-a.lr"));
     std::fs::write(
         &cfg_a,
         format!(
-            r#"
-[bgp]
-local_as = 64512
-router_id = "10.0.0.1"
-listen_addr = "127.0.0.1:{port_a}"
-local_address = "192.0.2.1"
-networks = ["198.51.100.0/24"]
-
-[[filter]]
-name = "tag-gs"
-body = "bgp.communities += [ 65535:0 ];"
-
-[[peer]]
-address = "127.0.0.1"
-peer_as = 64513
-export_filter = "tag-gs"
-"#
+            r#"bgp {{
+local_as 64512;
+router_id "10.0.0.1";
+listen_addr "127.0.0.1:{port_a}";
+local_address "192.0.2.1";
+networks ["198.51.100.0/24"];
+}}
+filter "tag-gs" {{
+bgp.communities += [ 65535:0 ];
+}}
+peer {{
+address "127.0.0.1";
+peer_as 64513;
+export_filter "tag-gs";
+}}"#
         ),
     )
     .unwrap();
 
-    let cfg_c = std::env::temp_dir().join(format!("lr-gshut-{tag}-c.toml"));
+    let cfg_c = std::env::temp_dir().join(format!("lr-gshut-{tag}-c.lr"));
     std::fs::write(
         &cfg_c,
         format!(
-            r#"
-[bgp]
-local_as = 64514
-router_id = "10.0.0.3"
-listen_addr = "127.0.0.1:{port_c}"
-local_address = "192.0.2.3"
-networks = ["198.51.100.0/24"]
-
-[[route-map]]
-name = "export-all"
-entry = 10
-permit = true
-
-[[peer]]
-address = "127.0.0.1"
-peer_as = 64513
-export = "export-all"
-"#
+            r#"bgp {{
+local_as 64514;
+router_id "10.0.0.3";
+listen_addr "127.0.0.1:{port_c}";
+local_address "192.0.2.3";
+networks ["198.51.100.0/24"];
+}}
+route-map "export-all" {{
+entry 10;
+permit true;
+}}
+peer {{
+address "127.0.0.1";
+peer_as 64513;
+export "export-all";
+}}"#
         ),
     )
     .unwrap();
 
-    let cfg_b = std::env::temp_dir().join(format!("lr-gshut-{tag}-b.toml"));
+    let cfg_b = std::env::temp_dir().join(format!("lr-gshut-{tag}-b.lr"));
     std::fs::write(
         &cfg_b,
         format!(
-            r#"
-[bgp]
-local_as = 64513
-router_id = "10.0.0.2"
-local_address = "192.0.2.2"
-{gs_line}[[route-map]]
-name = "pass-all"
-entry = 10
-permit = true
-
-[[peer]]
-name = "from-a"
-remote = "127.0.0.1:{port_a}"
-peer_as = 64512
-import = "pass-all"
-export = "pass-all"
-
-[[peer]]
-name = "from-c"
-remote = "127.0.0.1:{port_c}"
-peer_as = 64514
-import = "pass-all"
-export = "pass-all"
-"#
+            r#"bgp {{
+local_as 64513;
+router_id "10.0.0.2";
+local_address "192.0.2.2";
+{gs_line}}}
+route-map "pass-all" {{
+entry 10;
+permit true;
+}}
+peer "from-a" {{
+remote "127.0.0.1:{port_a}";
+peer_as 64512;
+import "pass-all";
+export "pass-all";
+}}
+peer "from-c" {{
+remote "127.0.0.1:{port_c}";
+peer_as 64514;
+import "pass-all";
+export "pass-all";
+}}"#
         ),
     )
     .unwrap();
@@ -310,93 +303,84 @@ fn spawn_sender_topology(tag: &str, r_exempt_p: bool) -> (Daemon, Daemon, Daemon
     let port_r = free_port();
     let port_q = free_port();
     let override_line = if r_exempt_p {
-        "graceful_shutdown = false\n"
+        "graceful_shutdown false;\n"
     } else {
         ""
     };
 
-    let cfg_r = std::env::temp_dir().join(format!("lr-gshut-{tag}-r.toml"));
+    let cfg_r = std::env::temp_dir().join(format!("lr-gshut-{tag}-r.lr"));
     std::fs::write(
         &cfg_r,
         format!(
-            r#"
-[bgp]
-local_as = 64512
-router_id = "10.0.0.1"
-listen_addr = "127.0.0.1:{port_r}"
-local_address = "192.0.2.1"
-networks = ["198.51.100.0/24"]
-
-[[filter]]
-name = "tag-gs"
-body = "bgp.communities += [ 65535:0 ];"
-
-[[peer]]
-address = "127.0.0.1"
-peer_as = 64512
-export_filter = "tag-gs"
-{override_line}
-"#
+            r#"bgp {{
+local_as 64512;
+router_id "10.0.0.1";
+listen_addr "127.0.0.1:{port_r}";
+local_address "192.0.2.1";
+networks ["198.51.100.0/24"];
+}}
+filter "tag-gs" {{
+bgp.communities += [ 65535:0 ];
+}}
+peer {{
+address "127.0.0.1";
+peer_as 64512;
+export_filter "tag-gs";
+{override_line}}}"#
         ),
     )
     .unwrap();
 
-    let cfg_q = std::env::temp_dir().join(format!("lr-gshut-{tag}-q.toml"));
+    let cfg_q = std::env::temp_dir().join(format!("lr-gshut-{tag}-q.lr"));
     std::fs::write(
         &cfg_q,
         format!(
-            r#"
-[bgp]
-local_as = 64515
-router_id = "10.0.0.3"
-listen_addr = "127.0.0.1:{port_q}"
-local_address = "192.0.2.3"
-networks = ["198.51.100.0/24"]
-
-[[route-map]]
-name = "export-all"
-entry = 10
-permit = true
-
-[[peer]]
-address = "127.0.0.1"
-peer_as = 64512
-export = "export-all"
-"#
+            r#"bgp {{
+local_as 64515;
+router_id "10.0.0.3";
+listen_addr "127.0.0.1:{port_q}";
+local_address "192.0.2.3";
+networks ["198.51.100.0/24"];
+}}
+route-map "export-all" {{
+entry 10;
+permit true;
+}}
+peer {{
+address "127.0.0.1";
+peer_as 64512;
+export "export-all";
+}}"#
         ),
     )
     .unwrap();
 
-    let cfg_p = std::env::temp_dir().join(format!("lr-gshut-{tag}-p.toml"));
+    let cfg_p = std::env::temp_dir().join(format!("lr-gshut-{tag}-p.lr"));
     std::fs::write(
         &cfg_p,
         format!(
-            r#"
-[bgp]
-local_as = 64512
-router_id = "10.0.0.2"
-local_address = "192.0.2.2"
-graceful_shutdown = false
-
-[[route-map]]
-name = "pass-all"
-entry = 10
-permit = true
-
-[[peer]]
-name = "from-r"
-remote = "127.0.0.1:{port_r}"
-peer_as = 64512
-import = "pass-all"
-export = "pass-all"
-
-[[peer]]
-name = "from-q"
-remote = "127.0.0.1:{port_q}"
-peer_as = 64515
-import = "pass-all"
-export = "pass-all"
-"#
+            r#"bgp {{
+local_as 64512;
+router_id "10.0.0.2";
+local_address "192.0.2.2";
+graceful_shutdown false;
+}}
+route-map "pass-all" {{
+entry 10;
+permit true;
+}}
+peer "from-r" {{
+remote "127.0.0.1:{port_r}";
+peer_as 64512;
+import "pass-all";
+export "pass-all";
+}}
+peer "from-q" {{
+remote "127.0.0.1:{port_q}";
+peer_as 64515;
+import "pass-all";
+export "pass-all";
+}}"#
         ),
     )
     .unwrap();

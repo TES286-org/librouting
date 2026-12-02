@@ -130,15 +130,22 @@ fn shutdown_true_keeps_connector_passive() {
     wait_log_all(&b.log, &["listening on"]);
 
     // A: one [[peer]] entry, peer B marked shutdown = true.
-    let conf = dir.join("a.toml");
+    let conf = dir.join("daemon.lr");
     std::fs::write(
         &conf,
         format!(
-            "[bgp]\nlocal_as = 64512\nrouter_id = \"10.0.0.1\"\n\
-             local_address = \"192.0.2.1\"\nebgp_policy = \"accept-all\"\n\
-             networks = [\"203.0.113.0/24\"]\n\n\
-             [[peer]]\nname = \"b\"\nremote = \"127.0.0.1:{port_b}\"\n\
-             peer_as = 64513\nshutdown = true\n"
+            "bgp {{\n\
+             local_as 64512;\n\
+             router_id \"10.0.0.1\";\n\
+             local_address \"192.0.2.1\";\n\
+             ebgp_policy \"accept-all\";\n\
+             networks [\"203.0.113.0/24\"];\n\
+             }}\n\
+             peer \"b\" {{\n\
+             remote \"127.0.0.1:{port_b}\";\n\
+             peer_as 64513;\n\
+             shutdown true;\n\
+             }}\n"
         ),
     )
     .unwrap();
@@ -185,14 +192,22 @@ fn shutdown_true_refuses_inbound_syns() {
     std::fs::create_dir_all(&dir).unwrap();
     let port_a = 19201u16;
 
-    let conf = dir.join("a.toml");
+    let conf = dir.join("daemon.lr");
     std::fs::write(
         &conf,
         format!(
-            "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\
-             listen_addr = \"127.0.0.1:{port_a}\"\nebgp_policy = \"accept-all\"\n\
-             networks = [\"203.0.113.0/24\"]\n\n\
-             [[peer]]\nname = \"b\"\naddress = \"127.0.0.1\"\nshutdown = true\n"
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             listen_addr \"127.0.0.1:{port_a}\";\n\
+             ebgp_policy \"accept-all\";\n\
+             networks [\"203.0.113.0/24\"];\n\
+             }}\n\
+             peer \"b\" {{\n\
+             address \"127.0.0.1\";\n\
+             shutdown true;\n\
+             }}\n"
         ),
     )
     .unwrap();
@@ -267,15 +282,22 @@ fn shutdown_false_is_un_shutdown() {
     );
     wait_log_all(&b.log, &["listening on"]);
 
-    let conf = dir.join("a.toml");
+    let conf = dir.join("daemon.lr");
     std::fs::write(
         &conf,
         format!(
-            "[bgp]\nlocal_as = 64512\nrouter_id = \"10.0.0.1\"\n\
-             local_address = \"192.0.2.1\"\nebgp_policy = \"accept-all\"\n\
-             networks = [\"203.0.113.0/24\"]\n\n\
-             [[peer]]\nname = \"b\"\nremote = \"127.0.0.1:{port_b}\"\n\
-             peer_as = 64513\nshutdown = false\n"
+            "bgp {{\n\
+             local_as 64512;\n\
+             router_id \"10.0.0.1\";\n\
+             local_address \"192.0.2.1\";\n\
+             ebgp_policy \"accept-all\";\n\
+             networks [\"203.0.113.0/24\"];\n\
+             }}\n\
+             peer \"b\" {{\n\
+             remote \"127.0.0.1:{port_b}\";\n\
+             peer_as 64513;\n\
+             shutdown false;\n\
+             }}\n"
         ),
     )
     .unwrap();
