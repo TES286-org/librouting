@@ -935,10 +935,31 @@ fn sighup_moves_wildcard_listener_to_specific_same_port() {
 /// Linux-only: the listener's TCP-MD5 arming is a Linux socket
 /// option in librouting (the daemon fails closed at startup
 /// elsewhere), so the re-arm shape cannot be built on the other
-/// platforms.
+/// platforms. A Linux kernel built without `CONFIG_TCP_MD5SIG`
+/// (the self-hosted RISC-V CI runner) is in the same position:
+/// the probe at the top skips rather than watch the daemon fail
+/// closed and the test time out on a shape the kernel cannot host.
 #[cfg(target_os = "linux")]
 #[test]
 fn sighup_rearm_listener_on_same_address() {
+    // Probe the exact arming path the daemon takes at startup (a
+    // wildcard key installed through TCP_MD5SIG_EXT) before building
+    // the lab: on a kernel without TCP-MD5 the daemon exits at
+    // startup by design (fail closed — daemon.rs), so the re-arm
+    // could never be observed. The same `is_kernel_unsupported()`
+    // contract lr-osroute's own live MD5 tests use.
+    let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let probe_auth = lr_osroute::tcp_auth::TcpAuth::md5(b"kernel-probe").unwrap();
+    if let Err(e) = lr_osroute::tcp_auth::arm_listener(&probe, &probe_auth) {
+        assert!(
+            e.is_kernel_unsupported(),
+            "listener MD5 arming probe failed unexpectedly: {e}"
+        );
+        eprintln!("skipped (kernel): listener MD5 arming unavailable: {e}");
+        return;
+    }
+    drop(probe);
+
     let dir = std::env::temp_dir().join(format!("lr-daemon-pr-larm-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     // 18624: this file's own port (see `sighup_moves_the_listener`).

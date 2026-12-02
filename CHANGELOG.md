@@ -40,6 +40,54 @@ The filter-only fixture in `daemon_filter_diagnostics` names
 `filter` carries no `bgp {`-style header, so content detection cannot
 tell it from a BIRD filter file (the documented contract).
 
+The `daemon_metrics` D12.4 fixture is one of the converted configs: the
+file renamed by the test-suite batch above now really carries the DSL
+(`bgp { }` block, `filter "from-b" { … }` blocks, `peer "b" { }`) where
+the rename alone had left TOML content behind in a `.lr` name — content
+detection parsed it either way, but the fixture's label now tells the
+truth.
+
+### Fixed — the metrics lab survives a stolen probed port (issue #101)
+
+`free_port`'s probe → drop → rebind hand-off is racy under nextest's
+one-test-per-process parallelism: every daemon-spawning suite in the
+workspace probes the same ephemeral range, and on the shared RISC-V CI
+runner (where daemon startup takes seconds) a concurrent test stole a
+probed port between the probe and the daemon's bind — the daemon
+exited on `Address already in use` and the test failed its 15 s
+deadline with a diagnostic that blamed the daemon
+(`metrics_unknown_path_returns_404`, seen once on that runner). The
+daemon is right to exit (the operator asked for that exact port); the
+test is what must retry: the metrics suite now re-probes and respawns
+(bounded, 3 attempts) when the log carries the stolen-bind exit, and
+the D12.4 fixture's daemon A — whose metrics address rides inside the
+config file — gets the same retry through a rewritten config.
+
+### Fixed — the MD5 re-arm lab skips kernels without TCP-MD5 (issue #101)
+
+The self-hosted RISC-V CI runner's kernel is built without
+`CONFIG_TCP_MD5SIG` (`setsockopt(TCP_MD5SIG_EXT)` → `ENOPROTOOPT`), so
+the listener armed-identity lab (`sighup_rearm_listener_on_same_address`)
+could never run there: the daemon fails closed at startup by design and
+the test burned its whole 60 s deadline — the native RISC-V job has
+been red on `main` since the armed-identity batch landed. The lab now
+probes the exact arming path the daemon takes (a wildcard key through
+`TCP_MD5SIG_EXT`) and skips with a logged reason on kernels that lack
+it — the same `is_kernel_unsupported()` contract lr-osroute's own live
+MD5 tests use. Full-coverage kernels (every other CI target) still run
+the lab unchanged.
+
+### Fixed — the BFD fast-fail lab dumps both daemons' logs on failure (issue #192)
+
+The fast-fail wait in `daemon_bfd` used the plain deadline waiter while
+the bring-up waits already used the sibling-dumping variant (the issue
+#95 shape): a CI failure of the fast-fail phase — exactly the one-off
+seen on the x86 runner, where the BFD `Up -> Down` fired but the BGP
+session died on hold time instead (issue #192) — printed only A's log,
+losing B's frozen half of the picture. The wait now dumps B's log too,
+so the next occurrence separates a daemon-side BFD-linkage race from a
+transport one from the panic message alone.
+
 ### Fixed — one address, one spelling: IPv4-mapped IPv6 forms are
 canonicalized on both sides of every address comparison (issue #101)
 
