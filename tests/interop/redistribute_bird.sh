@@ -170,43 +170,46 @@ nsenter -t "$R2" -n "$BIRD" -c "$OUT/bird.conf" -s "$OUT/bird.ctl" -P "$OUT/bird
 sleep 1
 
 # --- lr-daemon: multi-protocol bgp,ospf + both redistribution pipes --
-cat >"$OUT/lr.toml" <<EOF
-protocols = ["bgp", "ospf"]
+cat >"$OUT/lr.lr" <<EOF
+protocol "bgp,ospf";
 
-[bgp]
-local_as = 64512
-peer_as = 64513
-router_id = "1.1.1.1"
-local_address = "10.99.1.1"
-ebgp_policy = "accept-all"
-# Non-privileged listener so the lab needs no root for BGP.
-listen_addr = "10.99.1.1:1179"
+bgp {
+    local_as 64512;
+    peer_as 64513;
+    router_id "1.1.1.1";
+    local_address "10.99.1.1";
+    ebgp_policy accept-all;
+    # Non-privileged listener so the lab needs no root for BGP.
+    listen_addr "10.99.1.1:1179";
+}
 
-[ospf]
-hello_interval = 1
-dead_interval = 4
-
-[[ospf.interface]]
-name = "veth0"
+ospf {
+    hello_interval 1;
+    dead_interval 4;
+    interface veth0 {
+    }
+}
 
 # Forward pipe: BGP routes (from BIRD) re-originated as OSPF
 # AS-external LSAs, gated by the allow-list.
-[[redistribute]]
-source = "bgp"
-target = "ospf"
-metric = 100
-allow = ["198.51.100.0/24"]
+redistribute {
+    source bgp;
+    target ospf;
+    metric 100;
+    allow ["198.51.100.0/24"];
+}
 
 # Reverse pipe: OSPF externals (BIRD's) re-originated into BGP.
-[[redistribute]]
-source = "ospf"
-target = "bgp"
-metric = 100
-allow = ["203.0.113.0/24"]
+redistribute {
+    source ospf;
+    target bgp;
+    metric 100;
+    allow ["203.0.113.0/24"];
+}
 EOF
 
 echo "== starting lr-daemon (r1: bgp,ospf + redistribution pipes) =="
-nsenter -t "$R1" -n "$BIN" --config "$OUT/lr.toml" --router-id 1.1.1.1 \
+nsenter -t "$R1" -n "$BIN" --config "$OUT/lr.lr" --router-id 1.1.1.1 \
     >"$OUT/lr.log" 2>&1 &
 LR_PID=$!
 

@@ -272,9 +272,10 @@ if [ $vty_ok -ne 0 ]; then
 fi
 
 echo "== starting lr1 (1.1.1.1, SRv6 originator, locator 2001:db8:a:1::/64) =="
-# The locator rides the TOML surface (the CLI flags are exercised by
-# the two-daemon FSM tests): O-flag + an SRH Max SL MSD limit + a §10
-# SID Structure split (32/16/16/0 — a /64 locator = block+node+function).
+# The locator rides the config-file surface (the CLI flags are
+# exercised by the two-daemon FSM tests): O-flag + an SRH Max SL MSD
+# limit + a §10 SID Structure split (32/16/16/0 — a /64 locator =
+# block+node+function).
 cat >"$OUT/r1.lr" <<'EOF'
 ospf {
     version v3;

@@ -1,9 +1,37 @@
 use super::*;
+use crate::daemon_config::parse_toml_subset;
 
 fn parse(toml: &str) -> DaemonConfig {
     let mut cfg = DaemonConfig::with_defaults();
     parse_toml_subset(toml, &mut cfg).expect("parse");
     cfg
+}
+
+/// The render path consumes the typed IR, so every frontend that
+/// reaches it renders the same XML. This pins the native `.lr`
+/// frontend against the TOML spelling of one babel config.
+#[test]
+fn dsl_frontend_renders_the_same_instance_data() {
+    let toml_cfg = parse(
+        "[babel]\nport = 6697\n\n[[babel.key]]\nsecret = \"one\"\nalgorithm = \"hmac-sha256\"\n",
+    );
+    let mut dsl_cfg = DaemonConfig::with_defaults();
+    crate::config_dsl::parse_dsl_text(
+        "babel {\n    port 6697;\n    key {\n        secret \"one\";\n        algorithm hmac-sha256;\n    }\n}\n",
+        None,
+        &mut dsl_cfg,
+    )
+    .expect("parse dsl");
+    assert_eq!(
+        render_babel(&toml_cfg).expect("render toml"),
+        render_babel(&dsl_cfg).expect("render dsl"),
+        "the two frontends must render the same ietf-babel instance data"
+    );
+    assert_eq!(
+        render_keychain(&toml_cfg).expect("render toml"),
+        render_keychain(&dsl_cfg).expect("render dsl"),
+        "the two frontends must render the same ietf-key-chain instance data"
+    );
 }
 
 const ONE_KEY: &str = "[[babel.key]]\nsecret = \"foobar\"\nalgorithm = \"hmac-sha256\"\n";

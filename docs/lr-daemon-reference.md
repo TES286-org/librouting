@@ -37,8 +37,8 @@ Exit codes differ per subcommand, which matters in scripts:
 
 `yang render` is the odd one out: unlike `config check` and
 `config to-dsl` it uses exit 2 for a config it cannot render, and it
-accepts only the deprecated TOML subset — there is no `--dialect`
-and no `.lr` input.
+takes no `--dialect` flag — the dialect is auto-detected (`.lr`,
+TOML, BIRD, FRR) through the shared loader.
 
 A daemon that stops because a sibling engine died in a protocol
 combination returns that engine's exit code; an engine aborted *by* a

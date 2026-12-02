@@ -28,10 +28,10 @@
 #                    jobs that must not regress the data plane.
 #   5. TEARDOWN       r1's death withdraws the route from r3 via r2.
 #
-# The transit router uses the [[peer]] TOML form (two inbound peers
-# matched by source address) — the legacy single-peer flags cannot
-# express it, and this exercises the multi-peer config path that the
-# daemon_multi_peer.rs Rust tests pin on loopback.
+# The transit router uses the peer-block config form (two inbound
+# peers matched by source address) — the legacy single-peer flags
+# cannot express it, and this exercises the multi-peer config path
+# that the daemon_multi_peer.rs Rust tests pin on loopback.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 

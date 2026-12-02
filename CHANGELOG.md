@@ -33,7 +33,8 @@ purpose: the deprecation-notice tests (the TOML dialect's own
 behaviour), the `config to-dsl` converter fixtures (TOML is their
 input), the shipped-template checks, the deliberate TOML-surface twins
 (`daemon_bgpls`, `daemon_multi_protocol`, `daemon_ospf_auth`) and the
-yang fixtures (`lr-daemon yang render` parses TOML only).
+yang fixtures (which `yang render` read in TOML only until the entry
+below taught it the shared loader).
 
 The filter-only fixture in `daemon_filter_diagnostics` names
 `--config-dialect lr` explicitly — a `.lr` file whose first block is a
@@ -46,6 +47,29 @@ file renamed by the test-suite batch above now really carries the DSL
 the rename alone had left TOML content behind in a `.lr` name — content
 detection parsed it either way, but the fixture's label now tells the
 truth.
+
+### Changed — the interop labs generate their lr configs in the native
+`.lr` dialect, and `yang render` reads it (issue #101)
+
+The BIRD/FRR-facing interop labs under `tests/interop/` wrote their
+lr-daemon configurations as TOML heredocs — the same debt the Rust
+test-suite migration closed. Every generated config now writes the
+DSL: the aggregate, blackhole, damping, RFC 8212 (both reference
+daemons), transit, OSPF (v2 broadcast, v3 plain/broadcast/E-LSA/End.X/
+LAN-End.X, the two FRR OSPFv3 labs, SR/SR-adjacency/SR-FRR),
+redistribute, RTR and yang labs, plus the three configs that rode the
+`.conf` name with `--config-dialect toml` forced (the Babel multi-NIC
+and multihop middle boxes, the filter-DSL BIRD lab) — the native
+`babel {` / `bgp {` block headers detect cleanly, so the forcing (and
+its false-positive workaround comment) is gone. The filter-DSL lab
+additionally drops its `\"`-escaping dance: the DSL `filter NAME { }`
+block captures the body verbatim.
+
+`lr-daemon yang render` loads through the shared dialect-aware loader
+(`compat::load_config_text`) instead of the TOML-only parse, so the
+native `.lr` dialect — and the BIRD/FRR adoption inputs — reach the
+same typed IR and render the same instance data; a regression test
+pins the TOML and `.lr` spellings to byte-identical XML.
 
 ### Fixed — the metrics lab survives a stolen probed port (issue #101)
 

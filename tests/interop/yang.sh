@@ -65,21 +65,22 @@ for m in ietf-babel@2024-10-10.yang ietf-key-chain@2017-06-15.yang; do
 done
 echo "PASS: phase 1 — shipped ietf-babel + ietf-key-chain modules parse"
 
-cat >"$OUT/cfg.toml" <<'EOF'
-[babel]
-port = 6697
-
-[[babel.key]]
-secret = "one"
-algorithm = "hmac-sha256"
-
-[[babel.key]]
-secret = "two"
-algorithm = "blake2s"
+cat >"$OUT/cfg.lr" <<'EOF'
+babel {
+    port 6697;
+    key {
+        secret "one";
+        algorithm hmac-sha256;
+    }
+    key {
+        secret "two";
+        algorithm blake2s;
+    }
+}
 EOF
 
 # --- phase 2: ietf-babel instance data validates ---
-"$BIN" yang render "$OUT/cfg.toml" --model babel >"$OUT/babel.xml"
+"$BIN" yang render "$OUT/cfg.lr" --model babel >"$OUT/babel.xml"
 $YLP -i "$OUT/ietf-babel@2024-10-10.yang" -t config "$OUT/babel.xml" >/dev/null
 grep -q "babel:hmac-sha256" "$OUT/babel.xml"
 grep -q "babel:blake2s" "$OUT/babel.xml"
@@ -87,19 +88,22 @@ grep -q "b25l" "$OUT/babel.xml" # base64("one")
 echo "PASS: phase 2 — ietf-babel instance data validates (libyang)"
 
 # --- phase 3: ietf-key-chain instance data validates ---
-"$BIN" yang render "$OUT/cfg.toml" --model keychain >"$OUT/kc.xml" 2>"$OUT/kc.err" \
+"$BIN" yang render "$OUT/cfg.lr" --model keychain >"$OUT/kc.xml" 2>"$OUT/kc.err" \
     && FAIL=0 || FAIL=$?
 if [ "$FAIL" = 0 ]; then
     echo "FAIL: blake2s key accepted in the key-chain view (must fail closed)"
     exit 1
 fi
 # Render with only the hmac key for the positive view.
-cat >"$OUT/cfg_hmac.toml" <<'EOF'
-[[babel.key]]
-secret = "one"
-algorithm = "hmac-sha256"
+cat >"$OUT/cfg_hmac.lr" <<'EOF'
+babel {
+    key {
+        secret "one";
+        algorithm hmac-sha256;
+    }
+}
 EOF
-"$BIN" yang render "$OUT/cfg_hmac.toml" --model keychain >"$OUT/kc.xml"
+"$BIN" yang render "$OUT/cfg_hmac.lr" --model keychain >"$OUT/kc.xml"
 $YLP -i "$OUT/ietf-key-chain@2017-06-15.yang" -t config "$OUT/kc.xml" >/dev/null
 grep -q "key-chain:hmac-sha-256" "$OUT/kc.xml"
 grep -q "send-accept-lifetime" "$OUT/kc.xml"

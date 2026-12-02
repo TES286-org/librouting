@@ -1,4 +1,4 @@
-//! `lr yang render <config.toml>` — emit XML instance data for the Babel
+//! `lr yang render <config>` — emit XML instance data for the Babel
 //! subset of a librouting daemon configuration, conforming to the
 //! standards-track YANG data models shipped in `yang/`:
 //!
@@ -23,7 +23,7 @@
 use std::fs;
 use std::process::ExitCode;
 
-use crate::daemon_config::{parse_toml_subset, DaemonConfig};
+use crate::daemon_config::DaemonConfig;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum YangModel {
@@ -279,7 +279,10 @@ pub(crate) fn render(cfg: &DaemonConfig, model: YangModel) -> Result<String, Str
     }
 }
 
-/// `lr-daemon yang render <config.toml> [--model babel|keychain|all]`
+/// `lr-daemon yang render <config> [--model babel|keychain|all]` —
+/// the config goes through the shared loader, so the native `.lr`
+/// dialect, the TOML subset and the BIRD / FRR adoption inputs all
+/// reach the same typed IR.
 pub(crate) fn cmd_yang(rest: &[String]) -> ExitCode {
     let mut args = rest;
     if args.first().map(|s| s.as_str()) == Some("render") {
@@ -310,7 +313,7 @@ pub(crate) fn cmd_yang(rest: &[String]) -> ExitCode {
         }
     }
     let Some(path) = path else {
-        eprintln!("error: missing <config.toml>");
+        eprintln!("error: missing <config>");
         print_usage();
         return ExitCode::from(2);
     };
@@ -323,7 +326,10 @@ pub(crate) fn cmd_yang(rest: &[String]) -> ExitCode {
         }
     };
     let mut cfg = DaemonConfig::with_defaults();
-    if let Err(e) = parse_toml_subset(&text, &mut cfg) {
+    // The native dialect's `include` directives resolve relative to
+    // the config's own path, so the loader gets the real source pair.
+    let source = Some((path, std::path::Path::new(path)));
+    if let Err(e) = crate::compat::load_config_text(&text, None, source, &mut cfg) {
         eprintln!("error: {path}: {e}");
         return ExitCode::from(2);
     }
@@ -344,14 +350,17 @@ pub(crate) fn cmd_yang(rest: &[String]) -> ExitCode {
 }
 
 fn print_usage() {
-    println!("usage: lr yang render <config.toml> [--model babel|keychain|all]");
+    println!("usage: lr yang render <config> [--model babel|keychain|all]");
     println!();
-    println!("Render the Babel subset of a librouting daemon TOML config as");
+    println!("Render the Babel subset of a librouting daemon config as");
     println!("XML instance data conforming to the YANG models in yang/:");
     println!("  babel     ietf-babel (RFC 9647): enable, constants, mac-key-set");
     println!("  keychain  ietf-key-chain (RFC 8177): the same keys as a key chain");
     println!("            (blake2s keys are rejected: no RFC 8177 identity exists)");
     println!("  all       both, wrapped in a NETCONF <config> element (default)");
+    println!();
+    println!("The config dialect is auto-detected (.lr, TOML, BIRD, FRR);");
+    println!("there is no --dialect flag.");
 }
 
 #[cfg(test)]
