@@ -149,6 +149,34 @@ pub unsafe extern "C" fn lr_ip_addr_to_ipv4_mapped(
     )
 }
 
+/// Convert an IPv4-mapped IPv6 address (RFC 4291 §2.5.5.2:
+/// `::ffff:a.b.c.d`) back to the plain IPv4 address it carries — the
+/// inverse of [`lr_ip_addr_to_ipv4_mapped`]. The Rust API is named
+/// `IpAddr::to_ipv4_unmapped`. Only the mapped form converts: the
+/// deprecated IPv4-compatible form (`::a.b.c.d`) and every other
+/// IPv6 value return NULL, as does a NULL handle.
+///
+/// # Safety
+/// `a` must be a valid handle.
+#[no_mangle]
+pub unsafe extern "C" fn lr_ip_addr_to_ipv4_unmapped(
+    a: *const lr_core::addr::IpAddr,
+) -> *mut lr_core::addr::IpAddr {
+    guarded(
+        || unsafe {
+            if a.is_null() {
+                return std::ptr::null_mut();
+            }
+            let addr = unsafe { &*a };
+            match addr.to_ipv4_unmapped() {
+                Some(v4) => Box::into_raw(Box::new(v4)),
+                None => std::ptr::null_mut(),
+            }
+        },
+        std::ptr::null_mut(),
+    )
+}
+
 // ---- Asn readers ----
 
 /// Read the 32-bit AS value.
@@ -507,6 +535,49 @@ mod tests {
             std::ptr::null_mut()
         );
         unsafe { lr_ip_addr_free(a as *mut _) };
+    }
+
+    #[test]
+    fn ffi_ip_addr_to_ipv4_unmapped_inverts_the_mapping() {
+        let bytes = [10u8, 0, 0, 1];
+        let a = unsafe { lr_ip_addr_from_v4_bytes(bytes.as_ptr()) };
+        let mapped = unsafe { lr_ip_addr_to_ipv4_mapped(a) };
+        assert!(!mapped.is_null());
+        let back = unsafe { lr_ip_addr_to_ipv4_unmapped(mapped) };
+        assert!(
+            !back.is_null(),
+            "a mapped input must produce a plain IPv4 output"
+        );
+        match unsafe { &*back } {
+            IpAddr::V4(b) => assert_eq!(b, &[10, 0, 0, 1]),
+            IpAddr::V6(_) => panic!("expected V4 output, got V6"),
+        }
+        unsafe {
+            lr_ip_addr_free(a as *mut _);
+            lr_ip_addr_free(mapped as *mut _);
+            lr_ip_addr_free(back as *mut _);
+        }
+    }
+
+    #[test]
+    fn ffi_ip_addr_to_ipv4_unmapped_returns_null_for_non_mapped() {
+        // A plain IPv4 address is not mapped onto itself.
+        let bytes = [10u8, 0, 0, 1];
+        let a = unsafe { lr_ip_addr_from_v4_bytes(bytes.as_ptr()) };
+        assert_eq!(
+            unsafe { lr_ip_addr_to_ipv4_unmapped(a) },
+            std::ptr::null_mut()
+        );
+        unsafe { lr_ip_addr_free(a as *mut _) };
+        // The deprecated IPv4-compatible form (::a.b.c.d) is not the
+        // mapped form and must not convert.
+        let compat = [0u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 1];
+        let b = unsafe { lr_ip_addr_from_v6_bytes(compat.as_ptr()) };
+        assert_eq!(
+            unsafe { lr_ip_addr_to_ipv4_unmapped(b) },
+            std::ptr::null_mut()
+        );
+        unsafe { lr_ip_addr_free(b as *mut _) };
     }
 
     #[test]

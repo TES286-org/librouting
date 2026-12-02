@@ -3367,4 +3367,35 @@ mod inbound_peer_match_tests {
             .expect("the remote host must claim fe80::1");
         assert_eq!(matched.label(), "[fe80::1%eth0]:179");
     }
+
+    /// A dual-stack IPv6 listener reports IPv4 endpoints in the
+    /// IPv4-mapped form; the canonicalized source must match a peer
+    /// configured as the plain IPv4 address. Pre-fix the mapped source
+    /// matched nothing and the gate refused the connection.
+    #[test]
+    fn mapped_ipv4_source_matches_plain_ipv4_peer() {
+        let entries = vec![entry(Some("192.0.2.7:179"), None)];
+        let mapped = std::net::IpAddr::V6("::ffff:192.0.2.7".parse().unwrap());
+        let matched = match_inbound_peer(&entries, mapped)
+            .expect("a mapped IPv4 source must claim the plain IPv4 peer");
+        assert_eq!(matched.label(), "192.0.2.7:179");
+    }
+
+    /// A peer spelled in the mapped form still matches through
+    /// `expected_peer_ip`: the expected address canonicalizes just
+    /// like the source, so both spellings of one address claim each
+    /// other's connections. A true IPv6 source stays a different
+    /// address and claims nothing.
+    #[test]
+    fn mapped_spelled_peer_matches_through_canonical_expected() {
+        let entries = vec![entry(Some("::ffff:192.0.2.7"), None)];
+        let plain = std::net::IpAddr::V4("192.0.2.7".parse().unwrap());
+        let matched = match_inbound_peer(&entries, plain)
+            .expect("the canonicalized expected address must claim the plain source");
+        assert_eq!(matched.label(), "::ffff:192.0.2.7");
+        assert!(
+            match_inbound_peer(&entries, v6("2001:db8::7")).is_err(),
+            "a true IPv6 source is a different address"
+        );
+    }
 }

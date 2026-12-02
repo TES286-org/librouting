@@ -122,11 +122,16 @@ const LO_IF_INDEX: u32 = 1;
 /// peer that stopped reading cannot stall daemon exit.
 const FINAL_FLUSH_WRITE_TIMEOUT: Duration = Duration::from_millis(500);
 
-/// Parse an address literal (`A.B.C.D`, `2001:db8::1`, `[::1]`).
+/// Parse an address literal (`A.B.C.D`, `2001:db8::1`, `[::1]`). The
+/// result is canonical: an IPv4-mapped IPv6 spelling yields the plain
+/// IPv4 address, so configured addresses live in the same space as
+/// the kernel-reported addresses [`normalize_v6`] canonicalizes —
+/// a `::ffff:`-spelled transport or targeted peer matches the plain
+/// IPv4 endpoint the socket layer reports for it.
 fn parse_addr(s: &str) -> Option<IpAddr> {
     use std::str::FromStr;
     let trimmed = s.trim_start_matches('[').trim_end_matches(']');
-    IpAddr::from_str(trimmed).ok()
+    IpAddr::from_str(trimmed).ok().map(|ip| ip.canonical())
 }
 
 /// Map a v4-mapped IPv6 address (`::ffff:a.b.c.d` — what a dual-stack

@@ -17,6 +17,36 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — one address, one spelling: IPv4-mapped IPv6 forms are
+canonicalized on both sides of every address comparison (issue #101)
+
+An address spelled `::ffff:192.0.2.7` and the same address spelled
+`192.0.2.7` were two different values end to end. A peer configured
+in the mapped form never matched the plain IPv4 source the kernel
+reports on a dedicated IPv4 listener; a peer configured as plain IPv4
+never matched a connection accepted through a dual-stack `[::]`
+listener, where the kernel reports IPv4 endpoints as
+`::ffff:a.b.c.d` — both shapes were refused with "no configured peer
+matches". BFD discovery matched by raw source address and had the
+same two blind spots, and the two spellings counted as different
+peers to the reload's textual diff, so switching spelling bounced the
+session for what is not a configuration change.
+
+`lr-core::addr::IpAddr` gains `to_ipv4_unmapped`/`canonical` (the
+exact inverse of `to_ipv4_mapped`: only the RFC 4291 §2.5.5.2 mapped
+form converts — the deprecated IPv4-compatible form does not), and the
+canonical form is now stored and compared at every trust boundary:
+the configuration layer rewrites the mapped spelling when
+`remote`/`address`/`local_address`/`local_address_v6`/`listen_addr`,
+the LDP transport and targeted-peer addresses and static-route
+`next_hop` are stored (both frontends lower through the same
+dispatch, so TOML and `.lr` files cannot drift), the inbound gate
+canonicalizes the kernel-reported source before matching, BFD
+canonicalizes the datagram source before the discovery match, and the
+LDP config parser canonicalizes alongside the runtime `normalize_v6`
+the socket layer already applied. Every other spelling — hex case,
+long forms, `%zone` suffixes, hostnames — passes through verbatim.
+
 ### Fixed — the listener's armed identity is one unit across a reload:
 GTSM re-arms, a failed replacement restores what served, heterogeneous
 auth refuses (issue #101)

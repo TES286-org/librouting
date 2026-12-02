@@ -2680,6 +2680,29 @@ int main() {
         check(!static_cast<bool>(mapped), "to_ipv4_mapped returns null for V6 input");
     }
 
+    // BoxedIpAddr — to_ipv4_unmapped inverts to_ipv4_mapped, and only
+    // the mapped form converts (the deprecated IPv4-compatible form
+    // and plain V4 return an empty handle).
+    {
+        auto a = make_boxed_ipv4({10, 0, 0, 1});
+        auto mapped = ip_addr_to_ipv4_mapped(a);
+        auto back = ip_addr_to_ipv4_unmapped(mapped);
+        check(static_cast<bool>(back), "to_ipv4_unmapped returns non-null for mapped input");
+        check(!ip_addr_is_ipv4_mapped_ipv6(back), "unmapped result is plain IPv4");
+        check(!static_cast<bool>(ip_addr_to_ipv4_unmapped(a)),
+              "to_ipv4_unmapped returns null for plain V4 input");
+        // The deprecated IPv4-compatible form (::a.b.c.d) is not the
+        // mapped form and must not convert.
+        std::array<std::uint8_t, 16> compat{};
+        compat[12] = 10;
+        compat[13] = 0;
+        compat[14] = 0;
+        compat[15] = 1;
+        auto c = make_boxed_ipv6(compat);
+        check(!static_cast<bool>(ip_addr_to_ipv4_unmapped(c)),
+              "to_ipv4_unmapped returns null for the IPv4-compatible form");
+    }
+
     // BoxedIpAddr — make_boxed_ip_from_bytes dispatch.
     {
         auto a = make_boxed_ip_from_bytes({10, 0, 0, 1});

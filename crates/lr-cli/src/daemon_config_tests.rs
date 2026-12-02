@@ -3628,3 +3628,123 @@ fn peer_template_inherits_capability_block() {
     assert_eq!(peer.software_version.as_deref(), Some("lr/2.0"));
     assert_eq!(peer.bfd_strict_mode, Some(true));
 }
+
+// ---- IPv4-mapped IPv6 spelling canonicalization ----
+
+/// `normalize_addr_value` rewrites only the IPv4-mapped form; every
+/// other value — plain IPv4, true IPv6, a hostname, a zone, hex case
+/// and long forms — passes through verbatim so the rewrite can never
+/// surprise an operator's spelling.
+#[test]
+fn normalize_addr_value_rewrites_only_the_mapped_form() {
+    // The mapped form, in every shape a config value can carry.
+    assert_eq!(normalize_addr_value("::ffff:192.0.2.1"), "192.0.2.1");
+    assert_eq!(
+        normalize_addr_value("::ffff:192.0.2.1:1179"),
+        "192.0.2.1:1179"
+    );
+    assert_eq!(
+        normalize_addr_value("[::ffff:192.0.2.1]:1179"),
+        "[192.0.2.1]:1179"
+    );
+    assert_eq!(normalize_addr_value("[::ffff:192.0.2.1]"), "[192.0.2.1]");
+    // The long spelling of the same mapped address rewrites too.
+    assert_eq!(
+        normalize_addr_value("0:0:0:0:0:ffff:192.0.2.1"),
+        "192.0.2.1"
+    );
+    // Everything else is verbatim.
+    assert_eq!(normalize_addr_value("192.0.2.1"), "192.0.2.1");
+    assert_eq!(normalize_addr_value("192.0.2.1:1179"), "192.0.2.1:1179");
+    assert_eq!(normalize_addr_value("fe80::1"), "fe80::1");
+    assert_eq!(normalize_addr_value("fe80::1%eth0"), "fe80::1%eth0");
+    assert_eq!(
+        normalize_addr_value("[fe80::1%eth0]:1179"),
+        "[fe80::1%eth0]:1179"
+    );
+    assert_eq!(normalize_addr_value("2001:DB8::1"), "2001:DB8::1");
+    // The deprecated IPv4-compatible form is NOT the mapped form.
+    assert_eq!(normalize_addr_value("::192.0.2.1"), "::192.0.2.1");
+    // Hostnames and junk pass through untouched.
+    assert_eq!(normalize_addr_value("peer.example:179"), "peer.example:179");
+    assert_eq!(normalize_addr_value("not an address"), "not an address");
+}
+
+/// Every address-valued key stores the canonical spelling, so the two
+/// spellings of one address can never become two peers, two listeners
+/// or a spurious reload diff.
+#[test]
+fn address_keys_store_the_canonical_spelling() {
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset(
+        "[bgp]\nlisten_addr = \"[::ffff:127.0.0.1]:1179\"\n\
+         local_address = \"::ffff:127.0.0.1\"\n\
+         local_address_v6 = \"::1\"\n\n\
+         [[peer]]\nremote = \"::ffff:192.0.2.7:179\"\npeer_as = 64513\n\
+         local_address = \"::ffff:192.0.2.1\"\n\n\
+         [[static.route]]\nprefix = \"192.0.2.0/24\"\n\
+         next_hop = \"::ffff:192.0.2.8\"\n\n\
+         [[ldp.targeted]]\naddress = \"::ffff:192.0.2.9\"\n",
+        &mut cfg,
+    )
+    .unwrap();
+    assert_eq!(cfg.listen_addr.as_deref(), Some("[127.0.0.1]:1179"));
+    assert_eq!(cfg.local_address.as_deref(), Some("127.0.0.1"));
+    assert_eq!(cfg.local_address_v6.as_deref(), Some("::1"));
+    assert_eq!(cfg.peers[0].remote.as_deref(), Some("192.0.2.7:179"));
+    assert_eq!(cfg.peers[0].local_address.as_deref(), Some("192.0.2.1"));
+    assert_eq!(cfg.static_routes[0].next_hop.as_deref(), Some("192.0.2.8"));
+    assert_eq!(cfg.ldp_targeted[0].address.as_deref(), Some("192.0.2.9"));
+}
+
+/// The DSL frontend lowers through the same dispatch, so a mapped
+/// spelling in a `.lr` file stores the same canonical IR — the two
+/// frontends cannot drift on the canonical form.
+#[test]
+fn dsl_address_keys_store_the_same_canonical_spelling() {
+    let mut toml_cfg = DaemonConfig::with_defaults();
+    parse_toml_subset(
+        "[bgp]\nlocal_as = 64512\nlisten_addr = \"[::ffff:127.0.0.1]:1179\"\n\n\
+         [[peer]]\nremote = \"::ffff:192.0.2.7:179\"\npeer_as = 64513\n",
+        &mut toml_cfg,
+    )
+    .unwrap();
+    let mut dsl_cfg = DaemonConfig::with_defaults();
+    crate::config_dsl::parse_dsl_text(
+        "bgp {\n  local_as 64512;\n  listen_addr \"[::ffff:127.0.0.1]:1179\";\n}\n\
+         peer \"p\" {\n  remote \"::ffff:192.0.2.7:179\";\n  peer_as 64513;\n}\n",
+        None,
+        &mut dsl_cfg,
+    )
+    .unwrap();
+    assert_eq!(toml_cfg.listen_addr, dsl_cfg.listen_addr);
+    // The DSL peer block carries a name; the address fields are the
+    // comparison target here.
+    assert_eq!(
+        toml_cfg.peers[0].remote, dsl_cfg.peers[0].remote,
+        "the two frontends must store the same canonical remote"
+    );
+    assert_eq!(toml_cfg.peers[0].peer_as, dsl_cfg.peers[0].peer_as);
+    assert_eq!(dsl_cfg.listen_addr.as_deref(), Some("[127.0.0.1]:1179"));
+    assert_eq!(dsl_cfg.peers[0].remote.as_deref(), Some("192.0.2.7:179"));
+}
+
+/// A mapped-spelled peer and a plain-spelled peer are the same peer:
+/// the reload's textual diff must not bounce the session when an
+/// operator switches spelling.
+#[test]
+fn mapped_and_plain_spellings_are_one_peer() {
+    let mut mapped = DaemonConfig::with_defaults();
+    parse_toml_subset(
+        "[bgp]\nlocal_as = 64512\n\n[[peer]]\nremote = \"::ffff:192.0.2.7:179\"\npeer_as = 64513\n",
+        &mut mapped,
+    )
+    .unwrap();
+    let mut plain = DaemonConfig::with_defaults();
+    parse_toml_subset(
+        "[bgp]\nlocal_as = 64512\n\n[[peer]]\nremote = \"192.0.2.7:179\"\npeer_as = 64513\n",
+        &mut plain,
+    )
+    .unwrap();
+    assert_eq!(mapped.peers, plain.peers);
+}

@@ -466,3 +466,112 @@ fn per_peer_import_filter_does_not_affect_other_peers() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A peer spelled in the IPv4-mapped form (`::ffff:127.0.0.1`) is the
+/// same peer as the plain spelling: the config layer stores the
+/// canonical form, so an inbound IPv4 connection from 127.0.0.1 must
+/// be claimed and reach Established. Pre-fix the mapped spelling
+/// expected an IPv6 source and every IPv4 connection was rejected
+/// with "no configured peer matches".
+#[test]
+fn mapped_peer_spelling_matches_ipv4_inbound() {
+    let dir = std::env::temp_dir().join(format!("lr-daemon-mp-mapped-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // 18801: this test's own port (see the isolation note on
+    // `unmatched_inbound_connection_is_rejected`).
+    let port_a = 18801u16;
+
+    // The peer address is spelled in the IPv4-mapped form; the
+    // inbound gate must canonicalize it onto the plain IPv4 source.
+    let conf = dir.join("a.toml");
+    std::fs::write(
+        &conf,
+        format!(
+            "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\
+             listen_addr = \"127.0.0.1:{port_a}\"\n\n\
+             [[peer]]\nname = \"b\"\naddress = \"::ffff:127.0.0.1\"\n"
+        ),
+    )
+    .unwrap();
+    let a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "mapped-a");
+    wait_log_all(&a.log, &["listening on"]);
+
+    // B dials over plain IPv4 loopback.
+    let b = Daemon::spawn(
+        &[
+            "--local-as",
+            "64513",
+            "--peer-as",
+            "64512",
+            "--router-id",
+            "10.0.0.2",
+            "--peer",
+            &format!("127.0.0.1:{port_a}"),
+        ],
+        "mapped-b",
+    );
+
+    wait_log_all(&a.log, &["Established"]);
+    wait_log_all(&b.log, &["Established"]);
+    let a_text = std::fs::read_to_string(&a.log).unwrap_or_default();
+    assert!(
+        !a_text.contains("no configured peer matches"),
+        "the mapped spelling must claim the plain IPv4 source; log:\n{a_text}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A dual-stack wildcard listener (`[::]:port`) reports IPv4 peers in
+/// the IPv4-mapped form; the inbound gate must canonicalize the
+/// kernel-reported source onto the plain-IPv4 configured peer.
+/// Pre-fix a v4-configured peer never matched a connection accepted
+/// through the IPv6 listener.
+#[test]
+fn dual_stack_listener_matches_ipv4_inbound() {
+    let dir = std::env::temp_dir().join(format!("lr-daemon-mp-dualstack-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // 18802: this test's own port (see the isolation note on
+    // `unmatched_inbound_connection_is_rejected`).
+    let port_a = 18802u16;
+
+    // A listens on the dual-stack wildcard: the kernel accepts the
+    // IPv4 handshake and reports the source as ::ffff:127.0.0.1.
+    let conf = dir.join("a.toml");
+    std::fs::write(
+        &conf,
+        format!(
+            "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\
+             listen_addr = \"[::]:{port_a}\"\n\n\
+             [[peer]]\nname = \"b\"\naddress = \"127.0.0.1\"\n"
+        ),
+    )
+    .unwrap();
+    let a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "dual-a");
+    wait_log_all(&a.log, &["listening on"]);
+
+    let b = Daemon::spawn(
+        &[
+            "--local-as",
+            "64513",
+            "--peer-as",
+            "64512",
+            "--router-id",
+            "10.0.0.2",
+            "--peer",
+            &format!("127.0.0.1:{port_a}"),
+        ],
+        "dual-b",
+    );
+
+    wait_log_all(&a.log, &["Established"]);
+    wait_log_all(&b.log, &["Established"]);
+    let a_text = std::fs::read_to_string(&a.log).unwrap_or_default();
+    assert!(
+        !a_text.contains("no configured peer matches"),
+        "the mapped source the dual-stack listener reports must claim the \
+         plain-IPv4 peer; log:\n{a_text}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

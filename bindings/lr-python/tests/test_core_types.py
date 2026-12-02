@@ -159,6 +159,27 @@ def test_boxed_ip_addr_to_ipv4_mapped_returns_none_for_v6():
     a.close()
 
 
+def test_boxed_ip_addr_to_ipv4_unmapped_inverts_the_mapping():
+    a = BoxedIpAddr.from_v4_bytes(bytes([10, 0, 0, 1]))
+    mapped = a.to_ipv4_mapped()
+    back = mapped.to_ipv4_unmapped()
+    assert back is not None
+    assert not back.is_ipv4_mapped_ipv6
+    back.close()
+    mapped.close()
+    # A plain IPv4 address is not mapped onto itself.
+    assert a.to_ipv4_unmapped() is None
+    a.close()
+
+
+def test_boxed_ip_addr_to_ipv4_unmapped_rejects_non_mapped_v6():
+    # The deprecated IPv4-compatible form (::a.b.c.d) is not the
+    # mapped form and must not convert.
+    a = BoxedIpAddr.from_v6_bytes(bytes(12) + bytes([10, 0, 0, 1]))
+    assert a.to_ipv4_unmapped() is None
+    a.close()
+
+
 def test_boxed_ip_addr_from_bytes_dispatch():
     a = BoxedIpAddr.from_bytes(bytes([10, 0, 0, 1]))
     a.close()

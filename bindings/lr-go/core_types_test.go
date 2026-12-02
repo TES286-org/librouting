@@ -201,6 +201,42 @@ func TestBoxedIpAddrToIPv4MappedReturnsNilForV6(t *testing.T) {
 	}
 }
 
+func TestBoxedIpAddrToIPv4UnmappedInvertsTheMapping(t *testing.T) {
+	a, err := NewBoxedIPv4([4]byte{10, 0, 0, 1})
+	if err != nil {
+		t.Fatalf("NewBoxedIPv4: %v", err)
+	}
+	defer a.Close()
+	mapped := a.ToIPv4Mapped()
+	if mapped == nil {
+		t.Fatalf("expected mapped, got nil")
+	}
+	defer mapped.Close()
+	back := mapped.ToIPv4Unmapped()
+	if back == nil {
+		t.Fatalf("expected unmapped, got nil")
+	}
+	defer back.Close()
+	if back.IsIPv4MappedIPv6() {
+		t.Fatalf("expected plain IPv4 result")
+	}
+	// A plain IPv4 address is not mapped onto itself.
+	if unmapped := a.ToIPv4Unmapped(); unmapped != nil {
+		t.Fatalf("expected nil for plain V4 input")
+		unmapped.Close()
+	}
+	// The deprecated IPv4-compatible form is not the mapped form.
+	compat, err := NewBoxedIPv6([16]byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 1})
+	if err != nil {
+		t.Fatalf("NewBoxedIPv6: %v", err)
+	}
+	defer compat.Close()
+	if unmapped := compat.ToIPv4Unmapped(); unmapped != nil {
+		t.Fatalf("expected nil for the IPv4-compatible form")
+		unmapped.Close()
+	}
+}
+
 func TestBoxedIPFromBytes(t *testing.T) {
 	a, err := NewBoxedIPFromBytes([]byte{10, 0, 0, 1})
 	if err != nil {

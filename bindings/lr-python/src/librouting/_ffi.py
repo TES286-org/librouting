@@ -1433,6 +1433,7 @@ IpAddr *lr_ip_addr_from_bytes(const uint8_t *bytes, uintptr_t len);
 void lr_ip_addr_free(IpAddr *a);
 uint8_t lr_ip_addr_is_ipv4_mapped_ipv6(const IpAddr *a);
 IpAddr *lr_ip_addr_to_ipv4_mapped(const IpAddr *a);
+IpAddr *lr_ip_addr_to_ipv4_unmapped(const IpAddr *a);
 uint32_t lr_asn_as_u32(uint32_t asn);
 uint16_t lr_asn_as_u16(uint32_t asn);
 

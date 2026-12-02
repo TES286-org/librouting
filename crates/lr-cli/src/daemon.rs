@@ -3635,11 +3635,18 @@ fn dial_local_address(g: &DaemonConfig, p: &PeerSpec, peer_is_v6: bool) -> Optio
 /// [`transport_ip`]. Two peers that share one link-local address on
 /// different interfaces therefore cannot be told apart and fail the
 /// exactly-one rule.
+///
+/// The kernel-reported source is canonicalized before the comparison:
+/// a dual-stack IPv6 listener reports IPv4 endpoints in the
+/// IPv4-mapped form (`::ffff:a.b.c.d`), which must match a peer
+/// configured as plain `a.b.c.d` — one address, one spelling, on
+/// both sides of the comparison.
 fn match_inbound_peer(entries: &[PeerEntry], src: std::net::IpAddr) -> Result<&PeerEntry, String> {
     let src = match src {
         std::net::IpAddr::V4(v4) => IpAddr::V4(v4.octets()),
         std::net::IpAddr::V6(v6) => IpAddr::V6(v6.octets()),
-    };
+    }
+    .canonical();
     let mut found: Option<&PeerEntry> = None;
     for e in entries {
         let Some(expected) = expected_peer_ip(&e.spec) else {
@@ -6157,6 +6164,7 @@ fn lr_ip(addr: std::net::IpAddr) -> lr_core::addr::IpAddr {
         std::net::IpAddr::V4(v4) => lr_core::addr::IpAddr::V4(v4.octets()),
         std::net::IpAddr::V6(v6) => lr_core::addr::IpAddr::V6(v6.octets()),
     }
+    .canonical()
 }
 
 /// Babel daemon mode: run the Babel protocol over UDP (RFC 8966 §4).
@@ -9673,10 +9681,13 @@ fn transport_ip(addr: &str) -> Option<IpAddr> {
     None
 }
 
-/// Parse an IP literal, ignoring an optional `%zone` suffix.
+/// Parse an IP literal, ignoring an optional `%zone` suffix. The
+/// result is canonical: an IPv4-mapped IPv6 spelling yields the plain
+/// IPv4 address, so every configured address this helper feeds into
+/// comparisons is one spelling per address.
 fn parse_ip_literal(s: &str) -> Option<IpAddr> {
     let host = s.split_once('%').map_or(s, |(host, _zone)| host);
-    IpAddr::from_str(host).ok()
+    IpAddr::from_str(host).ok().map(|ip| ip.canonical())
 }
 
 /// Parse a labelled-network entry of the form `"<prefix> <labels>"` where

@@ -3464,6 +3464,58 @@ fn parse_str_array(value: &str) -> Vec<String> {
         .collect()
 }
 
+/// Canonicalize the address literal inside an address-valued
+/// configuration value: an IPv4-mapped IPv6 spelling
+/// (`::ffff:a.b.c.d`) becomes the plain IPv4 address it carries
+/// (RFC 4291 §2.5.5.2). One address, one spelling — the two forms can
+/// never become two peers, two listeners or a spurious reload diff,
+/// and a peer spelled in the mapped form matches the plain-IPv4
+/// source the kernel reports on a non-dual-stack listener.
+///
+/// Values that carry no address literal (hostnames, interface names)
+/// and addresses that are already canonical pass through unchanged;
+/// every other spelling (hex case, long forms) is also preserved
+/// verbatim — only the mapped form rewrites. Brackets and ports are
+/// kept; a `%zone` is dropped with the mapping (a zone is meaningless
+/// on the IPv4 result) and preserved on every other value.
+pub(crate) fn normalize_addr_value(value: &str) -> String {
+    use lr_core::addr::IpAddr;
+    // The host part of one literal, zone-stripped: the only input the
+    // mapped-form rewrite ever applies to.
+    fn rewrite(host: &str) -> Option<String> {
+        IpAddr::from_str(host)
+            .ok()
+            .and_then(|ip| ip.to_ipv4_unmapped())
+            .map(|v4| v4.to_string())
+    }
+    // Bracketed IPv6 form: `[v6]` or `[v6]:port`.
+    if let Some(rest) = value.strip_prefix('[') {
+        let Some((inner, tail)) = rest.split_once(']') else {
+            return value.to_string();
+        };
+        let host = inner.split_once('%').map_or(inner, |(h, _)| h);
+        return match rewrite(host) {
+            Some(v4) => format!("[{v4}]{tail}"),
+            None => value.to_string(),
+        };
+    }
+    // A bare literal (IPv4, IPv6, optional `%zone`) — tried whole
+    // first: an IPv6 literal's last colon belongs to the address.
+    let host = value.split_once('%').map_or(value, |(h, _)| h);
+    if let Some(v4) = rewrite(host) {
+        return v4;
+    }
+    // `host:port` — only the host side can be an address literal; a
+    // hostname with a port passes through.
+    if let Some((h, port)) = value.rsplit_once(':') {
+        let host = h.split_once('%').map_or(h, |(hh, _)| hh);
+        if let Some(v4) = rewrite(host) {
+            return format!("{v4}:{port}");
+        }
+    }
+    value.to_string()
+}
+
 fn parse_gtsm(value: &str) -> Option<u8> {
     if parse_bool(value) || value == "1" {
         Some(1)
@@ -4220,9 +4272,9 @@ pub(crate) fn apply_config_key(
                 .map_err(|_| format!("line {}: bad peer_as", lineno + 1))?
         }
         "bgp.router_id" => cfg.router_id = value.to_string(),
-        "bgp.peer_addr" => cfg.peer_addr = Some(value.to_string()),
-        "bgp.listen_addr" => cfg.listen_addr = Some(value.to_string()),
-        "bgp.local_address" => cfg.local_address = Some(value.to_string()),
+        "bgp.peer_addr" => cfg.peer_addr = Some(normalize_addr_value(value)),
+        "bgp.listen_addr" => cfg.listen_addr = Some(normalize_addr_value(value)),
+        "bgp.local_address" => cfg.local_address = Some(normalize_addr_value(value)),
         "bgp.hold_time" => cfg.hold_time = value.parse().unwrap_or(90),
         "bgp.graceful_restart_time" => {
             cfg.gr_restart_time = value.parse().unwrap_or(120);
@@ -4258,7 +4310,7 @@ pub(crate) fn apply_config_key(
         "bgp.link_local_next_hop" => cfg.link_local_next_hop = parse_bool(value),
         "bgp.orf" => cfg.orf = parse_orf_entries(value)?,
         "bgp.orf_entries" => cfg.orf_entries = parse_orf_prefix_entries(value)?,
-        "bgp.local_address_v6" => cfg.local_address_v6 = Some(value.to_string()),
+        "bgp.local_address_v6" => cfg.local_address_v6 = Some(normalize_addr_value(value)),
         "bgp.gtsm" => cfg.gtsm_hops = parse_gtsm(value),
         "bgp.max_prefixes" => {
             cfg.max_prefixes = value.parse::<u32>().ok().filter(|&n| n > 0);
@@ -4893,7 +4945,7 @@ fn apply_static_route_key(
                 if v.parse::<std::net::IpAddr>().is_err() {
                     return Err(format!("bad static route next_hop '{v}' (expected IP)"));
                 }
-                route.next_hop = Some(v.to_string());
+                route.next_hop = Some(normalize_addr_value(v));
             }
         }
         "metric" => {
@@ -5957,8 +6009,8 @@ fn apply_ldp_key(
 ) -> Result<bool, String> {
     match section {
         "ldp" => match key {
-            "transport" => cfg.ldp_transport = Some(value.to_string()),
-            "transport_v6" => cfg.ldp_transport_v6 = Some(value.to_string()),
+            "transport" => cfg.ldp_transport = Some(normalize_addr_value(value)),
+            "transport_v6" => cfg.ldp_transport_v6 = Some(normalize_addr_value(value)),
             "prefer_ipv6" => {
                 cfg.ldp_prefer_ipv6 = value
                     .parse()
@@ -6058,7 +6110,7 @@ fn apply_ldp_key(
                 return Err("key outside a [[ldp.targeted]] table".into());
             };
             match key {
-                "address" => peer.address = Some(value.to_string()),
+                "address" => peer.address = Some(normalize_addr_value(value)),
                 _ => {
                     return Err(format!(
                         "unknown [[ldp.targeted]] key '{key}' (typo protection; LDP config fails closed)"
@@ -6340,8 +6392,8 @@ fn apply_bgp_ls_key(
 fn apply_peer_key(peer: &mut PeerSpec, key: &str, value: &str) -> Result<bool, String> {
     match key {
         "name" => peer.name = Some(value.to_string()),
-        "remote" => peer.remote = Some(value.to_string()),
-        "address" => peer.address = Some(value.to_string()),
+        "remote" => peer.remote = Some(normalize_addr_value(value)),
+        "address" => peer.address = Some(normalize_addr_value(value)),
         "peer_as" => peer.peer_as = value.parse().map_err(|_| "bad peer_as".to_string())?,
         "extends" => peer.extends = Some(value.to_string()),
         "hold_time" => peer.hold_time = Some(value.parse().map_err(|_| "bad hold_time")?),
@@ -6354,8 +6406,8 @@ fn apply_peer_key(peer: &mut PeerSpec, key: &str, value: &str) -> Result<bool, S
         "llgr_max_stale_time" => {
             peer.llgr_max_stale_time = Some(value.parse().map_err(|_| "bad llgr_max_stale_time")?)
         }
-        "local_address" => peer.local_address = Some(value.to_string()),
-        "local_address_v6" => peer.local_address_v6 = Some(value.to_string()),
+        "local_address" => peer.local_address = Some(normalize_addr_value(value)),
+        "local_address_v6" => peer.local_address_v6 = Some(normalize_addr_value(value)),
         "md5_key" => peer.md5_key = Some(value.to_string()),
         "tcp_ao_keys" => peer.tcp_ao_keys = Some(parse_str_array(value)),
         "tcp_ao_algorithm" => peer.tcp_ao_algorithm = Some(value.to_string()),
@@ -6578,17 +6630,17 @@ pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
             // global --peer-as (per-peer AS requires a TOML [[peer]]).
             "--peer" if i + 1 < args.len() => {
                 cfg.peers.push(PeerSpec {
-                    remote: Some(args[i + 1].clone()),
+                    remote: Some(normalize_addr_value(&args[i + 1])),
                     ..Default::default()
                 });
                 i += 2;
             }
             "--listen" if i + 1 < args.len() => {
-                cfg.listen_addr = Some(args[i + 1].clone());
+                cfg.listen_addr = Some(normalize_addr_value(&args[i + 1]));
                 i += 2;
             }
             "--local-address" if i + 1 < args.len() => {
-                cfg.local_address = Some(args[i + 1].clone());
+                cfg.local_address = Some(normalize_addr_value(&args[i + 1]));
                 i += 2;
             }
             "--network" if i + 1 < args.len() => {
@@ -6811,7 +6863,7 @@ pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
                 i += 1;
             }
             "--local-address-v6" if i + 1 < args.len() => {
-                cfg.local_address_v6 = Some(args[i + 1].clone());
+                cfg.local_address_v6 = Some(normalize_addr_value(&args[i + 1]));
                 i += 2;
             }
             "--gtsm" => {
@@ -7101,11 +7153,11 @@ pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
                 i += 2;
             }
             "--ldp-transport" if i + 1 < args.len() => {
-                cfg.ldp_transport = Some(args[i + 1].clone());
+                cfg.ldp_transport = Some(normalize_addr_value(&args[i + 1]));
                 i += 2;
             }
             "--ldp-transport-v6" if i + 1 < args.len() => {
-                cfg.ldp_transport_v6 = Some(args[i + 1].clone());
+                cfg.ldp_transport_v6 = Some(normalize_addr_value(&args[i + 1]));
                 i += 2;
             }
             "--ldp-prefer-ipv4" => {
@@ -7172,7 +7224,7 @@ pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
                 // Repeatable: every flag adds one extended-discovery
                 // peer.
                 cfg.ldp_targeted.push(LdpTargetedSpec {
-                    address: Some(args[i + 1].clone()),
+                    address: Some(normalize_addr_value(&args[i + 1])),
                 });
                 i += 2;
             }
