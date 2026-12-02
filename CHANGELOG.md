@@ -17,6 +17,48 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the listener's armed identity is one unit across a reload:
+GTSM re-arms, a failed replacement restores what served, heterogeneous
+auth refuses (issue #101)
+
+The reload's listener diff compared the address and the session-auth
+key set, but not the RFC 5082 GTSM filter — although the filter is a
+socket option on the listener socket, exactly like the auth key set.
+A `gtsm_hops` change restarted the peer and left the stale min-TTL
+filter on the serving socket: a tightened threshold kept accepting
+inbound connections the fresh configuration meant to drop, and a
+relaxed one kept dropping handshakes the fresh configuration meant to
+accept. The listener's armed identity — address, auth set, GTSM
+filter — is now recorded and compared as one value, and any of the
+three changing replaces the listener.
+
+A failed same-address replacement restored the previous listener with
+the recorded address and auth set but the *fresh* table's GTSM filter:
+a reload that failed after the detach could leave the old address
+serving behind a filter the running configuration never asked for. The
+restore now re-arms the recorded triple, so a failed reload leaves
+exactly the listener that served before it, and the plan, the bind and
+the restore all derive their identity from one recorded value instead
+of re-deriving halves of it from the configuration.
+
+The auth derivation behind the plan silently dropped every peer whose
+auth failed to build and took the first peer's key when the inbound
+peers configured different keys — the exact table startup refuses to
+start over. A heterogeneous reload armed the first peer's key: the
+kernel then dropped every other inbound peer's handshake for a wrong
+key, and nothing in the reload report said why. The reload now refuses
+such a table before anything is applied, with the same message
+startup prints.
+
+The reactor's listener attach was fire-and-forget: the submitter heard
+that the submission was queued, not that the socket was registered. A
+registration failure reached only the log, while the daemon recorded
+the listener as serving and the reload reported success. The attach
+now carries an acknowledgement — the registration result, or a bounded
+timeout when the reactor stalls — the same contract the detach and the
+administrative close already keep, so a reload that fails to install a
+listener says so and restores instead of recording a deaf one.
+
 ### Fixed — UPDATE attribute defects are graded per RFC 7606 instead of
 silently skipping or resetting the session (issue #101)
 
