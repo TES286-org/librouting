@@ -573,7 +573,7 @@ fn bgp_block(cfg: &DaemonConfig, base: &DaemonConfig) -> Result<Vec<(String, Str
     if let Some(x) = &cfg.peer_addr {
         v.push(("peer_addr".into(), fmt_string(x)));
     }
-    if let Some(x) = &cfg.listen_addr {
+    for x in &cfg.listen_addrs {
         v.push(("listen_addr".into(), fmt_string(x)));
     }
     if let Some(x) = &cfg.local_address {

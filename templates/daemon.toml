@@ -35,9 +35,12 @@ router_id = "10.0.0.1"
 peer_addr = "192.0.2.2:179"
 
 # Inbound: accept BGP connections. With only the legacy single peer the
-# listener accepts any connection on session #1 (historical behaviour);
+# listeners accept any connection on session #1 (historical behaviour);
 # once [[peer]] tables exist, inbound connections are matched to peers
-# by source address and unmatched connections are rejected.
+# by source address and unmatched connections are rejected. Several
+# addresses at once is a DSL-only surface (the TOML subset carries one
+# key per file): repeat `listen_addr` in a .lr file or pass --listen
+# once per address.
 # listen_addr = "0.0.0.0:179"
 
 # Source address for next-hop-self egress. Required when the daemon peers

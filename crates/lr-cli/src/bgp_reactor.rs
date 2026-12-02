@@ -94,9 +94,25 @@ use crate::daemon_bfd::BfdFlags;
 /// the usize range.
 const WAKER_TOKEN: Token = Token(usize::MAX);
 
-/// Reserved token the attached listener fires. One listener per
-/// reactor, so a single reserved token below the waker's suffices.
-const LISTENER_TOKEN: Token = Token(usize::MAX - 1);
+/// The token the listener at slab index `i` fires: the reserved range
+/// directly below the waker's, walking downward as listeners are
+/// added. Session tokens grow upward from 0 and listeners downward
+/// from `usize::MAX - 1`, so the two ranges cannot meet (the session
+/// slab would need `usize::MAX` live slots).
+const fn listener_token(index: usize) -> Token {
+    Token(usize::MAX - 1 - index)
+}
+
+/// The slab index a listener token carries, or `None` for the waker's
+/// token. A session token (a small index) maps to a huge value the
+/// caller's slab-length check rejects, so the two dispatch paths stay
+/// disjoint without a range overlap test.
+fn listener_index(token: Token) -> Option<usize> {
+    if token.0 == usize::MAX {
+        return None; // the waker
+    }
+    Some(usize::MAX - 1 - token.0)
+}
 
 /// Read buffer per session — the same size the session threads used.
 const READ_BUF: usize = 8192;
@@ -321,8 +337,10 @@ enum Submission {
         gate: InboundGate,
         /// Fires after the reactor registered the socket (or with the
         /// registration error), so the submitter records the listener
-        /// only once the reactor actually serves it.
-        done: std::sync::mpsc::Sender<Result<(), String>>,
+        /// only once the reactor actually serves it. The success value
+        /// is the listener's slot id — the handle a later
+        /// [`Submission::ListenerDetach`] removes it by.
+        done: std::sync::mpsc::Sender<Result<usize, String>>,
     },
     /// Close every slot carrying `handle` with the RFC 4486 §4.1
     /// Cease subcode (configuration reload). `done` fires once the
@@ -334,10 +352,13 @@ enum Submission {
         subcode: u8,
         done: std::sync::mpsc::Sender<()>,
     },
-    /// Drop the attached listener (configuration reload replacing
-    /// the listener, e.g. a session-auth change). `done` fires after
-    /// the socket is deregistered and closed, releasing the port.
-    ListenerDetach { done: std::sync::mpsc::Sender<()> },
+    /// Drop the listener at slot `id` (configuration reload removing
+    /// or replacing one listener). `done` fires after the socket is
+    /// deregistered and closed, releasing the port.
+    ListenerDetach {
+        id: usize,
+        done: std::sync::mpsc::Sender<()>,
+    },
 }
 
 /// The attached listener: the mio-registered socket plus the
@@ -415,28 +436,32 @@ impl BgpReactor {
         self.waker.wake().map_err(|e| format!("waker: {e}"))
     }
 
-    /// Attach the daemon's TCP listener for event-driven accepting.
-    /// The listener must already be bound and armed (auth, GTSM);
-    /// the reactor registers it under [`LISTENER_TOKEN`] and calls
-    /// `gate` for every accepted connection. Replaces the main
-    /// thread's non-blocking accept loop, whose 1-to-100 ms
-    /// exponential backoff sleep was the idle wakeup cadence — an
-    /// inbound connection that completes the handshake now wakes
-    /// the loop immediately.
+    /// Attach one of the daemon's TCP listeners for event-driven
+    /// accepting. The listener must already be bound and armed (auth,
+    /// GTSM); the reactor registers it under its own token —
+    /// [`listener_token`] — and calls `gate` for every accepted
+    /// connection. Replaces the main thread's non-blocking accept
+    /// loop, whose 1-to-100 ms exponential backoff sleep was the idle
+    /// wakeup cadence — an inbound connection that completes the
+    /// handshake now wakes the loop immediately.
+    ///
+    /// The listener is *added* to the set the reactor serves (the
+    /// daemon binds several addresses at once); removing or replacing
+    /// one is an explicit [`BgpReactor::detach_listener`] by the slot
+    /// id this call returns.
     ///
     /// The reply is confirmed, not fire-and-forget: the reactor
-    /// registers the socket (replacing the previous listener, which
-    /// it drops in the same step) and only then releases the caller,
-    /// so the return value carries a registration failure instead of
-    /// leaving the daemon recording a listener the reactor never
-    /// registered — the same acknowledgement contract
+    /// registers the socket and only then releases the caller with
+    /// the slot id, so the return value carries a registration failure
+    /// instead of leaving the daemon recording a listener the reactor
+    /// never registered — the same acknowledgement contract
     /// [`BgpReactor::detach_listener`] keeps.
     pub(crate) fn attach_listener(
         &self,
         listener: StdTcpListener,
         gate: InboundGate,
-    ) -> Result<(), String> {
-        let (done, done_rx) = mpsc::channel::<Result<(), String>>();
+    ) -> Result<usize, String> {
+        let (done, done_rx) = mpsc::channel::<Result<usize, String>>();
         self.tx
             .send(Submission::Listener {
                 listener,
@@ -446,7 +471,7 @@ impl BgpReactor {
             .map_err(|_| "reactor thread is gone".to_string())?;
         self.waker.wake().map_err(|e| format!("waker: {e}"))?;
         match done_rx.recv_timeout(Duration::from_secs(5)) {
-            Ok(Ok(())) => Ok(()),
+            Ok(Ok(id)) => Ok(id),
             Ok(Err(e)) => Err(e),
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 Err("reactor did not confirm the listener in time".to_string())
@@ -485,14 +510,14 @@ impl BgpReactor {
         }
     }
 
-    /// Drop the attached listener and release its port — the first
-    /// half of a listener replacement (bind the fresh socket only
-    /// after this returns). Returns once the old listener is
-    /// deregistered and closed.
-    pub(crate) fn detach_listener(&self) -> Result<(), String> {
+    /// Drop the listener at slot `id` and release its port — one
+    /// half of a listener replacement (the fresh socket is bound
+    /// while the old one still serves, then the old one detaches) or
+    /// a removal. Returns once the socket is deregistered and closed.
+    pub(crate) fn detach_listener(&self, id: usize) -> Result<(), String> {
         let (done, done_rx) = mpsc::channel::<()>();
         self.tx
-            .send(Submission::ListenerDetach { done })
+            .send(Submission::ListenerDetach { id, done })
             .map_err(|_| "reactor thread is gone".to_string())?;
         self.waker.wake().map_err(|e| format!("waker: {e}"))?;
         match done_rx.recv_timeout(Duration::from_secs(5)) {
@@ -517,8 +542,11 @@ fn reactor_main(
     // free list recycles, so tokens stay dense.
     let mut slots: Vec<Option<Slot>> = Vec::new();
     let mut free: Vec<usize> = Vec::new();
-    // The attached listener, once the daemon submits it.
-    let mut listener: Option<ListenerSlot> = None;
+    // The attached listeners: slab index `i` fires
+    // [`listener_token`]`(i)`; torn-down slots leave holes the free
+    // list recycles, exactly like the session slab.
+    let mut listeners: Vec<Option<ListenerSlot>> = Vec::new();
+    let mut listener_free: Vec<usize> = Vec::new();
     // Skip accepting until this deadline after a hard accept error
     // (see [`ACCEPT_ERROR_BACKOFF`]).
     let mut accept_backoff_until: Option<Instant> = None;
@@ -587,13 +615,26 @@ fn reactor_main(
                         } => {
                             let _ = l.set_nonblocking(true);
                             let mut mio = MioTcpListener::from_std(l);
-                            match registry.register(&mut mio, LISTENER_TOKEN, Interest::READABLE) {
+                            // Allocate the slot first so the token is
+                            // known; the free list recycles holes torn
+                            // down earlier.
+                            let index = match listener_free.pop() {
+                                Some(i) => {
+                                    listeners[i] = None;
+                                    i
+                                }
+                                None => {
+                                    listeners.push(None);
+                                    listeners.len() - 1
+                                }
+                            };
+                            match registry.register(
+                                &mut mio,
+                                listener_token(index),
+                                Interest::READABLE,
+                            ) {
                                 Ok(()) => {
-                                    // The swap drops the previous
-                                    // listener's socket in this step —
-                                    // its closed fd leaves the epoll
-                                    // set on its own.
-                                    listener = Some(ListenerSlot { mio, gate });
+                                    let mut slot = ListenerSlot { mio, gate };
                                     // Edge-trigger fix, listener half: a
                                     // peer can complete its TCP handshake
                                     // between the daemon's bind and this
@@ -601,29 +642,30 @@ fn reactor_main(
                                     // produces no edge. One accept pass
                                     // drains it (the common case costs one
                                     // EAGAIN accept).
-                                    if let Some(ls) = listener.as_mut() {
-                                        if running.load(Ordering::Relaxed) {
-                                            accept_batch(
-                                                ls,
-                                                &mut slots,
-                                                &mut free,
-                                                &registry,
-                                                &router,
-                                                &mut read_buf,
-                                                &mut accept_backoff_until,
-                                                now_ms,
-                                            );
-                                        }
+                                    if running.load(Ordering::Relaxed) {
+                                        accept_batch(
+                                            &mut slot,
+                                            &mut slots,
+                                            &mut free,
+                                            &registry,
+                                            &router,
+                                            &mut read_buf,
+                                            &mut accept_backoff_until,
+                                            now_ms,
+                                        );
                                     }
-                                    let _ = done.send(Ok(()));
+                                    listeners[index] = Some(slot);
+                                    let _ = done.send(Ok(index));
                                 }
                                 Err(e) => {
                                     // The socket is dropped (closed) here;
-                                    // the previous listener, if any, keeps
+                                    // the empty slot goes back on the free
+                                    // list. Every other listener keeps
                                     // serving — the submitter hears the
                                     // failure instead of recording a
                                     // listener the reactor never
                                     // registered.
+                                    listener_free.push(index);
                                     log_error!(crate::Component::Bgp, "listener register: {e}");
                                     let _ = done.send(Err(format!("listener register: {e}")));
                                 }
@@ -664,13 +706,19 @@ fn reactor_main(
                                 );
                             }
                         }
-                        Submission::ListenerDetach { done } => {
-                            // Drop the attached listener: the deregister
-                            // stops its events, the drop closes the
-                            // socket and releases the port for the
-                            // replacement bind.
-                            if let Some(mut ls) = listener.take() {
+                        Submission::ListenerDetach { id, done } => {
+                            // Drop the listener at slot `id`: the
+                            // deregister stops its events, the drop
+                            // closes the socket and releases the port
+                            // for a replacement bind, and the empty
+                            // slot goes back on the free list. A stale
+                            // id (already detached) confirms — the
+                            // caller wants the port released, and it
+                            // is.
+                            if let Some(mut ls) = listeners.get_mut(id).and_then(|slot| slot.take())
+                            {
                                 let _ = registry.deregister(&mut ls.mio);
+                                listener_free.push(id);
                             }
                             let _ = done.send(());
                         }
@@ -679,32 +727,37 @@ fn reactor_main(
             }
         }
 
-        // Readable / writable events for the listener and the live
+        // Readable / writable events for the listeners and the live
         // sessions, in the pump's per-iteration order.
         for event in events.iter() {
             let token = event.token();
             if token == WAKER_TOKEN {
                 continue;
             }
-            if token == LISTENER_TOKEN {
-                // The old accept loop checked `running` before each
-                // accept; match it so shutdown does not start fresh
-                // sessions.
-                if running.load(Ordering::Relaxed) {
-                    if let Some(ls) = listener.as_mut() {
-                        accept_batch(
-                            ls,
-                            &mut slots,
-                            &mut free,
-                            &registry,
-                            &router,
-                            &mut read_buf,
-                            &mut accept_backoff_until,
-                            now_ms,
-                        );
+            // Listener tokens live at the top of the range (session
+            // tokens are small); the slab-length check rejects every
+            // session token mapped through `listener_index`.
+            if let Some(index) = listener_index(token) {
+                if index < listeners.len() {
+                    // The old accept loop checked `running` before each
+                    // accept; match it so shutdown does not start fresh
+                    // sessions.
+                    if running.load(Ordering::Relaxed) {
+                        if let Some(ls) = listeners[index].as_mut() {
+                            accept_batch(
+                                ls,
+                                &mut slots,
+                                &mut free,
+                                &registry,
+                                &router,
+                                &mut read_buf,
+                                &mut accept_backoff_until,
+                                now_ms,
+                            );
+                        }
                     }
+                    continue;
                 }
-                continue;
             }
             let index = token.0;
             let Some(slot) = slots[index].as_mut() else {
@@ -776,10 +829,10 @@ fn reactor_main(
                     );
                 }
             }
-            // Drop the listener before exiting: the deregister stops
-            // its events, the close releases the bound port.
-            if let Some(mut ls) = listener.take() {
-                let _ = registry.deregister(&mut ls.mio);
+            // Drop every listener before exiting: the deregister stops
+            // their events, the close releases the bound ports.
+            for slot in listeners.iter_mut().flatten() {
+                let _ = registry.deregister(&mut slot.mio);
             }
             break;
         }

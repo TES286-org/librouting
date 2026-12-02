@@ -1024,8 +1024,14 @@ pub(crate) struct DaemonConfig {
     pub router_id: String,
     /// Legacy single-peer remote address (`bgp.peer_addr` in TOML).
     pub peer_addr: Option<String>,
-    /// Local listen address (inbound connections).
-    pub listen_addr: Option<String>,
+    /// Local listen addresses (inbound connections), in configuration
+    /// order. One entry per `listen_addr` key — the DSL accepts the
+    /// statement repeatedly and `--listen` is repeatable, so a
+    /// speaker can serve several addresses at once (the TOML subset
+    /// carries a single value per file, matching its schema).
+    /// Duplicates are collapsed at apply time: one address, one
+    /// listener.
+    pub listen_addrs: Vec<String>,
     /// Explicit local interface address (next-hop-self).
     pub local_address: Option<String>,
     /// Locally originated networks.
@@ -1994,6 +2000,16 @@ impl DaemonConfig {
         }
     }
 
+    /// The first configured listen address — the historical
+    /// single-address surface. `None` when the speaker listens
+    /// nowhere. Consumers that need *a* listener (the BMP collector
+    /// bind, the Babel manual-transport fallback, the
+    /// `peer_local_address` listener fallback) read this; consumers
+    /// that need *every* listener iterate [`Self::listen_addrs`].
+    pub fn listen_addr(&self) -> Option<&str> {
+        self.listen_addrs.first().map(String::as_str)
+    }
+
     /// The protocol set this daemon runs (rc.3): the comma-separated
     /// [`Self::protocol`] string splits into an order-preserving,
     /// duplicate-free list of names. At least one name always comes
@@ -2036,7 +2052,7 @@ impl DaemonConfig {
     /// first; per-peer keys win, template chains supported, cycles
     /// and unknown names are errors — fail closed).
     pub fn finalize(&mut self) -> Result<(), String> {
-        if self.peers.is_empty() && (self.peer_addr.is_some() || self.listen_addr.is_some()) {
+        if self.peers.is_empty() && (self.peer_addr.is_some() || !self.listen_addrs.is_empty()) {
             self.peers.push(PeerSpec {
                 remote: self.peer_addr.clone(),
                 ..Default::default()
@@ -4273,7 +4289,12 @@ pub(crate) fn apply_config_key(
         }
         "bgp.router_id" => cfg.router_id = value.to_string(),
         "bgp.peer_addr" => cfg.peer_addr = Some(normalize_addr_value(value)),
-        "bgp.listen_addr" => cfg.listen_addr = Some(normalize_addr_value(value)),
+        "bgp.listen_addr" => {
+            let addr = normalize_addr_value(value);
+            if !cfg.listen_addrs.contains(&addr) {
+                cfg.listen_addrs.push(addr);
+            }
+        }
         "bgp.local_address" => cfg.local_address = Some(normalize_addr_value(value)),
         "bgp.hold_time" => cfg.hold_time = value.parse().unwrap_or(90),
         "bgp.graceful_restart_time" => {
@@ -6636,7 +6657,12 @@ pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
                 i += 2;
             }
             "--listen" if i + 1 < args.len() => {
-                cfg.listen_addr = Some(normalize_addr_value(&args[i + 1]));
+                // Repeatable: every occurrence adds one listen
+                // address (the DSL `listen_addr` statement matches).
+                let addr = normalize_addr_value(&args[i + 1]);
+                if !cfg.listen_addrs.contains(&addr) {
+                    cfg.listen_addrs.push(addr);
+                }
                 i += 2;
             }
             "--local-address" if i + 1 < args.len() => {
