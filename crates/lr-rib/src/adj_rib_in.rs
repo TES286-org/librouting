@@ -1,12 +1,17 @@
 //! Adj-RIB-In — pre-policy routes received from peers.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::RangeInclusive;
 
 use lr_core::rib::{Route, RouteKey, RouteOrigin};
 
+/// One entry of the key-first secondary index: the route key plus the
+/// `(origin, path_id)` identity of one contributing path.
+type IndexEntry = (RouteKey, RouteOrigin, u32);
+
 /// Per-peer pre-policy RIB. Primary map keyed by
-/// `(origin, route key, path_id)`, plus a secondary index from route
-/// key to the `(origin, path_id)` pairs that contributed it.
+/// `(origin, route key, path_id)`, plus a key-first secondary index
+/// over the same path identities.
 ///
 /// The third key element is the RFC 7911 Add-Path identifier: a peer that
 /// negotiated Add-Path may advertise several paths to the same prefix,
@@ -22,13 +27,34 @@ use lr_core::rib::{Route, RouteKey, RouteOrigin};
 /// origin-ordered map, so re-selecting one prefix
 /// ([`iter_key`]) would otherwise scan the whole table — and a
 /// full-table convergence re-selects every prefix, which made the
-/// whole convergence O(R²). The index lists each key's
-/// `(origin, path_id)` contributors in the order the primary map
-/// visits them, so the two views never disagree.
+/// whole convergence O(R²). One index entry per path — 48 bytes plus
+/// the set node's share, no per-key allocation — keeps both orders
+/// without duplicating a route.
 #[derive(Default)]
 pub struct AdjRibIn {
     inner: BTreeMap<(RouteOrigin, RouteKey, u32), Route>,
-    by_key: BTreeMap<RouteKey, Vec<(RouteOrigin, u32)>>,
+    by_key: BTreeSet<IndexEntry>,
+}
+
+/// The index slot holding every contributor of `key`: the inclusive
+/// `(key, origin, path_id)` range between the smallest and largest
+/// possible origin, in the key-first ordering.
+fn index_slot(key: &RouteKey) -> RangeInclusive<IndexEntry> {
+    let first = RouteOrigin {
+        proto: u32::MIN,
+        peer: u64::MIN,
+    };
+    let last = RouteOrigin {
+        proto: u32::MAX,
+        peer: u64::MAX,
+    };
+    (key.clone(), first, u32::MIN)..=(key.clone(), last, u32::MAX)
+}
+
+/// The index entry for one `(origin, key, path_id)` path, in the
+/// key-first ordering.
+fn index_entry(origin: RouteOrigin, key: &RouteKey, path_id: u32) -> IndexEntry {
+    (key.clone(), origin, path_id)
 }
 
 impl AdjRibIn {
@@ -38,32 +64,20 @@ impl AdjRibIn {
 
     pub fn feed_pre_policy(&mut self, origin: RouteOrigin, route: Route) {
         let route_key = route.key.clone();
-        let id = (origin, route.path_id);
-        let key = (origin, route_key.clone(), route.path_id);
+        let path_id = route.path_id;
+        let key = (origin, route_key.clone(), path_id);
         self.inner.insert(key, route);
-        // Sorted insert keeps `by_key` in `(origin, path_id)` order —
-        // the order the primary map visits the same paths in. A
-        // re-advertisement under the same identifier is a no-op
-        // here; the `insert` above already replaced the route body.
-        let contributors = self.by_key.entry(route_key).or_default();
-        match contributors.binary_search(&id) {
-            Ok(_) => {}
-            Err(pos) => contributors.insert(pos, id),
-        }
+        // The index entry is the same path identity in the key-first
+        // ordering; a re-advertisement under the same identifier
+        // re-inserts an entry the set already holds.
+        self.by_key.insert(index_entry(origin, &route_key, path_id));
     }
 
     /// Remove one path: `(origin, key, path_id)`. Returns the removed
     /// route when it existed.
     pub fn withdraw(&mut self, origin: RouteOrigin, key: &RouteKey, path_id: u32) -> Option<Route> {
         let route = self.inner.remove(&(origin, key.clone(), path_id))?;
-        if let Some(contributors) = self.by_key.get_mut(key) {
-            if let Ok(pos) = contributors.binary_search(&(origin, path_id)) {
-                contributors.remove(pos);
-            }
-            if contributors.is_empty() {
-                self.by_key.remove(key);
-            }
-        }
+        self.by_key.remove(&index_entry(origin, key, path_id));
         Some(route)
     }
 
@@ -92,24 +106,25 @@ impl AdjRibIn {
 
     /// Every route for one route key, across every origin, in
     /// `(origin, path_id)` order — the candidate set the decision
-    /// process re-selects a prefix from. Index-backed: the cost is
-    /// the paths of that prefix, not the whole Adj-RIB-In. The
-    /// previous shape — a full `iter_all().filter(key)` scan —
-    /// visited every route of every peer to re-select one prefix,
-    /// which made a full-table convergence O(R²).
+    /// process re-selects a prefix from. Index-backed: one `range`
+    /// walk over the key's slot plus a primary-map descent per path,
+    /// not the whole Adj-RIB-In. The previous shape — a full
+    /// `iter_all().filter(key)` scan — visited every route of every
+    /// peer to re-select one prefix, which made a full-table
+    /// convergence O(R²).
     pub fn iter_key<'a>(&'a self, key: &'a RouteKey) -> impl Iterator<Item = &'a Route> + 'a {
         self.by_key
-            .get(key)
-            .into_iter()
-            .flatten()
-            .filter_map(move |&(origin, path_id)| self.inner.get(&(origin, key.clone(), path_id)))
+            .range(index_slot(key))
+            .filter_map(move |(_, origin, path_id)| {
+                self.inner.get(&(*origin, key.clone(), *path_id))
+            })
     }
 
     /// Whether any origin contributed a path for `key` — a presence
-    /// check for callers that only branch, cheaper than driving
-    /// [`iter_key`] to exhaustion.
+    /// check for callers that only branch: one descent to the key's
+    /// slot instead of driving [`iter_key`] to exhaustion.
     pub fn contains_key(&self, key: &RouteKey) -> bool {
-        self.by_key.contains_key(key)
+        self.by_key.range(index_slot(key)).next().is_some()
     }
 
     /// Number of paths `origin` contributed for one route key.
@@ -162,24 +177,11 @@ impl AdjRibIn {
             if let Some(r) = f(route) {
                 self.inner.insert(k, r);
             } else {
-                self.index_withdraw(&k);
+                self.by_key.remove(&index_entry(k.0, &k.1, k.2));
                 removed += 1;
             }
         }
         removed
-    }
-
-    /// Drop the secondary-index entry for `(origin, key, path_id)`,
-    /// and the key's bucket when the last contributor leaves it.
-    fn index_withdraw(&mut self, key: &(RouteOrigin, RouteKey, u32)) {
-        if let Some(contributors) = self.by_key.get_mut(&key.1) {
-            if let Ok(pos) = contributors.binary_search(&(key.0, key.2)) {
-                contributors.remove(pos);
-            }
-            if contributors.is_empty() {
-                self.by_key.remove(&key.1);
-            }
-        }
     }
 
     /// Iterate every route in the Adj-RIB-In across all origins.
@@ -193,14 +195,13 @@ impl AdjRibIn {
     /// prefix-scoped question, the same class of walk the index
     /// exists to avoid.
     pub fn origins_for<'a>(&'a self, key: &'a RouteKey) -> impl Iterator<Item = RouteOrigin> + 'a {
-        // The index lists `(origin, path_id)` pairs sorted by origin,
-        // so the distinct origins fall out of one dedup pass.
+        // The index slot lists the `(key, origin, path_id)` entries
+        // ordered by origin, so the distinct origins fall out of one
+        // dedup pass.
         let mut previous = None;
         self.by_key
-            .get(key)
-            .into_iter()
-            .flatten()
-            .filter_map(move |&(origin, _)| {
+            .range(index_slot(key))
+            .filter_map(move |&(_, origin, _)| {
                 if previous != Some(origin) {
                     previous = Some(origin);
                     Some(origin)
@@ -235,7 +236,7 @@ impl AdjRibIn {
             .collect();
         for k in keys {
             self.inner.remove(&k);
-            self.index_withdraw(&k);
+            self.by_key.remove(&index_entry(k.0, &k.1, k.2));
         }
     }
 }
