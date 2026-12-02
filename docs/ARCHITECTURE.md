@@ -263,7 +263,16 @@ prefix:
 1. Collect every candidate for `key` from `adj_rib_in`, `originated`
    and `direct_rib`. The redistributed BGP copy is already in
    `adj_rib_in`-compatible form, because the pipe arm of
-   `redistribute_route` produced it.
+   `redistribute_route` produced it. The collection is index-backed:
+   `AdjRibIn` keeps a primary `(origin, key, path_id)` map whose
+   origin-ordered layout answers session-scoped questions in one
+   `range` walk, and a secondary key index that lists each prefix's
+   contributors for the prefix-scoped questions the primary ordering
+   cannot answer — `reselect` reads the paths of its prefix through
+   that index instead of scanning the table, and the four
+   `RouteKey`-keyed contribution maps answer with a `get`. A full-table
+   convergence re-selects every prefix once, so the scans were the
+   difference between linear and quadratic convergence.
 2. If every candidate is BGP, run `BestPath::rank` (RFC 4271 §9.1.2)
    and take `add_path_max_paths` of the result (RFC 7911). Otherwise
    run `RouteSelector::select`, the admin-distance plus metric
@@ -272,6 +281,14 @@ prefix:
    into `loc_rib`, emits `RouteInstalled` and `RouteWithdrawn`, recurses
    into `redistribute_route` so a new best propagates through pipes, and
    calls `export_selection` so the ranking reaches every BGP session.
+
+The aggregate recompute that closes `apply_selection` is scoped the same
+way: only the aggregates whose covered range includes the changed prefix
+are re-evaluated, and their more-specific walk goes through
+`LocRib::iter_best_more_specific`, a range-bounded probe over the
+prefix's covered address range rather than a whole-RIB snapshot. An
+aggregate without `as_set` only needs presence, which
+`LocRib::has_more_specific` answers at the first matching key.
 
 ### Export hook ordering
 

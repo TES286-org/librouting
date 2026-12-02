@@ -1470,7 +1470,9 @@ fn print_json(v: &JValue, fmt: JsonFormat) {
 
 fn parse_routes_body(body: &str) -> JValue {
     let mut routes = JArray::new();
-    for row in body.lines().filter_map(lrctl_pretty::RouteRow::parse) {
+    let (rows, skipped) = lrctl_pretty::parse_route_rows(body);
+    lrctl_pretty::warn_unparsed_route_lines(skipped);
+    for row in rows {
         let mut route = JObject::new();
         route.push_str("prefix", row.prefix);
         if row.next_hop == "(none)" {

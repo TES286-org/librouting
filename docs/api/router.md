@@ -128,6 +128,13 @@ Embedders running the RIB next to a busy writer share the handle the
 same way the daemon's runtime API and metrics endpoint do — an IPv6
 walk never waits for an IPv4 writer.
 
+The handle also carries the scoped reads the reselect and aggregate
+paths use: `iter_best_more_specific(prefix, family)` walks the best
+route of every key more specific than a covering prefix, and
+`has_more_specific(prefix, family)` answers that question at the first
+match. `Prefix::network()` and `Prefix::last_address()` (lr-core)
+bracket the covered address range the walk descends into.
+
 ## Event bus
 
 Read this section if you drain `poll_events` on one thread and apply
