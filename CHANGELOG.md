@@ -17,6 +17,70 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the decision process re-selects a prefix without scanning the
+whole table (issue #101)
+
+The candidate collection behind every re-selection walked the entire
+Adj-RIB-In (`iter_all().filter(key)`) plus four full `.values()`
+scans of the router-side contribution maps, once per re-selected
+prefix — and a full-table convergence re-selects every prefix once
+per imported route, which made convergence O(R²): a 10 000-route
+initial table transfer spent 272 ms of decision-process time, almost
+all of it scanning routes the prefix did not care about.
+
+`AdjRibIn` now carries a secondary index from route key to the
+`(origin, path_id)` pairs that contributed it, maintained by every
+insert, withdraw, GR/LLGR mutation and session clear, in the same
+order the primary map visits the paths in. The reselect path reads
+its prefix's paths through the index, the contribution maps answer
+with a `get` (they are keyed by `RouteKey`), and the presence
+question `apply_runtime_delta` asks per installed route is an
+index lookup instead of another whole-table scan. Session teardown
+and `session_summaries` collect a session's routes through the
+origin-bounded `range` they already had. Convergence is linear: the
+10 000-route transfer above takes 82 ms, and a 2 000-route transfer
+under a registered aggregate drops from 1.56 s to 9.2 ms.
+
+A deterministic 300-step mixed mutation sequence (feed, withdraw,
+`clear_for`) pins the index against the flat-map view after every
+step, and a new criterion bench (`reselect_convergence`) measures the
+convergence shape at three scales with and without an aggregate.
+
+### Fixed — the aggregate recompute is scoped to the prefix that changed
+(issue #101)
+
+`apply_selection` ended every re-selection with a full aggregate
+recompute: a snapshot of the whole Loc-RIB with the best route of
+every key and its attributes cloned, per re-selected prefix, whenever
+any aggregate was registered — the second half of the same quadratic
+convergence. The recompute now evaluates only the aggregates whose
+covered range includes the changed prefix (the contributing sets of
+every other aggregate are untouched by that key's change), and each
+aggregate's more-specific walk goes through
+`LocRib::iter_best_more_specific`, a range-bounded probe of the
+covered address range, instead of the whole-RIB snapshot. An
+aggregate without `as_set` only needs presence, which
+`LocRib::has_more_specific` answers at the first matching key;
+`as_set` aggregates keep the full contributing walk — the RFC 4271
+§9.2.2.2 d construction input, at the cost FRR's aggregate
+maintenance pays per update. `Prefix::last_address` (lr-core) brackets
+the covered range together with `Prefix::network`. Nested aggregates
+(the inner aggregate's own route is a specific of the outer) are
+pinned by a router-level regression test.
+
+### Fixed — route dump lines that do not parse are reported, not dropped
+(issue #101)
+
+`lrctl routes` silently discarded every line its row parser did not
+match, in every output format: a dump whose format had drifted
+between the daemon and `lrctl` rendered as `(no routes)` or a short
+JSON array with no hint anything was wrong — the operator asked for
+the RIB and could not tell an empty table from an unreadable one.
+The parseable rows still render, the skipped count is reported on
+stderr (the JSON array and the piped table stay clean), and a dump
+where nothing matched names the format drift in the table itself
+instead of claiming the RIB is empty.
+
 ### Changed — the test suite generates its daemon configurations in the
 native `.lr` dialect (issue #101)
 
