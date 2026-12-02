@@ -130,46 +130,44 @@ PYEOF
 }
 
 echo "== starting r2 (2.2.2.2, BDR, plain extended mode) =="
-cat >"$OUT/r2.toml" <<'EOF'
-[ospf]
-version = "v3"
-extended_lsas = true
-
-[[ospf.interface]]
-name = "veth-r2"
-network_type = "broadcast"
-hello_interval = 1
-dead_interval = 4
-
-[[ospf.interface]]
-name = "lo"
-hello_interval = 1
-dead_interval = 4
+cat >"$OUT/r2.lr" <<'EOF'
+ospf {
+    version v3;
+    extended_lsas true;
+    interface veth-r2 {
+        network_type broadcast;
+        hello_interval 1;
+        dead_interval 4;
+    }
+    interface lo {
+        hello_interval 1;
+        dead_interval 4;
+    }
+}
 EOF
 nsenter -t "$NR2" -n "$BIN" --protocol ospf --ospf-version 3 --router-id 2.2.2.2 \
-    --config "$OUT/r2.toml" --api-socket "$OUT/r2.ctl" \
+    --config "$OUT/r2.lr" --api-socket "$OUT/r2.ctl" \
     >"$OUT/r2.log" 2>&1 &
 DAEMON_R2=$!
 
 echo "== starting r3 (3.3.3.3, DR, plain extended mode) =="
-cat >"$OUT/r3.toml" <<'EOF'
-[ospf]
-version = "v3"
-extended_lsas = true
-
-[[ospf.interface]]
-name = "veth-r3"
-network_type = "broadcast"
-hello_interval = 1
-dead_interval = 4
-
-[[ospf.interface]]
-name = "lo"
-hello_interval = 1
-dead_interval = 4
+cat >"$OUT/r3.lr" <<'EOF'
+ospf {
+    version v3;
+    extended_lsas true;
+    interface veth-r3 {
+        network_type broadcast;
+        hello_interval 1;
+        dead_interval 4;
+    }
+    interface lo {
+        hello_interval 1;
+        dead_interval 4;
+    }
+}
 EOF
 nsenter -t "$NR3" -n "$BIN" --protocol ospf --ospf-version 3 --router-id 3.3.3.3 \
-    --config "$OUT/r3.toml" --api-socket "$OUT/r3.ctl" \
+    --config "$OUT/r3.lr" --api-socket "$OUT/r3.ctl" \
     >"$OUT/r3.log" 2>&1 &
 DAEMON_R3=$!
 
@@ -182,29 +180,27 @@ DAEMON_R3=$!
 sleep 3
 
 echo "== starting r1 (1.1.1.1, DR-Other: locator + End.X + LAN End.X, extended mode) =="
-cat >"$OUT/r1.toml" <<'EOF'
-[ospf]
-version = "v3"
-extended_lsas = true
-
-[[ospf.interface]]
-name = "veth-r1"
-network_type = "broadcast"
-hello_interval = 1
-dead_interval = 4
-srv6_end_x = "2001:db8:a:1::100"
-srv6_end_x_lan = "2001:db8:a:1:ffff::/96"
-
-[[ospf.interface]]
-name = "lo"
-hello_interval = 1
-dead_interval = 4
-
-[[ospf.srv6_locator]]
-prefix = "2001:db8:a:1::/48"
+cat >"$OUT/r1.lr" <<'EOF'
+ospf {
+    version v3;
+    extended_lsas true;
+    interface veth-r1 {
+        network_type broadcast;
+        hello_interval 1;
+        dead_interval 4;
+        srv6_end_x "2001:db8:a:1::100";
+        srv6_end_x_lan "2001:db8:a:1:ffff::/96";
+    }
+    interface lo {
+        hello_interval 1;
+        dead_interval 4;
+    }
+    srv6-locator "2001:db8:a:1::/48" {
+    }
+}
 EOF
 nsenter -t "$NR1" -n "$BIN" --protocol ospf --ospf-version 3 --router-id 1.1.1.1 \
-    --config "$OUT/r1.toml" --api-socket "$OUT/r1.ctl" \
+    --config "$OUT/r1.lr" --api-socket "$OUT/r1.ctl" \
     >"$OUT/r1.log" 2>&1 &
 DAEMON_R1=$!
 

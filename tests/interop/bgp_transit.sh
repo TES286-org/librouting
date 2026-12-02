@@ -73,28 +73,28 @@ lr_set_addr "$R2" veth1a 10.97.2.1/24
 lr_set_addr "$R3" veth1b 10.97.2.2/24
 
 echo "== starting r2 (AS64520 transit, two inbound peers) =="
-cat >"$OUT/r2.toml" <<'EOF'
-[bgp]
-local_as = 64520
-router_id = "2.2.2.2"
-ebgp_policy = "accept-all"
-listen_addr = "0.0.0.0:11797"
-networks = []
+cat >"$OUT/r2.lr" <<'EOF'
+bgp {
+    local_as 64520;
+    router_id "2.2.2.2";
+    ebgp_policy accept-all;
+    listen_addr "0.0.0.0:11797";
+}
 
-[[peer]]
-name = "r1"
-address = "10.97.1.1"
-peer_as = 64510
-local_address = "10.97.1.2"
+peer r1 {
+    address "10.97.1.1";
+    peer_as 64510;
+    local_address "10.97.1.2";
+}
 
-[[peer]]
-name = "r3"
-address = "10.97.2.2"
-peer_as = 64530
-local_address = "10.97.2.1"
+peer r3 {
+    address "10.97.2.2";
+    peer_as 64530;
+    local_address "10.97.2.1";
+}
 EOF
 DAEMON_R2=$(lr_start_daemon "$R2" "$OUT/r2.log" \
-    --config "$OUT/r2.toml" --install-kernel-routes)
+    --config "$OUT/r2.lr" --install-kernel-routes)
 
 echo "== starting r1 (AS64510, originates 203.0.113.0/24) =="
 DAEMON_R1=$(lr_start_daemon "$R1" "$OUT/r1.log" \

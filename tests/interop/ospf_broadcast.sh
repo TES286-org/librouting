@@ -100,31 +100,35 @@ wait_log() { # <file> <pattern> [timeout-seconds]
     return 1
 }
 
-cat >"$OUT/r1.toml" <<EOF
-[[ospf.interface]]
-name = "veth0"
-network_type = "broadcast"
-hello_interval = 1
-dead_interval = 4
+cat >"$OUT/r1.lr" <<EOF
+ospf {
+    interface veth0 {
+        network_type broadcast;
+        hello_interval 1;
+        dead_interval 4;
+    }
+}
 EOF
-cat >"$OUT/r2.toml" <<EOF
-[[ospf.interface]]
-name = "veth1"
-network_type = "broadcast"
-hello_interval = 1
-dead_interval = 4
+cat >"$OUT/r2.lr" <<EOF
+ospf {
+    interface veth1 {
+        network_type broadcast;
+        hello_interval 1;
+        dead_interval 4;
+    }
+}
 EOF
 
 echo "== phase 1: two lr-daemons on a broadcast segment =="
 echo "== starting r1 (1.1.1.1 @ 10.99.1.1, stub 10.99.2.0/24) =="
 nsenter -t "$R1" -n "$BIN" --protocol ospf --router-id 1.1.1.1 \
-    --config "$OUT/r1.toml" \
+    --config "$OUT/r1.lr" \
     --api-socket "$OUT/r1.ctl" >"$OUT/r1.log" 2>&1 &
 LR_PID=$!
 
 echo "== starting r2 (2.2.2.2 @ 10.99.1.2, stub 10.99.3.0/24) =="
 nsenter -t "$R2" -n "$BIN" --protocol ospf --router-id 2.2.2.2 \
-    --config "$OUT/r2.toml" \
+    --config "$OUT/r2.lr" \
     --api-socket "$OUT/r2.ctl" >"$OUT/r2.log" 2>&1 &
 LR_PID2=$!
 disown "$LR_PID2"
@@ -185,17 +189,19 @@ nsenter -t "$R1" -n ip link set veth0 up
 nsenter -t "$R2" -n ip addr add 10.98.1.2/24 dev veth1
 nsenter -t "$R2" -n ip link set veth1 up
 
-cat >"$OUT/lr.toml" <<EOF
-[[ospf.interface]]
-name = "veth0"
-network_type = "broadcast"
-hello_interval = 1
-dead_interval = 4
+cat >"$OUT/lr.lr" <<EOF
+ospf {
+    interface veth0 {
+        network_type broadcast;
+        hello_interval 1;
+        dead_interval 4;
+    }
+}
 EOF
 
 echo "== starting lr (1.1.1.1 @ 10.98.1.1) and BIRD (2.2.2.2 @ 10.98.1.2) =="
 nsenter -t "$R1" -n "$BIN" --protocol ospf --router-id 1.1.1.1 \
-    --config "$OUT/lr.toml" \
+    --config "$OUT/lr.lr" \
     --api-socket "$OUT/lr.ctl" >"$OUT/lr.log" 2>&1 &
 LR_PID=$!
 
