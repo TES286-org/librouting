@@ -242,7 +242,19 @@ fn bfd_fast_fail_beats_hold_time() {
     // A must log the BFD Down transition and tear the BGP session down
     // with reason "bfd session down" — well within any hold-time
     // horizon (5 s generously; hold would be 60 s).
-    let a_text = wait_log_all(&a.log, &["Up -> Down", "session ended: bfd session down"]);
+    //
+    // The sibling-dumping variant (issue #192): when this wait fails,
+    // B's frozen log is the missing half of the picture — the CI
+    // failure that opened the issue showed A tearing down via the
+    // hold-time path instead of BFD, and whether B ever processed
+    // packets after its last pre-freeze exchange is the fact that
+    // separates a daemon-side linkage race from a transport one.
+    let a_text = wait_log_all_with_sibling(
+        &a.log,
+        &["Up -> Down", "session ended: bfd session down"],
+        &b.log,
+        "B",
+    );
     let elapsed = froze.elapsed();
     assert!(
         elapsed < Duration::from_secs(5),

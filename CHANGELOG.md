@@ -77,6 +77,17 @@ it — the same `is_kernel_unsupported()` contract lr-osroute's own live
 MD5 tests use. Full-coverage kernels (every other CI target) still run
 the lab unchanged.
 
+### Fixed — the BFD fast-fail lab dumps both daemons' logs on failure (issue #192)
+
+The fast-fail wait in `daemon_bfd` used the plain deadline waiter while
+the bring-up waits already used the sibling-dumping variant (the issue
+#95 shape): a CI failure of the fast-fail phase — exactly the one-off
+seen on the x86 runner, where the BFD `Up -> Down` fired but the BGP
+session died on hold time instead (issue #192) — printed only A's log,
+losing B's frozen half of the picture. The wait now dumps B's log too,
+so the next occurrence separates a daemon-side BFD-linkage race from a
+transport one from the panic message alone.
+
 ### Fixed — one address, one spelling: IPv4-mapped IPv6 forms are
 canonicalized on both sides of every address comparison (issue #101)
 
