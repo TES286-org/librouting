@@ -1032,9 +1032,55 @@ impl<'a> RouteRow<'a> {
     }
 }
 
+/// Parse every route row of a dump and count the lines that did not
+/// match the row format. The daemon owns the line format, `lrctl`
+/// owns this parser, and the two can drift (a daemon one version
+/// ahead adds a column). A silent drop would hide routes behind
+/// `(no routes)` or a short JSON array with no hint anything is
+/// wrong, so the skipped count travels back to the caller for its
+/// diagnostic. Blank lines are not dump rows and do not count.
+pub(super) fn parse_route_rows(body: &str) -> (Vec<RouteRow<'_>>, usize) {
+    let mut rows = Vec::new();
+    let mut skipped = 0usize;
+    for line in body.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        match RouteRow::parse(line) {
+            Some(row) => rows.push(row),
+            None => skipped += 1,
+        }
+    }
+    (rows, skipped)
+}
+
+/// The stderr diagnostic for a dump whose lines did not all match
+/// the row format. stderr keeps the machine-readable outputs (the
+/// JSON array, the piped table) clean while the operator still sees
+/// that the display is incomplete.
+pub(super) fn warn_unparsed_route_lines(skipped: usize) {
+    if skipped > 0 {
+        eprintln!(
+            "lrctl: {skipped} route line(s) did not match the expected format; \
+             the daemon and lrctl may differ in version"
+        );
+    }
+}
+
 fn render_routes_table(body: &str, color: bool) -> String {
-    let rows: Vec<_> = body.lines().filter_map(RouteRow::parse).collect();
+    let (rows, skipped) = parse_route_rows(body);
+    warn_unparsed_route_lines(skipped);
     if rows.is_empty() {
+        // An unreadable dump is not an empty one: when lines arrived
+        // but none parsed, say the format drifted instead of claiming
+        // the RIB holds no routes.
+        if skipped > 0 {
+            return format!(
+                "{}\n  ({skipped} line(s) in an unexpected format — daemon and \
+                 lrctl versions may differ)\n",
+                paint(color, ansi::BOLD, "RIB")
+            );
+        }
         return format!("{}\n  (no routes)\n", paint(color, ansi::BOLD, "RIB"));
     }
 
@@ -1436,6 +1482,37 @@ mod tests {
         assert!(out.contains("203.0.113.0/24"), "out: {out}");
         assert!(out.contains("192.0.2.1"), "out: {out}");
         assert!(out.contains("Bgp"), "out: {out}");
+    }
+
+    /// A dump whose lines drift from the row format is not silently
+    /// truncated: the parseable rows still render, and the skipped
+    /// count comes back so the caller can warn. Blank lines are not
+    /// rows and do not count as skipped.
+    #[test]
+    fn route_rows_count_the_lines_that_drift() {
+        let body = "203.0.113.0/24 via 192.0.2.1 proto=Bgp metric=0 path-id=0\n\
+                    a line the row parser does not know\n\
+                    \n\
+                    198.51.100.0/24 via 192.0.2.2 proto=Bgp metric=10 path-id=0\n";
+        let (rows, skipped) = parse_route_rows(body);
+        assert_eq!(rows.len(), 2, "the two well-formed rows parse");
+        assert_eq!(rows[0].prefix, "203.0.113.0/24");
+        assert_eq!(skipped, 1, "the drift line is counted, the blank is not");
+    }
+
+    /// A dump where nothing parses must not claim `(no routes)`
+    /// without a hint: the operator asked for the RIB and got lines
+    /// back, so the rendering says the lines were unreadable instead
+    /// of implying the table is empty.
+    #[test]
+    fn routes_pretty_names_format_drift_when_nothing_parses() {
+        let body = "something completely unlike a route row\n";
+        let out = render_routes(body, false);
+        assert!(out.contains("unexpected format"), "out: {out}");
+        assert!(
+            !out.contains("(no routes)"),
+            "an unreadable dump is not an empty one: {out}"
+        );
     }
 
     /// `ping ok` formats with a check mark on the colour path.
