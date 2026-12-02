@@ -482,6 +482,38 @@ impl Prefix {
         }
     }
 
+    /// The highest address the prefix covers — every host bit set
+    /// (the network broadcast for IPv4). The exact upper end of the
+    /// covered range, the counterpart of [`Prefix::network`]; a
+    /// prefix-length at or above the family ceiling covers only its
+    /// own network address.
+    pub fn last_address(&self) -> IpAddr {
+        match self.addr {
+            IpAddr::V4(b) => {
+                let pl = self.prefix_len.min(32);
+                let host_bits = 32 - pl;
+                let base = u32::from_be_bytes(b);
+                let host_mask = if host_bits >= 32 {
+                    u32::MAX
+                } else {
+                    (1u32 << host_bits) - 1
+                };
+                IpAddr::V4((base | host_mask).to_be_bytes())
+            }
+            IpAddr::V6(b) => {
+                let pl = self.prefix_len.min(128);
+                let host_bits = 128 - pl;
+                let base = u128::from_be_bytes(b);
+                let host_mask = if host_bits >= 128 {
+                    u128::MAX
+                } else {
+                    (1u128 << host_bits) - 1
+                };
+                IpAddr::V6((base | host_mask).to_be_bytes())
+            }
+        }
+    }
+
     /// True if `other` is contained in this prefix.
     pub fn contains(&self, other: &IpAddr) -> bool {
         match (self.addr, other) {

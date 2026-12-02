@@ -514,6 +514,55 @@ impl LocRib {
             .unwrap_or(0)
     }
 
+    /// The best route of every key in one family whose prefix is more
+    /// specific than `prefix`, in key order. Range-bounded to the
+    /// address range `prefix` covers and filtered to the exact
+    /// more-specific relation, so the cost is the contributing keys
+    /// plus one descent — the aggregate recompute walks its
+    /// more-specifics through this instead of snapshotting the whole
+    /// RIB (the snapshot made every re-select with a registered
+    /// aggregate O(R) and a full-table convergence O(R²)).
+    ///
+    /// The address range is only a pre-filter: a less-specific key
+    /// whose address falls inside the covered range (including one
+    /// with unmasked host bits) is bracketed but dropped by the
+    /// containment check.
+    pub fn iter_best_more_specific(
+        &self,
+        prefix: &lr_core::addr::Prefix,
+        family: NlriFamily,
+    ) -> Vec<Route> {
+        let (min, max) = more_specific_bounds(prefix, family);
+        match self.shard(family) {
+            Some(shard) => shard
+                .read()
+                .unwrap()
+                .inner
+                .range(min..=max)
+                .filter(|(k, _)| {
+                    k.prefix.prefix_len > prefix.prefix_len && prefix.contains_prefix(&k.prefix)
+                })
+                .filter_map(|(_, set)| set.first().cloned())
+                .collect(),
+            None => Vec::new(),
+        }
+    }
+
+    /// Whether any key in one family is more specific than `prefix`:
+    /// [`iter_best_more_specific`] with an early exit, for callers
+    /// that only need presence — the aggregate recompute's presence
+    /// verdict, where walking every contributing key would otherwise
+    /// cost the paths under the aggregate on every re-select.
+    pub fn has_more_specific(&self, prefix: &lr_core::addr::Prefix, family: NlriFamily) -> bool {
+        let (min, max) = more_specific_bounds(prefix, family);
+        match self.shard(family) {
+            Some(shard) => shard.read().unwrap().inner.range(min..=max).any(|(k, _)| {
+                k.prefix.prefix_len > prefix.prefix_len && prefix.contains_prefix(&k.prefix)
+            }),
+            None => false,
+        }
+    }
+
     /// Total number of stored paths in one family. `0` when the RIB
     /// holds no routes for `family`.
     pub fn paths_len_by_family(&self, family: NlriFamily) -> usize {
@@ -587,6 +636,42 @@ impl LocRib {
             None => Vec::new(),
         }
     }
+}
+
+/// Bracket the keys of one family whose prefixes are more specific
+/// than `prefix`, under the derived `(prefix, family, source)` key
+/// ordering: the lower bound is the first length above `prefix`'s at
+/// the network address, the upper bound the family's maximum length
+/// at the last covered address with the maximum possible source. A
+/// more-specific key's address is inside the covered range, and every
+/// key in that address range with a longer prefix is at or above the
+/// lower bound — including unmasked host bits, which order by
+/// address.
+fn more_specific_bounds(
+    prefix: &lr_core::addr::Prefix,
+    family: NlriFamily,
+) -> (RouteKey, RouteKey) {
+    let max_len = match prefix.addr {
+        lr_core::addr::IpAddr::V4(_) => 32,
+        lr_core::addr::IpAddr::V6(_) => 128,
+    };
+    let min = RouteKey {
+        prefix: lr_core::addr::Prefix {
+            addr: prefix.network(),
+            prefix_len: prefix.prefix_len.saturating_add(1).min(max_len),
+        },
+        family,
+        source: None,
+    };
+    let max = RouteKey {
+        prefix: lr_core::addr::Prefix {
+            addr: prefix.last_address(),
+            prefix_len: max_len,
+        },
+        family,
+        source: Some(lr_core::addr::Prefix::new_v6([0xff; 16], 128)),
+    };
+    (min, max)
 }
 
 #[cfg(test)]
@@ -1090,6 +1175,111 @@ mod tests {
         assert!(
             from_zero.added.len() <= 16,
             "the history ring is capped at 16 diffs"
+        );
+    }
+
+    /// `iter_best_more_specific` must yield exactly the best route of
+    /// every key more specific than the queried prefix — in key
+    /// order, across source-specific keys, and across the family
+    /// boundary (a v4 query never sees v6 keys and vice versa). The
+    /// bounds also cover an unmasked-host-bit key and the covering
+    /// prefix itself is excluded while a same-address more-specific
+    /// is included.
+    #[test]
+    fn iter_best_more_specific_brackets_the_covered_range() {
+        let rib = LocRib::new();
+        // Inside 10.0.0.0/8: three v4 keys at three lengths.
+        rib.install(route([10, 0, 0, 0], 9));
+        rib.install(route([10, 128, 0, 0], 9));
+        rib.install(route([10, 255, 255, 255], 32));
+        // The covering prefix's own key — excluded.
+        rib.install(route([10, 0, 0, 0], 8));
+        // A less-specific key whose address sorts inside the range —
+        // excluded by the prefix-length bound.
+        rib.install(route([10, 192, 0, 0], 7));
+        // Outside the range on both ends.
+        rib.install(route([9, 255, 255, 255], 24));
+        rib.install(route([11, 0, 0, 0], 24));
+        // Same family, different shard — never visible to a v4 query.
+        rib.install(route_v6(
+            [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+            64,
+        ));
+
+        let got: Vec<String> = rib
+            .iter_best_more_specific(&Prefix::new_v4([10, 0, 0, 0], 8), NlriFamily::IPV4_UNICAST)
+            .into_iter()
+            .map(|r| r.key.prefix.to_string())
+            .collect();
+        assert_eq!(
+            got,
+            vec!["10.0.0.0/9", "10.128.0.0/9", "10.255.255.255/32"],
+            "the more-specifics of 10.0.0.0/8, in key order"
+        );
+
+        // A /24 with a more-specific /32 at both range ends.
+        let got: Vec<String> = rib
+            .iter_best_more_specific(
+                &Prefix::new_v4([10, 255, 255, 0], 24),
+                NlriFamily::IPV4_UNICAST,
+            )
+            .into_iter()
+            .map(|r| r.key.prefix.to_string())
+            .collect();
+        assert_eq!(got, vec!["10.255.255.255/32"]);
+
+        // An IPv6 query walks the v6 shard only.
+        let got: Vec<String> = rib
+            .iter_best_more_specific(
+                &Prefix::new_v6(
+                    [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                    48,
+                ),
+                NlriFamily::IPV6_UNICAST,
+            )
+            .into_iter()
+            .map(|r| r.key.prefix.to_string())
+            .collect();
+        assert_eq!(got, vec!["2001:db8::1/64"]);
+
+        // A host-prefix query has no more-specifics; an all-family
+        // default route query would see every key of the family.
+        let got = rib.iter_best_more_specific(
+            &Prefix::new_v4([10, 255, 255, 255], 32),
+            NlriFamily::IPV4_UNICAST,
+        );
+        assert!(got.is_empty());
+        let got =
+            rib.iter_best_more_specific(&Prefix::new_v4([0, 0, 0, 0], 0), NlriFamily::IPV4_UNICAST);
+        assert_eq!(
+            got.len(),
+            7,
+            "every v4 key is more specific than the default"
+        );
+
+        // A source-specific key inside the range is reachable — the
+        // bounds carry the maximum possible source.
+        let mut src = route([10, 64, 0, 0], 24);
+        src.key = RouteKey::with_source(
+            Prefix::new_v4([10, 64, 0, 0], 24),
+            NlriFamily::IPV4_UNICAST,
+            Prefix::new_v4([192, 0, 2, 0], 24),
+        );
+        rib.install(src);
+        let got: Vec<String> = rib
+            .iter_best_more_specific(&Prefix::new_v4([10, 0, 0, 0], 8), NlriFamily::IPV4_UNICAST)
+            .into_iter()
+            .map(|r| r.key.prefix.to_string())
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                "10.0.0.0/9",
+                "10.64.0.0/24",
+                "10.128.0.0/9",
+                "10.255.255.255/32"
+            ],
+            "the source-specific key lands inside the bracket, in key order"
         );
     }
 }

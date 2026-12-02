@@ -133,7 +133,7 @@ that the other crates configure:
 | Item | Notes |
 | --- | --- |
 | `std` feature | On by default; off gives `no_std` plus `alloc` |
-| `Prefix` | `addr` (an `IpAddr`) + `prefix_len`; host bits are not normalized |
+| `Prefix` | `addr` (an `IpAddr`) + `prefix_len`; host bits are not normalized; `network()` masks them, `last_address()` returns the covered range's top |
 | `IpAddr` | `to_ipv4_mapped()` maps V4 into `::ffff:a.b.c.d` (RFC 4291 §2.5.5.2); `to_ipv4_unmapped()` is its exact inverse (only the mapped form converts — the deprecated IPv4-compatible form does not); `canonical()` collapses the two spellings onto the IPv4 value |
 | `Asn` | Always 4-byte in memory; `as_u16()` is `None` above `0xffff` |
 | `RouteKey` | `prefix` + `family` + optional source-specific `source` |
