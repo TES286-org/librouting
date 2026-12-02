@@ -272,24 +272,25 @@ if [ $vty_ok -ne 0 ]; then
 fi
 
 echo "== starting lr1 (1.1.1.1, SRv6 originator, locator 2001:db8:a:1::/64) =="
-# The locator rides the TOML surface (the CLI flags are exercised by
-# the two-daemon FSM tests): O-flag + an SRH Max SL MSD limit + a §10
-# SID Structure split (32/16/16/0 — a /64 locator = block+node+function).
-cat >"$OUT/r1.toml" <<'EOF'
-[ospf]
-version = "v3"
-srv6_o_flag = true
-srv6_max_sl = 8
-
-[[ospf.srv6_locator]]
-prefix = "2001:db8:a:1::/64"
-metric = 10
-block_len = 32
-node_len = 16
-function_len = 16
-argument_len = 0
+# The locator rides the config-file surface (the CLI flags are
+# exercised by the two-daemon FSM tests): O-flag + an SRH Max SL MSD
+# limit + a §10 SID Structure split (32/16/16/0 — a /64 locator =
+# block+node+function).
+cat >"$OUT/r1.lr" <<'EOF'
+ospf {
+    version v3;
+    srv6_o_flag true;
+    srv6_max_sl 8;
+    srv6-locator "2001:db8:a:1::/64" {
+        metric 10;
+        block_len 32;
+        node_len 16;
+        function_len 16;
+        argument_len 0;
+    }
+}
 EOF
-nsenter -t "$R1" -n "$BIN" --protocol ospf --config "$OUT/r1.toml" \
+nsenter -t "$R1" -n "$BIN" --protocol ospf --config "$OUT/r1.lr" \
     --router-id 1.1.1.1 \
     --ospf-interface veth0 \
     --ospf-hello-interval 1 --ospf-dead-interval 4 \

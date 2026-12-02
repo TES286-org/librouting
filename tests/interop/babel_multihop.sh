@@ -101,18 +101,18 @@ nsenter -t "$NS_C" -n ip addr add 198.51.100.1/24 dev veth1a
 nsenter -t "$NS_C" -n ip route add 224.0.0.0/4 dev veth1a
 
 # The middle box: one pattern matching both transit interfaces.
-cat >"$OUT/m.conf" <<EOF
-protocol = "babel"
+cat >"$OUT/m.lr" <<EOF
+protocol babel;
 
-[babel]
-port = $PORT
-group = "$GROUP"
-
-[[babel.interface]]
-name = "veth*b"
-type = "wired"
-rxcost = 96
-hello_interval_ms = 1000
+babel {
+    port $PORT;
+    group "$GROUP";
+    interface "veth*b" {
+        kind wired;
+        rxcost 96;
+        hello_interval_ms 1000;
+    }
+}
 EOF
 
 DAEMONS=""
@@ -136,10 +136,9 @@ C_PID=$(start c "$NS_C" --protocol babel \
     --local-address 198.51.100.1 --babel-group "$GROUP" --babel-port "$PORT" \
     --network 10.99.3.0/24 --install-kernel-routes)
 DAEMONS="$DAEMONS $C_PID"
-# M: the multi-session middle box in this namespace. Force the TOML
-# dialect (the compat auto-detector sees `protocol = "babel"` as a
-# BIRD directive).
-M_PID=$(start m - --config "$OUT/m.conf" --config-dialect toml \
+# M: the multi-session middle box in this namespace. The native
+# dialect is detected from the `babel {` block header — no forcing.
+M_PID=$(start m - --config "$OUT/m.lr" \
     --install-kernel-routes)
 DAEMONS="$DAEMONS $M_PID"
 

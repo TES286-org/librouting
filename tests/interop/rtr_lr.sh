@@ -40,7 +40,7 @@ s.close()
 EOF
 )
 API=/tmp/lr_rtr_lr_api_$$.sock
-CFG=/tmp/lr_rtr_lr_$$.toml
+CFG=/tmp/lr_rtr_lr_$$.lr
 LOG=/tmp/lr_rtr_lr_$$.log
 
 cleanup() {
@@ -56,18 +56,20 @@ trap cleanup EXIT
 MOCK_PID=$!
 
 cat > "$CFG" <<EOF
-[bgp]
-local_as = 64512
-peer_as = 64513
-router_id = "10.0.0.1"
+bgp {
+    local_as 64512;
+    peer_as 64513;
+    router_id "10.0.0.1";
+    rpki {
+        cache "127.0.0.1:$PORT";
+        retry_interval 1;
+    }
+}
 
-[bgp.rpki]
-cache = "127.0.0.1:$PORT"
-retry_interval = 1
-
-[[roa]]
-prefix = "198.51.100.0/24"
-asn = 64513
+roa {
+    prefix "198.51.100.0/24";
+    origin_as 64513;
+}
 EOF
 
 "$DAEMON" --config "$CFG" --api-socket "$API" >"$LOG" 2>&1 &

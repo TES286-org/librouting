@@ -69,26 +69,29 @@ trap 'kill $BIRD_PID $LR_PID 2>/dev/null || true' EXIT
 sleep 1
 
 echo "== starting lr-daemon (AS64512, listener, static blackhole for own IP) =="
-cat >"$OUT/lr.toml" <<EOF
-[bgp]
-local_as = 64512
-router_id = "10.0.0.1"
-ebgp_policy = "accept-all"
-listen_addr = "127.0.0.1:$PORT"
-local_address = "127.0.0.1"
-install_kernel = true
-networks = ["203.0.113.0/24"]
+cat >"$OUT/lr.lr" <<EOF
+bgp {
+    local_as 64512;
+    router_id "10.0.0.1";
+    ebgp_policy accept-all;
+    listen_addr "127.0.0.1:$PORT";
+    local_address "127.0.0.1";
+    install_kernel true;
+    networks ["203.0.113.0/24"];
+}
 
-[[static.route]]
-prefix = "127.0.0.1/32"
-next_hop = "blackhole"
+peer bird {
+    remote "127.0.0.1:17994";
+    peer_as 64513;
+}
 
-[[peer]]
-name = "bird"
-remote = "127.0.0.1:17994"
-peer_as = 64513
+static {
+    route "127.0.0.1/32" {
+        next_hop "blackhole";
+    }
+}
 EOF
-"$BIN" --config "$OUT/lr.toml" >"$OUT/lr.log" 2>&1 &
+"$BIN" --config "$OUT/lr.lr" >"$OUT/lr.log" 2>&1 &
 LR_PID=$!
 sleep 1
 

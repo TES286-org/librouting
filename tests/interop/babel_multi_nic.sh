@@ -45,29 +45,30 @@ ip addr add 10.0.0.2/24 dev veth1
 
 # Babel config: patterns match both veth ends. The daemon should
 # log both as matched and pick the first as the bind source.
-cat >"$OUT/lr.conf" <<'EOF'
+cat >"$OUT/lr.lr" <<'EOF'
 # Top-level protocol selection (rc.3 multi-protocol support).
-protocol = "babel"
+protocol babel;
 
-[babel]
-port = 16696
-
-[[babel.interface]]
-name = "veth*"
-type = "wired"
-rxcost = 96
-hello_interval_ms = 4000
-
-[[babel.interface]]
-name = "lo"
-type = "wired"
-rxcost = 256
+babel {
+    port 16696;
+    interface "veth*" {
+        kind wired;
+        rxcost 96;
+        hello_interval_ms 4000;
+    }
+    interface lo {
+        kind wired;
+        rxcost 256;
+    }
+}
 EOF
 
-# Run the daemon briefly and capture its startup log. Force the TOML
-# dialect because the compat auto-detector sees `protocol = "babel"`
-# as a BIRD `protocol <kind>` directive (a known false-positive).
-"$BIN" --config "$OUT/lr.conf" --config-dialect toml >"$OUT/lr.log" 2>&1 &
+# Run the daemon briefly and capture its startup log. The native
+# dialect needs no forcing: the `babel {` block header is an lr
+# detector token, unlike the TOML spelling whose
+# `protocol = "babel"` line collides with BIRD's `protocol <kind>`
+# directive (the known false-positive the TOML file worked around).
+"$BIN" --config "$OUT/lr.lr" >"$OUT/lr.log" 2>&1 &
 LR_PID=$!
 sleep 2
 kill $LR_PID 2>/dev/null || true

@@ -258,32 +258,34 @@ LR_PID=""
 
 # ---- Phase 2: explicit permit-all route-maps restore flow. --------------
 echo "== Phase 2: lr-daemon with explicit permit-all route-maps =="
-cat >"$OUT/lr-phase2.toml" <<EOF
-[bgp]
-local_as = 64512
-router_id = "10.0.0.1"
-local_address = "192.0.2.1"
-networks = ["203.0.113.0/24"]
-listen_addr = "127.0.0.1:$PORT"
+cat >"$OUT/lr-phase2.lr" <<EOF
+bgp {
+    local_as 64512;
+    router_id "10.0.0.1";
+    local_address "192.0.2.1";
+    networks ["203.0.113.0/24"];
+    listen_addr "127.0.0.1:$PORT";
+}
 
-[[route-map]]
-name = "export-all"
-entry = 10
-permit = true
+route-map export-all {
+    entry 10;
+    permit true;
+}
 
-[[route-map]]
-name = "import-all"
-entry = 10
-permit = true
+route-map import-all {
+    entry 10;
+    permit true;
+}
 
-[[peer]]
-address = "127.0.0.1"
-peer_as = 64514
-export = "export-all"
-import = "import-all"
+peer {
+    address "127.0.0.1";
+    peer_as 64514;
+    export "export-all";
+    import "import-all";
+}
 EOF
 
-"$BIN" --config "$OUT/lr-phase2.toml" >"$OUT/lr-phase2.log" 2>&1 &
+"$BIN" --config "$OUT/lr-phase2.lr" >"$OUT/lr-phase2.log" 2>&1 &
 LR_PID=$!
 
 # Wait for lr-daemon to start listening before expecting FRR to

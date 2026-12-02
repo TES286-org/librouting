@@ -100,28 +100,30 @@ line vty
 !
 EOF
 
-cat >"$OUT/lr.toml" <<EOF
-[bgp]
-local_as = 64512
-peer_as = 64513
-router_id = "10.0.0.1"
-local_address = "127.0.0.1"
-ebgp_policy = "accept-all"
-listen_addr = "127.0.0.1:$PORT"
+cat >"$OUT/lr.lr" <<EOF
+bgp {
+    local_as 64512;
+    peer_as 64513;
+    router_id "10.0.0.1";
+    local_address "127.0.0.1";
+    ebgp_policy accept-all;
+    listen_addr "127.0.0.1:$PORT";
+}
 
-[damping]
-enabled = true
-additive_incr = 1000
-suppress_threshold = 3000
-reuse_threshold = 750
-upper_limit = 20000
-decay_interval_s = 30
-decay_factor_active = 0.125
-decay_factor_withdrawn = 0.5
+damping {
+    enabled true;
+    additive_incr 1000;
+    suppress_threshold 3000;
+    reuse_threshold 750;
+    upper_limit 20000;
+    decay_interval_s 30;
+    decay_factor_active 0.125;
+    decay_factor_withdrawn 0.5;
+}
 EOF
 
-echo "== starting lr-daemon (AS64512, [damping] RFC 2439) =="
-"$BIN" --config "$OUT/lr.toml" >"$OUT/lr.log" 2>&1 &
+echo "== starting lr-daemon (AS64512, damping RFC 2439) =="
+"$BIN" --config "$OUT/lr.lr" >"$OUT/lr.log" 2>&1 &
 LR_PID=$!
 trap 'kill ${BGPD_PID:-} ${LR_PID:-} 2>/dev/null || true' EXIT
 

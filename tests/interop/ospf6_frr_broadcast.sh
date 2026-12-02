@@ -257,18 +257,18 @@ if [ $vty_ok -ne 0 ]; then
 fi
 
 echo "== starting lr-daemon (1.1.1.1, v3, broadcast, nets fd00:10::/64 + fd00:20::/64) =="
-cat >"$OUT/r1.toml" <<'EOF'
-[ospf]
-version = "v3"
-
-[[ospf.interface]]
-name = "veth0"
-network_type = "broadcast"
-hello_interval = 1
-dead_interval = 4
+cat >"$OUT/r1.lr" <<'EOF'
+ospf {
+    version v3;
+    interface veth0 {
+        network_type broadcast;
+        hello_interval 1;
+        dead_interval 4;
+    }
+}
 EOF
 LR_OSPF_DEBUG=1 nsenter -t "$R1" -n "$BIN" --protocol ospf --ospf-version 3 --router-id 1.1.1.1 \
-    --config "$OUT/r1.toml" \
+    --config "$OUT/r1.lr" \
     --api-socket "$OUT/r1.ctl" >"$OUT/r1.log" 2>&1 &
 LR_PID=$!
 

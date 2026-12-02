@@ -88,47 +88,48 @@ protocol bgp lr {
 EOF
 
 # lr-daemon config: ROA validation enabled, filter DSL attached.
-# The filter body's inner `"` chars are escaped to `\"` (TOML escape)
-# so the daemon's string parser keeps them as part of the body.
+# The native dialect embeds the filter body verbatim between the
+# filter block's braces — no `\"` escaping dance (the TOML spelling
+# had to escape every inner quote in its body string).
 FILTER_BODY='if roa.state == "invalid" then { reject; } if net ~ 198.51.100.0/24 then { bgp.local_pref = 200; bgp.communities += [ 64512:100 ]; accept; } accept;'
-FILTER_BODY_ESC=${FILTER_BODY//\"/\\\"}
 {
     echo '# Top-level protocol selection (rc.3 multi-protocol support).'
-    echo 'protocol = "babel"'
+    echo 'protocol bgp;'
     echo
-    echo '[bgp]'
-    echo 'local_as = 64512'
-    echo 'peer_as = 64513'
-    echo 'router_id = "10.0.0.1"'
-    echo 'listen_addr = "127.0.0.1:1179"'
-    echo 'local_address = "127.0.0.1"'
-    echo 'hold_time = 9'
-    echo 'ebgp_policy = "accept-all"'
-    echo 'roa_validate = true'
-    echo 'roa_invalid_action = "reject"'
+    echo 'bgp {'
+    echo '    local_as 64512;'
+    echo '    peer_as 64513;'
+    echo '    router_id "10.0.0.1";'
+    echo '    listen_addr "127.0.0.1:1179";'
+    echo '    local_address "127.0.0.1";'
+    echo '    hold_time 9;'
+    echo '    ebgp_policy accept-all;'
+    echo '    roa_validate true;'
+    echo '    roa_invalid_action reject;'
+    echo '}'
     echo
-    echo '[[roa]]'
-    echo 'prefix = "198.51.100.0/24"'
-    echo 'asn = 64513'
+    echo 'roa {'
+    echo '    prefix "198.51.100.0/24";'
+    echo '    origin_as 64513;'
+    echo '}'
     echo
-    echo '[[roa]]'
-    echo 'prefix = "203.0.113.0/24"'
-    echo 'asn = 65000'
+    echo 'roa {'
+    echo '    prefix "203.0.113.0/24";'
+    echo '    origin_as 65000;'
+    echo '}'
     echo
-    echo '[[filter]]'
-    echo 'name = "in"'
-    printf 'body = "%s"\n' "$FILTER_BODY_ESC"
+    echo 'filter in {'
+    echo "$FILTER_BODY"
+    echo '}'
     echo
-    echo '[[peer]]'
-    echo "remote = \"127.0.0.1:${PORT}\""
-    echo 'import_filter = "in"'
-} >"$OUT/lr.conf"
-
-# Reset the protocol to bgp for this test (the filter DSL is BGP-only).
-sed -i 's/^protocol = "babel"/protocol = "bgp"/' "$OUT/lr.conf"
+    echo 'peer {'
+    echo "    remote \"127.0.0.1:${PORT}\";"
+    echo '    import_filter in;'
+    echo '}'
+} >"$OUT/lr.lr"
 
 echo "== lr-daemon config =="
-cat "$OUT/lr.conf"
+cat "$OUT/lr.lr"
 
 echo "== starting BIRD (AS64513, listener on port ${PORT}) =="
 "$BIRD" -f -c "$OUT/bird.conf" -s "$OUT/bird.ctl" -P "$OUT/bird.pid" >"$OUT/bird.stdout" 2>&1 &
@@ -137,7 +138,7 @@ trap 'kill $BIRD_PID 2>/dev/null || true' EXIT
 sleep 1
 
 echo "== starting lr-daemon (AS64512, filter DSL, ROA validation) =="
-"$BIN" --config "$OUT/lr.conf" --config-dialect toml >"$OUT/lr.log" 2>&1 &
+"$BIN" --config "$OUT/lr.lr" >"$OUT/lr.log" 2>&1 &
 LR_PID=$!
 trap 'kill $LR_PID 2>/dev/null || true; kill $BIRD_PID 2>/dev/null || true' EXIT
 

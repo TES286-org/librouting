@@ -165,31 +165,33 @@ LR_PID=""
 # import sides. This is the RFC-intended escape hatch: explicit
 # policy restores the route flow while the default mode stays on.
 echo "== Phase 2: lr-daemon with explicit permit-all route-maps =="
-cat >"$OUT/lr-phase2.toml" <<EOF
-[bgp]
-local_as = 64512
-router_id = "10.0.0.1"
-local_address = "192.0.2.1"
-networks = ["203.0.113.0/24"]
+cat >"$OUT/lr-phase2.lr" <<EOF
+bgp {
+    local_as 64512;
+    router_id "10.0.0.1";
+    local_address "192.0.2.1";
+    networks ["203.0.113.0/24"];
+}
 
-[[route-map]]
-name = "export-all"
-entry = 10
-permit = true
+route-map export-all {
+    entry 10;
+    permit true;
+}
 
-[[route-map]]
-name = "import-all"
-entry = 10
-permit = true
+route-map import-all {
+    entry 10;
+    permit true;
+}
 
-[[peer]]
-remote = "127.0.0.1:$PORT"
-peer_as = 64513
-export = "export-all"
-import = "import-all"
+peer {
+    remote "127.0.0.1:$PORT";
+    peer_as 64513;
+    export "export-all";
+    import "import-all";
+}
 EOF
 
-"$BIN" --config "$OUT/lr-phase2.toml" >"$OUT/lr-phase2.log" 2>&1 &
+"$BIN" --config "$OUT/lr-phase2.lr" >"$OUT/lr-phase2.log" 2>&1 &
 LR_PID=$!
 
 # Wait for the route to propagate both directions (up to 30 s).

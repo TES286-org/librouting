@@ -104,48 +104,46 @@ PYEOF
 }
 
 echo "== starting router r1 (1.1.1.1, SRGB 16000/8000, SID 10.99.2.0/24 = 100 no-php) =="
-cat >"$OUT/r1.toml" <<'EOF'
-[ospf]
-sr_receive = true
-srgb_base = 16000
-srgb_range = 8000
-
-[[ospf.interface]]
-name = "veth0"
-hello_interval = 1
-dead_interval = 4
-
-[[ospf.prefix_sid]]
-prefix = "10.99.2.0/24"
-sid = 100
-node = true
-no_php = true
+cat >"$OUT/r1.lr" <<'EOF'
+ospf {
+    sr_receive true;
+    srgb_base 16000;
+    srgb_range 8000;
+    interface veth0 {
+        hello_interval 1;
+        dead_interval 4;
+    }
+    prefix-sid "10.99.2.0/24" {
+        sid 100;
+        node true;
+        no_php true;
+    }
+}
 EOF
 nsenter -t "$R1" -n "$BIN" --protocol ospf --router-id 1.1.1.1 \
-    --config "$OUT/r1.toml" \
+    --config "$OUT/r1.lr" \
     --api-socket "$OUT/r1.ctl" >"$OUT/r1.log" 2>&1 &
 DAEMON_A=$!
 
 echo "== starting router r2 (2.2.2.2, SRGB 16000/8000, SID 10.99.3.0/24 = 300 no-php) =="
-cat >"$OUT/r2.toml" <<'EOF'
-[ospf]
-sr_receive = true
-srgb_base = 16000
-srgb_range = 8000
-
-[[ospf.interface]]
-name = "veth1"
-hello_interval = 1
-dead_interval = 4
-
-[[ospf.prefix_sid]]
-prefix = "10.99.3.0/24"
-sid = 300
-node = true
-no_php = true
+cat >"$OUT/r2.lr" <<'EOF'
+ospf {
+    sr_receive true;
+    srgb_base 16000;
+    srgb_range 8000;
+    interface veth1 {
+        hello_interval 1;
+        dead_interval 4;
+    }
+    prefix-sid "10.99.3.0/24" {
+        sid 300;
+        node true;
+        no_php true;
+    }
+}
 EOF
 nsenter -t "$R2" -n "$BIN" --protocol ospf --router-id 2.2.2.2 \
-    --config "$OUT/r2.toml" \
+    --config "$OUT/r2.lr" \
     --api-socket "$OUT/r2.ctl" >"$OUT/r2.log" 2>&1 &
 DAEMON_B=$!
 

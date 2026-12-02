@@ -298,25 +298,24 @@ if [ $vty_ok -ne 0 ]; then
 fi
 
 echo "== starting lr-daemon r1 (1.1.1.1, SRGB 16000/8000, SID 10.99.2.0/24 = 100) =="
-cat >"$OUT/r1.toml" <<'EOF'
-[ospf]
-srgb_base = 16000
-srgb_range = 8000
-sr_receive = true
-
-[[ospf.interface]]
-name = "veth0"
-hello_interval = 1
-dead_interval = 4
-adj_sid = 24000
-
-[[ospf.prefix_sid]]
-prefix = "10.99.2.0/24"
-sid = 100
-node = true
+cat >"$OUT/r1.lr" <<'EOF'
+ospf {
+    srgb_base 16000;
+    srgb_range 8000;
+    sr_receive true;
+    interface veth0 {
+        hello_interval 1;
+        dead_interval 4;
+        adj_sid 24000;
+    }
+    prefix-sid "10.99.2.0/24" {
+        sid 100;
+        node true;
+    }
+}
 EOF
 nsenter -t "$R1" -n "$BIN" --protocol ospf --router-id 1.1.1.1 \
-    --config "$OUT/r1.toml" \
+    --config "$OUT/r1.lr" \
     --install-kernel-routes \
     --api-socket "$OUT/r1.ctl" >"$OUT/r1.log" 2>&1 &
 LR_PID=$!

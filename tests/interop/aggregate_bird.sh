@@ -86,17 +86,19 @@ protocol bgp lr {
 }
 EOF
 
-cat >"$OUT/lr.toml" <<EOF
-[bgp]
-local_as = 64512
-peer_as = 64513
-router_id = "10.0.0.1"
-peer_addr = "127.0.0.1:17992"
-local_address = "127.0.0.1"
-ebgp_policy = "accept-all"
+cat >"$OUT/lr.lr" <<EOF
+bgp {
+    local_as 64512;
+    peer_as 64513;
+    router_id "10.0.0.1";
+    peer_addr "127.0.0.1:17992";
+    local_address "127.0.0.1";
+    ebgp_policy accept-all;
+}
 
-[[aggregate]]
-prefix = "198.51.100.0/23"
+aggregate {
+    prefix "198.51.100.0/23";
+}
 EOF
 
 echo "== starting BIRD (AS64513, two covering specifics) =="
@@ -105,8 +107,8 @@ BIRD_PID=$(cat "$OUT/bird.pid" 2>/dev/null || echo "")
 trap 'kill $BIRD_PID 2>/dev/null || true' EXIT
 sleep 1
 
-echo "== starting lr-daemon (AS64512, [[aggregate]] 198.51.100.0/23) =="
-"$BIN" --config "$OUT/lr.toml" >"$OUT/lr.log" 2>&1 &
+echo "== starting lr-daemon (AS64512, aggregate 198.51.100.0/23) =="
+"$BIN" --config "$OUT/lr.lr" >"$OUT/lr.log" 2>&1 &
 LR_PID=$!
 trap 'kill $LR_PID $BIRD_PID 2>/dev/null || true' EXIT
 

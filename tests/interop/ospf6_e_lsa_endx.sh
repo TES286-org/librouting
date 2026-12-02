@@ -111,46 +111,43 @@ PYEOF
 }
 
 echo "== starting router r1 (1.1.1.1, v3 + locator + End.X, sparse mode) =="
-cat >"$OUT/r1.toml" <<'EOF'
-[ospf]
-version = "v3"
-
-[[ospf.interface]]
-name = "veth0"
-hello_interval = 1
-dead_interval = 4
-srv6_end_x = "2001:db8:a:1::100"
-
-[[ospf.interface]]
-name = "lo"
-hello_interval = 1
-dead_interval = 4
-
-[[ospf.srv6_locator]]
-prefix = "2001:db8:a:1::/48"
+cat >"$OUT/r1.lr" <<'EOF'
+ospf {
+    version v3;
+    interface veth0 {
+        hello_interval 1;
+        dead_interval 4;
+        srv6_end_x "2001:db8:a:1::100";
+    }
+    interface lo {
+        hello_interval 1;
+        dead_interval 4;
+    }
+    srv6-locator "2001:db8:a:1::/48" {
+    }
+}
 EOF
 nsenter -t "$R1" -n "$BIN" --protocol ospf --ospf-version 3 --router-id 1.1.1.1 \
-    --config "$OUT/r1.toml" --api-socket "$OUT/r1.ctl" \
+    --config "$OUT/r1.lr" --api-socket "$OUT/r1.ctl" \
     >"$OUT/r1.log" 2>&1 &
 DAEMON_A=$!
 
 echo "== starting router r2 (2.2.2.2, plain legacy v3) =="
-cat >"$OUT/r2.toml" <<'EOF'
-[ospf]
-version = "v3"
-
-[[ospf.interface]]
-name = "veth1"
-hello_interval = 1
-dead_interval = 4
-
-[[ospf.interface]]
-name = "lo"
-hello_interval = 1
-dead_interval = 4
+cat >"$OUT/r2.lr" <<'EOF'
+ospf {
+    version v3;
+    interface veth1 {
+        hello_interval 1;
+        dead_interval 4;
+    }
+    interface lo {
+        hello_interval 1;
+        dead_interval 4;
+    }
+}
 EOF
 nsenter -t "$R2" -n "$BIN" --protocol ospf --ospf-version 3 --router-id 2.2.2.2 \
-    --config "$OUT/r2.toml" --api-socket "$OUT/r2.ctl" \
+    --config "$OUT/r2.lr" --api-socket "$OUT/r2.ctl" \
     >"$OUT/r2.log" 2>&1 &
 DAEMON_B=$!
 
