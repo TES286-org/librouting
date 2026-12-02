@@ -741,3 +741,74 @@ fn aggregate_as_set_tracks_live_loc_rib() {
         "AS 64514 leaves the AS_SET after C withdraws its specific"
     );
 }
+
+/// Nested aggregates: a /24 aggregate inside a /16 aggregate, with a
+/// /32 specific inside both. Both aggregates originate off the one
+/// specific; withdrawing it withdraws the inner aggregate first, and
+/// the outer survives on the inner aggregate's own route until the
+/// inner's withdrawal re-enters the decision process and withdraws
+/// the outer too — every enclosing aggregate is recomputed for the
+/// key that changed, and an aggregate's own route is a specific of
+/// the aggregate enclosing it.
+#[test]
+fn nested_aggregates_withdraw_from_the_innermost_out() {
+    let mut a = DefaultRouter::new();
+    let mut b = DefaultRouter::new();
+    let ha = a
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64513), V4_A)
+                .with_local_address(IpAddr::V4([192, 0, 2, 1])),
+        )
+        .unwrap();
+    let hb = b
+        .add_session(
+            SessionConfig::bgp(Asn(64513), Asn(64512), V4_B)
+                .with_local_address(IpAddr::V4([192, 0, 2, 2])),
+        )
+        .unwrap();
+    a.start_session(ha).unwrap();
+    b.start_session(hb).unwrap();
+    pump(&mut a, ha, &mut b, hb);
+
+    let outer = Prefix::new_v4([203, 0, 0, 0], 16);
+    let inner = Prefix::new_v4([203, 0, 113, 0], 24);
+    a.add_aggregate(outer);
+    a.add_aggregate(inner);
+
+    let key = b.originate(
+        Prefix::new_v4([203, 0, 113, 1], 32),
+        Some(IpAddr::V4([192, 0, 2, 2])),
+    );
+    pump(&mut a, ha, &mut b, hb);
+    let snap = a.rib_snapshot();
+    assert!(
+        snap.iter().any(|r| r.key.prefix == inner),
+        "the inner aggregate originates off the specific"
+    );
+    assert!(
+        snap.iter().any(|r| r.key.prefix == outer),
+        "the outer aggregate originates off the same specific"
+    );
+
+    // The inner aggregate's own route is a specific of the outer:
+    // withdrawing the /32 leaves the outer standing on the inner
+    // aggregate, and the inner's withdrawal re-enters the decision
+    // process and takes the outer with it.
+    b.unoriginate(&key);
+    pump(&mut a, ha, &mut b, hb);
+    let snap = a.rib_snapshot();
+    assert!(
+        !snap.iter().any(|r| r.key.prefix == inner),
+        "the inner aggregate withdraws with its last specific"
+    );
+    assert!(
+        !snap.iter().any(|r| r.key.prefix == outer),
+        "the outer aggregate withdraws once the inner is gone"
+    );
+    assert!(
+        !snap
+            .iter()
+            .any(|r| r.key.prefix == Prefix::new_v4([203, 0, 113, 1], 32)),
+        "the specific is withdrawn"
+    );
+}

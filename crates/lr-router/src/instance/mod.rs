@@ -2405,22 +2405,88 @@ impl DefaultRouter {
     /// (RFC 4271 §9.2.2.2 d); the aggregate is re-originated when the
     /// contributing-AS set changes so the wire AS_SET tracks the live
     /// Loc-RIB.
+    ///
+    /// The full pass runs when the aggregate table itself changes
+    /// ([`Self::add_aggregate`], [`Self::add_aggregate_with_options`]);
+    /// a Loc-RIB change for one key goes through
+    /// [`Self::recompute_aggregates_for`], which re-evaluates only
+    /// the aggregates the changed prefix can affect.
     fn recompute_aggregates(&mut self) {
         if self.aggregates.is_empty() {
             return;
         }
-        // Collect the current Loc-RIB best routes (prefix + attributes)
-        // so the as_set path can walk the contributing routes' AS_PATHs
-        // without re-borrowing `self.loc_rib` inside the mutation loop.
-        let loc_rib_best: Vec<(lr_core::addr::Prefix, lr_bgp::path::PathAttributes)> = self
-            .loc_rib
-            .iter_best()
-            .map(|r| (r.key.prefix, r.attributes.clone().into()))
-            .collect();
         // Collect the aggregate list with its options first to avoid
         // borrowing self while we mutate it below.
         let aggregates: Vec<(lr_core::addr::Prefix, AggregateOptions)> =
             self.aggregates.iter().map(|(p, o)| (*p, *o)).collect();
+        for (agg, options) in &aggregates {
+            self.recompute_aggregate(agg, options);
+        }
+    }
+
+    /// Recompute only the aggregates whose covered range includes
+    /// `changed` — the aggregates whose contributing set a Loc-RIB
+    /// change for that one key can affect. Every other aggregate's
+    /// contributing set is untouched by the change, so re-evaluating
+    /// it would reach the same verdict.
+    ///
+    /// The aggregate's own prefix counts as covered: `unoriginate`
+    /// re-enters the decision process through `reselect`, and the
+    /// re-origination rides on the recompute that re-entry triggers.
+    fn recompute_aggregates_for(&mut self, changed: &RouteKey) {
+        if self.aggregates.is_empty() {
+            return;
+        }
+        let aggregates: Vec<(lr_core::addr::Prefix, AggregateOptions)> = self
+            .aggregates
+            .iter()
+            .filter(|(agg, _)| agg.contains_prefix(&changed.prefix))
+            .map(|(p, o)| (*p, *o))
+            .collect();
+        for (agg, options) in &aggregates {
+            self.recompute_aggregate(agg, options);
+        }
+    }
+
+    /// Re-evaluate one aggregate against the live Loc-RIB: originate
+    /// it while at least one more-specific route is present, withdraw
+    /// it when the last specific disappears, and rebuild the RFC 4271
+    /// §9.2.2.2 d AS_SET when the contributing-AS set shifts.
+    fn recompute_aggregate(&mut self, agg: &lr_core::addr::Prefix, options: &AggregateOptions) {
+        let family = match agg.addr {
+            lr_core::addr::IpAddr::V4(_) => NlriFamily::IPV4_UNICAST,
+            lr_core::addr::IpAddr::V6(_) => NlriFamily::IPV6_UNICAST,
+        };
+        let key = RouteKey::new(*agg, family);
+        // The more-specific routes that fall inside this aggregate
+        // (the contributing routes for AS_SET construction and the
+        // presence/withdraw decision). Range-bounded: the previous
+        // shape snapshotted the whole Loc-RIB (best route of every
+        // key, attributes cloned) once per re-select — an O(R) walk
+        // every imported route paid during a convergence with a
+        // registered aggregate.
+        //
+        // Only an `as_set` aggregate needs the routes themselves —
+        // the RFC 4271 §9.2.2.2 d construction input. Every other
+        // aggregate needs presence alone, so it takes the early-exit
+        // probe instead of the walk; the contributing walk is
+        // O(paths under the aggregate), the cost FRR's aggregate
+        // maintenance pays per update as well.
+        let contributing: Vec<(lr_core::addr::Prefix, lr_bgp::path::PathAttributes)> =
+            if options.as_set {
+                self.loc_rib
+                    .iter_best_more_specific(agg, family)
+                    .into_iter()
+                    .map(|r| (r.key.prefix, r.attributes.clone().into()))
+                    .collect()
+            } else {
+                Vec::new()
+            };
+        let has_specific = if options.as_set {
+            !contributing.is_empty()
+        } else {
+            self.loc_rib.has_more_specific(agg, family)
+        };
         // RFC 4271 §9.2.2.2: the AGGREGATOR carries "the AS number and
         // BGP Identifier of the last BGP speaker that performed route
         // aggregation" — both come from the originating session.
@@ -2434,176 +2500,161 @@ impl DefaultRouter {
                 _ => None,
             })
             .unwrap_or((0, lr_core::addr::RouterId::from_u32(0)));
-        for (agg, options) in &aggregates {
-            let family = match agg.addr {
-                lr_core::addr::IpAddr::V4(_) => NlriFamily::IPV4_UNICAST,
-                lr_core::addr::IpAddr::V6(_) => NlriFamily::IPV6_UNICAST,
-            };
-            let key = RouteKey::new(*agg, family);
-            // The more-specific routes that fall inside this aggregate
-            // (the contributing routes for AS_SET construction and the
-            // presence/withdraw decision).
-            let contributing: Vec<&(lr_core::addr::Prefix, lr_bgp::path::PathAttributes)> =
-                loc_rib_best
-                    .iter()
-                    .filter(|(p, _)| agg.contains_prefix(p) && p.prefix_len > agg.prefix_len)
-                    .collect();
-            let has_specific = !contributing.is_empty();
-            let already_originated = self.originated.contains_key(&key);
-            // RFC 4271 §9.2.2.2 d: when `as_set` is set, the aggregate's
-            // AS_PATH carries an `AS_SET` segment enumerating every AS
-            // that contributed a more-specific route. The set is rebuilt
-            // from the contributing routes' AS_PATHs on every recompute;
-            // a single segment holds the unique ASes in stable ascending
-            // order so the wire encoding is deterministic for a given
-            // Loc-RIB (RFC 4271 §5.1.2 does not constrain the order,
-            // but BIRD sorts the set numerically — match that to keep
-            // tests stable and the wire diff-free across recomputes).
-            let contributing_ases: Vec<lr_core::addr::Asn> = if options.as_set {
-                let mut set: BTreeSet<u32> = BTreeSet::new();
-                for (_, attrs) in &contributing {
-                    if let Some(path) = attrs.as_path() {
-                        for seg in &path.segments {
-                            // AS_SEQUENCE / AS_SET members both contribute
-                            // their AS numbers; AS_CONFED_* segments are
-                            // local to the confederation and do not cross
-                            // the aggregate boundary (RFC 5065 §6).
-                            if matches!(
-                                seg.kind,
-                                lr_bgp::path::AsPathType::Sequence | lr_bgp::path::AsPathType::Set
-                            ) {
-                                for asn in &seg.ases {
-                                    set.insert(asn.as_u32());
-                                }
+        let already_originated = self.originated.contains_key(&key);
+        // RFC 4271 §9.2.2.2 d: when `as_set` is set, the aggregate's
+        // AS_PATH carries an `AS_SET` segment enumerating every AS
+        // that contributed a more-specific route. The set is rebuilt
+        // from the contributing routes' AS_PATHs on every recompute;
+        // a single segment holds the unique ASes in stable ascending
+        // order so the wire encoding is deterministic for a given
+        // Loc-RIB (RFC 4271 §5.1.2 does not constrain the order,
+        // but BIRD sorts the set numerically — match that to keep
+        // tests stable and the wire diff-free across recomputes).
+        let contributing_ases: Vec<lr_core::addr::Asn> = if options.as_set {
+            let mut set: BTreeSet<u32> = BTreeSet::new();
+            for (_, attrs) in &contributing {
+                if let Some(path) = attrs.as_path() {
+                    for seg in &path.segments {
+                        // AS_SEQUENCE / AS_SET members both contribute
+                        // their AS numbers; AS_CONFED_* segments are
+                        // local to the confederation and do not cross
+                        // the aggregate boundary (RFC 5065 §6).
+                        if matches!(
+                            seg.kind,
+                            lr_bgp::path::AsPathType::Sequence | lr_bgp::path::AsPathType::Set
+                        ) {
+                            for asn in &seg.ases {
+                                set.insert(asn.as_u32());
                             }
                         }
                     }
                 }
-                set.into_iter().map(lr_core::addr::Asn).collect()
-            } else {
-                Vec::new()
-            };
-            // Re-originate the aggregate when its AS_SET changed under
-            // `as_set` — the contributing ASes can shift as specifics
-            // come and go, and the wire AS_SET must track the live
-            // Loc-RIB. The re-origination path is `unoriginate` followed
-            // by the standard originate path below, mirroring the
-            // summary-only / withdraw + re-install cycle a config
-            // reload drives.
-            let needs_re_originate = already_originated
-                && options.as_set
-                && self
-                    .originated
-                    .get(&key)
-                    .and_then(|r| {
-                        let attrs: lr_bgp::path::PathAttributes = r.attributes.clone().into();
-                        attrs.as_path()
-                    })
-                    .map(|current| {
-                        // Compare the current AS_SET against the freshly
-                        // computed one. The current path either has no
-                        // segments (legacy empty AS_SEQUENCE) or one
-                        // AS_SET segment; in either case we re-originate
-                        // when the new contributing-AS set differs from
-                        // the segment's ASes.
-                        let current_ases: BTreeSet<u32> = current
-                            .segments
-                            .iter()
-                            .find(|s| s.kind == lr_bgp::path::AsPathType::Set)
-                            .map(|s| s.ases.iter().map(|a| a.as_u32()).collect())
-                            .unwrap_or_default();
-                        let new_ases: BTreeSet<u32> =
-                            contributing_ases.iter().map(|a| a.as_u32()).collect();
-                        current_ases != new_ases
-                    })
-                    .unwrap_or(true);
-            if needs_re_originate {
-                self.unoriginate(&key);
-                // `unoriginate` removed the entry from `originated`;
-                // the originate path below re-creates it.
-                // already_originated is now stale; the rest of the loop
-                // proceeds as if the aggregate were not originated.
             }
-            let already_originated = self.originated.contains_key(&key);
-            if has_specific && !already_originated {
-                let mut attrs = PathAttributes::new();
+            set.into_iter().map(lr_core::addr::Asn).collect()
+        } else {
+            Vec::new()
+        };
+        // Re-originate the aggregate when its AS_SET changed under
+        // `as_set` — the contributing ASes can shift as specifics
+        // come and go, and the wire AS_SET must track the live
+        // Loc-RIB. The re-origination path is `unoriginate` followed
+        // by the standard originate path below, mirroring the
+        // summary-only / withdraw + re-install cycle a config
+        // reload drives.
+        let needs_re_originate = already_originated
+            && options.as_set
+            && self
+                .originated
+                .get(&key)
+                .and_then(|r| {
+                    let attrs: lr_bgp::path::PathAttributes = r.attributes.clone().into();
+                    attrs.as_path()
+                })
+                .map(|current| {
+                    // Compare the current AS_SET against the freshly
+                    // computed one. The current path either has no
+                    // segments (legacy empty AS_SEQUENCE) or one
+                    // AS_SET segment; in either case we re-originate
+                    // when the new contributing-AS set differs from
+                    // the segment's ASes.
+                    let current_ases: BTreeSet<u32> = current
+                        .segments
+                        .iter()
+                        .find(|s| s.kind == lr_bgp::path::AsPathType::Set)
+                        .map(|s| s.ases.iter().map(|a| a.as_u32()).collect())
+                        .unwrap_or_default();
+                    let new_ases: BTreeSet<u32> =
+                        contributing_ases.iter().map(|a| a.as_u32()).collect();
+                    current_ases != new_ases
+                })
+                .unwrap_or(true);
+        if needs_re_originate {
+            self.unoriginate(&key);
+            // `unoriginate` removed the entry from `originated`;
+            // the originate path below re-creates it.
+            // already_originated is now stale; the rest of the
+            // recompute proceeds as if the aggregate were not
+            // originated.
+        }
+        let already_originated = self.originated.contains_key(&key);
+        if has_specific && !already_originated {
+            let mut attrs = PathAttributes::new();
+            attrs.insert(PathAttribute::new(
+                PathAttrFlags::new().set_transitive(true),
+                AttrType::Origin,
+                vec![0],
+            ));
+            if options.as_set {
+                // RFC 4271 §9.2.2.2 d: build an AS_SET segment
+                // carrying every contributing AS. `ATOMIC_AGGREGATE`
+                // is omitted in this mode — the AS_SET itself is the
+                // signal that the path may be incomplete (RFC 4271
+                // §5.1.4: ATOMIC_AGGREGATE "MUST NOT be used when
+                // the BGP speaker aggregates ... and includes the
+                // AS_PATH ... in the AS_SET").
+                let as_path = lr_bgp::path::AsPath {
+                    segments: vec![lr_bgp::path::AsPathSegment {
+                        kind: lr_bgp::path::AsPathType::Set,
+                        ases: contributing_ases.clone(),
+                    }],
+                };
                 attrs.insert(PathAttribute::new(
                     PathAttrFlags::new().set_transitive(true),
-                    AttrType::Origin,
-                    vec![0],
+                    AttrType::AsPath,
+                    as_path.encode_4(),
                 ));
-                if options.as_set {
-                    // RFC 4271 §9.2.2.2 d: build an AS_SET segment
-                    // carrying every contributing AS. `ATOMIC_AGGREGATE`
-                    // is omitted in this mode — the AS_SET itself is the
-                    // signal that the path may be incomplete (RFC 4271
-                    // §5.1.4: ATOMIC_AGGREGATE "MUST NOT be used when
-                    // the BGP speaker aggregates ... and includes the
-                    // AS_PATH ... in the AS_SET").
-                    let as_path = lr_bgp::path::AsPath {
-                        segments: vec![lr_bgp::path::AsPathSegment {
-                            kind: lr_bgp::path::AsPathType::Set,
-                            ases: contributing_ases.clone(),
-                        }],
-                    };
-                    attrs.insert(PathAttribute::new(
-                        PathAttrFlags::new().set_transitive(true),
-                        AttrType::AsPath,
-                        as_path.encode_4(),
-                    ));
-                } else {
-                    attrs.insert(PathAttribute::new(
-                        PathAttrFlags::new().set_transitive(true),
-                        AttrType::AsPath,
-                        Vec::new(),
-                    ));
-                    attrs.insert(PathAttribute::new(
-                        PathAttrFlags::new().set_transitive(true),
-                        AttrType::AtomicAggregate,
-                        Vec::new(),
-                    ));
-                }
-                let mut agg_val = Vec::with_capacity(8);
-                agg_val.extend_from_slice(&local_as.to_be_bytes());
-                agg_val.extend_from_slice(&bgp_id.to_v4_bytes());
+            } else {
                 attrs.insert(PathAttribute::new(
-                    // AGGREGATOR is optional transitive (RFC 4271 §4.3,
-                    // flags 0xC0). BIRD rejects a non-optional AGGREGATOR
-                    // with "Malformed attribute - conflicting flags" —
-                    // caught live in the aggregate_bird.sh interop.
-                    PathAttrFlags::new().set_optional(true).set_transitive(true),
-                    AttrType::Aggregator,
-                    agg_val,
+                    PathAttrFlags::new().set_transitive(true),
+                    AttrType::AsPath,
+                    Vec::new(),
                 ));
-                let route = Route {
-                    key: key.clone(),
-                    origin: RouteOrigin { proto: 2, peer: 0 },
-                    protocol: Protocol::Bgp,
-                    preference: lr_core::rib::Preference::new(
-                        Protocol::Bgp.default_admin_distance(),
-                        0,
-                    ),
-                    next_hop: None,
-                    attributes: attrs.into(),
-                    age_ms: self.now_ms,
-                    path_id: 0,
-                    tag: None,
-                };
-                self.loc_rib.install_set(&key, vec![route.clone()]);
-                self.originated.insert(key.clone(), route.clone());
-                self.pending_events
-                    .push(RouterEvent::RouteInstalled(route.clone()));
-                // Flush the export pipeline for the aggregate: this
-                // origination fires from `apply_selection` (a specific
-                // just arrived) while the peer sessions are already
-                // Established — without the flush the aggregate sits in
-                // the Loc-RIB but is never queued into any Adj-RIB-Out
-                // (the session-up full sync has already run). Mirrors
-                // the `export_selection` tail of `originate_family`.
-                self.export_selection(&key, std::slice::from_ref(&route));
-            } else if !has_specific && already_originated {
-                self.unoriginate(&key);
+                attrs.insert(PathAttribute::new(
+                    PathAttrFlags::new().set_transitive(true),
+                    AttrType::AtomicAggregate,
+                    Vec::new(),
+                ));
             }
+            let mut agg_val = Vec::with_capacity(8);
+            agg_val.extend_from_slice(&local_as.to_be_bytes());
+            agg_val.extend_from_slice(&bgp_id.to_v4_bytes());
+            attrs.insert(PathAttribute::new(
+                // AGGREGATOR is optional transitive (RFC 4271 §4.3,
+                // flags 0xC0). BIRD rejects a non-optional AGGREGATOR
+                // with "Malformed attribute - conflicting flags" —
+                // caught live in the aggregate_bird.sh interop.
+                PathAttrFlags::new().set_optional(true).set_transitive(true),
+                AttrType::Aggregator,
+                agg_val,
+            ));
+            let route = Route {
+                key: key.clone(),
+                origin: RouteOrigin { proto: 2, peer: 0 },
+                protocol: Protocol::Bgp,
+                preference: lr_core::rib::Preference::new(
+                    Protocol::Bgp.default_admin_distance(),
+                    0,
+                ),
+                next_hop: None,
+                attributes: attrs.into(),
+                age_ms: self.now_ms,
+                path_id: 0,
+                tag: None,
+            };
+            self.loc_rib.install_set(&key, vec![route.clone()]);
+            self.originated.insert(key.clone(), route.clone());
+            self.pending_events
+                .push(RouterEvent::RouteInstalled(route.clone()));
+            // Flush the export pipeline for the aggregate: this
+            // origination fires from `apply_selection` (a specific
+            // just arrived) while the peer sessions are already
+            // Established — without the flush the aggregate sits in
+            // the Loc-RIB but is never queued into any Adj-RIB-Out
+            // (the session-up full sync has already run). Mirrors
+            // the `export_selection` tail of `originate_family`.
+            self.export_selection(&key, std::slice::from_ref(&route));
+        } else if !has_specific && already_originated {
+            self.unoriginate(&key);
         }
     }
 
@@ -2629,11 +2680,24 @@ impl DefaultRouter {
         self.sessions
             .iter()
             .map(|(id, state)| {
-                let adj_rib_in_len = self
-                    .adj_rib_in
-                    .iter_all()
-                    .filter(|r| r.origin.peer == *id)
-                    .count();
+                // Range-bounded per-session count: the session's two
+                // origin slots hold exactly its paths. The previous
+                // `iter_all().filter(peer)` shape scanned the whole
+                // Adj-RIB-In once per summarized session — a table
+                // of S sessions paid S whole-table scans.
+                let adj_rib_in_len = [
+                    RouteOrigin {
+                        proto: 0,
+                        peer: *id,
+                    },
+                    RouteOrigin {
+                        proto: 1,
+                        peer: *id,
+                    },
+                ]
+                .into_iter()
+                .map(|origin| self.adj_rib_in.iter_origin(origin).count())
+                .sum();
                 match state {
                     SessionState::Bgp {
                         peer,
@@ -3299,25 +3363,22 @@ impl DefaultRouter {
     /// Loc-RIB; Add-Path peers receive every path while single-path peers
     /// continue to see only the head of the set.
     fn reselect(&mut self, key: &RouteKey) {
+        // Index-backed candidate collection. `iter_key` walks the
+        // secondary key index (the paths of *this* prefix), and the
+        // four router-side maps are keyed by `RouteKey` themselves,
+        // so a `get` reaches their candidate directly. The previous
+        // shape filtered every route of every peer out of `iter_all`
+        // and `.values()` — one whole-table scan per re-selected
+        // prefix, which a full-table convergence pays once per
+        // imported route (O(R²)).
         let candidates: Vec<Route> = self
             .adj_rib_in
-            .iter_all()
-            .filter(|r| &r.key == key)
+            .iter_key(key)
             .cloned()
-            .chain(self.originated.values().filter(|r| r.key == *key).cloned())
-            .chain(
-                self.static_routes
-                    .values()
-                    .filter(|r| r.key == *key)
-                    .cloned(),
-            )
-            .chain(
-                self.connected_routes
-                    .values()
-                    .filter(|r| r.key == *key)
-                    .cloned(),
-            )
-            .chain(self.direct_rib.values().filter(|r| r.key == *key).cloned())
+            .chain(self.originated.get(key).cloned())
+            .chain(self.static_routes.get(key).cloned())
+            .chain(self.connected_routes.get(key).cloned())
+            .chain(self.direct_rib.get(key).cloned())
             .collect();
 
         let ranked: Vec<Route> = if candidates.is_empty() {
@@ -3384,7 +3445,7 @@ impl DefaultRouter {
                 .push(RouterEvent::RouteWithdrawn(key.clone()));
             self.propagate_withdrawal(key);
             self.unredistribute_route(key);
-            self.recompute_aggregates();
+            self.recompute_aggregates_for(key);
             return;
         }
         let new_best = ranked[0].clone();
@@ -3405,10 +3466,10 @@ impl DefaultRouter {
             self.bmp_route_monitor(&new_best);
         }
         self.export_selection(key, &ranked);
-        // Recompute aggregates after the Loc-RIB changes — a new
-        // specific may trigger an aggregate, or a withdrawn specific
-        // may remove the last covering route.
-        self.recompute_aggregates();
+        // Recompute the aggregates this key can affect after the
+        // Loc-RIB change — a new specific may trigger an aggregate,
+        // or a withdrawn specific may remove the last covering route.
+        self.recompute_aggregates_for(key);
     }
 
     // ----- export pipeline -----
@@ -5479,13 +5540,24 @@ impl RouterInstance for DefaultRouter {
         }
         // Remove every route that session contributed and re-select.
         // Withdraw with each route's *actual* origin (proto 0 or 1) so
-        // iBGP-origin paths are not left behind.
-        let keys: Vec<(RouteOrigin, RouteKey, u32)> = self
-            .adj_rib_in
-            .iter_all()
-            .filter(|r| r.origin.peer == h.0)
-            .map(|r| (r.origin, r.key.clone(), r.path_id))
-            .collect();
+        // iBGP-origin paths are not left behind. The two `iter_origin`
+        // walks are range-bounded to the peer's two origin slots —
+        // the previous `iter_all().filter(peer)` shape scanned the
+        // whole Adj-RIB-In to find one session's routes.
+        let keys: Vec<(RouteOrigin, RouteKey, u32)> = [
+            RouteOrigin {
+                proto: 0,
+                peer: h.0,
+            },
+            RouteOrigin {
+                proto: 1,
+                peer: h.0,
+            },
+        ]
+        .into_iter()
+        .flat_map(|origin| self.adj_rib_in.iter_origin(origin))
+        .map(|r| (r.origin, r.key.clone(), r.path_id))
+        .collect();
         for (origin, k, path_id) in keys {
             self.withdraw_from_session(origin, &k, path_id);
         }
@@ -6378,7 +6450,11 @@ impl DefaultRouter {
         for route in delta.installed {
             let key = route.key.clone();
             self.direct_rib.insert(key.clone(), route.clone());
-            let other_side = self.adj_rib_in.iter_all().any(|r| r.key == key)
+            // Index-backed presence check: whether any peer path
+            // competes for this key. The previous `iter_all().any()`
+            // scanned the whole Adj-RIB-In per installed route — an
+            // SPF recompute that reinstalls the table paid O(R×N).
+            let other_side = self.adj_rib_in.contains_key(&key)
                 || self.originated.contains_key(&key)
                 || self.redistributed_bgp.contains_key(&key)
                 || self.static_routes.contains_key(&key);
@@ -6626,12 +6702,8 @@ impl DefaultRouter {
                     // wins the Loc-RIB slot, and a beaten peer path stays
                     // in Adj-RIB-In to be restored when the winner
                     // disappears (RFC 4271 §9.1.2).
-                    let mut candidates: Vec<Route> = self
-                        .adj_rib_in
-                        .iter_all()
-                        .filter(|r| r.key == key)
-                        .cloned()
-                        .collect();
+                    let mut candidates: Vec<Route> =
+                        self.adj_rib_in.iter_key(&key).cloned().collect();
                     candidates.push(bgp_route);
                     let ranked: Vec<Route> =
                         if candidates.iter().all(|r| r.protocol == Protocol::Bgp) {
