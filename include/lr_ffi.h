@@ -10961,6 +10961,19 @@ uint8_t lr_ip_addr_is_ipv4_mapped_ipv6(const IpAddr *a);
 IpAddr *lr_ip_addr_to_ipv4_mapped(const IpAddr *a);
 
 /**
+ * Convert an IPv4-mapped IPv6 address (RFC 4291 §2.5.5.2:
+ * `::ffff:a.b.c.d`) back to the plain IPv4 address it carries — the
+ * inverse of [`lr_ip_addr_to_ipv4_mapped`]. The Rust API is named
+ * `IpAddr::to_ipv4_unmapped`. Only the mapped form converts: the
+ * deprecated IPv4-compatible form (`::a.b.c.d`) and every other
+ * IPv6 value return NULL, as does a NULL handle.
+ *
+ * # Safety
+ * `a` must be a valid handle.
+ */
+IpAddr *lr_ip_addr_to_ipv4_unmapped(const IpAddr *a);
+
+/**
  * Read the 32-bit AS value.
  */
 uint32_t lr_asn_as_u32(uint32_t asn);

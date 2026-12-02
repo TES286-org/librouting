@@ -147,6 +147,21 @@ func (a *BoxedIpAddr) ToIPv4Mapped() *BoxedIpAddr {
 	return adoptBoxedIpAddr(p)
 }
 
+// ToIPv4Unmapped converts an IPv4-mapped IPv6 address back to the
+// plain IPv4 address it carries — the inverse of ToIPv4Mapped. Only
+// the mapped form converts; the deprecated IPv4-compatible form and
+// every other IPv6 value return nil.
+func (a *BoxedIpAddr) ToIPv4Unmapped() *BoxedIpAddr {
+	if a.ptr == nil {
+		return nil
+	}
+	p := C.lr_ip_addr_to_ipv4_unmapped(a.ptr)
+	if p == nil {
+		return nil
+	}
+	return adoptBoxedIpAddr(p)
+}
+
 // ---- NlriFamily (RFC 4760) ----
 
 // NlriFamily is an AFI + SAFI pair (RFC 4760).

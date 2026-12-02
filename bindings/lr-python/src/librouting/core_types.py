@@ -255,6 +255,17 @@ class BoxedIpAddr:
             return None
         return BoxedIpAddr(p)
 
+    def to_ipv4_unmapped(self) -> Optional["BoxedIpAddr"]:
+        """Convert an IPv4-mapped IPv6 address back to the plain IPv4
+        address it carries — the inverse of :meth:`to_ipv4_mapped`.
+        Only the mapped form converts: the deprecated IPv4-compatible
+        form (``::a.b.c.d``) and every other IPv6 value return
+        ``None``."""
+        p = get_lib().lr_ip_addr_to_ipv4_unmapped(self._ptr)
+        if p == ffi.NULL:
+            return None
+        return BoxedIpAddr(p)
+
 
 # ---- CorePrefix (RFC 4632 / RFC 4291) ----
 

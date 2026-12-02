@@ -958,10 +958,15 @@ fn drain_rx_socket(
             by_disc.get(&your_disc).copied()
         } else {
             // Discovery packet (RFC 5883 §4.1): match by source
-            // address, single session per peer.
+            // address, single session per peer. The source is
+            // canonicalized first: a dual-stack receive socket
+            // reports IPv4 senders in the mapped form, which must
+            // match the plain IPv4 peer address the config resolves
+            // to (one address, one spelling, on both sides).
+            let src_ip = src.ip().to_canonical();
             peers
                 .iter()
-                .position(|p| p.peer_ip == src.ip() && p.mode == mode)
+                .position(|p| p.peer_ip == src_ip && p.mode == mode)
         };
         let Some(idx) = idx else {
             if bfd_debug_enabled() {

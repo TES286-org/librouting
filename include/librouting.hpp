@@ -7831,6 +7831,16 @@ inline BoxedIpAddr ip_addr_to_ipv4_mapped(const BoxedIpAddr& a) {
     return BoxedIpAddr(p);  // p may be null for V6 input
 }
 
+// Convert an IPv4-mapped IPv6 address back to the plain IPv4 address
+// it carries — the inverse of ip_addr_to_ipv4_mapped. Only the mapped
+// form converts; the deprecated IPv4-compatible form (::a.b.c.d) and
+// every other IPv6 value return an empty handle.
+inline BoxedIpAddr ip_addr_to_ipv4_unmapped(const BoxedIpAddr& a) {
+    if (!a) return BoxedIpAddr();
+    ::IpAddr* p = lr_ip_addr_to_ipv4_unmapped(a.get());
+    return BoxedIpAddr(p);  // p may be null for non-mapped input
+}
+
 // ---- CorePrefix (RFC 4632 / RFC 4291) ----
 
 class CorePrefix {

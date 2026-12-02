@@ -598,6 +598,24 @@ a peer can be as short as `remote "192.0.2.2:179"`. `extends` chains are
 resolved least-specific first; a cycle or an unknown template name fails
 `finalize`.
 
+#### Address canonical form
+
+Address-valued keys (`remote`, `address`, `local_address`,
+`local_address_v6`, `listen_addr`, the LDP transport and targeted-peer
+addresses, static-route `next_hop`) store one canonical spelling: an
+IPv4-mapped IPv6 address (`::ffff:a.b.c.d`, RFC 4291 §2.5.5.2) becomes
+the plain IPv4 address `a.b.c.d`. Every other spelling passes through
+verbatim — hex case, long forms, `%zone` suffixes and hostnames are
+untouched, and the deprecated IPv4-compatible form (`::a.b.c.d`) is
+not rewritten.
+
+The canonical form is what peer matching compares against, on both
+sides: a peer configured as `192.0.2.7` accepts a connection that
+arrives through a dual-stack `[::]` listener, where the kernel reports
+the IPv4 source as `::ffff:192.0.2.7`. Switching a peer between the
+two spellings is therefore not a configuration change — a reload
+applies neither a session restart nor a listener replacement for it.
+
 ### `[ospf]`
 
 | Key | Type | Default | Notes |

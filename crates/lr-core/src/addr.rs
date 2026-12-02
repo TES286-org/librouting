@@ -111,6 +111,36 @@ impl IpAddr {
             other => *other,
         }
     }
+
+    /// The plain IPv4 address an IPv4-mapped IPv6 address carries
+    /// (`::ffff:a.b.c.d`, RFC 4291 §2.5.5.2), or `None` for every
+    /// other value — an IPv4 address is not mapped onto itself, and
+    /// the deprecated IPv4-compatible form (`::a.b.c.d`, §2.5.5.1)
+    /// does not convert. The inverse of [`IpAddr::to_ipv4_mapped`].
+    ///
+    /// A dual-stack socket reports IPv4 endpoints in the mapped form,
+    /// so accept paths use this to compare kernel-reported source
+    /// addresses against configured IPv4 peers; configuration parsing
+    /// uses it to store one canonical spelling per address.
+    pub fn to_ipv4_unmapped(&self) -> Option<Self> {
+        match self {
+            Self::V6(b) if b[0..10] == [0; 10] && b[10..12] == [0xff, 0xff] => {
+                let mut v = [0u8; 4];
+                v.copy_from_slice(&b[12..16]);
+                Some(Self::V4(v))
+            }
+            _ => None,
+        }
+    }
+
+    /// The canonical spelling of the address: a mapped IPv6 address
+    /// becomes the plain IPv4 address it carries; every other value
+    /// is returned unchanged. Address-keyed comparisons (peer
+    /// matching, listener identity) run on canonical values so two
+    /// spellings of one address never diverge.
+    pub fn canonical(&self) -> Self {
+        self.to_ipv4_unmapped().unwrap_or(*self)
+    }
 }
 
 impl fmt::Debug for IpAddr {
@@ -845,5 +875,37 @@ mod tests {
             assert!(invalid.parse::<IpAddr>().is_err(), "{invalid}");
         }
         assert!("0000:00Ab:0:0:0:0:0:FFFF".parse::<IpAddr>().is_ok());
+    }
+
+    /// `to_ipv4_unmapped` is the exact inverse of `to_ipv4_mapped`:
+    /// only the mapped form converts, and `canonical` collapses the
+    /// two spellings of one address onto the IPv4 value.
+    #[test]
+    fn ipv4_mapped_round_trip_and_canonical() {
+        let v4: IpAddr = "192.0.2.1".parse().unwrap();
+        let mapped: IpAddr = "::ffff:192.0.2.1".parse().unwrap();
+        assert_eq!(mapped.to_ipv4_unmapped(), Some(v4));
+        assert_eq!(v4.to_ipv4_mapped().to_ipv4_unmapped(), Some(v4));
+
+        // Non-mapped values never convert: a plain IPv4 address is
+        // not mapped onto itself, the deprecated IPv4-compatible
+        // form and the all-zero address stay IPv6.
+        assert_eq!(v4.to_ipv4_unmapped(), None);
+        let compat: IpAddr = "::192.0.2.1".parse().unwrap();
+        assert_eq!(compat.to_ipv4_unmapped(), None);
+        let unspecified6: IpAddr = "::".parse().unwrap();
+        assert_eq!(unspecified6.to_ipv4_unmapped(), None);
+
+        // Canonical spelling: mapped collapses, everything else —
+        // including the IPv4-compatible form — is unchanged.
+        assert_eq!(mapped.canonical(), v4);
+        assert_eq!(v4.canonical(), v4);
+        assert_eq!(compat.canonical(), compat);
+        let true_v6: IpAddr = "2001:db8::1".parse().unwrap();
+        assert_eq!(true_v6.canonical(), true_v6);
+
+        // The two spellings are distinct values until canonicalized
+        // (the reason comparisons run on canonical values).
+        assert_ne!(mapped, v4);
     }
 }

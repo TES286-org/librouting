@@ -13058,6 +13058,20 @@
       ]
     },
     {
+      "name": "lr_ip_addr_to_ipv4_unmapped",
+      "return_type": "IpAddr *",
+      "params": [
+        {
+          "name": "a",
+          "type": "const IpAddr *",
+          "is_const": true,
+          "is_ptr": true,
+          "is_struct": false,
+          "pointee": "IpAddr"
+        }
+      ]
+    },
+    {
       "name": "lr_asn_as_u32",
       "return_type": "uint32_t",
       "params": [
@@ -57476,6 +57490,20 @@
       },
       {
         "name": "lr_ip_addr_to_ipv4_mapped",
+        "return_type": "IpAddr *",
+        "params": [
+          {
+            "name": "a",
+            "type": "const IpAddr *",
+            "is_const": true,
+            "is_ptr": true,
+            "is_struct": false,
+            "pointee": "IpAddr"
+          }
+        ]
+      },
+      {
+        "name": "lr_ip_addr_to_ipv4_unmapped",
         "return_type": "IpAddr *",
         "params": [
           {
