@@ -148,6 +148,93 @@ fn free_port() -> u16 {
     panic!("could not bind a free port after 5 attempts");
 }
 
+/// Outcome of waiting for the daemon's "metrics endpoint on" marker:
+/// the endpoint came up, or the daemon died because a port probed by
+/// [`free_port`] was stolen by a concurrently-running test before the
+/// daemon could bind it.
+enum EndpointWait {
+    Up,
+    PortStolen,
+}
+
+/// Wait (15 s deadline, the same budget [`Daemon::wait_log`] uses)
+/// for the daemon's "metrics endpoint on" marker. A daemon exit whose
+/// log carries `Address already in use` is classified as
+/// [`EndpointWait::PortStolen`] so the caller can re-probe and
+/// respawn: the probe → drop → rebind hand-off in [`free_port`] is
+/// racy under nextest's one-test-per-process parallelism, where every
+/// daemon-spawning suite in the workspace is probing the same
+/// ephemeral range (seen on the shared RISC-V CI runner, where daemon
+/// startup takes seconds — a wide window for a thief). The daemon is
+/// right to exit (the operator asked for that exact port); the test
+/// is what must retry. Any other exit or the deadline passing panics
+/// with the log, exactly like `wait_log`.
+fn wait_endpoint_up(d: &mut Daemon) -> EndpointWait {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        let text = std::fs::read_to_string(&d.log).unwrap_or_default();
+        if text.contains("metrics endpoint on") {
+            return EndpointWait::Up;
+        }
+        if text.contains("Address already in use") {
+            return EndpointWait::PortStolen;
+        }
+        if let Ok(Some(_)) = d.child.try_wait() {
+            // The process is dead, so its output is complete — re-read
+            // once before deciding: the bind-error line may have landed
+            // after the poll above read the file.
+            let text = std::fs::read_to_string(&d.log).unwrap_or_default();
+            if text.contains("Address already in use") {
+                return EndpointWait::PortStolen;
+            }
+            panic!("daemon exited before the metrics endpoint came up; log:\n{text}");
+        }
+        if Instant::now() > deadline {
+            panic!("daemon did not report 'metrics endpoint up' within 15 s; log:\n{text}");
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Spawn a daemon with this suite's common base flags (`--local-as
+/// 64512 --peer-as 64513 --router-id 10.0.0.1`) plus `extra`, on two
+/// freshly probed loopback ports (`--listen` and `--metrics-addr`),
+/// and block until the metrics endpoint reports up. Returns the
+/// daemon and its metrics address. Both ports are re-probed and the
+/// spawn retried (bounded) when a probed port is stolen — see
+/// [`EndpointWait::PortStolen`].
+fn spawn_metrics_daemon(extra: &[&str], tag: &str) -> (Daemon, String) {
+    let mut last_log = String::new();
+    for _ in 0..3 {
+        let port = free_port();
+        let metrics_addr = format!("127.0.0.1:{port}");
+        let listen = format!("127.0.0.1:{}", free_port());
+        let mut args: Vec<&str> = vec![
+            "--local-as",
+            "64512",
+            "--peer-as",
+            "64513",
+            "--router-id",
+            "10.0.0.1",
+            "--listen",
+            &listen,
+            "--metrics-addr",
+            &metrics_addr,
+        ];
+        args.extend_from_slice(extra);
+        let mut d = Daemon::spawn(&args, tag);
+        match wait_endpoint_up(&mut d) {
+            EndpointWait::Up => return (d, metrics_addr),
+            EndpointWait::PortStolen => {
+                // The daemon exited on the stolen bind; `d`'s Drop
+                // reaps it. Remember the log for the final diagnostic.
+                last_log = std::fs::read_to_string(&d.log).unwrap_or_default();
+            }
+        }
+    }
+    panic!("a probed port was stolen by a concurrent test 3 times; last log:\n{last_log}");
+}
+
 /// One HTTP round trip: send `GET <path> HTTP/1.0`, return the raw
 /// response bytes (status line + headers + body). A 5 s deadline
 /// mirrors `daemon_runtime.rs::api_ask`. Retries on
@@ -224,26 +311,7 @@ fn split_response(resp: &str) -> (&str, Vec<&str>, &str) {
 /// daemon's identity, uptime, session/RIB/ROA counters.
 #[test]
 fn metrics_endpoint_serves_prometheus_exposition() {
-    let port = free_port();
-    let metrics_addr = format!("127.0.0.1:{port}");
-    let d = Daemon::spawn(
-        &[
-            "--local-as",
-            "64512",
-            "--peer-as",
-            "64513",
-            "--router-id",
-            "10.0.0.1",
-            "--listen",
-            &format!("127.0.0.1:{}", free_port()),
-            "--network",
-            "203.0.113.0/24",
-            "--metrics-addr",
-            &metrics_addr,
-        ],
-        "metrics",
-    );
-    d.wait_log("metrics endpoint on", "metrics endpoint up");
+    let (_d, metrics_addr) = spawn_metrics_daemon(&["--network", "203.0.113.0/24"], "metrics");
 
     let resp = http_get(&metrics_addr, "/metrics");
     let (status, headers, body) = split_response(&resp);
@@ -346,24 +414,7 @@ fn metrics_endpoint_serves_prometheus_exposition() {
 /// pointing a browser at the endpoint sees something useful.
 #[test]
 fn metrics_root_returns_pointer() {
-    let port = free_port();
-    let metrics_addr = format!("127.0.0.1:{port}");
-    let d = Daemon::spawn(
-        &[
-            "--local-as",
-            "64512",
-            "--peer-as",
-            "64513",
-            "--router-id",
-            "10.0.0.1",
-            "--listen",
-            &format!("127.0.0.1:{}", free_port()),
-            "--metrics-addr",
-            &metrics_addr,
-        ],
-        "root",
-    );
-    d.wait_log("metrics endpoint on", "metrics endpoint up");
+    let (_d, metrics_addr) = spawn_metrics_daemon(&[], "root");
 
     let resp = http_get(&metrics_addr, "/");
     let (status, _headers, body) = split_response(&resp);
@@ -380,24 +431,7 @@ fn metrics_root_returns_pointer() {
 /// `GET /nonexistent` returns `404 Not Found`.
 #[test]
 fn metrics_unknown_path_returns_404() {
-    let port = free_port();
-    let metrics_addr = format!("127.0.0.1:{port}");
-    let d = Daemon::spawn(
-        &[
-            "--local-as",
-            "64512",
-            "--peer-as",
-            "64513",
-            "--router-id",
-            "10.0.0.1",
-            "--listen",
-            &format!("127.0.0.1:{}", free_port()),
-            "--metrics-addr",
-            &metrics_addr,
-        ],
-        "404",
-    );
-    d.wait_log("metrics endpoint on", "metrics endpoint up");
+    let (_d, metrics_addr) = spawn_metrics_daemon(&[], "404");
 
     let resp = http_get(&metrics_addr, "/nonexistent");
     let (status, _headers, body) = split_response(&resp);
@@ -415,24 +449,7 @@ fn metrics_unknown_path_returns_404() {
 /// serves only `GET`.
 #[test]
 fn metrics_rejects_non_get_methods() {
-    let port = free_port();
-    let metrics_addr = format!("127.0.0.1:{port}");
-    let d = Daemon::spawn(
-        &[
-            "--local-as",
-            "64512",
-            "--peer-as",
-            "64513",
-            "--router-id",
-            "10.0.0.1",
-            "--listen",
-            &format!("127.0.0.1:{}", free_port()),
-            "--metrics-addr",
-            &metrics_addr,
-        ],
-        "post",
-    );
-    d.wait_log("metrics endpoint on", "metrics endpoint up");
+    let (_d, metrics_addr) = spawn_metrics_daemon(&[], "post");
 
     let mut conn = TcpStream::connect(&metrics_addr).expect("connect");
     conn.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
@@ -487,26 +504,7 @@ fn metrics_disabled_by_default() {
 /// query does not see label churn.
 #[test]
 fn metrics_exposition_is_stable_across_scrapes() {
-    let port = free_port();
-    let metrics_addr = format!("127.0.0.1:{port}");
-    let d = Daemon::spawn(
-        &[
-            "--local-as",
-            "64512",
-            "--peer-as",
-            "64513",
-            "--router-id",
-            "10.0.0.1",
-            "--listen",
-            &format!("127.0.0.1:{}", free_port()),
-            "--network",
-            "203.0.113.0/24",
-            "--metrics-addr",
-            &metrics_addr,
-        ],
-        "stable",
-    );
-    d.wait_log("metrics endpoint on", "metrics endpoint up");
+    let (_d, metrics_addr) = spawn_metrics_daemon(&["--network", "203.0.113.0/24"], "stable");
 
     let resp1 = http_get(&metrics_addr, "/metrics");
     // Brief pause — the uptime value may tick by one second between
@@ -617,8 +615,6 @@ fn _bufread_used(reader: &mut BufReader<&[u8]>) -> String {
 ///.
 #[test]
 fn metrics_updates_and_filter_histograms() {
-    let port = free_port();
-    let metrics_addr = format!("127.0.0.1:{port}");
     let dir = std::env::temp_dir().join(format!("lr-metrics-d124-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let bgp_port = 18410u16;
@@ -627,23 +623,54 @@ fn metrics_updates_and_filter_histograms() {
     // import + export DSL filter on the B peer, exports metrics.
     // The filter bindings double as the peer's RFC 8212 explicit
     // policy (both directions bound — no default-deny warning).
+    // The metrics address rides inside the config file, so the
+    // flag-based `spawn_metrics_daemon` helper cannot be reused; the
+    // same stolen-probed-port retry applies (see
+    // [`EndpointWait::PortStolen`]).
     let conf = dir.join("daemon.lr");
-    std::fs::write(
-        &conf,
-        format!(
-            "metrics_addr = \"{metrics_addr}\"\n\n\
-             [bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\
-             listen_addr = \"127.0.0.1:{bgp_port}\"\nlocal_address = \"192.0.2.1\"\n\
-             networks = [\"203.0.113.0/24\"]\n\n\
-             [[filter]]\nname = \"from-b\"\nbody = \"accept;\"\n\n\
-             [[filter]]\nname = \"to-b\"\nbody = \"accept;\"\n\n\
-             [[peer]]\nname = \"b\"\naddress = \"127.0.0.1\"\n\
-             import_filter = \"from-b\"\nexport_filter = \"to-b\"\n"
-        ),
-    )
-    .unwrap();
-    let a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "d124-a");
-    a.wait_log("metrics endpoint on", "metrics endpoint up");
+    let write_conf = |conf: &std::path::Path, metrics_addr: &str| {
+        std::fs::write(
+            conf,
+            format!(
+                "metrics_addr \"{metrics_addr}\";\n\n\
+                 bgp {{\n\
+                 local_as 64512;\n\
+                 peer_as 64513;\n\
+                 router_id \"10.0.0.1\";\n\
+                 listen_addr \"127.0.0.1:{bgp_port}\";\n\
+                 local_address \"192.0.2.1\";\n\
+                 networks [\"203.0.113.0/24\"];\n\
+                 }}\n\n\
+                 filter \"from-b\" {{\n\
+                 accept;\n\
+                 }}\n\n\
+                 filter \"to-b\" {{\n\
+                 accept;\n\
+                 }}\n\n\
+                 peer \"b\" {{\n\
+                 address \"127.0.0.1\";\n\
+                 import_filter \"from-b\";\n\
+                 export_filter \"to-b\";\n\
+                 }}\n"
+            ),
+        )
+        .unwrap();
+    };
+    let mut a = None;
+    let mut metrics_addr = String::new();
+    for _ in 0..3 {
+        let port = free_port();
+        metrics_addr = format!("127.0.0.1:{port}");
+        write_conf(&conf, &metrics_addr);
+        let mut d = Daemon::spawn(&["--config", conf.to_str().unwrap()], "d124-a");
+        if matches!(wait_endpoint_up(&mut d), EndpointWait::Up) {
+            a = Some(d);
+            break;
+        }
+        // A probed port was stolen — re-probe, rewrite the config
+        // with the fresh metrics address and respawn.
+    }
+    let a = a.unwrap_or_else(|| panic!("a probed port was stolen by a concurrent test 3 times"));
     a.wait_log("listening on", "BGP listener up");
 
     // B: AS64513, dials A, originates 198.51.100.0/24. Plain peer
