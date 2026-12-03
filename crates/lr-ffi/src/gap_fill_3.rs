@@ -138,7 +138,9 @@ pub unsafe extern "C" fn lr_bgp_peer_config_local_bgp_id(
     )
 }
 
-/// Read the proposed hold time (seconds). 0 = use peer's value.
+/// Read the proposed hold time (seconds). 0 disables the Hold
+/// Timer (RFC 4271 §4.4: no periodic KEEPALIVEs; §8: the HoldTimer
+/// is not started) — it does not defer to the peer's value.
 #[no_mangle]
 pub unsafe extern "C" fn lr_bgp_peer_config_hold_time(c: lr_bgp_peer_config_t) -> u16 {
     guarded(
@@ -310,7 +312,10 @@ pub unsafe extern "C" fn lr_bgp_peer_config_peer_role(c: lr_bgp_peer_config_t) -
     )
 }
 
-/// Set the hold time (seconds). 0 = use peer's value.
+/// Set the hold time (seconds). The negotiated Hold Timer is the
+/// smaller of the two OPENs' values (RFC 4271 §4.2). 0 disables the
+/// Hold Timer entirely (§4.4: no periodic KEEPALIVEs) — it does not
+/// defer to the peer's value.
 ///
 /// # Safety
 /// `c` must be a live handle.

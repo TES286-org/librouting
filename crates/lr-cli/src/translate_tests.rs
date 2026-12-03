@@ -828,6 +828,7 @@ fn frr_network_and_route_map_set_clauses() {
               set ip next-hop 192.0.2.20\n\
               set local-preference 200\n\
               set metric 50\n\
+              set tag 4278\n\
               set as-path prepend 65001 65001\n\
               set community 65000:1 additive\n\
              !\n",
@@ -839,6 +840,7 @@ fn frr_network_and_route_map_set_clauses() {
     assert_eq!(map.set_next_hop.as_deref(), Some("192.0.2.20"));
     assert_eq!(map.set_local_pref, Some(200));
     assert_eq!(map.set_med, Some(50));
+    assert_eq!(map.set_tag, Some(4278), "FRR set tag must map to set_tag");
     assert_eq!(map.prepend.as_deref(), Some("65001 65001"));
     assert_eq!(map.add_community.as_deref(), Some("65000:1"));
 }
@@ -2920,4 +2922,26 @@ fn hold_time_past_the_u16_ceiling_fails_the_conversion() {
         "err: {err}"
     );
     assert!(err.contains("uplink"), "err names the peer: {err}");
+}
+
+/// The global `# lr: max-prefix-threshold` directive maps to
+/// `[bgp] max_prefix_threshold`. COMPAT.md documents it alongside
+/// max-prefixes and max-prefix-action in the global table; the
+/// directive resolver previously carried only the per-peer arm, so the
+/// documented global spelling died as "unknown global directive".
+#[test]
+fn global_max_prefix_threshold_directive_maps() {
+    let mut cfg = crate::daemon_config::DaemonConfig::with_defaults();
+    crate::compat::load_config_text(
+        "router bgp 64512\n\
+             neighbor 10.0.0.2 remote-as 64513\n\
+             # lr: max-prefixes 5000\n\
+             # lr: max-prefix-threshold 80\n",
+        Some(crate::compat::Dialect::Frr),
+        None,
+        &mut cfg,
+    )
+    .unwrap();
+    assert_eq!(cfg.max_prefixes, Some(5000));
+    assert_eq!(cfg.max_prefix_threshold, 80);
 }

@@ -637,3 +637,45 @@ fn prefix_list_impossible_windows_fail_closed() {
     let err = build_policy_set(&cfg).err().expect("must fail");
     assert!(err.contains("exceeds the 128-bit family maximum"), "{err}");
 }
+
+/// FRR `set tag` parity: the `set_tag` key lands in the compiled
+/// route-map entry as the cross-protocol `SetTag` action (the route
+/// tag the OSPF external-LSA origination path reads). The reference
+/// document's `[[bgp.network_route_map]]` section documents the key,
+/// so the compile must accept it.
+#[test]
+fn route_map_set_tag_compiles() {
+    let cfg = parse("[[route-map]]\nname = \"mark\"\nentry = 10\nset_tag = 4278\npermit = true\n");
+    assert_eq!(cfg.route_maps[0].set_tag, Some(4278));
+    let set = build_policy_set(&cfg).unwrap();
+    let rm = set.route_map("mark").expect("route-map compiles");
+    let entry = &rm.entries[0];
+    assert!(
+        entry
+            .sets
+            .iter()
+            .any(|s| matches!(s, lr_policy::action::SetAction::SetTag(4278))),
+        "set_tag must compile to the SetTag action: {:?}",
+        entry.sets
+    );
+}
+
+/// The route-map `set_*` value family fails closed on a bad value:
+/// the silent `.ok()` predecessor turned `set_local_pref = "2x5"`
+/// into no action at all, which is exactly the typo the section's
+/// own "policy fails closed" banner promises to refuse.
+#[test]
+fn route_map_set_value_typo_fails_closed() {
+    for key in ["set_local_pref", "set_med", "set_metric", "set_tag"] {
+        let mut cfg = DaemonConfig::with_defaults();
+        let err = parse_toml_subset(
+            &format!("[[route-map]]\nname = \"x\"\n{key} = \"2x5\"\n"),
+            &mut cfg,
+        )
+        .expect_err("a non-integer set value must fail the load");
+        assert!(
+            err.contains(&format!("bad route-map.{key}")),
+            "{key}: error must name the key: {err}"
+        );
+    }
+}

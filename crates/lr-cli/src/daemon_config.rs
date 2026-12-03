@@ -1306,7 +1306,7 @@ pub(crate) struct DaemonConfig {
     /// FRR `bgp allow-local-as [N]`: router-wide default for the
     /// per-peer `allow_local_as` knob. `0` (the default) rejects any
     /// occurrence of the local AS in a received AS_PATH (RFC 4271
-    /// §9.1.2.15). `N > 0` admits up to N occurrences (FRR
+    /// §9.1.2). `N > 0` admits up to N occurrences (FRR
     /// `allowas-in N`); `u32::MAX` admits any number (FRR
     /// `allowas-any`). Per-peer overrides via `[peer] allow_local_as`.
     pub allow_local_as: u32,
@@ -2099,6 +2099,31 @@ impl DaemonConfig {
         self.finalize_shutdown()?;
         self.finalize_paths_limit()?;
         self.finalize_exchange_plane()?;
+        self.finalize_hold_time()?;
+        Ok(())
+    }
+
+    /// RFC 4271 §4.2: a proposed Hold Time must be zero or at least
+    /// three seconds. The FSM already rejects a received OPEN that
+    /// proposes 1–2 (Unacceptable Hold Time), but a locally configured
+    /// 1–2 proposed the value anyway and every peer refused the
+    /// session with a NOTIFICATION the operator could only decode by
+    /// reading the wire. Fail the load at the source instead — the
+    /// global `hold_time` and every per-peer override.
+    fn finalize_hold_time(&mut self) -> Result<(), String> {
+        let bad = |where_: &str, v: u16| {
+            format!("bad hold_time {v} in {where_} (RFC 4271 §4.2: zero or at least 3 seconds)")
+        };
+        if self.hold_time != 0 && self.hold_time < 3 {
+            return Err(bad("[bgp]", self.hold_time));
+        }
+        for peer in &self.peers {
+            if let Some(v) = peer.hold_time {
+                if v != 0 && v < 3 {
+                    return Err(bad(&format!("peer '{}'", peer.label()), v));
+                }
+            }
+        }
         Ok(())
     }
 
@@ -3460,6 +3485,15 @@ fn parse_num_line<T: std::str::FromStr>(
     })
 }
 
+/// [`parse_num_line`] without the source line: the bare-error form
+/// the sub-schema helpers (the route-map key table) produce for their
+/// caller to prefix.
+fn parse_num_key<T: std::str::FromStr>(key: &str, value: &str) -> Result<T, String> {
+    value
+        .parse()
+        .map_err(|_| format!("bad {key} '{value}' (expected an integer)"))
+}
+
 /// Process `\\`, `\"`, `\n`, `\t`, `\r` escapes in a string value.
 /// Used by the filter DSL `body` field (which carries a multi-line
 /// DSL program with embedded `\"` for the DSL's own string literals,
@@ -4681,9 +4715,14 @@ fn apply_policy_key(
                 "match_prefix" => map.match_prefix = Some(value.to_string()),
                 "match_as_path" => map.match_as_path = Some(value.to_string()),
                 "match_community" => map.match_community = Some(value.to_string()),
-                "set_local_pref" => map.set_local_pref = value.parse().ok(),
-                "set_med" => map.set_med = value.parse().ok(),
-                "set_metric" => map.set_metric = value.parse().ok(),
+                "set_local_pref" => {
+                    map.set_local_pref = Some(parse_num_key("route-map.set_local_pref", value)?)
+                }
+                "set_med" => map.set_med = Some(parse_num_key("route-map.set_med", value)?),
+                "set_metric" => {
+                    map.set_metric = Some(parse_num_key("route-map.set_metric", value)?)
+                }
+                "set_tag" => map.set_tag = Some(parse_num_key("route-map.set_tag", value)?),
                 "set_next_hop" => map.set_next_hop = Some(value.to_string()),
                 "prepend" => map.prepend = Some(value.to_string()),
                 "add_community" => map.add_community = Some(value.to_string()),

@@ -17,6 +17,65 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the configuration surface refuses what it cannot honour
+(issue #101)
+
+The route-map `set_tag` action was documented (the reference page lists
+it among the origination-time actions) and the policy layer carried the
+cross-protocol `SetTag` action, but the `[[route-map]]` schema rejected
+the key outright. It is configurable now: the schema accepts it, it
+compiles to `SetTag`, the `.lr` emitter round-trips it and the FRR
+dialect maps route-map `set tag N` to it (FRR parity). The set_* value
+family also fails closed: a non-integer `set_local_pref` / `set_med` /
+`set_metric` / `set_tag` value silently became no action at all, the
+exact typo the route-map schema's own "policy fails closed" banner
+promises to refuse.
+
+The global `# lr: max-prefix-threshold` directive was listed in the
+COMPAT.md global table alongside max-prefixes and max-prefix-action —
+both of which carry a global arm — but it was the only one of the three
+without one, so the documented global spelling died as "unknown global
+directive". The arm maps it to `[bgp] max_prefix_threshold`.
+
+A configured `hold_time` of 1-2 seconds passed the load and reached the
+wire, where every peer refused the session with Unacceptable Hold Time
+(RFC 4271 §4.2 proposes zero or at least three; §4.4 defines zero).
+The load, reload and config-check paths all fail at the source now.
+
+`AsPath::loop_check` — the surface behind the exported
+`lr_bgp_as_path_loop_check` — scanned only sequence segments, so an
+aggregate that folded the local AS into an AS_SET passed the check.
+RFC 4271 §9.1.2 scans the full AS path; the daemon's safety net
+already did. The same change corrects the bogus citation the check
+carried: RFC 4271 has no §9.1.2.15 — the rule lives in §9.1.2.
+
+Stale doc comments that described behavior the code does not have were
+corrected: hold-time zero semantics, the selection tie-break direction
+(earlier arrival wins), the route-origin proto mapping, the
+extended-next-hop wire form (MP_REACH_NLRI in both directions, RFC
+8950 §3), and a "receiver MUST concatenate repeated BGP-LS Attributes"
+rule RFC 7752 does not actually contain.
+
+### Added — the RFC 9234 OTC procedures run on both directions (issue
+#101)
+
+The OTC attribute had its negotiation, strict mode and propagation
+gate, but the §5 procedures themselves were not wired into the session
+paths: `advertise`'s own header claimed OTC marking happened on egress
+while no code stamped it, and the leak checks never ran on receipt. A
+session with a role configured now runs the full §5 set: ingress
+withdraws a route that carries OTC from a customer or RS-client
+(rule 1), withdraws one from a peer whose OTC value is not the peer's
+own AS (rule 2), and tags a route received from a provider, peer or
+RS without OTC with the remote AS (rule 3); egress stamps the local AS
+on a route advertised without OTC to a customer, a peer or an RS
+client (rule 1) and keeps refusing to propagate a marked route to
+providers, peers or RSes (rule 2). A session without a configured role
+is unchanged. A new interop lab (`tests/interop/otc_bird.sh`) drives
+the provider/customer pair against BIRD 2: the customer's table
+carries the stamped route and the customer's own export installs
+clean.
+
 ### Fixed — inbound BGP updates are validated before they reach the RIB
 (issue #101)
 

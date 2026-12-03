@@ -314,7 +314,8 @@ bgp {
 #                         permit
 #   route-map NAME      — entry, match_prefix, match_as_path,
 #                         match_community (AND), set_local_pref, set_med,
-#                         set_metric, set_next_hop, prepend
+#                         set_metric, set_next_hop, set_tag (route tag;
+#                         read by OSPF external-LSA origination), prepend
 #                         ("65001 65001"), add_community ("64512:100"),
 #                         permit
 #

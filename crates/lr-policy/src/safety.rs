@@ -27,7 +27,7 @@ pub struct SafetyConfig {
     /// Global kill switch. When `false`, [`SafetyNet::check`] returns
     /// `Ok(())` without running any rule. Default: `true`.
     pub enabled: bool,
-    /// Reject routes whose AS_PATH contains the local AS (RFC 4271 §9.1.2.15).
+    /// Reject routes whose AS_PATH contains the local AS (RFC 4271 §9.1.2).
     pub reject_as_loop: bool,
     /// Reject routes whose NEXT_HOP is unspecified, loopback, or the local
     /// router's own address (RFC 4271 §6.7).

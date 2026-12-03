@@ -18,7 +18,11 @@ pub struct PeerConfig {
     pub peer_as: Asn,
     /// Local BGP identifier.
     pub local_bgp_id: RouterId,
-    /// Proposed hold time (seconds). 0 = use peer's value.
+    /// Proposed hold time (seconds), sent in our OPEN. The negotiated
+    /// Hold Timer is the smaller of the two OPENs' values (RFC 4271
+    /// §4.2). `0` disables the Hold Timer entirely (§4.4: no periodic
+    /// KEEPALIVEs; §8: the HoldTimer is not started) — it does not
+    /// defer to the peer's value.
     pub hold_time: u16,
     /// True if this is a route-reflector client (RFC 4456).
     pub route_reflector_client: bool,
@@ -90,7 +94,7 @@ pub struct PeerConfig {
     /// a received UPDATE's AS_PATH before the route is rejected.
     ///
     /// `0` (the default) rejects ANY occurrence — the RFC 4271
-    /// §9.1.2.15 AS_PATH loop check the safety net enforces. `N > 0`
+    /// §9.1.2 AS_PATH loop check the safety net enforces. `N > 0`
     /// admits a route whose AS_PATH contains the local AS up to N
     /// times (FRR's `allowas-in N`, default N=1). The special value
     /// `u32::MAX` admits any number (FRR `allowas-any`).

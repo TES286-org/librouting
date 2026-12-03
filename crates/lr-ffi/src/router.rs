@@ -1009,7 +1009,7 @@ pub extern "C" fn lr_router_set_default_ipv4_unicast(
 /// for a BGP session.
 ///
 /// `tolerance = 0` (the default) rejects any occurrence of the local
-/// AS in a received AS_PATH (RFC 4271 §9.1.2.15). `N > 0` admits a
+/// AS in a received AS_PATH (RFC 4271 §9.1.2). `N > 0` admits a
 /// route whose AS_PATH contains the local AS up to N times (FRR
 /// `allowas-in N`, default N=1). The special value `u32::MAX` admits
 /// any number (FRR `allowas-any`). iBGP sessions are exempt

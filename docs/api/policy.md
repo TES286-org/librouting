@@ -134,7 +134,7 @@ entry and returns the prefixes that left the suppressed state.
 
 | Item | Default | Effect |
 | --- | --- | --- |
-| `SafetyConfig::reject_as_loop` | true | RFC 4271 §9.1.2.15 local-AS check |
+| `SafetyConfig::reject_as_loop` | true | RFC 4271 §9.1.2 local-AS check |
 | `SafetyConfig::reject_invalid_next_hop` | true | RFC 4271 §6.7 NEXT_HOP sanity |
 | `SafetyConfig::reject_empty_as_path_ebgp` | false | Requires a prepend from eBGP peers |
 | `SafetyConfig::reject_invalid_origin` | true | ORIGIN must be present and valid |
@@ -179,7 +179,7 @@ the route carries (`bgp.lrxp.*`).
 
 ## RFCs
 
-- RFC 4271 §9.1.2.15 — AS_PATH loop detection, the `reject_as_loop`
+- RFC 4271 §9.1.2 — AS_PATH loop detection, the `reject_as_loop`
   check; §6.7 for NEXT_HOP validity; §4.2/§5.1.5 for the attributes the
   set actions write; §5.1.6 for the ATOMIC_AGGREGATE marker the filter
   DSL exposes as `bgp.atomic_aggregate`; §5.1.7 for the AGGREGATOR

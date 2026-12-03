@@ -44,7 +44,7 @@ format itself is described in [`../lr-cli.md`](../lr-cli.md).
 ## RFCs
 
 - RFC 8212 §1/§3 — eBGP policy scope and the fail-closed default.
-- RFC 4271 §9.1.2.15 — the AS-loop check `allow_local_as` relaxes.
+- RFC 4271 §9.1.2 — the AS-loop check `allow_local_as` relaxes.
 - RFC 5082 — GTSM hop counts.
 - RFC 8277 — labelled-unicast NLRI.
 

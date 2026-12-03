@@ -7,17 +7,22 @@
 //! except to other customers (otherwise the local AS would carry traffic
 //! between its providers for free).
 //!
-//! Behavior matrix:
+//! Behavior matrix (RFC 9234 §5; the role column is the local role
+//! relative to the peer — "Customer" means the peer is our customer):
 //!
-//! | Direction            | Role of receiving peer | OTC action                |
-//! |---------------------|------------------------:|---------------------------|
-//! | Customer -> Local   | Customer                | Set OTC=local_as          |
-//! | Peer -> Local        | Peer                    | Set OTC=local_as          |
-//! | Provider -> Local   | Provider                | OTC already set, else 0  |
-//! | Local -> Customer   | Customer                | Forward unchanged         |
-//! | Local -> Peer        | Peer                    | Reject if OTC != 0        |
-//! | Local -> Provider   | Provider                | Reject if OTC != 0        |
-//! | RS -> RS-Client     | RS / RS-Client          | Strip if local sets       |
+//! | Direction                | Local role   | OTC action                          |
+//! |--------------------------|--------------|-------------------------------------|
+//! | Inbound from customer    | Provider    | Leak if OTC present, else none     |
+//! | Inbound from peer        | Peer         | Leak if OTC != peer_as, else set peer_as |
+//! | Inbound from provider/RS | Customer / RsClient | Set OTC=peer_as if absent   |
+//! | Outbound to customer     | Provider    | Stamp OTC=local_as if absent        |
+//! | Outbound to peer         | Peer         | Stamp OTC=local_as if absent        |
+//! | Outbound to RS client    | RouteServer  | Stamp OTC=local_as if absent        |
+//! | Outbound to provider/peer/RS | any upstream | Reject if OTC set               |
+//!
+//! [`otc_on_receive`] runs rules 1-3 (the inbound column);
+//! [`otc_can_advertise`] and the egress marking in
+//! `BgpPeer::advertise_with_originator` run the outbound column.
 //!
 //! Wire format: 4-byte unsigned integer. `0` means "absent" (treat as unset).
 

@@ -26,12 +26,16 @@
 //!
 //! Once `(1, 1, 2)` is negotiated:
 //!
-//! - Inbound: a 16-byte NEXT_HOP attribute (well-known, type 3) on an
-//!   IPv4 NLRI UPDATE is interpreted as an IPv6 next-hop. A MP_REACH_NLRI
-//!   for `(AFI=1, SAFI=1)` with a 16-byte next-hop is also valid.
-//! - Outbound: when the local source address is IPv6 and the route is
-//!   IPv4 unicast, egress rewrites NEXT_HOP to the 16-byte IPv6 address
-//!   instead of skipping the route.
+//! - Inbound: an IPv4-NLRI UPDATE whose next hop is IPv6 carries it in
+//!   MP_REACH_NLRI (RFC 8950 §3: AFI = 1, SAFI = 1, a 16- or 32-byte
+//!   next-hop address), which decodes as the route's next hop. A
+//!   16-byte well-known NEXT_HOP attribute is not a valid wire form
+//!   for the family — the inbound validator treats it as malformed
+//!   (RFC 7606 §2 treat-as-withdraw).
+//! - Outbound: when the negotiated next hop for an IPv4-unicast route
+//!   is IPv6, the route is carried by MP_REACH_NLRI (AFI = 1, SAFI = 1)
+//!   with a 16-byte IPv6 next-hop — the interoperable form; a 16-byte
+//!   well-known NEXT_HOP is never emitted.
 
 use lr_core::nlri::NlriFamily;
 

@@ -277,7 +277,7 @@ pump(&mut a, ha, &mut b, hb);
 ```
 
 On `b`, the route travels the full inbound pipeline: Adj-RIB-In, the
-safety net (AS-loop rejection, RFC 4271 §9.1.2.15), the import hooks,
+safety net (AS-loop rejection, RFC 4271 §9.1.2), the import hooks,
 best-path selection, then the Loc-RIB. Two mirrors let you watch it:
 the RIB snapshot and the event stream.
 

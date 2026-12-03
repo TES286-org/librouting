@@ -148,6 +148,28 @@ impl BgpPeer {
             return false;
         }
 
+        // RFC 9234 §5 egress rule 1: a route advertised to a Customer,
+        // a Peer, or an RS-Client (when this speaker is the RS) that
+        // does not carry OTC yet is tagged with the local AS, so every
+        // speaker downstream of the marking point keeps it inside the
+        // customer cone. `topo.otc` is the local role relative to this
+        // peer: Provider = the peer is our customer, Peer = a peer,
+        // RouteServer = the peer is our RS client.
+        if !attrs.has_otc()
+            && matches!(
+                topo.otc,
+                crate::role::OtcRole::Provider
+                    | crate::role::OtcRole::Peer
+                    | crate::role::OtcRole::RouteServer
+            )
+        {
+            attrs.insert(PathAttribute::new(
+                PathAttrFlags::new().set_optional(true).set_transitive(true),
+                AttrType::Otc,
+                Otc::new(self.cfg.local_as.0).encode().to_vec(),
+            ));
+        }
+
         // RFC 9494 §4.3: a long-lived stale route (LLGR_STALE) must not be
         // advertised to a neighbor that did not advertise the LLGR
         // capability. The community itself is passed through untouched for

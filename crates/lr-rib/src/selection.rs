@@ -28,7 +28,10 @@ impl RouteSelector {
         if by_metric != core::cmp::Ordering::Equal {
             return by_metric;
         }
-        // 3. age (younger is better — same age ties)
+        // 3. age — the earlier arrival wins. `age_ms` is the arrival
+        // timestamp (every re-import refreshes it), so the route that
+        // entered first keeps the slot: a stable tie-break against
+        // re-import churn, not a freshness preference.
         let by_age = a.age_ms.cmp(&b.age_ms);
         if by_age != core::cmp::Ordering::Equal {
             return by_age;

@@ -1469,6 +1469,9 @@ jobs:
       - name: BIRD interop (librouting ↔ BIRD)
         timeout-minutes: 10
         run: ./tests/interop/bird.sh
+      - name: OTC interop (RFC 9234, lr role provider ↔ BIRD role customer)
+        timeout-minutes: 10
+        run: ./tests/interop/otc_bird.sh
       - name: BGP collision-loss backoff interop (RFC 4271 §6.8 churn guard)
         timeout-minutes: 5
         run: ./tests/interop/bgp_collision_backoff.sh

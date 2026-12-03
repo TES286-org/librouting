@@ -246,7 +246,8 @@ fn print_usage() {
          into the Loc-RIB at startup (issue #101 bench feed path)\n  \
          --mrt-feed-cap N         Cap routes installed from --mrt-feed\n  \
          (0 = no cap; default 0)\n  \
-         --hold-time SEC          BGP hold time in seconds (default 90)\n  \
+         --hold-time SEC          BGP hold time in seconds\n  \
+         (default 90; 0 = none; RFC 4271 §4.2 floor: 3)\n  \
          --graceful-restart SEC   RFC 4724 restart time to advertise\n  \
          (default 120; 0 disables)\n  \
          --llgr SEC               RFC 9494 long-lived graceful restart\n  \
