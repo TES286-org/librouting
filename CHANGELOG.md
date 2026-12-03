@@ -71,7 +71,10 @@ RS without OTC with the remote AS (rule 3); egress stamps the local AS
 on a route advertised without OTC to a customer, a peer or an RS
 client (rule 1) and keeps refusing to propagate a marked route to
 providers, peers or RSes (rule 2). A session without a configured role
-is unchanged.
+is unchanged. A new interop lab (`tests/interop/otc_bird.sh`) drives
+the provider/customer pair against BIRD 2: the customer's table
+carries the stamped route and the customer's own export installs
+clean.
 
 ### Fixed — inbound BGP updates are validated before they reach the RIB
 (issue #101)
