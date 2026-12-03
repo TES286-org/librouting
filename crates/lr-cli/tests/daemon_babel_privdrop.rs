@@ -58,17 +58,22 @@ fn wait_exit(
     }
 }
 
-/// Spawn the standalone Babel daemon on a loopback address with a
-/// private UDP port.
-fn spawn_babel_daemon(extra: &[&str]) -> std::process::Child {
+/// Spawn the standalone Babel daemon on the loopback address with a
+/// private UDP port. `127.0.0.1` is the only loopback address that
+/// exists on every platform (macOS does not assign the rest of
+/// 127/8), and the port is offset by the test's slot so the two
+/// tests in this binary — which cargo runs in parallel — never fight
+/// over one socket pair.
+fn spawn_babel_daemon(slot: u16, extra: &[&str]) -> std::process::Child {
+    let port = 21600 + (std::process::id() % 400) as u16 + slot;
     Command::new(BIN)
         .args([
             "--protocol",
             "babel",
             "--local-address",
-            "127.0.0.2",
+            "127.0.0.1",
             "--babel-port",
-            "18697",
+            &port.to_string(),
         ])
         .args(extra)
         .stdout(Stdio::piped())
@@ -83,7 +88,7 @@ fn spawn_babel_daemon(extra: &[&str]) -> std::process::Child {
 /// the invoking user (the pre-fix behaviour, which ran forever).
 #[test]
 fn babel_user_drop_failure_is_fatal() {
-    let child = spawn_babel_daemon(&["--user", NO_SUCH_USER]);
+    let child = spawn_babel_daemon(0, &["--user", NO_SUCH_USER]);
     let Some((status, stderr)) = wait_exit(child, 10) else {
         panic!(
             "the standalone babel daemon kept running with --user {NO_SUCH_USER} \
@@ -103,7 +108,7 @@ fn babel_user_drop_failure_is_fatal() {
 /// makes the drop unconditional or mis-ordered.
 #[test]
 fn babel_without_user_still_runs() {
-    let mut child = spawn_babel_daemon(&[]);
+    let mut child = spawn_babel_daemon(1, &[]);
     // Give the daemon a moment to get through startup; it must not
     // have exited on its own (an unconditional or broken drop would
     // have failed here the same way as the test above).
