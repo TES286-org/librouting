@@ -17,6 +17,37 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — inbound BGP updates are validated before they reach the RIB
+(issue #101)
+
+The BGP-LS Attribute (type 29) was classified as optional transitive in
+the RFC 7606 flag matrix, while RFC 7752 §3.3 and the egress encoder use
+the optional non-transitive form. A compliant BGP-LS UPDATE therefore
+failed the flag check on every session that carried the family and was
+treated as withdrawn; the validator now accepts the RFC form and rejects
+the transitive one.
+
+A wire-received attribute in a librouting-private code point (243-255,
+except the exchange-plane code) was kept under its raw byte in the
+generic attribute bag. Converting that bag back to typed attributes
+revived the matching internal variant, so a peer could forge the
+IGP-metric tiebreak, the peer-health tier, the MPLS label stack or
+another private field. Ingress now drops forged private code points
+before the bag conversion, mirroring the encoder's skip list.
+
+Route reflection stamped ORIGINATOR_ID and CLUSTER_LIST on egress but
+never consulted them on ingress, so two reflectors could reflect the
+same route to each other without end. An announcement whose
+ORIGINATOR_ID equals the local BGP Identifier is now withdrawn, and a
+route reflector ignores a CLUSTER_LIST that already contains its
+effective local cluster id (RFC 4456 §8).
+
+A session configured as a confederation member skipped the OPEN peer-AS
+check entirely, so any AS was accepted. A Member-AS must belong to the
+configured confederation (RFC 5065 §4); the session now accepts the
+configured peer AS or another member AS and rejects everything else
+with Bad Peer AS.
+
 ### Fixed — one candidate set behind every re-selection (issue #101)
 
 The ranking that produced a redistributed BGP copy considered only
