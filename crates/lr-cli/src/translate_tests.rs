@@ -2923,3 +2923,25 @@ fn hold_time_past_the_u16_ceiling_fails_the_conversion() {
     );
     assert!(err.contains("uplink"), "err names the peer: {err}");
 }
+
+/// The global `# lr: max-prefix-threshold` directive maps to
+/// `[bgp] max_prefix_threshold`. COMPAT.md documents it alongside
+/// max-prefixes and max-prefix-action in the global table; the
+/// directive resolver previously carried only the per-peer arm, so the
+/// documented global spelling died as "unknown global directive".
+#[test]
+fn global_max_prefix_threshold_directive_maps() {
+    let mut cfg = crate::daemon_config::DaemonConfig::with_defaults();
+    crate::compat::load_config_text(
+        "router bgp 64512\n\
+             neighbor 10.0.0.2 remote-as 64513\n\
+             # lr: max-prefixes 5000\n\
+             # lr: max-prefix-threshold 80\n",
+        Some(crate::compat::Dialect::Frr),
+        None,
+        &mut cfg,
+    )
+    .unwrap();
+    assert_eq!(cfg.max_prefixes, Some(5000));
+    assert_eq!(cfg.max_prefix_threshold, 80);
+}

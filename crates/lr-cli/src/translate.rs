@@ -3714,6 +3714,9 @@ fn directive_resolve(
         (Global, "add_path") => bgp("add_path", bool_val(val)),
         (Global, "add_path_max") => bgp("add_path_max_paths", num_val(val, 1, 255)),
         (Global, "max_prefixes") => bgp("max_prefixes", num_val(val, 1, u32::MAX as i64)),
+        (Global, "max_prefix_threshold") => {
+            bgp("max_prefix_threshold", num_val(val, 0, 100))
+        }
         (Global, "max_prefix_action") => {
             let s = val.ok_or_else(|| format!("lr: {} needs a value", d.key))?;
             if !matches!(s, "warn" | "teardown" | "restart") {
