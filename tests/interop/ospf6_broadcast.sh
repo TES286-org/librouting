@@ -19,10 +19,13 @@
 #   3. r1's Loc-RIB carries 2001:db8:2::/64 proto=Ospfv3 via r2's
 #      link-local — routes resolve through the Network-LSA network
 #      vertex (transit links + back-link check), not a p2p link.
-#   4. r1 (the non-DR) carries fd00:10::/64 as an Ospfv3 connected
-#      route — only possible via r2's network-referenced
-#      Intra-Area-Prefix-LSA, because both sides skip the
-#      transit-reported veth prefix from their router-referenced IAP.
+#   4. r1 (the non-DR) computes fd00:10::/64 from r2's
+#      network-referenced Intra-Area-Prefix-LSA — the only source,
+#      because both sides skip the transit-reported veth prefix from
+#      their router-referenced IAP. The OSPF route computation
+#      (`show ospf state`) carries it with the DR's router-id, while
+#      the Loc-RIB keeps the connected best path: admin distance 0
+#      outranks the Ospfv3 candidate (110).
 #   5. Killing r2 retracts r2's loopback on r1 (the re-election makes
 #      r1 the DR; its Router-LSA drops the transit link so the network
 #      vertex and everything behind it disappear).
@@ -114,6 +117,20 @@ sys.stdout.write(out.decode(errors="replace"))
 PYEOF
 }
 
+wait_api() { # <socket> <command> <pattern> [timeout-seconds]
+    # Poll a runtime-API command until its output carries the pattern
+    # (the log greps cannot see SPF-route or LSDB-side effects).
+    local socket=$1 cmd=$2 pat=$3 tmo=${4:-20} i out=""
+    for ((i = 0; i < tmo * 10; i++)); do
+        out=$(api_cmd "$socket" "$cmd")
+        echo "$out" | grep -qF "$pat" && return 0
+        sleep 0.1
+    done
+    echo "-- $socket: $cmd --"
+    echo "$out"
+    return 1
+}
+
 echo "== starting router r1 (1.1.1.1, v3, broadcast) =="
 cat >"$OUT/r1.lr" <<'EOF'
 ospf {
@@ -184,12 +201,32 @@ echo "$ROUTES2" | grep -F "2001:db8:1::/64" | grep -qF "proto=Ospfv3" || {
 echo "PASS: r2 learned 2001:db8:1::/64 proto=Ospfv3 symmetrically"
 
 echo "== the network-referenced Intra-Area-Prefix-LSA (§4.4.3.5) =="
-echo "$ROUTES1" | grep -F "fd00:10::/64" | grep -qF "proto=Ospfv3" || {
-    echo "FAIL: r1 (non-DR) lacks fd00:10::/64 — the DR's network-referenced"
-    echo "      IAP never arrived (or its prefixes were skipped from it)"
+# The segment prefix has two independent surfaces on r1: the OSPF
+# route computation (show ospf state) must derive it from the DR's
+# network-referenced IAP (router-id 2.2.2.2 — the DR), never from a
+# router-referenced IAP (both routers skip the transit-reported
+# prefix there); and the Loc-RIB best path stays connected, because
+# admin distance 0 outranks the Ospfv3 candidate (110).
+wait_api "$OUT/r1.ctl" "show ospf state" "prefix=fd00:10::/64" 25
+STATE1=$(api_cmd "$OUT/r1.ctl" "show ospf state")
+echo "$STATE1" | grep -F "prefix=fd00:10::/64" | grep -qF "router-id=2.2.2.2" || {
+    echo "FAIL: r1 (non-DR) computes fd00:10::/64 without the DR's router-id"
+    echo "      — the network-referenced IAP never arrived (or its prefixes"
+    echo "      were skipped from it)"
+    echo "-- r1 show ospf state --"; echo "$STATE1"; exit 1;
+}
+echo "PASS: r1 computes fd00:10::/64 from r2's network-referenced IAP (the DR advertises the segment)"
+if echo "$STATE1" | grep -F "prefix=fd00:10::/64" | grep -qF "router-id=1.1.1.1"; then
+    echo "FAIL: r1's own router-referenced IAP lists the transit prefix"
+    echo "      (§4.4.3.5 keeps transit-reported prefixes out of it)"
+    echo "-- r1 show ospf state --"; echo "$STATE1"; exit 1
+fi
+echo "$ROUTES1" | grep -F "fd00:10::/64" | grep -qF "proto=Connected" || {
+    echo "FAIL: fd00:10::/64 lost its connected best path in the Loc-RIB"
+    echo "      (admin distance 0 outranks the Ospfv3 candidate)"
     echo "-- r1 routes --"; echo "$ROUTES1"; exit 1;
 }
-echo "PASS: r1 carries fd00:10::/64 via r2's network-referenced IAP (the DR advertises the segment)"
+echo "PASS: the Loc-RIB keeps fd00:10::/64 connected — the Ospfv3 route is a candidate, never the best path"
 
 echo "== dead-timer withdrawal: killing r2 must retract its prefixes on r1 =="
 kill "$DAEMON_B" 2>/dev/null || true
