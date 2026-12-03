@@ -2592,6 +2592,7 @@ mod event_bus_wiring_tests {
             filter_metrics: Mutex::new(None),
             session_labels: Arc::new(Mutex::new(HashMap::new())),
             engine_reloads: Arc::new(Mutex::new(Vec::new())),
+            protocol_views: Arc::new(crate::proto_views::ProtoViews::new()),
             shutdown: None,
             // The wiring tests exercise the event-bus contract, not the
             // speaker identity; a neutral default keeps the struct
@@ -2741,6 +2742,7 @@ mod reload_gate_tests {
             filter_metrics: Mutex::new(None),
             session_labels: Arc::new(Mutex::new(std::collections::HashMap::new())),
             engine_reloads: Arc::new(Mutex::new(Vec::new())),
+            protocol_views: Arc::new(crate::proto_views::ProtoViews::new()),
             shutdown: None,
             speaker_identity: RwLock::new((0, String::new())),
         })

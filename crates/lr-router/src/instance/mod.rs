@@ -77,8 +77,11 @@ use lr_rib::selection::RouteSelector;
 use lr_rib::{AdjRibIn, AdjRibOut, LocRib, RibMux};
 
 mod babel;
+mod inspect;
 mod ospf;
 mod ospf_ops;
+
+pub use inspect::{BabelNeighborInfo, BabelRouteInfo, OspfNeighborInfo};
 
 /// OSPF LSDB → BGP-LS projection (RFC 7752 §3 + RFC 9514 §6 follow-up):
 /// pure function on the area LSDB that emits the BGP-LS NLRI a

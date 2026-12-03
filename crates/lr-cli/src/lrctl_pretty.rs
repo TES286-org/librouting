@@ -369,6 +369,14 @@ pub fn render_ping(ok: bool, ms: u128, detail: Option<&str>, color: bool) -> Str
     render_ping_result(ok, ms, detail, color)
 }
 
+/// Render a line-oriented body unchanged. Used by the protocol views
+/// (`show route` / `show protocols` / `show ospf` / `show babel`),
+/// whose daemon output is already column-aligned and key=value shaped.
+/// The `color` argument is accepted for the shared renderer signature.
+pub fn render_verbatim(body: &str, _color: bool) -> String {
+    body.to_string()
+}
+
 /// Render a daemon `error:` reply under the pretty view. The plain
 /// and JSON paths handle errors their own way; this is for pretty
 /// mode only — bold-red `Error:` prefix plus the reason.

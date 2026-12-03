@@ -109,6 +109,10 @@ daemon: runtime API on /run/lr-daemon.api
 | `show sessions [detail]` | Per-session stats (transitions, uptime, last error) |
 | `show session <handle>` | Deep dive for one session |
 | `show routes count` | Loc-RIB grouped by protocol |
+| `show route [prefix] [all] [protocol <name>]` | Best path per prefix (all paths with `all`) |
+| `show protocols [name]` | BGP sessions plus OSPF/Babel engines |
+| `show ospf [name]` | OSPF summary; `neighbors`, `interface`, `topology`, `state`, `lsadb` subcommands |
+| `show babel [name]` | Babel summary; `interfaces`, `neighbors`, `entries`, `routes` subcommands |
 | `show memory` | Process RSS and virtual size |
 | `show roa` | ROA table dump (BIRD `show roa` parity) |
 | `show roa count` | ROA table size |
@@ -178,9 +182,17 @@ appends a multi-line block per session, mirroring BIRD `show protocols
 all`); `show session <handle>` is the single-session deep dive;
 `show routes count` groups the Loc-RIB by `Route::protocol` (BIRD
 `show route count` / FRR `show ip route summary` parity); `show memory`
-prints `uptime-secs`, `rss-bytes` and `vsize-bytes`. `lrctl` proxies
-each sub-command verbatim — `lrctl show` (no sub) maps to `show status`,
-matching BIRD's shortcut.
+prints `uptime-secs`, `rss-bytes` and `vsize-bytes`. `show route
+[prefix] [all] [protocol <name>]` prints one line per best path
+(`all` adds the ranked path set and a `best=` marker); `show protocols
+[name]` lists BGP sessions and the OSPF/Babel engines. `show ospf
+[name]` prints the area table, and its `neighbors`, `interface`,
+`topology`, `state` and `lsadb` subcommands expose the adjacency FSM,
+interface timers, SPF tree, computed routes and LSA headers. `show
+babel [name]` prints interface/neighbour/route counts, and its
+`interfaces`, `neighbors`, `entries` and `routes` subcommands expose
+the Babel tables. `lrctl` proxies each sub-command verbatim —
+`lrctl show` (no sub) maps to `show status`, matching BIRD's shortcut.
 
 The `session <handle> <op>` family is the
 write-side complement to `show session <handle>`:
@@ -213,7 +225,9 @@ sends nothing is closed after roughly ten seconds of idleness.
 commands — `lrctl status`, `lrctl sessions`, `lrctl routes show
 [prefix]`, `lrctl routes dump <path>`, `lrctl show status`, `lrctl show
 sessions [detail]`, `lrctl show session <handle>`, `lrctl show routes
-count`, `lrctl show memory`, `lrctl show roa [count]`, `lrctl roa list`,
+count`, `lrctl show route [prefix] [all] [protocol <name>]`, `lrctl show
+protocols [name]`, `lrctl show ospf …`, `lrctl show babel …`, `lrctl
+show memory`, `lrctl show roa [count]`, `lrctl roa list`,
 `lrctl roa count`,
 `lrctl session <handle> soft-in`, `lrctl session <handle> refresh-in
 [family]`, `lrctl reload`, `lrctl shutdown` — and adds the client-side

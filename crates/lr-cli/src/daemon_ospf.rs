@@ -716,6 +716,8 @@ fn plan_ospf_reload(fresh: &DaemonConfig, coord: &OspfReloadCoord) -> Result<Vec
 /// Daemon-wide state (the router is shared with the ticker/API threads).
 struct OspfDaemon {
     router: Arc<RwLock<DefaultRouter>>,
+    /// Protocol snapshots shared with the runtime API (`show ospf`).
+    views: Arc<crate::proto_views::ProtoViews>,
     interfaces: Vec<OspfInterface>,
     neighbors: BTreeMap<(u32, u32), Neighbor>,
     /// Router-LSA re-originations scheduled for the future (area → due
@@ -964,6 +966,10 @@ pub(super) fn run_ospf_daemon(
     let reload_coord = Arc::new(OspfReloadCoord::new(cfg));
     let mut daemon = OspfDaemon {
         router,
+        views: match &host {
+            Some(h) => Arc::clone(&h.runtime.protocol_views),
+            None => Arc::new(crate::proto_views::ProtoViews::new()),
+        },
         event_bus: event_bus.clone(),
         interfaces,
         neighbors: BTreeMap::new(),
@@ -1438,6 +1444,7 @@ pub(super) fn run_ospf_daemon(
                 filter_metrics: Mutex::new(None),
                 session_labels: Arc::new(Mutex::new(HashMap::new())),
                 engine_reloads: Arc::new(Mutex::new(Vec::new())),
+                protocol_views: Arc::clone(&daemon.views),
                 shutdown,
                 speaker_identity: RwLock::new((cfg.local_as, cfg.router_id.clone())),
             })
@@ -1770,6 +1777,64 @@ impl OspfDaemon {
         self.pump_gr(now_ms);
         self.pump_hellos(now_ms);
         self.pump_outbound();
+        self.publish_views(now_ms);
+    }
+
+    /// Publish the interface/heard-neighbour slice the runtime API's
+    /// `show ospf` family needs. The adjacency FSM state is read from
+    /// the router by the renderer; this snapshot carries only the
+    /// daemon-owned data (names, timers, election, Hello history).
+    fn publish_views(&self, now_ms: u64) {
+        let interfaces = self
+            .interfaces
+            .iter()
+            .map(|iface| {
+                let heard = iface
+                    .heard
+                    .iter()
+                    .map(|(router_id, h)| crate::proto_views::OspfHeardView {
+                        router_id: *router_id,
+                        address: std::net::Ipv4Addr::from(h.ip).to_string(),
+                        priority: h.priority,
+                        stated_dr: h.stated_dr,
+                        stated_bdr: h.stated_bdr,
+                        last_ms: h.last_ms,
+                        bidirectional: h.bidirectional,
+                        session: self
+                            .neighbors
+                            .get(&(iface.area, *router_id))
+                            .map(|n| n.handle.0),
+                    })
+                    .collect();
+                crate::proto_views::OspfIfaceView {
+                    name: iface.name.clone(),
+                    area: iface.area,
+                    state: iface.if_state.name().to_string(),
+                    network_type: match iface.network_type {
+                        OspfNetworkType::PointToPoint => "point-to-point".to_string(),
+                        OspfNetworkType::Broadcast => "broadcast".to_string(),
+                    },
+                    cost: iface.cost,
+                    priority: iface.priority,
+                    hello_interval: iface.hello_interval,
+                    dead_interval: iface.dead_interval,
+                    rxmt_interval_ms: iface.rxmt_interval_ms,
+                    dr: iface.dr,
+                    bdr: iface.bdr,
+                    addresses: iface.addrs.iter().map(|a| a.addr.to_string()).collect(),
+                    last_hello_ms: iface.last_hello_ms,
+                    heard,
+                }
+            })
+            .collect();
+        let _ = now_ms;
+        self.views.publish_ospf(crate::proto_views::OspfViews {
+            present: true,
+            protocol: "ospf",
+            router_id: self.router_id.as_u32(),
+            now_ms,
+            interfaces,
+        });
     }
 
     /// Apply every reload plan the reload closure queued since the

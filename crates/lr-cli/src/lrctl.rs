@@ -579,6 +579,18 @@ fn show(socket: &str, rest: &[String], output: Output) -> ExitCode {
                 ExitCode::from(2)
             }
         },
+        // BIRD-style protocol views. The daemon renders the full body;
+        // the client forwards every argument verbatim (plain and JSON
+        // both preserve the daemon's line-oriented contract).
+        "route" | "protocols" | "ospf" | "babel" => {
+            let cmd = format!("show {}", rest.join(" "));
+            proxy_with_output(socket, &cmd, output, parse_key_value_lines, {
+                fn r(body: &str, color: bool) -> String {
+                    lrctl_pretty::render_verbatim(body, color)
+                }
+                r
+            })
+        }
         "memory" => proxy_with_output(socket, "show memory", output, parse_show_memory_body, {
             fn r(body: &str, color: bool) -> String {
                 lrctl_pretty::render_show_memory(body, color)
@@ -614,7 +626,11 @@ fn show(socket: &str, rest: &[String], output: Output) -> ExitCode {
         other => {
             eprintln!("error: unknown show subcommand '{other}'");
             eprintln!(
-                "usage: lrctl show [status | sessions [detail] | session <handle> | routes [prefix | count] | memory | roa [count]]"
+                "usage: lrctl show [status | sessions [detail] | session <handle> | \
+                 route [prefix] [all] [protocol <name>] | protocols [name] | \
+                 ospf [name|neighbors|interface|topology|state|lsadb] | \
+                 babel [name|interfaces|neighbors|entries|routes] | \
+                 routes [prefix | count] | memory | roa [count]]"
             );
             ExitCode::from(2)
         }
@@ -1517,6 +1533,32 @@ fn parse_routes_body(body: &str) -> JValue {
 /// JSON object. The keys are normalised to `snake_case` (the daemon
 /// uses `local-as`, the JSON shape uses `local_as`) so a JSON
 /// consumer does not have to deal with hyphens-as-key-characters.
+/// Parse a line-oriented `key=value …` body (the `show route` /
+/// `show protocols` / `show ospf` / `show babel` shape) into a JSON
+/// array with one object per line. The first token of a line is
+/// treated as the `prefix` field when it carries no `=` (the
+/// `show route` line shape); every other token splits on the first
+/// `=`.
+fn parse_key_value_lines(body: &str) -> JValue {
+    let mut arr = JArray::new();
+    for line in body.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let mut entry = JObject::new();
+        for (idx, token) in line.split_whitespace().enumerate() {
+            if let Some((key, value)) = token.split_once('=') {
+                push_typed(&mut entry, &key.replace('-', "_"), value);
+            } else if idx == 0 {
+                entry.push_str("prefix", token);
+            }
+        }
+        arr.push(JValue::Object(entry));
+    }
+    JValue::Array(arr)
+}
+
 fn parse_status_body(body: &str) -> JValue {
     let mut o = JObject::new();
     for line in body.lines() {
@@ -1977,5 +2019,35 @@ mod push_typed_tests {
         assert_eq!(a.len(), 0);
         a.push(JValue::UInt(1)).push(JValue::UInt(2));
         assert_eq!(a.len(), 2);
+    }
+}
+
+#[cfg(test)]
+mod key_value_lines_tests {
+    use super::parse_key_value_lines;
+
+    #[test]
+    fn route_line_keeps_the_prefix_and_types_the_fields() {
+        let body = "203.0.113.0/24 family=1/1 proto=bgp pref=20 metric=0 via=192.0.2.1 age-ms=7 path-id=0\n";
+        let json = parse_key_value_lines(body).to_json();
+        assert_eq!(
+            json,
+            r#"[{"prefix":"203.0.113.0/24","family":"1/1","proto":"bgp","pref":20,"metric":0,"via":"192.0.2.1","age_ms":7,"path_id":0}]"#
+        );
+    }
+
+    #[test]
+    fn protocol_line_keeps_name_state_and_typed_info() {
+        let body = "name=ospf proto=ospf state=up info=areas=1,interfaces=2,neighbors=0,full=0\n";
+        let json = parse_key_value_lines(body).to_json();
+        assert!(json.contains(r#""name":"ospf""#), "json: {json}");
+        assert!(json.contains(r#""proto":"ospf""#), "json: {json}");
+        assert!(json.contains(r#""state":"up""#), "json: {json}");
+        assert!(json.contains(r#""info":"areas=1,interfaces=2,neighbors=0,full=0""#));
+    }
+
+    #[test]
+    fn empty_body_is_an_empty_array() {
+        assert_eq!(parse_key_value_lines("").to_json(), "[]");
     }
 }

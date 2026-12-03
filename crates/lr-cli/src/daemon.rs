@@ -197,6 +197,7 @@ mod ospf_engine_loop;
 mod peer_health_view;
 mod pipe_name;
 mod privdrop;
+mod proto_views;
 mod roa_view;
 mod show;
 mod shutdown;
@@ -2509,6 +2510,7 @@ fn run_bgp_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHost>) -
                 filter_metrics: Mutex::new(filter_registry.clone()),
                 session_labels: Arc::clone(&session_labels_arc),
                 engine_reloads: Arc::new(Mutex::new(Vec::new())),
+                protocol_views: Arc::new(crate::proto_views::ProtoViews::new()),
                 shutdown,
                 speaker_identity: RwLock::new((cfg.local_as, cfg.router_id.clone())),
             })
@@ -6009,6 +6011,7 @@ fn run_bmp_collector(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
         filter_metrics: Mutex::new(None),
         session_labels: Arc::new(Mutex::new(HashMap::new())),
         engine_reloads: Arc::new(Mutex::new(Vec::new())),
+        protocol_views: Arc::new(crate::proto_views::ProtoViews::new()),
         // BMP is a passive receiver; the drain posture does not apply
         // (no Loc-RIB to walk, no sessions to tear down beyond the
         // listener). `None` keeps the API's `shutdown drain` honest
@@ -6645,6 +6648,7 @@ fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> ExitCode {
             filter_metrics: Mutex::new(None),
             session_labels: Arc::new(Mutex::new(HashMap::new())),
             engine_reloads: Arc::new(Mutex::new(Vec::new())),
+            protocol_views: Arc::new(crate::proto_views::ProtoViews::new()),
             shutdown: build_shutdown(cfg, &router),
             speaker_identity: RwLock::new((cfg.local_as, cfg.router_id.clone())),
         }),
@@ -7315,6 +7319,7 @@ fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> ExitCode {
                 let _ = transport.uc.send_to(&payload, babel_mcast_dest(transport));
             }
         }
+        publish_babel_views(&runtime, &ifaces, now_ms);
     }
     if dropped > 0 {
         log_warn!(
@@ -7478,6 +7483,35 @@ impl BabelIface {
     fn transports(&self) -> impl Iterator<Item = &BabelTransport> {
         self.transports.iter()
     }
+}
+
+/// Publish the daemon-owned Babel interface slice for `show babel`.
+/// Neighbours and routes come from the router's public inspection
+/// API; this snapshot carries names, timers and kernel link state.
+fn publish_babel_views(runtime: &Runtime, ifaces: &[BabelIface], now_ms: u64) {
+    let interfaces = ifaces
+        .iter()
+        .map(|iface| crate::proto_views::BabelIfaceView {
+            name: iface.name.clone(),
+            session: iface.session.0,
+            hello_interval_ms: iface.hello_interval_ms,
+            update_interval_ms: iface.update_interval_ms,
+            rxcost: iface.rxcost,
+            rtt_cost: iface.rtt_cost,
+            link_up: iface.link_up,
+            if_index: iface.if_index,
+            local_addresses: iface.transports().map(|t| t.local.to_string()).collect(),
+            next_hop_v4: iface.next_hop_v4.map(|a| a.to_string()),
+            next_hop_v6: iface.next_hop_v6.map(|a| a.to_string()),
+        })
+        .collect();
+    runtime
+        .protocol_views
+        .publish_babel(crate::proto_views::BabelViews {
+            present: true,
+            now_ms,
+            interfaces,
+        });
 }
 
 /// The multicast destination of one transport.
@@ -9908,6 +9942,12 @@ struct Runtime {
     /// (standalone or embedded) after its sessions exist; other
     /// engines leave it empty (they emit no BGP series).
     session_labels: Arc<Mutex<HashMap<u64, String>>>,
+    /// Protocol snapshots published by the OSPF and Babel engines for
+    /// the BIRD-style `show ospf` / `show babel` / `show protocols`
+    /// commands. The engines hold the same `Arc`; the runtime API
+    /// reads it per command. Empty for daemon modes without those
+    /// protocols (the renderer then reports "not running").
+    protocol_views: Arc<proto_views::ProtoViews>,
     /// Engine-level configuration reload closures (issue #101). The
     /// multi-protocol supervisor's daemon-wide reload calls each
     /// registered closure with the freshly loaded, finalized
@@ -10081,6 +10121,8 @@ fn spawn_api(cfg: &DaemonConfig, rt: &Arc<Runtime>) -> Result<(), String> {
         shutdown: rt.shutdown.clone(),
         roa_store: rt.roa_store.clone(),
         peer_health_table: rt.peer_health_table.clone(),
+        session_labels: Arc::clone(&rt.session_labels),
+        protocol_views: Arc::clone(&rt.protocol_views),
     };
     api::spawn(path, ctx)
         .map(|p| log_info!(Component::Api, "runtime API on {}", p))

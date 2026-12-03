@@ -231,6 +231,8 @@ pub fn spawn(path: &str, ctx: ApiContext) -> Result<String, String> {
     let shutdown = ctx.shutdown;
     let roa_store = ctx.roa_store;
     let peer_health_table = ctx.peer_health_table;
+    let session_labels = ctx.session_labels;
+    let protocol_views = ctx.protocol_views;
     let started = std::time::Instant::now();
 
     // Pre-create the first pipe instance so a bind failure shows up
@@ -259,6 +261,8 @@ pub fn spawn(path: &str, ctx: ApiContext) -> Result<String, String> {
                 let shutdown = shutdown.clone();
                 let roa_store = roa_store.clone();
                 let peer_health_table = peer_health_table.clone();
+                let session_labels = Arc::clone(&session_labels);
+                let protocol_views = Arc::clone(&protocol_views);
                 thread::Builder::new()
                     .name("lr-api-conn".into())
                     .spawn(move || {
@@ -283,6 +287,8 @@ pub fn spawn(path: &str, ctx: ApiContext) -> Result<String, String> {
                             shutdown: shutdown.as_ref(),
                             roa_store: roa_store.as_ref(),
                             peer_health_table: peer_health_table.as_ref(),
+                            session_labels: &session_labels,
+                            protocol_views: &protocol_views,
                             started,
                         };
                         serve_connection(stream, &deps);
@@ -464,6 +470,10 @@ struct ConnDeps<'a> {
     /// Peer-health table for `show peer-health`.
     /// `None` when peer-health flap suppression is off.
     peer_health_table: Option<&'a Arc<std::sync::Mutex<lr_peer_health::PeerHealthTable>>>,
+    /// Session handle → configured peer label (`show protocols`).
+    session_labels: &'a Arc<std::sync::Mutex<std::collections::HashMap<u64, String>>>,
+    /// Daemon-published OSPF/Babel snapshots.
+    protocol_views: &'a Arc<crate::proto_views::ProtoViews>,
     started: std::time::Instant,
 }
 
@@ -599,6 +609,8 @@ fn serve_connection(stream: NamedPipeStream, deps: &ConnDeps<'_>) {
                 router: deps.router,
                 rib: deps.rib,
                 status_lines: deps.status_lines,
+                session_labels: deps.session_labels,
+                protocol_views: deps.protocol_views,
                 started: deps.started,
             };
             if let Some(body) = crate::show::dispatch(cmd, &cx) {
@@ -635,6 +647,10 @@ fn serve_connection(stream: NamedPipeStream, deps: &ConnDeps<'_>) {
                      show sessions [detail] per-session stats (transitions, uptime, last error)\n  \
                      show session <handle>  deep dive for one session\n  \
                      show routes count     Loc-RIB grouped by protocol\n  \
+                     show route [prefix] [all] [protocol <name>]  BIRD-style Loc-RIB view\n  \
+                     show protocols [name]  BGP sessions and OSPF/Babel engines\n  \
+                     show ospf [name|neighbors|interface|topology|state|lsadb]  OSPF view\n  \
+                     show babel [name|interfaces|neighbors|entries|routes]  Babel view\n  \
                      show memory           process RSS and virtual size\n  \
                      show roa  ROA table dump (BIRD `show roa` parity)\n  \
                      session <handle> soft-in     re-evaluate import policy (FRR `clear ip bgp * soft in`)\n  \

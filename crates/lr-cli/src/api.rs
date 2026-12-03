@@ -104,6 +104,11 @@ pub struct ApiContext {
     /// pre-reload identity. `None` for daemon modes without a
     /// reloadable identity (they serve the startup snapshot).
     pub identity: Option<Arc<dyn Fn() -> (u32, String) + Send + Sync>>,
+    /// Session handle → configured peer label, used by `show protocols`
+    /// to name BGP sessions the way the operator configured them.
+    pub session_labels: Arc<std::sync::Mutex<std::collections::HashMap<u64, String>>>,
+    /// Protocol snapshots published by the OSPF and Babel engines.
+    pub protocol_views: Arc<crate::proto_views::ProtoViews>,
 }
 
 #[cfg(unix)]
@@ -169,6 +174,8 @@ mod imp {
         let shutdown = ctx.shutdown;
         let roa_store = ctx.roa_store;
         let peer_health_table = ctx.peer_health_table;
+        let session_labels = ctx.session_labels;
+        let protocol_views = ctx.protocol_views;
         let started = std::time::Instant::now();
 
         thread::Builder::new()
@@ -187,6 +194,8 @@ mod imp {
                     let shutdown = shutdown.clone();
                     let roa_store = roa_store.clone();
                     let peer_health_table = peer_health_table.clone();
+                    let session_labels = Arc::clone(&session_labels);
+                    let protocol_views = Arc::clone(&protocol_views);
                     let path_owned = path_owned.clone();
                     thread::Builder::new()
                         .name("lr-api-conn".into())
@@ -213,6 +222,8 @@ mod imp {
                                 shutdown: shutdown.as_ref(),
                                 roa_store: roa_store.as_ref(),
                                 peer_health_table: peer_health_table.as_ref(),
+                                session_labels: &session_labels,
+                                protocol_views: &protocol_views,
                                 started,
                                 socket_path: Some(&path_owned),
                             };
@@ -252,6 +263,10 @@ mod imp {
         /// Peer-health table for `show peer-health`.
         /// `None` when peer-health flap suppression is off.
         peer_health_table: Option<&'a Arc<std::sync::Mutex<lr_peer_health::PeerHealthTable>>>,
+        /// Session handle → configured peer label (`show protocols`).
+        session_labels: &'a Arc<std::sync::Mutex<std::collections::HashMap<u64, String>>>,
+        /// Daemon-published OSPF/Babel snapshots.
+        protocol_views: &'a Arc<crate::proto_views::ProtoViews>,
         started: std::time::Instant,
         /// The `shutdown` command removes the socket file itself so the
         /// cleanup does not race the process exit.
@@ -411,6 +426,8 @@ mod imp {
                     router: deps.router,
                     rib: deps.rib,
                     status_lines: deps.status_lines,
+                    session_labels: deps.session_labels,
+                    protocol_views: deps.protocol_views,
                     started: deps.started,
                 };
                 if let Some(body) = crate::show::dispatch(cmd, &cx) {
@@ -449,6 +466,10 @@ mod imp {
                          show sessions [detail] per-session stats (transitions, uptime, last error)\n  \
                          show session <handle>  deep dive for one session\n  \
                          show routes count     Loc-RIB grouped by protocol\n  \
+                         show route [prefix] [all] [protocol <name>]  BIRD-style Loc-RIB view\n  \
+                         show protocols [name]  BGP sessions and OSPF/Babel engines\n  \
+                         show ospf [name|neighbors|interface|topology|state|lsadb]  OSPF view\n  \
+                         show babel [name|interfaces|neighbors|entries|routes]  Babel view\n  \
                          show memory           process RSS and virtual size\n  \
                          show roa              ROA table dump (BIRD `show roa` parity)\n  \
                          show roa count        ROA table summary line only\n  \
@@ -806,6 +827,8 @@ mod imp {
                 roa_store: None,
                 peer_health_table: None,
                 identity: None,
+                session_labels: Arc::new(std::sync::Mutex::new(Default::default())),
+                protocol_views: Arc::new(crate::proto_views::ProtoViews::new()),
             }
         }
 
@@ -930,6 +953,37 @@ mod imp {
                 "show routes count: {show_routes_count}"
             );
             assert!(show_routes_count.contains("proto="));
+
+            let show_route = ask(&mut probe, "show route");
+            assert!(
+                show_route.contains("203.0.113.0/24"),
+                "show route: {show_route}"
+            );
+            assert!(show_route.contains("proto=bgp"), "show route: {show_route}");
+
+            let show_route_all = ask(&mut probe, "show route all");
+            assert!(
+                show_route_all.contains("best=true"),
+                "show route all: {show_route_all}"
+            );
+
+            let show_protocols = ask(&mut probe, "show protocols");
+            assert!(
+                show_protocols.contains("proto=bgp"),
+                "show protocols: {show_protocols}"
+            );
+
+            let show_ospf = ask(&mut probe, "show ospf");
+            assert!(
+                show_ospf.contains("error: OSPF is not running"),
+                "show ospf: {show_ospf}"
+            );
+
+            let show_babel = ask(&mut probe, "show babel");
+            assert!(
+                show_babel.contains("error: Babel is not running"),
+                "show babel: {show_babel}"
+            );
 
             let show_memory = ask(&mut probe, "show memory");
             assert!(

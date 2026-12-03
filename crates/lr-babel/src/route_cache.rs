@@ -314,6 +314,18 @@ impl BabelRouteCache {
     pub fn len(&self) -> usize {
         self.routes.len()
     }
+
+    /// Iterate every cached route, across every neighbour and
+    /// destination. The order is `(destination, neighbour)`, matching
+    /// the cache's key order, so management output is stable.
+    pub fn iter(&self) -> impl Iterator<Item = &PeerRoute> {
+        self.routes.values()
+    }
+
+    /// One neighbour's cached route for a destination.
+    pub fn get(&self, dest: RouteDest, neighbor: IpAddr) -> Option<&PeerRoute> {
+        self.routes.get(&(dest, neighbor))
+    }
 }
 
 #[cfg(test)]
@@ -349,6 +361,18 @@ mod tests {
 
     fn best(cache: &BabelRouteCache) -> Vec<PeerRoute> {
         cache.best_routes(&BTreeMap::new())
+    }
+
+    #[test]
+    fn iter_and_get_expose_every_cached_route() {
+        let mut c = BabelRouteCache::new();
+        c.update(route(v6(1), 1, 10, 1));
+        c.update(route(v6(2), 2, 20, 1));
+        assert_eq!(c.iter().count(), 2);
+        let dest = dest_of(&route(v6(1), 1, 0, 1).key);
+        assert_eq!(c.get(dest, v6(1)).map(|r| r.metric), Some(106));
+        assert_eq!(c.get(dest, v6(2)).map(|r| r.metric), Some(116));
+        assert!(c.get(dest, v6(3)).is_none());
     }
 
     #[test]

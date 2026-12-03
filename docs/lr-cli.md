@@ -195,6 +195,10 @@ The three formats:
 | `lrctl reload` | `reload` | Re-apply the configuration |
 | `lrctl show status` | `show status` | Daemon status (alias of `status`) |
 | `lrctl show memory` | `show memory` | Uptime, RSS and virtual size |
+| `lrctl show route [prefix] [all] [protocol <name>]` | `show route …` | Loc-RIB in BIRD's `show route` shape |
+| `lrctl show protocols [name]` | `show protocols …` | One line per BGP session and per OSPF/Babel engine |
+| `lrctl show ospf [name]` | `show ospf …` | OSPF summary, neighbours, interfaces, topology, state, LSDB |
+| `lrctl show babel [name]` | `show babel …` | Babel summary, interfaces, neighbours, entries, routes |
 | `lrctl show routes [prefix]` | `routes` | Alias for `routes show [prefix]` |
 | `lrctl show routes count` | `show routes count` | Alias for `routes count` |
 | `lrctl show roa` / `lrctl show roa count` | `show roa [count]` | ROA table dump or count |
@@ -215,6 +219,41 @@ the exact prefix text. An empty result exits 0. The `pretty` format
 prints `(no routes)`, and JSON prints `[]`. The `plain` format leaves
 stdout empty and prints `no route for <prefix>` to stderr for a
 prefix lookup.
+
+### `lrctl show route`, `show protocols`, `show ospf`, `show babel`
+
+These commands follow BIRD's operational grammar. The daemon renders
+one line per object with `key=value` fields, so the `plain` output is
+stable for scripts and the `json` output is an array of objects
+(see [bindings/lrctl-json.md](bindings/lrctl-json.md)).
+
+`show route` prints the best path per prefix. `all` adds the full
+ranked path set and marks the winner with `best=true`; a bare prefix
+selects that exact prefix, and `protocol <name>` filters on the
+BIRD protocol spelling (`bgp`, `ospf`, `ospf3`, `babel`, `static`,
+`direct`). `show route count` is the same view as `show routes
+count`.
+
+`show protocols` lists every configured BGP session (with its peer
+label) plus one line per running OSPF or Babel engine. The optional
+name selects one row.
+
+`show ospf` prints the router ID, area table and interface/neighbour
+counts. The subcommands are:
+
+- `neighbors [iface]` — one line per adjacency, with interface,
+  Router-ID, FSM state, priority, DR/BDR and dead-time countdown.
+- `interface [iface]` — per-interface state, timers, election result
+  and the neighbours heard in Hellos.
+- `topology [name]` — the SPF tree (vertex, distance, next hop).
+- `state [name]` — SPF nodes plus the computed prefix routes.
+- `lsadb [name]` — one line per LSA header.
+
+`show babel` prints the interface, neighbour and route counts. The
+subcommands are `interfaces`, `neighbors`, `entries` (the
+per-neighbour route cache) and `routes` (the best route per
+destination). Both protocol commands report `error: … is not
+running` when the daemon was started without that protocol.
 
 `filter compile <body>` compiles the body through
 `lr_policy::filter::compile`, the same path the daemon runs at startup.

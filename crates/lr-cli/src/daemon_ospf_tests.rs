@@ -1132,6 +1132,7 @@ fn gr_status_test_daemon(
 ) -> OspfDaemon {
     OspfDaemon {
         router: Arc::new(RwLock::new(DefaultRouter::new())),
+        views: Arc::new(crate::proto_views::ProtoViews::new()),
         interfaces: Vec::new(),
         neighbors,
         pending_reorig: BTreeMap::new(),

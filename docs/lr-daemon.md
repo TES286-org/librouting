@@ -385,7 +385,12 @@ transitions, uptime, last error), `show session <handle>` (deep dive for
 one session), `show routes count` (Loc-RIB grouped by protocol),
 `show memory` (process RSS and virtual size), `show roa` (ROA table
 dump, BIRD `show roa` parity), `show roa count` (the `show roa` summary
-line alone) and `show peer-health` (per-session peer-health state). The
+line alone), `show peer-health` (per-session peer-health state),
+`show route [prefix] [all] [protocol <name>]` (BIRD `show route`
+shape), `show protocols [name]` (BGP sessions plus the OSPF/Babel
+engines), `show ospf [name]` with `neighbors`, `interface`,
+`topology`, `state` and `lsadb` subcommands, and `show babel [name]`
+with `interfaces`, `neighbors`, `entries` and `routes`. The
 `session <handle> <op>` family is the write-side complement:
 `session <handle> soft-in` re-evaluates the import policy (FRR
 `clear ip bgp * soft in`) and `session <handle> refresh-in [family]`
