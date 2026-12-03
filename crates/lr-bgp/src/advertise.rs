@@ -147,7 +147,6 @@ impl BgpPeer {
         if !crate::role::otc::otc_can_advertise(route_otc.unwrap_or(Otc(0)), topo.otc) {
             return false;
         }
-
         // RFC 9234 §5 egress rule 1: a route advertised to a Customer,
         // a Peer, or an RS-Client (when this speaker is the RS) that
         // does not carry OTC yet is tagged with the local AS, so every

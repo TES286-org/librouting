@@ -3122,6 +3122,7 @@ fn resolve_redistribute_route_maps(out: &mut ConfigOut) {
         if entries.iter().any(|e| {
             e.set_local_pref.is_some()
                 || e.set_med.is_some()
+                || e.set_tag.is_some()
                 || e.set_next_hop.is_some()
                 || e.prepend.is_some()
                 || e.add_community.is_some()

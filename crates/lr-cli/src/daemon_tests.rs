@@ -2164,6 +2164,69 @@ mod damping_reload_toggle_tests {
         let _ = std::fs::remove_file(&cfg_path);
     }
 
+    /// An invalid `[damping]` block on an off→on reload must not
+    /// half-apply the reload: damping stays off with a report line,
+    /// and the sections after the damping block (the peer-health
+    /// rollout re-sync) still run. The old code returned from the
+    /// whole reload out of the damping arm, skipping everything
+    /// below it.
+    #[test]
+    fn reload_invalid_damping_still_applies_the_rest() {
+        let cfg_path = temp_config_path("invalid");
+        // reuse_threshold > suppress_threshold violates the
+        // RFC 2439 §4.2 constraint `DampingTable::new` enforces; the
+        // parse layer accepts both values individually, so the
+        // failure surfaces only in the reload's damping arm.
+        std::fs::write(
+            &cfg_path,
+            "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\
+             [damping]\nenabled = true\nsuppress_threshold = 2000\nreuse_threshold = 3000\n\
+             [bgp.peer_health]\nrollout = \"observe\"\n",
+        )
+        .expect("write temp config");
+        let (router, current_networks, damping_state) = setup(false);
+        // A live peer-health table in the default `off` mode — the
+        // daemon installed it at startup; the fresh config flips it
+        // to `observe`.
+        let table = Arc::new(Mutex::new(lr_peer_health::PeerHealthTable::new(
+            lr_peer_health::PeerHealthConfig::default(),
+        )));
+
+        let lines = reload_config(
+            Some(cfg_path.to_str().unwrap()),
+            None,
+            &router,
+            &current_networks,
+            None,
+            None,
+            None,
+            &[],
+            Some(&damping_state),
+            Some(&table),
+            &[],
+        );
+        assert!(
+            lines.iter().any(|l| l.contains("damping config invalid")),
+            "the invalid damping block is reported: {lines:?}"
+        );
+        assert!(
+            damping_state.lock().unwrap().is_none(),
+            "damping must stay off after an invalid off->on attempt"
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("peer-health rollout off -> observe")),
+            "the peer-health re-sync must still run after the damping arm: {lines:?}"
+        );
+        assert_eq!(
+            table.lock().unwrap().config().rollout,
+            lr_peer_health::RolloutMode::Observe,
+            "the rollout flip applied despite the damping failure"
+        );
+        let _ = std::fs::remove_file(&cfg_path);
+    }
+
     /// on → off with held routes: the disable re-imports the
     /// announcements the hook dropped while their prefixes were
     /// suppressed — with the hook passing through they are admitted,

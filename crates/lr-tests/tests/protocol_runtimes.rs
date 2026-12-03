@@ -273,6 +273,49 @@ fn route_reflector_rejects_reflection_loops_end_to_end() {
     assert_eq!(snap[0].key.prefix, Prefix::new_v4([192, 0, 2, 0], 24));
 }
 
+/// RFC 9234 §5 ingress rule 3 end to end: a customer-role speaker
+/// (local role Customer — the peer is its provider) receives a route
+/// without OTC from that provider and the route lands in the Loc-RIB
+/// carrying OTC with the provider's AS number. The provider itself
+/// has no role configured, so the marking observed here is the
+/// receiver's ingress procedure, not the sender's egress insertion.
+#[test]
+fn otc_marked_with_remote_as_from_provider_end_to_end() {
+    let mut a = DefaultRouter::new();
+    let mut b = DefaultRouter::new();
+    let h_a = a
+        .add_session(SessionConfig::bgp(
+            Asn(64513),
+            Asn(64512),
+            RouterId::from_v4([10, 0, 0, 1]),
+        ))
+        .unwrap();
+    let mut cfg_b = SessionConfig::bgp(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 2]));
+    cfg_b.otc_role = Some(lr_bgp::role::OtcRole::Customer);
+    let h_b = b.add_session(cfg_b).unwrap();
+    a.start_session(h_a).unwrap();
+    b.start_session(h_b).unwrap();
+    pump(&mut a, h_a, &mut b, h_b);
+    let _ = a.poll_events();
+    let _ = b.poll_events();
+
+    a.originate(
+        Prefix::new_v4([203, 0, 113, 0], 24),
+        Some(IpAddr::V4([192, 0, 2, 1])),
+    );
+    pump(&mut a, h_a, &mut b, h_b);
+    let _ = b.poll_events();
+
+    let snap = b.rib_snapshot();
+    assert_eq!(snap.len(), 1, "a provider route installs");
+    let attrs: lr_bgp::path::PathAttributes = snap[0].attributes.clone().into();
+    assert_eq!(
+        attrs.otc(),
+        Some(lr_bgp::role::otc::Otc::new(64513)),
+        "the receiver marks the provider route with the remote AS"
+    );
+}
+
 /// Pin the negative case: an iBGP speaker who is NOT a route
 /// reflector does not reflect a route learned from one iBGP peer to
 /// another iBGP peer. RFC 4271 §9.1.3 Phase 3 split-horizon rule.

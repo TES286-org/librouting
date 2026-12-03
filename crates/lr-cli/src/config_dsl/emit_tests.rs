@@ -280,3 +280,25 @@ body = "if net ~ [2001:1::/32, 2606:4700:4700::1111/64] then accept; reject;"
         Some("if net ~ [2001:1::/32, 2606:4700:4700::1111/64] then accept; reject;")
     );
 }
+
+/// A route-map `set_tag` round-trips through the `.lr` DSL — the
+/// emitter writes `set_tag = N` inside the `route-map` block and the
+/// DSL parser reads it back into the same IR (the config spelling
+/// behind FRR `set tag N`).
+#[test]
+fn round_trips_route_map_set_tag() {
+    let toml = r#"
+[bgp]
+local_as = 64512
+router_id = "10.0.0.1"
+
+[[route-map]]
+name = "mark"
+entry = 10
+set_tag = 42
+permit = true
+"#;
+    let (first, second) = round_trip(toml);
+    assert_eq!(first, second);
+    assert_eq!(first.route_maps[0].set_tag, Some(42));
+}

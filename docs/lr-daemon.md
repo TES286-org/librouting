@@ -323,8 +323,8 @@ per unit:
 | Babel auth | `[[babel.key]]` sets, `[babel]` auth globals | The interface's RFC 8967 auth state rebuilds in place (a fresh outbound Index, RFC 8967 §3.1 — the same surface a restart produces); peers must be reconfigured in lockstep either way |
 | Babel restart-required | interface mode (manual ↔ `[[babel.interface]]`), `[babel]` port / group / keys on the manual path, `router_id` | Reported as requiring a restart |
 | daemon | `local_as`, `router_id` | Speaker identity — one daemon-wide unit: every session is closed with the Administrative Reset Cease (subcode 4, the FRR `router bgp <as>` behaviour) and re-added with the fresh identity; the safety net's local AS re-points, the BGP-LS driver is rebuilt when it derives its AS from `local_as`, and the runtime API / metrics identity follows so `lrctl status` and the `lr_info` labels never serve the pre-reload values (BGP daemon) |
-| damping | `[damping]` | The import hook's enabled flag flips live; a kept-enabled reload re-points the live table to the fresh tuning (`DampingTable::update_config`) with the figure-of-merit history preserved, and respawns the decay ticker at the reloaded `decay_interval_s` |
-| peer health | `[bgp.peer_health] rollout` | Flips the live mode with session state preserved |
+| damping | `[damping]` (BGP daemon) | The import hook's enabled flag flips live; a kept-enabled reload re-points the live table to the fresh tuning (`DampingTable::update_config`) with the figure-of-merit history preserved, and respawns the decay ticker at the reloaded `decay_interval_s`. A multi-protocol daemon's SIGHUP does not re-tune damping — the BGP engine keeps the block it was started with |
+| peer health | `[bgp.peer_health] rollout` (BGP daemon) | Flips the live mode with session state preserved |
 | everything else | | Reported as needing a restart |
 
 If nothing changed, reload prints `reload: no network changes`. The

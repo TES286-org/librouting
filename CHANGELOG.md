@@ -76,6 +76,35 @@ the provider/customer pair against BIRD 2: the customer's table
 carries the stamped route and the customer's own export installs
 clean.
 
+### Fixed — a bad `[damping]` block no longer half-applies a reload
+(issue #101)
+
+The reload's off-to-on damping arm returned from the whole reload when
+the fresh `[damping]` parameters failed the RFC 2439 §4.2 cross-field
+check, skipping the peer-health rollout re-sync and the caller's
+receipt. The arm now keeps damping off with a report line and the
+reload continues. The reload table's damping and peer-health rows in
+`lr-daemon.md` gain the BGP-daemon qualifier: the multi-protocol
+supervisor's SIGHUP does not re-tune damping, and the rows said
+otherwise.
+
+The `NextHop::decode` doc comment claimed a 16-octet well-known
+NEXT_HOP is a valid RFC 5549 extended next-hop form — the RFC extends
+only MP_REACH_NLRI (§3), and the FSM's validator rejects the width.
+The comment now describes the branch as what it is: a representation
+of what a non-conformant speaker sent, kept for MRT replay and packet
+capture.
+
+Two surfaces the `set_tag` key landed without: the exchange-plane
+policy digest lists it (`canonical_policy_lines`, so two sessions
+reporting the same digest announce the same effective map content),
+and the FRR converter's redistribute allow-list gate treats `set tag`
+as a set clause — a `redistribute ... route-map` whose map carries
+only the tag rewrite is noted as unmappable instead of being silently
+flattened to a prefix allow-list that drops the action. A router-level
+test pins the RFC 9234 §5 rule-3 marking end to end, and a `.lr`
+round-trip test pins the `set_tag` emitter.
+
 ### Fixed — inbound BGP updates are validated before they reach the RIB
 (issue #101)
 

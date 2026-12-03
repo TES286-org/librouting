@@ -3315,6 +3315,9 @@ fn canonical_policy_lines(cfg: &DaemonConfig, map_name: &str) -> Vec<String> {
         if let Some(v) = e.set_metric {
             lines.push(format!("set metric {}", v));
         }
+        if let Some(v) = e.set_tag {
+            lines.push(format!("set tag {}", v));
+        }
         if let Some(v) = &e.set_next_hop {
             lines.push(format!("set next-hop {}", v));
         }
@@ -10860,44 +10863,49 @@ fn reload_config(
                 // Off → on: install hook + spawn decay thread. An
                 // invalid fresh config aborts the arm and keeps
                 // damping off rather than starting a table that
-                // would misbehave.
+                // would misbehave — the rest of the reload (the
+                // peer-health re-sync below, the caller's receipt)
+                // still runs: a bad `[damping]` block must not
+                // half-apply the reload.
                 let table = match lr_damping::DampingTable::new(fresh.damping.config.clone()) {
-                    Ok(t) => Arc::new(Mutex::new(t)),
+                    Ok(t) => Some(Arc::new(Mutex::new(t))),
                     Err(e) => {
                         lines.push(format!("reload: damping config invalid, staying off: {e}"));
-                        return lines;
+                        None
                     }
                 };
-                let enabled = Arc::new(AtomicBool::new(true));
-                let decay_stop = Arc::new(AtomicBool::new(false));
-                let hook = lr_policy::hooks::DampingImportHook::with_enabled(
-                    Arc::clone(&table),
-                    Arc::clone(&enabled),
-                );
-                let held = hook.held_routes();
-                {
-                    let mut r = router.write().unwrap();
-                    r.hooks_mut().import.push(Box::new(hook));
+                if let Some(table) = table {
+                    let enabled = Arc::new(AtomicBool::new(true));
+                    let decay_stop = Arc::new(AtomicBool::new(false));
+                    let hook = lr_policy::hooks::DampingImportHook::with_enabled(
+                        Arc::clone(&table),
+                        Arc::clone(&enabled),
+                    );
+                    let held = hook.held_routes();
+                    {
+                        let mut r = router.write().unwrap();
+                        r.hooks_mut().import.push(Box::new(hook));
+                    }
+                    spawn_damping_decay_thread(
+                        Arc::clone(&table),
+                        Arc::clone(&held),
+                        Arc::clone(&decay_stop),
+                        fresh.damping.config.decay_interval_s,
+                        Arc::clone(router),
+                    );
+                    lines.push(format!(
+                        "reload: damping enabled (suppress={}, reuse={}, decay={}s)",
+                        fresh.damping.config.suppress_threshold,
+                        fresh.damping.config.reuse_threshold,
+                        fresh.damping.config.decay_interval_s,
+                    ));
+                    *state = Some(DampingController {
+                        enabled,
+                        decay_stop,
+                        table,
+                        held,
+                    });
                 }
-                spawn_damping_decay_thread(
-                    Arc::clone(&table),
-                    Arc::clone(&held),
-                    Arc::clone(&decay_stop),
-                    fresh.damping.config.decay_interval_s,
-                    Arc::clone(router),
-                );
-                lines.push(format!(
-                    "reload: damping enabled (suppress={}, reuse={}, decay={}s)",
-                    fresh.damping.config.suppress_threshold,
-                    fresh.damping.config.reuse_threshold,
-                    fresh.damping.config.decay_interval_s,
-                ));
-                *state = Some(DampingController {
-                    enabled,
-                    decay_stop,
-                    table,
-                    held,
-                });
             }
             (true, false) => {
                 // On → off: pass-through the hook + stop the decay
