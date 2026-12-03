@@ -2087,7 +2087,7 @@ impl DefaultRouter {
         if let Some(originated) = self.originated.remove(key) {
             // Flush the redistributed BGP copy whose source was this
             // originated route.
-            self.unredistribute_route_sourced_by(key, &originated);
+            self.unredistribute_route_sourced_by(key, originated.origin.peer);
             // Re-run selection: a beaten peer path comes back, or the
             // empty ranking withdraws the prefix everywhere.
             self.reselect(key);
@@ -2159,7 +2159,7 @@ impl DefaultRouter {
     /// originated routes).
     pub fn uninstall_static(&mut self, key: &RouteKey) -> bool {
         if let Some(static_route) = self.static_routes.remove(key) {
-            self.unredistribute_route_sourced_by(key, &static_route);
+            self.unredistribute_route_sourced_by(key, static_route.origin.peer);
             self.reselect(key);
             true
         } else {
@@ -2250,7 +2250,7 @@ impl DefaultRouter {
     /// contract for static routes).
     pub fn uninstall_connected(&mut self, key: &RouteKey) -> bool {
         if let Some(connected) = self.connected_routes.remove(key) {
-            self.unredistribute_route_sourced_by(key, &connected);
+            self.unredistribute_route_sourced_by(key, connected.origin.peer);
             self.reselect(key);
             true
         } else {
@@ -3345,6 +3345,12 @@ impl DefaultRouter {
             if let Some(st) = self.max_prefix_state.get_mut(&origin.peer) {
                 st.count = st.count.saturating_sub(1);
             }
+            // A redistributed copy sourced from this peer path goes
+            // with it (a BGP→BGP pipe re-originated the peer-learned
+            // route; the copy carries the peer's session handle as
+            // its origin.peer). Copies sourced from other
+            // contributions survive — their sources are still alive.
+            self.unredistribute_route_sourced_by(key, origin.peer);
             self.reselect(key);
         }
         // Exchange plane: the prefix's record set leaves with the
@@ -6529,7 +6535,7 @@ impl DefaultRouter {
                 // A pipe copy this route sourced goes with it; a copy
                 // sourced from a different protocol's contribution to
                 // the same key survives (its source is still alive).
-                self.unredistribute_route_sourced_by(&key, &withdrawn);
+                self.unredistribute_route_sourced_by(&key, withdrawn.origin.peer);
                 // The direct contribution is gone; the merged decision
                 // process restores a surviving BGP/originated/static
                 // candidate (or uninstalls the key when none is left).
@@ -6788,19 +6794,20 @@ impl DefaultRouter {
         }
     }
 
-    /// Drop the redistributed BGP copy for `key` when `source` produced
-    /// it. A copy carries its source route's `origin.peer` (the export
-    /// split-horizon marker), so a removal only takes the copy its own
-    /// route sourced — a copy re-originated from another protocol's
-    /// contribution to the same key outlives it, and the reselect that
-    /// follows re-feeds its source through `redistribute_route`. An
-    /// unconditional drop here would silently withdraw the surviving
-    /// copy's advertisement until its source flapped.
-    fn unredistribute_route_sourced_by(&mut self, key: &RouteKey, source: &Route) {
+    /// Drop the redistributed BGP copy for `key` when the route being
+    /// removed is the copy's source. A copy carries its source route's
+    /// `origin.peer` (the export split-horizon marker), so a removal
+    /// only takes the copy its own route sourced — a copy
+    /// re-originated from another protocol's contribution to the same
+    /// key outlives it, and the reselect that follows re-feeds its
+    /// source through `redistribute_route`. An unconditional drop
+    /// here would silently withdraw the surviving copy's advertisement
+    /// until its source flapped.
+    fn unredistribute_route_sourced_by(&mut self, key: &RouteKey, source_peer: u64) {
         let sourced = self
             .redistributed_bgp
             .get(key)
-            .is_some_and(|copy| copy.origin.peer == source.origin.peer);
+            .is_some_and(|copy| copy.origin.peer == source_peer);
         if sourced {
             self.unredistribute_route(key);
         }
