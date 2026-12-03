@@ -2,7 +2,8 @@
 //!
 //! Per-protocol comparators (BGP best-path RFC 4271 §9.1.2, OSPF lowest
 //! metric, Babel feasibility + lowest metric). A general comparator orders
-//! by (admin_distance, metric, age, origin) — the embedder can override.
+//! by (admin_distance, metric, age, protocol, origin) — the embedder can
+//! override.
 
 use lr_core::rib::{Protocol, Route};
 
@@ -33,7 +34,27 @@ impl RouteSelector {
             return by_age;
         }
         // 4. protocol priority
-        proto_priority(a.protocol).cmp(&proto_priority(b.protocol))
+        let by_proto = proto_priority(a.protocol).cmp(&proto_priority(b.protocol));
+        if by_proto != core::cmp::Ordering::Equal {
+            return by_proto;
+        }
+        // 5. Locally-originated routes (`RouteOrigin::proto == 2` — BGP
+        // network origination, aggregates, redistributed copies; static
+        // routes) win over peer-learned ones at equal standing. Mirrors
+        // the BGP comparator's local-route step (FRR bestpath step 3)
+        // for the mixed sets the merged decision process ranks:
+        // without it, a redistributed copy against an equal-distance
+        // peer path fell through to insertion order.
+        let local_a = a.origin.proto == 2;
+        let local_b = b.origin.proto == 2;
+        if local_a != local_b {
+            return if local_a {
+                core::cmp::Ordering::Less
+            } else {
+                core::cmp::Ordering::Greater
+            };
+        }
+        core::cmp::Ordering::Equal
     }
 
     /// BGP best-path per RFC 4271 §9.1.2. Returns the best route.

@@ -2084,10 +2084,10 @@ impl DefaultRouter {
     /// `originate`d, or already unoriginated) — nothing changes in that
     /// case, matching FRR/BIRD `no network` on an absent statement.
     pub fn unoriginate(&mut self, key: &RouteKey) -> bool {
-        if self.originated.remove(key).is_some() {
+        if let Some(originated) = self.originated.remove(key) {
             // Flush the redistributed BGP copy whose source was this
             // originated route.
-            self.unredistribute_route(key);
+            self.unredistribute_route_sourced_by(key, &originated);
             // Re-run selection: a beaten peer path comes back, or the
             // empty ranking withdraws the prefix everywhere.
             self.reselect(key);
@@ -2158,8 +2158,8 @@ impl DefaultRouter {
     /// static route (matching `unoriginate`'s contract for BGP
     /// originated routes).
     pub fn uninstall_static(&mut self, key: &RouteKey) -> bool {
-        if self.static_routes.remove(key).is_some() {
-            self.unredistribute_route(key);
+        if let Some(static_route) = self.static_routes.remove(key) {
+            self.unredistribute_route_sourced_by(key, &static_route);
             self.reselect(key);
             true
         } else {
@@ -2249,8 +2249,8 @@ impl DefaultRouter {
     /// not a connected route (matching [`Self::uninstall_static`]'s
     /// contract for static routes).
     pub fn uninstall_connected(&mut self, key: &RouteKey) -> bool {
-        if self.connected_routes.remove(key).is_some() {
-            self.unredistribute_route(key);
+        if let Some(connected) = self.connected_routes.remove(key) {
+            self.unredistribute_route_sourced_by(key, &connected);
             self.reselect(key);
             true
         } else {
@@ -3365,12 +3365,24 @@ impl DefaultRouter {
     fn reselect(&mut self, key: &RouteKey) {
         // Index-backed candidate collection. `iter_key` walks the
         // secondary key index (the paths of *this* prefix), and the
-        // four router-side maps are keyed by `RouteKey` themselves,
+        // router-side maps are keyed by `RouteKey` themselves,
         // so a `get` reaches their candidate directly. The previous
         // shape filtered every route of every peer out of `iter_all`
         // and `.values()` — one whole-table scan per re-selected
         // prefix, which a full-table convergence pays once per
         // imported route (O(R²)).
+        //
+        // The redistributed copy is a candidate like the others:
+        // every contribution to the key must enter the same ranking,
+        // or the two candidate sets diverge — the ranking that
+        // produced the copy (Adj-RIB-In paths plus the copy, nothing
+        // else) silently evicted a static/connected/direct candidate
+        // it never saw, while a later re-select excluded the copy and
+        // evicted it in turn. One ranking over every contribution
+        // keeps the Loc-RIB slot stable no matter which side changed
+        // (the copy's proto-2 origin still wins the local-route
+        // step against peer paths; a static or connected route still
+        // wins on admin distance).
         let candidates: Vec<Route> = self
             .adj_rib_in
             .iter_key(key)
@@ -3379,6 +3391,7 @@ impl DefaultRouter {
             .chain(self.static_routes.get(key).cloned())
             .chain(self.connected_routes.get(key).cloned())
             .chain(self.direct_rib.get(key).cloned())
+            .chain(self.redistributed_bgp.get(key).cloned())
             .collect();
 
         let ranked: Vec<Route> = if candidates.is_empty() {
@@ -6429,23 +6442,27 @@ impl DefaultRouter {
     /// rc.3 shared RIB: the OSPF/Babel runtimes install *protocol-direct*
     /// routes that never passed through the Adj-RIB-In pipeline. When the
     /// key also carries BGP candidates (Adj-RIB-In paths or a local
-    /// origination) — or an operator-configured static route — the change
-    /// goes through the merged decision process so the best path falls
-    /// out of the full preference order (static 1 < BGP 20 < OSPF 110 <
+    /// origination) — an operator-configured static route, or a
+    /// kernel-enumerated connected route — the change goes through the
+    /// merged decision process so the best path falls out of the full
+    /// preference order (connected 0 < static 1 < BGP 20 < OSPF 110 <
     /// Babel 120) and a withdrawal from either side falls back to the
     /// other's contribution. Keys with no other contributor keep the
     /// historical direct-install behaviour (single-path `install` +
     /// event) — exactly what a single-protocol OSPF/Babel daemon sees
     /// today.
     ///
-    /// The static-side comparison is load-bearing: before it existed, a
-    /// Babel-learned route for a prefix the operator had *also*
-    /// configured as a static (e.g. both ends of a tunnel announcing the
-    /// same aggregate) blindly replaced the static in the Loc-RIB — the
-    /// daemon then stopped announcing its own aggregate (the remote
-    /// peer's copy expired: "babel routes not fully propagated") and the
-    /// kernel mirror clobbered the operator's blackhole with the learned
-    /// route.
+    /// The static- and connected-side comparisons are load-bearing:
+    /// before the static one existed, a Babel-learned route for a prefix
+    /// the operator had *also* configured as a static (e.g. both ends of
+    /// a tunnel announcing the same aggregate) blindly replaced the
+    /// static in the Loc-RIB — the daemon then stopped announcing its own
+    /// aggregate (the remote peer's copy expired: "babel routes not
+    /// fully propagated") and the kernel mirror clobbered the operator's
+    /// blackhole with the learned route. Without the connected arm, the
+    /// same shape replaces the interface's own network: a learned route
+    /// (admin distance 110/120) evicts a connected route (0) through the
+    /// single-path `install`, whose `path_id` match overwrites the set.
     fn apply_runtime_delta(&mut self, delta: RuntimeDelta) {
         for route in delta.installed {
             let key = route.key.clone();
@@ -6457,7 +6474,8 @@ impl DefaultRouter {
             let other_side = self.adj_rib_in.contains_key(&key)
                 || self.originated.contains_key(&key)
                 || self.redistributed_bgp.contains_key(&key)
-                || self.static_routes.contains_key(&key);
+                || self.static_routes.contains_key(&key)
+                || self.connected_routes.contains_key(&key);
             if other_side {
                 self.reselect(&key);
             } else {
@@ -6511,13 +6529,7 @@ impl DefaultRouter {
                 // A pipe copy this route sourced goes with it; a copy
                 // sourced from a different protocol's contribution to
                 // the same key survives (its source is still alive).
-                let sourced = self
-                    .redistributed_bgp
-                    .get(&key)
-                    .is_some_and(|copy| copy.origin.peer == withdrawn.origin.peer);
-                if sourced {
-                    self.unredistribute_route(&key);
-                }
+                self.unredistribute_route_sourced_by(&key, &withdrawn);
                 // The direct contribution is gone; the merged decision
                 // process restores a surviving BGP/originated/static
                 // candidate (or uninstalls the key when none is left).
@@ -6696,50 +6708,24 @@ impl DefaultRouter {
                     }
                     self.redistributed_bgp
                         .insert(key.clone(), bgp_route.clone());
-                    // Run the decision process instead of a wholesale
-                    // install_set: the best path by the configured
-                    // preference (admin distance / BGP decision process)
-                    // wins the Loc-RIB slot, and a beaten peer path stays
-                    // in Adj-RIB-In to be restored when the winner
-                    // disappears (RFC 4271 §9.1.2).
-                    let mut candidates: Vec<Route> =
-                        self.adj_rib_in.iter_key(&key).cloned().collect();
-                    candidates.push(bgp_route);
-                    let ranked: Vec<Route> =
-                        if candidates.iter().all(|r| r.protocol == Protocol::Bgp) {
-                            // apply dynamic tiering + stale
-                            // exclusion on the redistribution path too,
-                            // so a redistributed BGP route competes
-                            // fairly with Adj-RIB-In paths under the
-                            // same peer-health constraints.
-                            let ranked_refs: Vec<&Route> = if let Some(lookup) = &self.peer_health {
-                                rank_with_dynamic_tier(
-                                    &candidates,
-                                    &self.best_path_cfg,
-                                    lookup.as_ref(),
-                                )
-                            } else {
-                                let has_tier = candidates.iter().any(|r| {
-                                    r.attributes.get(lr_core::attr::AttrTag(244)).is_some()
-                                });
-                                if has_tier {
-                                    BestPath::rank_tiered(&candidates, &self.best_path_cfg)
-                                } else {
-                                    BestPath::rank(&candidates, &self.best_path_cfg)
-                                }
-                            };
-                            collect_ranked_with_stale_filter(
-                                ranked_refs,
-                                self.add_path_max_paths,
-                                self.peer_health.as_ref(),
-                            )
-                        } else {
-                            RouteSelector::select(&candidates)
-                                .into_iter()
-                                .cloned()
-                                .collect()
-                        };
-                    self.apply_selection(&key, ranked);
+                    // Run the full decision process for the key —
+                    // `reselect` ranks every contribution (the
+                    // Adj-RIB-In paths, the local origination, the
+                    // static, connected and protocol-direct routes,
+                    // and the copy itself) and installs the winner.
+                    // The ranking this replaced considered only the
+                    // Adj-RIB-In paths plus the copy, so a copy
+                    // created for a key that also held a static,
+                    // connected or direct candidate replaced the
+                    // Loc-RIB set wholesale and evicted a candidate
+                    // it never ranked — a static blackhole aggregate
+                    // under a `redistribute static -> bgp` pipe lost
+                    // its own Loc-RIB slot at startup. With the copy
+                    // a reselect candidate, the feedback loop
+                    // terminates in `redistribute_route`'s entry
+                    // guard: the winning copy re-enters unchanged
+                    // and returns early.
+                    self.reselect(&key);
                     self.pending_events.push(RouterEvent::Log(format!(
                         "redistribute: {} -> BGP (metric={})",
                         route.key.prefix, metric
@@ -6799,6 +6785,24 @@ impl DefaultRouter {
                 "redistribute: withdraw {} from BGP",
                 key.prefix
             )));
+        }
+    }
+
+    /// Drop the redistributed BGP copy for `key` when `source` produced
+    /// it. A copy carries its source route's `origin.peer` (the export
+    /// split-horizon marker), so a removal only takes the copy its own
+    /// route sourced — a copy re-originated from another protocol's
+    /// contribution to the same key outlives it, and the reselect that
+    /// follows re-feeds its source through `redistribute_route`. An
+    /// unconditional drop here would silently withdraw the surviving
+    /// copy's advertisement until its source flapped.
+    fn unredistribute_route_sourced_by(&mut self, key: &RouteKey, source: &Route) {
+        let sourced = self
+            .redistributed_bgp
+            .get(key)
+            .is_some_and(|copy| copy.origin.peer == source.origin.peer);
+        if sourced {
+            self.unredistribute_route(key);
         }
     }
 

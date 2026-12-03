@@ -3660,6 +3660,22 @@ fn static_redistributed_into_bgp_is_exported_when_static_wins_best() {
         0,
         None,
     );
+    // The static route is the Loc-RIB best the moment its copy
+    // exists: the copy's creation runs the merged decision process,
+    // where admin distance 1 outranks the copy's 20. The ranking the
+    // pipe used to run considered only the copy, so the Loc-RIB set
+    // was replaced with the copy alone and the blackhole lost its
+    // own slot — this assertion is the regression pin.
+    let best = a
+        .rib_snapshot()
+        .into_iter()
+        .find(|r| r.key.prefix == prefix)
+        .expect("aggregate stays in Loc-RIB");
+    assert_eq!(
+        best.protocol,
+        Protocol::Static,
+        "the static route wins the merged ranking at copy creation"
+    );
     a.reselect(&key);
     let best = a
         .rib_snapshot()
@@ -3710,6 +3726,104 @@ fn static_redistributed_into_bgp_is_exported_when_static_wins_best() {
     assert!(
         !b.rib_snapshot().iter().any(|r| r.key.prefix == prefix),
         "the aggregate is withdrawn with its source"
+    );
+}
+
+/// A redistributed copy keeps the Loc-RIB slot against a peer-learned
+/// path of the same prefix: the copy is a decision-process candidate
+/// like the peer path, and its proto-2 (locally originated) standing
+/// wins at equal admin distance — the same local-route step the pure
+/// BGP comparator applies. Before the copy joined the candidate set,
+/// any re-select triggered by the peer path excluded it and the
+/// Loc-RIB flipped to the peer path until the copy's source flapped,
+/// and the peer path's later withdrawal emptied the key outright.
+#[test]
+fn redistributed_copy_keeps_the_loc_rib_slot_against_a_peer_path() {
+    use lr_core::rib::{Preference, Route, RouteOrigin};
+
+    let (mut a, a_session, mut b, b_session) = ebgp_pair();
+    establish(&mut a, a_session, &mut b, b_session);
+    // A pipe that re-originates Babel-learned routes into BGP.
+    a.add_redistribution_pipe(RedistributionPipe::new(Protocol::Babel, Protocol::Bgp));
+
+    let prefix = Prefix::new_v4([203, 0, 113, 0], 24);
+    let key = RouteKey::new(prefix, NlriFamily::IPV4_UNICAST);
+    // A Babel-learned route arrives while no other contribution
+    // exists: it takes the direct install, the pipe creates the copy
+    // (admin distance 20, proto 2), and the merged ranking makes the
+    // copy the best path over its own source (120).
+    let babel = Route {
+        key: key.clone(),
+        origin: RouteOrigin { proto: 4, peer: 7 },
+        protocol: Protocol::Babel,
+        preference: Preference::new(120, 0),
+        next_hop: Some(IpAddr::V4([169, 254, 1, 6])),
+        attributes: lr_core::attr::Attributes::new(),
+        age_ms: 0,
+        path_id: 0,
+        tag: None,
+    };
+    a.apply_runtime_delta(RuntimeDelta {
+        installed: vec![babel],
+        withdrawn: vec![],
+        ..Default::default()
+    });
+    let _ = a.poll_events();
+
+    let best = a
+        .rib_snapshot()
+        .into_iter()
+        .find(|r| r.key.prefix == prefix)
+        .expect("the copy installs the prefix");
+    assert_eq!(
+        best.protocol,
+        Protocol::Bgp,
+        "the copy outranks its Babel source (admin distance 20 vs 120)"
+    );
+    assert_eq!(best.origin, RouteOrigin { proto: 2, peer: 7 });
+
+    // The BGP peer advertises the same prefix: the re-select this
+    // triggers must rank the copy against the peer path, not evict it.
+    b.originate(prefix, Some(IpAddr::V4([192, 0, 2, 10])));
+    let advertisement = b.drain_output(b_session);
+    assert!(!advertisement.is_empty());
+    a.feed_input(a_session, &advertisement).unwrap();
+
+    let best = a
+        .rib_snapshot()
+        .into_iter()
+        .find(|r| r.key.prefix == prefix)
+        .expect("the prefix stays in the Loc-RIB");
+    assert_eq!(
+        best.origin,
+        RouteOrigin { proto: 2, peer: 7 },
+        "the locally originated copy keeps the slot against the peer path"
+    );
+
+    // The peer withdraws its path: the copy is untouched (it never
+    // depended on the peer path).
+    b.unoriginate(&key);
+    let withdrawal = b.drain_output(b_session);
+    assert!(!withdrawal.is_empty());
+    a.feed_input(a_session, &withdrawal).unwrap();
+    let best = a
+        .rib_snapshot()
+        .into_iter()
+        .find(|r| r.key.prefix == prefix)
+        .expect("the copy survives the peer path's withdrawal");
+    assert_eq!(best.origin, RouteOrigin { proto: 2, peer: 7 });
+
+    // The Babel route withdraws: the copy goes with its source and
+    // the key leaves the Loc-RIB.
+    a.apply_runtime_delta(RuntimeDelta {
+        installed: vec![],
+        withdrawn: vec![key.clone()],
+        ..Default::default()
+    });
+    let _ = a.poll_events();
+    assert!(
+        !a.rib_snapshot().iter().any(|r| r.key.prefix == prefix),
+        "the key is withdrawn with the copy's source"
     );
 }
 
@@ -7182,8 +7296,12 @@ fn install_connected_overwrites_in_place() {
 
 /// A connected route flows through the export selection — when a
 /// `[[redistribute]] connected -> bgp` pipe is configured, the route
-/// is re-originated into BGP. This mirrors the existing static-route
-/// redistribution test in `babel_updates.rs`.
+/// is re-originated into BGP as a copy that competes in the shared
+/// Loc-RIB. The connected route (admin distance 0) keeps the Loc-RIB
+/// slot — the copy never displaces the interface's own network — and
+/// the copy is exported through the `redistributed_bgp` extra
+/// candidate (the `sits only in redistributed_bgp` shape the static
+/// twin below drives end-to-end over a real session).
 #[test]
 fn connected_route_flows_through_redistribution_pipe() {
     let mut r = router_for_connected_tests();
@@ -7194,18 +7312,95 @@ fn connected_route_flows_through_redistribution_pipe() {
 
     let prefix = Prefix::new_v4([10, 0, 0, 0], 24);
     let family = NlriFamily::IPV4_UNICAST;
-    r.install_connected(prefix, family, Some(IpAddr::V4([10, 0, 0, 1])), 0, 1);
+    let key = r.install_connected(prefix, family, Some(IpAddr::V4([10, 0, 0, 1])), 0, 1);
 
-    // The redistribution pipe should have produced an event that
-    // re-originates the connected route into BGP. Drain the events.
-    let events = r.poll_events();
-    assert!(
-        events.iter().any(
-            |ev| matches!(ev, crate::event::RouterEvent::RouteInstalled(rt)
-                if rt.protocol == Protocol::Bgp && rt.key.prefix == prefix)
-        ),
-        "connected route re-originated into BGP via the redistribution pipe; got {events:?}"
+    // The connected route is the Loc-RIB best after the pipe created
+    // its copy: the merged ranking every contribution competes in
+    // keeps admin distance 0 above the copy's 20.
+    let best = r
+        .rib_snapshot()
+        .into_iter()
+        .find(|rt| rt.key.prefix == prefix)
+        .expect("connected route stays in Loc-RIB");
+    assert_eq!(
+        best.protocol,
+        Protocol::Connected,
+        "the connected route keeps the Loc-RIB slot over its BGP copy"
     );
+    // The copy is recorded for the BGP export path.
+    assert!(
+        r.redistributed_bgp.contains_key(&key),
+        "the pipe re-originated the connected route into BGP"
+    );
+}
+
+/// A protocol-learned route (OSPF 110 / Babel 120) for a key that
+/// holds a connected route must go through the merged decision
+/// process, where the connected route's admin distance 0 wins — not
+/// the direct-install path whose single-path `install` overwrites
+/// the Loc-RIB set. Without the connected arm in the presence check,
+/// the interface's own network lost its slot to a worse candidate
+/// until something else re-selected the key (and nothing did).
+#[test]
+fn learned_route_does_not_evict_a_connected_route() {
+    use lr_core::rib::{Preference, Route, RouteOrigin};
+
+    let mut r = router_for_connected_tests();
+    let prefix = Prefix::new_v4([10, 0, 0, 0], 24);
+    let key = r.install_connected(
+        prefix,
+        NlriFamily::IPV4_UNICAST,
+        Some(IpAddr::V4([10, 0, 0, 1])),
+        0,
+        1,
+    );
+    let _ = r.poll_events();
+
+    // A Babel-learned route arrives for the interface's own network.
+    let babel = Route {
+        key: key.clone(),
+        origin: RouteOrigin { proto: 4, peer: 7 },
+        protocol: Protocol::Babel,
+        preference: Preference::new(120, 0),
+        next_hop: Some(IpAddr::V4([169, 254, 1, 6])),
+        attributes: lr_core::attr::Attributes::new(),
+        age_ms: 0,
+        path_id: 0,
+        tag: None,
+    };
+    r.apply_runtime_delta(RuntimeDelta {
+        installed: vec![babel],
+        withdrawn: vec![],
+        ..Default::default()
+    });
+    let _ = r.poll_events();
+
+    let best = r
+        .rib_snapshot()
+        .into_iter()
+        .find(|rt| rt.key == key)
+        .expect("the key stays in the Loc-RIB");
+    assert_eq!(
+        best.protocol,
+        Protocol::Connected,
+        "admin distance 0 beats the learned route's 120"
+    );
+
+    // The learned route withdraws again: the connected route never
+    // left, so nothing changes — the same Loc-RIB entry survives the
+    // round trip.
+    r.apply_runtime_delta(RuntimeDelta {
+        installed: vec![],
+        withdrawn: vec![key.clone()],
+        ..Default::default()
+    });
+    let _ = r.poll_events();
+    let best = r
+        .rib_snapshot()
+        .into_iter()
+        .find(|rt| rt.key == key)
+        .expect("the connected route is still installed");
+    assert_eq!(best.protocol, Protocol::Connected);
 }
 
 // ---- Peer-health dynamic tiering + stale exclusion. ----
