@@ -426,7 +426,7 @@ route-map "to-customer" {
 #     url "https://rpki.example.com/vrps.json";
 #     format "jq";
 #     interval 3600;
-#     program '.roas[] | "roa \(.prefix) max \(.maxLength) as \(.asn);"';
+#     program ".roas[] | \"roa \\(.prefix) max \\(.maxLength) as \\(.asn);\"";
 # }
 
 # ---------------------------------------------------------------------
@@ -700,7 +700,7 @@ route-map "to-customer" {
 # }
 #
 # filter "in" {
-#     if net ~ [10.0.0.0/8+] then tag_customer(200);
+#     if net ~ [ 10.0.0.0/8{8,} ] then tag_customer(200);
 #     accept;
 # }
 
