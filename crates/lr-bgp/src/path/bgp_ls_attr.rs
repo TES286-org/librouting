@@ -10,10 +10,10 @@
 //! endpoint behavior, SRv6 SID structure, etc. The attribute is
 //! mandatory on the SRv6 SID NLRI per RFC 9514 §7.1 (the SRv6
 //! Endpoint Behavior TLV is mandatory inside it); other NLRI types
-//! MAY carry the attribute, MAY omit it, or MAY carry multiple
-//! instances of the attribute (RFC 7752 §3.3 specifies that a
-//! receiver MUST concatenate the values when an UPDATE carries more
-//! than one BGP-LS Attribute of the same type).
+//! MAY carry the attribute or omit it. A repeated attribute is not
+//! concatenated: the RFC 7606 §3g duplicate rule keeps the first
+//! occurrence of any non-MP attribute, and the BGP-LS Attribute
+//! follows it — the whole TLV stream belongs in one instance.
 //!
 //! # Wire shape (RFC 7752 §3.3 + §3.1)
 //!

@@ -2211,10 +2211,12 @@ impl DefaultRouter {
         let key = RouteKey::new(prefix, family);
         let route = Route {
             key: key.clone(),
-            // `proto = 3` is the lr-internal "connected" source tag
-            // (0 = peer, 1 = originated, 2 = static); the daemon's
-            // `show routes` renderer interprets it for the "Connected"
-            // label, parallel to `proto = 2` for static.
+            // `RouteOrigin::proto` convention (stamped by the BGP
+            // session at fsm.rs, consulted by best_path): 0 = eBGP-
+            // learned, 1 = iBGP-learned, 2 = locally originated
+            // (networks, aggregates, redistributed copies, static),
+            // 3 = connected. The `Protocol` field, not this tag, is
+            // what names the route's source on the operator surface.
             origin: RouteOrigin {
                 proto: 3,
                 peer: if_id,
