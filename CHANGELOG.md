@@ -28,8 +28,8 @@ treated as withdrawn; the validator now accepts the RFC form and rejects
 the transitive one.
 
 A wire-received attribute in a librouting-private code point (243-255,
-except the exchange-plane code) was kept under its raw byte in the
-generic attribute bag. Converting that bag back to typed attributes
+except the unassigned 248 and the exchange-plane 251) was kept under
+its raw byte in the generic attribute bag. Converting that bag back to typed attributes
 revived the matching internal variant, so a peer could forge the
 IGP-metric tiebreak, the peer-health tier, the MPLS label stack or
 another private field. Ingress now drops forged private code points
