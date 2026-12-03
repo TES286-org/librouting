@@ -930,6 +930,8 @@ fn v3_reload_lsu(rid: RouterId, area: u32, lsas: Vec<Lsa>) -> Option<Vec<u8>> {
 
 struct Ospf3Daemon {
     router: Arc<RwLock<DefaultRouter>>,
+    /// Protocol snapshots shared with the runtime API (`show ospf`).
+    views: Arc<crate::proto_views::ProtoViews>,
     /// The daemon's router-event bus (the event-bus wiring): the
     /// drained `poll_events` batches publish here and
     /// the kernel-mirror thread subscribes (spawned with the ticker),
@@ -1203,6 +1205,10 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
     let reload_coord = Arc::new(Ospf3ReloadCoord::new(cfg));
     let mut daemon = Ospf3Daemon {
         router,
+        views: match &host {
+            Some(h) => Arc::clone(&h.runtime.protocol_views),
+            None => Arc::new(crate::proto_views::ProtoViews::new()),
+        },
         event_bus: event_bus.clone(),
         interfaces,
         neighbors: BTreeMap::new(),
@@ -1511,6 +1517,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
                 filter_metrics: Mutex::new(None),
                 session_labels: Arc::new(Mutex::new(HashMap::new())),
                 engine_reloads: Arc::new(Mutex::new(Vec::new())),
+                protocol_views: Arc::clone(&daemon.views),
                 shutdown,
                 speaker_identity: RwLock::new((cfg.local_as, cfg.router_id.clone())),
             })
@@ -1867,6 +1874,70 @@ impl Ospf3Daemon {
         self.pump_gr(now_ms);
         self.pump_hellos(now_ms);
         self.pump_outbound();
+        self.publish_views(now_ms);
+    }
+
+    /// Publish the v3 interface/heard-neighbour slice for `show ospf`.
+    /// Mirrors [`OspfDaemon::publish_views`](super::daemon_ospf) (the
+    /// FSM state still comes from the router).
+    fn publish_views(&self, now_ms: u64) {
+        let interfaces = self
+            .interfaces
+            .iter()
+            .map(|iface| {
+                let heard = iface
+                    .heard
+                    .iter()
+                    .map(|(router_id, h)| crate::proto_views::OspfHeardView {
+                        router_id: *router_id,
+                        address: h.link_local.to_string(),
+                        priority: h.priority,
+                        stated_dr: h.stated_dr,
+                        stated_bdr: h.stated_bdr,
+                        last_ms: h.last_ms,
+                        bidirectional: h.bidirectional,
+                        session: self
+                            .neighbors
+                            .get(&(iface.area, *router_id))
+                            .map(|n| n.handle.0),
+                    })
+                    .collect();
+                let mut addresses = vec![iface.link_local.to_string()];
+                addresses.extend(
+                    iface
+                        .prefixes
+                        .iter()
+                        .map(|(addr, len)| format!("{addr}/{len}")),
+                );
+                crate::proto_views::OspfIfaceView {
+                    name: iface.name.clone(),
+                    area: iface.area,
+                    state: iface.if_state.name().to_string(),
+                    network_type: match iface.network_type {
+                        OspfNetworkType::PointToPoint => "point-to-point".to_string(),
+                        OspfNetworkType::Broadcast => "broadcast".to_string(),
+                    },
+                    cost: iface.cost,
+                    priority: iface.priority,
+                    hello_interval: iface.hello_interval,
+                    dead_interval: iface.dead_interval,
+                    rxmt_interval_ms: iface.rxmt_interval_ms,
+                    dr: iface.dr,
+                    bdr: iface.bdr,
+                    addresses,
+                    last_hello_ms: iface.last_hello_ms,
+                    heard,
+                }
+            })
+            .collect();
+        let _ = now_ms;
+        self.views.publish_ospf(crate::proto_views::OspfViews {
+            present: true,
+            protocol: "ospf3",
+            router_id: self.router_id.as_u32(),
+            now_ms,
+            interfaces,
+        });
     }
 
     /// Apply every reload plan the reload closure queued since the

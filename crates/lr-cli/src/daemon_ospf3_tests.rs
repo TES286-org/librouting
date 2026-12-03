@@ -672,6 +672,7 @@ fn gr_status_test_daemon_v3(
 ) -> Ospf3Daemon {
     Ospf3Daemon {
         router: Arc::new(RwLock::new(DefaultRouter::new())),
+        views: Arc::new(crate::proto_views::ProtoViews::new()),
         event_bus: lr_router::event_bus::EventBus::new(),
         interfaces: Vec::new(),
         neighbors,

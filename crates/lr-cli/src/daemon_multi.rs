@@ -367,6 +367,7 @@ pub(crate) fn run_multi_daemon(cfg: &DaemonConfig, rid: RouterId, set: &[String]
         filter_metrics: Mutex::new(None),
         session_labels: Arc::new(Mutex::new(HashMap::new())),
         engine_reloads: Arc::clone(&runtime_engine_reloads),
+        protocol_views: Arc::new(crate::proto_views::ProtoViews::new()),
         shutdown: crate::build_shutdown(cfg, &router),
         speaker_identity: std::sync::RwLock::new((cfg.local_as, cfg.router_id.clone())),
     });

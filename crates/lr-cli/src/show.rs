@@ -36,9 +36,22 @@
 use std::fmt::Write as _;
 use std::sync::{Arc, RwLock};
 
-use lr_router::{DefaultRouter, SessionSummary};
+use lr_core::addr::{IpAddr, Prefix};
+use lr_core::rib::{Protocol, Route};
+use lr_ospf::lsa::{Lsa, LsaTypeV2};
+use lr_ospf::spf::{self, V3VertexId, VertexId};
+use lr_router::{
+    BabelNeighborInfo, BabelRouteInfo, DefaultRouter, OspfNeighborInfo, SessionSummary,
+};
 
 use crate::api::DaemonInfo;
+use crate::proto_views::{BabelViews, OspfHeardView, OspfIfaceView, OspfViews};
+
+/// Identity of a Babel route in the per-interface cache: the session,
+/// destination, optional source-specific prefix, origin router-id and
+/// advertising neighbour. Used to mark the best path in `show babel
+/// entries`.
+type BabelBestKey = (u64, Prefix, Option<Prefix>, [u8; 8], IpAddr);
 
 /// Borrowed view of the daemon state the `show` family needs. Built
 /// cheaply from either platform's `ConnDeps` per command.
@@ -50,6 +63,10 @@ pub struct ShowCtx<'a> {
     /// the per-family shard locks instead of the router's `RwLock`.
     pub rib: &'a Arc<lr_rib::LocRib>,
     pub status_lines: &'a Arc<dyn Fn() -> Vec<String> + Send + Sync>,
+    /// Session handle → configured peer label (`show protocols`).
+    pub session_labels: &'a Arc<std::sync::Mutex<std::collections::HashMap<u64, String>>>,
+    /// Daemon-published OSPF/Babel interface snapshots.
+    pub protocol_views: &'a Arc<crate::proto_views::ProtoViews>,
     pub started: std::time::Instant,
 }
 
@@ -66,6 +83,18 @@ pub fn dispatch(rest: &str, ctx: &ShowCtx<'_>) -> Option<String> {
         "sessions detail" => render_show_sessions(ctx, true),
         "memory" => render_show_memory(ctx),
         "routes count" => render_show_routes_count(ctx),
+        _ if sub == "route" || sub.starts_with("route ") => {
+            render_show_route(ctx, sub["route".len()..].trim())
+        }
+        _ if sub == "protocols" || sub.starts_with("protocols ") => {
+            render_show_protocols(ctx, sub["protocols".len()..].trim())
+        }
+        _ if sub == "ospf" || sub.starts_with("ospf ") => {
+            render_show_ospf(ctx, sub["ospf".len()..].trim())
+        }
+        _ if sub == "babel" || sub.starts_with("babel ") => {
+            render_show_babel(ctx, sub["babel".len()..].trim())
+        }
         _ if sub.starts_with("session ") => {
             let handle_str = sub["session ".len()..].trim();
             match handle_str.parse::<u64>() {
@@ -80,6 +109,1106 @@ pub fn dispatch(rest: &str, ctx: &ShowCtx<'_>) -> Option<String> {
         out.push('\n');
     }
     Some(out)
+}
+
+/// `show route [<prefix>] [all] [protocol <name>]` — the BIRD-style
+/// Loc-RIB view. `all` walks the full ranked path set (Add-Path);
+/// without it, only the best path per prefix is printed. `count`
+/// keeps the `show routes count` shape for muscle memory.
+fn render_show_route(ctx: &ShowCtx<'_>, args: &str) -> String {
+    let mut all = false;
+    let mut prefix: Option<Prefix> = None;
+    let mut proto: Option<String> = None;
+    let tokens: Vec<&str> = args.split_whitespace().collect();
+    let mut i = 0;
+    while i < tokens.len() {
+        match tokens[i] {
+            "all" => all = true,
+            "count" => return render_show_routes_count(ctx),
+            "protocol" | "proto" => {
+                i += 1;
+                match tokens.get(i) {
+                    Some(name) => proto = Some((*name).to_string()),
+                    None => return "error: 'show route protocol' needs a protocol name".into(),
+                }
+            }
+            other => match other.parse::<Prefix>() {
+                Ok(p) => {
+                    let addr = p.network();
+                    prefix = Some(match addr {
+                        IpAddr::V4(a) => Prefix::new_v4(a, p.prefix_len),
+                        IpAddr::V6(a) => Prefix::new_v6(a, p.prefix_len),
+                    });
+                }
+                Err(_) => return format!("error: unknown route selector '{other}'"),
+            },
+        }
+        i += 1;
+    }
+
+    let matches = |route: &Route| {
+        prefix.is_none_or(|p| route.key.prefix == p)
+            && proto
+                .as_deref()
+                .is_none_or(|name| route.protocol.bird_name() == name)
+    };
+
+    let mut out = String::with_capacity(256);
+    let mut printed = 0usize;
+    if all {
+        for (key, set) in ctx.rib.iter_sets() {
+            if prefix.is_some_and(|p| key.prefix != p) {
+                continue;
+            }
+            for (rank, route) in set.iter().enumerate() {
+                if !matches(route) {
+                    continue;
+                }
+                push_route_line(&mut out, route, Some(rank == 0));
+                printed += 1;
+            }
+        }
+    } else {
+        for route in ctx.rib.iter_best() {
+            if !matches(&route) {
+                continue;
+            }
+            push_route_line(&mut out, &route, None);
+            printed += 1;
+        }
+    }
+    if printed == 0 {
+        if let Some(p) = prefix {
+            return format!("error: no route for {p}");
+        }
+    }
+    out
+}
+
+/// `show protocols [<name>]` — one line per BGP session plus one per
+/// OSPF/Babel engine, in the BIRD `show protocols` spirit.
+fn render_show_protocols(ctx: &ShowCtx<'_>, args: &str) -> String {
+    let filter = if args.is_empty() {
+        None
+    } else if args.split_whitespace().count() == 1 {
+        Some(args)
+    } else {
+        return "error: usage: show protocols [name]".into();
+    };
+
+    struct Row {
+        name: String,
+        proto: &'static str,
+        state: String,
+        since_ms: Option<u64>,
+        info: String,
+    }
+
+    let mut rows = Vec::new();
+    let labels = ctx.session_labels.lock().unwrap();
+    {
+        let router = ctx.router.read().unwrap();
+        for s in router.session_summaries() {
+            if s.kind != "bgp" {
+                continue;
+            }
+            let name = labels
+                .get(&s.handle.0)
+                .cloned()
+                .unwrap_or_else(|| format!("bgp{}", s.handle.0));
+            rows.push(Row {
+                name,
+                proto: s.kind,
+                state: s.state.to_string(),
+                since_ms: Some(s.stats.established_at_ms),
+                info: format!(
+                    "peer-id={},hold-time={},adj-rib-in={},updates-rx={},updates-tx={}",
+                    s.peer_bgp_id
+                        .map(|id| id.to_string())
+                        .unwrap_or_else(|| "-".into()),
+                    s.negotiated_hold_time,
+                    s.adj_rib_in_len,
+                    s.updates_received,
+                    s.updates_sent,
+                ),
+            });
+        }
+
+        let ospf = ctx.protocol_views.ospf();
+        let areas = router.ospf_area_ids();
+        if ospf.present || !areas.is_empty() {
+            let proto = if ospf.present {
+                ospf.protocol
+            } else if areas
+                .iter()
+                .any(|a| router.ospf_area_protocol(*a) == Some(Protocol::Ospfv3))
+            {
+                "ospf3"
+            } else {
+                "ospf"
+            };
+            let neighbors = router.ospf_neighbor_infos();
+            rows.push(Row {
+                name: proto.to_string(),
+                proto,
+                state: if ospf.present && ospf.interfaces.is_empty() {
+                    "down".to_string()
+                } else {
+                    "up".to_string()
+                },
+                since_ms: None,
+                info: format!(
+                    "areas={},interfaces={},neighbors={},full={}",
+                    areas.len(),
+                    ospf.interfaces.len(),
+                    neighbors.len(),
+                    neighbors
+                        .iter()
+                        .filter(|n| n.state == lr_ospf::neighbor::NeighborState::Full)
+                        .count(),
+                ),
+            });
+        }
+
+        let babel = ctx.protocol_views.babel();
+        let babel_neighbors = router.babel_neighbor_infos();
+        let babel_routes = router.babel_best_routes();
+        let babel_running = babel.present
+            || !babel_neighbors.is_empty()
+            || !babel_routes.is_empty()
+            || router.session_summaries().iter().any(|s| s.kind == "babel");
+        if babel_running {
+            rows.push(Row {
+                name: "babel".to_string(),
+                proto: "babel",
+                state: if babel.present && babel.interfaces.iter().all(|i| !i.link_up) {
+                    "down".to_string()
+                } else {
+                    "up".to_string()
+                },
+                since_ms: None,
+                info: format!(
+                    "interfaces={},neighbors={},routes={}",
+                    babel.interfaces.len(),
+                    babel_neighbors.len(),
+                    babel_routes.len(),
+                ),
+            });
+        }
+    }
+    drop(labels);
+
+    rows.sort_by(|a, b| a.name.cmp(&b.name));
+    if let Some(name) = filter {
+        if !rows.iter().any(|r| r.name == name) {
+            return format!("error: no protocol named '{name}'");
+        }
+    }
+
+    let mut out = String::with_capacity(rows.len() * 96);
+    for r in rows {
+        if filter.is_some_and(|name| name != r.name.as_str()) {
+            continue;
+        }
+        let _ = write!(out, "name={} proto={} state={}", r.name, r.proto, r.state);
+        if let Some(since) = r.since_ms {
+            let _ = write!(out, " since-ms={since}");
+        }
+        let _ = writeln!(out, " info={}", r.info);
+    }
+    out
+}
+
+/// `show ospf [<name>]` and its subcommands.
+fn render_show_ospf(ctx: &ShowCtx<'_>, args: &str) -> String {
+    let mut parts = args.split_whitespace();
+    let sub = parts.next().unwrap_or("");
+    let rest: Vec<&str> = parts.collect();
+    match sub {
+        "" => render_ospf_summary(ctx, None),
+        "neighbors" | "neighbor" => render_ospf_neighbors(ctx, rest.first().copied()),
+        "interface" | "interfaces" => render_ospf_interfaces(ctx, rest.first().copied()),
+        "topology" => render_ospf_topology(ctx, rest.first().copied()),
+        "state" => render_ospf_state(ctx, rest.first().copied()),
+        "lsadb" => render_ospf_lsadb(ctx, rest.first().copied()),
+        other if rest.is_empty() => render_ospf_summary(ctx, Some(other)),
+        _ => "error: usage: show ospf [name] | neighbors [iface] | interface [iface] | topology | state | lsadb".into(),
+    }
+}
+
+fn ospf_views(ctx: &ShowCtx<'_>) -> OspfViews {
+    ctx.protocol_views.ospf()
+}
+
+fn ospf_area_protocol(ctx: &ShowCtx<'_>, area: u32) -> Protocol {
+    ctx.router
+        .read()
+        .unwrap()
+        .ospf_area_protocol(area)
+        .unwrap_or(Protocol::Ospfv2)
+}
+
+fn ospf_any(ctx: &ShowCtx<'_>, views: &OspfViews) -> bool {
+    views.present || !ctx.router.read().unwrap().ospf_area_ids().is_empty()
+}
+
+fn ospf_name_matches(ctx: &ShowCtx<'_>, views: &OspfViews, name: Option<&str>) -> bool {
+    let Some(name) = name else {
+        return true;
+    };
+    let running = if views.present {
+        views.protocol
+    } else {
+        let areas = ctx.router.read().unwrap().ospf_area_ids();
+        let has_v3 = areas
+            .iter()
+            .any(|a| ospf_area_protocol(ctx, *a) == Protocol::Ospfv3);
+        if has_v3 {
+            "ospf3"
+        } else {
+            "ospf"
+        }
+    };
+    name == running || (running == "ospf" && name == "ospf1")
+}
+
+fn render_ospf_summary(ctx: &ShowCtx<'_>, name: Option<&str>) -> String {
+    let views = ospf_views(ctx);
+    if !ospf_any(ctx, &views) {
+        return "error: OSPF is not running".into();
+    }
+    if !ospf_name_matches(ctx, &views, name) {
+        return format!(
+            "error: no OSPF protocol named '{}'",
+            name.unwrap_or_default()
+        );
+    }
+    let (areas, router_id, neighbors) = {
+        let r = ctx.router.read().unwrap();
+        (
+            r.ospf_area_ids(),
+            if views.present {
+                views.router_id
+            } else {
+                r.ospf_router_id().unwrap_or(0)
+            },
+            r.ospf_neighbor_infos(),
+        )
+    };
+    let proto = if views.present {
+        views.protocol
+    } else {
+        "ospf"
+    };
+    let mut out = String::with_capacity(128 + areas.len() * 80);
+    let _ = writeln!(
+        out,
+        "protocol={} router-id={} areas={} interfaces={} neighbors={} full={}",
+        proto,
+        fmt_rid(router_id),
+        areas.len(),
+        views.interfaces.len(),
+        neighbors.len(),
+        neighbors
+            .iter()
+            .filter(|n| n.state == lr_ospf::neighbor::NeighborState::Full)
+            .count(),
+    );
+    for area in areas {
+        let protocol = ospf_area_protocol(ctx, area);
+        let kind = ctx
+            .router
+            .read()
+            .unwrap()
+            .ospf_area_type(area)
+            .map(area_type_name)
+            .unwrap_or("normal");
+        let ifaces = views.interfaces.iter().filter(|i| i.area == area).count();
+        let nbrs = neighbors.iter().filter(|n| n.area_id == area).count();
+        let lsas = ctx
+            .router
+            .read()
+            .unwrap()
+            .ospf_area_lsa_count(area)
+            .unwrap_or(0);
+        let _ = writeln!(
+            out,
+            "area={} version={} type={} interfaces={} neighbors={} lsas={}",
+            fmt_area(area),
+            if protocol == Protocol::Ospfv3 { 3 } else { 2 },
+            kind,
+            ifaces,
+            nbrs,
+            lsas,
+        );
+    }
+    out
+}
+
+fn render_ospf_interfaces(ctx: &ShowCtx<'_>, iface: Option<&str>) -> String {
+    let views = ospf_views(ctx);
+    if !ospf_any(ctx, &views) {
+        return "error: OSPF is not running".into();
+    }
+    if views.interfaces.is_empty() {
+        return "error: no OSPF interfaces".into();
+    }
+    let iface = iface.filter(|i| !i.is_empty());
+    let mut found = false;
+    let mut out = String::with_capacity(views.interfaces.len() * 160);
+    for i in &views.interfaces {
+        if iface.is_some_and(|name| name != i.name) {
+            continue;
+        }
+        found = true;
+        push_ospf_iface(&mut out, &views, i);
+    }
+    if !found {
+        return format!("error: no OSPF interface '{}'", iface.unwrap_or_default());
+    }
+    out
+}
+
+fn push_ospf_iface(out: &mut String, views: &OspfViews, i: &OspfIfaceView) {
+    let _ = writeln!(
+        out,
+        "area={} interface={} state={} network-type={} cost={} priority={} \
+         hello={} dead={} rxmt-ms={} dr={} bdr={} addresses={} last-hello-ms={}",
+        fmt_area(i.area),
+        i.name,
+        i.state,
+        i.network_type,
+        i.cost,
+        i.priority,
+        i.hello_interval,
+        i.dead_interval,
+        i.rxmt_interval_ms,
+        fmt_rid(i.dr),
+        fmt_rid(i.bdr),
+        if i.addresses.is_empty() {
+            "-".to_string()
+        } else {
+            i.addresses.join(",")
+        },
+        i.last_hello_ms,
+    );
+    for h in &i.heard {
+        push_ospf_heard(out, views, i, h);
+    }
+}
+
+fn push_ospf_heard(out: &mut String, views: &OspfViews, i: &OspfIfaceView, h: &OspfHeardView) {
+    let dead_ms = u64::from(i.dead_interval)
+        .saturating_mul(1_000)
+        .saturating_sub(views.now_ms.saturating_sub(h.last_ms));
+    let _ = writeln!(
+        out,
+        "  neighbor={} address={} priority={} stated-dr={} stated-bdr={} \
+         dead-ms={} bidirectional={}",
+        fmt_rid(h.router_id),
+        h.address,
+        h.priority,
+        fmt_rid(h.stated_dr),
+        fmt_rid(h.stated_bdr),
+        dead_ms,
+        h.bidirectional,
+    );
+}
+
+fn render_ospf_neighbors(ctx: &ShowCtx<'_>, iface: Option<&str>) -> String {
+    let views = ospf_views(ctx);
+    if !ospf_any(ctx, &views) {
+        return "error: OSPF is not running".into();
+    }
+    let iface = iface.filter(|i| !i.is_empty());
+    let infos = ctx.router.read().unwrap().ospf_neighbor_infos();
+    let mut by_session: std::collections::BTreeMap<u64, &OspfNeighborInfo> =
+        std::collections::BTreeMap::new();
+    for info in &infos {
+        by_session.insert(info.session.0, info);
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = String::with_capacity(256);
+    let mut found = false;
+    for i in &views.interfaces {
+        if iface.is_some_and(|name| name != i.name) {
+            continue;
+        }
+        for h in &i.heard {
+            let info = h
+                .session
+                .and_then(|s| by_session.get(&s).copied())
+                .or_else(|| {
+                    infos
+                        .iter()
+                        .find(|n| n.area_id == i.area && n.router_id == h.router_id)
+                });
+            if let Some(info) = info {
+                seen.insert(info.session.0);
+            }
+            found = true;
+            push_ospf_neighbor_line(&mut out, &views, i, h, info);
+        }
+    }
+    // Adjacencies the daemon has no Hello record for (virtual links,
+    // for example) still show up: the router is their source of truth.
+    for info in &infos {
+        if seen.contains(&info.session.0) {
+            continue;
+        }
+        if iface.is_some_and(|name| {
+            views
+                .interfaces
+                .iter()
+                .find(|i| i.heard.iter().any(|h| h.session == Some(info.session.0)))
+                .is_none_or(|i| i.name != name)
+        }) {
+            continue;
+        }
+        found = true;
+        let _ = writeln!(
+            out,
+            "area={} router-id={} address={} state={} priority={} dr={} bdr={} interface=-",
+            fmt_area(info.area_id),
+            fmt_rid(info.router_id),
+            fmt_rid(info.neighbor_ip),
+            info.state.name(),
+            info.priority,
+            fmt_rid(info.dr),
+            fmt_rid(info.bdr),
+        );
+    }
+    if !found {
+        return match iface {
+            Some(name) => format!("error: no OSPF neighbor on interface '{name}'"),
+            None => "no-ospf-neighbors".into(),
+        };
+    }
+    out
+}
+
+fn push_ospf_neighbor_line(
+    out: &mut String,
+    views: &OspfViews,
+    i: &OspfIfaceView,
+    h: &OspfHeardView,
+    info: Option<&OspfNeighborInfo>,
+) {
+    let state =
+        info.map(|n| n.state.name())
+            .unwrap_or(if h.bidirectional { "2-Way" } else { "Init" });
+    let priority = info.map(|n| n.priority).unwrap_or(h.priority);
+    let dr = info.map(|n| n.dr).unwrap_or(h.stated_dr);
+    let bdr = info.map(|n| n.bdr).unwrap_or(h.stated_bdr);
+    let dead_ms = u64::from(i.dead_interval)
+        .saturating_mul(1_000)
+        .saturating_sub(views.now_ms.saturating_sub(h.last_ms));
+    let _ = writeln!(
+        out,
+        "area={} router-id={} address={} state={} priority={} dr={} bdr={} \
+         interface={} dead-ms={}",
+        fmt_area(i.area),
+        fmt_rid(h.router_id),
+        h.address,
+        state,
+        priority,
+        fmt_rid(dr),
+        fmt_rid(bdr),
+        i.name,
+        dead_ms,
+    );
+}
+
+fn render_ospf_topology(ctx: &ShowCtx<'_>, name: Option<&str>) -> String {
+    let views = ospf_views(ctx);
+    if !ospf_any(ctx, &views) {
+        return "error: OSPF is not running".into();
+    }
+    if !ospf_name_matches(ctx, &views, name) {
+        return format!(
+            "error: no OSPF protocol named '{}'",
+            name.unwrap_or_default()
+        );
+    }
+    let (areas, router_id) = {
+        let r = ctx.router.read().unwrap();
+        (r.ospf_area_ids(), r.ospf_router_id().unwrap_or(0))
+    };
+    let mut out = String::with_capacity(256);
+    for area in areas {
+        let protocol = ospf_area_protocol(ctx, area);
+        let lsas = ctx.router.read().unwrap().ospf_area_lsas(area);
+        let lsdb = lsdb_from_lsas(&lsas);
+        if protocol == Protocol::Ospfv3 {
+            let extended = ctx.router.read().unwrap().ospf_v3_extended_lsas();
+            let result = if extended {
+                spf::run_spf_v3_extended(&lsdb, router_id)
+            } else {
+                spf::run_spf_v3(&lsdb, router_id)
+            };
+            for (vertex, distance) in &result.vertices {
+                let next = result
+                    .next_hops
+                    .get(vertex)
+                    .and_then(|v| v.first())
+                    .map(|n| n.link_local.to_string())
+                    .unwrap_or_else(|| "-".into());
+                let _ = writeln!(
+                    out,
+                    "area={} vertex={} distance={} next-hop={}",
+                    fmt_area(area),
+                    v3_vertex_name(vertex),
+                    distance,
+                    next,
+                );
+            }
+        } else {
+            let result = spf::run_spf(&lsdb, router_id);
+            for (vertex, distance) in &result.vertices {
+                let next = result
+                    .next_hops
+                    .get(vertex)
+                    .and_then(|v| v.first())
+                    .map(|n| n.to_string())
+                    .unwrap_or_else(|| "-".into());
+                let _ = writeln!(
+                    out,
+                    "area={} vertex={} distance={} next-hop={}",
+                    fmt_area(area),
+                    v2_vertex_name(vertex),
+                    distance,
+                    next,
+                );
+            }
+        }
+    }
+    out
+}
+
+fn render_ospf_state(ctx: &ShowCtx<'_>, name: Option<&str>) -> String {
+    let views = ospf_views(ctx);
+    if !ospf_any(ctx, &views) {
+        return "error: OSPF is not running".into();
+    }
+    if !ospf_name_matches(ctx, &views, name) {
+        return format!(
+            "error: no OSPF protocol named '{}'",
+            name.unwrap_or_default()
+        );
+    }
+    let (areas, router_id) = {
+        let r = ctx.router.read().unwrap();
+        (r.ospf_area_ids(), r.ospf_router_id().unwrap_or(0))
+    };
+    let mut out = String::with_capacity(512);
+    for area in areas {
+        let protocol = ospf_area_protocol(ctx, area);
+        let lsas = ctx.router.read().unwrap().ospf_area_lsas(area);
+        let lsdb = lsdb_from_lsas(&lsas);
+        if protocol == Protocol::Ospfv3 {
+            let extended = ctx.router.read().unwrap().ospf_v3_extended_lsas();
+            let result = if extended {
+                spf::run_spf_v3_extended(&lsdb, router_id)
+            } else {
+                spf::run_spf_v3(&lsdb, router_id)
+            };
+            for (vertex, distance) in &result.vertices {
+                let _ = writeln!(
+                    out,
+                    "area={} node={} distance={}",
+                    fmt_area(area),
+                    v3_vertex_name(vertex),
+                    distance,
+                );
+            }
+            for route in &result.routes {
+                let next = route
+                    .next_hop
+                    .first()
+                    .map(|n| n.to_string())
+                    .unwrap_or_else(|| "-".into());
+                let _ = writeln!(
+                    out,
+                    "area={} prefix={} metric={} next-hop={} router-id={}",
+                    fmt_area(area),
+                    route.prefix,
+                    route.metric,
+                    next,
+                    route.router_id.map(fmt_rid).unwrap_or_else(|| "-".into()),
+                );
+            }
+        } else {
+            let result = spf::run_spf(&lsdb, router_id);
+            for (vertex, distance) in &result.vertices {
+                let _ = writeln!(
+                    out,
+                    "area={} node={} distance={}",
+                    fmt_area(area),
+                    v2_vertex_name(vertex),
+                    distance,
+                );
+            }
+            for route in result
+                .stub_routes
+                .iter()
+                .chain(result.transit_routes.iter())
+            {
+                let next = route
+                    .next_hop
+                    .first()
+                    .map(|n| n.to_string())
+                    .unwrap_or_else(|| "-".into());
+                let _ = writeln!(
+                    out,
+                    "area={} prefix={} metric={} next-hop={} router-id={}",
+                    fmt_area(area),
+                    route.prefix,
+                    route.metric,
+                    next,
+                    route.router_id.map(fmt_rid).unwrap_or_else(|| "-".into()),
+                );
+            }
+        }
+    }
+    out
+}
+
+fn render_ospf_lsadb(ctx: &ShowCtx<'_>, name: Option<&str>) -> String {
+    let views = ospf_views(ctx);
+    if !ospf_any(ctx, &views) {
+        return "error: OSPF is not running".into();
+    }
+    if !ospf_name_matches(ctx, &views, name) {
+        return format!(
+            "error: no OSPF protocol named '{}'",
+            name.unwrap_or_default()
+        );
+    }
+    let areas = ctx.router.read().unwrap().ospf_area_ids();
+    let mut out = String::with_capacity(area_lsa_capacity(ctx, &areas));
+    for area in areas {
+        for lsa in ctx.router.read().unwrap().ospf_area_lsas(area) {
+            let h = &lsa.header;
+            let _ = writeln!(
+                out,
+                "area={} type={} ls-id={} adv-router={} age={} seq=0x{:08x} \
+                 checksum=0x{:04x} length={}",
+                fmt_area(area),
+                lsa_type_name(h.ls_type),
+                fmt_rid(h.link_state_id),
+                fmt_rid(h.advertising_router),
+                h.ls_age,
+                h.ls_sequence_number,
+                h.ls_checksum,
+                h.length,
+            );
+        }
+    }
+    out
+}
+
+fn area_lsa_capacity(ctx: &ShowCtx<'_>, areas: &[u32]) -> usize {
+    let r = ctx.router.read().unwrap();
+    areas
+        .iter()
+        .map(|a| r.ospf_area_lsa_count(*a).unwrap_or(0))
+        .sum::<usize>()
+        * 96
+}
+
+/// `show babel [<name>]` and its subcommands.
+fn render_show_babel(ctx: &ShowCtx<'_>, args: &str) -> String {
+    let mut parts = args.split_whitespace();
+    let sub = parts.next().unwrap_or("");
+    let rest: Vec<&str> = parts.collect();
+    match sub {
+        "" => render_babel_summary(ctx, None),
+        "interfaces" | "interface" => render_babel_interfaces(ctx, rest.first().copied()),
+        "neighbors" | "neighbor" => render_babel_neighbors(ctx, rest.first().copied()),
+        "entries" | "entry" => render_babel_routes(ctx, rest.first().copied(), false),
+        "routes" | "route" => render_babel_routes(ctx, rest.first().copied(), true),
+        other if rest.is_empty() => render_babel_summary(ctx, Some(other)),
+        _ => "error: usage: show babel [name] | interfaces | neighbors | entries | routes".into(),
+    }
+}
+
+fn babel_views(ctx: &ShowCtx<'_>) -> BabelViews {
+    ctx.protocol_views.babel()
+}
+
+fn babel_any(ctx: &ShowCtx<'_>, views: &BabelViews) -> bool {
+    if views.present {
+        return true;
+    }
+    let r = ctx.router.read().unwrap();
+    r.session_summaries().iter().any(|s| s.kind == "babel")
+        || !r.babel_neighbor_infos().is_empty()
+        || !r.babel_route_entries().is_empty()
+}
+
+fn babel_name_matches(name: Option<&str>) -> bool {
+    match name {
+        None => true,
+        Some("babel" | "babel1") => true,
+        Some(_) => false,
+    }
+}
+
+fn render_babel_summary(ctx: &ShowCtx<'_>, name: Option<&str>) -> String {
+    let views = babel_views(ctx);
+    if !babel_any(ctx, &views) {
+        return "error: Babel is not running".into();
+    }
+    if !babel_name_matches(name) {
+        return format!(
+            "error: no Babel protocol named '{}'",
+            name.unwrap_or_default()
+        );
+    }
+    let (neighbors, best, entries) = {
+        let r = ctx.router.read().unwrap();
+        (
+            r.babel_neighbor_infos(),
+            r.babel_best_routes(),
+            r.babel_route_entries(),
+        )
+    };
+    let mut out = String::with_capacity(160);
+    let _ = writeln!(
+        out,
+        "protocol=babel state={} interfaces={} neighbors={} routes={} entries={}",
+        if views.present && views.interfaces.iter().all(|i| !i.link_up) {
+            "down"
+        } else {
+            "up"
+        },
+        views.interfaces.len(),
+        neighbors.len(),
+        best.len(),
+        entries.len(),
+    );
+    for i in &views.interfaces {
+        push_babel_iface(&mut out, i);
+    }
+    out
+}
+
+fn push_babel_iface(out: &mut String, i: &crate::proto_views::BabelIfaceView) {
+    let _ = writeln!(
+        out,
+        "interface={} session={} link={} hello-ms={} update-ms={} rxcost={} \
+         rtt-cost={} ifindex={} addresses={} next-hop-v4={} next-hop-v6={}",
+        i.name,
+        i.session,
+        if i.link_up { "up" } else { "down" },
+        i.hello_interval_ms,
+        i.update_interval_ms,
+        i.rxcost,
+        i.rtt_cost,
+        i.if_index,
+        if i.local_addresses.is_empty() {
+            "-".to_string()
+        } else {
+            i.local_addresses.join(",")
+        },
+        i.next_hop_v4.as_deref().unwrap_or("-"),
+        i.next_hop_v6.as_deref().unwrap_or("-"),
+    );
+}
+
+fn babel_iface_for(
+    views: &BabelViews,
+    session: u64,
+) -> Option<&crate::proto_views::BabelIfaceView> {
+    views.interfaces.iter().find(|i| i.session == session)
+}
+
+fn render_babel_interfaces(ctx: &ShowCtx<'_>, iface: Option<&str>) -> String {
+    let views = babel_views(ctx);
+    if !babel_any(ctx, &views) {
+        return "error: Babel is not running".into();
+    }
+    if views.interfaces.is_empty() {
+        return "error: no Babel interfaces".into();
+    }
+    let iface = iface.filter(|i| !i.is_empty());
+    let mut found = false;
+    let mut out = String::with_capacity(views.interfaces.len() * 140);
+    for i in &views.interfaces {
+        if iface.is_some_and(|name| name != i.name) {
+            continue;
+        }
+        found = true;
+        push_babel_iface(&mut out, i);
+    }
+    if !found {
+        return format!("error: no Babel interface '{}'", iface.unwrap_or_default());
+    }
+    out
+}
+
+fn render_babel_neighbors(ctx: &ShowCtx<'_>, iface: Option<&str>) -> String {
+    let views = babel_views(ctx);
+    if !babel_any(ctx, &views) {
+        return "error: Babel is not running".into();
+    }
+    let iface = iface.filter(|i| !i.is_empty());
+    let neighbors = ctx.router.read().unwrap().babel_neighbor_infos();
+    let mut found = false;
+    let mut out = String::with_capacity(neighbors.len() * 160);
+    for n in &neighbors {
+        let name = babel_iface_for(&views, n.session.0)
+            .map(|i| i.name.as_str())
+            .unwrap_or("-");
+        if iface.is_some_and(|wanted| wanted != name) {
+            continue;
+        }
+        found = true;
+        push_babel_neighbor(&mut out, views.now_ms, name, n);
+    }
+    if !found {
+        return match iface {
+            Some(name) => format!("error: no Babel neighbor on interface '{name}'"),
+            None => "no-babel-neighbors".into(),
+        };
+    }
+    out
+}
+
+fn push_babel_neighbor(out: &mut String, now_ms: u64, iface: &str, n: &BabelNeighborInfo) {
+    let _ = writeln!(
+        out,
+        "interface={} address={} router-id={} rxcost={} txcost={} rtt-us={} \
+         hello-map=0x{:04x}/{} last-hello-ms={} last-ihu-ms={} announced={} \
+         next-hop-v4={} next-hop-v6={} hello-age-ms={}",
+        iface,
+        n.address,
+        fmt_babel_rid(n.router_id),
+        n.rxcost,
+        n.txcost,
+        n.rtt_us
+            .map(|r| r.to_string())
+            .unwrap_or_else(|| "-".into()),
+        n.hello_map,
+        n.hello_cnt,
+        n.last_hello_ms,
+        n.last_ihu_ms,
+        n.announced,
+        n.next_hop_v4
+            .map(|a| a.to_string())
+            .unwrap_or_else(|| "-".into()),
+        n.next_hop_v6
+            .map(|a| a.to_string())
+            .unwrap_or_else(|| "-".into()),
+        now_ms.saturating_sub(n.last_hello_ms),
+    );
+}
+
+fn render_babel_routes(ctx: &ShowCtx<'_>, iface: Option<&str>, best_only: bool) -> String {
+    let views = babel_views(ctx);
+    if !babel_any(ctx, &views) {
+        return "error: Babel is not running".into();
+    }
+    let iface = iface.filter(|i| !i.is_empty());
+    let (routes, best): (Vec<BabelRouteInfo>, Vec<BabelRouteInfo>) = {
+        let r = ctx.router.read().unwrap();
+        (r.babel_route_entries(), r.babel_best_routes())
+    };
+    let best_keys: std::collections::BTreeSet<BabelBestKey> = best
+        .iter()
+        .map(|r| {
+            (
+                r.session.0,
+                r.destination,
+                r.source,
+                r.router_id,
+                r.neighbor,
+            )
+        })
+        .collect();
+    let source = if best_only { &best } else { &routes };
+    let mut found = false;
+    let mut out = String::with_capacity(source.len() * 160);
+    for r in source {
+        let name = babel_iface_for(&views, r.session.0)
+            .map(|i| i.name.as_str())
+            .unwrap_or("-");
+        if iface.is_some_and(|wanted| wanted != name) {
+            continue;
+        }
+        found = true;
+        let is_best = best_keys.contains(&(
+            r.session.0,
+            r.destination,
+            r.source,
+            r.router_id,
+            r.neighbor,
+        ));
+        push_babel_route(&mut out, name, r, is_best);
+    }
+    if !found {
+        return match iface {
+            Some(name) => format!("error: no Babel route on interface '{name}'"),
+            None => "no-babel-routes".into(),
+        };
+    }
+    out
+}
+
+fn push_babel_route(out: &mut String, iface: &str, r: &BabelRouteInfo, best: bool) {
+    let _ = write!(
+        out,
+        "interface={} prefix={} source={} router-id={} neighbor={} seqno={} \
+         advertised-metric={} metric={} next-hop={} feasible={} interval-cs={} best={}",
+        iface,
+        r.destination,
+        r.source
+            .as_ref()
+            .map(|p| p.to_string())
+            .unwrap_or_else(|| "-".into()),
+        fmt_babel_rid(r.router_id),
+        r.neighbor,
+        r.seqno,
+        r.advertised_metric,
+        r.metric,
+        r.next_hop,
+        r.feasible,
+        r.interval_cs,
+        best,
+    );
+    out.push('\n');
+}
+
+fn push_route_line(out: &mut String, route: &Route, best: Option<bool>) {
+    let _ = write!(
+        out,
+        "{} family={}/{} proto={} pref={} metric={} via={} age-ms={} path-id={}",
+        route.key.prefix,
+        route.key.family.afi,
+        route.key.family.safi,
+        route.protocol.bird_name(),
+        route.preference.admin_distance,
+        route.preference.metric,
+        route
+            .next_hop
+            .map(|n| n.to_string())
+            .unwrap_or_else(|| "-".into()),
+        route.age_ms,
+        route.path_id,
+    );
+    if let Some(source) = &route.key.source {
+        let _ = write!(out, " source={source}");
+    }
+    if let Some(tag) = route.tag {
+        let _ = write!(out, " tag={tag}");
+    }
+    if let Some(label) = route_label(route) {
+        let _ = write!(out, " label={label}");
+    }
+    if let Some(best) = best {
+        let _ = write!(out, " best={best}");
+    }
+    out.push('\n');
+}
+
+/// The top MPLS label of a route's private label stack, for the
+/// `show route` line. Mirrors the runtime API's `routes` renderer.
+fn route_label(route: &Route) -> Option<u32> {
+    let attr = route.attributes.get(lr_core::attr::AttrTag(
+        lr_bgp::path::AttrType::LrMplsLabelStack.to_u8(),
+    ))?;
+    let stack = lr_mpls::LabelStack::decode_4octet(&attr.value).ok()?;
+    stack.labels().first().map(|l| l.value)
+}
+
+fn lsdb_from_lsas(lsas: &[Lsa]) -> lr_ospf::lsdb::Lsdb {
+    let mut lsdb = lr_ospf::lsdb::Lsdb::new();
+    for lsa in lsas {
+        let _ = lsdb.install(lsa.clone(), 0);
+    }
+    lsdb
+}
+
+fn fmt_rid(rid: u32) -> String {
+    std::net::Ipv4Addr::from(rid).to_string()
+}
+
+fn fmt_area(area: u32) -> String {
+    fmt_rid(area)
+}
+
+fn fmt_babel_rid(rid: [u8; 8]) -> String {
+    rid.iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
+fn area_type_name(kind: lr_router::OspfAreaType) -> &'static str {
+    if kind.is_nssa() {
+        if kind.no_summary() {
+            "nssa-no-summary"
+        } else {
+            "nssa"
+        }
+    } else if kind.is_stub() {
+        if kind.no_summary() {
+            "stub-no-summary"
+        } else {
+            "stub"
+        }
+    } else {
+        "normal"
+    }
+}
+
+fn lsa_type_name(t: u16) -> &'static str {
+    match t {
+        x if x == LsaTypeV2::RouterLsa as u16 => "router",
+        x if x == LsaTypeV2::NetworkLsa as u16 => "network",
+        x if x == LsaTypeV2::SummaryIpLsa as u16 => "summary-ip",
+        x if x == LsaTypeV2::SummaryAsbrLsa as u16 => "summary-asbr",
+        x if x == LsaTypeV2::AsExternalLsa as u16 => "as-external",
+        x if x == LsaTypeV2::NssaExternalLsa as u16 => "nssa-external",
+        x if x == LsaTypeV2::OpaqueLinkLsa as u16 => "opaque-link",
+        x if x == LsaTypeV2::OpaqueAreaLsa as u16 => "opaque-area",
+        x if x == LsaTypeV2::OpaqueAsLsa as u16 => "opaque-as",
+        0x2001 => "router",
+        0x2002 => "network",
+        0x2003 => "inter-area-prefix",
+        0x2004 => "inter-area-router",
+        0x4005 => "as-external",
+        0x2007 => "nssa-external",
+        0x0008 => "link",
+        0x2009 => "intra-area-prefix",
+        0xA021 => "e-router",
+        0xA022 => "e-network",
+        0xA023 => "e-inter-area-prefix",
+        0xA024 => "e-inter-area-router",
+        0xC025 => "e-as-external",
+        0xA027 => "e-nssa-external",
+        0x8028 => "e-link",
+        0xA029 => "e-intra-area-prefix",
+        0xA00C => "router-information",
+        0xA02A => "srv6-locator",
+        _ => "unknown",
+    }
+}
+
+fn v2_vertex_name(vertex: &VertexId) -> String {
+    match vertex {
+        VertexId::Router(rid) => format!("router/{}", fmt_rid(*rid)),
+        VertexId::Network(lsid) => format!("network/{}", fmt_rid(*lsid)),
+    }
+}
+
+fn v3_vertex_name(vertex: &V3VertexId) -> String {
+    match vertex {
+        V3VertexId::Router(rid) => format!("router/{}", fmt_rid(*rid)),
+        V3VertexId::Network(dr, iface) => {
+            format!("network/{}/{}", fmt_rid(*dr), iface)
+        }
+    }
 }
 
 /// `show status` — extended version of the legacy `status` command.
@@ -337,11 +1466,19 @@ mod tests {
         status_lines: &'a Arc<dyn Fn() -> Vec<String> + Send + Sync>,
         started: std::time::Instant,
     ) -> ShowCtx<'a> {
+        static LABELS: std::sync::OnceLock<
+            Arc<std::sync::Mutex<std::collections::HashMap<u64, String>>>,
+        > = std::sync::OnceLock::new();
+        static VIEWS: std::sync::OnceLock<Arc<crate::proto_views::ProtoViews>> =
+            std::sync::OnceLock::new();
         ShowCtx {
             info,
             router,
             rib,
             status_lines,
+            session_labels: LABELS
+                .get_or_init(|| Arc::new(std::sync::Mutex::new(Default::default()))),
+            protocol_views: VIEWS.get_or_init(|| Arc::new(crate::proto_views::ProtoViews::new())),
             started,
         }
     }
@@ -725,5 +1862,282 @@ mod tests {
             body.contains("error: invalid session handle"),
             "body: {body}"
         );
+    }
+
+    fn make_router_with_protocols() -> Arc<RwLock<DefaultRouter>> {
+        let router = Arc::new(RwLock::new(DefaultRouter::new()));
+        {
+            let mut r = router.write().unwrap();
+            r.add_session(SessionConfig::bgp(
+                Asn(64512),
+                Asn(64513),
+                lr_core::addr::RouterId::from_v4([10, 0, 0, 1]),
+            ))
+            .unwrap();
+            r.add_session(SessionConfig::ospfv2(
+                lr_core::addr::RouterId::from_v4([10, 0, 0, 1]),
+                0,
+            ))
+            .unwrap();
+            r.add_session(SessionConfig::babel(lr_core::addr::IpAddr::V4([
+                192, 0, 2, 1,
+            ])))
+            .unwrap();
+            r.originate(
+                lr_core::addr::Prefix::new_v4([203, 0, 113, 0], 24),
+                Some(lr_core::addr::IpAddr::V4([192, 0, 2, 1])),
+            );
+        }
+        router
+    }
+
+    fn test_info() -> DaemonInfo {
+        DaemonInfo {
+            version: "test".into(),
+            local_as: 64512,
+            peer_as: 64513,
+            router_id: "10.0.0.1".into(),
+            config_path: None,
+            config_dialect: None,
+        }
+    }
+
+    #[test]
+    fn show_route_renders_best_path() {
+        let router = make_router_with_session();
+        let rib = router.read().unwrap().rib_handle();
+        let info = test_info();
+        let status_lines: Arc<dyn Fn() -> Vec<String> + Send + Sync> = Arc::new(Vec::new);
+        let cx = ctx(
+            &router,
+            &rib,
+            &info,
+            &status_lines,
+            std::time::Instant::now(),
+        );
+        let body = dispatch("show route", &cx).expect("show route matched");
+        assert!(body.contains("203.0.113.0/24"), "body: {body}");
+        assert!(body.contains("family=1/1"), "body: {body}");
+        assert!(body.contains("proto=bgp"), "body: {body}");
+        assert!(body.contains("via=192.0.2.1"), "body: {body}");
+    }
+
+    #[test]
+    fn show_route_all_marks_the_best_path() {
+        let router = make_router_with_session();
+        let rib = router.read().unwrap().rib_handle();
+        let info = test_info();
+        let status_lines: Arc<dyn Fn() -> Vec<String> + Send + Sync> = Arc::new(Vec::new);
+        let cx = ctx(
+            &router,
+            &rib,
+            &info,
+            &status_lines,
+            std::time::Instant::now(),
+        );
+        let body = dispatch("show route all", &cx).expect("show route all matched");
+        assert!(body.contains("best=true"), "body: {body}");
+    }
+
+    #[test]
+    fn show_route_filters_by_prefix_and_protocol() {
+        let router = make_router_with_session();
+        let rib = router.read().unwrap().rib_handle();
+        let info = test_info();
+        let status_lines: Arc<dyn Fn() -> Vec<String> + Send + Sync> = Arc::new(Vec::new);
+        let cx = ctx(
+            &router,
+            &rib,
+            &info,
+            &status_lines,
+            std::time::Instant::now(),
+        );
+        let body = dispatch("show route 203.0.113.0/24", &cx).expect("show route prefix");
+        assert!(body.contains("203.0.113.0/24"), "body: {body}");
+        let body = dispatch("show route protocol bgp", &cx).expect("show route protocol");
+        assert!(body.contains("203.0.113.0/24"), "body: {body}");
+        let body = dispatch("show route 198.51.100.0/24", &cx).expect("show route missing");
+        assert!(body.contains("error: no route for"), "body: {body}");
+    }
+
+    #[test]
+    fn show_protocols_lists_every_protocol() {
+        let router = make_router_with_protocols();
+        let rib = router.read().unwrap().rib_handle();
+        let info = test_info();
+        let status_lines: Arc<dyn Fn() -> Vec<String> + Send + Sync> = Arc::new(Vec::new);
+        let cx = ctx(
+            &router,
+            &rib,
+            &info,
+            &status_lines,
+            std::time::Instant::now(),
+        );
+        let body = dispatch("show protocols", &cx).expect("show protocols matched");
+        assert!(body.contains("proto=bgp"), "body: {body}");
+        assert!(body.contains("proto=ospf"), "body: {body}");
+        assert!(body.contains("proto=babel"), "body: {body}");
+        let body = dispatch("show protocols ospf", &cx).expect("show protocols ospf");
+        assert!(body.contains("name=ospf"), "body: {body}");
+        assert!(!body.contains("proto=babel"), "filtered: {body}");
+    }
+
+    #[test]
+    fn show_ospf_summary_and_empty_neighbors() {
+        let router = make_router_with_protocols();
+        let rib = router.read().unwrap().rib_handle();
+        let info = test_info();
+        let status_lines: Arc<dyn Fn() -> Vec<String> + Send + Sync> = Arc::new(Vec::new);
+        let cx = ctx(
+            &router,
+            &rib,
+            &info,
+            &status_lines,
+            std::time::Instant::now(),
+        );
+        let body = dispatch("show ospf", &cx).expect("show ospf matched");
+        assert!(body.contains("protocol=ospf"), "body: {body}");
+        assert!(body.contains("router-id=10.0.0.1"), "body: {body}");
+        assert!(body.contains("area=0.0.0.0"), "body: {body}");
+        let body = dispatch("show ospf neighbors", &cx).expect("show ospf neighbors");
+        assert!(body.contains("no-ospf-neighbors"), "body: {body}");
+        let body = dispatch("show ospf lsadb", &cx).expect("show ospf lsadb");
+        assert!(body.trim().is_empty(), "empty LSDB renders nothing: {body}");
+    }
+
+    #[test]
+    fn show_ospf_interface_uses_published_views() {
+        let router = make_router_with_protocols();
+        let rib = router.read().unwrap().rib_handle();
+        let info = test_info();
+        let status_lines: Arc<dyn Fn() -> Vec<String> + Send + Sync> = Arc::new(Vec::new);
+        let views = Arc::new(crate::proto_views::ProtoViews::new());
+        views.publish_ospf(OspfViews {
+            present: true,
+            protocol: "ospf",
+            router_id: lr_core::addr::RouterId::from_v4([10, 0, 0, 1]).as_u32(),
+            now_ms: 5_000,
+            interfaces: vec![OspfIfaceView {
+                name: "eth0".into(),
+                area: 0,
+                state: "PointToPoint".into(),
+                network_type: "point-to-point".into(),
+                cost: 10,
+                priority: 1,
+                hello_interval: 10,
+                dead_interval: 40,
+                rxmt_interval_ms: 5_000,
+                dr: 0,
+                bdr: 0,
+                addresses: vec!["192.0.2.1".into()],
+                last_hello_ms: 4_000,
+                heard: vec![OspfHeardView {
+                    router_id: lr_core::addr::RouterId::from_v4([10, 0, 0, 2]).as_u32(),
+                    address: "192.0.2.2".into(),
+                    priority: 1,
+                    stated_dr: 0,
+                    stated_bdr: 0,
+                    last_ms: 3_000,
+                    bidirectional: true,
+                    session: None,
+                }],
+            }],
+        });
+        let labels = Arc::new(std::sync::Mutex::new(Default::default()));
+        let cx = ShowCtx {
+            info: &info,
+            router: &router,
+            rib: &rib,
+            status_lines: &status_lines,
+            session_labels: &labels,
+            protocol_views: &views,
+            started: std::time::Instant::now(),
+        };
+        let body = dispatch("show ospf interface", &cx).expect("show ospf interface");
+        assert!(body.contains("interface=eth0"), "body: {body}");
+        assert!(body.contains("neighbor=10.0.0.2"), "body: {body}");
+        assert!(body.contains("dead-ms=38000"), "dead-ms: {body}");
+        let body = dispatch("show ospf neighbors", &cx).expect("show ospf neighbors");
+        assert!(body.contains("state=2-Way"), "body: {body}");
+        assert!(body.contains("interface=eth0"), "body: {body}");
+    }
+
+    #[test]
+    fn show_babel_summary_and_empty_views() {
+        let router = make_router_with_protocols();
+        let rib = router.read().unwrap().rib_handle();
+        let info = test_info();
+        let status_lines: Arc<dyn Fn() -> Vec<String> + Send + Sync> = Arc::new(Vec::new);
+        let cx = ctx(
+            &router,
+            &rib,
+            &info,
+            &status_lines,
+            std::time::Instant::now(),
+        );
+        let body = dispatch("show babel", &cx).expect("show babel matched");
+        assert!(body.contains("protocol=babel"), "body: {body}");
+        let body = dispatch("show babel neighbors", &cx).expect("show babel neighbors");
+        assert!(body.contains("no-babel-neighbors"), "body: {body}");
+        let body = dispatch("show babel entries", &cx).expect("show babel entries");
+        assert!(body.contains("no-babel-routes"), "body: {body}");
+    }
+
+    #[test]
+    fn show_babel_interfaces_uses_published_views() {
+        let router = make_router_with_protocols();
+        let rib = router.read().unwrap().rib_handle();
+        let info = test_info();
+        let status_lines: Arc<dyn Fn() -> Vec<String> + Send + Sync> = Arc::new(Vec::new);
+        let views = Arc::new(crate::proto_views::ProtoViews::new());
+        views.publish_babel(crate::proto_views::BabelViews {
+            present: true,
+            now_ms: 2_000,
+            interfaces: vec![crate::proto_views::BabelIfaceView {
+                name: "eth0".into(),
+                session: 3,
+                hello_interval_ms: 1_000,
+                update_interval_ms: 3_000,
+                rxcost: 96,
+                rtt_cost: 0,
+                link_up: true,
+                if_index: 2,
+                local_addresses: vec!["fe80::1".into()],
+                next_hop_v4: None,
+                next_hop_v6: None,
+            }],
+        });
+        let labels = Arc::new(std::sync::Mutex::new(Default::default()));
+        let cx = ShowCtx {
+            info: &info,
+            router: &router,
+            rib: &rib,
+            status_lines: &status_lines,
+            session_labels: &labels,
+            protocol_views: &views,
+            started: std::time::Instant::now(),
+        };
+        let body = dispatch("show babel interfaces", &cx).expect("show babel interfaces");
+        assert!(body.contains("interface=eth0"), "body: {body}");
+        assert!(body.contains("link=up"), "body: {body}");
+    }
+
+    #[test]
+    fn show_ospf_reports_not_running_without_ospf() {
+        let router = make_router_with_session();
+        let rib = router.read().unwrap().rib_handle();
+        let info = test_info();
+        let status_lines: Arc<dyn Fn() -> Vec<String> + Send + Sync> = Arc::new(Vec::new);
+        let cx = ctx(
+            &router,
+            &rib,
+            &info,
+            &status_lines,
+            std::time::Instant::now(),
+        );
+        let body = dispatch("show ospf", &cx).expect("show ospf matched");
+        assert!(body.contains("error: OSPF is not running"), "body: {body}");
+        let body = dispatch("show babel", &cx).expect("show babel matched");
+        assert!(body.contains("error: Babel is not running"), "body: {body}");
     }
 }

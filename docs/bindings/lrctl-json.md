@@ -154,6 +154,35 @@ holds the numeric top MPLS label when present and `null` otherwise.
 }
 ```
 
+### `lrctl --json show route`, `show protocols`, `show ospf`, `show babel`
+
+These BIRD-style views are line-oriented on the wire; the JSON form is
+an array with one object per line. Every `key=value` token becomes a
+field with `snake_case` keys and typed values. A leading token without
+`=` (the prefix on a `show route` line) becomes the `prefix` field.
+
+```json
+[
+  {
+    "prefix": "203.0.113.0/24",
+    "family": "1/1",
+    "proto": "bgp",
+    "pref": 20,
+    "metric": 0,
+    "via": "192.0.2.1",
+    "age_ms": 0,
+    "path_id": 0
+  }
+]
+```
+
+`show route all` adds `best` (`true` for the winning path). The
+protocol views use the same encoding: for example a `show protocols`
+row carries `name`, `proto`, `state` and `info`, and an OSPF
+neighbour row carries `area`, `router_id`, `state`, `interface`
+and the remaining fields the daemon printed. An empty protocol view
+(for example `show ospf lsadb` against an empty LSDB) is `[]`.
+
 ### `lrctl --json ping`
 
 ```json
