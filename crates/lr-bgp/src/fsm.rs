@@ -2120,6 +2120,42 @@ impl BgpPeer {
             normalized.remove(ty);
         }
 
+        // Route-reflection loop detection (RFC 4456 §8). A route that
+        // carries the local BGP Identifier as ORIGINATOR_ID, or a
+        // CLUSTER_LIST that already contains the local cluster id,
+        // has looped back and must not be installed. The routes the
+        // UPDATE advertises are withdrawn instead, so a reflection
+        // loop cannot keep a stale path alive.
+        if normalized
+            .originator_id()
+            .is_some_and(|originator| originator.0 == self.cfg.local_bgp_id)
+        {
+            actions.extend(self.treat_as_withdraw_actions(
+                u,
+                &mp_reach,
+                "ORIGINATOR_ID matches the local BGP Identifier (RFC 4456 §8)",
+            ));
+            return (actions, None);
+        }
+        if self.cfg.route_reflector.enabled {
+            let local_cluster = self
+                .cfg
+                .route_reflector
+                .effective_cluster_id(self.cfg.local_bgp_id);
+            let local_cluster = RouterId::from_v4(local_cluster.to_v4_bytes());
+            if normalized
+                .cluster_list()
+                .is_some_and(|list| list.contains(local_cluster))
+            {
+                actions.extend(self.treat_as_withdraw_actions(
+                    u,
+                    &mp_reach,
+                    "CLUSTER_LIST contains the local cluster id (RFC 4456 §8)",
+                ));
+                return (actions, None);
+            }
+        }
+
         // Exchange plane ingress (feature `exchange-plane`): take
         // over the wire attribute (type 251) before the bag is normalized
         // into route state. When the plane is active on this session the
