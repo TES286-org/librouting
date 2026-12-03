@@ -1587,7 +1587,7 @@ impl DefaultRouter {
     /// tolerance for a single BGP session.
     ///
     /// `tolerance = 0` (the default) rejects any occurrence of the
-    /// local AS in a received AS_PATH (RFC 4271 §9.1.2.15 AS_PATH loop
+    /// local AS in a received AS_PATH (RFC 4271 §9.1.2 AS_PATH loop
     /// check). `tolerance = N > 0` admits a route whose AS_PATH
     /// contains the local AS up to N times (FRR `allowas-in N`,
     /// default N=1). `tolerance = u32::MAX` admits any number (FRR
@@ -2211,10 +2211,12 @@ impl DefaultRouter {
         let key = RouteKey::new(prefix, family);
         let route = Route {
             key: key.clone(),
-            // `proto = 3` is the lr-internal "connected" source tag
-            // (0 = peer, 1 = originated, 2 = static); the daemon's
-            // `show routes` renderer interprets it for the "Connected"
-            // label, parallel to `proto = 2` for static.
+            // `RouteOrigin::proto` convention (stamped by the BGP
+            // session at fsm.rs, consulted by best_path): 0 = eBGP-
+            // learned, 1 = iBGP-learned, 2 = locally originated
+            // (networks, aggregates, redistributed copies, static),
+            // 3 = connected. The `Protocol` field, not this tag, is
+            // what names the route's source on the operator surface.
             origin: RouteOrigin {
                 proto: 3,
                 peer: if_id,
@@ -2858,7 +2860,7 @@ impl DefaultRouter {
                 //: a per-peer tolerance of `N > 0` admits a route
                 // whose AS_PATH contains the local AS up to N times,
                 // overriding the safety net's strict AS_PATH loop check
-                // (RFC 4271 §9.1.2.15). iBGP is exempt — FRR/BIRD scope
+                // (RFC 4271 §9.1.2). iBGP is exempt — FRR/BIRD scope
                 // the relaxation to eBGP sessions.
                 if let SafetyViolation::AsLoop { .. } = &v {
                     if is_ebgp {

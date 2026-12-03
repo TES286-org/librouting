@@ -7,29 +7,24 @@
 //! except to other customers (otherwise the local AS would carry traffic
 //! between its providers for free).
 //!
-//! Ingress procedure (RFC 9234 §5, rules 1-3). The role column is the
-//! local speaker's role relative to the peer (`PeerConfig::otc_role`),
-//! so "Customer" is the peer our local AS provides:
+//! Behavior matrix (RFC 9234 §5; the role column is the local role
+//! relative to the peer — "Customer" means the peer is our customer):
 //!
-//! | Peer is a…            | Route carries OTC?     | Action                         |
-//! |-----------------------|------------------------|--------------------------------|
-//! | Customer              | yes                    | rule 1: route leak, ineligible |
-//! | RS-client             | yes                    | rule 1: route leak, ineligible |
-//! | Peer                  | yes, value ≠ peer AS   | rule 2: route leak, ineligible |
-//! | Peer                  | yes, value = peer AS   | keep unchanged                 |
-//! | Provider              | no                     | rule 3: add OTC = peer AS      |
-//! | Peer                  | no                     | rule 3: add OTC = peer AS      |
-//! | RS                    | no                     | rule 3: add OTC = peer AS      |
-//! | (no role configured)  | either                 | untouched                      |
+//! | Direction                | Local role   | OTC action                          |
+//! |--------------------------|--------------|-------------------------------------|
+//! | Inbound from customer    | Provider    | Leak if OTC present, else none     |
+//! | Inbound from peer        | Peer         | Leak if OTC != peer_as, else set peer_as |
+//! | Inbound from provider/RS | Customer / RsClient | Set OTC=peer_as if absent   |
+//! | Outbound to customer     | Provider    | Stamp OTC=local_as if absent        |
+//! | Outbound to peer         | Peer         | Stamp OTC=local_as if absent        |
+//! | Outbound to RS client    | RouteServer  | Stamp OTC=local_as if absent        |
+//! | Outbound to provider/peer/RS | any upstream | Reject if OTC set               |
 //!
-//! Egress procedure (§5, rules 1-2): a route that already carries OTC
-//! may be advertised only to Customers and RS-clients; a route
-//! advertised without OTC to a Customer, a Peer, or an RS-client (when
-//! the sender is an RS) gets OTC added with the local AS number.
+//! [`otc_on_receive`] runs rules 1-3 (the inbound column);
+//! [`otc_can_advertise`] and the egress marking in
+//! `BgpPeer::advertise_with_originator` run the outbound column.
 //!
-//! Wire format: 4-byte unsigned integer carrying an AS number. `0` is
-//! the library's "unset" sentinel — `is_set()` distinguishes it from a
-//! real value, and a zero attribute is never generated on egress.
+//! Wire format: 4-byte unsigned integer. `0` means "absent" (treat as unset).
 
 use lr_core::addr::Asn;
 

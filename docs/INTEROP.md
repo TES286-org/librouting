@@ -107,6 +107,7 @@ portable ones.
 | `bird_ipv6.sh` | lr-daemon and BIRD over `[::1]` | IPv6 transport and IPv6 NLRI in both directions |
 | `bird_enh.sh` | lr-daemon and BIRD over `[::1]` | RFC 5549 Extended Next-Hop: IPv4 NLRI rides an IPv6 next hop, and the capability tuple is the 6-byte `AFI:2, SAFI:2, NH-AFI:2` form both stacks encode |
 | `bird_gtsm.sh` | lr-daemon and BIRD with `ttl security` | RFC 5082 GTSM: TTL 255 in both directions |
+| `otc_bird.sh` | lr-daemon (role provider) and BIRD 2 (role customer) | RFC 9234 §5 both directions: the role pair establishes, egress rule 1 stamps `otc 64512` on the customer-visible route, and the customer's own export installs clean (no rule-1 leak) |
 | `bird_llgr.sh` | lr-daemon and BIRD 2 | RFC 9494 in both helper roles: negotiation, retention, `LLGR_STALE` marking, stale-time purge |
 | `bird_wsl.sh` | lr-daemon on Windows and BIRD inside WSL2 | cross-OS BGP: the Windows TCP stack reaches BIRD's Linux stack through WSL2 localhost forwarding |
 | `aggregate_bird.sh` | lr-daemon `[[aggregate]]` and BIRD | RFC 4271 §9.2.2.2: BIRD ships the specifics, lr originates the aggregate with zeroed AS_PATH and ATOMIC_AGGREGATE, and withdraws it when the specifics vanish |

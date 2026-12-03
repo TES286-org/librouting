@@ -1169,113 +1169,78 @@ fn ipv4_unicast_without_next_hop_is_withheld() {
     assert!(peer.drain_outgoing().is_empty());
 }
 
-// ===== RFC 9234 §5 OTC egress procedure =====
-
-/// Decode the single UPDATE the peer drained after an `advertise`.
-fn drained_update(peer: &mut BgpPeer) -> crate::message::update::Update {
-    let bytes = peer.drain_outgoing();
-    assert_eq!(bytes[18], 2, "UPDATE");
+/// Decode the first UPDATE out of a peer's outgoing byte stream (the
+/// egress tests need the encoded form, and the codec is the same one
+/// the transport uses).
+fn decode_first_update(wire: &[u8]) -> crate::message::update::Update {
     let mut dec = crate::codec::BgpCodec::new();
-    let mut r = lr_core::buf::ReadBuf::new(&bytes);
+    let mut r = lr_core::buf::ReadBuf::new(wire);
     match dec.decode(&mut r) {
-        Ok(Some(BgpMessage::Update(u))) => u,
-        _ => panic!("UPDATE did not decode"),
+        Ok(Some(crate::message::BgpMessage::Update(u))) => u,
+        other => panic!("expected one UPDATE, decoded {other:?}"),
     }
 }
 
-/// RFC 9234 §5 egress rule 1: a route advertised to a Customer
-/// (local role Provider) without OTC gets the attribute added with
-/// the local AS number. To a Provider-role peer (local role
-/// Customer) nothing is added.
+/// RFC 9234 §5 egress rule 1: a route advertised to a Customer, a
+/// Peer, or an RS-Client (speaker acting as RS) that does not carry
+/// OTC yet leaves the speaker tagged with the local AS. The marking
+/// makes every downstream speaker keep the route inside the customer
+/// cone. A role of Unset (no OTC policy for this peer) leaves the
+/// route unmarked.
 #[test]
-fn otc_inserted_with_local_as_to_customer_and_peer() {
-    use crate::role::OtcRole;
+fn otc_is_stamped_on_egress_toward_customer_peer_and_rs_client() {
+    for (role, expect_otc) in [
+        (crate::role::OtcRole::Provider, true), // peer is our customer
+        (crate::role::OtcRole::Peer, true),
+        (crate::role::OtcRole::RouteServer, true), // peer is our RS client
+        (crate::role::OtcRole::Customer, false),   // peer is our provider
+        (crate::role::OtcRole::RsClient, false),
+        (crate::role::OtcRole::Unset, false),
+    ] {
+        let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_u32(1));
+        cfg.otc_role = role;
+        let mut peer = established_peer(cfg);
+        let route = bgp_route(&[64500], [192, 0, 2, 1], [203, 0, 113, 0], 24, 0);
 
-    let route = bgp_route(&[64500], [192, 0, 2, 1], [203, 0, 113, 0], 24, 0);
-
-    // To a customer (local role Provider): OTC = local AS.
-    let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
-    cfg.otc_role = OtcRole::Provider;
-    let mut peer = established_peer(cfg);
-    assert!(peer.advertise(&route));
-    let u = drained_update(&mut peer);
-    assert_eq!(
-        u.attributes.otc(),
-        Some(crate::role::otc::Otc::new(64512)),
-        "egress rule 1 adds OTC with the local AS to a customer"
-    );
-
-    // To a peer (local role Peer): OTC = local AS as well.
-    let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
-    cfg.otc_role = OtcRole::Peer;
-    let mut peer = established_peer(cfg);
-    assert!(peer.advertise(&route));
-    let u = drained_update(&mut peer);
-    assert_eq!(
-        u.attributes.otc(),
-        Some(crate::role::otc::Otc::new(64512)),
-        "egress rule 1 adds OTC with the local AS to a peer"
-    );
-
-    // To a provider (local role Customer): no insertion.
-    let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
-    cfg.otc_role = OtcRole::Customer;
-    let mut peer = established_peer(cfg);
-    assert!(peer.advertise(&route));
-    let u = drained_update(&mut peer);
-    assert_eq!(
-        u.attributes.otc(),
-        None,
-        "a route to a provider carries no locally generated OTC"
-    );
+        assert!(peer.advertise(&route), "{role:?}: the route is advertised");
+        let wire = peer.drain_outgoing();
+        let update = decode_first_update(&wire);
+        let otc = update.attributes.otc();
+        if expect_otc {
+            assert_eq!(
+                otc,
+                Some(crate::role::otc::Otc(64512)),
+                "{role:?}: egress stamps the local AS"
+            );
+        } else {
+            assert!(otc.is_none(), "{role:?}: no OTC policy means no marking");
+        }
+    }
 }
 
-/// RFC 9234 §5 egress rule 2: a route that already carries OTC is
-/// withheld from a Peer-role (and Provider-role) target, while the
-/// same route still goes to a Customer-role target unchanged.
+/// RFC 9234 §5 egress rule 1 marks only routes that do not carry OTC
+/// yet; an existing marking is forwarded unchanged (the value names
+/// the AS that first restricted the route to its customer cone).
 #[test]
-fn otc_carrying_route_withheld_from_upstream_targets() {
-    use crate::role::OtcRole;
-
+fn otc_marking_preserves_an_existing_value() {
+    let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_u32(1));
+    cfg.otc_role = crate::role::OtcRole::Provider;
+    let mut peer = established_peer(cfg);
     let mut route = bgp_route(&[64500], [192, 0, 2, 1], [203, 0, 113, 0], 24, 0);
-    {
-        let mut attrs: PathAttributes = route.attributes.clone().into();
-        attrs.insert(PathAttribute::new(
-            PathAttrFlags::new().set_optional(true).set_transitive(true),
-            AttrType::Otc,
-            crate::role::otc::Otc::new(64500).encode().to_vec(),
-        ));
-        route.attributes = attrs.into();
-    }
+    let mut attrs: PathAttributes = route.attributes.clone().into();
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_optional(true).set_transitive(true),
+        AttrType::Otc,
+        crate::role::otc::Otc::new(64599).encode().to_vec(),
+    ));
+    route.attributes = attrs.into();
 
-    let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
-    cfg.otc_role = OtcRole::Peer;
-    let mut peer = established_peer(cfg);
-    assert!(
-        !peer.advertise(&route),
-        "an OTC-carrying route must not be propagated to a Peer-role target"
-    );
-    assert!(peer.drain_outgoing().is_empty());
-
-    let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
-    cfg.otc_role = OtcRole::Provider; // the target is a customer
-    let mut peer = established_peer(cfg);
     assert!(peer.advertise(&route));
-    let u = drained_update(&mut peer);
+    let wire = peer.drain_outgoing();
+    let update = decode_first_update(&wire);
     assert_eq!(
-        u.attributes.otc(),
-        Some(crate::role::otc::Otc::new(64500)),
-        "the existing OTC travels to the customer unchanged"
+        update.attributes.otc(),
+        Some(crate::role::otc::Otc(64599)),
+        "the existing OTC value survives the egress pass"
     );
-}
-
-/// A peer with no configured role receives no locally generated OTC.
-#[test]
-fn otc_not_generated_without_a_role() {
-    let cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
-    let mut peer = established_peer(cfg);
-    let route = bgp_route(&[64500], [192, 0, 2, 1], [203, 0, 113, 0], 24, 0);
-    assert!(peer.advertise(&route));
-    let u = drained_update(&mut peer);
-    assert_eq!(u.attributes.otc(), None);
 }

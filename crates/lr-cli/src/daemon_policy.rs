@@ -56,8 +56,8 @@ pub(crate) struct CommunityListSpec {
 /// map): `name`, optional `entry` (ordering key), any of
 /// `match_prefix` / `match_as_path` / `match_community` (AND), set
 /// keys `set_local_pref` / `set_med` / `set_metric` / `set_next_hop` /
-/// `set_tag` / `prepend` / `add_community`, and `permit` for the verdict
-/// (absent = continue to the next entry).
+/// `set_tag` / `prepend` / `add_community`, and `permit` for the
+/// verdict (absent = continue to the next entry).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct RouteMapSpec {
     pub name: String,
@@ -69,9 +69,9 @@ pub(crate) struct RouteMapSpec {
     pub set_med: Option<u32>,
     pub set_metric: Option<u32>,
     pub set_next_hop: Option<String>,
-    /// Route tag written onto the route (FRR `set tag N`; the
-    /// library action is `SetAction::SetTag`). Propagated by
-    /// redistribution like a static route's `tag`.
+    /// Operator-assigned route tag (FRR `set tag`): lands on
+    /// [`lr_core::rib::Route::tag`], the field the OSPF external-LSA
+    /// origination path reads (RFC 2328 §A.4.5).
     pub set_tag: Option<u32>,
     /// Space-separated AS numbers, prepended in order
     /// (FRR `set as-path prepend 65001 65001`).

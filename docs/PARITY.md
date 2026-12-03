@@ -110,7 +110,7 @@ All three express the same pair of alternatives:
   verbatim.
 - Change it with `--no-default-ipv4-unicast`.
 
-## 5. Local AS in a received AS_PATH (RFC 4271 §9.1.2.15)
+## 5. Local AS in a received AS_PATH (RFC 4271 §9.1.2)
 
 | Speaker | Knob | Default |
 | --- | --- | --- |

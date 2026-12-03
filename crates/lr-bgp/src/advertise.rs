@@ -148,14 +148,13 @@ impl BgpPeer {
             return false;
         }
         // RFC 9234 §5 egress rule 1: a route advertised to a Customer,
-        // a Peer, or an RS-client (when this speaker is an RS) without
-        // OTC gets the attribute added with the local AS number, so a
-        // non-compliant receiver further down the path can still detect
-        // the leak. `topo.otc` is the local role relative to the
-        // target: Provider (the target is our customer), Peer, and
-        // RouteServer (the target is our RS-client) are the three
-        // insertion roles.
-        if route_otc.is_none()
+        // a Peer, or an RS-Client (when this speaker is the RS) that
+        // does not carry OTC yet is tagged with the local AS, so every
+        // speaker downstream of the marking point keeps it inside the
+        // customer cone. `topo.otc` is the local role relative to this
+        // peer: Provider = the peer is our customer, Peer = a peer,
+        // RouteServer = the peer is our RS client.
+        if !attrs.has_otc()
             && matches!(
                 topo.otc,
                 crate::role::OtcRole::Provider

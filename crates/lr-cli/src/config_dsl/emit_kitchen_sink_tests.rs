@@ -171,6 +171,7 @@ set_local_pref = 200
 set_med = 50
 set_metric = 100
 set_next_hop = "192.0.2.1"
+set_tag = 4278
 prepend = "65000 65000"
 add_community = "65000:100"
 

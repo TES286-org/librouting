@@ -320,8 +320,9 @@ networks = ["203.0.113.0/24"]
 #                      "llgr-stale", ...]), permit (default: true)
 #   [[route-map]]      name, entry, match_prefix, match_as_path,
 #                      match_community (AND), set_local_pref, set_med,
-#                      set_metric, set_next_hop, prepend ("65001 65001"),
-#                      add_community ("64512:100"), permit
+#                      set_metric, set_next_hop, set_tag (route tag; read
+#                      by OSPF external-LSA origination), prepend
+#                      ("65001 65001"), add_community ("64512:100"), permit
 #
 # Peers attach policy with import = "<route-map>" / export = "<route-map>"
 # (see [[peer]] keys above). Unknown references fail at startup —

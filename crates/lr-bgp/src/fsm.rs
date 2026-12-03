@@ -22,6 +22,7 @@ use crate::extensions::extended_next_hop::ExtNextHopTuple;
 use crate::message::{keepalive::Keepalive, open::Open, update::Update, BgpMessage};
 use crate::path::{AttrType, PathAttrFlags, PathAttribute, PathAttributes};
 use crate::peer::PeerConfig;
+use crate::role::otc::Otc;
 
 use lr_core::addr::{Asn, RouterId};
 use lr_core::error::ParseError;
@@ -2168,44 +2169,35 @@ impl BgpPeer {
             }
         }
 
-        // RFC 9234 §5 ingress procedure. With a role configured for
-        // this peer, a route that already carries OTC from a Customer
-        // or an RS-client (rule 1), or from a Peer whose value differs
-        // from the peer's own AS number (rule 2), is a route leak: it
-        // is ineligible, so every route the message advertises is
-        // withdrawn while the session stays up. A route received
-        // without OTC from a Provider, a Peer or an RS gets the
-        // attribute added with the remote AS number (rule 3) so the
-        // egress gate can keep it away from Providers, Peers and
-        // RSes. A peer with no configured role neither rejects nor
-        // marks — the procedures apply only where the relationship
-        // was declared (`PeerConfig::otc_role` is the source of
-        // truth, reconciled with the BGP Role capability).
-        if self.cfg.otc_role != crate::role::OtcRole::Unset {
-            let existing = normalized.otc();
-            // `peer_as` is the AS the OPEN carried (AS4-capability
-            // resolved) — the RFC's "remote AS number" — which on a
-            // confederation session may differ from the configured
-            // peer AS.
-            let peer_as = self.peer_as.unwrap_or(self.cfg.peer_as);
-            match crate::role::otc::otc_on_receive(existing, self.cfg.otc_role, peer_as) {
-                Ok(otc) => {
-                    if existing.is_none() && otc.is_set() {
-                        normalized.insert(PathAttribute::new(
-                            PathAttrFlags::new().set_optional(true).set_transitive(true),
-                            AttrType::Otc,
-                            otc.encode().to_vec(),
-                        ));
-                    }
-                }
-                Err(_leak) => {
-                    actions.extend(self.treat_as_withdraw_actions(
-                        u,
-                        &mp_reach,
-                        "route leak per the RFC 9234 §5 ingress rules (OTC from a Customer or \
-                         RS-client, or a Peer value mismatch)",
+        // OTC ingress (RFC 9234 §5 rules 1-3). Rule 1: OTC from a
+        // customer or an RS-client is a route leak. Rule 2: OTC from a
+        // peer whose value is not the peer's own AS is a route leak.
+        // A leak makes every route the message advertises ineligible
+        // (§3), handled the same way the reflection loop above is: the
+        // advertised routes are withdrawn while the session stays up.
+        // Rule 3: a route from a provider, a peer or an RS without OTC
+        // is tagged with the remote AS, so downstream speakers see the
+        // marking point. A session without a configured role (Unset)
+        // passes every route unchanged.
+        let inbound_otc = normalized
+            .get(AttrType::Otc)
+            .and_then(|a| Otc::decode(&a.value));
+        match crate::role::otc::otc_on_receive(inbound_otc, self.cfg.otc_role, self.cfg.peer_as) {
+            Err(crate::role::otc::OtcLeak) => {
+                actions.extend(self.treat_as_withdraw_actions(
+                    u,
+                    &mp_reach,
+                    "OTC route leak on receipt (RFC 9234 §5 ingress rules)",
+                ));
+                return (actions, None);
+            }
+            Ok(otc) => {
+                if otc.is_set() {
+                    normalized.insert(PathAttribute::new(
+                        PathAttrFlags::new().set_optional(true).set_transitive(true),
+                        AttrType::Otc,
+                        otc.encode().to_vec(),
                     ));
-                    return (actions, None);
                 }
             }
         }

@@ -114,7 +114,7 @@ session-level knobs below.
 | `long_lived_gr`, `long_lived_stale_time` | off | RFC 9494; needs `graceful_restart` |
 | `maximum_prefix`, `_action`, `_threshold` | none, `Warn`, 75 | Per-peer prefix ceiling |
 | `default_ipv4_unicast` | true | FRR `bgp default ipv4-unicast` posture |
-| `local_as_tolerance` | 0 | AS-loop tolerance, FRR `allowas-in`, RFC 4271 §9.1.2.15 |
+| `local_as_tolerance` | 0 | AS-loop tolerance, FRR `allowas-in`, RFC 4271 §9.1.2 |
 | `soft_reconfig_inbound` | false | Retain the pre-policy Adj-RIB-In |
 | `collision_group`, `locally_initiated` | `None`, false | RFC 4271 §6.8 collision resolution |
 
