@@ -2168,6 +2168,48 @@ impl BgpPeer {
             }
         }
 
+        // RFC 9234 §5 ingress procedure. With a role configured for
+        // this peer, a route that already carries OTC from a Customer
+        // or an RS-client (rule 1), or from a Peer whose value differs
+        // from the peer's own AS number (rule 2), is a route leak: it
+        // is ineligible, so every route the message advertises is
+        // withdrawn while the session stays up. A route received
+        // without OTC from a Provider, a Peer or an RS gets the
+        // attribute added with the remote AS number (rule 3) so the
+        // egress gate can keep it away from Providers, Peers and
+        // RSes. A peer with no configured role neither rejects nor
+        // marks — the procedures apply only where the relationship
+        // was declared (`PeerConfig::otc_role` is the source of
+        // truth, reconciled with the BGP Role capability).
+        if self.cfg.otc_role != crate::role::OtcRole::Unset {
+            let existing = normalized.otc();
+            // `peer_as` is the AS the OPEN carried (AS4-capability
+            // resolved) — the RFC's "remote AS number" — which on a
+            // confederation session may differ from the configured
+            // peer AS.
+            let peer_as = self.peer_as.unwrap_or(self.cfg.peer_as);
+            match crate::role::otc::otc_on_receive(existing, self.cfg.otc_role, peer_as) {
+                Ok(otc) => {
+                    if existing.is_none() && otc.is_set() {
+                        normalized.insert(PathAttribute::new(
+                            PathAttrFlags::new().set_optional(true).set_transitive(true),
+                            AttrType::Otc,
+                            otc.encode().to_vec(),
+                        ));
+                    }
+                }
+                Err(_leak) => {
+                    actions.extend(self.treat_as_withdraw_actions(
+                        u,
+                        &mp_reach,
+                        "route leak per the RFC 9234 §5 ingress rules (OTC from a Customer or \
+                         RS-client, or a Peer value mismatch)",
+                    ));
+                    return (actions, None);
+                }
+            }
+        }
+
         // Exchange plane ingress (feature `exchange-plane`): take
         // over the wire attribute (type 251) before the bag is normalized
         // into route state. When the plane is active on this session the

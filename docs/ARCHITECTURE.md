@@ -717,7 +717,12 @@ The topology drives AS_PATH mutation, NEXT_HOP rewriting, and the
 reachability check. `can_advertise()` enforces the iBGP full-mesh and
 route-reflection rules plus OTC valley-free: a route carrying OTC may
 only be advertised to Customers and RS-clients (RFC 9234 §5 egress
-rule 2).
+rule 2). The RFC 9234 §5 attribute procedures run in both directions:
+the FSM's UPDATE path rejects a leaked route (OTC from a Customer or
+an RS-client, or a Peer value mismatch) and marks a
+Provider/Peer/RS-received route with the remote AS (rules 1-3), while
+egress adds OTC with the local AS when advertising to a Customer, a
+Peer or an RS-client without one (rule 1).
 
 ## Filter DSL
 

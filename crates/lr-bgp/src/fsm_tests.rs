@@ -1919,6 +1919,156 @@ fn unrelated_reflection_attributes_install_the_announcement() {
     );
 }
 
+// ===== RFC 9234 §5 OTC ingress procedure =====
+//
+// The egress propagation gate (`otc_can_advertise`) has been wired
+// since the capability batch; these tests pin the ingress half — the
+// leak rejection (rules 1-2) and the remote-AS marking (rule 3) —
+// which the FSM applies from `PeerConfig::otc_role` on every
+// established UPDATE. The role is the local speaker's role relative
+// to the peer, so `OtcRole::Provider` means the peer is a customer.
+
+/// One valid IPv4 announcement, optionally carrying an OTC attribute
+/// (RFC 9234 §3.1: optional transitive, 4-byte AS number).
+fn otc_update(otc: Option<u32>) -> Update {
+    let mut u = Update::new();
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::Origin,
+        vec![0],
+    ));
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::AsPath,
+        AsPath::new().encode_4(),
+    ));
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::NextHop,
+        vec![192, 0, 2, 1],
+    ));
+    if let Some(asn) = otc {
+        u.attributes.insert(PathAttribute::new(
+            PathAttrFlags::new().set_optional(true).set_transitive(true),
+            AttrType::Otc,
+            asn.to_be_bytes().to_vec(),
+        ));
+    }
+    u.nlri
+        .push(Nlri::plain(Prefix::new_v4([203, 0, 113, 0], 24)));
+    u
+}
+
+/// The installed route from the actions, if any.
+fn installed_route(actions: &[BgpAction]) -> Option<&lr_core::rib::Route> {
+    actions.iter().find_map(|x| match x {
+        BgpAction::InstallRoute(r) => Some(r),
+        _ => None,
+    })
+}
+
+/// RFC 9234 §5 ingress rule 1: a route that already carries OTC
+/// received from a Customer (local role Provider) is a route leak —
+/// ineligible, so the announcement is withdrawn.
+#[test]
+fn otc_from_customer_role_is_a_route_leak() {
+    use crate::role::OtcRole;
+    let cfg_a = PeerConfig::new(Asn(64513), Asn(64512), RouterId::from_v4([10, 0, 0, 1]));
+    let mut cfg_b = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 2]));
+    cfg_b.otc_role = OtcRole::Provider; // B provides for A: A is a customer.
+    let mut a = BgpPeer::new(cfg_a);
+    let mut b = BgpPeer::new(cfg_b);
+    establish(&mut a, &mut b);
+    let actions = b.step(BgpEvent::Message(BgpMessage::Update(otc_update(Some(
+        65000,
+    )))));
+    assert!(
+        actions
+            .iter()
+            .any(|x| matches!(x, BgpAction::WithdrawRoute { .. })),
+        "an OTC-carrying route from a customer must be withdrawn"
+    );
+    assert!(
+        installed_route(&actions).is_none(),
+        "a leaked route must not install"
+    );
+}
+
+/// RFC 9234 §5 ingress rule 2: from a Peer-role session an OTC value
+/// other than the peer's own AS is a leak; the peer's own value is
+/// kept as-is.
+#[test]
+fn otc_from_peer_role_checks_the_peer_as() {
+    use crate::role::OtcRole;
+    let cfg_a = PeerConfig::new(Asn(64513), Asn(64512), RouterId::from_v4([10, 0, 0, 1]));
+    let mut cfg_b = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 2]));
+    cfg_b.otc_role = OtcRole::Peer;
+    let mut a = BgpPeer::new(cfg_a);
+    let mut b = BgpPeer::new(cfg_b);
+    establish(&mut a, &mut b);
+    // Wrong value (65000 != 64513): leak.
+    let actions = b.step(BgpEvent::Message(BgpMessage::Update(otc_update(Some(
+        65000,
+    )))));
+    assert!(
+        actions
+            .iter()
+            .any(|x| matches!(x, BgpAction::WithdrawRoute { .. })),
+        "an OTC value other than the peer's AS from a Peer-role session is a leak"
+    );
+    assert!(installed_route(&actions).is_none());
+    // The peer's own AS: kept unchanged.
+    let actions = b.step(BgpEvent::Message(BgpMessage::Update(otc_update(Some(
+        64513,
+    )))));
+    let route =
+        installed_route(&actions).expect("an OTC tagged with the peer's own AS is not a leak");
+    let attrs: PathAttributes = route.attributes.clone().into();
+    assert_eq!(attrs.otc(), Some(crate::role::otc::Otc::new(64513)));
+}
+
+/// RFC 9234 §5 ingress rule 3: a route received without OTC from a
+/// Provider (local role Customer) gets OTC added with the remote AS
+/// number.
+#[test]
+fn otc_added_with_remote_as_from_provider() {
+    use crate::role::OtcRole;
+    let cfg_a = PeerConfig::new(Asn(64513), Asn(64512), RouterId::from_v4([10, 0, 0, 1]));
+    let mut cfg_b = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 2]));
+    cfg_b.otc_role = OtcRole::Customer; // B buys transit from A: A is a provider.
+    let mut a = BgpPeer::new(cfg_a);
+    let mut b = BgpPeer::new(cfg_b);
+    establish(&mut a, &mut b);
+    let actions = b.step(BgpEvent::Message(BgpMessage::Update(otc_update(None))));
+    let route = installed_route(&actions).expect("a provider route without OTC installs");
+    let attrs: PathAttributes = route.attributes.clone().into();
+    assert_eq!(
+        attrs.otc(),
+        Some(crate::role::otc::Otc::new(64513)),
+        "rule 3 adds OTC with the remote (provider) AS number"
+    );
+}
+
+/// A peer with no configured role neither rejects nor marks: the
+/// RFC 9234 procedures apply only where a relationship was declared.
+#[test]
+fn otc_untouched_without_a_configured_role() {
+    let (mut a, mut b) = make_peer_pair();
+    establish(&mut a, &mut b);
+    // Without OTC: nothing added.
+    let actions = b.step(BgpEvent::Message(BgpMessage::Update(otc_update(None))));
+    let route = installed_route(&actions).expect("a role-less session installs normally");
+    let attrs: PathAttributes = route.attributes.clone().into();
+    assert_eq!(attrs.otc(), None, "no OTC is added without a role");
+    // With OTC: kept as-is (an optional transitive attribute).
+    let actions = b.step(BgpEvent::Message(BgpMessage::Update(otc_update(Some(
+        65000,
+    )))));
+    let route = installed_route(&actions).expect("a role-less session keeps an OTC-carrying route");
+    let attrs: PathAttributes = route.attributes.clone().into();
+    assert_eq!(attrs.otc(), Some(crate::role::otc::Otc::new(65000)));
+}
+
 // ===== StateMachine trait adapter surfaces RouteRefresh / EndOfRib =====
 //
 // `BgpPeer::step()` (the inherent method) emits `BgpAction::RouteRefreshRequested`
