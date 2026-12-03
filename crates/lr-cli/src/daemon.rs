@@ -3204,9 +3204,12 @@ fn parse_exchange_key(
     spec_str: &str,
 ) -> Result<lr_bgp::extensions::exchange_plane::ExchangeKey, String> {
     use lr_bgp::extensions::exchange_plane::ExchangeKey;
+    // The error never echoes `spec_str`: the value carries the key's
+    // secret, and the message reaches the startup log and the reload
+    // validation receipt.
     let (id_str, secret) = spec_str
         .split_once(':')
-        .ok_or_else(|| format!("expected 'id:secret', got '{}'", spec_str))?;
+        .ok_or_else(|| "expected 'id:secret'".to_string())?;
     let id: u16 = id_str
         .parse()
         .map_err(|_| format!("bad key id '{}' (expected 0..=65535)", id_str))?;
@@ -3459,16 +3462,19 @@ fn build_peer_tcp_auth(g: &DaemonConfig, p: &PeerSpec) -> Result<TcpAuth, String
     let mut keys = Vec::with_capacity(ao_keys.len());
     for raw in &ao_keys {
         // Format: "id:secret" — the id is used as both SendID and RecvID.
+        // The error messages never echo `raw` (it carries the secret,
+        // and the messages reach the startup log and the reload
+        // receipt); the parsed id is not secret.
         let (id, secret) = raw
             .split_once(':')
-            .ok_or_else(|| format!("bad tcp-ao-key '{raw}': expected ID:SECRET (e.g. 1:alpha)"))?;
+            .ok_or_else(|| "bad tcp-ao-key: expected ID:SECRET (e.g. 1:alpha)".to_string())?;
         let id: u8 = id
             .trim()
             .parse()
-            .map_err(|_| format!("bad tcp-ao-key '{raw}': ID must be 0-255"))?;
+            .map_err(|_| format!("bad tcp-ao-key id '{id}': must be 0-255"))?;
         keys.push(
             TcpAoKey::symmetric(id, secret.as_bytes().to_vec())
-                .map_err(|e| format!("bad tcp-ao-key '{raw}': {e}"))?,
+                .map_err(|e| format!("bad tcp-ao-key id '{id}': {e}"))?,
         );
     }
     TcpAuth::tcp_ao(keys, algorithm, maclen).map_err(|e| format!("bad tcp-ao configuration: {e}"))

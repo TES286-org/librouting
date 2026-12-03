@@ -3399,3 +3399,32 @@ mod inbound_peer_match_tests {
         );
     }
 }
+
+mod tcp_auth_secret_tests {
+    use super::*;
+
+    /// A malformed or out-of-range TCP-AO key must fail without
+    /// echoing the key's secret: the error reaches the startup log
+    /// and the SIGHUP/API reload validation receipt, neither of which
+    /// is a place for key material. The parsed key id is not secret
+    /// and stays in the message.
+    #[test]
+    fn tcp_ao_key_errors_never_echo_the_secret() {
+        let mut g = DaemonConfig::with_defaults();
+        g.tcp_ao_keys = vec!["300:s3cret-key-material".to_string()];
+        let p = crate::daemon_config::PeerSpec::default();
+        let err = build_peer_tcp_auth(&g, &p).unwrap_err();
+        assert!(err.contains("300"), "the key id stays: {err}");
+        assert!(!err.contains("s3cret"), "the secret never echoes: {err}");
+
+        // A value with no colon carries at most a bare secret: the
+        // error drops the value entirely.
+        let mut g = DaemonConfig::with_defaults();
+        g.tcp_ao_keys = vec!["bare-secret".to_string()];
+        let err = build_peer_tcp_auth(&g, &p).unwrap_err();
+        assert!(
+            !err.contains("bare-secret"),
+            "the value never echoes: {err}"
+        );
+    }
+}

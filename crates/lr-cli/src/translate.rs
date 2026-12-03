@@ -3798,9 +3798,11 @@ fn fold_peer_list_directive(peer: &mut PeerOut, d: &LrDirective) -> Result<(), S
                 .value
                 .as_deref()
                 .ok_or_else(|| "lr: tcp-ao-key needs ID:SECRET".to_string())?;
-            // Fail obviously-broken keys (no id prefix) early.
+            // Fail obviously-broken keys (no id prefix) early. The
+            // value may carry a bare secret, so the error never
+            // echoes it.
             if !k.contains(':') {
-                return Err(format!("lr: tcp-ao-key '{k}' is not ID:SECRET"));
+                return Err("lr: tcp-ao-key is not ID:SECRET".to_string());
             }
             peer.tcp_ao_keys.push(k.to_string());
             Ok(())

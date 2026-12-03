@@ -610,6 +610,14 @@ fn finalize_ospf_auth_long_password_warns() {
         "long password warns, got warnings: {:?}",
         cfg.warnings
     );
+    // The warning must not echo the password itself — it reaches the
+    // startup log, the SIGHUP/API reload receipt and the
+    // `config check` output, none of which are secret material.
+    assert!(
+        cfg.warnings.iter().all(|w| !w.contains("abcdefghij")),
+        "the password never appears in a warning: {:?}",
+        cfg.warnings
+    );
 }
 
 // ---------------------------------------------------------------------------
