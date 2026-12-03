@@ -183,6 +183,9 @@ pub(crate) fn to_dsl(cfg: &DaemonConfig) -> Result<String, String> {
         if let Some(v) = map.set_metric {
             e.kv(1, "set_metric", &v.to_string());
         }
+        if let Some(v) = map.set_tag {
+            e.kv(1, "set_tag", &v.to_string());
+        }
         if let Some(v) = &map.set_next_hop {
             e.kv(1, "set_next_hop", &fmt_string(v));
         }

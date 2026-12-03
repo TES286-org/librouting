@@ -3460,6 +3460,15 @@ fn parse_num_line<T: std::str::FromStr>(
     })
 }
 
+/// [`parse_num_line`] without the source line: the bare-error form
+/// the sub-schema helpers (the route-map key table) produce for their
+/// caller to prefix.
+fn parse_num_key<T: std::str::FromStr>(key: &str, value: &str) -> Result<T, String> {
+    value
+        .parse()
+        .map_err(|_| format!("bad {key} '{value}' (expected an integer)"))
+}
+
 /// Process `\\`, `\"`, `\n`, `\t`, `\r` escapes in a string value.
 /// Used by the filter DSL `body` field (which carries a multi-line
 /// DSL program with embedded `\"` for the DSL's own string literals,
@@ -4681,9 +4690,14 @@ fn apply_policy_key(
                 "match_prefix" => map.match_prefix = Some(value.to_string()),
                 "match_as_path" => map.match_as_path = Some(value.to_string()),
                 "match_community" => map.match_community = Some(value.to_string()),
-                "set_local_pref" => map.set_local_pref = value.parse().ok(),
-                "set_med" => map.set_med = value.parse().ok(),
-                "set_metric" => map.set_metric = value.parse().ok(),
+                "set_local_pref" => {
+                    map.set_local_pref = Some(parse_num_key("route-map.set_local_pref", value)?)
+                }
+                "set_med" => map.set_med = Some(parse_num_key("route-map.set_med", value)?),
+                "set_metric" => {
+                    map.set_metric = Some(parse_num_key("route-map.set_metric", value)?)
+                }
+                "set_tag" => map.set_tag = Some(parse_num_key("route-map.set_tag", value)?),
                 "set_next_hop" => map.set_next_hop = Some(value.to_string()),
                 "prepend" => map.prepend = Some(value.to_string()),
                 "add_community" => map.add_community = Some(value.to_string()),

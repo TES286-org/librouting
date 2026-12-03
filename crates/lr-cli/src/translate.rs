@@ -252,6 +252,7 @@ struct RouteMapRow {
     set_local_pref: Option<u32>,
     set_med: Option<u32>,
     set_next_hop: Option<String>,
+    set_tag: Option<u32>,
     prepend: Option<String>,
     add_community: Option<String>,
     unmapped: Vec<String>,
@@ -269,6 +270,7 @@ impl RouteMapRow {
             set_local_pref: None,
             set_med: None,
             set_next_hop: None,
+            set_tag: None,
             prepend: None,
             add_community: None,
             unmapped: Vec::new(),
@@ -2223,6 +2225,12 @@ fn translate_frr(text: &str) -> ConfigOut {
                                 last.unmapped.push(line.to_string());
                             }
                         }
+                        ("tag", Some(v)) => {
+                            last.set_tag = v.parse().ok();
+                            if last.set_tag.is_none() {
+                                last.unmapped.push(line.to_string());
+                            }
+                        }
                         ("as-path", Some("prepend")) if tokens.len() >= 4 => {
                             last.prepend = Some(tokens[3..].join(" "));
                         }
@@ -3329,6 +3337,7 @@ fn to_daemon_config(out: &ConfigOut) -> Result<(DaemonConfig, Vec<String>), Stri
             set_local_pref: row.set_local_pref,
             set_med: row.set_med,
             set_next_hop: row.set_next_hop.clone(),
+            set_tag: row.set_tag,
             prepend: row.prepend.clone(),
             add_community: row.add_community.clone(),
             ..Default::default()
