@@ -149,9 +149,11 @@ portable ones.
 | Script | Peers | What it proves |
 | --- | --- | --- |
 | `ospf.sh` | two lr-daemons over raw sockets | daemon mode end to end: Hello exchange, DBD and LSR loading to Full, Router-LSA origination and flooding, stub-net routes in both directions, dead-timer teardown |
+| `ospf_auth.sh` | two lr-daemons, `[ospf.auth] type = "crypto"` (HMAC-SHA-256) | RFC 2328 §D.3 / RFC 5709 end to end: authenticated exchange to Full with routes both ways, the adjacency sustained across further authenticated packets, and a re-keyed restart failing closed (auth drops, dead-timer teardown, kernel route withdrawn) |
 | `ospf_bird.sh` | lr-daemon and BIRD 2, ptp over a veth pair | wire compatibility with BIRD's OSPF: master/slave negotiation, LSR loading to Full on both sides, stub nets propagated both ways |
 | `ospf_frr.sh` | lr-daemon and FRR ospfd, ptp over a veth pair | the same against ospfd, with dead-timer teardown observed there |
 | `ospf_broadcast.sh` | two lr-daemons, `network_type = "broadcast"` | §9.4 election (higher router id wins DR), §10.4 DR-to-BDR adjacency, the Network-LSA and the network-referenced intra-area prefix set |
+| `ospf_hello_mismatch.sh` | two lr-daemons with mismatched Hello timers, then matched | RFC 2328 §10.5 receive-time agreement: mismatched HelloInterval/RouterDeadInterval drops name the offending field and no adjacency forms; matched timers converge on the same wire |
 | `ospf_gr.sh` | two lr-daemons, one restarting gracefully | RFC 3623 planned restart: Grace-LSA flood, helper retention across the dead interval, re-sync, Grace-LSA flush, and the grace-timeout teardown |
 | `ospf_gr_bird.sh` | restarting lr-daemon and a BIRD 2 helper | lr's Grace-LSA engages BIRD's helper mode and BIRD retains the route through the whole restart window |
 | `ospf_sr.sh` | two lr-daemons, both `sr_receive` | RFC 8665 reception: Router Information and Extended Prefix opaque LSAs populate the per-node SRDB, and the Loc-RIB resolves the peer's prefix-SID to a label |

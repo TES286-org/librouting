@@ -17,6 +17,51 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the OSPF crypto-auth trailer never reaches the session
+codec (issue #101)
+
+A received OSPFv2 packet under `[ospf.auth] type = "crypto"` was
+verified against its RFC 5709 trailer and then handed to the session
+codec with the trailer still appended. The OSPF length field counts
+only the header and body, so the streaming decoder treated the
+trailer's leading bytes as the next frame's length: with a
+cryptographic sequence number below 0x180000 the decoder recovered
+after a spurious error, between 0x180000 and 0x270000 it lost packets,
+and from 0x270000 up — roughly a month of Hellos on a long-lived
+adjacency — it waited forever for a frame that never came and the
+adjacency stopped processing packets with no diagnostic. The receive
+boundary now strips the trailer after verification, the counterpart of
+the send path appending it; the OSPFv3 path (RFC 7166) strips its
+trailer the same way. A regression test drives a codec with the
+un-stripped bytes and pins the wedge, and the new
+`tests/interop/ospf_auth.sh` lab exercises the crypto-authenticated
+adjacency end to end: exchange to Full, routes both ways, the
+adjacency sustained across further authenticated packets, and a
+re-keyed restart failing closed with the dead-timer teardown.
+
+### Fixed — mismatched OSPF Hello parameters are dropped with a log
+line (issue #101)
+
+The RFC 2328 §10.5 receive-time checks were missing: a Hello whose
+HelloInterval or RouterDeadInterval differed from the receiving
+interface, whose network mask differed on a broadcast segment, or
+whose E-bit / N-bit pair contradicted the area type was tracked and
+fed to the neighbor FSM like any other. Two speakers with mismatched
+timers formed a one-sided adjacency — the fast side declared the slow
+side dead while the slow side kept the session, exactly the
+asymmetric-liveness case §10.5 exists to prevent, and the operator saw
+nothing but a flapping session. The checks now run at the receive
+boundary: a mismatch drops the Hello before the neighbor table or the
+session FSM sees it, and a warning names the offending field and the
+local values. The transmitted Options byte follows the area type
+(E-bit for normal areas, neither bit for stub, N-bit for NSSA per RFC
+3101 §2.1) instead of a hardcoded E-bit, so a stub or NSSA area
+advertises itself the way a compliant peer's §10.5 check expects.
+OSPFv3 enforces the same interval agreement (RFC 5340 Appendix C.3).
+The new `tests/interop/ospf_hello_mismatch.sh` lab drives mismatched
+timers (both sides drop and name the mismatch, no adjacency forms)
+and then matched timers on the same wire (the adjacency converges).
+
 ### Fixed — the configuration surface refuses what it cannot honour
 (issue #101)
 

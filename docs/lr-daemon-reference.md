@@ -646,6 +646,15 @@ explicit block. Under `version = "v3"` the SR-MPLS keys and `adj_sid`
 are rejected, and under `v2` every `srv6_*` key, `extended_lsas` and
 the interface End.X SIDs are rejected.
 
+`hello_interval` / `dead_interval` are segment-wide agreements, not
+local knobs: RFC 2328 §10.5 drops a received Hello whose intervals
+differ from the receiving interface's (and the network mask on a
+broadcast segment, and the E-bit / N-bit pair the area type implies),
+so a mismatched peer never forms an adjacency — each dropped Hello
+logs `ospf hello: dropping packet from …` naming the offending field.
+OSPFv3 enforces the same interval agreement (RFC 5340 Appendix C.3).
+Match the timers on both sides of a segment.
+
 ### `[[ospf.area]]`
 
 | Key | Type | Default | Notes |

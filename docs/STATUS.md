@@ -102,6 +102,7 @@ files of the `lr-cli` binary crate, which is not a library.
 | Grace-LSA codec, v2 opaque and v3 link-scoped | yes | `lr-ospf::lsa::grace` |
 | HMAC-SHA authentication (RFC 5709) | yes | `lr-ospf::auth::crypto` |
 | v3 authentication trailer (RFC 7166) | yes | `lr-ospf::auth::v3_auth` |
+| Received Hello parameter agreement: intervals, network mask on broadcast, E/N option bits (RFC 2328 §10.5, RFC 3101 §2.1; v3: RFC 5340 Appendix C.3 intervals) | yes | `lr-cli::daemon_ospf::hello_segment_mismatch`, `lr-cli::daemon_ospf3::v3_hello_intervals_match` |
 | Opaque LSA type space and the O-bit (RFC 5250) | yes | `lr-ospf::lsa`, `lr-ospf::exchange` |
 | OSPFv3 fixed-format LSA bodies (RFC 5340 §A.4) | yes | `lr-ospf::lsa::v3` |
 | Prefix-link-local LSA and its option bits | yes | `lr-ospf::lsa::v3_prefix_options` |

@@ -282,7 +282,7 @@ fn minimal_v3_packet() -> Vec<u8> {
 }
 
 /// `OspfV3AuthState::None` is the default — `is_active()` returns
-/// false, and both `apply_ospf_v3_auth` and `verify_ospf_v3_auth` are
+/// false, and both `apply_ospf_v3_auth` and `authenticated_ospf_v3_packet` are
 /// no-ops (apply returns false so the caller falls through to the
 /// finalize path; verify returns true so the caller accepts the
 /// packet).
@@ -298,8 +298,8 @@ fn ospf_v3_auth_state_default_is_null() {
         lr_ospf::packet::OspfHeader::LEN_V3,
         "NullAuth does not append a trailer"
     );
-    let verified = verify_ospf_v3_auth(&mut state, &bytes, [0u8; 16]);
-    assert!(verified, "NullAuth verify accepts everything");
+    let verified = authenticated_ospf_v3_packet(&mut state, &bytes, [0u8; 16]);
+    assert!(verified.is_some(), "NullAuth verify accepts everything");
 }
 
 /// `build_ospf_v3_auth` constructs `None` for the default config (no
@@ -459,7 +459,7 @@ fn apply_ospf_v3_auth_then_verify_roundtrip() {
     let mut bytes = minimal_v3_packet();
     apply_ospf_v3_auth(&mut signer, &mut bytes, src);
     assert!(
-        verify_ospf_v3_auth(&mut verifier, &bytes, src),
+        authenticated_ospf_v3_packet(&mut verifier, &bytes, src).is_some(),
         "matching key + SA ID + source verifies"
     );
 }
@@ -489,7 +489,7 @@ fn apply_ospf_v3_auth_wrong_key_rejected() {
     let mut bytes = minimal_v3_packet();
     apply_ospf_v3_auth(&mut signer, &mut bytes, src);
     assert!(
-        !verify_ospf_v3_auth(&mut verifier, &bytes, src),
+        authenticated_ospf_v3_packet(&mut verifier, &bytes, src).is_none(),
         "wrong key must fail the MAC check"
     );
 }
@@ -515,7 +515,7 @@ fn apply_ospf_v3_auth_wrong_source_rejected() {
     let mut bytes = minimal_v3_packet();
     apply_ospf_v3_auth(&mut signer, &mut bytes, src_a);
     assert!(
-        verify_ospf_v3_auth(&mut verifier, &bytes, src_a),
+        authenticated_ospf_v3_packet(&mut verifier, &bytes, src_a).is_some(),
         "matching source verifies"
     );
     // Re-create the verifier — verify mutates last_peer_seq, so a
@@ -524,7 +524,7 @@ fn apply_ospf_v3_auth_wrong_source_rejected() {
     // test asserts).
     let mut verifier = build_ospf_v3_auth(&cfg);
     assert!(
-        !verify_ospf_v3_auth(&mut verifier, &bytes, src_b),
+        authenticated_ospf_v3_packet(&mut verifier, &bytes, src_b).is_none(),
         "different source must fail the MAC check (Apad mismatch)"
     );
 }
@@ -547,36 +547,36 @@ fn apply_ospf_v3_auth_replay_rejected() {
     let mut bytes = minimal_v3_packet();
     apply_ospf_v3_auth(&mut signer, &mut bytes, src);
     assert!(
-        verify_ospf_v3_auth(&mut verifier, &bytes, src),
+        authenticated_ospf_v3_packet(&mut verifier, &bytes, src).is_some(),
         "first packet accepted"
     );
     assert!(
-        !verify_ospf_v3_auth(&mut verifier, &bytes, src),
+        authenticated_ospf_v3_packet(&mut verifier, &bytes, src).is_none(),
         "replay must be rejected (anti-replay, RFC 7166 §4.6)"
     );
 }
 
-/// `verify_ospf_v3_auth` under `None` (NullAuth) accepts a packet
+/// `authenticated_ospf_v3_packet` under `None` (NullAuth) accepts a packet
 /// that has no trailer — a sender without auth configured sends a
 /// bare OSPFv3 packet, and the receiver without auth accepts it.
 /// The OSPF length at offset 2..4 matches the datagram length (no
 /// trailer is appended).
 #[test]
-fn verify_ospf_v3_auth_null_accepts_no_trailer() {
+fn authenticated_ospf_v3_packet_null_accepts_no_trailer() {
     let mut state = OspfV3AuthState::default();
     let bytes = minimal_v3_packet();
     assert!(
-        verify_ospf_v3_auth(&mut state, &bytes, [0u8; 16]),
+        authenticated_ospf_v3_packet(&mut state, &bytes, [0u8; 16]).is_some(),
         "NullAuth accepts a packet with no trailer"
     );
 }
 
-/// `verify_ospf_v3_auth` under `Crypto` rejects a packet that has
+/// `authenticated_ospf_v3_packet` under `Crypto` rejects a packet that has
 /// no trailer (the OSPF length matches the datagram length, so the
 /// split leaves an empty trailer slice — V3Auth::verify rejects
 /// that as a malformed trailer).
 #[test]
-fn verify_ospf_v3_auth_crypto_rejects_no_trailer() {
+fn authenticated_ospf_v3_packet_crypto_rejects_no_trailer() {
     let mut cfg = DaemonConfig::with_defaults();
     cfg.protocol = "ospf".to_string();
     cfg.ospf_version = "v3".to_string();
@@ -587,7 +587,7 @@ fn verify_ospf_v3_auth_crypto_rejects_no_trailer() {
 
     let bytes = minimal_v3_packet();
     assert!(
-        !verify_ospf_v3_auth(&mut verifier, &bytes, [0u8; 16]),
+        authenticated_ospf_v3_packet(&mut verifier, &bytes, [0u8; 16]).is_none(),
         "Crypto must reject a packet with no trailer (fail-closed)"
     );
 }
@@ -1030,4 +1030,50 @@ fn reload_plan_v3_chains_targets_so_a_repeat_is_a_noop() {
         "nothing queued on the repeat: {lines:?}"
     );
     assert!(coord.take_plans().is_empty());
+}
+
+// ---------------------------------------------------------------------------
+// RFC 5340 Appendix C.3 — HelloInterval / RouterDeadInterval agreement
+// ---------------------------------------------------------------------------
+
+/// `v3_hello_intervals_match` accepts a Hello whose intervals equal the
+/// receiving interface's and reports a mismatch otherwise; a configured
+/// dead interval above the u16 wire field compares clamped, because the
+/// transmitter clamps it the same way (a larger value can never arrive).
+#[test]
+fn v3_hello_intervals_match_accepts_and_rejects() {
+    let body = HelloBody {
+        network_mask: 1, // v3: the Interface ID slot
+        hello_interval: 1,
+        options: 0,
+        priority: 1,
+        dead_interval: 4,
+        dr: 0,
+        bdr: 0,
+        neighbors: vec![],
+    };
+    assert!(
+        v3_hello_intervals_match(&body, 1, 4),
+        "matching intervals pass"
+    );
+    assert!(
+        !v3_hello_intervals_match(&body, 2, 4),
+        "a 1 s Hello against a 2 s interface is dropped"
+    );
+    assert!(
+        !v3_hello_intervals_match(&body, 1, 8),
+        "a 4 s Dead against an 8 s interface is dropped"
+    );
+    let clamped = HelloBody {
+        dead_interval: u32::from(u16::MAX),
+        ..body.clone()
+    };
+    assert!(
+        v3_hello_intervals_match(&clamped, 1, 90_000),
+        "a configured dead interval above the u16 field compares clamped"
+    );
+    assert!(
+        !v3_hello_intervals_match(&body, 1, 90_000),
+        "an unclamped comparison would drop every Hello from that interface"
+    );
 }

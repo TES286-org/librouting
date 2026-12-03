@@ -8,6 +8,7 @@ fn strip_ipv4_header_extracts_ospf() {
         &HelloWire {
             network_mask: 0xffff_ff00,
             hello_interval: 10,
+            options: 0x02,
             dead_interval: 40,
             priority: 1,
             dr: 0,
@@ -35,20 +36,20 @@ fn strip_ipv4_header_extracts_ospf() {
 }
 
 /// The auth-drop warning reads the sender's router id out of the
-/// packet it is about to report. `verify_ospf_auth` rejects payloads
+/// packet it is about to report. `authenticated_ospf_packet` rejects payloads
 /// shorter than the OSPF header, and the IP header only guarantees a
 /// 20-byte datagram — so a 4..7-byte OSPF payload reaches the warn
 /// block and the id read must not index past the buffer. The v3
 /// daemon length-gates its inbound path; this pins the v2 guard.
 #[test]
 fn ospf_router_id_read_never_panics_on_short_payloads() {
-    // A SimplePassword config is what makes verify_ospf_auth return
-    // false for a short payload in the first place.
+    // A SimplePassword config is what makes authenticated_ospf_packet return
+    // None for a short payload in the first place.
     let mut auth = OspfAuthState::Simple(lr_ospf::auth::SimplePassword::new(b"secret12"));
     for len in 0..8 {
         let short = vec![0u8; len];
         assert!(
-            !verify_ospf_auth(&mut auth, &short),
+            authenticated_ospf_packet(&mut auth, &short).is_none(),
             "short payload is rejected before the warn block"
         );
         assert_eq!(ospf_router_id(&short), 0, "no id to read at len {len}");
@@ -67,6 +68,7 @@ fn demux_header_parses_and_rejects() {
         &HelloWire {
             network_mask: 0xffff_ff00,
             hello_interval: 10,
+            options: 0x02,
             dead_interval: 40,
             priority: 1,
             dr: 0,
@@ -137,6 +139,7 @@ fn build_hello_emits_null_auth_by_default() {
         &HelloWire {
             network_mask: 0xffff_ff00,
             hello_interval: 10,
+            options: 0x02,
             dead_interval: 40,
             priority: 1,
             dr: 0,
@@ -164,6 +167,7 @@ fn apply_ospf_auth_null_is_noop() {
         &HelloWire {
             network_mask: 0xffff_ff00,
             hello_interval: 10,
+            options: 0x02,
             dead_interval: 40,
             priority: 1,
             dr: 0,
@@ -191,6 +195,7 @@ fn apply_ospf_auth_simple_password_writes_au_type_and_auth_data() {
         &HelloWire {
             network_mask: 0xffff_ff00,
             hello_interval: 10,
+            options: 0x02,
             dead_interval: 40,
             priority: 1,
             dr: 0,
@@ -227,6 +232,7 @@ fn apply_ospf_auth_then_finalize_produces_valid_checksum() {
         &HelloWire {
             network_mask: 0xffff_ff00,
             hello_interval: 10,
+            options: 0x02,
             dead_interval: 40,
             priority: 1,
             dr: 0,
@@ -244,15 +250,16 @@ fn apply_ospf_auth_then_finalize_produces_valid_checksum() {
     );
 }
 
-/// `verify_ospf_auth(None, ...)` accepts every packet (NullAuth).
+/// `authenticated_ospf_packet(None, ...)` accepts every packet (NullAuth).
 #[test]
-fn verify_ospf_auth_null_accepts_everything() {
+fn authenticated_ospf_packet_null_accepts_everything() {
     let pkt = build_hello(
         RouterId::from_u32(0x0a00_0001),
         0,
         &HelloWire {
             network_mask: 0xffff_ff00,
             hello_interval: 10,
+            options: 0x02,
             dead_interval: 40,
             priority: 1,
             dr: 0,
@@ -262,7 +269,10 @@ fn verify_ospf_auth_null_accepts_everything() {
     )
     .unwrap();
     let mut auth = OspfAuthState::None;
-    assert!(verify_ospf_auth(&mut auth, &pkt), "NullAuth accepts");
+    assert!(
+        authenticated_ospf_packet(&mut auth, &pkt).is_some(),
+        "NullAuth accepts"
+    );
     // Even a packet with au_type = 1 is accepted under NullAuth (the
     // RFC says AuType 0 is "no authentication" — the auth_data field is
     // ignored). The receive path's gate is the configured auth, not
@@ -270,22 +280,23 @@ fn verify_ospf_auth_null_accepts_everything() {
     let mut au1 = pkt.clone();
     au1[14..16].copy_from_slice(&1u16.to_be_bytes());
     assert!(
-        verify_ospf_auth(&mut auth, &au1),
+        authenticated_ospf_packet(&mut auth, &au1).is_some(),
         "NullAuth ignores wire au_type"
     );
 }
 
-/// `verify_ospf_auth(Some(...), ...)` accepts a packet signed with
+/// `authenticated_ospf_packet(Some(...), ...)` accepts a packet signed with
 /// the same password and rejects one with a different password, a
 /// different au_type, or a truncated header.
 #[test]
-fn verify_ospf_auth_simple_password_round_trip() {
+fn authenticated_ospf_packet_simple_password_round_trip() {
     let mut pkt = build_hello(
         RouterId::from_u32(0x0a00_0001),
         0,
         &HelloWire {
             network_mask: 0xffff_ff00,
             hello_interval: 10,
+            options: 0x02,
             dead_interval: 40,
             priority: 1,
             dr: 0,
@@ -297,32 +308,32 @@ fn verify_ospf_auth_simple_password_round_trip() {
     let mut auth = OspfAuthState::Simple(lr_ospf::auth::SimplePassword::new(b"secret12"));
     apply_ospf_auth(&mut auth, &mut pkt);
     assert!(
-        verify_ospf_auth(&mut auth, &pkt),
+        authenticated_ospf_packet(&mut auth, &pkt).is_some(),
         "signed packet verifies against the same password"
     );
     // Wrong password → reject.
     let mut wrong = OspfAuthState::Simple(lr_ospf::auth::SimplePassword::new(b"WRONG!!!1"));
     assert!(
-        !verify_ospf_auth(&mut wrong, &pkt),
+        authenticated_ospf_packet(&mut wrong, &pkt).is_none(),
         "packet signed with 'secret12' does not verify against 'WRONG!!!1'"
     );
     // Tampered auth_data → reject.
     let mut tampered = pkt.clone();
     tampered[16] ^= 0xff;
     assert!(
-        !verify_ospf_auth(&mut auth, &tampered),
+        authenticated_ospf_packet(&mut auth, &tampered).is_none(),
         "tampered auth_data is rejected"
     );
     // Wrong au_type → reject.
     let mut wrong_au = pkt.clone();
     wrong_au[14..16].copy_from_slice(&0u16.to_be_bytes()); // NullAuth
     assert!(
-        !verify_ospf_auth(&mut auth, &wrong_au),
+        authenticated_ospf_packet(&mut auth, &wrong_au).is_none(),
         "au_type = 0 under SimplePassword config is rejected"
     );
     // Truncated header → reject.
     assert!(
-        !verify_ospf_auth(&mut auth, &pkt[..20]),
+        authenticated_ospf_packet(&mut auth, &pkt[..20]).is_none(),
         "truncated header is rejected"
     );
 }
@@ -642,6 +653,7 @@ fn apply_ospf_auth_crypto_appends_trailer_and_sets_header_fields() {
         &HelloWire {
             network_mask: 0xffff_ff00,
             hello_interval: 10,
+            options: 0x02,
             dead_interval: 40,
             priority: 1,
             dr: 0,
@@ -711,6 +723,7 @@ fn apply_ospf_auth_crypto_advances_seq_monotonically() {
             &HelloWire {
                 network_mask: 0xffff_ff00,
                 hello_interval: 10,
+                options: 0x02,
                 dead_interval: 40,
                 priority: 1,
                 dr: 0,
@@ -744,6 +757,7 @@ fn apply_ospf_auth_crypto_hmac_sha1_trailer_length() {
         &HelloWire {
             network_mask: 0xffff_ff00,
             hello_interval: 10,
+            options: 0x02,
             dead_interval: 40,
             priority: 1,
             dr: 0,
@@ -761,11 +775,11 @@ fn apply_ospf_auth_crypto_hmac_sha1_trailer_length() {
     assert_eq!(pkt[17], 20, "auth_data_len = 20 (SHA-1 digest length)");
 }
 
-/// `verify_ospf_auth(Crypto, ...)` round-trips: a packet signed by
+/// `authenticated_ospf_packet(Crypto, ...)` round-trips: a packet signed by
 /// `apply_ospf_auth` verifies against the same key. The anti-replay
 /// `last_peer_seq` updates so the second packet verifies too.
 #[test]
-fn verify_ospf_auth_crypto_round_trip() {
+fn authenticated_ospf_packet_crypto_round_trip() {
     let key = b"shared-secret".to_vec();
     let sender = Arc::new(Mutex::new(lr_ospf::auth::CryptoAuth::new(1, key.clone())));
     let mut receiver =
@@ -777,6 +791,7 @@ fn verify_ospf_auth_crypto_round_trip() {
             &HelloWire {
                 network_mask: 0xffff_ff00,
                 hello_interval: 10,
+                options: 0x02,
                 dead_interval: 40,
                 priority: 1,
                 dr: 0,
@@ -789,17 +804,17 @@ fn verify_ospf_auth_crypto_round_trip() {
         apply_ospf_auth(&mut send_auth, &mut pkt);
         finalize_v2_packet(&mut pkt);
         assert!(
-            verify_ospf_auth(&mut receiver, &pkt),
+            authenticated_ospf_packet(&mut receiver, &pkt).is_some(),
             "packet #{i} verifies against the same key"
         );
     }
 }
 
-/// `verify_ospf_auth(Crypto, ...)` rejects a packet whose trailer
+/// `authenticated_ospf_packet(Crypto, ...)` rejects a packet whose trailer
 /// was tampered with (a single bit flip in the digest). The MAC
 /// comparison fails and the packet is dropped (RFC 2328 §D.1).
 #[test]
-fn verify_ospf_auth_crypto_rejects_tampered_digest() {
+fn authenticated_ospf_packet_crypto_rejects_tampered_digest() {
     let key = b"shared-secret".to_vec();
     let mut auth = OspfAuthState::Crypto(Arc::new(Mutex::new(lr_ospf::auth::CryptoAuth::new(
         1,
@@ -811,6 +826,7 @@ fn verify_ospf_auth_crypto_rejects_tampered_digest() {
         &HelloWire {
             network_mask: 0xffff_ff00,
             hello_interval: 10,
+            options: 0x02,
             dead_interval: 40,
             priority: 1,
             dr: 0,
@@ -827,17 +843,17 @@ fn verify_ospf_auth_crypto_rejects_tampered_digest() {
     let last = pkt.len() - 1;
     pkt[last] ^= 0xff;
     assert!(
-        !verify_ospf_auth(&mut auth, &pkt),
+        authenticated_ospf_packet(&mut auth, &pkt).is_none(),
         "tampered digest is rejected"
     );
 }
 
-/// `verify_ospf_auth(Crypto, ...)` rejects a packet whose Key ID
+/// `authenticated_ospf_packet(Crypto, ...)` rejects a packet whose Key ID
 /// does not match the configured key (RFC 2328 §D.3.3 — "If there
 /// is no authentication data for this Key ID in the LSA, the packet
 /// is dropped").
 #[test]
-fn verify_ospf_auth_crypto_rejects_wrong_key_id() {
+fn authenticated_ospf_packet_crypto_rejects_wrong_key_id() {
     let key = b"shared-secret".to_vec();
     let mut auth = OspfAuthState::Crypto(Arc::new(Mutex::new(lr_ospf::auth::CryptoAuth::new(
         7,
@@ -849,6 +865,7 @@ fn verify_ospf_auth_crypto_rejects_wrong_key_id() {
         &HelloWire {
             network_mask: 0xffff_ff00,
             hello_interval: 10,
+            options: 0x02,
             dead_interval: 40,
             priority: 1,
             dr: 0,
@@ -864,16 +881,16 @@ fn verify_ospf_auth_crypto_rejects_wrong_key_id() {
     apply_ospf_auth(&mut send_auth, &mut pkt);
     finalize_v2_packet(&mut pkt);
     assert!(
-        !verify_ospf_auth(&mut auth, &pkt),
+        authenticated_ospf_packet(&mut auth, &pkt).is_none(),
         "packet with key_id 1 under a key_id 7 config is rejected"
     );
 }
 
-/// `verify_ospf_auth(Crypto, ...)` rejects a packet signed with a
+/// `authenticated_ospf_packet(Crypto, ...)` rejects a packet signed with a
 /// different key — the MAC comparison fails even with a matching
 /// Key ID (a wrong key produces a different digest).
 #[test]
-fn verify_ospf_auth_crypto_rejects_wrong_key() {
+fn authenticated_ospf_packet_crypto_rejects_wrong_key() {
     let mut auth = OspfAuthState::Crypto(Arc::new(Mutex::new(lr_ospf::auth::CryptoAuth::new(
         1,
         b"shared-secret".to_vec(),
@@ -884,6 +901,7 @@ fn verify_ospf_auth_crypto_rejects_wrong_key() {
         &HelloWire {
             network_mask: 0xffff_ff00,
             hello_interval: 10,
+            options: 0x02,
             dead_interval: 40,
             priority: 1,
             dr: 0,
@@ -899,18 +917,18 @@ fn verify_ospf_auth_crypto_rejects_wrong_key() {
     apply_ospf_auth(&mut send_auth, &mut pkt);
     finalize_v2_packet(&mut pkt);
     assert!(
-        !verify_ospf_auth(&mut auth, &pkt),
+        authenticated_ospf_packet(&mut auth, &pkt).is_none(),
         "packet signed with a different secret is rejected"
     );
 }
 
-/// `verify_ospf_auth(Crypto, ...)` enforces the §D.3.3 anti-replay
+/// `authenticated_ospf_packet(Crypto, ...)` enforces the §D.3.3 anti-replay
 /// check: a packet whose crypto_seq is less than or equal to the
 /// last-seen value is rejected even if the MAC is otherwise correct.
 /// The very first packet (no last-seen yet) is always accepted to
 /// bootstrap the session.
 #[test]
-fn verify_ospf_auth_crypto_anti_replay_rejects_stale_seq() {
+fn authenticated_ospf_packet_crypto_anti_replay_rejects_stale_seq() {
     let key = b"shared-secret".to_vec();
     let sender = Arc::new(Mutex::new(lr_ospf::auth::CryptoAuth::new(1, key.clone())));
     let mut receiver =
@@ -922,6 +940,7 @@ fn verify_ospf_auth_crypto_anti_replay_rejects_stale_seq() {
             &HelloWire {
                 network_mask: 0xffff_ff00,
                 hello_interval: 10,
+                options: 0x02,
                 dead_interval: 40,
                 priority: 1,
                 dr: 0,
@@ -937,7 +956,7 @@ fn verify_ospf_auth_crypto_anti_replay_rejects_stale_seq() {
     apply_ospf_auth(&mut s, &mut p1);
     finalize_v2_packet(&mut p1);
     assert!(
-        verify_ospf_auth(&mut receiver, &p1),
+        authenticated_ospf_packet(&mut receiver, &p1).is_some(),
         "first packet (seq 1) is accepted to bootstrap"
     );
     // Second packet (seq = 2) — accepted; last_peer_seq becomes Some(2).
@@ -946,21 +965,21 @@ fn verify_ospf_auth_crypto_anti_replay_rejects_stale_seq() {
     apply_ospf_auth(&mut s, &mut p2);
     finalize_v2_packet(&mut p2);
     assert!(
-        verify_ospf_auth(&mut receiver, &p2),
+        authenticated_ospf_packet(&mut receiver, &p2).is_some(),
         "second packet (seq 2 > 1) is accepted"
     );
     // Replay p1 (seq = 1, < last_peer_seq = 2) — rejected: RFC 2328
     // §D.5.3(2) discards strictly lower sequences.
     assert!(
-        !verify_ospf_auth(&mut receiver, &p1),
+        authenticated_ospf_packet(&mut receiver, &p1).is_none(),
         "replayed packet (seq 1 < 2) is rejected by anti-replay"
     );
 }
 
-/// `verify_ospf_auth(Crypto, ...)` rejects a packet with au_type ≠ 2
+/// `authenticated_ospf_packet(Crypto, ...)` rejects a packet with au_type ≠ 2
 /// (a SimplePassword or NullAuth packet under a Crypto config).
 #[test]
-fn verify_ospf_auth_crypto_rejects_wrong_au_type() {
+fn authenticated_ospf_packet_crypto_rejects_wrong_au_type() {
     let mut auth = OspfAuthState::Crypto(Arc::new(Mutex::new(lr_ospf::auth::CryptoAuth::new(
         1,
         b"shared-secret".to_vec(),
@@ -971,6 +990,7 @@ fn verify_ospf_auth_crypto_rejects_wrong_au_type() {
         &HelloWire {
             network_mask: 0xffff_ff00,
             hello_interval: 10,
+            options: 0x02,
             dead_interval: 40,
             priority: 1,
             dr: 0,
@@ -980,15 +1000,15 @@ fn verify_ospf_auth_crypto_rejects_wrong_au_type() {
     )
     .unwrap();
     assert!(
-        !verify_ospf_auth(&mut auth, &pkt),
+        authenticated_ospf_packet(&mut auth, &pkt).is_none(),
         "NullAuth packet (au_type 0) under Crypto config is rejected"
     );
 }
 
-/// `verify_ospf_auth(Crypto, ...)` rejects a truncated packet that
+/// `authenticated_ospf_packet(Crypto, ...)` rejects a truncated packet that
 /// does not even fit the trailer.
 #[test]
-fn verify_ospf_auth_crypto_rejects_truncated_trailer() {
+fn authenticated_ospf_packet_crypto_rejects_truncated_trailer() {
     let mut auth = OspfAuthState::Crypto(Arc::new(Mutex::new(lr_ospf::auth::CryptoAuth::new(
         1,
         b"shared-secret".to_vec(),
@@ -1001,6 +1021,7 @@ fn verify_ospf_auth_crypto_rejects_truncated_trailer() {
         &HelloWire {
             network_mask: 0xffff_ff00,
             hello_interval: 10,
+            options: 0x02,
             dead_interval: 40,
             priority: 1,
             dr: 0,
@@ -1012,7 +1033,7 @@ fn verify_ospf_auth_crypto_rejects_truncated_trailer() {
     pkt[14..16].copy_from_slice(&2u16.to_be_bytes()); // au_type = 2
     pkt[17] = 32; // auth_data_len = 32 (SHA-256), but no trailer present
     assert!(
-        !verify_ospf_auth(&mut auth, &pkt),
+        authenticated_ospf_packet(&mut auth, &pkt).is_none(),
         "packet claiming a 32-byte trailer but missing it is rejected"
     );
 }
@@ -1506,4 +1527,338 @@ fn reload_plan_chains_targets_so_a_repeat_is_a_noop() {
         "nothing queued on the repeat: {lines:?}"
     );
     assert!(coord.take_plans().is_empty());
+}
+
+// ---------------------------------------------------------------------------
+// RFC 5709 §3 trailer strip at the receive boundary
+// ---------------------------------------------------------------------------
+
+/// Build one crypto-authenticated Hello with `seq` as the sender's
+/// crypto sequence number — the full wire form `pump_inbound` receives
+/// (header + body + trailer, checksum finalized).
+fn signed_crypto_hello(seq: u32, key: &[u8]) -> Vec<u8> {
+    let sender = Arc::new(Mutex::new(lr_ospf::auth::CryptoAuth::new(1, key.to_vec())));
+    sender.lock().unwrap().crypto_seq = seq;
+    let mut pkt = build_hello(
+        RouterId::from_u32(0x0a00_0001),
+        0,
+        &HelloWire {
+            network_mask: 0xffff_ff00,
+            hello_interval: 10,
+            options: 0x02,
+            dead_interval: 40,
+            priority: 1,
+            dr: 0,
+            bdr: 0,
+        },
+        vec![],
+    )
+    .unwrap();
+    let mut send_auth = OspfAuthState::Crypto(sender);
+    apply_ospf_auth(&mut send_auth, &mut pkt);
+    finalize_v2_packet(&mut pkt);
+    pkt
+}
+
+/// `authenticated_ospf_packet(Crypto, ...)` returns the packet without
+/// the RFC 5709 §3 trailer: the returned slice ends exactly at the
+/// OSPF length field's count, and the codec decodes the NEXT packet
+/// after it. Feeding the un-stripped bytes instead wedges the codec's
+/// streaming carryover — the trailer's leading bytes are read as the
+/// next frame's length, and with a crypto sequence number at or above
+/// 0x270000 the peeked length exceeds the buffered bytes forever, so
+/// every later packet returns `Ok(None)` and the adjacency stops
+/// processing input (RFC 5709 §3: the trailer is not counted in the
+/// OSPF length). Both halves are pinned here.
+#[test]
+fn authenticated_packet_strips_the_crypto_trailer_before_the_codec_sees_it() {
+    let key = b"shared-secret".as_slice();
+    // 0x4000_0000 >> 16 = 0x4000 — far past the 0x270000 wedge line.
+    let first = signed_crypto_hello(0x4000_0000, key);
+    let second = signed_crypto_hello(0x4000_0001, key);
+
+    // The verified slice ends before the trailer: header + body only.
+    let mut receiver = OspfAuthState::Crypto(Arc::new(Mutex::new(lr_ospf::auth::CryptoAuth::new(
+        1,
+        key.to_vec(),
+    ))));
+    let authed =
+        authenticated_ospf_packet(&mut receiver, &first).expect("the signed packet verifies");
+    let ospf_len = u16::from_be_bytes([authed[2], authed[3]]) as usize;
+    assert_eq!(
+        authed.len(),
+        ospf_len,
+        "the slice ends at the OSPF length field's count (trailer excluded)"
+    );
+    assert_eq!(
+        first.len() - authed.len(),
+        38,
+        "the SHA-256 trailer is 6 + 32 bytes (RFC 5709 §2.2)"
+    );
+
+    // A codec fed the verified slices decodes every packet: the slice
+    // is exactly one frame, so no carryover survives the call.
+    let mut codec = OspfCodec::v2();
+    assert!(
+        matches!(codec.decode_slice(authed), Ok(Some(_))),
+        "the first authenticated packet decodes"
+    );
+    let authed2 = authenticated_ospf_packet(&mut receiver, &second)
+        .expect("the second signed packet verifies (higher crypto_seq)");
+    assert!(
+        matches!(codec.decode_slice(authed2), Ok(Some(_))),
+        "the second authenticated packet decodes — no trailer carryover"
+    );
+
+    // The counterfactual that motivated the strip: a codec fed the
+    // un-stripped datagrams (the pre-fix receive path) decodes the
+    // first packet and then never decodes again — the carryover holds
+    // the trailer, the next length peek reads the crypto sequence's
+    // high half (0x4000) and waits for 16384 bytes that never arrive.
+    let mut wedged = OspfCodec::v2();
+    assert!(
+        matches!(wedged.decode_slice(&first), Ok(Some(_))),
+        "the first raw datagram still decodes (the packet comes first)"
+    );
+    assert!(
+        matches!(wedged.decode_slice(&second), Ok(None)),
+        "the second raw datagram never decodes — the trailer wedges the \
+         carryover, which is why the daemon strips it"
+    );
+    assert!(
+        matches!(wedged.decode_slice(&second), Ok(None)),
+        "and it stays wedged"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// RFC 2328 §10.5 receive-time Hello checks
+// ---------------------------------------------------------------------------
+
+fn hello_body(hello_interval: u16, dead_interval: u32, mask: u32, options: u8) -> HelloBody {
+    HelloBody {
+        network_mask: mask,
+        hello_interval,
+        options: u32::from(options),
+        priority: 1,
+        dead_interval,
+        dr: 0,
+        bdr: 0,
+        neighbors: vec![],
+    }
+}
+
+/// A Hello whose HelloInterval, RouterDeadInterval, mask (broadcast)
+/// and E/N option bits all match the segment passes the §10.5 checks.
+#[test]
+fn hello_segment_mismatch_accepts_a_matching_hello() {
+    let body = hello_body(10, 40, 0xffff_ff00, 0x02);
+    assert_eq!(
+        hello_segment_mismatch(10, 40, OspfNetworkType::Broadcast, 0xffff_ff00, 0x02, &body),
+        None,
+        "every field matches — no mismatch to report"
+    );
+    // Option bits beyond E/N are ignored (§10.5: "the setting of the
+    // rest of the bits ... should be ignored").
+    let body = hello_body(10, 40, 0xffff_ff00, 0x02 | 0x40);
+    assert_eq!(
+        hello_segment_mismatch(10, 40, OspfNetworkType::Broadcast, 0xffff_ff00, 0x02, &body),
+        None,
+        "unknown option bits do not fail the check"
+    );
+}
+
+/// A HelloInterval or RouterDeadInterval that differs from the
+/// receiving interface is reported and dropped (§10.5).
+#[test]
+fn hello_segment_mismatch_reports_interval_differences() {
+    let body = hello_body(5, 40, 0xffff_ff00, 0x02);
+    assert_eq!(
+        hello_segment_mismatch(
+            10,
+            40,
+            OspfNetworkType::PointToPoint,
+            0xffff_ff00,
+            0x02,
+            &body
+        ),
+        Some("hello interval mismatch"),
+        "5 s Hello from a 10 s interface is dropped"
+    );
+    let body = hello_body(10, 90, 0xffff_ff00, 0x02);
+    assert_eq!(
+        hello_segment_mismatch(
+            10,
+            40,
+            OspfNetworkType::PointToPoint,
+            0xffff_ff00,
+            0x02,
+            &body
+        ),
+        Some("dead interval mismatch"),
+        "90 s Dead from a 40 s interface is dropped"
+    );
+}
+
+/// The NetworkMask is compared on broadcast segments and ignored on
+/// point-to-point segments (§10.5: "on point-to-point networks ... the
+/// Network Mask ... should be ignored").
+#[test]
+fn hello_segment_mismatch_checks_the_mask_on_broadcast_only() {
+    let body = hello_body(10, 40, 0xffff_0000, 0x02);
+    assert_eq!(
+        hello_segment_mismatch(10, 40, OspfNetworkType::Broadcast, 0xffff_ff00, 0x02, &body),
+        Some("network mask mismatch"),
+        "a /16 mask on a /24 broadcast segment is dropped"
+    );
+    assert_eq!(
+        hello_segment_mismatch(
+            10,
+            40,
+            OspfNetworkType::PointToPoint,
+            0xffff_ff00,
+            0x02,
+            &body
+        ),
+        None,
+        "the same Hello passes on a p2p segment — the mask is ignored"
+    );
+}
+
+/// The E-bit must match the area's ExternalRoutingCapability and the
+/// N-bit its NSSA-ness (§10.5, RFC 3101 §2.1): a normal area requires
+/// E set, a stub area requires both clear, an NSSA requires N set and
+/// E clear.
+#[test]
+fn hello_segment_mismatch_checks_the_area_option_bits() {
+    // Normal area (E), received without the E-bit → dropped.
+    let body = hello_body(10, 40, 0xffff_ff00, 0x00);
+    assert_eq!(
+        hello_segment_mismatch(
+            10,
+            40,
+            OspfNetworkType::PointToPoint,
+            0xffff_ff00,
+            0x02,
+            &body
+        ),
+        Some("area options (E/N bit) mismatch"),
+        "a stub-area Hello on a normal area is dropped"
+    );
+    // Stub area (neither), received with the E-bit → dropped.
+    let body = hello_body(10, 40, 0xffff_ff00, 0x02);
+    assert_eq!(
+        hello_segment_mismatch(
+            10,
+            40,
+            OspfNetworkType::PointToPoint,
+            0xffff_ff00,
+            0x00,
+            &body
+        ),
+        Some("area options (E/N bit) mismatch"),
+        "a normal-area Hello on a stub area is dropped"
+    );
+    // NSSA (N), received with E → dropped (RFC 3101 §2.1: N set
+    // requires E clear).
+    let body = hello_body(10, 40, 0xffff_ff00, 0x02);
+    assert_eq!(
+        hello_segment_mismatch(
+            10,
+            40,
+            OspfNetworkType::PointToPoint,
+            0xffff_ff00,
+            0x08,
+            &body
+        ),
+        Some("area options (E/N bit) mismatch"),
+        "an E-bit Hello on an NSSA is dropped"
+    );
+    // NSSA (N), received with N → accepted.
+    let body = hello_body(10, 40, 0xffff_ff00, 0x08);
+    assert_eq!(
+        hello_segment_mismatch(
+            10,
+            40,
+            OspfNetworkType::PointToPoint,
+            0xffff_ff00,
+            0x08,
+            &body
+        ),
+        None,
+        "an N-bit Hello on an NSSA passes"
+    );
+}
+
+/// `area_hello_options` derives the transmitted E/N bits from the
+/// configured area type: E for normal areas (the default when no
+/// `[[ospf.area]]` entry names the area), neither for stub, N only
+/// for NSSA (RFC 2328 §10.5, RFC 3101 §2.1).
+#[test]
+fn area_hello_options_follow_the_configured_area_type() {
+    let mut cfg = DaemonConfig::with_defaults();
+    assert_eq!(
+        area_hello_options(&cfg, 0),
+        0x02,
+        "no [[ospf.area]] entry — a normal area, E-bit set"
+    );
+    cfg.ospf_areas = vec![OspfAreaSpec {
+        id: Some(1),
+        kind: Some("normal".to_string()),
+        no_summary: None,
+        stub_metric: None,
+    }];
+    assert_eq!(area_hello_options(&cfg, 1), 0x02, "kind = normal → E-bit");
+    cfg.ospf_areas[0].kind = Some("stub".to_string());
+    assert_eq!(
+        area_hello_options(&cfg, 1),
+        0x00,
+        "kind = stub → neither bit"
+    );
+    cfg.ospf_areas[0].kind = Some("nssa".to_string());
+    assert_eq!(
+        area_hello_options(&cfg, 1),
+        0x08,
+        "kind = nssa → N-bit only"
+    );
+    // An interface in an area the table does not name stays normal.
+    assert_eq!(area_hello_options(&cfg, 7), 0x02, "unnamed area → E-bit");
+}
+
+/// The Hello the daemon transmits carries the area-derived Options
+/// byte (not a hardcoded E-bit): encode → decode round-trips the
+/// field, so a stub or NSSA area advertises itself on the wire the
+/// way the §10.5 receive check of a compliant peer expects.
+#[test]
+fn build_hello_transmits_the_area_options_byte() {
+    for (options, label) in [(0x00u8, "stub"), (0x02, "normal"), (0x08, "nssa")] {
+        let mut pkt = build_hello(
+            RouterId::from_u32(0x0a00_0001),
+            0,
+            &HelloWire {
+                network_mask: 0xffff_ff00,
+                hello_interval: 10,
+                options,
+                dead_interval: 40,
+                priority: 1,
+                dr: 0,
+                bdr: 0,
+            },
+            vec![],
+        )
+        .unwrap();
+        finalize_v2_packet(&mut pkt);
+        let decoded = OspfCodec::v2()
+            .decode_slice(&pkt)
+            .expect("the Hello decodes")
+            .expect("a whole frame");
+        match decoded.body {
+            OspfBody::Hello(body) => assert_eq!(
+                body.options,
+                u32::from(options),
+                "the {label} area's Options byte survives the round trip"
+            ),
+            other => panic!("expected a Hello, got {other:?}"),
+        }
+    }
 }
