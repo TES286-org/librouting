@@ -390,3 +390,41 @@ fn has_confed_detects_private_segments() {
     };
     assert!(with_confed.has_confed());
 }
+
+/// RFC 4271 §9.1.2: loop detection scans the full AS path — an
+/// aggregate that folded the local AS into an AS_SET (§9.2.4.2) is a
+/// loop too. The predecessor only scanned sequence segments, so the
+/// FFI-exported check returned a false negative for exactly the
+/// aggregate case the set form exists for.
+#[test]
+fn loop_check_scans_set_members() {
+    let path = AsPath {
+        segments: vec![
+            AsPathSegment {
+                kind: AsPathType::Sequence,
+                ases: vec![Asn(64512)],
+            },
+            AsPathSegment {
+                kind: AsPathType::Set,
+                ases: vec![Asn(64500), Asn(64520)],
+            },
+        ],
+    };
+    assert!(path.loop_check(Asn(64520)), "an AS_SET member is a loop");
+    assert!(
+        path.loop_check(Asn(64512)),
+        "a sequence member is still a loop"
+    );
+    assert!(!path.loop_check(Asn(64999)), "an absent AS is not a loop");
+
+    let confed_set = AsPath {
+        segments: vec![AsPathSegment {
+            kind: AsPathType::ConfedSet,
+            ases: vec![Asn(64530)],
+        }],
+    };
+    assert!(
+        confed_set.loop_check(Asn(64530)),
+        "an AS_CONFED_SET member is a loop"
+    );
+}

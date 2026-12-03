@@ -100,13 +100,14 @@ impl AsPath {
             .collect()
     }
 
-    /// True if `my_as` appears in any sequence segment (AS loop, RFC 4271
-    /// §9.1.2.15).
+    /// True if `my_as` appears anywhere in the path (AS loop): any
+    /// segment kind, sequence or set, confederation included. RFC 4271
+    /// §9.1.2: "AS loop detection is done by scanning the full AS path
+    /// (as specified in the AS_PATH attribute)" — an aggregate that
+    /// folded the local AS into an AS_SET (§9.2.4.2) is as much a loop
+    /// as a sequence containing it.
     pub fn loop_check(&self, my_as: Asn) -> bool {
-        self.segments
-            .iter()
-            .filter(|s| s.kind == AsPathType::Sequence || s.kind == AsPathType::ConfedSequence)
-            .any(|s| s.ases.contains(&my_as))
+        self.segments.iter().any(|s| s.ases.contains(&my_as))
     }
 
     /// Prepend an AS at the start of the path (RFC 4271 §5.1.2).

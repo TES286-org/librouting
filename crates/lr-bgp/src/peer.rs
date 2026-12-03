@@ -90,7 +90,7 @@ pub struct PeerConfig {
     /// a received UPDATE's AS_PATH before the route is rejected.
     ///
     /// `0` (the default) rejects ANY occurrence — the RFC 4271
-    /// §9.1.2.15 AS_PATH loop check the safety net enforces. `N > 0`
+    /// §9.1.2 AS_PATH loop check the safety net enforces. `N > 0`
     /// admits a route whose AS_PATH contains the local AS up to N
     /// times (FRR's `allowas-in N`, default N=1). The special value
     /// `u32::MAX` admits any number (FRR `allowas-any`).

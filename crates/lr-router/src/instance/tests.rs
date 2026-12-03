@@ -2833,7 +2833,7 @@ fn advertise_with_local_as_loop(
 #[test]
 fn allow_local_as_zero_rejects_local_as_in_path() {
     // Default: tolerance = 0, the safety net's reject_as_loop fires
-    // and the route is dropped (RFC 4271 §9.1.2.15).
+    // and the route is dropped (RFC 4271 §9.1.2).
     let (mut a, a_session, mut b, b_session) = ebgp_pair();
     establish(&mut a, a_session, &mut b, b_session);
     advertise_with_local_as_loop(&mut a, a_session, &mut b, b_session, 64512, 1);

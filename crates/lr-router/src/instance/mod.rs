@@ -1587,7 +1587,7 @@ impl DefaultRouter {
     /// tolerance for a single BGP session.
     ///
     /// `tolerance = 0` (the default) rejects any occurrence of the
-    /// local AS in a received AS_PATH (RFC 4271 §9.1.2.15 AS_PATH loop
+    /// local AS in a received AS_PATH (RFC 4271 §9.1.2 AS_PATH loop
     /// check). `tolerance = N > 0` admits a route whose AS_PATH
     /// contains the local AS up to N times (FRR `allowas-in N`,
     /// default N=1). `tolerance = u32::MAX` admits any number (FRR
@@ -2858,7 +2858,7 @@ impl DefaultRouter {
                 //: a per-peer tolerance of `N > 0` admits a route
                 // whose AS_PATH contains the local AS up to N times,
                 // overriding the safety net's strict AS_PATH loop check
-                // (RFC 4271 §9.1.2.15). iBGP is exempt — FRR/BIRD scope
+                // (RFC 4271 §9.1.2). iBGP is exempt — FRR/BIRD scope
                 // the relaxation to eBGP sessions.
                 if let SafetyViolation::AsLoop { .. } = &v {
                     if is_ebgp {
