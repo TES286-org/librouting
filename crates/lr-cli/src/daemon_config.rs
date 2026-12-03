@@ -3420,6 +3420,46 @@ fn parse_bool(value: &str) -> bool {
     matches!(value, "true" | "1" | "yes")
 }
 
+/// Parse a boolean configuration value, failing closed on a spelling
+/// the schema does not name: `true | false | 1 | 0 | yes | no | on |
+/// off`. The lenient predecessor mapped every unrecognized spelling to
+/// `false`, so a typo (`graceful_shutdown = "flase"`) silently turned
+/// the feature off instead of failing the load — the opposite of the
+/// fail-closed posture every other key family in this file documents.
+fn parse_bool_key(key: &str, value: &str) -> Result<bool, String> {
+    match value {
+        "true" | "1" | "yes" | "on" => Ok(true),
+        "false" | "0" | "no" | "off" => Ok(false),
+        other => Err(format!(
+            "bad {key} '{other}' (expected true | false | 1 | 0 | yes | no | on | off)"
+        )),
+    }
+}
+
+/// [`parse_bool_key`] with the source line the dispatcher reports
+/// (`apply_config_key` inlines its line prefix; the sub-schema
+/// helpers produce bare errors their caller prefixes).
+fn parse_bool_line(key: &str, value: &str, lineno: usize) -> Result<bool, String> {
+    parse_bool_key(key, value).map_err(|e| format!("line {}: {e}", lineno + 1))
+}
+
+/// Parse a numeric configuration value, failing closed on a typo: the
+/// silent `unwrap_or(default)` predecessor turned `hold_time = "9O"`
+/// into 90 without a word, and a typo'd `max_prefixes` into *no limit
+/// at all*.
+fn parse_num_line<T: std::str::FromStr>(
+    key: &str,
+    value: &str,
+    lineno: usize,
+) -> Result<T, String> {
+    value.parse().map_err(|_| {
+        format!(
+            "line {}: bad {key} '{value}' (expected an integer)",
+            lineno + 1
+        )
+    })
+}
+
 /// Process `\\`, `\"`, `\n`, `\t`, `\r` escapes in a string value.
 /// Used by the filter DSL `body` field (which carries a multi-line
 /// DSL program with embedded `\"` for the DSL's own string literals,
@@ -3534,11 +3574,26 @@ pub(crate) fn normalize_addr_value(value: &str) -> String {
     value.to_string()
 }
 
-fn parse_gtsm(value: &str) -> Option<u8> {
-    if parse_bool(value) || value == "1" {
-        Some(1)
-    } else {
-        value.parse::<u8>().ok()
+/// Parse the RFC 5082 GTSM key: a boolean spelling (`true` arms the
+/// single-hop filter, `false` disables it) or a multihop hop count.
+/// `0` and `255` are rejected — `Gtsm::multihop` asserts `1..=254`
+/// (255 is the single-hop spelling, 0 is meaningless), and the
+/// lenient predecessor mapped both straight into that panic.
+fn parse_gtsm(key: &str, value: &str) -> Result<Option<u8>, String> {
+    match value {
+        "true" | "1" | "yes" | "on" => Ok(Some(1)),
+        "false" | "no" | "off" => Ok(None),
+        other => {
+            let hops: u8 = other.parse().map_err(|_| {
+                format!("bad {key} '{other}' (expected true | false or a hop count 1..=254)")
+            })?;
+            if hops == 0 || hops == 255 {
+                return Err(format!(
+                    "bad {key} '{other}' (a multihop hop count is 1..=254; use false to disable)"
+                ));
+            }
+            Ok(Some(hops))
+        }
     }
 }
 
@@ -4298,27 +4353,39 @@ pub(crate) fn apply_config_key(
             }
         }
         "bgp.local_address" => cfg.local_address = Some(normalize_addr_value(value)),
-        "bgp.hold_time" => cfg.hold_time = value.parse().unwrap_or(90),
+        "bgp.hold_time" => {
+            cfg.hold_time = parse_num_line("bgp.hold_time", value, lineno)?;
+        }
         "bgp.graceful_restart_time" => {
-            cfg.gr_restart_time = value.parse().unwrap_or(120);
+            cfg.gr_restart_time = parse_num_line("bgp.graceful_restart_time", value, lineno)?;
         }
         "bgp.llgr_stale_time" => {
-            cfg.llgr_stale_time = value.parse().unwrap_or(0);
+            cfg.llgr_stale_time = parse_num_line("bgp.llgr_stale_time", value, lineno)?;
         }
         "bgp.llgr_max_stale_time" => {
-            cfg.llgr_max_stale_time = value.parse().unwrap_or(0);
+            cfg.llgr_max_stale_time = parse_num_line("bgp.llgr_max_stale_time", value, lineno)?;
         }
-        "bgp.install_kernel" => cfg.install_kernel = parse_bool(value),
-        "bgp.add_path" => cfg.add_path = parse_bool(value),
-        "bgp.add_path_max_paths" => cfg.add_path_max_paths = value.parse().unwrap_or(6),
-        "bgp.extended_next_hop" => cfg.extended_next_hop = parse_bool(value),
-        "bgp.extended_message" => cfg.extended_message = parse_bool(value),
+        "bgp.install_kernel" => {
+            cfg.install_kernel = parse_bool_line("bgp.install_kernel", value, lineno)?
+        }
+        "bgp.add_path" => cfg.add_path = parse_bool_line("bgp.add_path", value, lineno)?,
+        "bgp.add_path_max_paths" => {
+            cfg.add_path_max_paths = parse_num_line("bgp.add_path_max_paths", value, lineno)?;
+        }
+        "bgp.extended_next_hop" => {
+            cfg.extended_next_hop = parse_bool_line("bgp.extended_next_hop", value, lineno)?
+        }
+        "bgp.extended_message" => {
+            cfg.extended_message = parse_bool_line("bgp.extended_message", value, lineno)?
+        }
         "bgp.bgp_role" => {
             cfg.bgp_role = Some(parse_bgp_role_value(value)?);
         }
         "bgp.hostname" => cfg.hostname = Some(value.to_string()),
         "bgp.domain_name" => cfg.domain_name = Some(value.to_string()),
-        "bgp.bfd_strict_mode" => cfg.bfd_strict_mode = parse_bool(value),
+        "bgp.bfd_strict_mode" => {
+            cfg.bfd_strict_mode = parse_bool_line("bgp.bfd_strict_mode", value, lineno)?
+        }
         "bgp.software_version" => cfg.software_version = Some(value.to_string()),
         "bgp.software_version_encoding" => {
             cfg.software_version_encoding = parse_software_version_encoding(value)?;
@@ -4330,34 +4397,49 @@ pub(crate) fn apply_config_key(
         "bgp.paths_limit_cease_subcode" => {
             cfg.paths_limit_cease_subcode = Some(parse_paths_limit_cease_subcode(value)?);
         }
-        "bgp.link_local_next_hop" => cfg.link_local_next_hop = parse_bool(value),
+        "bgp.link_local_next_hop" => {
+            cfg.link_local_next_hop = parse_bool_line("bgp.link_local_next_hop", value, lineno)?
+        }
         "bgp.orf" => cfg.orf = parse_orf_entries(value)?,
         "bgp.orf_entries" => cfg.orf_entries = parse_orf_prefix_entries(value)?,
         "bgp.local_address_v6" => cfg.local_address_v6 = Some(normalize_addr_value(value)),
-        "bgp.gtsm" => cfg.gtsm_hops = parse_gtsm(value),
+        "bgp.gtsm" => {
+            cfg.gtsm_hops =
+                parse_gtsm("bgp.gtsm", value).map_err(|e| format!("line {}: {e}", lineno + 1))?;
+        }
         "bgp.max_prefixes" => {
-            cfg.max_prefixes = value.parse::<u32>().ok().filter(|&n| n > 0);
+            let n: u32 = parse_num_line("bgp.max_prefixes", value, lineno)?;
+            if n == 0 {
+                return Err(format!(
+                    "line {}: bad bgp.max_prefixes '0' (must be >= 1; omit the key for no limit)",
+                    lineno + 1
+                ));
+            }
+            cfg.max_prefixes = Some(n);
         }
         "bgp.max_prefix_action" => {
             cfg.max_prefix_action = parse_max_prefix_action(value)?.name().to_string();
         }
         "bgp.max_prefix_threshold" => {
-            cfg.max_prefix_threshold = value.parse().unwrap_or(75);
+            cfg.max_prefix_threshold = parse_num_line("bgp.max_prefix_threshold", value, lineno)?;
         }
         "bgp.max_prefix_restart_time" => {
-            cfg.max_prefix_restart_time = value.parse().unwrap_or(0);
+            cfg.max_prefix_restart_time =
+                parse_num_line("bgp.max_prefix_restart_time", value, lineno)?;
         }
         "bgp.mp_families" => cfg.mp_families = parse_str_array(value),
-        "bgp.bfd" => cfg.bfd_enabled = parse_bool(value),
-        "bgp.bfd_multihop" => cfg.bfd_multihop = parse_bool(value),
+        "bgp.bfd" => cfg.bfd_enabled = parse_bool_line("bgp.bfd", value, lineno)?,
+        "bgp.bfd_multihop" => {
+            cfg.bfd_multihop = parse_bool_line("bgp.bfd_multihop", value, lineno)?
+        }
         "bgp.bfd_min_tx_ms" => {
-            cfg.bfd_min_tx_ms = value.parse().unwrap_or(100);
+            cfg.bfd_min_tx_ms = parse_num_line("bgp.bfd_min_tx_ms", value, lineno)?;
         }
         "bgp.bfd_min_rx_ms" => {
-            cfg.bfd_min_rx_ms = value.parse().unwrap_or(100);
+            cfg.bfd_min_rx_ms = parse_num_line("bgp.bfd_min_rx_ms", value, lineno)?;
         }
         "bgp.bfd_multiplier" => {
-            cfg.bfd_multiplier = value.parse().unwrap_or(3);
+            cfg.bfd_multiplier = parse_num_line("bgp.bfd_multiplier", value, lineno)?;
         }
         "bgp.md5_key" => cfg.md5_key = Some(value.to_string()),
         "bgp.bmp_target" => cfg.bmp_target = Some(value.to_string()),
@@ -4371,7 +4453,9 @@ pub(crate) fn apply_config_key(
             }
             cfg.ebgp_policy = value.to_string();
         }
-        "bgp.enforce_first_as" => cfg.enforce_first_as = parse_bool(value),
+        "bgp.enforce_first_as" => {
+            cfg.enforce_first_as = parse_bool_line("bgp.enforce_first_as", value, lineno)?
+        }
         "bgp.route_reflector_cluster_id" => {
             // RFC 4456 §10: a 4-byte IPv4-shaped cluster id. The
             // `ClusterId::from_str` parser (lr_bgp::role::cluster)
@@ -4389,10 +4473,15 @@ pub(crate) fn apply_config_key(
             cfg.route_reflector_cluster_id = Some(value.to_string());
         }
         "bgp.bestpath_compare_routerid" => {
-            cfg.bestpath_compare_routerid = parse_bool(value);
+            cfg.bestpath_compare_routerid =
+                parse_bool_line("bgp.bestpath_compare_routerid", value, lineno)?;
         }
-        "bgp.graceful_shutdown" => cfg.graceful_shutdown = parse_bool(value),
-        "bgp.default_ipv4_unicast" => cfg.default_ipv4_unicast = parse_bool(value),
+        "bgp.graceful_shutdown" => {
+            cfg.graceful_shutdown = parse_bool_line("bgp.graceful_shutdown", value, lineno)?
+        }
+        "bgp.default_ipv4_unicast" => {
+            cfg.default_ipv4_unicast = parse_bool_line("bgp.default_ipv4_unicast", value, lineno)?
+        }
         "bgp.allow_local_as" => {
             // Accept "any" / "allowas-any" as the u32::MAX sentinel,
             // integers as N. FRR `allow-local-as [N]` defaults to
@@ -4409,14 +4498,20 @@ pub(crate) fn apply_config_key(
                 })?,
             };
         }
-        "bgp.soft_reconfig_inbound" => cfg.soft_reconfig_inbound = parse_bool(value),
-        "bgp.exchange_plane" => cfg.exchange_plane = parse_bool(value),
+        "bgp.soft_reconfig_inbound" => {
+            cfg.soft_reconfig_inbound = parse_bool_line("bgp.soft_reconfig_inbound", value, lineno)?
+        }
+        "bgp.exchange_plane" => {
+            cfg.exchange_plane = parse_bool_line("bgp.exchange_plane", value, lineno)?
+        }
         "bgp.exchange_plane_keys" => cfg.exchange_plane_keys = parse_str_array(value),
         "bgp.exchange_plane_policy_role" => {
             cfg.exchange_plane_policy_role = parse_exchange_plane_policy_role(value)
                 .map_err(|e| format!("line {}: {e}", lineno + 1))?;
         }
-        "bgp.roa_validate" | "roa_validate" => cfg.roa_validate = parse_bool(value),
+        "bgp.roa_validate" | "roa_validate" => {
+            cfg.roa_validate = parse_bool_line("bgp.roa_validate", value, lineno)?;
+        }
         "bgp.roa_invalid_action" | "roa_invalid_action" => {
             if !matches!(value, "reject" | "warn" | "accept") {
                 return Err(format!(
@@ -4429,7 +4524,9 @@ pub(crate) fn apply_config_key(
         }
         "bgp.tcp_ao_keys" => cfg.tcp_ao_keys = parse_str_array(value),
         "bgp.tcp_ao_algorithm" => cfg.tcp_ao_algorithm = value.to_string(),
-        "bgp.tcp_ao_maclen" => cfg.tcp_ao_maclen = value.parse().unwrap_or(0),
+        "bgp.tcp_ao_maclen" => {
+            cfg.tcp_ao_maclen = parse_num_line("bgp.tcp_ao_maclen", value, lineno)?;
+        }
         // rc.3 multi-protocol selection. Top-level keys: the
         // string form mirrors the CLI (`protocol = "bgp,ospf"`),
         // the array form reads better in operator configs
@@ -4483,10 +4580,12 @@ pub(crate) fn apply_config_key(
             cfg.shutdown_mode = value.to_string();
         }
         "shutdown.drain_rate_per_sec" => {
-            cfg.shutdown_drain_rate_per_sec = value.parse().unwrap_or(0);
+            cfg.shutdown_drain_rate_per_sec =
+                parse_num_line("shutdown.drain_rate_per_sec", value, lineno)?;
         }
         "shutdown.drain_max_wait_secs" => {
-            cfg.shutdown_drain_max_wait_secs = value.parse().unwrap_or(0);
+            cfg.shutdown_drain_max_wait_secs =
+                parse_num_line("shutdown.drain_max_wait_secs", value, lineno)?;
         }
         _ => {
             cfg.warnings.push(format!(
@@ -4521,7 +4620,9 @@ fn apply_policy_key(
                 "prefix" => list.prefix = value.to_string(),
                 "ge" => list.ge = value.parse().ok(),
                 "le" => list.le = value.parse().ok(),
-                "permit" => list.permit = Some(parse_bool(value)),
+                "permit" => {
+                    list.permit = Some(parse_bool_key(&format!("{section}.permit"), value)?)
+                }
                 _ => {
                     return Err(format!(
                         "unknown prefix-list key '{}' (typo protection; policy fails closed)",
@@ -4537,7 +4638,9 @@ fn apply_policy_key(
             match key {
                 "name" => list.name = value.to_string(),
                 "pattern" => list.pattern = value.to_string(),
-                "permit" => list.permit = Some(parse_bool(value)),
+                "permit" => {
+                    list.permit = Some(parse_bool_key(&format!("{section}.permit"), value)?)
+                }
                 _ => {
                     return Err(format!(
                         "unknown as-path-list key '{}' (typo protection; policy fails closed)",
@@ -4553,7 +4656,9 @@ fn apply_policy_key(
             match key {
                 "name" => list.name = value.to_string(),
                 "communities" => list.communities = parse_str_array(value),
-                "permit" => list.permit = Some(parse_bool(value)),
+                "permit" => {
+                    list.permit = Some(parse_bool_key(&format!("{section}.permit"), value)?)
+                }
                 _ => {
                     return Err(format!(
                         "unknown community-list key '{}' (typo protection; policy fails closed)",
@@ -4582,7 +4687,7 @@ fn apply_policy_key(
                 "set_next_hop" => map.set_next_hop = Some(value.to_string()),
                 "prepend" => map.prepend = Some(value.to_string()),
                 "add_community" => map.add_community = Some(value.to_string()),
-                "permit" => map.permit = Some(parse_bool(value)),
+                "permit" => map.permit = Some(parse_bool_key("route-map.permit", value)?),
                 _ => {
                     return Err(format!(
                         "unknown route-map key '{}' (typo protection; policy fails closed)",
@@ -4652,10 +4757,12 @@ fn apply_babel_key(
                     .map_err(|_| format!("bad babel port '{value}'"))?;
             }
             "accept_unauthenticated" => {
-                cfg.babel_accept_unauthenticated = parse_bool(value);
+                cfg.babel_accept_unauthenticated =
+                    parse_bool_key("babel.accept_unauthenticated", value)?;
             }
             "split_unicast_multicast" => {
-                cfg.babel_split_unicast_multicast = parse_bool(value);
+                cfg.babel_split_unicast_multicast =
+                    parse_bool_key("babel.split_unicast_multicast", value)?;
             }
             "pc_window" => {
                 cfg.babel_pc_window = value
@@ -4669,7 +4776,8 @@ fn apply_babel_key(
                 cfg.babel_export_filter = Some(unquote_toml_value(value).to_string());
             }
             "import_kernel_routes" => {
-                cfg.babel_import_kernel_routes = parse_bool(value);
+                cfg.babel_import_kernel_routes =
+                    parse_bool_key("babel.import_kernel_routes", value)?;
             }
             _ => {
                 return Err(format!(
@@ -4750,7 +4858,7 @@ fn apply_babel_key(
                     );
                 }
                 "rtt_send" => {
-                    iface.rtt_send = Some(parse_bool(value));
+                    iface.rtt_send = Some(parse_bool_key("babel.interface.rtt_send", value)?);
                 }
                 "rtt_min_us" | "rtt_min" => {
                     iface.rtt_min_us = Some(
@@ -4773,10 +4881,11 @@ fn apply_babel_key(
                     iface.next_hop_ipv6 = Some(value.to_string());
                 }
                 "extended_next_hop" => {
-                    iface.extended_next_hop = Some(parse_bool(value));
+                    iface.extended_next_hop =
+                        Some(parse_bool_key("babel.interface.extended_next_hop", value)?);
                 }
                 "check_link" => {
-                    iface.check_link = Some(parse_bool(value));
+                    iface.check_link = Some(parse_bool_key("babel.interface.check_link", value)?);
                 }
                 "port" => {
                     iface.port = Some(
@@ -5088,7 +5197,7 @@ fn apply_damping_key(
             // `yes`) as every other bool in the daemon config. A
             // typo'd value silently disables damping — same posture
             // as every other bool knob here.
-            d.enabled = parse_bool(value);
+            d.enabled = parse_bool_key("damping.enabled", value)?;
         }
         "additive_incr" => {
             d.config.additive_incr = value
@@ -5331,10 +5440,10 @@ fn apply_aggregate_key(
             spec.prefix = Some(p.to_string());
         }
         "summary_only" => {
-            spec.summary_only = parse_bool(value);
+            spec.summary_only = parse_bool_key("aggregate.summary_only", value)?;
         }
         "as_set" => {
-            spec.as_set = parse_bool(value);
+            spec.as_set = parse_bool_key("aggregate.as_set", value)?;
         }
         _ => {
             return Err(format!(
@@ -5495,7 +5604,7 @@ fn apply_ospf_key(
                 cfg.ospf_area = area;
             }
             "graceful_restart" => {
-                cfg.ospf_graceful_restart = parse_bool(value);
+                cfg.ospf_graceful_restart = parse_bool_key("ospf.graceful_restart", value)?;
             }
             "grace_period" => {
                 let secs: u32 = value
@@ -5510,7 +5619,7 @@ fn apply_ospf_key(
                 cfg.ospf_grace_period = secs;
             }
             "graceful_restart_helper" => {
-                cfg.ospf_gr_helper = parse_bool(value);
+                cfg.ospf_gr_helper = parse_bool_key("ospf.graceful_restart_helper", value)?;
             }
             "helper_grace_cap" => {
                 let secs: u32 = value
@@ -5555,25 +5664,25 @@ fn apply_ospf_key(
             // LSDB into MPLS labels and let the kernel mirror install
             // the RFC 8660 encap routes. Off by default (fail closed).
             "sr_receive" => {
-                cfg.ospf_sr_receive = parse_bool(value);
+                cfg.ospf_sr_receive = parse_bool_key("ospf.sr_receive", value)?;
             }
             // RFC 9513 §5 reception (OSPFv3): project learned Locator
             // LSAs into the per-node SRv6 database and install the §5
             // locator routes. Off by default (fail closed — the
             // `sr_receive` counterpart on the v3 plane).
             "srv6_receive" => {
-                cfg.ospf_srv6_receive = parse_bool(value);
+                cfg.ospf_srv6_receive = parse_bool_key("ospf.srv6_receive", value)?;
             }
             // RFC 9513 §2: advertise the RFC 9259 SRH O-flag in the
             // SRv6 Capabilities TLV (OSPFv3).
             "srv6_o_flag" => {
-                cfg.ospf_srv6_o_flag = parse_bool(value);
+                cfg.ospf_srv6_o_flag = parse_bool_key("ospf.srv6_o_flag", value)?;
             }
             // RFC 8362 Extended-LSA mode (OSPFv3): originate the
             // Extended LSAs and use them for the SPF computation —
             // the `ExtendedLSASupport` knob of Appendix A.
             "extended_lsas" => {
-                cfg.ospf_extended_lsas = parse_bool(value);
+                cfg.ospf_extended_lsas = parse_bool_key("ospf.extended_lsas", value)?;
             }
             // RFC 8476 Node MSD limits (RFC 9352 §4 MSD types 41/42/
             // 44/45), advertised in the v3 RI LSA when set.
@@ -5622,7 +5731,9 @@ fn apply_ospf_key(
                     })?);
                 }
                 "type" => area.kind = Some(value.to_string()),
-                "no_summary" => area.no_summary = Some(parse_bool(value)),
+                "no_summary" => {
+                    area.no_summary = Some(parse_bool_key("ospf.area.no_summary", value)?)
+                }
                 "stub_metric" => {
                     area.stub_metric = Some(
                         value
@@ -5802,7 +5913,7 @@ fn apply_ospf_key(
                             .map_err(|_| format!("bad range_size '{value}'"))?,
                     );
                 }
-                "no_php" => ms.no_php = Some(parse_bool(value)),
+                "no_php" => ms.no_php = Some(parse_bool_key("srv6.no_php", value)?),
                 _ => {
                     return Err(format!(
                         "unknown [[ospf.mapping_server]] key '{key}' (typo protection; OSPF config fails closed)"
@@ -5823,8 +5934,8 @@ fn apply_ospf_key(
                             .map_err(|_| format!("bad sid '{value}'"))?,
                     );
                 }
-                "node" => sid.node = Some(parse_bool(value)),
-                "no_php" => sid.no_php = Some(parse_bool(value)),
+                "node" => sid.node = Some(parse_bool_key("srv6.sid.node", value)?),
+                "no_php" => sid.no_php = Some(parse_bool_key("srv6.sid.no_php", value)?),
                 _ => {
                     return Err(format!(
                         "unknown [[ospf.prefix_sid]] key '{key}' (typo protection; OSPF config fails closed)"
@@ -5852,7 +5963,7 @@ fn apply_ospf_key(
                             .map_err(|_| format!("bad metric '{value}'"))?,
                     );
                 }
-                "anycast" => loc.anycast = Some(parse_bool(value)),
+                "anycast" => loc.anycast = Some(parse_bool_key("srv6.locator.anycast", value)?),
                 "sid" => loc.sid = Some(value.to_string()),
                 "behavior" => {
                     loc.behavior = Some(
@@ -6437,12 +6548,14 @@ fn apply_peer_key(peer: &mut PeerSpec, key: &str, value: &str) -> Result<bool, S
         "tcp_ao_maclen" => {
             peer.tcp_ao_maclen = Some(value.parse().map_err(|_| "bad tcp_ao_maclen")?)
         }
-        "add_path" => peer.add_path = Some(parse_bool(value)),
+        "add_path" => peer.add_path = Some(parse_bool_key("add_path", value)?),
         "add_path_max_paths" => {
             peer.add_path_max_paths = Some(value.parse().map_err(|_| "bad add_path_max_paths")?)
         }
         "mp_families" => peer.mp_families = Some(parse_str_array(value)),
-        "default_ipv4_unicast" => peer.default_ipv4_unicast = Some(parse_bool(value)),
+        "default_ipv4_unicast" => {
+            peer.default_ipv4_unicast = Some(parse_bool_key("default_ipv4_unicast", value)?)
+        }
         "allow_local_as" => {
             peer.allow_local_as = Some(match value.trim() {
                 "any" | "allowas-any" => u32::MAX,
@@ -6453,14 +6566,22 @@ fn apply_peer_key(peer: &mut PeerSpec, key: &str, value: &str) -> Result<bool, S
                 })?,
             });
         }
-        "soft_reconfig_inbound" => peer.soft_reconfig_inbound = Some(parse_bool(value)),
-        "exchange_plane" => peer.exchange_plane = Some(parse_bool(value)),
+        "soft_reconfig_inbound" => {
+            peer.soft_reconfig_inbound = Some(parse_bool_key("soft_reconfig_inbound", value)?)
+        }
+        "exchange_plane" => peer.exchange_plane = Some(parse_bool_key("exchange_plane", value)?),
         "exchange_plane_policy_role" => {
             peer.exchange_plane_policy_role = Some(parse_exchange_plane_policy_role(value)?);
         }
-        "graceful_shutdown" => peer.graceful_shutdown = Some(parse_bool(value)),
-        "extended_next_hop" => peer.extended_next_hop = Some(parse_bool(value)),
-        "extended_message" => peer.extended_message = Some(parse_bool(value)),
+        "graceful_shutdown" => {
+            peer.graceful_shutdown = Some(parse_bool_key("graceful_shutdown", value)?)
+        }
+        "extended_next_hop" => {
+            peer.extended_next_hop = Some(parse_bool_key("extended_next_hop", value)?)
+        }
+        "extended_message" => {
+            peer.extended_message = Some(parse_bool_key("extended_message", value)?)
+        }
         "bgp_role" => peer.bgp_role = Some(parse_bgp_role_value(value)?),
         "hostname" => {
             peer.fqdn = Some((
@@ -6491,7 +6612,7 @@ fn apply_peer_key(peer: &mut PeerSpec, key: &str, value: &str) -> Result<bool, S
                 .unwrap_or((value.to_string(), String::new()));
             peer.fqdn = Some((h, d));
         }
-        "bfd_strict_mode" => peer.bfd_strict_mode = Some(parse_bool(value)),
+        "bfd_strict_mode" => peer.bfd_strict_mode = Some(parse_bool_key("bfd_strict_mode", value)?),
         "software_version" => peer.software_version = Some(value.to_string()),
         "software_version_encoding" => {
             peer.software_version_encoding = Some(parse_software_version_encoding(value)?);
@@ -6503,12 +6624,22 @@ fn apply_peer_key(peer: &mut PeerSpec, key: &str, value: &str) -> Result<bool, S
         "paths_limit_cease_subcode" => {
             peer.paths_limit_cease_subcode = Some(parse_paths_limit_cease_subcode(value)?);
         }
-        "link_local_next_hop" => peer.link_local_next_hop = Some(parse_bool(value)),
+        "link_local_next_hop" => {
+            peer.link_local_next_hop = Some(parse_bool_key("link_local_next_hop", value)?)
+        }
         "orf" => peer.orf = Some(parse_orf_entries(value)?),
         "orf_entries" => peer.orf_entries = Some(parse_orf_prefix_entries(value)?),
-        "gtsm" => peer.gtsm_hops = parse_gtsm(value),
+        "gtsm" => peer.gtsm_hops = parse_gtsm("peer.gtsm", value)?,
         "max_prefixes" => {
-            peer.max_prefixes = value.parse::<u32>().ok().filter(|&n| n > 0);
+            let n: u32 = value
+                .parse()
+                .map_err(|_| format!("bad max_prefixes '{value}' (expected an integer)"))?;
+            if n == 0 {
+                return Err(
+                    "bad max_prefixes '0' (must be >= 1; omit the key for no limit)".to_string(),
+                );
+            }
+            peer.max_prefixes = Some(n);
         }
         "max_prefix_action" => {
             peer.max_prefix_action = Some(parse_max_prefix_action(value)?.name().to_string());
@@ -6520,21 +6651,23 @@ fn apply_peer_key(peer: &mut PeerSpec, key: &str, value: &str) -> Result<bool, S
             peer.max_prefix_restart_time =
                 Some(value.parse().map_err(|_| "bad max_prefix_restart_time")?)
         }
-        "bfd" => peer.bfd = Some(parse_bool(value)),
-        "bfd_multihop" => peer.bfd_multihop = Some(parse_bool(value)),
+        "bfd" => peer.bfd = Some(parse_bool_key("bfd", value)?),
+        "bfd_multihop" => peer.bfd_multihop = Some(parse_bool_key("bfd_multihop", value)?),
         // RFC 4456 §3 route-reflector client flag. The local speaker's
         // route-reflector enabled flag and cluster id are router-wide
         // (the daemon owns the cluster id; the local speaker is one
         // route reflector), so the per-peer key only flips the client
         // membership for this session.
-        "route_reflector_client" => peer.route_reflector_client = Some(parse_bool(value)),
+        "route_reflector_client" => {
+            peer.route_reflector_client = Some(parse_bool_key("route_reflector_client", value)?)
+        }
         // FRR `neighbor X shutdown` / BIRD `disabled`: the peer is
         // administratively down. The daemon's connector stays passive
         // and the listener refuses inbound SYNs from this peer's
         // address. `shutdown = false` explicitly undoes a previously-
         // set shutdown (FRR `no neighbor X shutdown`, BIRD
         // `disabled no`).
-        "shutdown" => peer.shutdown = Some(parse_bool(value)),
+        "shutdown" => peer.shutdown = Some(parse_bool_key("shutdown", value)?),
         "import" => peer.import = Some(value.to_string()),
         "export" => peer.export = Some(value.to_string()),
         "import_filter" => peer.import_filter = Some(value.to_string()),
@@ -6607,6 +6740,17 @@ pub(crate) fn load_config_file(
     Ok(())
 }
 
+/// Parse a numeric CLI flag value, failing closed on a typo. The
+/// silent `unwrap_or(default)` predecessor turned `--hold-time 9O`
+/// into 90 and `--local-as 64S12` into AS 0 without a word — the
+/// flag surface now fails the same way the config-file surface does.
+fn cli_num<T: std::str::FromStr>(flag: &str, value: &str) -> Result<T, ExitCode> {
+    value.parse().map_err(|_| {
+        eprintln!("bad {flag} '{value}' (expected an integer)");
+        ExitCode::from(2)
+    })
+}
+
 pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
     let args: Vec<String> = std::env::args().collect();
     let mut cfg = DaemonConfig::with_defaults();
@@ -6638,11 +6782,11 @@ pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
                 i += 2;
             }
             "--local-as" if i + 1 < args.len() => {
-                cfg.local_as = args[i + 1].parse().unwrap_or(0);
+                cfg.local_as = cli_num("--local-as", &args[i + 1])?;
                 i += 2;
             }
             "--peer-as" if i + 1 < args.len() => {
-                cfg.peer_as = args[i + 1].parse().unwrap_or(0);
+                cfg.peer_as = cli_num("--peer-as", &args[i + 1])?;
                 i += 2;
             }
             "--router-id" if i + 1 < args.len() => {
@@ -6680,7 +6824,7 @@ pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
                 i += 2;
             }
             "--mrt-feed-cap" if i + 1 < args.len() => {
-                cfg.mrt_feed_cap = args[i + 1].parse().unwrap_or(0);
+                cfg.mrt_feed_cap = cli_num("--mrt-feed-cap", &args[i + 1])?;
                 i += 2;
             }
             "--labeled-network" if i + 1 < args.len() => {
@@ -6688,19 +6832,19 @@ pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
                 i += 2;
             }
             "--hold-time" if i + 1 < args.len() => {
-                cfg.hold_time = args[i + 1].parse().unwrap_or(90);
+                cfg.hold_time = cli_num("--hold-time", &args[i + 1])?;
                 i += 2;
             }
             "--graceful-restart" if i + 1 < args.len() => {
-                cfg.gr_restart_time = args[i + 1].parse().unwrap_or(120);
+                cfg.gr_restart_time = cli_num("--graceful-restart", &args[i + 1])?;
                 i += 2;
             }
             "--llgr" if i + 1 < args.len() => {
-                cfg.llgr_stale_time = args[i + 1].parse().unwrap_or(0);
+                cfg.llgr_stale_time = cli_num("--llgr", &args[i + 1])?;
                 i += 2;
             }
             "--llgr-max-stale" if i + 1 < args.len() => {
-                cfg.llgr_max_stale_time = args[i + 1].parse().unwrap_or(0);
+                cfg.llgr_max_stale_time = cli_num("--llgr-max-stale", &args[i + 1])?;
                 i += 2;
             }
             "--md5-key" if i + 1 < args.len() => {
@@ -6716,7 +6860,7 @@ pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
                 i += 2;
             }
             "--tcp-ao-maclen" if i + 1 < args.len() => {
-                cfg.tcp_ao_maclen = args[i + 1].parse().unwrap_or(0);
+                cfg.tcp_ao_maclen = cli_num("--tcp-ao-maclen", &args[i + 1])?;
                 i += 2;
             }
             "--bmp-target" if i + 1 < args.len() => {
@@ -6762,7 +6906,7 @@ pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
                 // FRR `neighbor X allowas-in` defaults to N=1 when
                 // no argument is given.
                 let n = match args.get(i + 1) {
-                    Some(v) if !v.starts_with("--") => v.parse().unwrap_or(1),
+                    Some(v) if !v.starts_with("--") => cli_num("--allow-local-as", v)?,
                     _ => 1,
                 };
                 cfg.allow_local_as = n;
@@ -6879,7 +7023,7 @@ pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
                 i += 1;
             }
             "--add-path-max" if i + 1 < args.len() => {
-                cfg.add_path_max_paths = args[i + 1].parse().unwrap_or(6);
+                cfg.add_path_max_paths = cli_num("--add-path-max", &args[i + 1])?;
                 i += 2;
             }
             "--mp-family" if i + 1 < args.len() => {
@@ -6895,19 +7039,36 @@ pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
                 i += 2;
             }
             "--gtsm" => {
-                // Bare --gtsm → single-hop (TTL=255). --gtsm N → multihop.
-                if i + 1 < args.len() {
-                    if let Ok(hops) = args[i + 1].parse::<u8>() {
-                        cfg.gtsm_hops = Some(hops);
-                        i += 2;
-                        continue;
+                // Bare --gtsm → single-hop (TTL=255). --gtsm N →
+                // multihop. A value that is present but does not
+                // parse is a typo, not an implicit single-hop — and
+                // 0/255 fall into `Gtsm::multihop`'s 1..=254 assert,
+                // so they are rejected here with a message instead of
+                // panicking at config build.
+                if i + 1 < args.len() && !args[i + 1].starts_with("--") {
+                    let hops: u8 = cli_num("--gtsm", &args[i + 1])?;
+                    if hops == 0 || hops == 255 {
+                        eprintln!(
+                            "bad --gtsm '{}' (a multihop hop count is 1..=254; \
+                             a bare --gtsm arms the single-hop filter)",
+                            args[i + 1]
+                        );
+                        return Err(ExitCode::from(2));
                     }
+                    cfg.gtsm_hops = Some(hops);
+                    i += 2;
+                    continue;
                 }
                 cfg.gtsm_hops = Some(1); // single-hop
                 i += 1;
             }
             "--max-prefixes" if i + 1 < args.len() => {
-                cfg.max_prefixes = args[i + 1].parse::<u32>().ok().filter(|&n| n > 0);
+                let n: u32 = cli_num("--max-prefixes", &args[i + 1])?;
+                if n == 0 {
+                    eprintln!("bad --max-prefixes '0' (must be >= 1; omit the flag for no limit)");
+                    return Err(ExitCode::from(2));
+                }
+                cfg.max_prefixes = Some(n);
                 i += 2;
             }
             "--max-prefix-action" if i + 1 < args.len() => {
@@ -6921,11 +7082,11 @@ pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
                 i += 2;
             }
             "--max-prefix-threshold" if i + 1 < args.len() => {
-                cfg.max_prefix_threshold = args[i + 1].parse().unwrap_or(75);
+                cfg.max_prefix_threshold = cli_num("--max-prefix-threshold", &args[i + 1])?;
                 i += 2;
             }
             "--max-prefix-restart-time" if i + 1 < args.len() => {
-                cfg.max_prefix_restart_time = args[i + 1].parse().unwrap_or(0);
+                cfg.max_prefix_restart_time = cli_num("--max-prefix-restart-time", &args[i + 1])?;
                 i += 2;
             }
             "--bfd" => {
@@ -6937,15 +7098,15 @@ pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
                 i += 1;
             }
             "--bfd-min-tx-ms" if i + 1 < args.len() => {
-                cfg.bfd_min_tx_ms = args[i + 1].parse().unwrap_or(100);
+                cfg.bfd_min_tx_ms = cli_num("--bfd-min-tx-ms", &args[i + 1])?;
                 i += 2;
             }
             "--bfd-min-rx-ms" if i + 1 < args.len() => {
-                cfg.bfd_min_rx_ms = args[i + 1].parse().unwrap_or(100);
+                cfg.bfd_min_rx_ms = cli_num("--bfd-min-rx-ms", &args[i + 1])?;
                 i += 2;
             }
             "--bfd-multiplier" if i + 1 < args.len() => {
-                cfg.bfd_multiplier = args[i + 1].parse().unwrap_or(3);
+                cfg.bfd_multiplier = cli_num("--bfd-multiplier", &args[i + 1])?;
                 i += 2;
             }
             "--protocol" if i + 1 < args.len() => {
@@ -6957,7 +7118,7 @@ pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
                 i += 2;
             }
             "--babel-port" if i + 1 < args.len() => {
-                cfg.babel_port = args[i + 1].parse().unwrap_or(6696);
+                cfg.babel_port = cli_num("--babel-port", &args[i + 1])?;
                 i += 2;
             }
             "--babel-key" if i + 1 < args.len() => {
@@ -6981,7 +7142,7 @@ pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
                 i += 1;
             }
             "--babel-pc-window" if i + 1 < args.len() => {
-                cfg.babel_pc_window = args[i + 1].parse().unwrap_or(0);
+                cfg.babel_pc_window = cli_num("--babel-pc-window", &args[i + 1])?;
                 i += 2;
             }
             // Repeatable: each --ospf-interface adds one interface; its
@@ -7015,22 +7176,21 @@ pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
                 i += 2;
             }
             "--ospf-hello-interval" if i + 1 < args.len() => {
-                cfg.ospf_hello_interval = args[i + 1].parse().unwrap_or(10);
+                cfg.ospf_hello_interval = cli_num("--ospf-hello-interval", &args[i + 1])?;
                 i += 2;
             }
             "--ospf-dead-interval" if i + 1 < args.len() => {
-                cfg.ospf_dead_interval = args[i + 1].parse().unwrap_or(40);
+                cfg.ospf_dead_interval = cli_num("--ospf-dead-interval", &args[i + 1])?;
                 i += 2;
             }
             // RFC 2328 Appendix B `RxmtInterval` (BIRD `rxmtint`, FRR
             // `retransmit-interval`). Whole seconds; the daemon multiplies
-            // by 1_000 at session-build time. A 0 s value falls back to
-            // the default 5 s — the same fail-safe the global TOML
-            // parser rejects as a typo, but the CLI parser keeps the
-            // historical "unwrap_or" pattern every other OSPF CLI flag
-            // uses here so a bad CLI value still starts the daemon.
+            // by 1_000 at session-build time. A 0 s value clamps up to
+            // the RFC's minimum of 1 s; a value that does not parse is
+            // a typo and fails the parse like every other flag.
             "--ospf-rxmt-interval" | "--ospf-retransmit-interval" if i + 1 < args.len() => {
-                cfg.ospf_rxmt_interval = args[i + 1].parse().unwrap_or(5).max(1);
+                cfg.ospf_rxmt_interval =
+                    cli_num::<u32>("--ospf-rxmt-interval", &args[i + 1])?.max(1);
                 i += 2;
             }
             // RFC 3623 graceful restart (restarting + helper sides).
@@ -7043,7 +7203,7 @@ pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
                 i += 1;
             }
             "--ospf-grace-period" if i + 1 < args.len() => {
-                cfg.ospf_grace_period = args[i + 1].parse().unwrap_or(120);
+                cfg.ospf_grace_period = cli_num("--ospf-grace-period", &args[i + 1])?;
                 i += 2;
             }
             "--ospf-no-gr-helper" => {
@@ -7051,7 +7211,7 @@ pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
                 i += 1;
             }
             "--ospf-helper-grace-cap" if i + 1 < args.len() => {
-                cfg.ospf_helper_grace_cap = args[i + 1].parse().unwrap_or(120);
+                cfg.ospf_helper_grace_cap = cli_num("--ospf-helper-grace-cap", &args[i + 1])?;
                 i += 2;
             }
             "--ospf-gr-state-file" if i + 1 < args.len() => {
@@ -7197,11 +7357,11 @@ pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
                 i += 1;
             }
             "--ldp-loop-hc-limit" if i + 1 < args.len() => {
-                cfg.ldp_loop_hc_limit = args[i + 1].parse().unwrap_or(32);
+                cfg.ldp_loop_hc_limit = cli_num("--ldp-loop-hc-limit", &args[i + 1])?;
                 i += 2;
             }
             "--ldp-loop-pv-limit" if i + 1 < args.len() => {
-                cfg.ldp_loop_pv_limit = args[i + 1].parse().unwrap_or(32);
+                cfg.ldp_loop_pv_limit = cli_num("--ldp-loop-pv-limit", &args[i + 1])?;
                 i += 2;
             }
             "--ldp-install-kernel" => {
@@ -7209,11 +7369,11 @@ pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
                 i += 1;
             }
             "--ldp-label-min" if i + 1 < args.len() => {
-                cfg.ldp_label_min = args[i + 1].parse().unwrap_or(16);
+                cfg.ldp_label_min = cli_num("--ldp-label-min", &args[i + 1])?;
                 i += 2;
             }
             "--ldp-label-max" if i + 1 < args.len() => {
-                cfg.ldp_label_max = args[i + 1].parse().unwrap_or(1048575);
+                cfg.ldp_label_max = cli_num("--ldp-label-max", &args[i + 1])?;
                 i += 2;
             }
             "--ldp-no-transit" => {
@@ -7225,19 +7385,19 @@ pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
                 i += 1;
             }
             "--ldp-port" if i + 1 < args.len() => {
-                cfg.ldp_port = args[i + 1].parse().unwrap_or(646);
+                cfg.ldp_port = cli_num("--ldp-port", &args[i + 1])?;
                 i += 2;
             }
             "--ldp-keepalive" if i + 1 < args.len() => {
-                cfg.ldp_keepalive_time = args[i + 1].parse().unwrap_or(15);
+                cfg.ldp_keepalive_time = cli_num("--ldp-keepalive", &args[i + 1])?;
                 i += 2;
             }
             "--ldp-link-hold" if i + 1 < args.len() => {
-                cfg.ldp_link_hold = args[i + 1].parse().unwrap_or(15);
+                cfg.ldp_link_hold = cli_num("--ldp-link-hold", &args[i + 1])?;
                 i += 2;
             }
             "--ldp-targeted-hold" if i + 1 < args.len() => {
-                cfg.ldp_targeted_hold = args[i + 1].parse().unwrap_or(45);
+                cfg.ldp_targeted_hold = cli_num("--ldp-targeted-hold", &args[i + 1])?;
                 i += 2;
             }
             "--ldp-interface" if i + 1 < args.len() => {
@@ -7314,11 +7474,12 @@ pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
                 i += 2;
             }
             "--shutdown-drain-rate" if i + 1 < args.len() => {
-                cfg.shutdown_drain_rate_per_sec = args[i + 1].parse().unwrap_or(50);
+                cfg.shutdown_drain_rate_per_sec = cli_num("--shutdown-drain-rate", &args[i + 1])?;
                 i += 2;
             }
             "--shutdown-drain-max-wait" if i + 1 < args.len() => {
-                cfg.shutdown_drain_max_wait_secs = args[i + 1].parse().unwrap_or(600);
+                cfg.shutdown_drain_max_wait_secs =
+                    cli_num("--shutdown-drain-max-wait", &args[i + 1])?;
                 i += 2;
             }
             // Logging configuration. The CLI flags merge

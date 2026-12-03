@@ -344,7 +344,8 @@ client on Windows.
 
 `--user NAME` and `--group NAME` (names or numeric ids) drop privileges
 after the privileged work is done: bind the listener, arm TCP-MD5,
-TCP-AO and GTSM, bind OSPF raw sockets. The daemon then clears
+TCP-AO and GTSM, bind OSPF raw sockets, bind the Babel unicast and
+multicast sockets. The daemon then clears
 supplementary groups, calls `setgid` and calls `setuid`, and logs
 `daemon: privileges dropped (uid=… gid=…)`. A failed drop is fatal — the
 process never keeps running as root by accident. This is why port 179
