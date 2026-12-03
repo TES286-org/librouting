@@ -111,6 +111,19 @@ pub(super) fn detect_dialect(text: &str) -> Option<Dialect> {
         if line.starts_with("include") && line.contains(".lr") {
             return Some(Dialect::Lr);
         }
+        // The protocol-set top-level keys are lr's signature and are
+        // semicolon-terminated with no body: `protocol bgp;`,
+        // `protocol "bgp,ospf";`, `protocols [bgp, ospf];`. A BIRD
+        // protocol stanza always opens a `{ … }` body, so the bare
+        // `;` spelling cannot be BIRD — without this arm, a `.lr`
+        // file led by `protocol bgp;` (a form the grammar and the
+        // shipped template document) was detected as BIRD, and the
+        // BIRD reader dropped the statement silently: the daemon
+        // started from an emptied config with only a generic
+        // defaults-applied warning.
+        if lr_protocol_set_statement(line) {
+            return Some(Dialect::Lr);
+        }
     }
     for raw in text.lines() {
         let line = raw.trim_start();
@@ -200,6 +213,23 @@ fn lr_block_header(line: &str) -> bool {
     // `{` opens a bare block; `"` opens an identity argument. An `=`
     // means this is a TOML assignment (`peer = "x"`) — not ours.
     rest.starts_with('{') || rest.starts_with('"')
+}
+
+/// Recognise the lr protocol-set top-level statement: `protocol
+/// <names>;` or `protocols [<list>];` — semicolon-terminated, no `{`
+/// body. BIRD protocol definitions always open a `{ … }` body and TOML
+/// assignments carry `=` and no `;`, so the spelling is unambiguously
+/// the native dialect's.
+fn lr_protocol_set_statement(line: &str) -> bool {
+    let is_protocol = line == "protocol" || line.starts_with("protocol ");
+    let is_protocols = line == "protocols" || line.starts_with("protocols ");
+    if !is_protocol && !is_protocols {
+        return false;
+    }
+    // A BIRD stanza opens a body; the lr key never does. TOML
+    // assignments (`protocol = "bgp"`) are excluded by the `=`.
+    let trimmed = line.trim_end();
+    !trimmed.contains('{') && !trimmed.contains('=') && trimmed.ends_with(';')
 }
 
 /// Load a native BIRD/FRR config: parse the dialect, render the
@@ -330,6 +360,39 @@ mod tests {
     #[test]
     fn detects_toml_peer_tables() {
         let text = "[[peer]]\nremote = \"192.0.2.2:179\"\npeer_as = 64513\n";
+        assert_eq!(detect_dialect(text), Some(Dialect::Toml));
+    }
+
+    /// The protocol-set top-level keys are lr's signature: a `.lr`
+    /// file led by `protocol bgp;` is the native dialect, not a BIRD
+    /// file whose reader silently drops the statement and every weak
+    /// block that follows it.
+    #[test]
+    fn detects_lr_by_protocol_set_statement() {
+        // The three documented spellings, each over otherwise-weak
+        // blocks a `.lr` file may consist of.
+        let plain = "protocol bgp;\nlogging { level info; }\n";
+        let quoted = "protocol \"bgp,ospf\";\nsafety { rfc8212 true; }\n";
+        let list = "protocols [bgp, ospf];\nlogging { level info; }\n";
+        assert_eq!(detect_dialect(plain), Some(Dialect::Lr));
+        assert_eq!(detect_dialect(quoted), Some(Dialect::Lr));
+        assert_eq!(detect_dialect(list), Some(Dialect::Lr));
+    }
+
+    /// A BIRD protocol stanza opens a `{ … }` body, so the body form
+    /// keeps its BIRD reading — with or without a name.
+    #[test]
+    fn bird_protocol_stanza_keeps_bird_reading() {
+        let named = "protocol bgp uplink {\n    local as 64512;\n}\n";
+        let unnamed = "protocol bgp {\n    local as 64512;\n}\n";
+        assert_eq!(detect_dialect(named), Some(Dialect::Bird));
+        assert_eq!(detect_dialect(unnamed), Some(Dialect::Bird));
+    }
+
+    /// A TOML `protocol = "bgp"` assignment keeps its TOML reading.
+    #[test]
+    fn toml_protocol_assignment_keeps_toml_reading() {
+        let text = "protocol = \"bgp\"\nlocal_as = 64512\n";
         assert_eq!(detect_dialect(text), Some(Dialect::Toml));
     }
 
