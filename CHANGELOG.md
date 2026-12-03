@@ -95,6 +95,16 @@ The comment now describes the branch as what it is: a representation
 of what a non-conformant speaker sent, kept for MRT replay and packet
 capture.
 
+Two surfaces the `set_tag` key landed without: the exchange-plane
+policy digest lists it (`canonical_policy_lines`, so two sessions
+reporting the same digest announce the same effective map content),
+and the FRR converter's redistribute allow-list gate treats `set tag`
+as a set clause — a `redistribute ... route-map` whose map carries
+only the tag rewrite is noted as unmappable instead of being silently
+flattened to a prefix allow-list that drops the action. A router-level
+test pins the RFC 9234 §5 rule-3 marking end to end, and a `.lr`
+round-trip test pins the `set_tag` emitter.
+
 ### Fixed — inbound BGP updates are validated before they reach the RIB
 (issue #101)
 

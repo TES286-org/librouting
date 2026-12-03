@@ -1885,6 +1885,36 @@ fn frr_redistribute_route_map_with_set_clauses_is_unmapped() {
 }
 
 #[test]
+fn frr_redistribute_route_map_with_set_tag_is_unmapped() {
+    // `set tag N` is a set clause too: the tag action would be
+    // silently dropped by an allow-list flattening, so the converter
+    // must refuse the translation the same way it refuses
+    // local-preference / MED / next-hop rewrites.
+    let dsl = render(translate_frr(
+        "router bgp 64512\n\
+             address-family ipv4 unicast\n\
+              redistribute ospf route-map RM-TAG\n\
+             exit-address-family\n\
+             !\n\
+             route-map RM-TAG permit 10\n\
+              match ip address prefix-list PL-ALLOWED\n\
+              set tag 42\n\
+             !\n\
+             ip prefix-list PL-ALLOWED permit 10.0.0.0/8 le 32\n",
+    ));
+    let cfg = roundtrip(&dsl);
+    assert_eq!(cfg.redistributes.len(), 1);
+    assert!(
+        cfg.redistributes[0].allow.is_empty(),
+        "a set-tag route-map must NOT populate the allow list"
+    );
+    assert!(
+        dsl.contains("route-map RM-TAG cannot be translated") && dsl.contains("set clauses"),
+        "expected the set-clauses unmapped note for set tag, got:\n{dsl}"
+    );
+}
+
+#[test]
 fn frr_redistribute_route_map_with_ge_qualifier_is_unmapped() {
     // FRR's `permit PREFIX ge G` is a stricter-than-containment match
     // (prefix length >= G AND inside the network). Flattening it onto
