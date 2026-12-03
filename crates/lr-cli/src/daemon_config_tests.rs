@@ -3936,3 +3936,38 @@ fn dsl_numeric_and_bool_typos_fail_closed() {
         crate::config_dsl::parse_dsl_text("bgp { max_prefixes 0; }", None, &mut cfg).unwrap_err();
     assert!(err.contains("must be >= 1"), "{err}");
 }
+
+// RFC 4271 §4.2: a proposed Hold Time is zero or at least three
+// seconds. A configured 1–2 previously passed the load and every peer
+// refused the session with Unacceptable Hold Time — a wire decode the
+// operator never sees. The load fails at the source instead.
+#[test]
+fn hold_time_below_three_fails_the_load() {
+    let mut cfg = DaemonConfig::with_defaults();
+    let err = parse_toml_subset("[bgp]\nhold_time = 2\n", &mut cfg)
+        .and_then(|_| cfg.finalize())
+        .err()
+        .expect("hold_time 2 must fail the load");
+    assert!(err.contains("bad hold_time 2"), "{err}");
+
+    // A per-peer override takes the same gate.
+    let mut cfg = DaemonConfig::with_defaults();
+    let err = parse_toml_subset(
+        "[[peer]]\nname = \"x\"\nremote = \"127.0.0.1:179\"\nhold_time = 1\n",
+        &mut cfg,
+    )
+    .and_then(|_| cfg.finalize())
+    .err()
+    .expect("peer hold_time 1 must fail the load");
+    assert!(err.contains("bad hold_time 1"), "{err}");
+
+    // 0 (keepalives off) and 3 (the floor) stay valid spellings.
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset("[bgp]\nhold_time = 0\n", &mut cfg)
+        .and_then(|_| cfg.finalize())
+        .expect("hold_time 0 is the RFC 4271 no-keepalive form");
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset("[bgp]\nhold_time = 3\n", &mut cfg)
+        .and_then(|_| cfg.finalize())
+        .expect("hold_time 3 is the RFC 4271 floor");
+}

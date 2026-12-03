@@ -1306,7 +1306,7 @@ pub(crate) struct DaemonConfig {
     /// FRR `bgp allow-local-as [N]`: router-wide default for the
     /// per-peer `allow_local_as` knob. `0` (the default) rejects any
     /// occurrence of the local AS in a received AS_PATH (RFC 4271
-    /// §9.1.2.15). `N > 0` admits up to N occurrences (FRR
+    /// §9.1.2). `N > 0` admits up to N occurrences (FRR
     /// `allowas-in N`); `u32::MAX` admits any number (FRR
     /// `allowas-any`). Per-peer overrides via `[peer] allow_local_as`.
     pub allow_local_as: u32,
@@ -2099,6 +2099,31 @@ impl DaemonConfig {
         self.finalize_shutdown()?;
         self.finalize_paths_limit()?;
         self.finalize_exchange_plane()?;
+        self.finalize_hold_time()?;
+        Ok(())
+    }
+
+    /// RFC 4271 §4.2: a proposed Hold Time must be zero or at least
+    /// three seconds. The FSM already rejects a received OPEN that
+    /// proposes 1–2 (Unacceptable Hold Time), but a locally configured
+    /// 1–2 proposed the value anyway and every peer refused the
+    /// session with a NOTIFICATION the operator could only decode by
+    /// reading the wire. Fail the load at the source instead — the
+    /// global `hold_time` and every per-peer override.
+    fn finalize_hold_time(&mut self) -> Result<(), String> {
+        let bad = |where_: &str, v: u16| {
+            format!("bad hold_time {v} in {where_} (RFC 4271 §4.2: zero or at least 3 seconds)")
+        };
+        if self.hold_time != 0 && self.hold_time < 3 {
+            return Err(bad("[bgp]", self.hold_time));
+        }
+        for peer in &self.peers {
+            if let Some(v) = peer.hold_time {
+                if v != 0 && v < 3 {
+                    return Err(bad(&format!("peer '{}'", peer.label()), v));
+                }
+            }
+        }
         Ok(())
     }
 
