@@ -2618,14 +2618,22 @@ impl Ospf3Daemon {
                         // in Apad (§2.3). A packet whose trailer is
                         // missing, malformed, fails the MAC check or
                         // fails the anti-replay check is dropped here —
-                        // the LSDB never sees it. The debug-level drop
-                        // log mirrors the v2 daemon's pattern: a
+                        // the LSDB never sees it. The verified slice
+                        // excludes the trailer (the OSPF length field
+                        // counts header + body only), so the session's
+                        // streaming decoder never sees trailer bytes as
+                        // the next frame's header — the v2 counterpart
+                        // of the strip is
+                        // `authenticated_ospf_packet`. The debug-level
+                        // drop log mirrors the v2 daemon's pattern: a
                         // misconfigured peer could flood the log, so a
                         // `warn`-level drop is reserved for the first
                         // drop on a session (a future increment); the
                         // `LR_OSPF_DEBUG` trace is the operator's
                         // per-packet view.
-                        if !verify_ospf_v3_auth(&mut self.auth, ospf, src.octets()) {
+                        let Some(authed) =
+                            authenticated_ospf_v3_packet(&mut self.auth, ospf, src.octets())
+                        else {
                             if ospf_debug_enabled() {
                                 log_debug!(
                                     Component::Ospfv3,
@@ -2633,16 +2641,39 @@ impl Ospf3Daemon {
                                 );
                             }
                             continue;
-                        }
-                        if ospf.get(1).copied() == Some(OspfPacketType::Hello as u8)
-                            && ospf.len() >= 12
+                        };
+                        if authed.get(1).copied() == Some(OspfPacketType::Hello as u8)
+                            && authed.len() >= 12
                         {
                             let hello_rid =
-                                u32::from_be_bytes([ospf[4], ospf[5], ospf[6], ospf[7]]);
+                                u32::from_be_bytes([authed[4], authed[5], authed[6], authed[7]]);
                             let hello_area =
-                                u32::from_be_bytes([ospf[8], ospf[9], ospf[10], ospf[11]]);
+                                u32::from_be_bytes([authed[8], authed[9], authed[10], authed[11]]);
                             if hello_rid != self.router_id.as_u32() && hello_area == iface.area {
-                                if let Some(body) = parse_hello_body_v3(ospf) {
+                                if let Some(body) = parse_hello_body_v3(authed) {
+                                    // RFC 5340 Appendix C.3: the
+                                    // HelloInterval and RouterDeadInterval
+                                    // must match the receiving interface —
+                                    // see `v3_hello_intervals_match`.
+                                    if !v3_hello_intervals_match(
+                                        &body,
+                                        iface.hello_interval,
+                                        iface.dead_interval,
+                                    ) {
+                                        log_warn!(
+                                            Component::Ospfv3,
+                                            "ospf3 hello: dropping packet from {} on {} \
+                                             (hello interval {}s != {}s or dead interval \
+                                             {}s != {}s)",
+                                            fmt_rid(hello_rid),
+                                            iface.name,
+                                            body.hello_interval,
+                                            iface.hello_interval,
+                                            body.dead_interval,
+                                            iface.dead_interval.min(u32::from(u16::MAX)),
+                                        );
+                                        continue;
+                                    }
                                     iface.track_hello(
                                         hello_rid,
                                         src,
@@ -2662,7 +2693,7 @@ impl Ospf3Daemon {
                                 }
                             }
                         }
-                        datagrams.push((iface.interface_id, iface.area, ospf.to_vec(), src));
+                        datagrams.push((iface.interface_id, iface.area, authed.to_vec(), src));
                     }
                     Ok(None) => break,
                     Err(e) => {
@@ -4425,6 +4456,19 @@ fn fmt_rid(rid: u32) -> String {
     RouterId::from_u32(rid).to_string()
 }
 
+/// RFC 5340 Appendix C.3: all routers attached to a link must agree on
+/// its HelloInterval and RouterDeadInterval. A mismatch drops the
+/// Hello before the neighbor table or the session FSM sees it (the
+/// same receive-boundary rule the v2 daemon enforces per RFC 2328
+/// §10.5; FRR ospf6d applies it on v3). The transmitted dead interval
+/// is clamped to the u16 wire field, so the comparison clamps the
+/// configured value the same way — an interval above 65535 s could
+/// never arrive as itself.
+fn v3_hello_intervals_match(body: &HelloBody, hello_interval: u16, dead_interval: u32) -> bool {
+    body.hello_interval == hello_interval
+        && body.dead_interval == dead_interval.min(u32::from(u16::MAX))
+}
+
 // ---------------------------------------------------------------------------
 // RFC 7166 OSPFv3 authentication trailer — daemon wiring
 // ---------------------------------------------------------------------------
@@ -4512,13 +4556,14 @@ fn apply_ospf_v3_auth(
 }
 
 /// Verify a received OSPFv3 packet's authentication trailer (RFC 7166
-/// §4.5). Returns `true` when the strategy is `None` (NullAuth — every
-/// packet is accepted, matching RFC 5340's unauthenticated default) or
-/// when the trailer is present, the SA ID matches, the MAC verifies
-/// and the anti-replay sequence number is strictly greater than the
-/// last-seen value (RFC 7166 §4.6). Returns `false` when the strategy
-/// is `Crypto` and the trailer is missing, malformed, the SA ID
-/// differs, the MAC mismatch, or the anti-replay check fails.
+/// §4.5) and return the authenticated OSPF packet — the bytes the
+/// session codec must decode.
+///
+/// Returns the whole input under the `None` strategy (NullAuth — every
+/// packet is accepted, matching RFC 5340's unauthenticated default).
+/// Under `Crypto`, returns `None` when the trailer is missing,
+/// malformed, the SA ID differs, the MAC mismatch, or the anti-replay
+/// check fails; otherwise returns the packet without the trailer.
 ///
 /// `bytes` is the full datagram (OSPFv3 packet + trailer) as the raw
 /// socket delivered it; `source_v6` is the IPv6 source address the
@@ -4526,20 +4571,28 @@ fn apply_ospf_v3_auth(
 /// RFC 7166 §2.3/§4.5). The OSPF length at offset 2..4 covers the
 /// body only — the trailer sits *after* that length, so the split is
 /// `bytes[..ospf_len]` (packet) and `bytes[ospf_len..]` (trailer).
-fn verify_ospf_v3_auth(auth: &mut OspfV3AuthState, bytes: &[u8], source_v6: [u8; 16]) -> bool {
+/// The returned slice is `bytes[..ospf_len]`: the session's streaming
+/// decoder reads its next-frame length from the first bytes it sees,
+/// so feeding the trailer would desynchronize the frame boundary.
+fn authenticated_ospf_v3_packet<'a>(
+    auth: &mut OspfV3AuthState,
+    bytes: &'a [u8],
+    source_v6: [u8; 16],
+) -> Option<&'a [u8]> {
     match auth {
-        OspfV3AuthState::None => true,
+        OspfV3AuthState::None => Some(bytes),
         OspfV3AuthState::Crypto(arc) => {
             if bytes.len() < lr_ospf::packet::OspfHeader::LEN_V3 {
-                return false;
+                return None;
             }
             let ospf_len = u16::from_be_bytes([bytes[2], bytes[3]]) as usize;
             if ospf_len < lr_ospf::packet::OspfHeader::LEN_V3 || ospf_len > bytes.len() {
-                return false;
+                return None;
             }
             let (packet, trailer) = bytes.split_at(ospf_len);
             let mut ca = arc.lock().unwrap();
             ca.verify_with_source(packet, &[], trailer, source_v6)
+                .then_some(packet)
         }
     }
 }
