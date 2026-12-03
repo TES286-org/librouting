@@ -1148,7 +1148,19 @@ impl BgpPeer {
         if let Some(as4) = asn4::peer_as4(&caps) {
             peer_as = Asn(as4);
         }
-        if peer_as != self.cfg.peer_as && !self.cfg.confederation_member {
+        // RFC 5065 §4: a member uses its Member-AS in every transaction
+        // with a peer in the same confederation, so a confederation
+        // session accepts any configured member AS but still rejects an
+        // AS outside the confederation. The old check skipped the OPEN
+        // identity check entirely whenever `confederation_member` was
+        // set, which let an arbitrary peer impersonate a member.
+        let confederation_peer = self.cfg.confederation_member
+            && self
+                .cfg
+                .confederation
+                .as_ref()
+                .is_some_and(|confederation| confederation.contains(peer_as.0));
+        if peer_as != self.cfg.peer_as && !confederation_peer {
             self.enqueue_notification(BgpErrorCode::Open, 2);
             return (BgpState::Idle, vec![BgpAction::Close]);
         }

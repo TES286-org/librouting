@@ -158,6 +158,51 @@ fn open_with_4byte_asn_capability() {
     assert_eq!(as16, 23456); // AS_TRANS
 }
 
+/// RFC 5065 §4: a confederation session accepts another Member-AS from
+/// the local confederation, but an AS outside the confederation is still
+/// a Bad Peer AS.
+#[test]
+fn confederation_peer_as_is_checked_against_the_member_list() {
+    use crate::role::ConfederationConfig;
+
+    let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    cfg.confederation_member = true;
+    cfg.confederation = Some(ConfederationConfig::new(vec![64512, 64513, 64514]));
+    let mut peer = BgpPeer::new(cfg);
+    peer.step(BgpEvent::ManualStart);
+    peer.step(BgpEvent::TransportOpen);
+    let _ = peer.drain_outgoing();
+    peer.step(BgpEvent::Message(BgpMessage::Open(Open::new(
+        Asn(64514),
+        90,
+        RouterId::from_v4([10, 0, 0, 9]),
+    ))));
+    assert_eq!(
+        peer.state(),
+        BgpState::OpenConfirm,
+        "a Member-AS from the same confederation must be accepted"
+    );
+
+    let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    cfg.confederation_member = true;
+    cfg.confederation = Some(ConfederationConfig::new(vec![64512, 64513, 64514]));
+    let mut peer = BgpPeer::new(cfg);
+    peer.step(BgpEvent::ManualStart);
+    peer.step(BgpEvent::TransportOpen);
+    let _ = peer.drain_outgoing();
+    peer.step(BgpEvent::Message(BgpMessage::Open(Open::new(
+        Asn(65000),
+        90,
+        RouterId::from_v4([10, 0, 0, 9]),
+    ))));
+    assert_eq!(peer.state(), BgpState::Idle);
+    assert_eq!(
+        notification_code_subcode(&peer.drain_outgoing()),
+        Some((2, 2)),
+        "an AS outside the confederation is a Bad Peer AS"
+    );
+}
+
 #[test]
 fn reset_clears_state() {
     let mut p = BgpPeer::new(PeerConfig::new(
