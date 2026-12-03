@@ -6652,6 +6652,18 @@ fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> ExitCode {
     let running = Arc::clone(&runtime.running);
     let ticker = match &host {
         None => {
+            // Privileged work is done: every interface's UDP unicast
+            // and multicast sockets were bound (and the groups joined)
+            // in `resolve_babel_interfaces` above. Standalone: drop
+            // root, then create the management socket as the reduced
+            // user — the same shape as the BGP, OSPF and LDP
+            // standalone arms. Embedded: the supervisor does the drop
+            // before releasing this engine's startup gate. The drop is
+            // a no-op when `--user` is unset.
+            if let Err(e) = do_privdrop(cfg) {
+                log_error!(Component::Daemon, "{e}");
+                return ExitCode::from(1);
+            }
             if let Err(e) = spawn_api(cfg, &runtime) {
                 log_warn!(Component::Daemon, "{}", e);
                 return ExitCode::from(1);
