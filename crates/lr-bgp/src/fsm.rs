@@ -1148,7 +1148,19 @@ impl BgpPeer {
         if let Some(as4) = asn4::peer_as4(&caps) {
             peer_as = Asn(as4);
         }
-        if peer_as != self.cfg.peer_as && !self.cfg.confederation_member {
+        // RFC 5065 §4: a member uses its Member-AS in every transaction
+        // with a peer in the same confederation, so a confederation
+        // session accepts any configured member AS but still rejects an
+        // AS outside the confederation. The old check skipped the OPEN
+        // identity check entirely whenever `confederation_member` was
+        // set, which let an arbitrary peer impersonate a member.
+        let confederation_peer = self.cfg.confederation_member
+            && self
+                .cfg
+                .confederation
+                .as_ref()
+                .is_some_and(|confederation| confederation.contains(peer_as.0));
+        if peer_as != self.cfg.peer_as && !confederation_peer {
             self.enqueue_notification(BgpErrorCode::Open, 2);
             return (BgpState::Idle, vec![BgpAction::Close]);
         }
@@ -2098,6 +2110,62 @@ impl BgpPeer {
         // ATOMIC_AGGREGATE with a body, a malformed AS4_PATH).
         for ty in discard {
             normalized.remove(ty);
+        }
+
+        // The codec maps a wire-received private code point to
+        // `AttrType::Other(code)`, but the generic `Attributes` bag is
+        // keyed by the raw byte: converting it back to `PathAttributes`
+        // would revive the matching `Lr*` typed variant and let a peer
+        // forge the IGP metric, the MPLS label stack or another private
+        // field. Drop those attributes before the bag conversion. The
+        // encoder strips the same code points, so nothing is forwarded.
+        let forged_private: Vec<AttrType> = normalized
+            .iter()
+            .filter_map(|a| match a.attr_type {
+                AttrType::Other(code) if crate::path::is_private_codepoint(code) => {
+                    Some(a.attr_type)
+                }
+                _ => None,
+            })
+            .collect();
+        for ty in forged_private {
+            normalized.remove(ty);
+        }
+
+        // Route-reflection loop detection (RFC 4456 §8). A route that
+        // carries the local BGP Identifier as ORIGINATOR_ID, or a
+        // CLUSTER_LIST that already contains the local cluster id,
+        // has looped back and must not be installed. The routes the
+        // UPDATE advertises are withdrawn instead, so a reflection
+        // loop cannot keep a stale path alive.
+        if normalized
+            .originator_id()
+            .is_some_and(|originator| originator.0 == self.cfg.local_bgp_id)
+        {
+            actions.extend(self.treat_as_withdraw_actions(
+                u,
+                &mp_reach,
+                "ORIGINATOR_ID matches the local BGP Identifier (RFC 4456 §8)",
+            ));
+            return (actions, None);
+        }
+        if self.cfg.route_reflector.enabled {
+            let local_cluster = self
+                .cfg
+                .route_reflector
+                .effective_cluster_id(self.cfg.local_bgp_id);
+            let local_cluster = RouterId::from_v4(local_cluster.to_v4_bytes());
+            if normalized
+                .cluster_list()
+                .is_some_and(|list| list.contains(local_cluster))
+            {
+                actions.extend(self.treat_as_withdraw_actions(
+                    u,
+                    &mp_reach,
+                    "CLUSTER_LIST contains the local cluster id (RFC 4456 §8)",
+                ));
+                return (actions, None);
+            }
         }
 
         // Exchange plane ingress (feature `exchange-plane`): take

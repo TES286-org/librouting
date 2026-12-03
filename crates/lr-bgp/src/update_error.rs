@@ -85,7 +85,8 @@ const fn expected_flags(ty: AttrType) -> Option<(bool, bool)> {
         | AttrType::ClusterList
         | AttrType::MpReachNlri
         | AttrType::MpUnreachNlri
-        | AttrType::Aigp => Some((true, false)),
+        | AttrType::Aigp
+        | AttrType::BgpLsAttribute => Some((true, false)),
         // Optional, transitive.
         AttrType::Aggregator
         | AttrType::Communities
@@ -95,7 +96,6 @@ const fn expected_flags(ty: AttrType) -> Option<(bool, bool)> {
         | AttrType::PmsiTunnel
         | AttrType::TunnelEncap
         | AttrType::TrafficEngineering
-        | AttrType::BgpLsAttribute
         | AttrType::LargeCommunities
         | AttrType::Otc => Some((true, true)),
         _ => None,
@@ -480,6 +480,44 @@ mod tests {
             ),
             UpdateVerdict::Withdraw(_)
         ));
+    }
+
+    /// RFC 7752 §3.3 defines the BGP-LS Attribute (type 29) as optional
+    /// non-transitive. A compliant UPDATE must pass the flag check, and
+    /// the optional-transitive form must be rejected as a flag conflict.
+    #[test]
+    fn bgp_ls_attribute_is_optional_non_transitive() {
+        let mut attrs = valid_announcement(true);
+        attrs.insert(attr(AttrType::BgpLsAttribute, ONT, &[0]));
+        let u = update(attrs, &[203]);
+        assert_eq!(
+            validate_update(
+                &u,
+                &UpdateSession {
+                    internal: false,
+                    asn4: true
+                }
+            ),
+            UpdateVerdict::Discard(vec![]),
+            "a compliant BGP-LS Attribute must not be treated as withdrawn"
+        );
+
+        let mut attrs = valid_announcement(true);
+        attrs.insert(attr(AttrType::BgpLsAttribute, OT, &[0]));
+        let u = update(attrs, &[203]);
+        assert!(
+            matches!(
+                validate_update(
+                    &u,
+                    &UpdateSession {
+                        internal: false,
+                        asn4: true
+                    }
+                ),
+                UpdateVerdict::Withdraw(_)
+            ),
+            "the optional-transitive form conflicts with RFC 7752 §3.3"
+        );
     }
 
     #[test]

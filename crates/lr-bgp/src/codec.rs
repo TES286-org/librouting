@@ -492,19 +492,6 @@ fn decode_nlri_set(bytes: &[u8], add_path: bool) -> Result<Vec<Nlri>, String> {
     Ok(out)
 }
 
-/// Whether `code` is one of the librouting-private internal code points
-/// that must never be decoded into the matching `AttrType::Lr*` variant
-/// (see [`crate::path::AttrType`]). The list is the mirror of the
-/// encode-side skip list in `encode_update`: 243-255 minus 248 (never
-/// assigned) and minus 251 (the exchange-plane wire attribute, which is
-/// legitimately carried as `Other(251)` and preserved end-to-end).
-fn is_private_codepoint(code: u8) -> bool {
-    matches!(
-        code,
-        243..=247 | 249 | 250 | 252..=255
-    )
-}
-
 /// Map a Withdrawn Routes / NLRI syntax error to the RFC 4271 §6.3
 /// Invalid Network Field NOTIFICATION. The reason text rides the Data
 /// field for diagnostics; RFC 4271 leaves that field's content
@@ -569,7 +556,7 @@ fn decode_path_attributes(bytes: &[u8]) -> Result<PathAttributes, BgpError> {
             // (forwarded, never interpreted). Without this the forged
             // tag would steer the RFC 4271 §9.1.2.2 step (g)/(h)
             // tiebreaks and the policy DSL's private fields.
-            attr_type: if is_private_codepoint(ty_byte) {
+            attr_type: if crate::path::is_private_codepoint(ty_byte) {
                 AttrType::Other(ty_byte)
             } else {
                 AttrType::from_u8(ty_byte)

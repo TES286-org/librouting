@@ -457,6 +457,16 @@ impl AttrType {
     }
 }
 
+/// Whether `code` is one of the librouting-private internal code points
+/// that must never be decoded into the matching [`AttrType::Lr*`]
+/// variant (see [`AttrType`]). The list is the mirror of the
+/// encode-side skip list in `encode_update`: 243-255 minus 248 (never
+/// assigned) and minus 251 (the exchange-plane wire attribute, which is
+/// legitimately carried as `Other(251)` and preserved end-to-end).
+pub(crate) const fn is_private_codepoint(code: u8) -> bool {
+    matches!(code, 243..=247 | 249 | 250 | 252..=255)
+}
+
 /// A parsed path attribute with type and flags plus raw value bytes.
 /// Decoders for individual attributes live in the `well_known`, `as_path`,
 /// `communities`, `mp_nlri` modules and accept the raw value bytes.

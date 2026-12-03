@@ -10,6 +10,53 @@ fn make_peer_pair() -> (BgpPeer, BgpPeer) {
     (BgpPeer::new(cfg1), BgpPeer::new(cfg2))
 }
 
+fn make_ibgp_pair() -> (BgpPeer, BgpPeer) {
+    let cfg1 = PeerConfig::new(Asn(64512), Asn(64512), RouterId::from_v4([10, 0, 0, 1]));
+    let cfg2 = PeerConfig::new(Asn(64512), Asn(64512), RouterId::from_v4([10, 0, 0, 2]));
+    (BgpPeer::new(cfg1), BgpPeer::new(cfg2))
+}
+
+/// One valid IPv4 announcement carrying the optional RR loop-detection
+/// attributes (RFC 4456 §8) when supplied.
+fn rr_update(originator: Option<[u8; 4]>, clusters: &[[u8; 4]]) -> Update {
+    let mut u = Update::new();
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::Origin,
+        vec![0],
+    ));
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::AsPath,
+        AsPath::new().encode_4(),
+    ));
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::NextHop,
+        vec![192, 0, 2, 1],
+    ));
+    if let Some(id) = originator {
+        u.attributes.insert(PathAttribute::new(
+            PathAttrFlags::new().set_optional(true),
+            AttrType::OriginatorId,
+            id.to_vec(),
+        ));
+    }
+    if !clusters.is_empty() {
+        let value: Vec<u8> = clusters.iter().flatten().copied().collect();
+        u.attributes.insert(PathAttribute::new(
+            PathAttrFlags::new().set_optional(true),
+            AttrType::ClusterList,
+            value,
+        ));
+    }
+    u.nlri.push(Nlri::plain(lr_core::addr::Prefix::new_v4(
+        [203, 0, 113, 0],
+        24,
+    )));
+    u
+}
+
 /// Drive a peer pair through the OPEN/KEEPALIVE handshake to Established.
 fn establish(a: &mut BgpPeer, b: &mut BgpPeer) {
     a.step(BgpEvent::ManualStart);
@@ -109,6 +156,51 @@ fn open_with_4byte_asn_capability() {
     assert_eq!(body[0], 4); // version
     let as16 = u16::from_be_bytes([body[1], body[2]]);
     assert_eq!(as16, 23456); // AS_TRANS
+}
+
+/// RFC 5065 §4: a confederation session accepts another Member-AS from
+/// the local confederation, but an AS outside the confederation is still
+/// a Bad Peer AS.
+#[test]
+fn confederation_peer_as_is_checked_against_the_member_list() {
+    use crate::role::ConfederationConfig;
+
+    let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    cfg.confederation_member = true;
+    cfg.confederation = Some(ConfederationConfig::new(vec![64512, 64513, 64514]));
+    let mut peer = BgpPeer::new(cfg);
+    peer.step(BgpEvent::ManualStart);
+    peer.step(BgpEvent::TransportOpen);
+    let _ = peer.drain_outgoing();
+    peer.step(BgpEvent::Message(BgpMessage::Open(Open::new(
+        Asn(64514),
+        90,
+        RouterId::from_v4([10, 0, 0, 9]),
+    ))));
+    assert_eq!(
+        peer.state(),
+        BgpState::OpenConfirm,
+        "a Member-AS from the same confederation must be accepted"
+    );
+
+    let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    cfg.confederation_member = true;
+    cfg.confederation = Some(ConfederationConfig::new(vec![64512, 64513, 64514]));
+    let mut peer = BgpPeer::new(cfg);
+    peer.step(BgpEvent::ManualStart);
+    peer.step(BgpEvent::TransportOpen);
+    let _ = peer.drain_outgoing();
+    peer.step(BgpEvent::Message(BgpMessage::Open(Open::new(
+        Asn(65000),
+        90,
+        RouterId::from_v4([10, 0, 0, 9]),
+    ))));
+    assert_eq!(peer.state(), BgpState::Idle);
+    assert_eq!(
+        notification_code_subcode(&peer.drain_outgoing()),
+        Some((2, 2)),
+        "an AS outside the confederation is a Bad Peer AS"
+    );
 }
 
 #[test]
@@ -1685,6 +1777,145 @@ fn accepts_confed_segments_from_confederation_peer() {
             .iter()
             .any(|x| matches!(x, BgpAction::InstallRoute(_))),
         "a confederation peer must install routes from a same-confederation AS_CONFED_* path"
+    );
+}
+
+/// A private code point received from a peer must not survive into the
+/// installed route's attribute bag. The codec maps the wire byte to
+/// `Other(code)`; the bag conversion would otherwise turn the raw byte
+/// back into the matching `Lr*` typed variant, letting a peer forge the
+/// IGP-metric tiebreak or the MPLS label stack installed in the FIB.
+#[test]
+fn forged_private_codepoints_do_not_reach_installed_routes() {
+    let (mut a, mut b) = make_peer_pair();
+    establish(&mut a, &mut b);
+    let mut u = Update::new();
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::Origin,
+        vec![0],
+    ));
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::AsPath,
+        AsPath::new().encode_4(),
+    ));
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::NextHop,
+        vec![192, 0, 2, 1],
+    ));
+    for code in [243u8, 244, 245, 246, 247, 249, 250, 252, 253, 254, 255] {
+        u.attributes.insert(PathAttribute::new(
+            PathAttrFlags::new().set_optional(true).set_transitive(true),
+            AttrType::Other(code),
+            vec![0, 0, 0, 1],
+        ));
+    }
+    u.nlri.push(Nlri::plain(lr_core::addr::Prefix::new_v4(
+        [203, 0, 113, 0],
+        24,
+    )));
+    let actions = b.step(BgpEvent::Message(BgpMessage::Update(u)));
+    let route = actions
+        .iter()
+        .find_map(|a| match a {
+            BgpAction::InstallRoute(r) => Some(r),
+            _ => None,
+        })
+        .expect("the announcement itself is valid");
+    for code in [243u8, 244, 245, 246, 247, 249, 250, 252, 253, 254, 255] {
+        assert!(
+            route
+                .attributes
+                .get(lr_core::attr::AttrTag::raw(code))
+                .is_none(),
+            "forged private code {code} survived into the route"
+        );
+    }
+    let pa = crate::path::PathAttributes::from(route.attributes.clone());
+    assert!(pa.igp_metric().is_none());
+    assert!(!pa.has_igp_metric());
+}
+
+/// RFC 4456 §8: a route whose ORIGINATOR_ID is the local BGP Identifier
+/// has looped back and must be ignored. The announcement's prefix is
+/// withdrawn instead of installed.
+#[test]
+fn originator_id_matching_local_id_withdraws_the_announcement() {
+    let (mut a, mut b) = make_ibgp_pair();
+    establish(&mut a, &mut b);
+    let actions = b.step(BgpEvent::Message(BgpMessage::Update(rr_update(
+        Some([10, 0, 0, 2]),
+        &[],
+    ))));
+    assert!(
+        actions
+            .iter()
+            .any(|x| matches!(x, BgpAction::WithdrawRoute { .. })),
+        "the looped announcement must be withdrawn"
+    );
+    assert!(
+        !actions
+            .iter()
+            .any(|x| matches!(x, BgpAction::InstallRoute(_))),
+        "a route carrying the local ORIGINATOR_ID must not be installed"
+    );
+}
+
+/// RFC 4456 §8: a route reflector ignores an advertisement whose
+/// CLUSTER_LIST already contains its own cluster id.
+#[test]
+fn cluster_list_containing_the_local_cluster_withdraws_the_announcement() {
+    use crate::role::ClusterId;
+
+    let mut cfg_b = PeerConfig::new(Asn(64512), Asn(64512), RouterId::from_v4([10, 0, 0, 2]));
+    cfg_b.route_reflector.enabled = true;
+    cfg_b.route_reflector.cluster_id = ClusterId::from_v4([10, 0, 0, 99]);
+    let cfg_a = PeerConfig::new(Asn(64512), Asn(64512), RouterId::from_v4([10, 0, 0, 1]));
+    let mut a = BgpPeer::new(cfg_a);
+    let mut b = BgpPeer::new(cfg_b);
+    establish(&mut a, &mut b);
+    let actions = b.step(BgpEvent::Message(BgpMessage::Update(rr_update(
+        Some([10, 0, 0, 9]),
+        &[[10, 0, 0, 99], [10, 0, 0, 98]],
+    ))));
+    assert!(
+        actions
+            .iter()
+            .any(|x| matches!(x, BgpAction::WithdrawRoute { .. })),
+        "the looped announcement must be withdrawn"
+    );
+    assert!(
+        !actions
+            .iter()
+            .any(|x| matches!(x, BgpAction::InstallRoute(_))),
+        "a CLUSTER_LIST containing the local cluster id must not install"
+    );
+}
+
+/// The loop checks are selective: another originator and another
+/// cluster list install normally.
+#[test]
+fn unrelated_reflection_attributes_install_the_announcement() {
+    use crate::role::ClusterId;
+
+    let mut cfg_b = PeerConfig::new(Asn(64512), Asn(64512), RouterId::from_v4([10, 0, 0, 2]));
+    cfg_b.route_reflector.enabled = true;
+    cfg_b.route_reflector.cluster_id = ClusterId::from_v4([10, 0, 0, 99]);
+    let cfg_a = PeerConfig::new(Asn(64512), Asn(64512), RouterId::from_v4([10, 0, 0, 1]));
+    let mut a = BgpPeer::new(cfg_a);
+    let mut b = BgpPeer::new(cfg_b);
+    establish(&mut a, &mut b);
+    let actions = b.step(BgpEvent::Message(BgpMessage::Update(rr_update(
+        Some([10, 0, 0, 9]),
+        &[[10, 0, 0, 98]],
+    ))));
+    assert!(
+        actions
+            .iter()
+            .any(|x| matches!(x, BgpAction::InstallRoute(_))),
+        "an unrelated reflection path must install"
     );
 }
 
