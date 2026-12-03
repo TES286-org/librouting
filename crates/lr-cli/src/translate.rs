@@ -251,6 +251,7 @@ struct RouteMapRow {
     match_community: Option<String>,
     set_local_pref: Option<u32>,
     set_med: Option<u32>,
+    set_tag: Option<u32>,
     set_next_hop: Option<String>,
     prepend: Option<String>,
     add_community: Option<String>,
@@ -268,6 +269,7 @@ impl RouteMapRow {
             match_community: None,
             set_local_pref: None,
             set_med: None,
+            set_tag: None,
             set_next_hop: None,
             prepend: None,
             add_community: None,
@@ -2223,6 +2225,12 @@ fn translate_frr(text: &str) -> ConfigOut {
                                 last.unmapped.push(line.to_string());
                             }
                         }
+                        ("tag", Some(v)) => {
+                            last.set_tag = v.parse().ok();
+                            if last.set_tag.is_none() {
+                                last.unmapped.push(line.to_string());
+                            }
+                        }
                         ("as-path", Some("prepend")) if tokens.len() >= 4 => {
                             last.prepend = Some(tokens[3..].join(" "));
                         }
@@ -3114,6 +3122,7 @@ fn resolve_redistribute_route_maps(out: &mut ConfigOut) {
         if entries.iter().any(|e| {
             e.set_local_pref.is_some()
                 || e.set_med.is_some()
+                || e.set_tag.is_some()
                 || e.set_next_hop.is_some()
                 || e.prepend.is_some()
                 || e.add_community.is_some()
@@ -3328,6 +3337,7 @@ fn to_daemon_config(out: &ConfigOut) -> Result<(DaemonConfig, Vec<String>), Stri
             match_community: row.match_community.clone(),
             set_local_pref: row.set_local_pref,
             set_med: row.set_med,
+            set_tag: row.set_tag,
             set_next_hop: row.set_next_hop.clone(),
             prepend: row.prepend.clone(),
             add_community: row.add_community.clone(),
@@ -3705,6 +3715,7 @@ fn directive_resolve(
         (Global, "add_path") => bgp("add_path", bool_val(val)),
         (Global, "add_path_max") => bgp("add_path_max_paths", num_val(val, 1, 255)),
         (Global, "max_prefixes") => bgp("max_prefixes", num_val(val, 1, u32::MAX as i64)),
+        (Global, "max_prefix_threshold") => bgp("max_prefix_threshold", num_val(val, 0, 100)),
         (Global, "max_prefix_action") => {
             let s = val.ok_or_else(|| format!("lr: {} needs a value", d.key))?;
             if !matches!(s, "warn" | "teardown" | "restart") {

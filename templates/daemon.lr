@@ -314,9 +314,9 @@ bgp {
 #                         permit
 #   route-map NAME      — entry, match_prefix, match_as_path,
 #                         match_community (AND), set_local_pref, set_med,
-#                         set_metric, set_next_hop, prepend
-#                         ("65001 65001"), add_community ("64512:100"),
-#                         permit
+#                         set_metric, set_next_hop, set_tag,
+#                         prepend ("65001 65001"),
+#                         add_community ("64512:100"), permit
 #
 # Peers attach policy with `import "route-map"` / `export "route-map"`
 # (or `import_filter` / `export_filter` for filter blocks). Unknown

@@ -3314,6 +3314,9 @@ fn canonical_policy_lines(cfg: &DaemonConfig, map_name: &str) -> Vec<String> {
         if let Some(v) = e.set_metric {
             lines.push(format!("set metric {}", v));
         }
+        if let Some(v) = e.set_tag {
+            lines.push(format!("set tag {}", v));
+        }
         if let Some(v) = &e.set_next_hop {
             lines.push(format!("set next-hop {}", v));
         }

@@ -2921,3 +2921,24 @@ fn hold_time_past_the_u16_ceiling_fails_the_conversion() {
     );
     assert!(err.contains("uplink"), "err names the peer: {err}");
 }
+
+/// FRR `set tag N` inside a route-map maps to the `set_tag` key (the
+/// reference doc's route-map table). The rendered DSL round-trips
+/// into a config whose compiled policy writes the tag.
+#[test]
+fn frr_set_tag_maps_to_route_map_set_tag() {
+    let dsl = render(translate_frr(
+        "router bgp 64512\n\
+             route-map RM-TAG permit 10\n\
+              set tag 42\n\
+             !\n",
+    ));
+    let cfg = roundtrip(&dsl);
+    assert_eq!(cfg.route_maps.len(), 1);
+    assert_eq!(cfg.route_maps[0].name, "RM-TAG");
+    assert_eq!(cfg.route_maps[0].set_tag, Some(42));
+    assert!(
+        !dsl.contains("# UNMAPPED"),
+        "set tag must map cleanly, got:\n{dsl}"
+    );
+}

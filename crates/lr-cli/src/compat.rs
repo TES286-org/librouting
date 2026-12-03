@@ -396,6 +396,28 @@ mod tests {
         assert_eq!(detect_dialect(text), Some(Dialect::Toml));
     }
 
+    /// The `# lr: max-prefix-threshold P` directive works at global
+    /// scope like the other max-prefix directives (COMPAT.md lists it
+    /// in the global table): the value lands on the `[bgp]` default
+    /// that per-peer overrides replace.
+    #[test]
+    fn global_max_prefix_threshold_directive_maps_to_bgp_default() {
+        let text = "router id 10.0.0.1;\n\
+                    protocol bgp uplink {\n\
+                        local as 64512;\n\
+                        neighbor 192.0.2.2 as 64513;\n\
+                    }\n\
+                    # lr: max-prefixes 1000\n\
+                    # lr: max-prefix-threshold 80\n";
+        let mut cfg = DaemonConfig::with_defaults();
+        load_config_text(text, Some(Dialect::Bird), None, &mut cfg).expect("compat load");
+        cfg.finalize().expect("finalize");
+        assert_eq!(cfg.max_prefixes, Some(1000));
+        assert_eq!(cfg.max_prefix_threshold, 80);
+        // The per-peer override path (peer scope) is unchanged.
+        assert_eq!(cfg.peers[0].max_prefix_threshold, None);
+    }
+
     #[test]
     fn unknown_content_fails_closed() {
         assert_eq!(detect_dialect("hello world\n"), None);

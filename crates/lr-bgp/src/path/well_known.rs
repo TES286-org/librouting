@@ -76,10 +76,13 @@ impl NextHop {
     ///
     /// Wire widths:
     /// - 4 bytes: IPv4 next-hop (the historical default for IPv4 NLRI).
-    /// - 16 bytes: IPv6 next-hop for IPv4 NLRI — only valid when RFC 5549
-    ///   Extended Next-Hop was negotiated; decoded as `V4OverV6`. A 16-byte
-    ///   NEXT_HOP for IPv6 NLRI never appears on the wire (IPv6 NLRI uses
-    ///   MP_REACH_NLRI per RFC 4760), so we never return `V6` here.
+    /// - 16 bytes: not a legal well-known NEXT_HOP form — RFC 4271
+    ///   §5.1.3 fixes the width at 4 octets and RFC 5549 §3 extends
+    ///   only MP_REACH_NLRI, never this attribute. The branch decodes
+    ///   the 16-octet field as `V4OverV6` so the codec can represent
+    ///   what a non-conformant speaker sent (MRT replay, packet
+    ///   capture); the FSM's RFC 7606 validator rejects it as
+    ///   malformed before it reaches route state.
     ///
     /// The 32-byte form is not a valid well-known NEXT_HOP encoding — the
     /// MP_REACH_NLRI `V6GlobalLinkLocal` (global + link-local) form lives

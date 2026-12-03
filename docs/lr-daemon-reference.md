@@ -1139,6 +1139,7 @@ missing `permit` continues to the next entry.
 | `set_med` | int | |
 | `set_metric` | int | |
 | `set_next_hop` | string | |
+| `set_tag` | int | Route tag (FRR `set tag N`); propagated by redistribution |
 | `prepend` | string | Space-separated AS numbers |
 | `add_community` | string | One or more `asn:value` |
 | `permit` | bool | Verdict; absent = continue |

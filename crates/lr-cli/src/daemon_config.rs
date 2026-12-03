@@ -4681,9 +4681,39 @@ fn apply_policy_key(
                 "match_prefix" => map.match_prefix = Some(value.to_string()),
                 "match_as_path" => map.match_as_path = Some(value.to_string()),
                 "match_community" => map.match_community = Some(value.to_string()),
-                "set_local_pref" => map.set_local_pref = value.parse().ok(),
-                "set_med" => map.set_med = value.parse().ok(),
-                "set_metric" => map.set_metric = value.parse().ok(),
+                // The numeric set keys fail loudly on a bad value —
+                // the section's own typo-protection posture. A
+                // silently-dropped `set_local_pref = "2O0"` (letter
+                // O) would read as "no action" and the map would
+                // pass the route through unmodified.
+                "set_local_pref" => {
+                    map.set_local_pref = Some(
+                        value
+                            .parse()
+                            .map_err(|_| format!("bad set_local_pref '{value}' (expected u32)"))?,
+                    )
+                }
+                "set_med" => {
+                    map.set_med = Some(
+                        value
+                            .parse()
+                            .map_err(|_| format!("bad set_med '{value}' (expected u32)"))?,
+                    )
+                }
+                "set_metric" => {
+                    map.set_metric = Some(
+                        value
+                            .parse()
+                            .map_err(|_| format!("bad set_metric '{value}' (expected u32)"))?,
+                    )
+                }
+                "set_tag" => {
+                    map.set_tag = Some(
+                        value
+                            .parse()
+                            .map_err(|_| format!("bad set_tag '{value}' (expected u32)"))?,
+                    )
+                }
                 "set_next_hop" => map.set_next_hop = Some(value.to_string()),
                 "prepend" => map.prepend = Some(value.to_string()),
                 "add_community" => map.add_community = Some(value.to_string()),

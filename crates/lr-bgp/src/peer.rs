@@ -18,7 +18,10 @@ pub struct PeerConfig {
     pub peer_as: Asn,
     /// Local BGP identifier.
     pub local_bgp_id: RouterId,
-    /// Proposed hold time (seconds). 0 = use peer's value.
+    /// Proposed hold time (seconds). The session negotiates
+    /// min(local, peer) per RFC 4271 §4.2; 0 disables the hold timer
+    /// and KEEPALIVEs entirely (§4.4) — the session then relies on
+    /// transport liveness alone.
     pub hold_time: u16,
     /// True if this is a route-reflector client (RFC 4456).
     pub route_reflector_client: bool,

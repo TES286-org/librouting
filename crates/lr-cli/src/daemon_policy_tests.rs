@@ -637,3 +637,69 @@ fn prefix_list_impossible_windows_fail_closed() {
     let err = build_policy_set(&cfg).err().expect("must fail");
     assert!(err.contains("exceeds the 128-bit family maximum"), "{err}");
 }
+
+// ---- route-map `set_tag` (FRR `set tag N`) ----
+
+/// A dummy resolver for a map with no match conditions: the match
+/// arms never run, so the answers are unreachable.
+struct NoMatchResolver;
+impl lr_policy::action::MatchResolver for NoMatchResolver {
+    fn prefix_in(&self, _id: u32, _p: &lr_core::addr::Prefix) -> bool {
+        false
+    }
+    fn as_path_in(&self, _id: u32, _r: &lr_core::rib::Route) -> bool {
+        false
+    }
+    fn community_in(&self, _id: u32, _r: &lr_core::rib::Route) -> bool {
+        false
+    }
+    fn next_hop_in(&self, _id: u32, _r: &lr_core::rib::Route) -> bool {
+        false
+    }
+}
+
+/// The `set_tag` key compiles to `SetAction::SetTag` and the action
+/// lands on the evaluated route — the config spelling behind the
+/// reference doc's claim that a per-network route-map's `set_tag`
+/// takes effect at origination.
+#[test]
+fn route_map_set_tag_applies_to_route() {
+    let cfg = parse("[[route-map]]\nname = \"mark\"\nentry = 10\nset_tag = 42\npermit = true\n");
+    let set = build_policy_set(&cfg).unwrap();
+    let map = set.route_map("mark").unwrap();
+    let mut route = lr_core::rib::Route {
+        key: lr_core::rib::RouteKey::new(
+            lr_core::addr::Prefix::new_v4([203, 0, 113, 0], 24),
+            lr_core::nlri::NlriFamily::IPV4_UNICAST,
+        ),
+        origin: lr_core::rib::RouteOrigin { proto: 0, peer: 0 },
+        protocol: lr_core::rib::Protocol::Bgp,
+        preference: lr_core::rib::Preference::new(20, 0),
+        next_hop: None,
+        attributes: Default::default(),
+        age_ms: 0,
+        path_id: 0,
+        tag: None,
+    };
+    assert_eq!(map.evaluate(&mut route, &NoMatchResolver), Some(true));
+    assert_eq!(route.tag, Some(42), "set_tag must write the route tag");
+}
+
+/// The numeric set keys fail closed on a bad value: a typo'd
+/// `set_local_pref`/`set_med`/`set_metric`/`set_tag` is a config
+/// error, not a silently absent action.
+#[test]
+fn route_map_bad_set_values_fail_closed() {
+    for key in ["set_local_pref", "set_med", "set_metric", "set_tag"] {
+        let text =
+            format!("[[route-map]]\nname = \"m\"\nentry = 10\n{key} = \"bad\"\npermit = true\n");
+        let mut cfg = DaemonConfig::with_defaults();
+        let err = parse_toml_subset(&text, &mut cfg)
+            .err()
+            .unwrap_or_else(|| panic!("{key} = 'bad' must fail the parse"));
+        assert!(
+            err.contains(key),
+            "the error names the offending key {key}: {err}"
+        );
+    }
+}
