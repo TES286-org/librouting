@@ -3946,8 +3946,7 @@ fn hold_time_below_three_fails_the_load() {
     let mut cfg = DaemonConfig::with_defaults();
     let err = parse_toml_subset("[bgp]\nhold_time = 2\n", &mut cfg)
         .and_then(|_| cfg.finalize())
-        .err()
-        .expect("hold_time 2 must fail the load");
+        .expect_err("hold_time 2 must fail the load");
     assert!(err.contains("bad hold_time 2"), "{err}");
 
     // A per-peer override takes the same gate.
@@ -3957,8 +3956,7 @@ fn hold_time_below_three_fails_the_load() {
         &mut cfg,
     )
     .and_then(|_| cfg.finalize())
-    .err()
-    .expect("peer hold_time 1 must fail the load");
+    .expect_err("peer hold_time 1 must fail the load");
     assert!(err.contains("bad hold_time 1"), "{err}");
 
     // 0 (keepalives off) and 3 (the floor) stay valid spellings.

@@ -672,8 +672,7 @@ fn route_map_set_value_typo_fails_closed() {
             &format!("[[route-map]]\nname = \"x\"\n{key} = \"2x5\"\n"),
             &mut cfg,
         )
-        .err()
-        .expect("a non-integer set value must fail the load");
+        .expect_err("a non-integer set value must fail the load");
         assert!(
             err.contains(&format!("bad route-map.{key}")),
             "{key}: error must name the key: {err}"
