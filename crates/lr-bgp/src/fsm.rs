@@ -2100,6 +2100,26 @@ impl BgpPeer {
             normalized.remove(ty);
         }
 
+        // The codec maps a wire-received private code point to
+        // `AttrType::Other(code)`, but the generic `Attributes` bag is
+        // keyed by the raw byte: converting it back to `PathAttributes`
+        // would revive the matching `Lr*` typed variant and let a peer
+        // forge the IGP metric, the MPLS label stack or another private
+        // field. Drop those attributes before the bag conversion. The
+        // encoder strips the same code points, so nothing is forwarded.
+        let forged_private: Vec<AttrType> = normalized
+            .iter()
+            .filter_map(|a| match a.attr_type {
+                AttrType::Other(code) if crate::path::is_private_codepoint(code) => {
+                    Some(a.attr_type)
+                }
+                _ => None,
+            })
+            .collect();
+        for ty in forged_private {
+            normalized.remove(ty);
+        }
+
         // Exchange plane ingress (feature `exchange-plane`): take
         // over the wire attribute (type 251) before the bag is normalized
         // into route state. When the plane is active on this session the

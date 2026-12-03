@@ -1688,6 +1688,64 @@ fn accepts_confed_segments_from_confederation_peer() {
     );
 }
 
+/// A private code point received from a peer must not survive into the
+/// installed route's attribute bag. The codec maps the wire byte to
+/// `Other(code)`; the bag conversion would otherwise turn the raw byte
+/// back into the matching `Lr*` typed variant, letting a peer forge the
+/// IGP-metric tiebreak or the MPLS label stack installed in the FIB.
+#[test]
+fn forged_private_codepoints_do_not_reach_installed_routes() {
+    let (mut a, mut b) = make_peer_pair();
+    establish(&mut a, &mut b);
+    let mut u = Update::new();
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::Origin,
+        vec![0],
+    ));
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::AsPath,
+        AsPath::new().encode_4(),
+    ));
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::NextHop,
+        vec![192, 0, 2, 1],
+    ));
+    for code in [243u8, 244, 245, 246, 247, 249, 250, 252, 253, 254, 255] {
+        u.attributes.insert(PathAttribute::new(
+            PathAttrFlags::new().set_optional(true).set_transitive(true),
+            AttrType::Other(code),
+            vec![0, 0, 0, 1],
+        ));
+    }
+    u.nlri.push(Nlri::plain(lr_core::addr::Prefix::new_v4(
+        [203, 0, 113, 0],
+        24,
+    )));
+    let actions = b.step(BgpEvent::Message(BgpMessage::Update(u)));
+    let route = actions
+        .iter()
+        .find_map(|a| match a {
+            BgpAction::InstallRoute(r) => Some(r),
+            _ => None,
+        })
+        .expect("the announcement itself is valid");
+    for code in [243u8, 244, 245, 246, 247, 249, 250, 252, 253, 254, 255] {
+        assert!(
+            route
+                .attributes
+                .get(lr_core::attr::AttrTag::raw(code))
+                .is_none(),
+            "forged private code {code} survived into the route"
+        );
+    }
+    let pa = crate::path::PathAttributes::from(route.attributes.clone());
+    assert!(pa.igp_metric().is_none());
+    assert!(!pa.has_igp_metric());
+}
+
 // ===== StateMachine trait adapter surfaces RouteRefresh / EndOfRib =====
 //
 // `BgpPeer::step()` (the inherent method) emits `BgpAction::RouteRefreshRequested`
