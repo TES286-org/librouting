@@ -7553,3 +7553,237 @@ fn reimport_damped_runs_the_import_pipeline() {
         "the re-imported route reaches the Loc-RIB"
     );
 }
+
+// ---------------------------------------------------------------------------
+// RFC 7911 §1/§5: the transmit path identifier follows the path, not
+// the rank slot. A re-rank that shifts the ranking must not re-key
+// every surviving path — the peer reads each re-keyed id as an update
+// of that path, and a BMP monitor behind it reads the whole path set
+// churning on every selection change.
+// ---------------------------------------------------------------------------
+
+/// Feed A one eBGP UPDATE for 198.51.100.0/24 whose AS_PATH is
+/// `upstream_as` followed by `path_len - 1` transit ASes — a shorter
+/// path ranks better, so the helper controls the ranking
+/// deterministically. The first AS is the peer's own (the
+/// enforce-first-as shape).
+fn feed_upstream_advertisement(
+    a: &mut DefaultRouter,
+    a_session: SessionHandle,
+    upstream_as: u32,
+    path_len: usize,
+    next_hop: [u8; 4],
+) {
+    use lr_bgp::codec::BgpCodec;
+    use lr_bgp::message::update::Nlri;
+    use lr_bgp::message::update::Update;
+    use lr_bgp::message::BgpMessage;
+    use lr_bgp::path::{
+        AsPath, AsPathSegment, AsPathType, AttrType, NextHop, PathAttrFlags, PathAttribute,
+        PathAttributes,
+    };
+
+    let mut ases = vec![Asn(upstream_as)];
+    for _ in 1..path_len {
+        ases.push(Asn(64500));
+    }
+    let as_path = AsPath {
+        segments: vec![AsPathSegment {
+            kind: AsPathType::Sequence,
+            ases,
+        }],
+    };
+
+    let mut attrs = PathAttributes::new();
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::Origin,
+        vec![0], // IGP
+    ));
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::AsPath,
+        as_path.encode_4(),
+    ));
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::NextHop,
+        NextHop::from_v4(next_hop).encode().to_vec(),
+    ));
+
+    let mut u = Update::new();
+    u.attributes = attrs;
+    u.nlri
+        .push(Nlri::plain(Prefix::new_v4([198, 51, 100, 0], 24)));
+
+    let codec = BgpCodec::new().with_asn4(true);
+    let bytes = codec.encode_vec(&BgpMessage::Update(u)).unwrap();
+    a.feed_input(a_session, &bytes).unwrap();
+}
+
+/// Withdraw 198.51.100.0/24 from A's side of one upstream session.
+fn feed_upstream_withdrawal(a: &mut DefaultRouter, a_session: SessionHandle) {
+    use lr_bgp::codec::BgpCodec;
+    use lr_bgp::message::update::Nlri;
+    use lr_bgp::message::update::Update;
+    use lr_bgp::message::BgpMessage;
+
+    let mut u = Update::new();
+    u.withdrawn
+        .push(Nlri::plain(Prefix::new_v4([198, 51, 100, 0], 24)));
+    let codec = BgpCodec::new().with_asn4(true);
+    let bytes = codec.encode_vec(&BgpMessage::Update(u)).unwrap();
+    a.feed_input(a_session, &bytes).unwrap();
+}
+
+/// Decode every UPDATE in a drained output stream, parsing the RFC 7911
+/// path identifier the add-path transmit side prefixes each NLRI with.
+fn decode_addpath_updates(wire: &[u8]) -> Vec<lr_bgp::message::update::Update> {
+    use lr_bgp::codec::BgpCodec;
+    use lr_bgp::message::BgpMessage;
+    use lr_core::buf::ReadBuf;
+    use lr_core::nlri::NlriFamily;
+
+    let mut codec = BgpCodec::new().with_asn4(true);
+    codec.set_add_path(vec![], vec![NlriFamily::IPV4_UNICAST]);
+    let mut out = Vec::new();
+    let mut reader = ReadBuf::new(wire);
+    while let Ok(Some(msg)) = codec.decode(&mut reader) {
+        if let BgpMessage::Update(u) = msg {
+            out.push(u);
+        }
+    }
+    out
+}
+
+/// The NEXT_HOP of one decoded UPDATE, as an IPv4 byte array.
+fn update_next_hop_v4(u: &lr_bgp::message::update::Update) -> [u8; 4] {
+    use lr_bgp::path::{AttrType, NextHop};
+    let attr = u.attributes.get(AttrType::NextHop).expect("NEXT_HOP set");
+    match NextHop::decode(&attr.value).expect("NEXT_HOP decodes").0 {
+        lr_bgp::path::NextHopKind::V4(b) => b,
+        _ => panic!("expected an IPv4 NEXT_HOP"),
+    }
+}
+
+#[test]
+fn addpath_tx_ids_follow_the_path_not_the_rank_slot() {
+    // Hub A (AS 64512) with three eBGP upstreams and one add-path
+    // receiver D (eBGP, default-accept export). max_paths = 2 keeps
+    // the ranked set small enough that a third arrival displaces the
+    // tail.
+    let mut a = DefaultRouter::new();
+    a.set_add_path_max_paths(2);
+    let mut b = DefaultRouter::new(); // upstream, AS 64520
+    let mut c = DefaultRouter::new(); // upstream, AS 64521
+    let mut e = DefaultRouter::new(); // upstream, AS 64522
+    let mut d = DefaultRouter::new(); // add-path receiver, AS 64513
+
+    let cfg = |local: u32, remote: u32, id: u32| {
+        SessionConfig::bgp(Asn(local), Asn(remote), RouterId::from_u32(id)).with_mrai_ms(0)
+    };
+    let a_b = a.add_session(cfg(64512, 64520, 1)).unwrap();
+    let b_a = b.add_session(cfg(64520, 64512, 2)).unwrap();
+    let a_c = a.add_session(cfg(64512, 64521, 3)).unwrap();
+    let c_a = c.add_session(cfg(64521, 64512, 4)).unwrap();
+    let a_e = a.add_session(cfg(64512, 64522, 5)).unwrap();
+    let e_a = e.add_session(cfg(64522, 64512, 6)).unwrap();
+    let a_d = a.add_session(cfg(64512, 64513, 7).with_add_path()).unwrap();
+    let d_a = d.add_session(cfg(64513, 64512, 8).with_add_path()).unwrap();
+
+    establish(&mut a, a_d, &mut d, d_a);
+    establish(&mut a, a_b, &mut b, b_a);
+    establish(&mut a, a_c, &mut c, c_a);
+    establish(&mut a, a_e, &mut e, e_a);
+    // Drain whatever establishment left on the A→D wire.
+    let _ = a.drain_output(a_d);
+
+    // Round 1: C's path (AS_PATH length 2) outranks B's (length 3);
+    // both fit in the 2-path set.
+    feed_upstream_advertisement(&mut a, a_b, 64520, 3, [192, 0, 2, 20]);
+    feed_upstream_advertisement(&mut a, a_c, 64521, 2, [192, 0, 2, 21]);
+    let updates = decode_addpath_updates(&a.drain_output(a_d));
+    let mut by_id: BTreeMap<u32, [u8; 4]> = updates
+        .iter()
+        .flat_map(|u| {
+            u.nlri
+                .iter()
+                .map(move |n| (n.path_id, update_next_hop_v4(u)))
+        })
+        .collect();
+    assert_eq!(by_id.len(), 2, "both paths advertised under distinct ids");
+    let id_of = |nh: &[u8; 4]| {
+        by_id
+            .iter()
+            .find(|(_, v)| *v == nh)
+            .map(|(k, _)| *k)
+            .unwrap_or_else(|| panic!("no path with next hop {nh:?}: {by_id:?}"))
+    };
+    let id_b = id_of(&[192, 0, 2, 20]);
+    let id_c = id_of(&[192, 0, 2, 21]);
+    assert_ne!(id_b, id_c);
+
+    // Round 2: E arrives with AS_PATH length 1 — the new best. B
+    // (length 3) falls out of the 2-path set. Exactly ONE
+    // advertisement may flow: E's path, under B's recycled
+    // identifier. C's path keeps its identifier and its content, so
+    // nothing about it changes on the wire — the slot-keyed shape
+    // re-keyed both survivors and pushed two updates.
+    feed_upstream_advertisement(&mut a, a_e, 64522, 1, [192, 0, 2, 22]);
+    let updates = decode_addpath_updates(&a.drain_output(a_d));
+    assert_eq!(
+        updates.len(),
+        1,
+        "a re-rank updates only the paths that changed, got {updates:?}"
+    );
+    let u = &updates[0];
+    assert!(u.withdrawn.is_empty(), "no path left the set");
+    assert_eq!(u.nlri.len(), 1);
+    assert_eq!(u.nlri[0].path_id, id_b, "E recycles B's freed identifier");
+    assert_eq!(
+        update_next_hop_v4(u),
+        [192, 0, 2, 22],
+        "the update is E's path"
+    );
+    // And the Adj-RIB-Out reflects the same stability: C's identifier
+    // is untouched, E holds B's recycled one.
+    by_id.insert(u.nlri[0].path_id, update_next_hop_v4(u));
+    assert_eq!(by_id.get(&id_c), Some(&[192, 0, 2, 21]));
+
+    // Round 3: C withdraws. B's path is still in the Adj-RIB-In (it
+    // only fell out of the 2-path ranked set), so B re-enters and
+    // takes C's freed identifier — one advertisement, no withdrawal:
+    // the peer replaces the departed C's content under that
+    // identifier (RFC 7911 \u00a75), the same recycling FRR's
+    // `bgp_addpath_update_ids` pool performs.
+    feed_upstream_withdrawal(&mut a, a_c);
+    let updates = decode_addpath_updates(&a.drain_output(a_d));
+    assert_eq!(
+        updates.len(),
+        1,
+        "a re-rank updates only the paths that changed, got {updates:?}"
+    );
+    let u = &updates[0];
+    assert!(u.withdrawn.is_empty(), "no identifier left the set");
+    assert_eq!(u.nlri.len(), 1);
+    assert_eq!(u.nlri[0].path_id, id_c, "B recycles C's freed identifier");
+    assert_eq!(
+        update_next_hop_v4(u),
+        [192, 0, 2, 20],
+        "the update is B's path"
+    );
+
+    // Round 4: B withdraws too. E is the only path left and keeps the
+    // identifier it has held since round 2 — one withdrawal under B's
+    // identifier, no advertisement.
+    feed_upstream_withdrawal(&mut a, a_b);
+    let updates = decode_addpath_updates(&a.drain_output(a_d));
+    assert_eq!(updates.len(), 1, "one message: the withdrawal");
+    let u = &updates[0];
+    assert!(u.nlri.is_empty(), "nothing new to advertise");
+    assert_eq!(u.withdrawn.len(), 1);
+    assert_eq!(
+        u.withdrawn[0].path_id, id_c,
+        "the departed path withdraws under the identifier it held"
+    );
+}
