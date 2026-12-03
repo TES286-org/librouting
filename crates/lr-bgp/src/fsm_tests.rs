@@ -3859,3 +3859,171 @@ fn confederation_segments_from_a_plain_peer_withdraw_the_message() {
     );
     assert!(a.is_established(), "the session survives");
 }
+
+// ===== RFC 9234 §5 ingress: OTC leak detection and tagging =====
+//
+// `otc_update` builds one valid IPv4 announcement carrying the OTC
+// attribute (RFC 9234 §3.1, optional transitive, 4-byte AS value)
+// when supplied. The receiving session's `otc_role` is the local
+// role relative to the peer: Provider means the peer is our customer,
+// Customer means the peer is our provider.
+
+fn otc_update(otc: Option<u32>) -> Update {
+    let mut u = Update::new();
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::Origin,
+        vec![0],
+    ));
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::AsPath,
+        AsPath::from_sequence([Asn(64500)]).encode_4(),
+    ));
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::NextHop,
+        vec![192, 0, 2, 1],
+    ));
+    if let Some(v) = otc {
+        u.attributes.insert(PathAttribute::new(
+            PathAttrFlags::new().set_optional(true).set_transitive(true),
+            AttrType::Otc,
+            v.to_be_bytes().to_vec(),
+        ));
+    }
+    u.nlri.push(Nlri::plain(lr_core::addr::Prefix::new_v4(
+        [203, 0, 113, 0],
+        24,
+    )));
+    u
+}
+
+/// Rule 1: OTC received from a customer (the local role relative to
+/// the peer is Provider) is a route leak — the announcement's prefix
+/// is withdrawn instead of installed, the session stays up.
+#[test]
+fn otc_from_a_customer_is_withdrawn() {
+    // B (local AS 64513) receives from A (64512); the local role
+    // relative to the peer is set on B's config.
+    let mut cfg_b = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 2]));
+    cfg_b.otc_role = crate::role::OtcRole::Provider;
+    let mut a = BgpPeer::new(PeerConfig::new(
+        Asn(64513),
+        Asn(64512),
+        RouterId::from_v4([10, 0, 0, 1]),
+    ));
+    let mut b = BgpPeer::new(cfg_b);
+    establish(&mut a, &mut b);
+    let actions = b.step(BgpEvent::Message(BgpMessage::Update(otc_update(Some(
+        64513,
+    )))));
+    assert!(
+        actions
+            .iter()
+            .any(|x| matches!(x, BgpAction::WithdrawRoute { .. })),
+        "the leaked announcement must be withdrawn"
+    );
+    assert!(
+        !actions
+            .iter()
+            .any(|x| matches!(x, BgpAction::InstallRoute(_))),
+        "OTC from a customer must not install"
+    );
+}
+
+/// Rule 2: OTC received from a peer whose value is not the peer's
+/// own AS is a route leak; the peer's own AS on the attribute passes.
+#[test]
+fn otc_from_a_peer_with_a_foreign_value_is_withdrawn() {
+    // B (local AS 64513) receives from A (64512); the local role
+    // relative to the peer is set on B's config.
+    let mut cfg_b = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 2]));
+    cfg_b.otc_role = crate::role::OtcRole::Peer;
+    let mut a = BgpPeer::new(PeerConfig::new(
+        Asn(64513),
+        Asn(64512),
+        RouterId::from_v4([10, 0, 0, 1]),
+    ));
+    let mut b = BgpPeer::new(cfg_b);
+    establish(&mut a, &mut b);
+
+    let actions = b.step(BgpEvent::Message(BgpMessage::Update(otc_update(Some(
+        64599,
+    )))));
+    assert!(
+        actions
+            .iter()
+            .any(|x| matches!(x, BgpAction::WithdrawRoute { .. })),
+        "a foreign OTC value from a peer must be withdrawn"
+    );
+
+    let actions = b.step(BgpEvent::Message(BgpMessage::Update(otc_update(Some(
+        b.cfg.peer_as.0,
+    )))));
+    let installed = actions
+        .iter()
+        .find_map(|x| match x {
+            BgpAction::InstallRoute(r) => Some(r.clone()),
+            _ => None,
+        })
+        .expect("the peer's own OTC value passes the leak check");
+    let pa = crate::path::PathAttributes::from(installed.attributes.clone());
+    assert_eq!(
+        pa.otc(),
+        Some(crate::role::otc::Otc(64513)),
+        "the peer's own OTC value survives the ingress pass"
+    );
+}
+
+/// Rule 3: a route received from a provider (the local role relative
+/// to the peer is Customer) without OTC is tagged with the remote AS
+/// before it enters the RIB.
+#[test]
+fn otc_from_a_provider_is_tagged_with_the_remote_as() {
+    // B (local AS 64513) receives from A (64512); the local role
+    // relative to the peer is set on B's config.
+    let mut cfg_b = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 2]));
+    cfg_b.otc_role = crate::role::OtcRole::Customer;
+    let mut a = BgpPeer::new(PeerConfig::new(
+        Asn(64513),
+        Asn(64512),
+        RouterId::from_v4([10, 0, 0, 1]),
+    ));
+    let mut b = BgpPeer::new(cfg_b);
+    establish(&mut a, &mut b);
+    let actions = b.step(BgpEvent::Message(BgpMessage::Update(otc_update(None))));
+    let installed = actions
+        .iter()
+        .find_map(|x| match x {
+            BgpAction::InstallRoute(r) => Some(r.clone()),
+            _ => None,
+        })
+        .expect("the announcement itself is valid");
+    let pa = crate::path::PathAttributes::from(installed.attributes.clone());
+    assert_eq!(
+        pa.otc(),
+        Some(crate::role::otc::Otc(64513)),
+        "rule 3 tags the remote AS on the way in"
+    );
+}
+
+/// A session without a configured role neither rejects nor tags: the
+/// announcement installs with its original OTC untouched.
+#[test]
+fn otc_without_a_role_passes_through() {
+    let (mut a, mut b) = make_peer_pair();
+    establish(&mut a, &mut b);
+    let actions = b.step(BgpEvent::Message(BgpMessage::Update(otc_update(Some(
+        64513,
+    )))));
+    let installed = actions
+        .iter()
+        .find_map(|x| match x {
+            BgpAction::InstallRoute(r) => Some(r.clone()),
+            _ => None,
+        })
+        .expect("no role means no OTC policy");
+    let pa = crate::path::PathAttributes::from(installed.attributes.clone());
+    assert_eq!(pa.otc(), Some(crate::role::otc::Otc(64513)));
+}

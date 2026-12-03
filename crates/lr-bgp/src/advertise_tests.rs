@@ -1168,3 +1168,79 @@ fn ipv4_unicast_without_next_hop_is_withheld() {
     assert!(!peer.advertise(&ipv4_route_with_next_hop(None)));
     assert!(peer.drain_outgoing().is_empty());
 }
+
+/// Decode the first UPDATE out of a peer's outgoing byte stream (the
+/// egress tests need the encoded form, and the codec is the same one
+/// the transport uses).
+fn decode_first_update(wire: &[u8]) -> crate::message::update::Update {
+    let mut dec = crate::codec::BgpCodec::new();
+    let mut r = lr_core::buf::ReadBuf::new(wire);
+    match dec.decode(&mut r) {
+        Ok(Some(crate::message::BgpMessage::Update(u))) => u,
+        other => panic!("expected one UPDATE, decoded {other:?}"),
+    }
+}
+
+/// RFC 9234 §5 egress rule 1: a route advertised to a Customer, a
+/// Peer, or an RS-Client (speaker acting as RS) that does not carry
+/// OTC yet leaves the speaker tagged with the local AS. The marking
+/// makes every downstream speaker keep the route inside the customer
+/// cone. A role of Unset (no OTC policy for this peer) leaves the
+/// route unmarked.
+#[test]
+fn otc_is_stamped_on_egress_toward_customer_peer_and_rs_client() {
+    for (role, expect_otc) in [
+        (crate::role::OtcRole::Provider, true), // peer is our customer
+        (crate::role::OtcRole::Peer, true),
+        (crate::role::OtcRole::RouteServer, true), // peer is our RS client
+        (crate::role::OtcRole::Customer, false),   // peer is our provider
+        (crate::role::OtcRole::RsClient, false),
+        (crate::role::OtcRole::Unset, false),
+    ] {
+        let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_u32(1));
+        cfg.otc_role = role;
+        let mut peer = established_peer(cfg);
+        let route = bgp_route(&[64500], [192, 0, 2, 1], [203, 0, 113, 0], 24, 0);
+
+        assert!(peer.advertise(&route), "{role:?}: the route is advertised");
+        let wire = peer.drain_outgoing();
+        let update = decode_first_update(&wire);
+        let otc = update.attributes.otc();
+        if expect_otc {
+            assert_eq!(
+                otc,
+                Some(crate::role::otc::Otc(64512)),
+                "{role:?}: egress stamps the local AS"
+            );
+        } else {
+            assert!(otc.is_none(), "{role:?}: no OTC policy means no marking");
+        }
+    }
+}
+
+/// RFC 9234 §5 egress rule 1 marks only routes that do not carry OTC
+/// yet; an existing marking is forwarded unchanged (the value names
+/// the AS that first restricted the route to its customer cone).
+#[test]
+fn otc_marking_preserves_an_existing_value() {
+    let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_u32(1));
+    cfg.otc_role = crate::role::OtcRole::Provider;
+    let mut peer = established_peer(cfg);
+    let mut route = bgp_route(&[64500], [192, 0, 2, 1], [203, 0, 113, 0], 24, 0);
+    let mut attrs: PathAttributes = route.attributes.clone().into();
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_optional(true).set_transitive(true),
+        AttrType::Otc,
+        crate::role::otc::Otc::new(64599).encode().to_vec(),
+    ));
+    route.attributes = attrs.into();
+
+    assert!(peer.advertise(&route));
+    let wire = peer.drain_outgoing();
+    let update = decode_first_update(&wire);
+    assert_eq!(
+        update.attributes.otc(),
+        Some(crate::role::otc::Otc(64599)),
+        "the existing OTC value survives the egress pass"
+    );
+}

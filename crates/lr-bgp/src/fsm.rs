@@ -22,6 +22,7 @@ use crate::extensions::extended_next_hop::ExtNextHopTuple;
 use crate::message::{keepalive::Keepalive, open::Open, update::Update, BgpMessage};
 use crate::path::{AttrType, PathAttrFlags, PathAttribute, PathAttributes};
 use crate::peer::PeerConfig;
+use crate::role::otc::Otc;
 
 use lr_core::addr::{Asn, RouterId};
 use lr_core::error::ParseError;
@@ -2165,6 +2166,39 @@ impl BgpPeer {
                     "CLUSTER_LIST contains the local cluster id (RFC 4456 §8)",
                 ));
                 return (actions, None);
+            }
+        }
+
+        // OTC ingress (RFC 9234 §5 rules 1-3). Rule 1: OTC from a
+        // customer or an RS-client is a route leak. Rule 2: OTC from a
+        // peer whose value is not the peer's own AS is a route leak.
+        // A leak makes every route the message advertises ineligible
+        // (§3), handled the same way the reflection loop above is: the
+        // advertised routes are withdrawn while the session stays up.
+        // Rule 3: a route from a provider, a peer or an RS without OTC
+        // is tagged with the remote AS, so downstream speakers see the
+        // marking point. A session without a configured role (Unset)
+        // passes every route unchanged.
+        let inbound_otc = normalized
+            .get(AttrType::Otc)
+            .and_then(|a| Otc::decode(&a.value));
+        match crate::role::otc::otc_on_receive(inbound_otc, self.cfg.otc_role, self.cfg.peer_as) {
+            Err(crate::role::otc::OtcLeak) => {
+                actions.extend(self.treat_as_withdraw_actions(
+                    u,
+                    &mp_reach,
+                    "OTC route leak on receipt (RFC 9234 §5 ingress rules)",
+                ));
+                return (actions, None);
+            }
+            Ok(otc) => {
+                if otc.is_set() {
+                    normalized.insert(PathAttribute::new(
+                        PathAttrFlags::new().set_optional(true).set_transitive(true),
+                        AttrType::Otc,
+                        otc.encode().to_vec(),
+                    ));
+                }
             }
         }
 

@@ -17,6 +17,23 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Added — the RFC 9234 OTC procedures run on both directions (issue
+#101)
+
+The OTC attribute had its negotiation, strict mode and propagation
+gate, but the §5 procedures themselves were not wired into the session
+paths: `advertise`'s own header claimed OTC marking happened on egress
+while no code stamped it, and the leak checks never ran on receipt. A
+session with a role configured now runs the full §5 set: ingress
+withdraws a route that carries OTC from a customer or RS-client
+(rule 1), withdraws one from a peer whose OTC value is not the peer's
+own AS (rule 2), and tags a route received from a provider, peer or
+RS without OTC with the remote AS (rule 3); egress stamps the local AS
+on a route advertised without OTC to a customer, a peer or an RS
+client (rule 1) and keeps refusing to propagate a marked route to
+providers, peers or RSes (rule 2). A session without a configured role
+is unchanged.
+
 ### Fixed — inbound BGP updates are validated before they reach the RIB
 (issue #101)
 
