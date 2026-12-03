@@ -58,6 +58,7 @@
 use crate::Component;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
+use std::net::Ipv4Addr;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::{Arc, Mutex, RwLock};
@@ -205,6 +206,30 @@ struct OspfInterface {
     /// is currently active (needs flushing when we cease to be DR).
     net_lsa_seq: Option<u32>,
     net_lsa_active: bool,
+    /// The E-bit / N-bit pair the §10.5 receive check compares against
+    /// and `build_hello` transmits, derived from the interface's area
+    /// type: normal areas set the E-bit, stub areas set neither, NSSA
+    /// areas set the N-bit only (RFC 2328 §10.5, RFC 3101 §2.1).
+    hello_options: u8,
+}
+
+/// v2 Hello Options bits (RFC 2328 §A.1 / RFC 3101 §2.1).
+const HELLO_OPT_E_BIT: u8 = 0x02;
+const HELLO_OPT_N_BIT: u8 = 0x08;
+
+/// The Hello Options byte an interface's area implies: the E-bit
+/// mirrors the area's ExternalRoutingCapability (RFC 2328 §10.5) and
+/// the N-bit marks an NSSA (RFC 3101 §2.1). An area without a
+/// `[[ospf.area]]` entry is a normal area — E-bit set.
+fn area_hello_options(cfg: &DaemonConfig, area: u32) -> u8 {
+    match cfg.ospf_areas.iter().find(|spec| spec.id == Some(area)) {
+        Some(spec) => match spec.kind.as_deref() {
+            Some("stub") => 0,
+            Some("nssa") => HELLO_OPT_N_BIT,
+            _ => HELLO_OPT_E_BIT,
+        },
+        None => HELLO_OPT_E_BIT,
+    }
 }
 
 /// One neighbor heard on an interface (RFC 2328 §10.5 Hello state).
@@ -1676,6 +1701,7 @@ fn resolve_interface(cfg: &DaemonConfig, spec: &OspfIfSpec) -> Result<OspfInterf
         rxmt_interval_ms,
         priority: spec.priority.unwrap_or(1),
         network_type,
+        hello_options: area_hello_options(cfg, spec.area.unwrap_or(cfg.ospf_area)),
         dr: 0,
         bdr: 0,
         router_id: 0,
@@ -1748,6 +1774,57 @@ impl OspfInterface {
             },
         );
     }
+
+    /// The address mask of the primary address — the value the §10.5
+    /// network-mask check compares against and `pump_hellos` transmits.
+    fn primary_mask(&self) -> u32 {
+        self.addrs
+            .first()
+            .map(|a| prefix_mask(a.prefix_len))
+            .unwrap_or(0xffff_ffff)
+    }
+}
+
+/// The RFC 2328 §10.5 receive-time Hello checks. `None` accepts the
+/// Hello; `Some(reason)` names the first mismatching field and the
+/// caller drops the packet (the neighbor table and the session FSM
+/// never see it — a mismatched peer must not form an adjacency, the
+/// asymmetric-liveness case §10.5 exists to prevent).
+///
+/// Checked against the receiving interface's configuration:
+/// - `HelloInterval` and `RouterDeadInterval` must match exactly
+///   (§10.5).
+/// - The `NetworkMask` must match on broadcast segments; §10.5 says
+///   to ignore it on point-to-point links (the mask is meaningless
+///   there — BIRD sends the interface mask, FRR the interface mask,
+///   some speakers send 0.0.0.0).
+/// - The E-bit must match the area's ExternalRoutingCapability and
+///   the N-bit its NSSA-ness (§10.5, RFC 3101 §2.1). The remaining
+///   Options bits are ignored, as §10.5 directs.
+fn hello_segment_mismatch(
+    hello_interval: u16,
+    dead_interval: u32,
+    network_type: OspfNetworkType,
+    mask: u32,
+    area_options: u8,
+    body: &HelloBody,
+) -> Option<&'static str> {
+    if body.hello_interval != hello_interval {
+        return Some("hello interval mismatch");
+    }
+    if body.dead_interval != dead_interval {
+        return Some("dead interval mismatch");
+    }
+    if network_type == OspfNetworkType::Broadcast && body.network_mask != mask {
+        return Some("network mask mismatch");
+    }
+    let received = body.options as u8;
+    if received & (HELLO_OPT_E_BIT | HELLO_OPT_N_BIT)
+        != area_options & (HELLO_OPT_E_BIT | HELLO_OPT_N_BIT)
+    {
+        return Some("area options (E/N bit) mismatch");
+    }
+    None
 }
 
 /// Map a configured area table onto the router's area-type enum.
@@ -2360,7 +2437,7 @@ impl OspfDaemon {
                             // silently dropping — leaves the operator
                             // debugging a "session stuck in Init" with
                             // no signal that the auth failed).
-                            if !verify_ospf_auth(&mut auth, ospf) {
+                            let Some(authed) = authenticated_ospf_packet(&mut auth, ospf) else {
                                 // A truncated OSPF payload (the IP header
                                 // only guarantees 20 bytes of datagram, so
                                 // the payload can be shorter than the OSPF
@@ -2375,16 +2452,16 @@ impl OspfDaemon {
                                     iface.name
                                 );
                                 continue;
-                            }
-                            if ospf.len() >= lr_ospf::packet::OspfHeader::LEN
+                            };
+                            if authed.len() >= lr_ospf::packet::OspfHeader::LEN
                                 && ospf_debug_enabled()
                             {
                                 log_debug!(
                                     Component::Ospf,
                                     "dbg-recv kind={} len={} rid={:08x}",
-                                    ospf.get(1).copied().unwrap_or(0),
-                                    u16::from_be_bytes([ospf[2], ospf[3]]),
-                                    ospf_router_id(ospf)
+                                    authed.get(1).copied().unwrap_or(0),
+                                    u16::from_be_bytes([authed[2], authed[3]]),
+                                    ospf_router_id(authed)
                                 );
                             }
                             // §10.5: parse Hellos for the interface's
@@ -2392,16 +2469,52 @@ impl OspfDaemon {
                             // Only same-area Hellos from other routers
                             // update the table (§10.5 drops mismatched
                             // area/our-own packets silently).
-                            if ospf.len() >= 12
-                                && ospf.get(1).copied() == Some(OspfPacketType::Hello as u8)
+                            if authed.len() >= 12
+                                && authed.get(1).copied() == Some(OspfPacketType::Hello as u8)
                             {
-                                let hello_rid =
-                                    u32::from_be_bytes([ospf[4], ospf[5], ospf[6], ospf[7]]);
-                                let hello_area =
-                                    u32::from_be_bytes([ospf[8], ospf[9], ospf[10], ospf[11]]);
+                                let hello_rid = u32::from_be_bytes([
+                                    authed[4], authed[5], authed[6], authed[7],
+                                ]);
+                                let hello_area = u32::from_be_bytes([
+                                    authed[8], authed[9], authed[10], authed[11],
+                                ]);
                                 if hello_rid != self.router_id.as_u32() && hello_area == iface.area
                                 {
-                                    if let Some(body) = parse_hello_body(ospf) {
+                                    if let Some(body) = parse_hello_body(authed) {
+                                        // §10.5: the HelloInterval,
+                                        // RouterDeadInterval, network mask
+                                        // (broadcast segments) and the E/N
+                                        // option bits must match the
+                                        // receiving interface — a mismatch
+                                        // drops the packet before the
+                                        // neighbor table or the session FSM
+                                        // sees it, so a misconfigured peer
+                                        // never forms an asymmetric
+                                        // adjacency. The warn follows the
+                                        // auth-drop pattern above: a
+                                        // mismatched peer is an operator
+                                        // problem the log must name, not a
+                                        // silent "stuck in Init".
+                                        if let Some(reason) = hello_segment_mismatch(
+                                            iface.hello_interval,
+                                            iface.dead_interval,
+                                            iface.network_type,
+                                            iface.primary_mask(),
+                                            iface.hello_options,
+                                            &body,
+                                        ) {
+                                            log_warn!(
+                                                Component::Ospf,
+                                                "ospf hello: dropping packet from {} on {} \
+                                                 ({reason}; local hello {}s dead {}s mask {})",
+                                                fmt_rid(hello_rid),
+                                                iface.name,
+                                                iface.hello_interval,
+                                                iface.dead_interval,
+                                                Ipv4Addr::from(iface.primary_mask())
+                                            );
+                                            continue;
+                                        }
                                         iface.track_hello(
                                             hello_rid,
                                             u32::from(src),
@@ -2412,7 +2525,11 @@ impl OspfDaemon {
                                     }
                                 }
                             }
-                            datagrams.push((iface.transport.ifindex(), iface.area, ospf.to_vec()));
+                            datagrams.push((
+                                iface.transport.ifindex(),
+                                iface.area,
+                                authed.to_vec(),
+                            ));
                         }
                     }
                     Ok(None) => break,
@@ -2879,11 +2996,7 @@ impl OspfDaemon {
                 .filter(|(_, h)| now_ms.saturating_sub(h.last_ms) <= dead_ms)
                 .map(|(rid, _)| *rid)
                 .collect();
-            let mask = iface
-                .addrs
-                .first()
-                .map(|a| prefix_mask(a.prefix_len))
-                .unwrap_or(0xffff_ffff);
+            let mask = iface.primary_mask();
             let (rid, area, hello, dead, priority) = (
                 self.router_id,
                 iface.area,
@@ -2897,6 +3010,7 @@ impl OspfDaemon {
             let wire = HelloWire {
                 network_mask: mask,
                 hello_interval: hello,
+                options: iface.hello_options,
                 dead_interval: dead,
                 priority,
                 dr: iface.dr,
@@ -4252,35 +4366,47 @@ fn apply_ospf_auth(auth: &mut OspfAuthState, bytes: &mut Vec<u8>) -> bool {
     }
 }
 
-/// Verify OSPFv2 auth (RFC 2328 §D.1) on a received packet. Free
-/// function counterpart of the send-side [`apply_ospf_auth`] — kept
-/// split out for symmetry with the send path.
+/// Verify OSPFv2 auth (RFC 2328 §D.1) on a received packet and
+/// return the authenticated OSPF packet — the exact bytes the session
+/// codec must decode. Free function counterpart of the send-side
+/// [`apply_ospf_auth`] — kept split out for symmetry with the send
+/// path.
 ///
-/// Returns `true` when the packet's auth matches the configured
-/// strategy (or the strategy is NullAuth, which accepts everything);
-/// `false` when the au_type, password, key id, digest length or
-/// digest do not match, or when the anti-replay `crypto_seq` is
-/// less than the last-seen value (RFC 2328 §D.5.3(2)).
-fn verify_ospf_auth(auth: &mut OspfAuthState, bytes: &[u8]) -> bool {
+/// Returns `None` when the packet's auth does not match the configured
+/// strategy: the au_type, password, key id, digest length or digest
+/// differ, or the anti-replay `crypto_seq` is less than the last-seen
+/// value (RFC 2328 §D.5.3(2)).
+///
+/// For NullAuth and SimplePassword the whole input is the packet.
+/// For crypto auth (AuType 2) the RFC 5709 §3 trailer is verified and
+/// then removed from the returned slice: the OSPF length field counts
+/// only header + body, so the session's streaming decoder would
+/// otherwise read the trailer's leading bytes as the next frame's
+/// header — with a crypto sequence number at or above 0x270000 the
+/// length peek reads the sequence's high half, the decoder waits for a
+/// frame that never comes and the adjacency stops processing packets
+/// permanently. Stripping here is the receive-side counterpart of the
+/// send path appending the trailer in `apply_ospf_auth`.
+fn authenticated_ospf_packet<'a>(auth: &mut OspfAuthState, bytes: &'a [u8]) -> Option<&'a [u8]> {
     match auth {
-        OspfAuthState::None => true, // NullAuth: accept all
+        OspfAuthState::None => Some(bytes), // NullAuth: accept all
         OspfAuthState::Simple(simple) => {
             if bytes.len() < lr_ospf::packet::OspfHeader::LEN {
-                return false;
+                return None;
             }
             let au_type = u16::from_be_bytes([bytes[14], bytes[15]]);
             if au_type != lr_ospf::auth::AuType::SimplePassword as u16 {
-                return false;
+                return None;
             }
-            bytes[16..24] == simple.password
+            (bytes[16..24] == simple.password).then_some(bytes)
         }
         OspfAuthState::Crypto(arc) => {
             if bytes.len() < lr_ospf::packet::OspfHeader::LEN {
-                return false;
+                return None;
             }
             let au_type = u16::from_be_bytes([bytes[14], bytes[15]]);
             if au_type != lr_ospf::auth::AuType::Md5 as u16 {
-                return false;
+                return None;
             }
             // Read the Key ID + Auth Data Len + Crypto Seq from the
             // header's auth_data field (RFC 2328 §D.3.1). Auth Data
@@ -4293,12 +4419,12 @@ fn verify_ospf_auth(auth: &mut OspfAuthState, bytes: &[u8]) -> bool {
             // packet bytes are header + body + trailer. A truncated
             // trailer is a hard reject.
             if bytes.len() < trailer_len {
-                return false;
+                return None;
             }
             let split = bytes.len() - trailer_len;
             let (packet, trailer) = bytes.split_at(split);
             let mut ca = arc.lock().unwrap();
-            ca.verify(packet, trailer)
+            ca.verify(packet, trailer).then_some(packet)
         }
     }
 }
@@ -4415,6 +4541,10 @@ fn demux_header(bytes: &[u8]) -> Option<(u32, u32, u16)> {
 struct HelloWire {
     network_mask: u32,
     hello_interval: u16,
+    /// The area-derived Options byte (E-bit / N-bit — RFC 2328 §10.5,
+    /// RFC 3101 §2.1). Normal areas set the E-bit, stub areas set
+    /// neither, NSSA areas the N-bit only.
+    options: u8,
     dead_interval: u32,
     priority: u8,
     /// The elected DR/BDR by IP interface address (0.0.0.0 = none).
@@ -4443,7 +4573,7 @@ fn build_hello(
         body: OspfBody::Hello(HelloBody {
             network_mask: wire.network_mask,
             hello_interval: wire.hello_interval,
-            options: 0x02, // E-bit
+            options: u32::from(wire.options),
             priority: wire.priority,
             dead_interval: wire.dead_interval,
             dr: wire.dr,
