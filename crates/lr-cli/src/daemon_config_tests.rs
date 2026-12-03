@@ -3803,3 +3803,136 @@ fn mapped_and_plain_spellings_are_one_peer() {
     .unwrap();
     assert_eq!(mapped.peers, plain.peers);
 }
+
+// --------------------------------------------------------------
+// Fail-closed numeric and boolean values: a typo must fail the
+// load, not silently take the default — and a typo'd max_prefixes
+// must never silently remove the limit. Every other key family in
+// this file documents the same posture ("typo protection", "fail
+// closed"); the [bgp] numeric family and the booleans were the
+// silent exceptions.
+// --------------------------------------------------------------
+
+#[test]
+fn bgp_numeric_typo_fails_closed() {
+    for (key, value) in [
+        ("hold_time", "9O"),
+        ("graceful_restart_time", "12O"),
+        ("llgr_stale_time", "thirty"),
+        ("llgr_max_stale_time", "thirty"),
+        ("add_path_max_paths", "six"),
+        ("max_prefix_threshold", "75%"),
+        ("max_prefix_restart_time", "soon"),
+        ("bfd_min_tx_ms", "lOO"),
+        ("bfd_min_rx_ms", "lOO"),
+        ("bfd_multiplier", "three"),
+        ("tcp_ao_maclen", "eight"),
+        ("drain_rate_per_sec", "fast"),
+        ("drain_max_wait_secs", "forever"),
+    ] {
+        let section = if key.starts_with("drain_") {
+            "[shutdown]"
+        } else {
+            "[bgp]"
+        };
+        let mut cfg = DaemonConfig::with_defaults();
+        let err =
+            parse_toml_subset(&format!("{section}\n{key} = {value}\n"), &mut cfg).unwrap_err();
+        assert!(
+            err.contains("bad") && err.contains(key),
+            "{key} = {value}: {err}"
+        );
+    }
+}
+
+#[test]
+fn max_prefixes_typo_or_zero_fails_instead_of_silently_disabling() {
+    // 0 was the sharpest edge of the lenient parse: it mapped to
+    // None — no limit — exactly like a typo did.
+    for (value, needle) in [("0", "must be >= 1"), ("many", "bad bgp.max_prefixes")] {
+        let mut cfg = DaemonConfig::with_defaults();
+        let err =
+            parse_toml_subset(&format!("[bgp]\nmax_prefixes = {value}\n"), &mut cfg).unwrap_err();
+        assert!(err.contains(needle), "{value}: {err}");
+    }
+    // A good value still parses, and the peer-level key matches.
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset("[bgp]\nmax_prefixes = 1000\n", &mut cfg).unwrap();
+    assert_eq!(cfg.max_prefixes, Some(1000));
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset(
+        "[[peer]]\nremote = \"192.0.2.2:179\"\nmax_prefixes = 500\n",
+        &mut cfg,
+    )
+    .unwrap();
+    assert_eq!(cfg.peers[0].max_prefixes, Some(500));
+    let mut cfg = DaemonConfig::with_defaults();
+    let err = parse_toml_subset(
+        "[[peer]]\nremote = \"192.0.2.2:179\"\nmax_prefixes = 0\n",
+        &mut cfg,
+    )
+    .unwrap_err();
+    assert!(err.contains("must be >= 1"), "{err}");
+}
+
+#[test]
+fn bgp_bool_typo_fails_closed_and_every_spelling_round_trips() {
+    let mut cfg = DaemonConfig::with_defaults();
+    let err = parse_toml_subset("[bgp]\ngraceful_shutdown = \"flase\"\n", &mut cfg).unwrap_err();
+    assert!(
+        err.contains("bad bgp.graceful_shutdown") && err.contains("flase"),
+        "{err}"
+    );
+    for (spelling, want) in [
+        ("true", true),
+        ("false", false),
+        ("1", true),
+        ("0", false),
+        ("yes", true),
+        ("no", false),
+        ("on", true),
+        ("off", false),
+    ] {
+        let mut cfg = DaemonConfig::with_defaults();
+        parse_toml_subset(&format!("[bgp]\ninstall_kernel = {spelling}\n"), &mut cfg)
+            .unwrap_or_else(|e| panic!("{spelling}: {e}"));
+        assert_eq!(cfg.install_kernel, want, "{spelling}");
+    }
+}
+
+#[test]
+fn gtsm_rejects_the_values_that_panicked_the_config_build() {
+    // 0 and 255 reached Gtsm::multihop's 1..=254 assert.
+    for value in ["0", "255"] {
+        let mut cfg = DaemonConfig::with_defaults();
+        let err = parse_toml_subset(&format!("[bgp]\ngtsm = {value}\n"), &mut cfg).unwrap_err();
+        assert!(err.contains("bad bgp.gtsm"), "{value}: {err}");
+    }
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset("[bgp]\ngtsm = true\n", &mut cfg).unwrap();
+    assert_eq!(cfg.gtsm_hops, Some(1));
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset("[bgp]\ngtsm = false\n", &mut cfg).unwrap();
+    assert_eq!(cfg.gtsm_hops, None);
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset("[bgp]\ngtsm = 5\n", &mut cfg).unwrap();
+    assert_eq!(cfg.gtsm_hops, Some(5));
+}
+
+#[test]
+fn dsl_numeric_and_bool_typos_fail_closed() {
+    // The native dialect drives the same dispatch, so a typo'd value
+    // fails the load there too.
+    let mut cfg = DaemonConfig::with_defaults();
+    let err =
+        crate::config_dsl::parse_dsl_text("bgp { hold_time \"9O\"; }", None, &mut cfg).unwrap_err();
+    assert!(err.contains("bad bgp.hold_time"), "{err}");
+    let mut cfg = DaemonConfig::with_defaults();
+    let err = crate::config_dsl::parse_dsl_text("bgp { graceful_shutdown flase; }", None, &mut cfg)
+        .unwrap_err();
+    assert!(err.contains("bad bgp.graceful_shutdown"), "{err}");
+    let mut cfg = DaemonConfig::with_defaults();
+    let err =
+        crate::config_dsl::parse_dsl_text("bgp { max_prefixes 0; }", None, &mut cfg).unwrap_err();
+    assert!(err.contains("must be >= 1"), "{err}");
+}

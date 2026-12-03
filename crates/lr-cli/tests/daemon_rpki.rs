@@ -270,8 +270,29 @@ impl Drop for Daemon {
 
 /// One round trip on the runtime API socket (the daemon_runtime.rs
 /// pattern): send a command, collect the reply until a short idle.
+///
+/// The connect retries for a bounded window: this suite's wait
+/// preconditions are RTR log lines, which the daemon can emit before
+/// it creates the API socket (the RTR thread starts during config
+/// application, the socket after the listener binds) — under the
+/// coverage runner the whole startup is slow enough for the first
+/// connect to lose that race.
 fn api_ask(socket: &std::path::Path, cmd: &str) -> String {
-    let mut conn = UnixStream::connect(socket).expect("connect to api socket");
+    let connect_deadline = Instant::now() + Duration::from_secs(5);
+    let mut conn = loop {
+        match UnixStream::connect(socket) {
+            Ok(c) => break c,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+                ) && Instant::now() < connect_deadline =>
+            {
+                thread::sleep(Duration::from_millis(50));
+            }
+            Err(e) => panic!("connect to api socket: {e:?}"),
+        }
+    };
     conn.write_all(format!("{cmd}\n").as_bytes()).unwrap();
     conn.flush().unwrap();
     conn.set_nonblocking(true).unwrap();

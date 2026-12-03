@@ -3628,6 +3628,74 @@ impl DefaultRouter {
             && a.tag == b.tag
     }
 
+    /// Assign the RFC 7911 transmit path identifiers for one prefix
+    /// toward one session: a path that is already advertised under an
+    /// identifier keeps it, a departing path's identifier is recycled
+    /// for a new path first, and only then is a fresh identifier
+    /// allocated. [`Self::same_export_path`] is the path identity —
+    /// the identifier itself and the arrival age are not.
+    ///
+    /// RFC 7911 §1 lets the identifier be a local matter but requires
+    /// that (prefix, identifier) identify one advertised path, and §5
+    /// makes a new advertisement for the same (prefix, identifier)
+    /// replace the previous one — so an identifier must follow its
+    /// path for as long as the path is advertised. The identifier a
+    /// rank slot produced re-keyed every surviving path whenever the
+    /// ranking shifted: the peer saw each re-rank as an update of
+    /// every path (an update of the same (prefix, id) with different
+    /// content), and a BMP monitor behind it saw the whole path set
+    /// churn. The recycle-first order matches FRR's
+    /// `bgp_addpath_update_ids`, which frees the identifiers of paths
+    /// that left the advertised set and hands them to the paths that
+    /// need one so a swap does not need a withdraw plus a fresh
+    /// identifier.
+    ///
+    /// Callers pass the desired set with placeholder identifier 0; the
+    /// set is bounded by `add_path_max_paths` (and the per-peer
+    /// PATHS-LIMIT), so the quadratic match here is over a handful of
+    /// entries.
+    fn stable_path_ids(desired: &mut [Route], current: &[(u32, Route)]) {
+        // 1. A path already advertised keeps its identifier.
+        let mut used: Vec<u32> = Vec::with_capacity(desired.len());
+        for route in desired.iter_mut() {
+            if let Some((id, _)) = current
+                .iter()
+                .find(|(id, cur)| !used.contains(id) && Self::same_export_path(route, cur))
+            {
+                route.path_id = *id;
+                used.push(*id);
+            }
+        }
+        // 2. Identifiers freed by paths leaving the set in this same
+        //    round — they are withdrawn before the new advertisement
+        //    goes out, so they are safe to hand to a new path.
+        let mut freed: Vec<u32> = current
+            .iter()
+            .map(|(id, _)| *id)
+            .filter(|id| !used.contains(id))
+            .collect();
+        freed.sort_unstable();
+        // 3. New paths: recycled identifiers first, then the smallest
+        //    identifier no path holds.
+        let mut next_fresh = 1u32;
+        for route in desired.iter_mut() {
+            if route.path_id != 0 {
+                continue;
+            }
+            let id = if let Some(id) = freed.first().copied() {
+                freed.remove(0);
+                id
+            } else {
+                while used.contains(&next_fresh) {
+                    next_fresh += 1;
+                }
+                next_fresh
+            };
+            route.path_id = id;
+            used.push(id);
+        }
+    }
+
     /// Per-session slice of [`Self::export_selection`]: the (advertise,
     /// withdraw) delta for `key` toward one established session under
     /// `hooks`, computed against Adj-RIB-Out. Pure with respect to the
@@ -3686,7 +3754,7 @@ impl DefaultRouter {
             redistributed.filter(|copy| !ranked.iter().any(|r| Self::same_export_path(r, copy)));
         let mut desired: Vec<Route> = Vec::new();
         if !summary_only_suppressed && add_path_tx && !rfc8212_deny_export {
-            for (slot, route) in ranked.iter().enumerate() {
+            for route in ranked.iter() {
                 if route.protocol != Protocol::Bgp {
                     // rc.3 shared RIB: protocol-direct contributions
                     // (OSPF, Babel) never enter BGP advertisements —
@@ -3704,7 +3772,10 @@ impl DefaultRouter {
                     continue;
                 }
                 let mut candidate = route.clone();
-                candidate.path_id = slot as u32 + 1;
+                // Placeholder: the transmit identifier is assigned
+                // from the Adj-RIB-Out below (`stable_path_ids`), not
+                // from the rank slot.
+                candidate.path_id = 0;
                 if matches!(
                     hooks.run_export_to(&mut candidate, session),
                     HookVerdict::Drop
@@ -3715,7 +3786,7 @@ impl DefaultRouter {
             }
             if let Some(copy) = redistributed {
                 let mut candidate = copy;
-                candidate.path_id = desired.len() as u32 + 1;
+                candidate.path_id = 0;
                 if !matches!(
                     hooks.run_export_to(&mut candidate, session),
                     HookVerdict::Drop
@@ -3771,6 +3842,15 @@ impl DefaultRouter {
             },
             key,
         );
+        // RFC 7911 §1: the transmit path identifier is a local matter,
+        // but MUST let the receiver identify a path by (prefix, id),
+        // and §5 replaces a previous advertisement for the same
+        // (prefix, id) — so a surviving path keeps the identifier it
+        // is already advertised under instead of being re-keyed to
+        // its new rank slot on every re-rank (which presented every
+        // ranking shift to the peer and every BMP monitor behind it
+        // as a full path-set change).
+        Self::stable_path_ids(&mut desired, &current);
         let mut withdraw_ids: Vec<u32> = Vec::new();
         let mut advertise: Vec<Route> = Vec::new();
         for (id, cur) in &current {
@@ -3999,10 +4079,14 @@ impl DefaultRouter {
                                 && self.orf_permits(session, family, &r.key.prefix)
                         })
                         .take(limit)
-                        .enumerate()
-                        .map(|(slot, r)| {
+                        .map(|r| {
                             let mut c = r.clone();
-                            c.path_id = slot as u32 + 1;
+                            // Placeholder: the transmit identifier is
+                            // assigned after the export hooks run (a
+                            // hook may rewrite the attributes the path
+                            // is identified by), from the Adj-RIB-Out
+                            // — RFC 7911 §1/§5, `stable_path_ids`.
+                            c.path_id = 0;
                             c
                         })
                         .collect::<Vec<_>>()
@@ -4025,6 +4109,30 @@ impl DefaultRouter {
         // prior entries were withdrawn above, leaving the session's
         // Adj-RIB-Out empty as the RFC requires.
         let (_, rfc8212_deny_export) = self.rfc8212_denies(session);
+
+        // Export hooks and (for Add-Path peers) the transmit path
+        // identifiers are decided before the egress session's mutable
+        // borrow. The hooks run first because a hook may rewrite the
+        // attributes a path is identified by — the Adj-RIB-Out stores
+        // post-hook advertisements, so the identifier assignment must
+        // compare post-hook routes or a surviving path would not match
+        // its own stored copy (RFC 7911 §1/§5, `stable_path_ids`).
+        let snapshot: Vec<Vec<Route>> = snapshot
+            .into_iter()
+            .map(|mut set| {
+                set.retain_mut(|route| {
+                    !rfc8212_deny_export
+                        && !matches!(hooks.run_export_to(route, session), HookVerdict::Drop)
+                });
+                if add_path_tx && !set.is_empty() {
+                    let key = set[0].key.clone();
+                    let current = self.adj_rib_out.paths_for(origin, &key);
+                    Self::stable_path_ids(&mut set, &current);
+                }
+                set
+            })
+            .filter(|set| !set.is_empty())
+            .collect();
 
         // Pre-compute the source peer's BGP Identifier and RR-client
         // flag for each route in `snapshot` before the egress session's
@@ -4069,13 +4177,7 @@ impl DefaultRouter {
                 }
             }
             for set in snapshot {
-                for mut route in set {
-                    if rfc8212_deny_export {
-                        continue;
-                    }
-                    if matches!(hooks.run_export_to(&mut route, session), HookVerdict::Drop) {
-                        continue;
-                    }
+                for route in set {
                     let (originator, origin_is_rr_client) = originators
                         .get(&route.origin.peer)
                         .copied()
