@@ -17,6 +17,51 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the RFC 9234 OTC procedures run in both directions
+(issue #101)
+
+The BGP Role capability batch wired the capability negotiation, the
+strict-mode gate and the egress propagation rule, but the OTC
+attribute procedures themselves never ran: `otc_on_receive` had no
+caller in the data path and egress never inserted the attribute. A
+peer with a configured role now applies all three RFC 9234 §5 ingress
+rules — a route that already carries OTC from a Customer or an
+RS-client is a route leak and is withdrawn (rule 1), a Peer-role
+session rejects an OTC value other than the peer's own AS (rule 2),
+and a route received without OTC from a Provider, a Peer or an RS is
+marked with the remote AS (rule 3). Egress adds the missing rule 1:
+a route advertised without OTC to a Customer, a Peer or an RS-client
+carries OTC with the local AS. A peer with no configured role is
+untouched in both directions.
+
+### Fixed — a bad `[damping]` block no longer half-applies a reload
+(issue #101)
+
+The reload's off-to-on damping arm returned from the whole reload
+when the fresh `[damping]` parameters failed the RFC 2439 §4.2
+cross-field check, skipping the peer-health rollout re-sync and the
+caller's receipt. The arm now keeps damping off with a report line
+and the reload continues.
+
+### Fixed — the route-map numeric keys fail closed, and `set tag`
+maps (issue #101)
+
+A typo'd `set_local_pref`, `set_med` or `set_metric` value parsed to
+`None` and silently dropped the action, so the map passed the route
+through unmodified; the keys now fail the load like every other
+malformed value in the section. The `set_tag` key (FRR `set tag N`)
+joins the schema — the library `SetAction::SetTag` existed and the
+reference doc listed it, but no configuration spelling reached it.
+The `.lr` emitter, the FRR converter and the exchange-plane policy
+digest carry the key, and the `# lr: max-prefix-threshold`
+directive now works at global scope as COMPAT.md documents (the
+per-peer scope was the only one wired). Two doc comments that
+promised behaviour the code never had are corrected: `hold_time = 0`
+disables the hold timer (RFC 4271 §4.2/§4.4) rather than deferring
+to the peer's value, and a 16-octet well-known NEXT_HOP is malformed
+(RFC 5549 §3 extends only MP_REACH_NLRI) rather than an accepted
+extended next-hop form.
+
 ### Fixed — inbound BGP updates are validated before they reach the RIB
 (issue #101)
 
