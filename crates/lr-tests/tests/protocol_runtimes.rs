@@ -169,6 +169,110 @@ fn route_reflector_reflects_between_clients() {
     );
 }
 
+/// Encode one announcement carrying the RFC 4456 §8 loop-detection
+/// attributes. The AS_PATH is empty so the safety net's AS-loop check
+/// cannot mask the reflection check under test.
+fn rr_loop_update(originator: Option<[u8; 4]>, clusters: &[[u8; 4]], prefix: [u8; 4]) -> Vec<u8> {
+    use lr_bgp::message::update::{Nlri, Update};
+    use lr_bgp::path::{AsPath, AttrType, PathAttrFlags, PathAttribute, PathAttributes};
+
+    let mut attrs = PathAttributes::new();
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::Origin,
+        vec![0],
+    ));
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::AsPath,
+        AsPath::new().encode_4(),
+    ));
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::NextHop,
+        vec![192, 0, 2, 1],
+    ));
+    if let Some(id) = originator {
+        attrs.insert(PathAttribute::new(
+            PathAttrFlags::new().set_optional(true),
+            AttrType::OriginatorId,
+            id.to_vec(),
+        ));
+    }
+    if !clusters.is_empty() {
+        attrs.insert(PathAttribute::new(
+            PathAttrFlags::new().set_optional(true),
+            AttrType::ClusterList,
+            clusters.iter().flatten().copied().collect(),
+        ));
+    }
+    let mut update = Update::new();
+    update.attributes = attrs;
+    update.nlri.push(Nlri::plain(Prefix::new_v4(prefix, 24)));
+    lr_bgp::BgpCodec::new()
+        .with_asn4(true)
+        .encode_vec(&lr_bgp::BgpMessage::Update(update))
+        .unwrap()
+}
+
+/// RFC 4456 §8: a route that loops back to the local speaker is not
+/// installed. The end-to-end check covers the router path: the FSM
+/// withdraws the announcement and the Loc-RIB stays empty, while an
+/// unrelated reflection path still installs.
+#[test]
+fn route_reflector_rejects_reflection_loops_end_to_end() {
+    let mut rr = DefaultRouter::new();
+    let mut c1 = DefaultRouter::new();
+    let h_rr = rr
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64512), RouterId::from_v4([10, 0, 0, 254]))
+                .with_route_reflector(Some(lr_bgp::role::ClusterId::from_v4([10, 0, 0, 254])))
+                .with_route_reflector_client(),
+        )
+        .unwrap();
+    let h_c1 = c1
+        .add_session(SessionConfig::bgp(
+            Asn(64512),
+            Asn(64512),
+            RouterId::from_v4([10, 0, 0, 1]),
+        ))
+        .unwrap();
+    rr.start_session(h_rr).unwrap();
+    c1.start_session(h_c1).unwrap();
+    pump(&mut c1, h_c1, &mut rr, h_rr);
+    let _ = rr.poll_events();
+    let _ = c1.poll_events();
+
+    rr.feed_input(
+        h_rr,
+        &rr_loop_update(Some([10, 0, 0, 254]), &[], [203, 0, 113, 0]),
+    )
+    .unwrap();
+    assert!(
+        rr.rib_snapshot().is_empty(),
+        "ORIGINATOR_ID equal to the local BGP Identifier must not install"
+    );
+
+    rr.feed_input(
+        h_rr,
+        &rr_loop_update(Some([10, 0, 0, 9]), &[[10, 0, 0, 254]], [198, 51, 100, 0]),
+    )
+    .unwrap();
+    assert!(
+        rr.rib_snapshot().is_empty(),
+        "CLUSTER_LIST containing the local cluster id must not install"
+    );
+
+    rr.feed_input(
+        h_rr,
+        &rr_loop_update(Some([10, 0, 0, 9]), &[[10, 0, 0, 98]], [192, 0, 2, 0]),
+    )
+    .unwrap();
+    let snap = rr.rib_snapshot();
+    assert_eq!(snap.len(), 1, "an unrelated reflection path must install");
+    assert_eq!(snap[0].key.prefix, Prefix::new_v4([192, 0, 2, 0], 24));
+}
+
 /// Pin the negative case: an iBGP speaker who is NOT a route
 /// reflector does not reflect a route learned from one iBGP peer to
 /// another iBGP peer. RFC 4271 §9.1.3 Phase 3 split-horizon rule.
