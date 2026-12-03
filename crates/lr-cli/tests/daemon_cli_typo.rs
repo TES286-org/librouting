@@ -1,0 +1,98 @@
+//! End-to-end coverage for fail-closed CLI flag values.
+//!
+//! The numeric CLI flags silently fell back to their defaults on a
+//! typo (`--hold-time 9O` became 90, `--local-as 64S12` became AS 0,
+//! `--gtsm 300` fell back to single-hop while stranding the token),
+//! and `--max-prefixes 0` reached `Gtsm`-style build-time asserts or
+//! silently removed the limit. The flags now fail the parse with a
+//! `bad --flag` diagnostic and exit code 2, the same posture the
+//! config-file surface documents. These tests spawn the real
+//! `lr-daemon` binary; the parse fails before any socket work, so no
+//! privileges are needed.
+
+#![cfg(unix)]
+
+use std::process::{Command, Stdio};
+
+const BIN: &str = env!("CARGO_BIN_EXE_lr-daemon");
+
+/// Run the daemon with `args`; return (exit code, combined output).
+fn run(args: &[&str]) -> (i32, String) {
+    let out = Command::new(BIN)
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .expect("run lr-daemon");
+    (
+        out.status.code().unwrap_or(-1),
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr),
+        ),
+    )
+}
+
+/// A representative numeric typo must fail the parse with a
+/// `bad --flag` diagnostic naming the flag and the value.
+#[test]
+fn cli_numeric_typo_fails_the_parse() {
+    for (flag, value) in [
+        ("--hold-time", "9O"),
+        ("--local-as", "64S12"),
+        ("--peer-as", "64S13"),
+        ("--bfd-multiplier", "three"),
+        ("--tcp-ao-maclen", "eight"),
+        ("--ospf-grace-period", "forever"),
+    ] {
+        let (code, out) = run(&[flag, value]);
+        assert_eq!(code, 2, "{flag} {value}: {out}");
+        assert!(
+            out.contains(&format!("bad {flag} '{value}'")),
+            "{flag} {value}: {out}"
+        );
+    }
+}
+
+/// `--max-prefixes 0` must not silently remove the limit (the lenient
+/// parse mapped it to "no limit", exactly like a typo did).
+#[test]
+fn cli_max_prefixes_zero_fails() {
+    let (code, out) = run(&["--max-prefixes", "0"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(
+        out.contains("bad --max-prefixes '0'") && out.contains("must be >= 1"),
+        "{out}"
+    );
+    let (code, out) = run(&["--max-prefixes", "many"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("bad --max-prefixes 'many'"), "{out}");
+}
+
+/// `--gtsm N` with a value that cannot be a hop count must fail
+/// instead of silently arming the single-hop filter (and stranding
+/// the token as an unknown argument); 0 and 255 fall into
+/// `Gtsm::multihop`'s 1..=254 assert, so they are rejected here.
+#[test]
+fn cli_gtsm_bad_value_fails() {
+    let (code, out) = run(&["--gtsm", "300"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("bad --gtsm '300'"), "{out}");
+    for value in ["0", "255"] {
+        let (code, out) = run(&["--gtsm", value]);
+        assert_eq!(code, 2, "{value}: {out}");
+        assert!(
+            out.contains(&format!("bad --gtsm '{value}'")),
+            "{value}: {out}"
+        );
+    }
+}
+
+/// A typo'd boolean-ish value on `--allow-local-as` fails too (the
+/// lenient parse turned it into N=1 silently).
+#[test]
+fn cli_allow_local_as_typo_fails() {
+    let (code, out) = run(&["--allow-local-as", "anY"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("bad --allow-local-as 'anY'"), "{out}");
+}

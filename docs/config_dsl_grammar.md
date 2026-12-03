@@ -214,6 +214,22 @@ Top-level keys select the protocol set: `protocol bgp;` (one name) or
 `protocol "bgp,ospf";` (quoted list) or `protocols [bgp, ospf];` (list
 form). Omitting them keeps BGP.
 
+Every value fails closed on a typo, in both dialects and on the
+command line:
+
+- A boolean key accepts `true`, `false`, `1`, `0`, `yes`, `no`, `on`
+  and `off`. Any other spelling is a parse error naming the key, so
+  `graceful_shutdown flase;` fails the load instead of silently
+  disabling graceful shutdown.
+- A numeric key rejects anything that does not parse as an integer for
+  the key's type, instead of falling back to the default. The error
+  names the key and the value.
+- `max_prefixes` also rejects `0` — the limit must be at least one
+  route; omit the key to run without a limit.
+- `gtsm` accepts a boolean spelling or a multihop hop count of
+  `1..=254`. `0` and `255` are errors (single-hop is the bare boolean
+  form).
+
 ### Unit suffixes
 
 The whitelist lives in the parser, keyed by _(section, key)_ — the same

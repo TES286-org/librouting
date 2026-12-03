@@ -17,6 +17,51 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — an Add-Path peer keeps its path identifiers across a
+re-rank (issue #101)
+
+The Add-Path egress assigned each advertised path the transmit
+identifier "rank slot + 1", so every re-rank re-keyed the whole set:
+with two paths for one prefix and a third arriving that outranked
+both, the peer received an UPDATE for every identifier, each an
+update of the same (prefix, identifier) with different content, and a
+BMP monitor behind it saw the entire path set churn on every
+selection change. RFC 7911 lets the identifier be a local matter but
+requires that (prefix, identifier) identify one advertised path, and
+a new advertisement for the same (prefix, identifier) replaces the
+previous one — so an identifier has to follow its path for as long
+as the path is advertised. The identifier now comes from the
+Adj-RIB-Out: an already-advertised path keeps its identifier, a
+departing path's identifier is recycled for a new path first, and
+only then is a fresh identifier allocated (the free-then-allocate
+pool FRR's `bgp_addpath_update_ids` runs after bestpath). The route
+refresh and initial-dump paths assign identifiers the same way,
+after the export hooks run.
+
+### Fixed — the standalone Babel daemon drops privileges (issue #101)
+
+`--protocol babel` never invoked the privilege drop, so a daemon
+started as root with `--user` silently kept running as root while
+the documentation promises a failed drop is fatal. The standalone arm
+now drops after the UDP unicast and multicast sockets bind (root
+scope) and before the API socket and the event loop start, the same
+shape as the BGP, OSPF and LDP standalone arms.
+
+### Fixed — a typo'd configuration value fails the load instead of
+silently taking the default (issue #101)
+
+The `[bgp]` numeric family silently fell back to its defaults on a
+typo in both configuration dialects and on the command line
+(`hold_time = 9O` became 90, `--local-as 64S12` became AS 0), a
+typo'd `max_prefixes` or the value `0` silently removed the prefix
+limit, a typo'd boolean silently meant `false`
+(`graceful_shutdown = "flase"`), and `gtsm = 0` or `gtsm = 255`
+reached a build-time assert. Every numeric, boolean and GTSM value
+now fails closed with an error naming the key or flag, in the TOML
+subset, the native `.lr` dialect and the CLI flags; booleans accept
+`true | false | 1 | 0 | yes | no | on | off`. The grammar document
+states the accepted spellings.
+
 ### Fixed — one candidate set behind every re-selection (issue #101)
 
 The ranking that produced a redistributed BGP copy considered only

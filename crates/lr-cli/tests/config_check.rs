@@ -246,3 +246,30 @@ fn missing_file_fails_cleanly() {
         "stderr: {stderr}"
     );
 }
+
+/// A typo'd numeric value fails the check with the key named — the
+/// fail-closed posture every other key family documents. The daemon
+/// startup path and `config check` share `load_config_file`, so this
+/// pins the whole load path end to end.
+#[test]
+fn typoed_numeric_value_fails_the_check() {
+    let path = fixture(
+        "typo-numeric",
+        "bgp {\n  local_as 64512;\n  peer_as 64513;\n  hold_time \"9O\";\n}\n",
+    );
+    // The fixture is a native-dialect file; the .toml suffix in the
+    // temp name must not force the TOML reader.
+    let (code, stdout, stderr) = check(&[
+        "config",
+        "check",
+        path.to_str().unwrap(),
+        "--config-dialect",
+        "lr",
+    ]);
+    assert_ne!(code, 0, "{stdout}{stderr}");
+    assert!(
+        format!("{stdout}{stderr}").contains("bad bgp.hold_time"),
+        "{stdout}{stderr}"
+    );
+    let _ = std::fs::remove_file(&path);
+}
