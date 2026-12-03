@@ -569,6 +569,16 @@ fn serve_connection(stream: NamedPipeStream, deps: &ConnDeps<'_>) {
             }
             continue;
         }
+        // `show roa count` — the summary line alone, matching the
+        // Unix arm (the RUNBOOK's scripted-polling form).
+        if cmd == "show roa count" {
+            let body = crate::roa_view::render_count(deps.roa_store);
+            let _ = out.write_all(body.as_bytes());
+            if out.flush().is_err() {
+                return;
+            }
+            continue;
+        }
         // `show peer-health`. Same shape on Windows and
         // Unix — the renderer is shared.
         if cmd == "show peer-health" {
