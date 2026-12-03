@@ -3089,12 +3089,14 @@ impl DaemonConfig {
                 // RFC 2328 §D.2: the password is exactly 8 bytes on the
                 // wire. A longer secret is silently truncated by
                 // `SimplePassword::new`; surface a warning so the
-                // operator notices.
+                // operator notices. The warning counts bytes only —
+                // the password itself never reaches a log, a reload
+                // receipt or a `config check` output.
                 if let Some(p) = self.ospf_auth.password.as_deref() {
                     if p.len() > 8 {
                         self.warnings.push(format!(
-                            "ospf.auth password '{}' is {} bytes but RFC 2328 §D.2 truncates to 8 — the wire carries the first 8 bytes",
-                            p, p.len()
+                            "ospf.auth password is {} bytes but RFC 2328 §D.2 truncates to 8 — the wire carries the first 8 bytes",
+                            p.len()
                         ));
                     }
                 }

@@ -260,6 +260,7 @@ fn print_usage() {
     println!("    show routes [prefix]  Alias for routes show");
     println!("    show routes count   Loc-RIB grouped by protocol");
     println!("    show memory         Process RSS and virtual size");
+    println!("    show roa [count]    ROA table dump, or its summary line only");
     println!("    roa list            ROA table dump (BIRD `show roa` parity)");
     println!("    roa count          ROA table summary line only");
     println!(
@@ -403,17 +404,10 @@ fn roa(socket: &str, rest: &[String], output: Output) -> ExitCode {
             _ => proxy(socket, "show roa"),
         },
         "count" => {
-            // The daemon's `show roa` reply starts with the summary
-            // line; `roa count` strips the per-entry lines so a
-            // script gets just `roa-total N static S rtr R`.
-            match proxy_raw(socket, "show roa") {
-                Ok(body) => {
-                    let summary = body.lines().next().unwrap_or("");
-                    println!("{summary}");
-                    ExitCode::SUCCESS
-                }
-                Err(code) => code,
-            }
+            // The daemon's `show roa count` replies with the summary
+            // line alone — `roa-total N static S rtr R` — so a script
+            // polls the table size without parsing the entry list.
+            proxy(socket, "show roa count")
         }
         other => {
             eprintln!("error: unknown roa subcommand '{other}'");
@@ -591,10 +585,36 @@ fn show(socket: &str, rest: &[String], output: Output) -> ExitCode {
             }
             r
         }),
+        // `show roa [count]` — the BIRD-style spelling of `roa
+        // [list|count]`. Both map to the daemon's runtime API
+        // commands; the pretty renderer colour-codes the summary
+        // line of the full dump.
+        "roa" => match &rest[1..] {
+            [] => match output.format {
+                Format::Pretty => match proxy_raw(socket, "show roa") {
+                    Ok(body) => {
+                        let rendered = lrctl_pretty::render_show_roa(&body, output.color);
+                        print!("{rendered}");
+                        if !rendered.ends_with('\n') {
+                            println!();
+                        }
+                        ExitCode::SUCCESS
+                    }
+                    Err(code) => code,
+                },
+                _ => proxy(socket, "show roa"),
+            },
+            [sub] if sub == "count" => proxy(socket, "show roa count"),
+            _ => {
+                eprintln!("error: unknown roa subcommand");
+                eprintln!("usage: lrctl show roa [count]");
+                ExitCode::from(2)
+            }
+        },
         other => {
             eprintln!("error: unknown show subcommand '{other}'");
             eprintln!(
-                "usage: lrctl show [status | sessions [detail] | session <handle> | routes [prefix | count] | memory]"
+                "usage: lrctl show [status | sessions [detail] | session <handle> | routes [prefix | count] | memory | roa [count]]"
             );
             ExitCode::from(2)
         }

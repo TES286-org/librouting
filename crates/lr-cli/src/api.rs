@@ -377,6 +377,18 @@ mod imp {
                 }
                 continue;
             }
+            // `show roa count` — the summary line alone (the
+            // RUNBOOK's scripted-polling form). Same placement rule as
+            // `show roa`: ahead of the `show …` family so the exact
+            // match wins over the family's dispatcher.
+            if cmd == "show roa count" {
+                let body = crate::roa_view::render_count(deps.roa_store);
+                let _ = out.write_all(body.as_bytes());
+                if out.flush().is_err() {
+                    return;
+                }
+                continue;
+            }
             // `show peer-health`. Surfaces per-session
             // flap-suppression state: rollout mode, degraded count,
             // peak tier, and one line per session with its tier,
@@ -438,7 +450,9 @@ mod imp {
                          show session <handle>  deep dive for one session\n  \
                          show routes count     Loc-RIB grouped by protocol\n  \
                          show memory           process RSS and virtual size\n  \
-                         show roa  ROA table dump (BIRD `show roa` parity)\n  \
+                         show roa              ROA table dump (BIRD `show roa` parity)\n  \
+                         show roa count        ROA table summary line only\n  \
+                         show peer-health      per-session peer-health state (rollout tier, flap counters)\n  \
                          session <handle> soft-in     re-evaluate import policy (FRR `clear ip bgp * soft in`)\n  \
                          session <handle> refresh-in [family]  RFC 2918 route-refresh request\n  \
                          reload    re-apply configuration (SIGHUP equivalent)\n  \
@@ -1161,6 +1175,67 @@ mod imp {
                 lines[1].starts_with("203.0.113.0/24 max-length 24 as 64512 source static"),
                 "lines: {lines:?}"
             );
+
+            let _ = ask(&mut conn, "shutdown");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        /// `show roa count` replies with the summary line alone —
+        /// no per-entry lines — against both a populated and a
+        /// store-less daemon. The RUNBOOK documents the command as
+        /// the scripted-polling form.
+        #[test]
+        fn api_show_roa_count_replies_with_the_summary_line_only() {
+            let dir =
+                std::env::temp_dir().join(format!("lr-api-test-roa-count-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join("daemon.api");
+            let path_str = path.to_str().unwrap().to_string();
+
+            let router = Arc::new(RwLock::new(DefaultRouter::new()));
+            let running = Arc::new(AtomicBool::new(true));
+            let mut b = lr_bgp::roa::RoaTableBuilder::new();
+            b.add("203.0.113.0/24", None, 64512).unwrap();
+            b.add("198.51.100.0/24", Some(26), 64513).unwrap();
+            let roa_store = Arc::new(lr_bgp::RoaStore::from_table(b.build()));
+
+            let mut ctx = test_ctx(Arc::clone(&router), Arc::clone(&running));
+            ctx.roa_store = Some(Arc::clone(&roa_store));
+            spawn(&path_str, ctx).expect("api server spawns");
+
+            let mut conn = UnixStream::connect(&path_str).expect("connect");
+            let ask = |conn: &mut UnixStream, cmd: &str| -> String {
+                conn.write_all(format!("{cmd}\n").as_bytes()).unwrap();
+                conn.flush().unwrap();
+                use std::io::ErrorKind;
+                let deadline = std::time::Instant::now() + Duration::from_secs(5);
+                let mut buf = Vec::new();
+                conn.set_nonblocking(true).unwrap();
+                loop {
+                    let mut chunk = [0u8; 4096];
+                    match conn.read(&mut chunk) {
+                        Ok(0) => break,
+                        Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                        Err(ref e) if e.kind() == ErrorKind::WouldBlock => {
+                            if !buf.is_empty() || std::time::Instant::now() >= deadline {
+                                break;
+                            }
+                            thread::sleep(Duration::from_millis(20));
+                        }
+                        Err(_) => break,
+                    }
+                }
+                conn.set_nonblocking(false).unwrap();
+                String::from_utf8_lossy(&buf).into_owned()
+            };
+
+            let body = ask(&mut conn, "show roa count");
+            assert_eq!(
+                body.trim(),
+                "roa-total 2 static 2 rtr 0",
+                "the summary line alone: {body}"
+            );
+            assert!(!body.contains("max-length"), "no per-entry lines: {body}");
 
             let _ = ask(&mut conn, "shutdown");
             let _ = std::fs::remove_dir_all(&dir);

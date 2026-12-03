@@ -56,6 +56,19 @@ pub fn render(roa_store: Option<&Arc<RoaStore>>) -> String {
     out
 }
 
+/// Render the `show roa count` body: the summary line alone, so a
+/// script can poll the table size without parsing the entry list.
+/// `lrctl roa count` proxies this reply; the wire shape matches the
+/// first line of [`render`] (including the `roa-total 0 …` spelling
+/// a store-less daemon mode emits).
+pub fn render_count(roa_store: Option<&Arc<RoaStore>>) -> String {
+    let Some(store) = roa_store else {
+        return render_summary(0, 0, 0);
+    };
+    let snapshot = store.load();
+    render_summary(snapshot.len(), store.static_len(), store.rtr_len())
+}
+
 /// Build the summary line. Three space-separated counters — total,
 /// static layer, RTR layer. `static + rtr` may exceed `total` because
 /// the same entry present in both layers deduplicates into one in the

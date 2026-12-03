@@ -17,6 +17,81 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — one candidate set behind every re-selection (issue #101)
+
+The ranking that produced a redistributed BGP copy considered only
+the Adj-RIB-In paths plus the copy, while a later re-select of the
+same key considered everything except the copy. The two candidate
+sets diverged in both directions: a copy created for a key that also
+held a static, connected or protocol-direct candidate replaced the
+Loc-RIB set wholesale and evicted a candidate it never ranked — a
+static blackhole aggregate under a `redistribute static -> bgp` pipe
+lost its own Loc-RIB slot the moment the daemon installed it — and
+any re-select a peer path triggered evicted the copy until its
+source flapped; the peer path's later withdrawal then emptied the
+key outright. A learned route for a key holding a connected route
+evicted the connected route the same way (the direct-install path
+its own presence check was supposed to route away from).
+
+`reselect` now collects the copy with every other contribution, the
+pipe stores the copy and hands the key to `reselect` instead of
+running its own truncated ranking, and the mixed-protocol comparator
+gains the local-route step the pure BGP comparator already applies
+(locally-originated proto-2 routes win over peer-learned ones at
+equal standing). Every removal path drops the copy its own route
+sourced — the originated, static, connected, protocol-direct and
+peer-path removals all match the copy's `origin.peer` — so a copy
+re-originated from a surviving contribution outlives its sibling's
+removal, and a BGP-to-BGP pipe's copy goes with the peer path that
+produced it.
+
+### Fixed — a `.lr` file led by `protocol bgp;` loads as the native
+dialect (issue #101)
+
+The `protocol` arm of the BIRD detection heuristic fired on the
+protocol-set top-level keys (`protocol bgp;`, `protocol
+"bgp,ospf";`, `protocols [bgp, ospf];`), and the BIRD reader has no
+production for the bare-semicolon form: it dropped the statement and
+every weak block after it, so the daemon started from an emptied
+config with only a generic defaults-applied warning. The lr pre-pass
+recognises the protocol-set spellings directly — semicolon-terminated
+with no body, a shape BIRD protocol stanzas (which always open a
+`{ … }` body) and TOML assignments never take.
+
+### Fixed — `show roa count` answers on the daemon wire (issue #101)
+
+The RUNBOOK documents `show roa count` as a daemon protocol command
+and `lrctl show roa [count]` as its client spelling, but the daemon
+matched only `show roa` (the count form answered `unknown show
+sub-command`) and lrctl's `show` had no `roa` arm at all. The daemon
+now replies with the summary line alone on both the Unix and Windows
+transports, `lrctl show roa [count]` proxies it, `lrctl roa count`
+sends the new command instead of stripping the entry lines off a
+full dump, and the daemon `help` lists `show roa count` and
+`show peer-health`, both of which were missing.
+
+### Fixed — the shipped template's examples parse once uncommented
+(issue #101)
+
+Two commented reference examples in `templates/daemon.lr` failed the
+moment an operator uncommented them: the roa_source jq program was
+written with single quotes (the DSL only takes double-quoted
+strings), and the filter example used BIRD's `net ~ [10.0.0.0/8+]`
+or-longer shorthand (this filter DSL spells the range
+`10.0.0.0/8{8,}`). A template-hygiene test now pins the exact lines
+by containment and feeds them through the same DSL parse and filter
+compilation paths the daemon loads configs with.
+
+### Fixed — secrets stay out of warnings, errors and receipts
+(issue #101)
+
+The OSPF simple-auth truncation warning printed the password itself,
+and the TCP-AO / exchange-plane key parsers echoed the whole
+`ID:SECRET` value on parse failures — messages that reach the
+startup log, the SIGHUP/API reload receipt and the `config check`
+output. The OSPF warning counts bytes only, and the key-parse
+errors quote the parsed key id (not secret) or nothing at all.
+
 ### Fixed — the decision process re-selects a prefix without scanning the
 whole table (issue #101)
 

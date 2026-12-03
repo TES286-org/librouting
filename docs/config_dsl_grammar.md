@@ -336,9 +336,12 @@ Exit codes:
 | 2    | Usage error (bad arguments or `--dialect`)  |
 
 Content detection keys on block headers only the DSL opens (`bgp {`,
-`peer "x" {`, …) and on `.lr` include lines. A file whose top-level
-statements are only `filter` blocks is ambiguous with a BIRD file and
-needs `--dialect lr`.
+`peer "x" {`, …), on `.lr` include lines, and on the protocol-set
+top-level keys (`protocol bgp;`, `protocol "bgp,ospf";`,
+`protocols [bgp, ospf];`) — those spellings carry no `{ … }` body, so a
+BIRD protocol stanza (which always opens one) never collides with them.
+A file whose top-level statements are only `filter` blocks is ambiguous
+with a BIRD file and needs `--dialect lr`.
 
 ### `lr-daemon config to-dsl [--dialect lr|toml|bird|frr] <file>`
 

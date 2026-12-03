@@ -211,6 +211,61 @@ fn shipped_templates_match_across_frontends() {
     assert_eq!(toml_cfg, lr_cfg, "post-finalize IRs must be equal");
 }
 
+/// The commented reference examples inside `templates/daemon.lr`
+/// must parse and compile once uncommented — an operator copying a
+/// template block into their own config must not hit a grammar
+/// mismatch the template itself planted. Two historical shapes
+/// failed exactly that way: a jq `program` string written with
+/// single quotes (the DSL only takes double-quoted strings, with
+/// `\"` / `\\` escapes) and a filter example using BIRD's
+/// `net ~ [10.0.0.0/8+]` or-longer shorthand (this filter DSL spells
+/// the range `[ 10.0.0.0/8{8,} ]`). The test pins the template lines
+/// by containment, then feeds them through the same frontends the
+/// daemon loads configs with.
+#[test]
+fn template_example_blocks_parse_and_compile_once_uncommented() {
+    let template = include_str!("../../../templates/daemon.lr");
+
+    // The jq program line, exactly as the template spells it.
+    let program_line =
+        r#"program ".roas[] | \"roa \\(.prefix) max \\(.maxLength) as \\(.asn);\"";"#;
+    assert!(
+        template.contains(program_line),
+        "the template must carry the escaped-double-quote program spelling"
+    );
+    let roa_block = format!(
+        "bgp.roa_source {{\n    url \"https://rpki.example.com/vrps.json\";\n    \
+         format \"jq\";\n    interval 3600;\n    {program_line}\n}}\n"
+    );
+    let mut cfg = DaemonConfig::with_defaults();
+    crate::config_dsl::parse_dsl_text(&roa_block, None, &mut cfg).unwrap();
+    cfg.finalize().unwrap();
+    assert_eq!(cfg.roa_sources.len(), 1);
+    // The escapes resolve to the jq program the daemon runs.
+    assert_eq!(
+        cfg.roa_sources[0].program.as_deref(),
+        Some(".roas[] | \"roa \\(.prefix) max \\(.maxLength) as \\(.asn);\"")
+    );
+
+    // The filter example line, exactly as the template spells it.
+    let filter_line = "if net ~ [ 10.0.0.0/8{8,} ] then tag_customer(200);";
+    assert!(
+        template.contains(filter_line),
+        "the template must carry the prefix-set range spelling"
+    );
+    let dsl = format!(
+        "filter-function \"tag_customer\" {{\n    param \"lp\";\n    \
+         return_type \"bool\";\n    body \"bgp.local_pref = lp; return true;\";\n}}\n\
+         filter \"in\" {{\n    {filter_line}\n    accept;\n}}\n"
+    );
+    let mut cfg = DaemonConfig::with_defaults();
+    crate::config_dsl::parse_dsl_text(&dsl, None, &mut cfg).unwrap();
+    cfg.finalize().unwrap();
+    let filters =
+        crate::daemon_policy::build_filters(&cfg).expect("the template's filter example compiles");
+    assert_eq!(filters.len(), 1, "one declared filter: {filters:?}");
+}
+
 #[test]
 fn legacy_single_peer_is_synthesised() {
     let mut cfg = DaemonConfig::with_defaults();

@@ -213,7 +213,8 @@ sends nothing is closed after roughly ten seconds of idleness.
 commands — `lrctl status`, `lrctl sessions`, `lrctl routes show
 [prefix]`, `lrctl routes dump <path>`, `lrctl show status`, `lrctl show
 sessions [detail]`, `lrctl show session <handle>`, `lrctl show routes
-count`, `lrctl show memory`, `lrctl roa list`, `lrctl roa count`,
+count`, `lrctl show memory`, `lrctl show roa [count]`, `lrctl roa list`,
+`lrctl roa count`,
 `lrctl session <handle> soft-in`, `lrctl session <handle> refresh-in
 [family]`, `lrctl reload`, `lrctl shutdown` — and adds the client-side
 `lrctl filter compile <body>`, which needs no daemon. `lrctl` exits 1
