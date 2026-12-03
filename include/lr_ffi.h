@@ -11560,7 +11560,9 @@ uint32_t lr_bgp_peer_config_peer_as(lr_bgp_peer_config_t c);
 int32_t lr_bgp_peer_config_local_bgp_id(lr_bgp_peer_config_t c, uint32_t *out);
 
 /**
- * Read the proposed hold time (seconds). 0 = use peer's value.
+ * Read the proposed hold time (seconds). 0 disables the Hold
+ * Timer (RFC 4271 §4.4: no periodic KEEPALIVEs; §8: the HoldTimer
+ * is not started) — it does not defer to the peer's value.
  */
 uint16_t lr_bgp_peer_config_hold_time(lr_bgp_peer_config_t c);
 
@@ -11648,7 +11650,10 @@ uint8_t lr_bgp_peer_config_ipv4_unicast_active(lr_bgp_peer_config_t c);
 uint8_t lr_bgp_peer_config_peer_role(lr_bgp_peer_config_t c);
 
 /**
- * Set the hold time (seconds). 0 = use peer's value.
+ * Set the hold time (seconds). The negotiated Hold Timer is the
+ * smaller of the two OPENs' values (RFC 4271 §4.2). 0 disables the
+ * Hold Timer entirely (§4.4: no periodic KEEPALIVEs) — it does not
+ * defer to the peer's value.
  *
  * # Safety
  * `c` must be a live handle.
@@ -19673,7 +19678,7 @@ int32_t lr_router_set_default_ipv4_unicast(lr_router_t r, uint64_t session, uint
  * for a BGP session.
  *
  * `tolerance = 0` (the default) rejects any occurrence of the local
- * AS in a received AS_PATH (RFC 4271 §9.1.2.15). `N > 0` admits a
+ * AS in a received AS_PATH (RFC 4271 §9.1.2). `N > 0` admits a
  * route whose AS_PATH contains the local AS up to N times (FRR
  * `allowas-in N`, default N=1). The special value `u32::MAX` admits
  * any number (FRR `allowas-any`). iBGP sessions are exempt
