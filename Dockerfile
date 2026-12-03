@@ -28,8 +28,8 @@
 #       --metrics-addr 127.0.0.1:9119
 #
 # The image does NOT ship a default config — operators are expected
-# to mount one at `/etc/lr-daemon/daemon.toml` or pass CLI flags.
-# See `docs/RUNBOOK.md` for the lifecycle and `templates/daemon.toml`
+# to mount one at `/etc/lr-daemon/daemon.lr` or pass CLI flags.
+# See `docs/RUNBOOK.md` for the lifecycle and `templates/daemon.lr`
 # for the full config reference.
 #
 # Helm chart: out of scope for this image. A Helm chart lives in a
@@ -154,14 +154,15 @@ RUN ldconfig
 
 # API socket directory. The daemon's `--api-socket` path is
 # operator-configurable; `/run/lr-daemon/api.sock` is the
-# conventional location matching `templates/daemon.toml`'s
-# commented default. The directory is owned by the non-root user
-# so the socket file can be created without elevation.
+# conventional container location — the commented `api_socket`
+# default in `templates/daemon.lr` lives under the same
+# `/run/lr-daemon` directory. The directory is owned by the
+# non-root user so the socket file can be created without elevation.
 RUN mkdir -p /run/lr-daemon /etc/lr-daemon \
     && chown -R lr:lr /run/lr-daemon /etc/lr-daemon
 
 # BGP (179/tcp) and the metrics endpoint (9119/tcp — the example
-# address in docs/RUNBOOK.md and templates/daemon.toml). BGP is
+# address in docs/RUNBOOK.md and templates/daemon.lr). BGP is
 # only exposed when the operator publishes it; the metrics port
 # is exposed by default so a sidecar Prometheus can scrape without
 # host networking.
@@ -169,7 +170,7 @@ EXPOSE 179/tcp
 EXPOSE 9119/tcp
 
 # Config + API socket volumes. The config volume lets an operator
-# mount a `daemon.toml`; the API socket volume lets `lrctl` (in a
+# mount a `daemon.lr`; the API socket volume lets `lrctl` (in a
 # sidecar container) talk to the daemon without sharing the network
 # namespace.
 VOLUME ["/etc/lr-daemon", "/run/lr-daemon"]
@@ -179,7 +180,7 @@ USER lr
 # The entrypoint is `lr-daemon` with no default args — operators
 # pass CLI flags via `docker run ... librouting:latest --local-as
 # ... --peer-as ...` or a Kubernetes `args:` override. The
-# `--config /etc/lr-daemon/daemon.toml` form is the recommended
+# `--config /etc/lr-daemon/daemon.lr` form is the recommended
 # production deployment (mount the config as a ConfigMap).
 ENTRYPOINT ["lr-daemon"]
 CMD ["--help"]

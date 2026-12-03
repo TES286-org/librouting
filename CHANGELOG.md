@@ -17,6 +17,22 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the container image comments stop recommending the
+deprecated TOML config path (issue #101)
+
+The deprecation cleanup left the image's own comments behind: the
+quick-start, volume and entrypoint blocks steered operators to
+`/etc/lr-daemon/daemon.toml` as the recommended production config and
+referenced `templates/daemon.toml` as the reference file, while the
+same cleanup had already moved every other surface to recommending
+the `.lr` DSL first. The comments now name `/etc/lr-daemon/daemon.lr`
+and `templates/daemon.lr`, and the API-socket comment no longer claims
+a template default the template never carried (`daemon.lr`'s
+commented `api_socket` default lives under the same `/run/lr-daemon`
+directory the image prepares). The image contents are unchanged —
+the entrypoint, volumes and exposed ports were already dialect-
+agnostic; only the guidance inside the file moved.
+
 ### Fixed — the OSPF crypto-auth trailer never reaches the session
 codec (issue #101)
 
