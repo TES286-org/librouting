@@ -3457,6 +3457,17 @@ fn merge_spec(over: &mut PeerSpec, base: &PeerSpec) {
     opt(&mut over.link_local_next_hop, &base.link_local_next_hop);
     opt(&mut over.orf, &base.orf);
     opt(&mut over.orf_entries, &base.orf_entries);
+    // The three administrative/toggle keys inherit the same way —
+    // a template marking a peer as an RR client, shutting it down,
+    // or exempting it from graceful shutdown is the point of putting
+    // the key on the template; silently dropping it changed the
+    // rendered peer back to the global default.
+    opt(&mut over.shutdown, &base.shutdown);
+    opt(
+        &mut over.route_reflector_client,
+        &base.route_reflector_client,
+    );
+    opt(&mut over.graceful_shutdown, &base.graceful_shutdown);
 }
 
 fn parse_bool(value: &str) -> bool {

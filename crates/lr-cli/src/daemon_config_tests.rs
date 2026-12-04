@@ -2463,6 +2463,46 @@ fn babel_interface_rejects_bad_rtt_bounds() {
 }
 
 #[test]
+fn babel_interface_rejects_zero_hello_interval() {
+    // RFC 8966 §A.2 schedules Hellos by dividing by the interval; a
+    // zero interval is a division-by-zero in the daemon's ticker, not
+    // the fastest cadence. The load fails closed naming the key.
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset(
+        "[[babel.interface]]\nname = \"eth0\"\nhello_interval_ms = 0\n",
+        &mut cfg,
+    )
+    .unwrap();
+    let err = cfg.finalize().unwrap_err();
+    assert!(err.contains("hello_interval must be > 0"), "{err}");
+}
+
+#[test]
+fn babel_interface_rejects_zero_update_interval() {
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset(
+        "[[babel.interface]]\nname = \"eth0\"\nupdate_interval_ms = 0\n",
+        &mut cfg,
+    )
+    .unwrap();
+    let err = cfg.finalize().unwrap_err();
+    assert!(err.contains("update_interval must be > 0"), "{err}");
+}
+
+#[test]
+fn babel_interface_accepts_positive_intervals() {
+    // The guard is a lower bound, not a change to valid configs: a
+    // legal (sub-second) pair still loads.
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset(
+        "[[babel.interface]]\nname = \"eth0\"\nhello_interval_ms = 250\nupdate_interval_ms = 750\n",
+        &mut cfg,
+    )
+    .unwrap();
+    cfg.finalize().unwrap();
+}
+
+#[test]
 fn babel_interface_rejects_dangling_escape() {
     // The validator rejects a trailing `\` (BIRD's patmatch
     // treats `\` as an escape, so a dangling one is malformed).
