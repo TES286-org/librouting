@@ -17,6 +17,89 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — a BIRD filter's `=` assignments survive translation
+(issue #101)
+
+BIRD 2 spells both equality and assignment `=` — the grammar position
+decides (`filter/config.Y`: `term '=' term` is equality;
+`dynamic_attr '=' term ';'`, `static_attr '=' term ';'` and
+`symbol_known '=' term ';'` are assignments, and BIRD 2 has no `:=`
+token at all). The translator assumed the opposite — that BIRD's
+assignments ride `:=` — and rewrote every `=` to `==`. Every
+attribute assignment in an imported filter (`bgp_local_pref = 100;`)
+became a bare comparison whose value the lr filter DSL evaluates and
+discards: the set action silently vanished while the translator
+reported a faithful conversion, and the repo's own converter tests
+spelled assignments `:=`, a form real BIRD rejects, so the gap was
+never caught. The rewrite is positional now: an `=` that follows the
+lvalue word opening a statement (after `;`, `{`, `}`, a case-arm `:`,
+`then`, `else`, `do`, or the body start of a command list) stays an
+assignment — lr's own assignment spelling is the same character — and
+every other `=` becomes `==`. Declarations parse BIRD's real
+`int x = 5;` form, and a `where` clause (a single term in the
+grammar) treats its `=` as the equality it is. A `:=` that BIRD 2
+would reject is still tolerated as an assignment for configs written
+against lr's older translation notes. The converter tests and the
+BIRD corpus case now feed real BIRD spelling, with new coverage for
+the assignment/equality mix inside one body, the `then`/`else`
+single-statement arms, the case-arm position and the `where` term.
+
+### Fixed — a Babel interface with a zero Hello or Update interval
+fails the load (issue #101)
+
+`[[babel.interface]] hello_interval_ms = 0` passed the load and reached
+the daemon's Hello ticker, which divides by the interval to advance
+the schedule (`periods_missed = 1 + delta / interval`): a zero
+interval is an integer division by zero, so an operator typo crashed
+the running daemon instead of being refused at the source — the exact
+opposite of the config surface's fail-closed posture. The `finalize`
+validator now rejects a zero `hello_interval_ms` or
+`update_interval_ms` naming the key and the interface, which covers
+every load path (TOML, `.lr`, the BIRD and FRR translators, load,
+reload and `config check` — they all funnel through `finalize`).
+RFC 8966 §A.2 schedules Hellos and Updates by the interval; a zero
+value has no meaning there either.
+
+### Fixed — the peer-template administrative toggles inherit (issue
+#101)
+
+A `[peer-template.<name>]` that marked its peers as route-reflector
+clients, shut them down, or exempted them from graceful shutdown saw
+those three keys silently dropped when a `[[peer]]` extended it: the
+`merge_spec` inheritance table covered the transport, policy and
+capability keys but missed `shutdown`, `route_reflector_client` and
+`graceful_shutdown`, so the rendered peer fell back to the global
+default. A template marking peers as RR clients — the documented
+point of putting the key on the template — produced plain non-client
+sessions with no warning. All three keys now inherit like every other
+template key, with the per-peer spelling still winning; a regression
+test drives all three through a two-peer template.
+
+### Fixed — `show sessions` uptime-ms reads as an age, not the
+establishment timestamp (issue #101)
+
+The one-line session summary printed `established_at_ms` — a fixed
+latch timestamp — under the `uptime-ms=` label, so a session that
+established at tick 0 read `uptime-ms=0` forever while the detail
+view showed the same number correctly labelled `established-at-ms=`.
+`SessionSummary` now carries a `uptime_ms` field computed at snapshot
+time from the router's logical clock, the summary line prints it, and
+the detail block shows both (`established-at-ms=T uptime-ms=A`). The
+same fix exposed why the field could never have worked: the
+KEEPALIVE-driven establishment path recorded no transition at all —
+phase 1 of `feed_input_at` latches the established flag before
+`dispatch_bgp_actions` runs, so the dispatch-side flip detection
+never saw a feed-driven flip, and `transitions=`, `established_at_ms`
+and every derived age stayed at zero for a session that was up and
+passing traffic (only BFD-event establishments recorded). The feed
+path now records the up and down transitions itself, at the arrival
+instant of the bytes that drove the flip — the same clock
+`last_keepalive_received_ms` already latches — and the
+arrival-instant value threads through `feed_input_at` exactly as the
+reactor already passes it. A regression test drives a real two-router
+OPEN/KEEPALIVE handshake, advances the clock five seconds and asserts
+the growing age on both the summary and the detail views.
+
 ### Fixed — the container image comments stop recommending the
 deprecated TOML config path (issue #101)
 

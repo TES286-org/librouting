@@ -1143,10 +1143,10 @@ divergences are:
 | Construct                | BIRD 2                          | librouting                        |
 | ------------------------ | ------------------------------- | --------------------------------- |
 | Boolean operators        | `&&`, `\|\|`, `!`               | identical                         |
-| Equality / assignment    | `=` / `:=`                      | `==` / `=`                        |
+| Equality / assignment    | one `=` — grammar position decides (`term '=' term` is equality; `dynamic_attr '=' term ';'`, `static_attr '=' term ';'`, `symbol_known '=' term ';'` are assignments; BIRD 2 has no `:=` token) | `==` / `=`                        |
 | Match / non-match        | `~` / `!~`                      | identical                         |
 | Attribute names          | `bgp_path`, `bgp_local_pref`, …, `ospf_metric1`, `ospf_metric2`, `ospf_tag`, … | `bgp.as_path`, `bgp.local_pref`, …, `ospf.metric1`, `ospf.metric2`, `ospf.tag`, … |
-| Variables                | typed (`int x := 5;`)           | untyped (`let x = 5;`)            |
+| Variables                | typed (`int x = 5;`)            | untyped (`let x = 5;`)            |
 | `case` arm separator     | `:`                             | `=>`                              |
 | `case` else arm          | `else:`                         | `default =>`                      |
 | `case` range arm `a..b:` | supported                       | not supported (fail-closed)       |
@@ -1162,7 +1162,12 @@ The BIRD → lr translator is
 [`crates/lr-cli/src/translate_bird_filter.rs`](../crates/lr-cli/src/translate_bird_filter.rs).
 It rewrites `case` arms, passes `!~` through, strips the parameter and return
 types of functions, and refuses to emit any filter whose body contains a
-construct it cannot map faithfully. `crates/lr-cli/src/compat.rs` owns dialect
+construct it cannot map faithfully. The single `=` is rewritten positionally:
+a statement-position `=` stays an assignment (lr's assignment spelling is the
+same character), every term-position `=` becomes `==`, and a `where` clause —
+one term in BIRD's grammar — treats every `=` as the equality. A `:=` that
+BIRD 2 would reject is tolerated as an assignment spelling for configs written
+against lr's older translation notes. `crates/lr-cli/src/compat.rs` owns dialect
 detection and the load path that routes a BIRD file through the translator.
 
 ---
