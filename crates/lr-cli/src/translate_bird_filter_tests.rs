@@ -22,7 +22,7 @@ fn body_fails(body: &str, c: &Ctx) -> Vec<String> {
 fn empty_body_translates_to_empty() {
     // Placeholder guard: the module must stay importable.
     let c = ctx(&[], 0);
-    let (out, notes) = translate_body_inner("", &c);
+    let (out, notes) = translate_body_inner("", &c, BodyKind::Commands);
     assert!(out.is_empty());
     assert!(notes.is_empty());
 }
@@ -38,9 +38,88 @@ fn boolean_operators_pass_through_symbols_only() {
 }
 
 #[test]
+fn bird_assignment_spelling_is_positional() {
+    // BIRD 2's ONE `=` token is an assignment as a statement and an
+    // equality inside a term (filter/config.Y: `dynamic_attr '=' term
+    // ';'`, `static_attr '=' term ';'`, `symbol_known '=' term ';'`,
+    // `term '=' term`). Both spellings occur in real BIRD filters; the
+    // emitted lr body must carry the set action as an assignment and
+    // the if-condition as an equality — the previous blanket `=` →
+    // `==` rewrite silently turned every attribute assignment into a
+    // no-op expression statement.
+    let c = ctx(&[], 0);
+    let out = body_ok(
+        "bgp_local_pref = 200; if bgp_local_pref = 200 then accept;",
+        &c,
+    );
+    assert!(out.contains("bgp.local_pref = 200;"), "{out}");
+    assert!(out.contains("bgp.local_pref == 200"), "{out}");
+}
+
+#[test]
+fn bird_assignment_positions_cover_statement_bodies() {
+    // The assignment positions BIRD's `cmd:` grammar allows: body
+    // start, after `;`/`{`/`}`, inside an if's single-statement
+    // `then`/`else` arm, and inside a case arm opened by `:`.
+    let c = ctx(&[], 0);
+    let out = body_ok(
+        "bgp_local_pref = 10; bgp_med = 20; \
+         if net ~ 10.0.0.0/8 then bgp_local_pref = 30; \
+         else bgp_local_pref = 40;",
+        &c,
+    );
+    for expected in [
+        "bgp.local_pref = 10;",
+        "bgp.med = 20;",
+        "bgp.local_pref = 30;",
+        "bgp.local_pref = 40;",
+    ] {
+        assert!(out.contains(expected), "missing {expected}: {out}");
+    }
+    // An equality nested in the if's term stays an equality.
+    assert!(out.contains("net ~ 10.0.0.0/8"), "{out}");
+}
+
+#[test]
+fn bird_variable_assignment_is_statement_positioned() {
+    // `symbol_known '=' term ';'` after a declaration — the
+    // assignment follows the declaration's `;`, so it stays an
+    // assignment in lr (a variable reassignment, not a bare term).
+    let c = ctx(&[], 0);
+    let out = body_ok("int x = 5; x = x + 1; if x = 6 then accept;", &c);
+    assert!(out.contains("let x = 5;"), "{out}");
+    assert!(out.contains("x = x + 1;"), "{out}");
+    assert!(out.contains("x == 6"), "{out}");
+}
+
+#[test]
+fn bird_where_clause_equality_is_never_an_assignment() {
+    // A `where` clause is one term (grammar: `WHERE term`), so a
+    // body-opening `net = 10.0.0.0/8` is an equality test.
+    let (out, notes) = translate_body_inner("net = 10.0.0.0/8", &ctx(&[], 0), BodyKind::Term);
+    assert!(notes.is_empty(), "{notes:?}");
+    assert!(out.contains("net == 10.0.0.0/8"), "{out}");
+    // The full `where` path emits the accept/reject wrapper.
+    let src = BirdFilterSource::default();
+    let body = translate_where("net = 10.0.0.0/8", &src).expect("where translates");
+    assert!(body.contains("net == 10.0.0.0/8"), "{body}");
+}
+
+#[test]
+fn legacy_colon_equals_assignment_still_translates() {
+    // `:=` is not in BIRD 2's grammar; configs written against lr's
+    // older translation notes keep translating as assignments.
+    let c = ctx(&[], 0);
+    let out = body_ok("bgp_local_pref := 200; int x := 5; x := x + 1;", &c);
+    assert!(out.contains("bgp.local_pref = 200;"), "{out}");
+    assert!(out.contains("let x = 5;"), "{out}");
+    assert!(out.contains("x = x + 1;"), "{out}");
+}
+
+#[test]
 fn bgp_attribute_renames() {
     let c = ctx(&[], 0);
-    let out = body_ok("bgp_local_pref := 200; bgp_med := 10;", &c);
+    let out = body_ok("bgp_local_pref = 200; bgp_med = 10;", &c);
     assert!(out.contains("bgp.local_pref = 200;"));
     assert!(out.contains("bgp.med = 10;"));
 }
@@ -76,22 +155,24 @@ fn community_literals_keep_colons() {
 
 #[test]
 fn typed_declarations_become_let() {
+    // BIRD 2 writes `type symbol '=' term ';'` for initialised
+    // declarations (filter/config.Y) — the `=` is BIRD's own spelling.
     let c = ctx(&[], 0);
-    let out = body_ok("int x := 5; x := x + 1;", &c);
+    let out = body_ok("int x = 5; x = x + 1;", &c);
     assert!(out.contains("let x = 5;"));
     assert!(out.contains("x = x + 1;"));
     // Bare declaration: typed zero value.
-    let out = body_ok("bool flag; flag := true;", &c);
+    let out = body_ok("bool flag; flag = true;", &c);
     assert!(out.contains("let flag = false;"));
     // Two-word type.
-    let out = body_ok("ip prefix p := 10.0.0.0/8;", &c);
+    let out = body_ok("ip prefix p = 10.0.0.0/8;", &c);
     assert!(out.contains("let p = 10.0.0.0/8;"));
 }
 
 #[test]
 fn uninitialised_non_scalar_is_unfaithful() {
     let c = ctx(&[], 0);
-    let notes = body_fails("clist l; l := -empty-;", &c);
+    let notes = body_fails("clist l; l = -empty-;", &c);
     assert!(notes
         .iter()
         .any(|n| n.contains("has no lr default") && n.contains("`l`")));
@@ -508,7 +589,7 @@ fn reject_reason_strings_pass_through() {
 fn functions_strip_parameter_types() {
     let c = ctx(&[], 0);
     let decl = translate_function(
-        "function tag_routes(int cost, ip prefix p) { bgp_med := cost; return true; }",
+        "function tag_routes(int cost, ip prefix p) { bgp_med = cost; return true; }",
         &c,
     )
     .expect("function translates");
@@ -529,7 +610,7 @@ fn full_pipeline_emits_compiling_filters() {
         defines: vec![("MY_ASN".into(), "64512".into())],
         functions: vec![(
             "set_pref".into(),
-            "function set_pref(int p) { bgp_local_pref := p; return true; }".into(),
+            "function set_pref(int p) { bgp_local_pref = p; return true; }".into(),
         )],
         filters: vec![(
             "export_to_lr".into(),
@@ -598,13 +679,13 @@ fn case_with_block_arms_translates() {
     let c = ctx(&[], 0);
     let out = body_ok(
         "case bgp_local_pref {\
-             \n  100: { bgp_local_pref := 200; accept; }\
+             \n  100: { bgp_local_pref = 200; accept; }\
              \n  else: { reject; }\
              \n}",
         &c,
     );
     // Block arm bodies are left as `{ … }` (no double-wrapping).
-    // `bgp_local_pref := 200` becomes `bgp.local_pref = 200`.
+    // `bgp_local_pref = 200` becomes `bgp.local_pref = 200`.
     assert!(out.contains("100 => { bgp.local_pref = 200; accept; }"));
     assert!(out.contains("default => { reject; }"));
 }
@@ -672,7 +753,7 @@ fn case_and_not_match_together_compile() {
             vec![
                 "case bgp_local_pref {".to_string(),
                 "  100: accept;".to_string(),
-                "  200: { bgp_med := 50; accept; }".to_string(),
+                "  200: { bgp_med = 50; accept; }".to_string(),
                 "  else: reject;".to_string(),
                 "}".to_string(),
                 "if net !~ 10.0.0.0/8 then reject;".to_string(),
