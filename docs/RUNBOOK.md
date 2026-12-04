@@ -175,11 +175,14 @@ file and answers `mrt-dump <path> records=<n>`; a write failure answers
 The `show …` family is the BIRD-style operational surface:
 `show status` extends the legacy `status` reply with per-protocol
 session breakdown (`kind=<proto> total=<n> established=<n>`) and a
-`memory rss-bytes=… vsize-bytes=…` line; `show sessions [detail]`
+`memory rss-bytes=… vsize-bytes=…` line. `show sessions [detail]`
 extends each session line with `transitions=`, `uptime-ms=`,
-`last-error=` and `last-error-at-ms=` (the optional `detail` keyword
+`last-error=` and `last-error-at-ms=`; `uptime-ms` is the age since
+the most recent establishment and grows with the daemon's clock, and
+the optional `detail` keyword
 appends a multi-line block per session, mirroring BIRD `show protocols
-all`); `show session <handle>` is the single-session deep dive;
+all` (the establishment timestamp itself appears there as
+`established-at-ms=`). `show session <handle>` is the single-session deep dive;
 `show routes count` groups the Loc-RIB by `Route::protocol` (BIRD
 `show route count` / FRR `show ip route summary` parity); `show memory`
 prints `uptime-secs`, `rss-bytes` and `vsize-bytes`. `show route
