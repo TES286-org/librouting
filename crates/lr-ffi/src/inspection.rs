@@ -621,6 +621,7 @@ mod tests {
             updates_sent: 78,
             message_stats: lr_bgp::PeerMessageStats::default(),
             stats: lr_router::SessionStats::default(),
+            uptime_ms: 0,
             peer_fqdn: Some(("edge-1".into(), "example.net".into())),
             peer_software_version: Some("lr/2.0".into()),
         };
@@ -656,6 +657,7 @@ mod tests {
             updates_sent: 0,
             message_stats: lr_bgp::PeerMessageStats::default(),
             stats: lr_router::SessionStats::default(),
+            uptime_ms: 0,
             peer_fqdn: None,
             peer_software_version: None,
         };

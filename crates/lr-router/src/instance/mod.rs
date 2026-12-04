@@ -2725,6 +2725,7 @@ impl DefaultRouter {
                             updates_sent: s.update_sent,
                             message_stats: s,
                             stats: *stats,
+                            uptime_ms: stats.uptime_ms(self.now_ms),
                             peer_fqdn: peer.peer_fqdn(),
                             peer_software_version: peer.peer_software_version(),
                         }
@@ -2743,6 +2744,7 @@ impl DefaultRouter {
                         updates_sent: 0,
                         message_stats: lr_bgp::PeerMessageStats::default(),
                         stats: *stats,
+                        uptime_ms: stats.uptime_ms(self.now_ms),
                         peer_fqdn: None,
                         peer_software_version: None,
                     },
@@ -2766,6 +2768,7 @@ impl DefaultRouter {
                             updates_sent: 0,
                             message_stats: lr_bgp::PeerMessageStats::default(),
                             stats: *session_stats,
+                            uptime_ms: session_stats.uptime_ms(self.now_ms),
                             peer_fqdn: None,
                             peer_software_version: None,
                         }
@@ -5853,7 +5856,21 @@ impl RouterInstance for DefaultRouter {
                         stats.last_keepalive_received_ms = now_ms;
                     }
                     let was_established_before = *established;
-                    *established = peer.is_established();
+                    let now_established = peer.is_established();
+                    // Record the establishment flip here, at the arrival
+                    // instant of the bytes that drove it — not in
+                    // `dispatch_bgp_actions`, whose `now_est &&
+                    // !*established` detection never sees a feed-driven
+                    // flip because phase 1 latches `*established` below.
+                    // Both directions ride this path: the KEEPALIVE that
+                    // completes the handshake (up) and the NOTIFICATION
+                    // that tears it down (down).
+                    if now_established && !was_established_before {
+                        stats.record_transition(now_ms, true);
+                    } else if !now_established && was_established_before {
+                        stats.record_transition(now_ms, false);
+                    }
+                    *established = now_established;
                     if *established {
                         *was_established = true;
                     }
