@@ -2679,6 +2679,24 @@ impl DaemonConfig {
             if let Err(e) = glob_pattern_validate(name) {
                 return Err(format!("[[babel.interface]] bad pattern '{name}': {e}"));
             }
+            // RFC 8966 §A.2: the Hello and Update intervals schedule the
+            // periodic Hellos / Updates the engine's ticker divides by
+            // (`periods_missed = 1 + delta / interval`); a zero interval
+            // is a division-by-zero in the daemon's main loop, not a
+            // "fastest possible" cadence. Reject it at the source on
+            // every load path (TOML, `.lr`, the BIRD/FRR translators
+            // all funnel through here) so the config surface stays
+            // fail-closed instead of crashing a running daemon.
+            if iface.hello_interval_ms == Some(0) {
+                return Err(format!(
+                    "[[babel.interface]] {name}: hello_interval must be > 0 (RFC 8966 §A.2)"
+                ));
+            }
+            if iface.update_interval_ms == Some(0) {
+                return Err(format!(
+                    "[[babel.interface]] {name}: update_interval must be > 0 (RFC 8966 §A.2)"
+                ));
+            }
             if let (Some(min), Some(max)) = (iface.rtt_min_us, iface.rtt_max_us) {
                 if min >= max {
                     return Err(format!(
@@ -3439,6 +3457,17 @@ fn merge_spec(over: &mut PeerSpec, base: &PeerSpec) {
     opt(&mut over.link_local_next_hop, &base.link_local_next_hop);
     opt(&mut over.orf, &base.orf);
     opt(&mut over.orf_entries, &base.orf_entries);
+    // The three administrative/toggle keys inherit the same way —
+    // a template marking a peer as an RR client, shutting it down,
+    // or exempting it from graceful shutdown is the point of putting
+    // the key on the template; silently dropping it changed the
+    // rendered peer back to the global default.
+    opt(&mut over.shutdown, &base.shutdown);
+    opt(
+        &mut over.route_reflector_client,
+        &base.route_reflector_client,
+    );
+    opt(&mut over.graceful_shutdown, &base.graceful_shutdown);
 }
 
 fn parse_bool(value: &str) -> bool {

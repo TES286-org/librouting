@@ -1114,6 +1114,12 @@ pub struct SessionSummary {
     /// Per-session operational statistics: uptime,
     /// transition count, last error kind + time.
     pub stats: SessionStats,
+    /// Uptime of the most recent establishment (ms since it latched,
+    /// on the router's logical clock — zero when the session never
+    /// established). The value is computed at snapshot time so every
+    /// consumer that renders an "uptime" reads a growing age instead
+    /// of re-deriving it from the `stats` timestamps.
+    pub uptime_ms: u64,
     /// The peer's FQDN/hostname capability value
     /// (draft-walton-bgp-hostname-capability-02), `(hostname, domain)`.
     /// `None` when the peer did not advertise it (or the session is not

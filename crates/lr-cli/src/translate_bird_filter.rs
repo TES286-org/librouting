@@ -9,14 +9,21 @@
 //! * Boolean operators are **only** the symbolic `&&` / `||` / `!` —
 //!   there are no `and` / `or` / `not` keywords in BIRD 2 (the
 //!   `CF_KEYWORDS` block in `filter/config.Y` does not declare them).
-//!   BIRD spells equality `=` and assignment `:=`; lr spells
-//!   equality `==` and assignment `=` — the translator swaps the
-//!   two. `~` / `!=` / `<=` / `>=` are shared.
+//!   BIRD 2 has ONE `=` operator and no `:=` token: inside a term it
+//!   is equality (`term '=' term`), and as a statement it is an
+//!   assignment (`dynamic_attr '=' term ';'`, `static_attr '=' term
+//!   ';'`, `symbol_known '=' term ';'`). lr spells equality `==` and
+//!   assignment `=`, so the translator rewrites positionally: a
+//!   statement-position `=` stays `=` (the same character), every
+//!   other `=` becomes `==`; a `:=` that BIRD 2 would reject is
+//!   tolerated as a legacy assignment spelling. `~` / `!=` / `<=` /
+//!   `>=` are shared.
 //! * BGP attributes are `bgp_path`, `bgp_local_pref`, `bgp_med`,
 //!   `bgp_next_hop`, `bgp_origin`, `bgp_community`,
 //!   `bgp_ext_community`, `bgp_large_community`; lr spells them
 //!   `bgp.as_path`, `bgp.local_pref`, … — a word-level rename.
-//! * Variables are typed (`int x := 5;`); lr's `let` is untyped.
+//! * Variables are typed (`int x = 5;`, `int x;`); lr's `let` is
+//!   untyped.
 //! * `roa_check(table)` returns `ROA_VALID` / `ROA_UNKNOWN` /
 //!   `ROA_INVALID`; lr exposes the merged store as `roa.state`
 //!   compared against `"valid"` / `"not-found"` / `"invalid"`.
@@ -202,7 +209,16 @@ pub(super) fn translate_where(expr: &str, src: &BirdFilterSource) -> Result<Stri
         defines: src.defines.clone(),
         roa_tables: src.roa_tables.len(),
     };
-    let translated = translate_body(expr, &ctx)?;
+    let translated = {
+        // A `where` clause is one term: every `=` inside it is the
+        // term-level equality — a body-opening `net = 10.0.0.0/8` is
+        // an equality test, never an assignment.
+        let (out, notes) = translate_body_inner(expr, &ctx, BodyKind::Term);
+        if !notes.is_empty() {
+            return Err(notes);
+        }
+        out
+    };
     let body = format!("if {translated} then accept;\nreject;");
     // The wrapper only adds statements around a validated expression;
     // compile once to keep the "emitted filters always compile"
@@ -639,7 +655,7 @@ fn called_functions(body: &str, known: &[(String, String)]) -> Vec<String> {
 /// Translate one BIRD filter/function body. Errors carry the
 /// unfaithful-construct notes.
 fn translate_body(body: &str, ctx: &Ctx) -> Result<String, Vec<String>> {
-    let (out, notes) = translate_body_inner(body, ctx);
+    let (out, notes) = translate_body_inner(body, ctx, BodyKind::Commands);
     if notes.is_empty() {
         Ok(out)
     } else {
@@ -705,7 +721,7 @@ fn translate_function(text: &str, ctx: &Ctx) -> Result<String, Vec<String>> {
         i += 1;
     }
     let header_lr = emit(header, &toks, &rewritten);
-    let (body_lr, notes) = translate_body_inner(body, ctx);
+    let (body_lr, notes) = translate_body_inner(body, ctx, BodyKind::Commands);
     if !notes.is_empty() {
         return Err(notes);
     }
@@ -1012,9 +1028,25 @@ fn start_arm_body(
     }
 }
 
+/// What BIRD grammar the translated text is — decides how the `=`
+/// operator is read. BIRD 2 has one `=` token (`filter/config.Y`):
+/// inside a term it is equality (`term '=' term`), and as a
+/// statement it is an assignment (`dynamic_attr '=' term ';'`,
+/// `static_attr '=' term ';'`, `symbol_known '=' term ';'`).
+/// Command lists (filter and function bodies) may open a statement
+/// with an assignment; a `where` clause is a single term, so every
+/// `=` inside it is the equality.
+#[derive(Clone, Copy, PartialEq)]
+enum BodyKind {
+    /// A `cmds` list — statements may open with an assignment.
+    Commands,
+    /// A single term (BIRD `where` clauses) — never an assignment.
+    Term,
+}
+
 /// Core token-stream rewrite. Errors carry the unfaithful-construct
 /// notes; the result is only meaningful when they are empty.
-fn translate_body_inner(body: &str, ctx: &Ctx) -> (String, Vec<String>) {
+fn translate_body_inner(body: &str, ctx: &Ctx, kind: BodyKind) -> (String, Vec<String>) {
     let toks = tokenize(body);
     let mut rewritten: Vec<Option<String>> = vec![None; toks.len()];
     let mut notes: Vec<String> = Vec::new();
@@ -1037,12 +1069,26 @@ fn translate_body_inner(body: &str, ctx: &Ctx) -> (String, Vec<String>) {
                 // with BIRD's `filter/config.Y` rule layering. No
                 // re-parenthesisation needed — BIRD spells both
                 // forms identically.
-                // Operator spelling: BIRD writes equality `=` and
-                // assignment `:=`; lr writes equality `==` and
-                // assignment `=`. Every BIRD `=` inside a body is an
-                // equality — BIRD's assignments ride `:=`.
+                // Operator spelling: BIRD 2 has ONE `=` token and no
+                // `:=` (verified against `filter/config.Y`): as a
+                // statement it is an assignment (`dynamic_attr '='
+                // term ';'`, `static_attr '=' term ';'`, `symbol_known
+                // '=' term ';'`), inside a term it is equality
+                // (`term '=' term`). lr spells assignment `=` and
+                // equality `==`, so the rewrite is positional: a
+                // statement-position `=` stays verbatim (lr's
+                // assignment spelling is the same character), every
+                // other `=` becomes `==`. `:=` is not in BIRD 2's
+                // grammar; it is tolerated as a legacy assignment
+                // spelling for configs written against lr's older
+                // translation notes.
                 if s == "=" {
-                    rewritten[i] = Some("==".to_string());
+                    if assignment_position(&toks, i, kind) {
+                        // Statement-position assignment — lr spells it
+                        // `=` too: no rewrite.
+                    } else {
+                        rewritten[i] = Some("==".to_string());
+                    }
                 } else if s == ":=" {
                     rewritten[i] = Some("=".to_string());
                 }
@@ -1094,7 +1140,7 @@ fn translate_body_inner(body: &str, ctx: &Ctx) -> (String, Vec<String>) {
                 }
                 // 4. Typed variable declarations → `let name = …;`.
                 if let Some((name_idx, eq_idx, is_init)) = parse_decl(&toks, i) {
-                    // `int x := 5;` → `let x = 5;`; `int x;` → a typed
+                    // `int x = 5;` → `let x = 5;`; `int x;` → a typed
                     // zero value (lr has no undefined).
                     let name = match &toks[name_idx].tok {
                         Tok::Word(n) => n.clone(),
@@ -1126,8 +1172,18 @@ fn translate_body_inner(body: &str, ctx: &Ctx) -> (String, Vec<String>) {
                             rewritten[name_idx] = Some(format!("{name} = {zero}"));
                         }
                     }
-                    // Resume at the `:=` / `;` token (verbatim from here).
-                    i = eq_idx;
+                    // An initialised declaration's separator is an
+                    // assignment: pin it to lr's `=` here and resume
+                    // past it — the positional `=` rule would see the
+                    // name preceded by the type word (not a statement
+                    // boundary) and rewrite it to `==`.
+                    if is_init {
+                        rewritten[eq_idx] = Some("=".to_string());
+                        i = eq_idx + 1;
+                    } else {
+                        // `TYPE name;` — resume at the `;` (verbatim).
+                        i = eq_idx;
+                    }
                     prev_significant = Some(&toks[name_idx].tok);
                     continue;
                 }
@@ -1183,11 +1239,53 @@ fn parse_decl(toks: &[Token], idx: usize) -> Option<(usize, usize, bool)> {
         return None;
     }
     match toks.get(j + 1).map(|t| &t.tok) {
-        // `TYPE name := …` — BIRD's initialised declaration.
+        // `TYPE name = …` — BIRD 2's initialised declaration (the
+        // grammar's `type symbol '=' term ';'`, no `:=` token exists).
+        Some(Tok::Sym(s)) if s == "=" => Some((j, j + 1, true)),
+        // `:=` is tolerated as a legacy initialised-declaration
+        // spelling for configs written against lr's older notes —
+        // BIRD 2 itself never emits it.
         Some(Tok::Sym(s)) if s == ":=" => Some((j, j + 1, true)),
         // `TYPE name;` — bare declaration.
         Some(Tok::Sym(s)) if s == ";" => Some((j, j + 1, false)),
         _ => None,
+    }
+}
+
+/// Decide whether the `=` at token index `idx` is BIRD's
+/// statement-level assignment rather than the term-level equality.
+/// The `=` is an assignment iff it directly follows the lvalue word
+/// that opens a statement — the token before the lvalue is a
+/// statement boundary (`;`, `{`, `}`, BIRD's case-arm separator `:`),
+/// or one of the single-statement body openers (`then`, `else`,
+/// `do`), or the lvalue is the body's first token (command lists
+/// only — a `where` term starting `net = 10.0.0.0/8` is an
+/// equality). Every other `=` sits inside a term (`if a = b then`,
+/// `print a = b`, `return a = b`, parenthesised comparisons) where
+/// BIRD parses equality.
+fn assignment_position(toks: &[Token], idx: usize, kind: BodyKind) -> bool {
+    if idx == 0 {
+        return false;
+    }
+    // The lvalue must be the word immediately before the `=`.
+    if !matches!(&toks[idx - 1].tok, Tok::Word(_)) {
+        return false;
+    }
+    if idx == 1 {
+        // The lvalue opens the body: an assignment in a command
+        // list, an equality when the whole body is a `where` term.
+        return kind == BodyKind::Commands;
+    }
+    match &toks[idx - 2].tok {
+        // The lvalue opens the statement: after the previous `;`,
+        // after an enclosing `{`, after a closing `}`, or after
+        // BIRD's case-arm `:` (which opens the arm's command list).
+        Tok::Sym(s) => matches!(s.as_str(), ";" | "{" | "}" | ":"),
+        // `if cond then cmd`, `… then cmd else cmd` and
+        // `for var in term do cmd` carry single-statement bodies
+        // that may open with an assignment.
+        Tok::Word(w) => matches!(w.as_str(), "then" | "else" | "do"),
+        _ => false,
     }
 }
 

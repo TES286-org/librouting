@@ -471,7 +471,7 @@ router id 10.0.0.1;
 
 filter export_only_cust {
     if net ~ [ 10.0.0.0/8{16,24}, 192.0.2.0/24 ] then {
-        bgp_local_pref := 200;
+        bgp_local_pref = 200;
         bgp_path.prepend(64512);
         accept;
     }
@@ -676,7 +676,7 @@ fn bird_function_used_by_filter_is_embedded() {
         r#"
 router id 10.0.0.1;
 function set_pref(int p) {
-    bgp_local_pref := p;
+    bgp_local_pref = p;
     return true;
 }
 filter export_up {

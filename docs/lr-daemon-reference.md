@@ -767,8 +767,8 @@ authentication on the intended interface.
 | --- | --- | --- | --- |
 | `name` | string | — | Required; glob allowed |
 | `type`, `kind` | enum | `wired` | `wireless`, `tunnel` |
-| `hello_interval_ms`, `hello_interval` | int | 1000 | Milliseconds |
-| `update_interval_ms`, `update_interval` | int | 3 × hello | Milliseconds |
+| `hello_interval_ms`, `hello_interval` | int | 1000 | Milliseconds; must be > 0 |
+| `update_interval_ms`, `update_interval` | int | 3 × hello | Milliseconds; must be > 0 |
 | `rxcost` | int | 96 | |
 | `rtt_cost` | int | 0 / 96 | 96 on a `tunnel` interface |
 | `rtt_min_us`, `rtt_min` | int | 10000 | Microseconds |
@@ -782,7 +782,9 @@ authentication on the intended interface.
 
 The first matching pattern in file order wins, mirroring BIRD's
 `interface` directive. `rtt_min_us` must be below `rtt_max_us` when both
-are set. The daemon resolves one Babel session per matched
+are set, and the Hello and Update intervals must be greater than zero
+(RFC 8966 §A.2 schedules both by the interval; the daemon's ticker
+divides by it). The daemon resolves one Babel session per matched
 interface (see `docs/examples/babel_multi_nic.md` for the multi-NIC
 walkthrough); the matched parameters apply per-session, not to a single
 shared session.

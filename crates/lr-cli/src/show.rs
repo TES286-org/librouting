@@ -1311,7 +1311,7 @@ fn render_show_sessions(ctx: &ShowCtx<'_>, detail: bool) -> String {
             urx = s.updates_received,
             utx = s.updates_sent,
             tr = s.stats.state_transitions,
-            up = s.stats.established_at_ms,
+            up = s.uptime_ms,
             err = s.stats.last_error.as_str(),
             err_at = s.stats.last_error_at_ms,
             ka_rx = s.stats.last_keepalive_received_ms,
@@ -1395,9 +1395,12 @@ fn render_show_memory(ctx: &ShowCtx<'_>) -> String {
 fn render_session_detail(out: &mut String, s: &SessionSummary) {
     let _ = writeln!(
         out,
-        "  stats: established-at-ms={} last-transition-at-ms={} \
+        "  stats: established-at-ms={} uptime-ms={} last-transition-at-ms={} \
          state-transitions={}",
-        s.stats.established_at_ms, s.stats.last_transition_at_ms, s.stats.state_transitions,
+        s.stats.established_at_ms,
+        s.uptime_ms,
+        s.stats.last_transition_at_ms,
+        s.stats.state_transitions,
     );
     let _ = writeln!(
         out,
@@ -1455,6 +1458,24 @@ mod tests {
     use lr_core::addr::Asn;
     use lr_router::{DefaultRouter, RouterInstance as _, SessionConfig};
     use std::sync::{Arc, RwLock};
+
+    /// Split a drained output buffer into individual BGP messages
+    /// (marker + 2-byte length framing). Drains can coalesce messages
+    /// exactly like TCP does; the in-test wire feeds per message.
+    fn split_bgp_messages(buf: &[u8]) -> Vec<Vec<u8>> {
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i + 19 <= buf.len() {
+            let len = u16::from_be_bytes([buf[i + 16], buf[i + 17]]) as usize;
+            let end = i + len;
+            if end > buf.len() || buf[i..i + 16].iter().any(|b| *b != 0xff) {
+                break; // torn tail or garbage — buffer like TCP would
+            }
+            out.push(buf[i..end].to_vec());
+            i = end;
+        }
+        out
+    }
 
     /// Build a `ShowCtx` from a stack-allocated status-lines closure.
     /// The closure is wrapped in an `Arc` so the `ShowCtx` borrows a
@@ -1638,6 +1659,84 @@ mod tests {
         assert!(
             !body.contains("config-deprecation"),
             "DSL has no deprecation: {body}"
+        );
+    }
+
+    /// `uptime-ms=` must read as an age that grows with the router's
+    /// logical clock, not the establishment timestamp: the one-line
+    /// summary previously printed `established_at_ms` under the
+    /// `uptime-ms=` label, so a session established at tick 0 showed
+    /// `uptime-ms=0` forever while the detail view showed the same
+    /// number under `established-at-ms=`.
+    #[test]
+    fn show_sessions_uptime_grows_with_the_clock() {
+        // Two-router OPEN/KEEPALIVE handshake so the session really
+        // latches `established_at_ms` (at the default logical now, 0).
+        let a = Arc::new(RwLock::new({
+            let mut r = DefaultRouter::new();
+            r.set_ebgp_requires_policy(false);
+            r
+        }));
+        let mut b = DefaultRouter::new();
+        b.set_ebgp_requires_policy(false);
+        let (ha, hb);
+        {
+            let mut a = a.write().unwrap();
+            ha = a
+                .add_session(SessionConfig::bgp(
+                    Asn(64512),
+                    Asn(64513),
+                    lr_core::addr::RouterId::from_v4([10, 0, 0, 1]),
+                ))
+                .unwrap();
+            hb = b
+                .add_session(SessionConfig::bgp(
+                    Asn(64513),
+                    Asn(64512),
+                    lr_core::addr::RouterId::from_v4([10, 0, 0, 2]),
+                ))
+                .unwrap();
+            a.start_session(ha).unwrap();
+            b.start_session(hb).unwrap();
+            // Wire the handshake: each side drains, the other feeds.
+            // The arrival time is threaded through `feed_input_at` the
+            // way the reactor does, so the establishment latches a
+            // real timestamp (time 0 is the "never established"
+            // sentinel in `SessionStats::uptime_ms`).
+            for _ in 0..4 {
+                let out_a = a.drain_output(ha);
+                for msg in split_bgp_messages(&out_a) {
+                    b.feed_input_at(hb, &msg, 1_000, 0).unwrap();
+                }
+                let out_b = b.drain_output(hb);
+                for msg in split_bgp_messages(&out_b) {
+                    a.feed_input_at(ha, &msg, 1_000, 0).unwrap();
+                }
+            }
+        }
+        // Advance the logical clock five seconds past the latch.
+        a.write().unwrap().tick(lr_core::time::Instant(6_000));
+        let rib = a.read().unwrap().rib_handle();
+        let info = DaemonInfo {
+            version: "test".into(),
+            local_as: 64512,
+            peer_as: 64513,
+            router_id: "10.0.0.1".into(),
+            config_path: None,
+            config_dialect: None,
+        };
+        let status_lines: Arc<dyn Fn() -> Vec<String> + Send + Sync> = Arc::new(Vec::new);
+        let cx = ctx(&a, &rib, &info, &status_lines, std::time::Instant::now());
+        let body = dispatch("show sessions", &cx).expect("show sessions matched");
+        // The age (5000) is the uptime; the establishment timestamp
+        // (0) stays where it belongs — under established-at-ms in the
+        // detail block.
+        assert!(body.contains("uptime-ms=5000"), "body: {body}");
+        assert!(!body.contains("uptime-ms=0"), "body: {body}");
+        let detail = dispatch("show sessions detail", &cx).expect("detail matched");
+        assert!(
+            detail.contains("established-at-ms=1000 uptime-ms=5000"),
+            "detail: {detail}"
         );
     }
 

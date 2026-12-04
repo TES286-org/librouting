@@ -671,6 +671,35 @@ fn template_chains_resolve_least_specific_first() {
 }
 
 #[test]
+fn peer_templates_inherit_administrative_toggles() {
+    // The three keys the merge previously dropped: a template marking
+    // its peers as RR clients, shutting them down, or exempting them
+    // from graceful shutdown must flow into a peer that leaves the
+    // key unset — and a per-peer spelling still wins.
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset(
+        "[bgp]\nlocal_as = 65000\nrouter_id = \"10.0.0.1\"\n\n\
+             [peer-template.clients]\npeer_as = 64500\n\
+             route_reflector_client = true\nshutdown = true\n\
+             graceful_shutdown = false\n\n\
+             [[peer]]\nextends = \"clients\"\nremote = \"192.0.2.2:179\"\n\n\
+             [[peer]]\nextends = \"clients\"\nremote = \"192.0.2.3:179\"\nshutdown = false\n",
+        &mut cfg,
+    )
+    .unwrap();
+    cfg.finalize().unwrap();
+    assert_eq!(cfg.peers.len(), 2);
+    // Both inherit the template's toggles.
+    assert_eq!(cfg.peers[0].route_reflector_client, Some(true));
+    assert_eq!(cfg.peers[0].shutdown, Some(true));
+    assert_eq!(cfg.peers[0].graceful_shutdown, Some(false));
+    // A per-peer key overrides the template's spelling.
+    assert_eq!(cfg.peers[1].route_reflector_client, Some(true));
+    assert_eq!(cfg.peers[1].shutdown, Some(false));
+    assert_eq!(cfg.peers[1].graceful_shutdown, Some(false));
+}
+
+#[test]
 fn unknown_template_and_cycles_fail_closed() {
     let mut cfg = DaemonConfig::with_defaults();
     parse_toml_subset(
@@ -2431,6 +2460,46 @@ fn babel_interface_rejects_bad_rtt_bounds() {
     .unwrap();
     let err = cfg.finalize().unwrap_err();
     assert!(err.contains("rtt_min"), "{err}");
+}
+
+#[test]
+fn babel_interface_rejects_zero_hello_interval() {
+    // RFC 8966 §A.2 schedules Hellos by dividing by the interval; a
+    // zero interval is a division-by-zero in the daemon's ticker, not
+    // the fastest cadence. The load fails closed naming the key.
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset(
+        "[[babel.interface]]\nname = \"eth0\"\nhello_interval_ms = 0\n",
+        &mut cfg,
+    )
+    .unwrap();
+    let err = cfg.finalize().unwrap_err();
+    assert!(err.contains("hello_interval must be > 0"), "{err}");
+}
+
+#[test]
+fn babel_interface_rejects_zero_update_interval() {
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset(
+        "[[babel.interface]]\nname = \"eth0\"\nupdate_interval_ms = 0\n",
+        &mut cfg,
+    )
+    .unwrap();
+    let err = cfg.finalize().unwrap_err();
+    assert!(err.contains("update_interval must be > 0"), "{err}");
+}
+
+#[test]
+fn babel_interface_accepts_positive_intervals() {
+    // The guard is a lower bound, not a change to valid configs: a
+    // legal (sub-second) pair still loads.
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset(
+        "[[babel.interface]]\nname = \"eth0\"\nhello_interval_ms = 250\nupdate_interval_ms = 750\n",
+        &mut cfg,
+    )
+    .unwrap();
+    cfg.finalize().unwrap();
 }
 
 #[test]
