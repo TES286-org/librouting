@@ -494,41 +494,46 @@ impl Decoder<BmpMessage> for BmpCodec {
         self.carryover.extend_from_slice(src.chunk());
         let n = src.remaining();
         src.advance(n);
-        if self.carryover.len() < BmpHeader::LEN {
-            return Ok(None);
-        }
-        let msg_len = u32::from_be_bytes([
-            self.carryover[1],
-            self.carryover[2],
-            self.carryover[3],
-            self.carryover[4],
-        ]) as usize;
-        // Same sanity bound as `next_message`: a declared length
-        // outside it can never be completed, so `Ok(None)` ("need
-        // more bytes") would buffer unboundedly, and a length below
-        // the header size can never decode. Surface it as a length
-        // error instead.
-        if !(BmpHeader::LEN..=BmpHeader::MAX_MESSAGE).contains(&msg_len) {
-            self.carryover.clear();
-            return Err(ParseError::bad_length(1, "bmp.msg_len"));
-        }
-        if self.carryover.len() < msg_len {
-            return Ok(None);
-        }
-        let buf = &self.carryover[..msg_len];
-        match decode_message(buf) {
-            // RFC 7854 §4.1: ignore unrecognized message types.
-            Ok(None) => {
-                self.carryover.drain(0..msg_len);
-                self.decode(src)
+        // Iterate rather than recurse: a read chunk can carry an
+        // arbitrary number of unrecognized-type frames (RFC 7854 §4.1
+        // says to skip each one), and recursion would grow the stack
+        // with attacker-controlled input.
+        loop {
+            if self.carryover.len() < BmpHeader::LEN {
+                return Ok(None);
             }
-            Ok(Some(msg)) => {
-                self.carryover.drain(0..msg_len);
-                Ok(Some(msg))
+            let msg_len = u32::from_be_bytes([
+                self.carryover[1],
+                self.carryover[2],
+                self.carryover[3],
+                self.carryover[4],
+            ]) as usize;
+            // Same sanity bound as `next_message`: a declared length
+            // outside it can never be completed, so `Ok(None)` ("need
+            // more bytes") would buffer unboundedly, and a length below
+            // the header size can never decode. Surface it as a length
+            // error instead.
+            if !(BmpHeader::LEN..=BmpHeader::MAX_MESSAGE).contains(&msg_len) {
+                self.carryover.clear();
+                return Err(ParseError::bad_length(1, "bmp.msg_len"));
             }
-            Err(e) => {
-                self.carryover.drain(0..msg_len);
-                Err(e)
+            if self.carryover.len() < msg_len {
+                return Ok(None);
+            }
+            let decoded = decode_message(&self.carryover[..msg_len]);
+            match decoded {
+                // RFC 7854 §4.1: ignore unrecognized message types.
+                Ok(None) => {
+                    self.carryover.drain(0..msg_len);
+                }
+                Ok(Some(msg)) => {
+                    self.carryover.drain(0..msg_len);
+                    return Ok(Some(msg));
+                }
+                Err(e) => {
+                    self.carryover.drain(0..msg_len);
+                    return Err(e);
+                }
             }
         }
     }
@@ -982,6 +987,25 @@ mod tests {
         let d2 = codec.next_message().unwrap().unwrap();
         assert_eq!(d2.payload, vec![0x02]);
         assert!(codec.next_message().unwrap().is_none());
+    }
+
+    #[test]
+    fn decoder_skips_many_unknown_frames_without_recursion() {
+        // The `Decoder` implementation walks a whole read chunk in one
+        // call. A chunk packed with unrecognized-type frames must be
+        // skipped iteratively; recursion would exhaust the stack on a
+        // stream an untrusted collector peer controls.
+        let peer = sample_peer_header();
+        let good = BmpMessage::route_monitoring(peer, &[0x42]);
+        let good_wire = BmpCodec::new().encode_vec(&good).unwrap();
+        let mut wire = Vec::with_capacity(100_000 * 8 + good_wire.len());
+        for i in 0..100_000u32 {
+            wire.extend_from_slice(&[VERSION, 0, 0, 0, 8, 251]);
+            wire.extend_from_slice(&(i as u16).to_be_bytes());
+        }
+        wire.extend_from_slice(&good_wire);
+        let dec = BmpCodec::new().decode_slice(&wire).unwrap().unwrap();
+        assert_eq!(dec.payload, vec![0x42]);
     }
 
     #[test]

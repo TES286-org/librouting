@@ -42,6 +42,7 @@ use lr_core::time::Instant;
 use lr_core::timer::TimerQueue;
 
 use crate::auth::{AuthSection, AuthType};
+#[cfg(feature = "keyed-auth")]
 use crate::keyed_auth::BfdKeyedAuth;
 use crate::packet::{BfdCodec, BfdPacket, Diagnostic, PacketFlags, State};
 
@@ -181,9 +182,12 @@ pub struct BfdSession {
     /// RFC 5880 §4.3 / §4.4 keyed-hash authentication state (Keyed MD5,
     /// Meticulous Keyed MD5, Keyed SHA1, Meticulous Keyed SHA1).
     /// Installed via [`BfdSession::set_keyed_auth`]; takes precedence
-    /// over `cfg.auth_key` (Simple Password) when present. `None`
-    /// without the `keyed-auth` feature — the field still exists so
-    /// session construction is feature-invariant.
+    /// over `cfg.auth_key` (Simple Password) when present. Absent
+    /// without the `keyed-auth` feature: the digest computation is the
+    /// feature's entire purpose, so a build without it has no way to
+    /// sign or verify a keyed packet and does not expose the install
+    /// path at all.
+    #[cfg(feature = "keyed-auth")]
     keyed_auth: Option<BfdKeyedAuth>,
 }
 
@@ -219,6 +223,7 @@ impl BfdSession {
             last_tx_ms: 0,
             rng: my_disc.wrapping_mul(2_654_435_761) | 1,
             started: false,
+            #[cfg(feature = "keyed-auth")]
             keyed_auth: None,
         }
     }
@@ -387,6 +392,7 @@ impl BfdSession {
     /// installed — installing a new key rotates the auth material, so
     /// the anti-replay window from the previous key must not carry
     /// over (RFC 5880 §6.7.3 / §6.7.4 implicit on key rollover).
+    #[cfg(feature = "keyed-auth")]
     pub fn set_keyed_auth(&mut self, ka: Option<BfdKeyedAuth>) {
         self.keyed_auth = ka;
     }
@@ -395,6 +401,7 @@ impl BfdSession {
     /// when the session has no keyed-hash auth installed (Simple
     /// Password auth is exposed through [`BfdConfig::auth_key`] via
     /// [`BfdSession::config`]).
+    #[cfg(feature = "keyed-auth")]
     pub fn keyed_auth(&self) -> Option<&BfdKeyedAuth> {
         self.keyed_auth.as_ref()
     }
@@ -675,11 +682,12 @@ impl BfdSession {
     /// (RFC 5880 §6.7.2). When neither is configured, any auth section
     /// on the wire is rejected (the §6.7 contract: A-bit and config
     /// must agree).
-    fn check_auth(&mut self, raw_bytes: &[u8], pkt: &BfdPacket) -> bool {
+    fn check_auth(&mut self, _raw_bytes: &[u8], pkt: &BfdPacket) -> bool {
         let mismatch = |events: &mut Vec<BfdSessionEvent>| {
             events.push(BfdSessionEvent::AuthFailed);
         };
         // Keyed-hash auth takes precedence when installed.
+        #[cfg(feature = "keyed-auth")]
         if let Some(ka) = self.keyed_auth.as_mut() {
             let Some(section) = pkt.auth.as_ref() else {
                 mismatch(&mut self.pending_events);
@@ -701,7 +709,7 @@ impl BfdSession {
             // detect multiplier is the session's configured value
             // (the RFC bounds the window by *the local* Detect Mult).
             let detect_mult = self.cfg.detect_mult;
-            if !ka.verify_inbound(raw_bytes, section, detect_mult) {
+            if !ka.verify_inbound(_raw_bytes, section, detect_mult) {
                 mismatch(&mut self.pending_events);
                 return false;
             }
@@ -769,7 +777,9 @@ impl BfdSession {
         // produces the auth section with the shared key in the digest
         // field, then `sign_packet` overwrites the key with the
         // computed MD5/SHA1 digest in place.
+        #[cfg(feature = "keyed-auth")]
         let keyed = self.keyed_auth.is_some();
+        #[cfg(feature = "keyed-auth")]
         let auth = if let Some(ka) = self.keyed_auth.as_ref() {
             flags |= PacketFlags::AUTH;
             Some(ka.auth_section_for_tx())
@@ -779,6 +789,11 @@ impl BfdSession {
                 AuthSection::simple_password(k.data.clone(), k.key_id)
             })
         };
+        #[cfg(not(feature = "keyed-auth"))]
+        let auth = self.cfg.auth_key.as_ref().map(|k| {
+            flags |= PacketFlags::AUTH;
+            AuthSection::simple_password(k.data.clone(), k.key_id)
+        });
         let p = BfdPacket {
             diag: self.local_diag,
             state: self.state,
@@ -796,6 +811,7 @@ impl BfdSession {
         let mut w = WriteBuf::new(&mut buf);
         if self.codec.encode(&p, &mut w).is_ok() {
             let n = w.position();
+            #[cfg(feature = "keyed-auth")]
             if keyed {
                 if let Some(ka) = self.keyed_auth.as_mut() {
                     ka.sign_packet(&mut buf[..n]);
