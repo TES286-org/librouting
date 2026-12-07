@@ -8853,7 +8853,7 @@ struct BytesTDeleter {
 using BytesTHandle = std::unique_ptr<OpaqueBgpCapBytes, BytesTDeleter>;
 
 struct DampingDeleter {
-    void operator()(lr_damping_t /*h*/) const noexcept { /* no free — owned by parent */ }
+    void operator()(lr_damping_t h) const noexcept { if (h) lr_damping_destroy(h); }
 };
 using DampingHandle = std::unique_ptr<OpaqueDamping, DampingDeleter>;
 
@@ -9033,7 +9033,7 @@ struct OspfNssaDefaultDeleter {
 using OspfNssaDefaultHandle = std::unique_ptr<OpaqueOspfNssaDefault, OspfNssaDefaultDeleter>;
 
 struct OspfNssaRouteVecDeleter {
-    void operator()(lr_ospf_nssa_route_vec_t /*h*/) const noexcept { /* no free — owned by parent */ }
+    void operator()(lr_ospf_nssa_route_vec_t h) const noexcept { if (h) lr_ospf_external_route_vec_free(h); }
 };
 using OspfNssaRouteVecHandle = std::unique_ptr<OpaqueOspfExternalRouteVec, OspfNssaRouteVecDeleter>;
 
@@ -9098,7 +9098,7 @@ struct OspfV3ExternalDestDeleter {
 using OspfV3ExternalDestHandle = std::unique_ptr<OpaqueOspfV3ExternalDest, OspfV3ExternalDestDeleter>;
 
 struct OsrouteDeleter {
-    void operator()(lr_osroute_t /*h*/) const noexcept { /* no free — owned by parent */ }
+    void operator()(lr_osroute_t h) const noexcept { if (h) lr_osroute_destroy(h); }
 };
 using OsrouteHandle = std::unique_ptr<OpaqueOsRouteTable, OsrouteDeleter>;
 
@@ -9163,7 +9163,7 @@ struct RouteDeleter {
 using RouteHandle = std::unique_ptr<OpaqueRoute, RouteDeleter>;
 
 struct RouterDeleter {
-    void operator()(lr_router_t /*h*/) const noexcept { /* no free — owned by parent */ }
+    void operator()(lr_router_t h) const noexcept { if (h) lr_router_destroy(h); }
 };
 using RouterHandle = std::unique_ptr<OpaqueRouter, RouterDeleter>;
 
@@ -12074,10 +12074,6 @@ inline std::int32_t encode_4(BgpAsPathHandle const& h, struct lr_bytes_t* out) {
     return rc;
 }
 
-inline void bgp_cap_array_free(BgpCapabilityArrayHandle const& h, std::uintptr_t count) {
-    lr_bgp_cap_array_free(h.get(), count);
-}
-
 inline std::uint8_t bgp_cap_code(BgpCapabilityHandle const& h) {
     return lr_bgp_cap_code(h.get());
 }
@@ -12104,10 +12100,6 @@ inline std::uintptr_t bgp_cap_extended_next_hop_len(BgpCapabilityHandle const& h
 
 inline std::uintptr_t bgp_cap_extended_next_hop_tuples(BgpCapabilityHandle const& h, struct lr_bgp_ext_next_hop_tuple_t* out, std::uintptr_t cap_size) {
     return lr_bgp_cap_extended_next_hop_tuples(h.get(), out, cap_size);
-}
-
-inline void bgp_cap_free(BgpCapabilityHandle const& h) {
-    lr_bgp_cap_free(h.get());
 }
 
 inline std::uintptr_t bgp_cap_as_add_path_len(BgpCapabilityHandle const& h) {
@@ -12734,10 +12726,6 @@ inline std::int32_t payload(BmpMessageHandle const& h, struct lr_bytes_t* out) {
     return rc;
 }
 
-inline void bgp_cap_bytes_free(BytesTHandle const& h) {
-    lr_bgp_cap_bytes_free(h.get());
-}
-
 inline std::uintptr_t bgp_cap_bytes_len(BytesTHandle const& h) {
     return lr_bgp_cap_bytes_len(h.get());
 }
@@ -12938,8 +12926,10 @@ inline std::int32_t add_reserved_label(LdpEngineConfigHandle const& h, std::uint
     return rc;
 }
 
-inline lr_ldp_engine_t ldp_engine_new(LdpEngineConfigHandle const& h) {
-    return lr_ldp_engine_new(h.get());
+inline LdpEngineHandle ldp_engine_new(LdpEngineConfigHandle& h) {
+    auto p = lr_ldp_engine_new(h.release());
+    if (!p) throw Error(std::string("lr_ldp_engine_new returned null"));
+    return LdpEngineHandle(p);
 }
 
 inline std::int32_t feed_udp(LdpEngineHandle const& h, std::uint64_t now_ms, const std::uint8_t* from_v4, const std::uint8_t* from_v6, const std::uint8_t* data, std::uintptr_t len) {
@@ -13254,8 +13244,8 @@ inline std::uint8_t release(LdpTransitHandle const& h, const std::uint8_t* prefi
     return lr_ldp_transit_release(h.get(), prefix_addr, is_ipv6, prefix_len, out_label);
 }
 
-inline std::int32_t into_vec(MplsLabelStackHandle const& h, struct lr_bytes_t* out) {
-    std::int32_t rc = lr_mpls_label_stack_into_vec(h.get(), out);
+inline std::int32_t into_vec(MplsLabelStackHandle& h, struct lr_bytes_t* out) {
+    std::int32_t rc = lr_mpls_label_stack_into_vec(h.release(), out);
     if (rc < 0) throw Error(std::string("lr_mpls_label_stack_into_vec failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
     return rc;
 }
@@ -13566,10 +13556,6 @@ inline std::int32_t ospf_interface_action_peer_state_name(OspfIfActionHandle con
     return rc;
 }
 
-inline void ospf_interface_action_free(OspfIfActionHandle const& h) {
-    lr_ospf_interface_action_free(h.get());
-}
-
 inline std::uint8_t state(OspfInterfaceHandle const& h) {
     return lr_ospf_interface_state(h.get());
 }
@@ -13690,10 +13676,6 @@ inline std::int32_t ospf_flush_external_lsa(OspfLsaBoxHandle const& h, lr_ospf_l
 
 inline std::uint8_t ospf_lsa_maxage_flush(OspfLsaBoxHandle const& h, lr_ospf_lsa_box_t* out) {
     return lr_ospf_lsa_maxage_flush(h.get(), out);
-}
-
-inline void ospf_lsa_header_free(OspfLsaHdrBoxHandle const& h) {
-    lr_ospf_lsa_header_free(h.get());
 }
 
 inline std::uint8_t ospf_is_elected_translator(OspfLsdbHandle const& h, std::uint32_t router_id) {
@@ -14022,10 +14004,6 @@ inline std::int32_t has_route(OsrouteHandle const& h, const struct lr_prefix_t* 
     return rc;
 }
 
-inline void destroy(OsrouteHandle const& h) {
-    lr_osroute_destroy(h.get());
-}
-
 inline std::uint8_t account_update(PeerHealthTableHandle const& h, std::uint64_t peer_id, std::uint16_t afi, std::uint8_t safi, std::uint64_t now_ms) {
     return lr_peer_health_table_account_update(h.get(), peer_id, afi, safi, now_ms);
 }
@@ -14170,8 +14148,10 @@ inline std::int32_t add_entry(RoaTableBuilderHandle const& h, struct lr_roa_entr
     return rc;
 }
 
-inline lr_roa_table_t build(RoaTableBuilderHandle const& h) {
-    return lr_roa_table_builder_build(h.get());
+inline RoaTableHandle build(RoaTableBuilderHandle& h) {
+    auto p = lr_roa_table_builder_build(h.release());
+    if (!p) throw Error(std::string("lr_roa_table_builder_build returned null"));
+    return RoaTableHandle(p);
 }
 
 inline std::uintptr_t len(RoaTableHandle const& h) {
@@ -14552,8 +14532,10 @@ inline std::int32_t providers(RtrPduHandle const& h, std::uint32_t* out_provider
     return rc;
 }
 
-inline lr_safety_net_t with_local_addr(SafetyNetHandle const& h, const std::uint8_t* addr_v4, const std::uint8_t* addr_v6) {
-    return lr_safety_net_with_local_addr(h.get(), addr_v4, addr_v6);
+inline SafetyNetHandle with_local_addr(SafetyNetHandle& h, const std::uint8_t* addr_v4, const std::uint8_t* addr_v6) {
+    auto p = lr_safety_net_with_local_addr(h.release(), addr_v4, addr_v6);
+    if (!p) throw Error(std::string("lr_safety_net_with_local_addr returned null"));
+    return SafetyNetHandle(p);
 }
 
 inline std::int32_t check(SafetyNetHandle const& h, lr_route_t route, std::uint8_t is_ebgp) {

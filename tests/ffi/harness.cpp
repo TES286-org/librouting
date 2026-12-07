@@ -3037,6 +3037,40 @@ int main() {
         std::uint8_t sid_bytes[16] = {0x20, 0x01, 0x0d, 0xb8, 0};
         auto sid = make_srv6sid_new(sid_bytes);
         check(static_cast<bool>(sid), "gen::make_srv6sid_new returns non-null");
+
+        // Router — `lr_router_new` has no parent object, so the generated
+        // deleter must call `lr_router_destroy`. A "no free — owned by
+        // parent" deleter (the pre-fix state) leaks the router and every
+        // session it holds.
+        {
+            auto router = make_router_new();
+            check(static_cast<bool>(router), "gen::make_router_new returns non-null");
+            check(rib_len(router) == 0, "gen::make_router_new handle is live");
+        }
+
+        // `lr_safety_net_with_local_addr` consumes its input handle and
+        // returns a new one. The wrapper must call `release()`, not
+        // `get()`, or the input unique_ptr double-frees at scope exit.
+        {
+            auto net = make_safetynet_new(64512);
+            const std::uint8_t addr4[4] = {192, 0, 2, 1};
+            auto moved = with_local_addr(net, addr4, nullptr);
+            check(static_cast<bool>(moved), "gen::with_local_addr returns non-null");
+            check(!net, "gen::with_local_addr releases the consumed input");
+        }
+
+        // `lr_roa_table_builder_build` consumes the builder and returns
+        // the finalized table. The wrapper must both release the builder
+        // and own the returned table.
+        {
+            auto builder = make_roatablebuilder_new();
+            check(static_cast<bool>(builder),
+                  "gen::make_roatablebuilder_new returns non-null");
+            auto table = build(builder);
+            check(static_cast<bool>(table), "gen::build returns non-null");
+            check(!builder, "gen::build releases the consumed builder");
+            check(len(table) == 0, "gen::build returns an empty table");
+        }
     }
 
 

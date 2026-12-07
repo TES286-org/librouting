@@ -112,29 +112,50 @@ def to_deleter_name(handle: str) -> str:
     return "".join(p[:1].upper() + p[1:] for p in parts if p) + "Deleter"
 
 
-def to_free_fn_name(handle: str, methods: list[dict]) -> str | None:
+def to_free_fn_name(handle: str, methods: list[dict], abi: dict) -> str | None:
+    """Return the function that frees ``handle``, or ``None``.
+
+    Accepts both the ``_free`` and ``_destroy`` spellings (the router,
+    OS-route table and damping handles use ``_destroy``). A parameter
+    written as ``struct OpaqueFoo *`` is normalized to the matching
+    typedef handle, because cbindgen emits that spelling for some
+    destroy functions.
+    """
     for f in methods:
-        if f["return_type"] != "void":
+        if f["return_type"] != "void" or len(f["params"]) != 1:
             continue
-        if f["name"].endswith("_array_free") or f["name"].endswith("_vec_free"):
+        if not (f["name"].endswith("_free") or f["name"].endswith("_destroy")):
             continue
-        if len(f["params"]) != 1:
-            continue
-        if f["params"][0].get("type", "") != handle:
-            continue
-        if not f["name"].endswith("_free"):
+        if param_handle(abi, f["params"][0].get("type", "")) != handle:
             continue
         return f["name"]
-    for f in methods:
-        if f["return_type"] != "void":
-            continue
-        if not f["name"].endswith("_free"):
-            continue
-        if len(f["params"]) != 1:
-            continue
-        if f["params"][0].get("type", "") != handle:
-            continue
-        return f["name"]
+    return None
+
+
+def free_fn_for(abi: dict, handle: str) -> str | None:
+    """Free function for ``handle``, following an alias to its target."""
+    info = abi["opaque_types"][handle]
+    target = info.get("alias_of", handle)
+    return to_free_fn_name(target, abi["by_handle"].get(target, []), abi)
+
+
+def param_handle(abi: dict, c_type: str) -> str | None:
+    """Map a C parameter type to an opaque-handle typedef.
+
+    ``lr_foo_t`` maps to itself; ``struct OpaqueFoo *`` maps to the
+    non-alias handle carrying that ``c_struct``. Alias typedefs are
+    intentionally not resolved here: a method belongs to the canonical
+    handle whose ``by_handle`` list carries it.
+    """
+    c_type = c_type.strip()
+    if c_type in abi["opaque_types"] and "alias_of" not in abi["opaque_types"][c_type]:
+        return c_type
+    m = re.match(r"^struct\s+(Opaque\w+)\s*\*$", c_type)
+    if m is None:
+        return None
+    for h, info in abi["opaque_types"].items():
+        if info["c_struct"] == m.group(1) and "alias_of" not in info:
+            return h
     return None
 
 
@@ -166,8 +187,29 @@ def render_free_function(f: dict) -> str:
     return f"{sig} {{\n{body}\n}}\n"
 
 
-def render_method(f: dict, handle: str) -> str:
+# Functions whose first handle parameter is consumed (freed) by the C
+# call. The generated C++ method must pass `h.release()` and take the
+# RAII handle by non-const reference; passing `h.get()` would leave the
+# unique_ptr owning a freed object and double-free at scope exit. This
+# mirrors the ownership prose next to each declaration in
+# include/lr_ffi.h.
+CONSUMED_FIRST_HANDLE = frozenset({
+    "lr_ldp_engine_new",
+    "lr_mpls_label_stack_into_vec",
+    "lr_mpls_label_with_tc",
+    "lr_mpls_label_with_ttl",
+    "lr_ospf_lsa_new",
+    "lr_roa_table_builder_build",
+    "lr_safety_net_with_local_addr",
+})
+
+
+def render_method(f: dict, handle: str, abi: dict) -> str:
     name = f["name"]
+    if name.endswith("_free") or name.endswith("_destroy"):
+        # Free/destroy entry points belong to the RAII deleter, not to a
+        # method that could be called on an already-owning handle.
+        return ""
     stem = handle[3:]
     for suffix in ("_t", "_handle"):
         if stem.endswith(suffix):
@@ -178,21 +220,21 @@ def render_method(f: dict, handle: str) -> str:
         rest = f["name"][len(prefix):]
     else:
         rest = f["name"][3:]
-    if rest in ("new", "try_new"):
-        return ""
-    if rest == "free":
+    if rest in ("new", "try_new", "free", "destroy"):
         return ""
     ret = to_cpp_type(f["return_type"])
     params = [render_param(p, i) for i, p in enumerate(f["params"])]
     handle_name = to_handle_class_name(handle)
-    if params and len(f["params"]) > 0 and f["params"][0].get("type", "") == handle:
-        params[0] = f"{handle_name} const& h"
+    first_is_handle = bool(f["params"]) and param_handle(abi, f["params"][0].get("type", "")) == handle
+    consumed = first_is_handle and name in CONSUMED_FIRST_HANDLE
+    if first_is_handle:
+        params[0] = f"{handle_name}{'' if consumed else ' const'}& h"
     args = []
     for i, p in enumerate(f["params"]):
         if "raw" in p:
             continue
-        if i == 0 and p.get("type", "") == handle:
-            args.append("h.get()")
+        if i == 0 and first_is_handle:
+            args.append("h.release()" if consumed else "h.get()")
             continue
         args.append(p.get("name") or f"a{i}")
     if not params:
@@ -205,6 +247,15 @@ def render_method(f: dict, handle: str) -> str:
         body = (f"    std::int32_t rc = {name}({', '.join(args)});\n"
                 f"    if (rc < 0) throw Error(std::string(\"{name} failed: \") + (lr_last_error() ? lr_last_error() : \"unknown\"));\n"
                 f"    return rc;")
+    elif consumed and f["return_type"] in abi["opaque_types"]:
+        # The consumed input produces a fresh owned handle (for example
+        # `with_local_addr` or `build`); hand it back through RAII so the
+        # caller cannot forget the matching free.
+        ret_handle = to_handle_class_name(f["return_type"])
+        body = (f"    auto p = {name}({', '.join(args)});\n"
+                f"    if (!p) throw Error(std::string(\"{name} returned null\"));\n"
+                f"    return {ret_handle}(p);")
+        sig = sig.replace(f"inline {ret} {rest}", f"inline {ret_handle} {rest}", 1)
     else:
         body = f"    return {name}({', '.join(args)});"
     return f"{sig} {{\n{body}\n}}\n"
@@ -237,10 +288,10 @@ def render_constructor(f: dict, handle: str) -> str:
     return f"{sig} {{\n{body}\n}}\n"
 
 
-def render_deleter_and_handle(handle: str, info: dict, methods: list[dict]) -> str:
+def render_deleter_and_handle(handle: str, info: dict, abi: dict) -> str:
     handle_class = to_handle_class_name(handle)
     deleter_name = to_deleter_name(handle)
-    free_fn = to_free_fn_name(handle, methods)
+    free_fn = free_fn_for(abi, handle)
     opaque_name = info["c_struct"]
     lines = []
     if free_fn is not None:
@@ -276,7 +327,7 @@ def patch_hpp(abi: dict) -> None:
     n_typedefs = 0
     n_deleters = 0
     for handle, info in sorted(abi["opaque_types"].items()):
-        out_lines.append(render_deleter_and_handle(handle, info, abi["by_handle"].get(handle, [])))
+        out_lines.append(render_deleter_and_handle(handle, info, abi))
         out_lines.append("")
         n_deleters += 1
         n_typedefs += 1
@@ -359,9 +410,9 @@ def patch_hpp(abi: dict) -> None:
         for f in methods:
             if f["name"] in present_syms:
                 continue
-            if not f["params"] or f["params"][0].get("type", "") != handle:
+            if not f["params"] or param_handle(abi, f["params"][0].get("type", "")) != handle:
                 continue
-            method = render_method(f, handle)
+            method = render_method(f, handle, abi)
             if method:
                 out_lines.append(method)
                 n_methods += 1
