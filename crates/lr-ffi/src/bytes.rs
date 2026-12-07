@@ -8,11 +8,17 @@
 use crate::guarded;
 use crate::handle::lr_bytes_t;
 
-/// Free an `lr_bytes_t` previously returned from any `lr_*` function. Safe to
-/// call with a NULL pointer.
+/// Release the buffer owned by an `lr_bytes_t` returned through an
+/// `lr_*` out-parameter. Safe to call with a NULL pointer.
+///
+/// The struct itself belongs to the caller: out-parameters commonly
+/// live on the embedder's stack, and a wrapper that heap-allocated the
+/// struct deletes it after this call.
 ///
 /// # Safety
-/// The pointer must have been produced by an `lr_*` function.
+/// `b` must be NULL or point to a live `lr_bytes_t` whose `ptr`, `len`
+/// and `cap` came from an `lr_*` entry point, and no other thread may
+/// use the struct concurrently.
 #[no_mangle]
 pub unsafe extern "C" fn lr_bytes_free(b: *mut lr_bytes_t) {
     guarded(

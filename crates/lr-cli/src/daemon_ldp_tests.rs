@@ -644,3 +644,25 @@ fn flush_blocking_reports_a_closed_peer() {
     }
     assert!(failed, "the closed peer surfaces as a write error");
 }
+
+/// Graceful shutdown must delete transit swaps, not only the head and
+/// tail halves of the mirror: a swap left behind survives a restart and
+/// keeps forwarding labelled traffic toward a stale next hop.
+#[cfg(target_os = "linux")]
+#[test]
+fn mirror_teardown_covers_swaps_heads_and_tails() {
+    let mut swaps = HashMap::new();
+    swaps.insert(p([192, 0, 2, 0], 24), (lbl(17), IpAddr::V4([10, 99, 2, 3])));
+    let mut heads = HashMap::new();
+    heads.insert(
+        p([198, 51, 100, 0], 24),
+        (lbl(20000), IpAddr::V4([10, 99, 1, 2])),
+    );
+    let mut tails = HashMap::new();
+    tails.insert(p([203, 0, 113, 0], 24), lbl(24000));
+
+    let (s, h, t) = mirror_teardown_order(&swaps, &heads, &tails);
+    assert_eq!(s, vec![p([192, 0, 2, 0], 24)]);
+    assert_eq!(h, vec![p([198, 51, 100, 0], 24)]);
+    assert_eq!(t, vec![p([203, 0, 113, 0], 24)]);
+}

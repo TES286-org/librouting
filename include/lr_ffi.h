@@ -9668,11 +9668,17 @@ int32_t lr_bmp_codec_encode_vec(lr_bmp_codec_t c, lr_bmp_message_t m, struct lr_
 void lr_bmp_codec_free(lr_bmp_codec_t c);
 
 /**
- * Free an `lr_bytes_t` previously returned from any `lr_*` function. Safe to
- * call with a NULL pointer.
+ * Release the buffer owned by an `lr_bytes_t` returned through an
+ * `lr_*` out-parameter. Safe to call with a NULL pointer.
+ *
+ * The struct itself belongs to the caller: out-parameters commonly
+ * live on the embedder's stack, and a wrapper that heap-allocated the
+ * struct deletes it after this call.
  *
  * # Safety
- * The pointer must have been produced by an `lr_*` function.
+ * `b` must be NULL or point to a live `lr_bytes_t` whose `ptr`, `len`
+ * and `cap` came from an `lr_*` entry point, and no other thread may
+ * use the struct concurrently.
  */
 void lr_bytes_free(struct lr_bytes_t *b);
 

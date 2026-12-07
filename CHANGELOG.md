@@ -17,6 +17,57 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — graceful LDP shutdown removes transit swap routes (issue #101)
+
+`LdpDaemon::shutdown` uninstalled the local pop routes (`tails`) and the
+learned encap routes (`heads`) but not the transit swap routes tracked in
+`swaps`. A swap rewrites an arriving label toward a downstream LSR; when
+a daemon with a transit LSP exited, the kernel route survived the
+restart and kept steering labelled traffic at a next hop the new process
+had no session with. Shutdown now uninstalls every tracked swap before
+the heads and tails, and a teardown-order test pins all three maps.
+
+### Fixed — the C++ `Bytes` handle releases its heap struct (issue #101)
+
+`librouting::Bytes` is a `std::unique_ptr<lr_bytes_t>` allocated with
+`make_unique`, but its deleter called only `lr_bytes_free`. That
+function reclaims the Rust `Vec` and deliberately leaves the struct to
+the caller, so every encoder call leaked the 24-byte struct. The deleter
+now deletes the struct after releasing the buffer. Out-parameter helpers
+that keep the struct on the stack use the new `detail::ScopedBytes`
+guard instead of wrapping a stack address in `Bytes`, so the fixed
+deleter never runs on storage it does not own. Two helpers that
+allocated the struct on the heap but never released the buffer at all
+(`filter_evaluate` and `srv6_srh_tlvs`) use the same guard.
+
+### Fixed — filter tuples encode route targets as transitive (issue #101)
+
+The extended-community tuple parser ORed the non-transitive bit into the
+type octet: `(rt, 4200000000, 100)` produced `0x42 0x02` and an IPv4
+administrator produced `0x41 0x02`. RFC 5668 §2 defines `0x02` as the
+transitive four-octet-AS type and `0x42` as the non-transitive one;
+RFC 4360 §3.1 gives the IPv4-specific types `0x01` and `0x41`. Route
+Target and Route Origin are transitive, and BIRD's `ec_as4`/`ec_ip4`
+helpers emit `0x02`/`0x01`, so an exchanged route target never matched a
+translated filter. The parser now emits the transitive types, the
+evaluator tests pin both administrator forms, and the grammar reference
+documents the wire encoding.
+
+### Fixed — `RouteSelector::select_bgp` runs the BGP decision process
+(issue #101)
+
+`lr_rib::RouteSelector::select_bgp` delegated to the generic
+mixed-protocol comparator, so it ranked BGP candidates by administrative
+distance and `Preference::metric` instead of LOCAL_PREF, AS_PATH length,
+ORIGIN, MED and the rest of RFC 4271 §9.1.2.2. The C, C++, Go and
+Python bindings expose that function as the BGP selector, so an
+embedder asking for the RFC decision process silently got the wrong
+path whenever the two orders disagreed. The function now delegates to
+`lr_bgp::best_path::BestPath` with its default configuration;
+`lr-rib` takes a dependency on `lr-bgp` for the comparator. A regression
+test gives the metric winner a lower LOCAL_PREF and asserts the two
+selectors pick different routes.
+
 ### Fixed — a BIRD filter's `=` assignments survive translation
 (issue #101)
 

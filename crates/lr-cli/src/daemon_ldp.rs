@@ -2052,11 +2052,14 @@ impl LdpDaemon {
         self.conns.clear();
         #[cfg(target_os = "linux")]
         {
-            let heads: Vec<Prefix> = self.heads.keys().copied().collect();
+            let (swaps, heads, tails) =
+                mirror_teardown_order(&self.swaps, &self.heads, &self.tails);
+            for prefix in swaps {
+                self.uninstall_swap(&prefix);
+            }
             for prefix in heads {
                 self.uninstall_head(&prefix);
             }
-            let tails: Vec<Prefix> = self.tails.keys().copied().collect();
             for prefix in tails {
                 self.uninstall_tail(&prefix);
             }
@@ -2274,6 +2277,27 @@ impl LdpDaemon {
         self.nh_resolved.insert(nh, resolved);
         resolved
     }
+}
+
+/// Prefixes whose kernel MPLS routes the shutdown path must delete.
+///
+/// Transit swaps come first: a swap's in-label is allocated locally for
+/// a FEC learned from a downstream peer, so leaving it installed after
+/// the daemon exits would forward labelled traffic toward a next hop
+/// the restart no longer has a session with. The maps stay intact; each
+/// per-route uninstall helper reads the label it needs and removes its
+/// own entry.
+#[cfg(target_os = "linux")]
+fn mirror_teardown_order(
+    swaps: &HashMap<Prefix, (GenericLabel, IpAddr)>,
+    heads: &HashMap<Prefix, (GenericLabel, IpAddr)>,
+    tails: &HashMap<Prefix, GenericLabel>,
+) -> (Vec<Prefix>, Vec<Prefix>, Vec<Prefix>) {
+    (
+        swaps.keys().copied().collect(),
+        heads.keys().copied().collect(),
+        tails.keys().copied().collect(),
+    )
 }
 
 /// Readable label for a session-down reason (log + operator parity
