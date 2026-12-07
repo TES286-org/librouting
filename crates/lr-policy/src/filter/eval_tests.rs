@@ -1447,6 +1447,51 @@ fn assignment_rhs_latch_does_not_mutate() {
     assert_eq!(keep(&b), 4242);
 }
 
+/// A verdict latched while a statement's own expressions are evaluated
+/// overrides the statement's own flow. `reject with admit();` latches
+/// `Accept` while the interpreter evaluates the reject reason; the
+/// interpreter used to return the `Reject` the statement spells, while
+/// the VM never executes the reject after the latching `CallFn` — the
+/// two engines disagreed, which `bytecode.rs` forbids. The dedicated
+/// cases pin each engine's verdict (not merely their agreement).
+#[test]
+fn latch_during_statement_expressions_overrides_flow() {
+    // `reject with admit();` — the latched accept wins.
+    let src = "function admit() { accept; } reject with admit();";
+    let mut r = route_with("203.0.113.0/24", 100, 0);
+    assert_eq!(run(src, &mut r.clone()), EvalResult::Accept);
+    assert_eq!(run_vm(src, &mut r), EvalResult::Accept);
+    // `reject with deny();` — the latched reject (with its reason)
+    // wins over the statement's own `reject` reason placeholder.
+    let src = "function deny() { reject with \"policy\"; } reject with deny();";
+    let mut r = route_with("203.0.113.0/24", 100, 0);
+    assert_eq!(
+        run(src, &mut r.clone()),
+        EvalResult::Reject(Some("policy".into()))
+    );
+    assert_eq!(
+        run_vm(src, &mut r),
+        EvalResult::Reject(Some("policy".into()))
+    );
+    // Top-level `return admit();` — the VM returns the latched accept;
+    // the interpreter used to treat it as a verdict-less return.
+    let src = "function admit() { accept; } return admit();";
+    let mut r = route_with("203.0.113.0/24", 100, 0);
+    assert_eq!(run(src, &mut r.clone()), EvalResult::Accept);
+    assert_eq!(run_vm(src, &mut r), EvalResult::Accept);
+    // Top-level `return deny();` — the latched reject wins.
+    let src = "function deny() { reject; } return deny();";
+    let mut r = route_with("203.0.113.0/24", 100, 0);
+    assert_eq!(run(src, &mut r.clone()), EvalResult::Reject(None));
+    assert_eq!(run_vm(src, &mut r), EvalResult::Reject(None));
+    // The condition of an `if` may latch too: the branch arms never
+    // run, exactly as the VM returns before them.
+    let src = "function admit() { accept; } if admit() then reject; accept;";
+    let mut r = route_with("203.0.113.0/24", 100, 0);
+    assert_eq!(run(src, &mut r.clone()), EvalResult::Accept);
+    assert_eq!(run_vm(src, &mut r), EvalResult::Accept);
+}
+
 /// Every source in the equivalence table must produce identical
 /// verdicts AND identical post-evaluation route state under both
 /// engines.
@@ -1494,6 +1539,15 @@ fn vm_matches_interpreter_on_policy_table() {
             // (the interpreter used to drop it and fall through).
             "function deny() { reject with \"policy\"; } deny();",
             "function admit() { accept; } admit();",
+            // A latch that fires while a statement's own expressions
+            // are evaluated overrides the statement's flow — the VM
+            // never reaches the reject / return after the CallFn, and
+            // the interpreter used to return the opposite verdict.
+            "function admit() { accept; } reject with admit();",
+            "function deny() { reject with \"policy\"; } reject with deny();",
+            "function admit() { accept; } return admit();",
+            "function deny() { reject; } return deny();",
+            "function admit() { accept; } if admit() then reject; accept;",
             // A nested function's verdict stops the outer function's
             // remaining statements — no route mutation after a latch.
             "function inner() { reject; } function outer() { inner(); bgp.local_pref = 999; } outer(); accept;",

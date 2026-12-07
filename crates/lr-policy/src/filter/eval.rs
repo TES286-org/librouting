@@ -637,7 +637,10 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
 /// body (BIRD: terminates the whole filter) is consumed after the
 /// statement that caused it — including when that statement is the
 /// last one, which previously dropped the verdict and fell through
-/// (fail-open).
+/// (fail-open). A latch that fires while the statement's own
+/// expressions are being evaluated overrides the statement's own
+/// flow, so `reject with admit();` accepts — the same verdict the VM
+/// returns, whose instruction loop never reaches the reject.
 pub fn evaluate(filter: &Filter, route: &mut Route, ctx: &dyn FilterContext) -> EvalResult {
     let functions: std::collections::BTreeMap<String, FunctionDecl> = filter
         .functions
@@ -654,15 +657,34 @@ pub fn evaluate(filter: &Filter, route: &mut Route, ctx: &dyn FilterContext) -> 
     };
     for stmt in &filter.body.stmts {
         match ev.eval_stmt(stmt, route) {
-            Ok(ControlFlow::Continue) => {}
-            Ok(ControlFlow::Accept) => return EvalResult::Accept,
-            Ok(ControlFlow::Reject(reason)) => return EvalResult::Reject(reason),
-            Ok(ControlFlow::Return(_)) => {
-                tracing::debug!(
-                    "filter '{}': return outside a user function — no verdict",
-                    filter.name
-                );
-                return EvalResult::Fallthrough;
+            Ok(flow) => {
+                // A verdict latched while this statement's expressions
+                // were evaluated (a `reject with admit();` or a
+                // top-level `return admit();` whose function body hit
+                // `accept`) overrides the statement's own flow. The VM
+                // checks the latch before every instruction, so the
+                // reject / return after the `CallFn` never executes
+                // there; the interpreter must agree or the two engines
+                // disagree — `bytecode.rs` forbids that.
+                if let Some(v) = ev.pending_verdict.take() {
+                    return match v {
+                        ControlFlow::Accept => EvalResult::Accept,
+                        ControlFlow::Reject(reason) => EvalResult::Reject(reason),
+                        _ => EvalResult::Fallthrough,
+                    };
+                }
+                match flow {
+                    ControlFlow::Continue => {}
+                    ControlFlow::Accept => return EvalResult::Accept,
+                    ControlFlow::Reject(reason) => return EvalResult::Reject(reason),
+                    ControlFlow::Return(_) => {
+                        tracing::debug!(
+                            "filter '{}': return outside a user function — no verdict",
+                            filter.name
+                        );
+                        return EvalResult::Fallthrough;
+                    }
+                }
             }
             Err(e) => {
                 tracing::debug!("filter '{}' eval error: {}", filter.name, e);
@@ -672,16 +694,6 @@ pub fn evaluate(filter: &Filter, route: &mut Route, ctx: &dyn FilterContext) -> 
                 // rides along as the reject reason).
                 return EvalResult::Reject(Some(e.to_string()));
             }
-        }
-        // A user-function call inside this statement may have
-        // latched a verdict; consume it now so the last statement
-        // cannot drop it. Mirrors the VM's post-`CallFn` check.
-        if let Some(v) = ev.pending_verdict.take() {
-            return match v {
-                ControlFlow::Accept => EvalResult::Accept,
-                ControlFlow::Reject(reason) => EvalResult::Reject(reason),
-                _ => EvalResult::Fallthrough,
-            };
         }
     }
     EvalResult::Fallthrough
