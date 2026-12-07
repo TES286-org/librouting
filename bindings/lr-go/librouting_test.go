@@ -2973,3 +2973,72 @@ func TestPolicyIntrospectionConstants(t *testing.T) {
 		t.Fatalf("ValueTruthy(Int) = (%d, %v), want (0, nil)", v, err)
 	}
 }
+
+// TestAddCommunityList pins the cgo memory discipline of the community
+// list registration: the per-entry communities arrays are copied into
+// C memory for the duration of the call. Storing a Go-heap pointer
+// inside the Go-allocated entry array trips cgo's "Go pointer to Go
+// pointer" check, and the call panicked before the FFI ever ran — the
+// function was unusable. The registered list must also match the
+// communities it was handed, for both the multi-element and the empty
+// entry shapes.
+func TestAddCommunityList(t *testing.T) {
+	res, err := NewResolver()
+	if err != nil {
+		t.Fatalf("NewResolver: %v", err)
+	}
+	defer res.Free()
+	id, err := res.AddCommunityList("gold", []CommunityEntry{
+		{Communities: []uint64{(64512 << 16) | 100, (65000 << 16) | 2}, Permit: true},
+		{Communities: []uint64{(64512 << 16) | 999}, Permit: false},
+	})
+	if err != nil || id != 0 {
+		t.Fatalf("AddCommunityList: got (%d, %v), want (0, nil)", id, err)
+	}
+	// A second registration (an empty list, nil entries) takes the
+	// next id and must not panic either.
+	id2, err := res.AddCommunityList("empty", nil)
+	if err != nil || id2 != 1 {
+		t.Fatalf("second AddCommunityList: got (%d, %v), want (1, nil)", id2, err)
+	}
+
+	// The registered list matches through a route-map: a route
+	// carrying 64512:100 permits through entry 0, a route carrying
+	// 65000:2 permits through the same entry's second community, a
+	// route carrying only 64512:999 (the deny entry) and a route with
+	// no communities fall through the match.
+	for _, tc := range []struct {
+		comms []uint64
+		want  int32
+	}{
+		{[]uint64{(64512 << 16) | 100}, EvalPermit},
+		{[]uint64{(65000 << 16) | 2}, EvalPermit},
+		{[]uint64{(64512 << 16) | 999}, EvalFallthrough},
+		{nil, EvalFallthrough},
+	} {
+		rt, err := NewRouteV4([4]byte{203, 0, 113, 0}, 24, ProtoBgp)
+		if err != nil {
+			t.Fatalf("NewRouteV4: %v", err)
+		}
+		if len(tc.comms) > 0 {
+			if err := rt.SetCommunities(tc.comms); err != nil {
+				t.Fatalf("SetCommunities: %v", err)
+			}
+		}
+		rm, err := NewRouteMap()
+		if err != nil {
+			t.Fatalf("NewRouteMap: %v", err)
+		}
+		if err := rm.AddEntry([]Match{{Kind: MatchCommunityIn, ListID: 0}},
+			nil, VerdictPermit); err != nil {
+			t.Fatalf("AddEntry: %v", err)
+		}
+		verdict, err := rm.Evaluate(rt, res)
+		if err != nil || verdict != tc.want {
+			t.Fatalf("communities %v: got (%d, %v), want (%d, nil)",
+				tc.comms, verdict, err, tc.want)
+		}
+		rm.Free()
+		rt.Free()
+	}
+}
