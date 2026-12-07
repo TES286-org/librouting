@@ -321,6 +321,9 @@ pub unsafe extern "C" fn lr_ospf_packet_free(packet: lr_ospf_packet_t) {
 /// Writes the 16-bit checksum into the OSPF header (offset 12) of
 /// `bytes` and returns 1 on success, 0 on a too-short buffer (the
 /// OSPFv2 header is 24 bytes; `bytes.len()` must be at least that).
+/// A packet marked for cryptographic authentication (AuType 2) gets
+/// the checksum field written as 0 instead — RFC 2328 §D.4.3(2) —
+/// and the appended digest, not the checksum, carries the integrity.
 ///
 /// # Safety
 /// `bytes` must point to `len` writable bytes.

@@ -1,4 +1,5 @@
 use super::*;
+use lr_ospf::origination::v2_packet_checksum_ok;
 
 #[test]
 fn strip_ipv4_header_extracts_ospf() {
@@ -645,6 +646,10 @@ fn finalize_ospf_auth_long_password_warns() {
 /// appends the RFC 5709 trailer (Key ID + Auth Data Len + Crypto Seq +
 /// HMAC-SHA-256 digest). The trailer length is 6 + 32 = 38 for SHA-256
 /// (RFC 5709 §2.2), so the packet grows by 38 bytes.
+///
+/// RFC 2328 §D.4.3(2): the checksum field stays 0 on the wire — the FRR
+/// (`ospf_fill_header`) and BIRD (`ospf_pkt_finalize2`) form; the digest,
+/// not the checksum, carries the packet's integrity.
 #[test]
 fn apply_ospf_auth_crypto_appends_trailer_and_sets_header_fields() {
     let mut pkt = build_hello(
@@ -674,6 +679,13 @@ fn apply_ospf_auth_crypto_appends_trailer_and_sets_header_fields() {
         u16::from_be_bytes([pkt[14], pkt[15]]),
         2,
         "au_type = 2 (Crypto)"
+    );
+    // RFC 2328 §D.4.3(2): the checksum field is not calculated under
+    // crypto auth — the wire form carries 0, matching FRR and BIRD.
+    assert_eq!(
+        u16::from_be_bytes([pkt[12], pkt[13]]),
+        0,
+        "checksum stays 0 on the wire (§D.4.3(2))"
     );
     // Header auth_data: key_id (1) | auth_data_len (1, = 32 for SHA-256)
     // | crypto_seq (4, big-endian) | zero (2).

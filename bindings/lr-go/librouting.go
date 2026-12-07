@@ -3931,14 +3931,36 @@ type CommunityEntry struct {
 }
 
 // AddCommunityList registers a community list under name and returns
-// its numeric list id.
+// its numeric list id. The per-entry communities arrays are copied
+// into C memory for the duration of the call — storing a Go pointer
+// inside the Go-allocated entry array would trip cgo's
+// "Go pointer to Go pointer" check and panic at the call.
 func (r *Resolver) AddCommunityList(name string, entries []CommunityEntry) (int32, error) {
         cname := C.CString(name)
         defer C.free(unsafe.Pointer(cname))
         ce := make([]C.struct_lr_community_entry_t, len(entries))
+        // The C-side buffers are freed before returning: the FFI
+        // contract documents the communities pointer as borrowed for
+        // the duration of the lr_resolver_add_community_list call only
+        // (the callee copies into its own Vec).
+        buffers := make([]unsafe.Pointer, 0, len(entries))
+        defer func() {
+                for _, p := range buffers {
+                        C.free(p)
+                }
+        }()
         for i, e := range entries {
                 if len(e.Communities) > 0 {
-                        ce[i].communities = (*C.uint64_t)(unsafe.Pointer(&e.Communities[0]))
+                        buf := C.malloc(C.size_t(len(e.Communities)) * C.sizeof_uint64_t)
+                        if buf == nil {
+                                return 0, fmt.Errorf("AddCommunityList: out of memory")
+                        }
+                        buffers = append(buffers, buf)
+                        dst := (*[1 << 20]C.uint64_t)(buf)[:len(e.Communities):len(e.Communities)]
+                        for j, c := range e.Communities {
+                                dst[j] = C.uint64_t(c)
+                        }
+                        ce[i].communities = (*C.uint64_t)(buf)
                 }
                 ce[i].count = C.size_t(len(e.Communities))
                 if e.Permit {

@@ -334,11 +334,22 @@ pub fn originate_network_lsa(
 /// ... is calculated over the whole OSPF packet, excluding the 64-bit
 /// authentication field").
 ///
+/// A packet already marked for cryptographic authentication (AuType 2)
+/// does not get a checksum: RFC 2328 §D.4.3(2) sets the checksum field
+/// to 0 — "The checksum field in the standard OSPF header is not
+/// calculated, but is instead set to 0" — and the appended digest
+/// carries the integrity. The field is written as zero so a re-run on
+/// a finalized packet leaves it as the RFC's wire form.
+///
 /// `bytes` must be a complete encoded packet of at least the 24-byte
 /// header. The value at offset 12..14 is overwritten.
 pub fn finalize_v2_packet(bytes: &mut [u8]) -> bool {
     if bytes.len() < crate::packet::OspfHeader::LEN {
         return false;
+    }
+    if v2_au_type(bytes) == 2 {
+        bytes[12..14].copy_from_slice(&0u16.to_be_bytes());
+        return true;
     }
     let sum = v2_packet_checksum(bytes);
     bytes[12..14].copy_from_slice(&sum.to_be_bytes());
@@ -379,10 +390,9 @@ pub fn finalize_v2_stream(bytes: &mut [u8]) -> usize {
 /// (because the standard IP checksum makes the all-words sum equal
 /// to `0xffff`), causing [`finalize_v2_packet`] to overwrite the
 /// correct value with `0` whenever the caller re-finalized. Crypto
-/// auth (RFC 5709) relies on this idempotence: `apply_ospf_auth`
-/// for Crypto computes the checksum once before the MAC, and the
-/// caller's subsequent `finalize_v2_packet` must not corrupt the
-/// already-MAC'd header.
+/// auth (AuType 2, RFC 2328 §D.4.3(2)) keeps the checksum field at 0
+/// on the wire, so a re-finalize of a crypto packet writes 0 back and
+/// never corrupts the already-MAC'd header.
 fn v2_packet_checksum(bytes: &[u8]) -> u16 {
     if bytes.len() < crate::packet::OspfHeader::LEN {
         return 0;
@@ -423,6 +433,38 @@ pub fn v2_packet_checksum_ok(bytes: &[u8]) -> bool {
     fold(&bytes[..16], &mut sum);
     fold(&bytes[crate::packet::OspfHeader::LEN..], &mut sum);
     finish(sum) == 0
+}
+
+/// The AuType field (header offset 14..16) of an OSPFv2 packet, or 0
+/// for a short slice. AuType 2 is cryptographic authentication
+/// (RFC 2328 §D.3).
+fn v2_au_type(bytes: &[u8]) -> u16 {
+    if bytes.len() < 16 {
+        return 0;
+    }
+    u16::from_be_bytes([bytes[14], bytes[15]])
+}
+
+/// The receive-side OSPFv2 checksum gate (RFC 2328 §8.2: packets whose
+/// checksum fails are discarded).
+///
+/// Cryptographic-auth packets (AuType 2) pass without a checksum: the
+/// sender sets the checksum field to 0 (RFC 2328 §D.4.3(2)) and there
+/// is nothing to verify — the appended digest carries the packet's
+/// integrity. The reference implementations gate the same way: BIRD's
+/// `ospf_rx_hook` verifies the checksum only when
+/// `pkt->autype != OSPF_AUTH_CRYPT`, and FRR's `ospf_fill_header`
+/// writes checksum 0 for crypto packets while its receive path runs
+/// no packet checksum check at all. A checksum-0 crypto packet from
+/// FRR or BIRD must reach the session FSM, not the drop counter.
+pub fn v2_packet_checksum_gate_ok(bytes: &[u8]) -> bool {
+    if bytes.len() < crate::packet::OspfHeader::LEN {
+        return false;
+    }
+    if v2_au_type(bytes) == 2 {
+        return true;
+    }
+    v2_packet_checksum_ok(bytes)
 }
 
 /// Patch the OSPFv3 packet checksum into an encoded packet.

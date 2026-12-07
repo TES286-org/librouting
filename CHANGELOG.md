@@ -17,6 +17,50 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — OSPFv2 crypto-auth packets carry the checksum as zero
+(issue #101)
+
+RFC 2328 §D.4.3(2) sets the checksum field to 0 under cryptographic
+authentication — FRR's `ospf_fill_header` and BIRD's `ospf_pkt_finalize2`
+both emit that form — while lr computed a real checksum on transmit and
+rejected the checksum-0 form on receive. Every packet an FRR or BIRD peer
+sent with HMAC authentication failed lr's checksum gates, so an
+authenticated OSPFv2 adjacency with either reference could never form (the
+interop lab only ever exercised lr against lr, where both ends compute the
+same non-zero checksum). The wire form now matches the references:
+`finalize_v2_packet` writes the field as 0 for an AuType 2 packet, the
+send path signs the zero-checksum bytes, and the receive-side gate
+(`v2_packet_checksum_gate_ok`, the codec and daemon demux gates) exempts
+AuType 2 the way BIRD's `ospf_rx_hook` does. The daemon's receive path
+also runs the checksum gate before the §10.5 Hello processing, so a
+checksum-corrupt Hello can no longer refresh a ghost neighbour's dead
+timer or keep it electable while the demux loop drops the same packet.
+
+### Fixed — the filter DSL interpreter honours a verdict latched while a
+statement's expressions run (issue #101)
+
+`reject with admit();` latched `Accept` while the interpreter evaluated
+the reject reason, then returned the `Reject` the statement spells — the
+VM's instruction loop never reaches the reject after the latching call
+and returns `Accept`. Top-level `return admit();` fell through in the
+interpreter and accepted in the VM. The two engines disagreed, which the
+`bytecode.rs` contract forbids; the interpreter's top-level loop now
+consumes a latched verdict before honouring the statement's own flow. The
+differential matrix gains the reject-with / return / if-condition latch
+shapes and a dedicated test pins each engine's verdict.
+
+### Fixed — the Go binding's `AddCommunityList` copies the communities
+into C memory (issue #101)
+
+`Resolver.AddCommunityList` stored a Go-heap pointer inside the
+Go-allocated entry array that crosses the cgo boundary, so every call
+panicked with cgo's "Go pointer to Go pointer" check before the FFI ran
+and the function was unusable. Each entry's communities are malloc'd,
+filled and freed after the registration returns (the FFI contract
+documents the pointer as borrowed for the call only). A new test
+registers the permit, deny and empty shapes and evaluates them through a
+route-map; it panicked on the previous implementation.
+
 ### Fixed — eBGP egress strips the non-transitive attributes (issue #101)
 
 `BgpPeer::advertise` stripped only LOCAL_PREF toward external peers, so

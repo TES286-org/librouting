@@ -72,8 +72,13 @@ assert!(v2_packet_checksum_ok(&received));
 `PointToPoint`, `Transit` and `Raw` are the other `RouterLsaLink`
 variants, `finalize_v2_stream` patches a burst of back-to-back packets,
 and `v2_packet_checksum_ok` excludes the 64-bit authentication field as
-§A.1 prescribes. `originate_network_lsa` and `originate_summary_lsa`
-(in `lr_ospf::abr`) have the same `Option<Lsa>` shape.
+§A.1 prescribes. A packet marked for cryptographic authentication
+(AuType 2) is different: `finalize_v2_packet` writes the checksum field
+as 0 per RFC 2328 §D.4.3(2) — the appended digest carries the integrity —
+and `v2_packet_checksum_gate_ok` is the receive-side form that exempts
+AuType 2, the wire form FRR and BIRD send. `originate_network_lsa` and
+`originate_summary_lsa` (in `lr_ospf::abr`) have the same `Option<Lsa>`
+shape.
 
 The raw transport is one socket per interface:
 `OspfV2Transport::bind("eth0", multicast_loop)` joins both multicast
