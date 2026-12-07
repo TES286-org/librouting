@@ -47,6 +47,13 @@ jobs:
       - name: cargo clippy
         timeout-minutes: 15
         run: cargo clippy --all-targets --all-features -- -D warnings
+      # `lr-bfd` advertises a wire-codec-only build: the session FSM and
+      # codec must compile without the keyed-auth crypto dependencies.
+      # The all-features clippy run above cannot see that split, so pin
+      # it here.
+      - name: cargo clippy (lr-bfd without default features)
+        timeout-minutes: 5
+        run: cargo clippy -p lr-bfd --all-targets --no-default-features -- -D warnings
       # docs/RELEASE-PLAN.md §2.2: the interop matrix in INTEROP.md
       # must be the live tests/interop/ listing. This guard fails the
       # build the moment a lab lands without a documentation row (or
@@ -432,6 +439,9 @@ jobs:
           python3 -m venv /tmp/venv
           /tmp/venv/bin/pip install --upgrade pip
           /tmp/venv/bin/pip install cffi pytest
+      - name: Generated C++ ownership tests
+        timeout-minutes: 2
+        run: python3 scripts/gen_cpp_test.py
       - name: Build lr-ffi (release)
         timeout-minutes: 15
         run: cargo build --release -p lr-ffi

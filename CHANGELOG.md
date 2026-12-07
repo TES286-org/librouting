@@ -60,6 +60,43 @@ filled and freed after the registration returns (the FFI contract
 documents the pointer as borrowed for the call only). A new test
 registers the permit, deny and empty shapes and evaluates them through a
 route-map; it panicked on the previous implementation.
+### Fixed — generated C++ wrappers follow the C ownership contract (issue #101)
+
+The `namespace gen` block over every opaque handle emitted a `free` or
+`destroy` method that took the owning `unique_ptr` by `const&` and freed
+the pointee behind its back; the later scope exit freed it again.
+`lr_router_t`, `lr_osroute_t` and `lr_damping_t` went the other way:
+their deleters were no-ops because the generator recognised only the
+`_free` spelling and only a bare `lr_foo_t` parameter. Both spellings are
+now recognised, a `struct OpaqueFoo *` parameter resolves to its handle
+typedef, and an alias such as `lr_ospf_nssa_route_vec_t` frees through
+the canonical function. Generated methods that consume their receiver
+(`lr_ldp_engine_new`, `lr_mpls_label_stack_into_vec`,
+`lr_roa_table_builder_build`, `lr_safety_net_with_local_addr`) take the
+handle by non-const reference and pass `release()`, so the returned
+owned handle is the only owner. A generator unit test pins both rules,
+and the C++ harness exercises the router deleter, a consumed builder and
+a consumed safety net.
+
+### Fixed — `lr-bfd` builds without the `keyed-auth` feature (issue #101)
+
+`BfdSession` stored `Option<BfdKeyedAuth>` unconditionally, so
+`--no-default-features` — the wire codec without the MD5/SHA1
+dependencies — failed on the private field and on the keyed
+install/verify paths. The field, `set_keyed_auth`/`keyed_auth`, the
+inbound verification branch, the transmit signing branch and the
+circular-sequence helper are gated now. A build without the feature
+keeps Simple Password auth and rejects keyed sections as
+unauthenticated. Both feature sets pass their tests, and the lint job
+builds the crate without default features so the split cannot rot.
+
+### Fixed — BMP decoder skips unknown frames iteratively (issue #101)
+
+`BmpCodec::decode` recursed once per unrecognised message type (RFC 7854
+§4.1 says to ignore them), so a collector peer could overflow the stack
+with one read chunk of unknown frames. The drain loop is iterative now;
+the regression test packs 100,000 unknown frames ahead of a valid Route
+Monitoring message and decodes it in one call.
 
 ### Fixed — eBGP egress strips the non-transitive attributes (issue #101)
 
