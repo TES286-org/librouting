@@ -1108,11 +1108,11 @@ fn ext_communities_tuple_literal_appends() {
         ),
         EvalResult::Accept,
     );
-    // Route Target: transitive (0x40) 4-octet-AS specific (0x02),
-    // subtype 0x02 — the canonical BIRD wire form.
+    // Route Target: transitive (0x02) 4-octet-AS specific, subtype
+    // 0x02 (RFC 5668 §2).
     assert_eq!(
         StubCtx.bgp_ext_communities(&r),
-        vec![(0x42, 0x02, 4200000000, 100)],
+        vec![(0x02, 0x02, 4200000000, 100)],
     );
     // IPv4 administrator form.
     assert_eq!(
@@ -1124,7 +1124,7 @@ fn ext_communities_tuple_literal_appends() {
     );
     assert_eq!(
         StubCtx.bgp_ext_communities(&r)[1],
-        (0x41, 0x02, 0xC000_0201, 5),
+        (0x01, 0x02, 0xC000_0201, 5),
     );
 }
 
@@ -1139,8 +1139,8 @@ fn ext_communities_ro_soo_names_map_to_subtype_3() {
         EvalResult::Accept,
     );
     let cs = StubCtx.bgp_ext_communities(&r);
-    assert_eq!(cs[0], (0x42, 0x03, 65000, 1));
-    assert_eq!(cs[1], (0x42, 0x03, 65001, 2));
+    assert_eq!(cs[0], (0x02, 0x03, 65000, 1));
+    assert_eq!(cs[1], (0x02, 0x03, 65001, 2));
 }
 
 #[test]
@@ -1162,7 +1162,7 @@ fn ext_communities_delete_filter_membership() {
     );
     assert_eq!(
         StubCtx.bgp_ext_communities(&r),
-        vec![(0x42, 0x02, 65001, 2)],
+        vec![(0x02, 0x02, 65001, 2)],
     );
     assert_eq!(
             run(

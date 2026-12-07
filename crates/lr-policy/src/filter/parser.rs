@@ -1637,13 +1637,17 @@ impl Parser {
                     let (kind, global) = match global_tok.map(|t| t.kind) {
                         Some(TokenKind::Int(n)) if (0..=u32::MAX as i64).contains(&n) => {
                             // 4-octet AS specific, transitive
-                            // (RFC 4360 §2 — RT/RO are transitive
-                            // types; BIRD emits 0x42/0x43).
-                            (0x02u8 | 0x40, n as u32)
+                            // (RFC 5668 §2: the high-order octet is
+                            // 0x02 for a transitive community and
+                            // 0x42 for a non-transitive one; RT/RO
+                            // are transitive).
+                            (0x02u8, n as u32)
                         }
                         Some(TokenKind::Ip(IpAddr::V4(octets))) => {
-                            // IPv4 specific, transitive
-                            (0x01u8 | 0x40, u32::from_be_bytes(octets))
+                            // IPv4 specific, transitive (RFC 4360
+                            // §3.1: 0x01 for a transitive community,
+                            // 0x41 for a non-transitive one).
+                            (0x01u8, u32::from_be_bytes(octets))
                         }
                         Some(TokenKind::Ip(IpAddr::V6(_))) => {
                             return Err(self.err(

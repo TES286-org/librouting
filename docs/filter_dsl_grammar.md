@@ -1085,6 +1085,12 @@ The local part of an extended community is always a concrete integer; there is
 no `*` wildcard form for the local part. Matching is exact record membership —
 every field (kind, subtype, global, local) must match byte-for-byte.
 
+The tuple encodes a transitive community: a four-octet AS administrator uses
+type `0x02` with subtype `0x02` (Route Target) or `0x03` (Route Origin) per
+RFC 5668 §2, and an IPv4 administrator uses type `0x01` per RFC 4360 §3.1.
+The non-transitive variants (`0x42`, `0x41`) are not produced by the tuple
+syntax.
+
 ### 7.10 Large-community triple
 
 ```text
