@@ -1,5 +1,6 @@
 use super::*;
 
+#[cfg(feature = "keyed-auth")]
 use crate::keyed_auth::{BfdKeyedAuth, KeyedAuthAlgorithm};
 
 fn cfg_100ms() -> BfdConfig {
@@ -738,10 +739,12 @@ fn admin_down_then_start_re_arms_the_session() {
 // anti-replay state advances through the session's own
 // `set_keyed_auth` install.
 
+#[cfg(feature = "keyed-auth")]
 fn keyed_md5_auth() -> BfdKeyedAuth {
     BfdKeyedAuth::new(5, KeyedAuthAlgorithm::KeyedMd5, b"shared-secret".to_vec()).unwrap()
 }
 
+#[cfg(feature = "keyed-auth")]
 fn keyed_sha1_meticulous_auth() -> BfdKeyedAuth {
     BfdKeyedAuth::new(
         3,
@@ -755,6 +758,7 @@ fn keyed_sha1_meticulous_auth() -> BfdKeyedAuth {
 /// outbound packet carries the A bit and the auth section with the
 /// peer-derivable digest (the shared key is never on the wire). The
 /// digest on the wire is NOT the key.
+#[cfg(feature = "keyed-auth")]
 #[test]
 fn keyed_md5_signed_outbound_carries_digest_not_key() {
     let mut s = BfdSession::new(cfg_100ms(), 0x11111111);
@@ -776,6 +780,7 @@ fn keyed_md5_signed_outbound_carries_digest_not_key() {
 /// Two sessions with mirrored keyed-hash auth reach Up together — the
 /// full BFD handshake (Down → Init → Up) runs under keyed MD5 with
 /// per-packet sequence advancement on both sides.
+#[cfg(feature = "keyed-auth")]
 #[test]
 fn two_sessions_reach_up_with_keyed_md5() {
     let mut a = BfdSession::new(cfg_100ms(), 0x11111111);
@@ -809,6 +814,7 @@ fn two_sessions_reach_up_with_keyed_md5() {
 /// anti-replay rule (seq > last) does not deadlock two conforming
 /// peers because each side's transmit sequence advances on every
 /// packet.
+#[cfg(feature = "keyed-auth")]
 #[test]
 fn two_sessions_reach_up_with_meticulous_sha1() {
     let mut a = BfdSession::new(cfg_100ms(), 0x11111111);
@@ -841,6 +847,7 @@ fn two_sessions_reach_up_with_meticulous_sha1() {
 /// A packet whose digest has been tampered with is rejected with
 /// `AuthFailed` and does not advance the FSM (RFC 5880 §6.7.3 /
 /// §6.7.4: "the digest does not match ... MUST be discarded").
+#[cfg(feature = "keyed-auth")]
 #[test]
 fn keyed_md5_tampered_digest_rejected() {
     let mut s = BfdSession::new(cfg_100ms(), 0x11111111);
@@ -864,6 +871,7 @@ fn keyed_md5_tampered_digest_rejected() {
 /// A packet signed with the wrong shared key is rejected even when
 /// the auth type and key ID match (RFC 5880 §6.7.3 / §6.7.4: the
 /// receiver recomputes the digest with its own configured key).
+#[cfg(feature = "keyed-auth")]
 #[test]
 fn keyed_md5_wrong_secret_rejected() {
     let mut s = BfdSession::new(cfg_100ms(), 0x11111111);
@@ -890,6 +898,7 @@ fn keyed_md5_wrong_secret_rejected() {
 /// A packet with the wrong key ID is rejected even when the digest
 /// would otherwise verify (RFC 5880 §6.7.3 / §6.7.4: "the Auth Key ID
 /// field does not match ... MUST be discarded").
+#[cfg(feature = "keyed-auth")]
 #[test]
 fn keyed_md5_wrong_key_id_rejected() {
     let mut s = BfdSession::new(cfg_100ms(), 0x11111111);
@@ -909,6 +918,7 @@ fn keyed_md5_wrong_key_id_rejected() {
 /// A packet with no auth section while keyed-hash auth is installed
 /// is rejected (RFC 5880 §6.7.3 / §6.7.4: "does not contain an
 /// Authentication Section ... MUST be discarded").
+#[cfg(feature = "keyed-auth")]
 #[test]
 fn keyed_md5_missing_section_rejected() {
     let mut s = BfdSession::new(cfg_100ms(), 0x11111111);
@@ -925,6 +935,7 @@ fn keyed_md5_missing_section_rejected() {
 /// the session to its Simple Password (or unauthenticated) baseline:
 /// subsequent packets carry no keyed-hash section and packets that
 /// do carry one are rejected.
+#[cfg(feature = "keyed-auth")]
 #[test]
 fn clearing_keyed_auth_reverts_to_no_auth() {
     let mut s = BfdSession::new(cfg_100ms(), 0x11111111);
@@ -947,6 +958,7 @@ fn clearing_keyed_auth_reverts_to_no_auth() {
 /// The installed keyed-hash auth is exposed through
 /// `BfdSession::keyed_auth()`; the algorithm and key ID are
 /// readable so the daemon can log them.
+#[cfg(feature = "keyed-auth")]
 #[test]
 fn keyed_auth_accessor_returns_installed_state() {
     let mut s = BfdSession::new(cfg_100ms(), 0x11111111);

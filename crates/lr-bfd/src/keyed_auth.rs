@@ -421,6 +421,7 @@ impl BfdKeyedAuth {
 /// "an unsigned 32-bit circular number space"). The range wraps through
 /// 0; `lo > hi` (modulo 2^32) denotes a range that crosses the
 /// boundary.
+#[cfg(feature = "keyed-auth")]
 fn in_circular_range(seq: u32, lo: u32, hi: u32) -> bool {
     let span = hi.wrapping_sub(lo);
     let off = seq.wrapping_sub(lo);
