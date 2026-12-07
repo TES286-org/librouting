@@ -100,6 +100,10 @@ typedef struct lr_bytes_t {
 embedder `ptr`, `len` and `cap`. `lr_bytes_free` reconstructs the `Vec`
 from all three fields and drops it
 ([`crates/lr-ffi/src/handle.rs`](../crates/lr-ffi/src/handle.rs)).
+It releases the buffer, not the struct that holds it: an out-parameter
+usually lives on the caller's stack, and a wrapper that allocated the
+struct on the heap deletes it after the call (the C++ `librouting::Bytes`
+handle does exactly that).
 
 Rules for the embedder:
 

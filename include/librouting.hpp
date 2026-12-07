@@ -49,13 +49,33 @@ struct RouterDeleter {
 
 struct BytesDeleter {
     void operator()(lr_bytes_t* b) const noexcept {
-        if (b) lr_bytes_free(b);
+        if (b) {
+            lr_bytes_free(b);
+            delete b;
+        }
     }
+};
+
+/// RAII owner for an `lr_bytes_t` the embedder stores on the stack and
+/// passes to an FFI out-parameter. Destroys the buffer at scope exit but
+/// leaves the struct itself to the caller, unlike [Bytes], which also
+/// owns a heap-allocated struct.
+struct ScopedBytes {
+    lr_bytes_t b{};
+    ScopedBytes() = default;
+    ScopedBytes(const ScopedBytes&) = delete;
+    ScopedBytes& operator=(const ScopedBytes&) = delete;
+    ~ScopedBytes() { lr_bytes_free(&b); }
+
+    lr_bytes_t* get() noexcept { return &b; }
+    const lr_bytes_t* get() const noexcept { return &b; }
 };
 
 } // namespace detail
 
 using Router = std::unique_ptr<OpaqueRouter, detail::RouterDeleter>;
+/// Heap-allocated `lr_bytes_t` returned by an encoder. The deleter first
+/// releases the Rust buffer, then the struct the wrapper allocated.
 using Bytes = std::unique_ptr<lr_bytes_t, detail::BytesDeleter>;
 
 /// RAII handle to a live ROA store (RFC 6482 / RFC 6811 / RFC 8210;
@@ -288,9 +308,9 @@ inline void feed_input(Router& r, std::uint64_t session, const std::uint8_t* dat
 }
 
 inline Bytes drain_output(Router& r, std::uint64_t session) {
-    // The FFI writes the bytes into a caller-provided struct and expects
-    // it to be freed with lr_bytes_free (which drops the struct itself),
-    // so allocate it on the heap and hand ownership to Bytes.
+    // The FFI writes the bytes into a caller-provided struct. The heap
+    // struct is owned by Bytes, whose deleter releases the buffer and
+    // then deletes the struct.
     auto out = std::make_unique<lr_bytes_t>();
     int rc = lr_router_drain_output(r.get(), session, out.get());
     if (rc != 0) {
@@ -2300,14 +2320,14 @@ inline FilterVerdict filter_evaluate(const Filter& f, Route& r,
                                      const lr_filter_context_t* ctx = nullptr,
                                      std::string* reason = nullptr) {
     std::int32_t verdict = 0;
-    auto buf = std::make_unique<lr_bytes_t>();
+    detail::ScopedBytes buf;
     std::int32_t rc = lr_filter_evaluate(f.get(), r.get(), ctx, &verdict,
                                          reason ? buf.get() : nullptr);
     if (rc != 0) {
         const char* err = lr_last_error();
         throw Error("lr_filter_evaluate failed: " + std::string(err ? err : "unknown"));
     }
-    if (reason && buf->ptr) {
+    if (reason && buf.get()->ptr) {
         *reason = std::string(reinterpret_cast<const char*>(lr_bytes_ptr(buf.get())),
                               lr_bytes_len(buf.get()));
         // The FFI hands back a NUL-terminated buffer; strip the NUL.
@@ -3573,7 +3593,7 @@ inline std::array<std::uint8_t, 16> srv6_srh_current_destination(const Srv6Srh& 
 
 /// The TLV bytes following the segment list (RFC 8754 §2.6).
 inline std::vector<std::uint8_t> srv6_srh_tlvs(const Srv6Srh& s) {
-    auto b = std::make_unique<lr_bytes_t>();
+    detail::ScopedBytes b;
     if (lr_srv6_srh_tlvs(s.get(), b.get()) != 0) {
         throw Error("lr_srv6_srh_tlvs failed: " + std::string(lr_last_error()));
     }
@@ -8213,24 +8233,22 @@ inline std::optional<std::uint64_t> read_buf_get_u64_be(const ReadBuf& r) {
 }
 inline std::optional<std::vector<std::uint8_t>>
 read_buf_get_bytes(const ReadBuf& r, std::size_t n) {
-    lr_bytes_t b{};
-    int rc = lr_read_buf_get_bytes(r.get(), n, &b);
+    detail::ScopedBytes b;
+    int rc = lr_read_buf_get_bytes(r.get(), n, b.get());
     if (rc == 1) return std::nullopt;
     if (rc != 0)
         throw Error(std::string("lr_read_buf_get_bytes: ") + lr_last_error());
-    Bytes owned(&b);
-    const std::uint8_t* p = lr_bytes_ptr(owned.get());
-    std::size_t len = lr_bytes_len(owned.get());
+    const std::uint8_t* p = lr_bytes_ptr(b.get());
+    std::size_t len = lr_bytes_len(b.get());
     return std::vector<std::uint8_t>(p, p + len);
 }
 inline std::vector<std::uint8_t> read_buf_chunk(const ReadBuf& r) {
-    lr_bytes_t b{};
-    int rc = lr_read_buf_chunk(r.get(), &b);
+    detail::ScopedBytes b;
+    int rc = lr_read_buf_chunk(r.get(), b.get());
     if (rc != 0)
         throw Error(std::string("lr_read_buf_chunk: ") + lr_last_error());
-    Bytes owned(&b);
-    const std::uint8_t* p = lr_bytes_ptr(owned.get());
-    std::size_t len = lr_bytes_len(owned.get());
+    const std::uint8_t* p = lr_bytes_ptr(b.get());
+    std::size_t len = lr_bytes_len(b.get());
     return std::vector<std::uint8_t>(p, p + len);
 }
 
@@ -8299,23 +8317,21 @@ inline void write_buf_reserve(const WriteBuf& w, std::size_t additional) {
         throw Error(std::string("lr_write_buf_reserve: ") + lr_last_error());
 }
 inline std::vector<std::uint8_t> write_buf_written(const WriteBuf& w) {
-    lr_bytes_t b{};
-    int rc = lr_write_buf_written(w.get(), &b);
+    detail::ScopedBytes b;
+    int rc = lr_write_buf_written(w.get(), b.get());
     if (rc != 0)
         throw Error(std::string("lr_write_buf_written: ") + lr_last_error());
-    Bytes owned(&b);
-    const std::uint8_t* p = lr_bytes_ptr(owned.get());
-    std::size_t len = lr_bytes_len(owned.get());
+    const std::uint8_t* p = lr_bytes_ptr(b.get());
+    std::size_t len = lr_bytes_len(b.get());
     return std::vector<std::uint8_t>(p, p + len);
 }
 inline std::vector<std::uint8_t> write_buf_take_bytes(const WriteBuf& w) {
-    lr_bytes_t b{};
-    int rc = lr_write_buf_take_bytes(w.get(), &b);
+    detail::ScopedBytes b;
+    int rc = lr_write_buf_take_bytes(w.get(), b.get());
     if (rc != 0)
         throw Error(std::string("lr_write_buf_take_bytes: ") + lr_last_error());
-    Bytes owned(&b);
-    const std::uint8_t* p = lr_bytes_ptr(owned.get());
-    std::size_t len = lr_bytes_len(owned.get());
+    const std::uint8_t* p = lr_bytes_ptr(b.get());
+    std::size_t len = lr_bytes_len(b.get());
     return std::vector<std::uint8_t>(p, p + len);
 }
 
@@ -8413,13 +8429,12 @@ inline void memory_conn_push_input(const MemoryConn& c,
     memory_conn_push_input(c, v.empty() ? nullptr : v.data(), v.size());
 }
 inline std::vector<std::uint8_t> memory_conn_take_input(const MemoryConn& c) {
-    lr_bytes_t b{};
-    int rc = lr_memory_conn_take_input(c.get(), &b);
+    detail::ScopedBytes b;
+    int rc = lr_memory_conn_take_input(c.get(), b.get());
     if (rc != 0)
         throw Error(std::string("lr_memory_conn_take_input: ") + lr_last_error());
-    Bytes owned(&b);
-    const std::uint8_t* p = lr_bytes_ptr(owned.get());
-    std::size_t len = lr_bytes_len(owned.get());
+    const std::uint8_t* p = lr_bytes_ptr(b.get());
+    std::size_t len = lr_bytes_len(b.get());
     return std::vector<std::uint8_t>(p, p + len);
 }
 inline void memory_conn_put_output(const MemoryConn& c, const std::uint8_t* b,
@@ -8433,13 +8448,12 @@ inline void memory_conn_put_output(const MemoryConn& c,
     memory_conn_put_output(c, v.empty() ? nullptr : v.data(), v.size());
 }
 inline std::vector<std::uint8_t> memory_conn_drain_output(const MemoryConn& c) {
-    lr_bytes_t b{};
-    int rc = lr_memory_conn_drain_output(c.get(), &b);
+    detail::ScopedBytes b;
+    int rc = lr_memory_conn_drain_output(c.get(), b.get());
     if (rc != 0)
         throw Error(std::string("lr_memory_conn_drain_output: ") + lr_last_error());
-    Bytes owned(&b);
-    const std::uint8_t* p = lr_bytes_ptr(owned.get());
-    std::size_t len = lr_bytes_len(owned.get());
+    const std::uint8_t* p = lr_bytes_ptr(b.get());
+    std::size_t len = lr_bytes_len(b.get());
     return std::vector<std::uint8_t>(p, p + len);
 }
 
