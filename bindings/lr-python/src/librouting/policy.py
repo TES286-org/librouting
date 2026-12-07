@@ -19,6 +19,11 @@ __all__ = [
     "Resolver",
     "AsPathFilter",
     "CommunityEntry",
+    "ExtCommunity",
+    "ext_community_two_octet_as",
+    "ext_community_ipv4",
+    "ext_community_four_octet_as",
+    "ext_community_opaque",
     "Match",
     "Set",
     # match kinds
@@ -433,17 +438,19 @@ class Route:
         if rc != 0:
             raise LrError(f"lr_route_set_large_communities failed (rc={rc}): {last_error()}")
 
-    def add_ext_community(self, kind: int, subtype: int, global_: int, local: int) -> None:
+    def add_ext_community(self, community: ExtCommunity) -> None:
+        """Append one extended community (RFC 4360)."""
         rc = get_lib().lr_route_add_ext_community(
-            self._ptr, int(kind), int(subtype), int(global_), int(local)
+            self._ptr,
+            int(community.kind),
+            int(community.subtype),
+            _ext_value_ptr(community),
         )
         if rc != 0:
             raise LrError(f"lr_route_add_ext_community failed (rc={rc}): {last_error()}")
 
-    def ext_communities(self) -> list[tuple[int, int, int, int]]:
-        """Read the EXTENDED_COMMUNITIES attribute (RFC 4360). Each
-        element is a ``(kind, subtype, global, local)`` tuple mirroring
-        ``lr_ext_comm_t``."""
+    def ext_communities(self) -> list[ExtCommunity]:
+        """Read the EXTENDED_COMMUNITIES attribute (RFC 4360)."""
         n = get_lib().lr_route_ext_communities(self._ptr, ffi.NULL, 0)
         if n <= 0:
             return []
@@ -451,20 +458,26 @@ class Route:
         rc = get_lib().lr_route_ext_communities(self._ptr, out, n)
         if rc < 0:
             raise LrError(f"lr_route_ext_communities failed (rc={rc}): {last_error()}")
-        # `global` is a Python keyword; go through getattr for the field.
-        return [(int(e.kind), int(e.subtype), int(getattr(e, "global")), int(e.local)) for e in out]
+        result: list[ExtCommunity] = []
+        for e in out:
+            result.append(
+                ExtCommunity(
+                    kind=int(e.kind),
+                    subtype=int(e.subtype),
+                    value=bytes(bytearray(e.value)),
+                )
+            )
+        return result
 
-    def set_ext_communities(self, items: list[tuple[int, int, int, int]]) -> None:
-        """Replace the EXTENDED_COMMUNITIES attribute (RFC 4360) from a
-        list of ``(kind, subtype, global, local)`` tuples. An empty list
-        drops the attribute."""
+    def set_ext_communities(self, items: list[ExtCommunity]) -> None:
+        """Replace the EXTENDED_COMMUNITIES attribute (RFC 4360). An
+        empty list drops the attribute."""
         arr = ffi.new("struct lr_ext_comm_t[]", len(items)) if items else ffi.NULL
         for i, item in enumerate(items):
-            kind, subtype, global_, local = item
-            arr[i].kind = int(kind)
-            arr[i].subtype = int(subtype)
-            setattr(arr[i], "global", int(global_))
-            arr[i].local = int(local)
+            arr[i].kind = int(item.kind)
+            arr[i].subtype = int(item.subtype)
+            for j, octet in enumerate(item.value):
+                arr[i].value[j] = int(octet)
         rc = get_lib().lr_route_set_ext_communities(self._ptr, arr, len(items))
         if rc != 0:
             raise LrError(f"lr_route_set_ext_communities failed (rc={rc}): {last_error()}")
@@ -1067,6 +1080,82 @@ class CommunityEntry:
     def __init__(self, communities: list[int], permit: bool):
         self.communities = communities
         self.permit = permit
+
+
+class ExtCommunity:
+    """One RFC 4360 extended community: the kind byte, the subtype
+    byte and the six value octets in wire order. The kind byte picks
+    the value layout — build one with :func:`ext_community_two_octet_as`,
+    :func:`ext_community_ipv4`, :func:`ext_community_four_octet_as` or
+    :func:`ext_community_opaque` instead of assembling ``value`` by
+    hand."""
+
+    __slots__ = ("kind", "subtype", "value")
+
+    def __init__(self, kind: int, subtype: int, value: bytes):
+        if len(value) != 6:
+            raise ValueError("value must be exactly 6 octets")
+        self.kind = int(kind)
+        self.subtype = int(subtype)
+        self.value = bytes(value)
+
+    def __eq__(self, other) -> bool:
+        if not isinstance(other, ExtCommunity):
+            return NotImplemented
+        return (self.kind, self.subtype, self.value) == (
+            other.kind,
+            other.subtype,
+            other.value,
+        )
+
+    def __hash__(self) -> int:
+        return hash((self.kind, self.subtype, self.value))
+
+    def __repr__(self) -> str:
+        return f"ExtCommunity(kind={self.kind:#04x}, subtype={self.subtype:#04x}, value={self.value.hex()})"
+
+    def transitive(self) -> bool:
+        """The kind byte's non-transitive bit (RFC 4360 §3.1-§3.3)."""
+        return self.kind & 0x40 == 0
+
+
+def ext_community_two_octet_as(kind: int, subtype: int, asn: int, local: int) -> ExtCommunity:
+    """The two-octet-AS-specific form (RFC 4360 §3.1)."""
+    return ExtCommunity(
+        kind, subtype, int(asn).to_bytes(2, "big") + int(local).to_bytes(4, "big")
+    )
+
+
+def ext_community_ipv4(kind: int, subtype: int, addr, local: int) -> ExtCommunity:
+    """The IPv4-address-specific form (RFC 4360 §3.2). ``addr`` is
+    dotted-quad text or a 4-tuple of octets."""
+    if isinstance(addr, str):
+        parts = [int(x) for x in addr.split(".")]
+    else:
+        parts = list(addr)
+    if len(parts) != 4:
+        raise ValueError("addr must be an IPv4 address")
+    return ExtCommunity(
+        kind, subtype, bytes(parts) + int(local).to_bytes(2, "big")
+    )
+
+
+def ext_community_four_octet_as(kind: int, subtype: int, asn: int, local: int) -> ExtCommunity:
+    """The four-octet-AS-specific form (RFC 5668 §2)."""
+    return ExtCommunity(
+        kind, subtype, int(asn).to_bytes(4, "big") + int(local).to_bytes(2, "big")
+    )
+
+
+def ext_community_opaque(kind: int, subtype: int, value: bytes) -> ExtCommunity:
+    """The opaque form (RFC 4360 §3.3)."""
+    return ExtCommunity(kind, subtype, value)
+
+
+def _ext_value_ptr(community: ExtCommunity):
+    """A cffi pointer to the community's six value octets, alive for
+    the duration of the FFI call it feeds."""
+    return ffi.new("uint8_t[6]", bytes(community.value))
 
 
 class Resolver:

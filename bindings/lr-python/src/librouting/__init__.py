@@ -86,6 +86,7 @@ from .policy import (
     AsPathFilter,
     CommunityEntry,
     CompiledFilter,
+    ExtCommunity,
     FilterContext,
     Match,
     PrefixList,
@@ -94,6 +95,10 @@ from .policy import (
     RouteMap,
     Set,
     compile_filter,
+    ext_community_four_octet_as,
+    ext_community_ipv4,
+    ext_community_opaque,
+    ext_community_two_octet_as,
 )
 from .roa import (
     ROA_INVALID,

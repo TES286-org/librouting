@@ -1877,9 +1877,67 @@ inline std::vector<std::uint32_t> large_communities(Route& r) {
     return out;
 }
 
-inline void add_ext_community(Route& r, std::uint8_t kind, std::uint8_t subtype,
-                              std::uint32_t global, std::uint16_t local) {
-    check_rc(lr_route_add_ext_community(r.get(), kind, subtype, global, local),
+/// Build the two-octet-AS-specific form (RFC 4360 §3.1). `kind` is
+/// normally 0x00 (transitive) or 0x40 (non-transitive).
+inline lr_ext_comm_t ext_community_two_octet_as(std::uint8_t kind, std::uint8_t subtype,
+                                                std::uint16_t asn, std::uint32_t local) {
+    lr_ext_comm_t c{};
+    c.kind = kind;
+    c.subtype = subtype;
+    c.value[0] = static_cast<std::uint8_t>(asn >> 8);
+    c.value[1] = static_cast<std::uint8_t>(asn);
+    c.value[2] = static_cast<std::uint8_t>(local >> 24);
+    c.value[3] = static_cast<std::uint8_t>(local >> 16);
+    c.value[4] = static_cast<std::uint8_t>(local >> 8);
+    c.value[5] = static_cast<std::uint8_t>(local);
+    return c;
+}
+
+/// Build the IPv4-address-specific form (RFC 4360 §3.2). `kind` is
+/// normally 0x01 (transitive) or 0x41 (non-transitive).
+inline lr_ext_comm_t ext_community_ipv4(std::uint8_t kind, std::uint8_t subtype,
+                                        const std::uint8_t (&addr)[4], std::uint16_t local) {
+    lr_ext_comm_t c{};
+    c.kind = kind;
+    c.subtype = subtype;
+    c.value[0] = addr[0];
+    c.value[1] = addr[1];
+    c.value[2] = addr[2];
+    c.value[3] = addr[3];
+    c.value[4] = static_cast<std::uint8_t>(local >> 8);
+    c.value[5] = static_cast<std::uint8_t>(local);
+    return c;
+}
+
+/// Build the four-octet-AS-specific form (RFC 5668 §2). `kind` is
+/// normally 0x02 (transitive) or 0x42 (non-transitive).
+inline lr_ext_comm_t ext_community_four_octet_as(std::uint8_t kind, std::uint8_t subtype,
+                                                 std::uint32_t asn, std::uint16_t local) {
+    lr_ext_comm_t c{};
+    c.kind = kind;
+    c.subtype = subtype;
+    c.value[0] = static_cast<std::uint8_t>(asn >> 24);
+    c.value[1] = static_cast<std::uint8_t>(asn >> 16);
+    c.value[2] = static_cast<std::uint8_t>(asn >> 8);
+    c.value[3] = static_cast<std::uint8_t>(asn);
+    c.value[4] = static_cast<std::uint8_t>(local >> 8);
+    c.value[5] = static_cast<std::uint8_t>(local);
+    return c;
+}
+
+/// Build the opaque form (RFC 4360 §3.3): six opaque value octets.
+inline lr_ext_comm_t ext_community_opaque(std::uint8_t kind, std::uint8_t subtype,
+                                          const std::uint8_t (&value)[6]) {
+    lr_ext_comm_t c{};
+    c.kind = kind;
+    c.subtype = subtype;
+    for (int i = 0; i < 6; ++i) c.value[i] = value[i];
+    return c;
+}
+
+inline void add_ext_community(Route& r, const lr_ext_comm_t& community) {
+    check_rc(lr_route_add_ext_community(r.get(), community.kind, community.subtype,
+                                        community.value),
              "lr_route_add_ext_community");
 }
 
@@ -9348,7 +9406,7 @@ inline std::int32_t bgp_large_community_decode_set(const std::uint8_t* data, std
     return rc;
 }
 
-inline std::int32_t bgp_ext_community_encode_set(const std::uint32_t* specs, std::uintptr_t count, struct lr_bytes_t* out) {
+inline std::int32_t bgp_ext_community_encode_set(const struct lr_ext_comm_t* specs, std::uintptr_t count, struct lr_bytes_t* out) {
     std::int32_t rc = lr_bgp_ext_community_encode_set(specs, count, out);
     if (rc < 0) throw Error(std::string("lr_bgp_ext_community_encode_set failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
     return rc;
@@ -11356,8 +11414,8 @@ inline BgpConfedConfigHandle make_bgpconfedconfig_new(const std::uint32_t* membe
     return BgpConfedConfigHandle(p);
 }
 
-inline BgpExtCommunityHandle make_bgpextcommunity_new(std::uint8_t kind, std::uint8_t subtype, std::uint32_t global, std::uint16_t local) {
-    auto p = lr_bgp_ext_community_new(kind, subtype, global, local);
+inline BgpExtCommunityHandle make_bgpextcommunity_new(std::uint8_t kind, std::uint8_t subtype, const std::uint8_t* value) {
+    auto p = lr_bgp_ext_community_new(kind, subtype, value);
     if (!p) throw Error(std::string("lr_bgp_ext_community_new returned null"));
     return BgpExtCommunityHandle(p);
 }
@@ -12200,12 +12258,18 @@ inline std::uint8_t subtype(BgpExtCommunityHandle const& h) {
     return lr_bgp_ext_community_subtype(h.get());
 }
 
-inline std::uint32_t global(BgpExtCommunityHandle const& h) {
+inline std::uint64_t global(BgpExtCommunityHandle const& h) {
     return lr_bgp_ext_community_global(h.get());
 }
 
-inline std::uint16_t local(BgpExtCommunityHandle const& h) {
+inline std::uint32_t local(BgpExtCommunityHandle const& h) {
     return lr_bgp_ext_community_local(h.get());
+}
+
+inline std::int32_t value(BgpExtCommunityHandle const& h, std::uint8_t* out) {
+    std::int32_t rc = lr_bgp_ext_community_value(h.get(), out);
+    if (rc < 0) throw Error(std::string("lr_bgp_ext_community_value failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
+    return rc;
 }
 
 inline std::uintptr_t len(BgpLsAttrHandle const& h) {

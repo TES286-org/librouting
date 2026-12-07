@@ -8,6 +8,7 @@
 // Run:
 //   LD_LIBRARY_PATH=target/release /tmp/lr_harness_cpp
 
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -352,9 +353,19 @@ int main() {
         check(communities(rt).size() == 1, "communities (RAII)");
         add_large_community(rt, 4200000000u, 7, 9);
         check(large_communities(rt).size() == 3, "large_communities (RAII)");
-        add_ext_community(rt, 0x42, 0x02, 64512, 5);
-        check(ext_communities(rt).size() == 1 && ext_communities(rt)[0].kind == 0x42,
+        add_ext_community(rt, ext_community_four_octet_as(0x42, 0x02, 64512, 5));
+        auto ecs = ext_communities(rt);
+        check(ecs.size() == 1 && ecs[0].kind == 0x42,
               "ext_communities (RAII)");
+        check(std::equal(ecs[0].value, ecs[0].value + 6,
+                         std::array<std::uint8_t, 6>{0, 0, 0xFC, 0x00, 0, 5}.begin()),
+              "ext_communities (RAII) raw value octets (RFC 5668 §2)");
+        // The two-octet-AS form keeps the RFC 4360 §3.1 wire layout:
+        // rt 65000:100 encodes as 00 02 FD E8 00 00 00 64.
+        auto rt2 = ext_community_two_octet_as(0x00, 0x02, 65000, 100);
+        check(std::equal(rt2.value, rt2.value + 6,
+                         std::array<std::uint8_t, 6>{0xFD, 0xE8, 0, 0, 0, 100}.begin()),
+              "ext_community_two_octet_as (RAII) wire form");
         set_metric(rt, 42);
         check(metric(rt) == 42, "metric (RAII)");
         set_tag(rt, std::nullopt);

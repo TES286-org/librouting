@@ -1095,12 +1095,26 @@ func TestPolicyObjects(t *testing.T) {
 	if err != nil || len(lc) != 3 {
 		t.Fatalf("LargeCommunities: got %v, %v", lc, err)
 	}
-	if err := rt.AddExtCommunity(0x42, 0x02, 64512, 5); err != nil {
+	// Non-transitive four-octet-AS route target: kind 0x42, AS
+	// 64512, local 5 (RFC 5668 §2 with the RFC 4360 §3.1
+	// non-transitive bit).
+	if err := rt.AddExtCommunity(ExtCommunityFourOctetAS(0x42, 0x02, 64512, 5)); err != nil {
 		t.Fatalf("AddExtCommunity: %v", err)
 	}
 	ec, err := rt.ExtCommunities()
 	if err != nil || len(ec) != 1 || ec[0].Kind != 0x42 {
 		t.Fatalf("ExtCommunities: got %v, %v", ec, err)
+	}
+	if ec[0].Value != [6]byte{0, 0, 0xFC, 0x00, 0, 5} {
+		t.Fatalf("ExtCommunities value octets: got %v", ec[0].Value)
+	}
+	if ec[0].Transitive() {
+		t.Fatalf("kind 0x42 must read as non-transitive")
+	}
+	// The two-octet-AS form keeps the RFC 4360 §3.1 wire layout.
+	rt2 := ExtCommunityTwoOctetAS(0x00, 0x02, 65000, 100)
+	if rt2.Value != [6]byte{0xFD, 0xE8, 0, 0, 0, 100} {
+		t.Fatalf("two-octet-AS wire form: got %v", rt2.Value)
 	}
 
 	// Prefix-list: 10.0.0.0/8 ge 16 le 24.
@@ -1226,8 +1240,8 @@ func TestRouteAttributeReadersAndReplacers(t *testing.T) {
 
 	// SetExtCommunities: set/round-trip.
 	items := []ExtCommunity{
-		{Kind: 0x42, Subtype: 0x02, Global: 64512, Local: 5},
-		{Kind: 0x01, Subtype: 0x01, Global: 65000, Local: 100},
+		ExtCommunityFourOctetAS(0x42, 0x02, 64512, 5),
+		ExtCommunityIPv4(0x01, 0x01, [4]byte{192, 0, 2, 1}, 100),
 	}
 	if err := rt.SetExtCommunities(items); err != nil {
 		t.Fatalf("SetExtCommunities: %v", err)
