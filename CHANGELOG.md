@@ -17,6 +17,24 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — OSPF crypto-auth anti-replay records are per sending
+neighbour (issue #101)
+
+`CryptoAuth` kept one last-seen sequence number for the whole
+instance, so on a multi-access segment with cryptographic
+authentication neighbor A's sequence 100 made neighbor B's legitimate
+sequence 1 look like a replay — a deterministic adjacency failure,
+not an approximation (RFC 2328 §D.5.3(2) reads the record "in the
+sending neighbor's data structure"). The record is a map keyed by the
+packet's IPv4 source address (`CryptoAuth::verify_from`), while the
+single-neighbor `verify` spelling keeps its behaviour under a
+reserved key. The v3 side keys its records by source address and
+packet type, which RFC 7166 §4.6 requires ("the last accepted OSPFv3
+packet of the same OSPFv3 type" from that neighbour) and which also
+keeps RFC 4222-style out-of-order arrival between types from tripping
+the check; the strictly-greater rule (equality is a replay) is
+unchanged.
+
 ### Fixed — extended communities carry their value in the RFC 4360 wire
 form (issue #101)
 

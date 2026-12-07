@@ -275,15 +275,12 @@ struct Neighbor {
 /// `let auth = self.auth.clone()` send-path pattern is a refcount
 /// bump, so the borrow checker pattern stays the same.
 ///
-/// The crypto `last_peer_seq` is a single value per daemon (matches
-/// the [`lr_ospf::auth::CryptoAuth`] shape). Anti-replay across
-/// multiple peers with a single key is therefore approximate — the
-/// strongest seen sequence number sticks and any peer whose seq
-/// regresses below it is rejected. RFC 2328 §D.5.3 specifies the
-/// check per sending neighbor ("less than the cryptographic sequence
-/// number recorded in the sending neighbor's data structure"), so a
-/// strict per-peer table is the long-term shape; a single-peer
-/// deployment (the common p2p lab) is exact today.
+/// The crypto anti-replay record is kept per sending neighbor (RFC
+/// 2328 §D.5.3: "the cryptographic sequence number recorded in the
+/// sending neighbor's data structure") — [`CryptoAuth::verify_from`]
+/// keys the record by the packet's IPv4 source address, so one shared
+/// key on a multi-access segment never lets neighbor A's sequence
+/// number make neighbor B's legitimate packets look like replays.
 #[derive(Debug, Clone, Default)]
 enum OspfAuthState {
     /// AuType 0 (NullAuth, the default).
@@ -2437,7 +2434,8 @@ impl OspfDaemon {
                             // silently dropping — leaves the operator
                             // debugging a "session stuck in Init" with
                             // no signal that the auth failed).
-                            let Some(authed) = authenticated_ospf_packet(&mut auth, ospf) else {
+                            let Some(authed) = authenticated_ospf_packet(&mut auth, ospf, src)
+                            else {
                                 // A truncated OSPF payload (the IP header
                                 // only guarantees 20 bytes of datagram, so
                                 // the payload can be shorter than the OSPF
@@ -4407,7 +4405,11 @@ fn apply_ospf_auth(auth: &mut OspfAuthState, bytes: &mut Vec<u8>) -> bool {
 /// frame that never comes and the adjacency stops processing packets
 /// permanently. Stripping here is the receive-side counterpart of the
 /// send path appending the trailer in `apply_ospf_auth`.
-fn authenticated_ospf_packet<'a>(auth: &mut OspfAuthState, bytes: &'a [u8]) -> Option<&'a [u8]> {
+fn authenticated_ospf_packet<'a>(
+    auth: &mut OspfAuthState,
+    bytes: &'a [u8],
+    src: Ipv4Addr,
+) -> Option<&'a [u8]> {
     match auth {
         OspfAuthState::None => Some(bytes), // NullAuth: accept all
         OspfAuthState::Simple(simple) => {
@@ -4444,7 +4446,11 @@ fn authenticated_ospf_packet<'a>(auth: &mut OspfAuthState, bytes: &'a [u8]) -> O
             let split = bytes.len() - trailer_len;
             let (packet, trailer) = bytes.split_at(split);
             let mut ca = arc.lock().unwrap();
-            ca.verify(packet, trailer).then_some(packet)
+            // RFC 2328 §D.5.3(2): the anti-replay record is per
+            // sending neighbor, so the packet's IPv4 source keys the
+            // recorded sequence number.
+            ca.verify_from(packet, trailer, src.octets())
+                .then_some(packet)
         }
     }
 }

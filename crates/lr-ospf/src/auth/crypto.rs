@@ -154,10 +154,14 @@ pub struct CryptoAuth {
     /// received packets are strictly greater than the last-seen value
     /// (RFC 2328 §D.3.3 anti-replay).
     pub crypto_seq: u32,
-    /// Last sequence number seen from the peer (anti-replay). Packets
-    /// with a sequence number <= this are rejected; `None` until the
-    /// first packet is seen (which is always accepted to bootstrap).
-    last_peer_seq: Option<u32>,
+    /// Last sequence number recorded per sending neighbor (anti-replay,
+    /// RFC 2328 §D.5.3(2): the check reads "the cryptographic sequence
+    /// number recorded in the sending neighbor's data structure", so
+    /// each source address keeps its own record). [`CryptoAuth::verify`]
+    /// records under the unspecified-source key; a packet is discarded
+    /// only when its sequence number is LESS than the neighbor's
+    /// recorded value.
+    peer_seqs: std::collections::HashMap<[u8; 4], u32>,
 }
 
 impl CryptoAuth {
@@ -169,7 +173,7 @@ impl CryptoAuth {
             key,
             algorithm: CryptoAlgorithm::HmacSha256,
             crypto_seq: 0,
-            last_peer_seq: None,
+            peer_seqs: std::collections::HashMap::new(),
         }
     }
 
@@ -239,9 +243,27 @@ impl CryptoAuth {
     /// when the MAC matches and the sequence number is not less than the
     /// last-seen value (anti-replay, RFC 2328 §D.5.3(2)).
     ///
+    /// The single-neighbor spelling: the recorded sequence lives under
+    /// the unspecified-source key, so this suits an instance that
+    /// authenticates exactly one peer. Use [`CryptoAuth::verify_from`]
+    /// when one instance serves several neighbors — RFC 2328 §D.5.3(2)
+    /// keys the record by the sending neighbor.
+    ///
     /// `packet` is the full OSPF packet (header + body, without the
     /// trailer); `trailer` is the appended authentication trailer.
     pub fn verify(&mut self, packet: &[u8], trailer: &[u8]) -> bool {
+        self.verify_from(packet, trailer, [0, 0, 0, 0])
+    }
+
+    /// The per-sending-neighbor spelling of [`CryptoAuth::verify`]:
+    /// `src` is the IPv4 source address the packet arrived from, and
+    /// the anti-replay record is kept per source address (RFC 2328
+    /// §D.5.3(2) — "the cryptographic sequence number recorded in the
+    /// sending neighbor's data structure"). A shared instance can
+    /// then authenticate every neighbor on a multi-access segment:
+    /// neighbor A's sequence 100 no longer makes neighbor B's
+    /// legitimate sequence 1 look like a replay.
+    pub fn verify_from(&mut self, packet: &[u8], trailer: &[u8], src: [u8; 4]) -> bool {
         if trailer.len() < TRAILER_OVERHEAD {
             return false;
         }
@@ -266,9 +288,10 @@ impl CryptoAuth {
         // (same crypto_seq, same MAC), so rejecting equality turns one
         // lost packet into a permanent adjacency wedge against any
         // compliant peer (BIRD/FRR/Cisco retransmit verbatim). The very
-        // first packet (nothing seen yet) bootstraps the recorded value.
-        if let Some(last) = self.last_peer_seq {
-            if peer_seq < last {
+        // first packet from a source (nothing recorded yet) bootstraps
+        // its record.
+        if let Some(last) = self.peer_seqs.get(&src) {
+            if peer_seq < *last {
                 return false;
             }
         }
@@ -289,7 +312,7 @@ impl CryptoAuth {
         if received_mac != expected_mac.as_slice() {
             return false;
         }
-        self.last_peer_seq = Some(peer_seq);
+        self.peer_seqs.insert(src, peer_seq);
         true
     }
 }
@@ -471,6 +494,73 @@ mod tests {
         assert!(
             verifier.verify(&next_packet, &next_trailer),
             "retransmission with equal sequence must verify"
+        );
+    }
+
+    #[test]
+    fn replay_records_are_per_sending_neighbor() {
+        // RFC 2328 §D.5.3(2): the recorded sequence number lives in
+        // the sending neighbor's data structure. With one shared
+        // CryptoAuth serving a multi-access segment, neighbor A's
+        // sequence 100 must not make neighbor B's legitimate sequence
+        // 1 look like a replay — the previous single shared record
+        // rejected B's packets (deterministically breaking the
+        // adjacency, not approximately).
+        let mut a = CryptoAuth::new(1, b"key".to_vec());
+        a.crypto_seq = 100;
+        let header = make_header(2, auth_field(1, a.algorithm.digest_len() as u8, 100));
+        let body: Vec<u8> = vec![0];
+        let trailer_a = a.sign_trailer(&header, &body);
+        let mut packet_a = header.clone();
+        packet_a.extend_from_slice(&body);
+
+        let mut verifier = CryptoAuth::new(1, b"key".to_vec());
+        assert!(
+            verifier.verify_from(&packet_a, &trailer_a, [10, 0, 0, 1]),
+            "neighbor A's packet accepted"
+        );
+
+        // Neighbor B — sequence 1, a fresh record of its own.
+        let mut b = CryptoAuth::new(1, b"key".to_vec());
+        b.crypto_seq = 1;
+        let header_b = make_header(2, auth_field(1, b.algorithm.digest_len() as u8, 1));
+        let trailer_b = b.sign_trailer(&header_b, &body);
+        let mut packet_b = header_b.clone();
+        packet_b.extend_from_slice(&body);
+        assert!(
+            verifier.verify_from(&packet_b, &trailer_b, [10, 0, 0, 2]),
+            "neighbor B's low sequence is not a replay of neighbor A's"
+        );
+
+        // A replay of neighbor B's sequence 0 (below its own record of
+        // 1) is still discarded.
+        let mut b0 = CryptoAuth::new(1, b"key".to_vec());
+        b0.crypto_seq = 0;
+        let header_b0 = make_header(2, auth_field(1, b0.algorithm.digest_len() as u8, 0));
+        let trailer_b0 = b0.sign_trailer(&header_b0, &body);
+        let mut packet_b0 = header_b0.clone();
+        packet_b0.extend_from_slice(&body);
+        assert!(
+            !verifier.verify_from(&packet_b0, &trailer_b0, [10, 0, 0, 2]),
+            "an older sequence from neighbor B is still a replay"
+        );
+
+        // Neighbor A's retransmission of its own sequence 100 is a
+        // legal equal-sequence retransmission.
+        assert!(
+            verifier.verify_from(&packet_a, &trailer_a, [10, 0, 0, 1]),
+            "neighbor A's equal-sequence retransmission accepted"
+        );
+        // An older sequence from neighbor A is still a replay.
+        let mut a50 = CryptoAuth::new(1, b"key".to_vec());
+        a50.crypto_seq = 50;
+        let header_a50 = make_header(2, auth_field(1, a50.algorithm.digest_len() as u8, 50));
+        let trailer_a50 = a50.sign_trailer(&header_a50, &body);
+        let mut packet_a50 = header_a50.clone();
+        packet_a50.extend_from_slice(&body);
+        assert!(
+            !verifier.verify_from(&packet_a50, &trailer_a50, [10, 0, 0, 1]),
+            "an older sequence from neighbor A is still a replay"
         );
     }
 

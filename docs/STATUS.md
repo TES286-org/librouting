@@ -100,7 +100,7 @@ files of the `lr-cli` binary crate, which is not a library.
 | Stub, totally-stubby and NSSA areas with type-7 translation | yes | `lr-ospf::nssa` |
 | Graceful restart, helper and restarting roles (RFC 3623) | yes | `lr-ospf::gr` |
 | Grace-LSA codec, v2 opaque and v3 link-scoped | yes | `lr-ospf::lsa::grace` |
-| HMAC-SHA authentication (RFC 5709) | yes | `lr-ospf::auth::crypto` |
+| HMAC-SHA authentication (RFC 5709) | yes | `lr-ospf::auth::crypto`; the anti-replay record is per sending neighbour (RFC 2328 §D.5.3, `CryptoAuth::verify_from`) and the v3 record is per neighbour and packet type (RFC 7166 §4.6) |
 | v3 authentication trailer (RFC 7166) | yes | `lr-ospf::auth::v3_auth` |
 | Received Hello parameter agreement: intervals, network mask on broadcast, E/N option bits (RFC 2328 §10.5, RFC 3101 §2.1; v3: RFC 5340 Appendix C.3 intervals) | yes | `lr-cli::daemon_ospf::hello_segment_mismatch`, `lr-cli::daemon_ospf3::v3_hello_intervals_match` |
 | Opaque LSA type space and the O-bit (RFC 5250) | yes | `lr-ospf::lsa`, `lr-ospf::exchange` |
