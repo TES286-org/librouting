@@ -831,6 +831,7 @@ name = "lr-rib"
 version = "1.8.0"
 dependencies = [
  "criterion",
+ "lr-bgp",
  "lr-core",
 ]
 

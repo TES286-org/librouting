@@ -61,8 +61,14 @@ impl RouteSelector {
     }
 
     /// BGP best-path per RFC 4271 §9.1.2. Returns the best route.
+    ///
+    /// Delegates to [`lr_bgp::best_path::BestPath`], the same decision
+    /// process the router runs over a BGP-only candidate set. The
+    /// default [`lr_bgp::best_path::BestPathConfig`] applies the RFC
+    /// order; embedders that need non-default knobs (MED handling,
+    /// multipath, IGP metric comparison) call `BestPath` directly.
     pub fn select_bgp(routes: &[Route]) -> Option<&Route> {
-        routes.iter().min_by(|a, b| Self::compare(a, b))
+        lr_bgp::best_path::BestPath::select(routes, &lr_bgp::best_path::BestPathConfig::default())
     }
 
     /// Select the best route across a heterogeneous set.
@@ -133,5 +139,37 @@ mod tests {
         ];
         let best = RouteSelector::select(&routes).unwrap();
         assert_eq!(best.age_ms, 50);
+    }
+
+    #[test]
+    fn select_bgp_uses_rfc4271_local_pref_not_admin_metric() {
+        use lr_core::attr::{AttrTag, Attribute};
+
+        fn with_local_pref(mut r: Route, value: u32) -> Route {
+            r.attributes.insert(Attribute {
+                tag: AttrTag(lr_bgp::path::AttrType::LocalPref.to_u8()),
+                flags: 0x40,
+                value: value.to_be_bytes().to_vec(),
+            });
+            r
+        }
+
+        let preferred = with_local_pref(route(Preference::new(20, 100), Protocol::Bgp, 0), 200);
+        let metric_better = with_local_pref(route(Preference::new(20, 50), Protocol::Bgp, 0), 100);
+        let routes = [preferred, metric_better];
+
+        // The mixed comparator orders by admin distance and metric.
+        assert_eq!(
+            RouteSelector::select(&routes).unwrap().preference.metric,
+            50
+        );
+        // RFC 4271 §9.1.2.2 compares LOCAL_PREF before any metric.
+        assert_eq!(
+            RouteSelector::select_bgp(&routes)
+                .unwrap()
+                .preference
+                .metric,
+            100
+        );
     }
 }

@@ -1621,6 +1621,38 @@ mod tests {
         Box::into_raw(Box::new(route)) as lr_route_t
     }
 
+    /// Build a Route carrying both a LOCAL_PREF attribute and a
+    /// `preference.metric`, so a test can make the two selectors
+    /// disagree: the generic comparator reads the metric, the BGP
+    /// decision process reads LOCAL_PREF first (RFC 4271 §9.1.2.2).
+    fn build_route_with_local_pref_and_metric(
+        prefix: [u8; 4],
+        plen: u8,
+        local_pref: u32,
+        metric: u32,
+    ) -> lr_route_t {
+        let mut route = Route {
+            key: RouteKey::new(Prefix::new_v4(prefix, plen), NlriFamily::IPV4_UNICAST),
+            origin: RouteOrigin {
+                peer: 1,
+                proto: crate::policy::LrProtocol::Bgp.to_proto_u32(),
+            },
+            protocol: Protocol::Bgp,
+            preference: lr_core::rib::Preference::new(100, metric),
+            next_hop: Some(lr_core::addr::IpAddr::V4([10, 0, 0, 1])),
+            attributes: lr_core::attr::Attributes::new(),
+            age_ms: 0,
+            path_id: 0,
+            tag: None,
+        };
+        route.attributes.insert(lr_core::attr::Attribute {
+            tag: lr_core::attr::AttrTag::raw(lr_bgp::path::AttrType::LocalPref.to_u8()),
+            flags: 0x40,
+            value: local_pref.to_be_bytes().to_vec(),
+        });
+        Box::into_raw(Box::new(route)) as lr_route_t
+    }
+
     fn v4_prefix(addr: [u8; 4], plen: u8) -> lr_prefix_t {
         let mut p = lr_prefix_t {
             addr: [0; 16],
@@ -1755,20 +1787,25 @@ mod tests {
     }
 
     #[test]
-    fn ffi_route_selector_select_picks_lower_metric() {
-        // Two routes for the same prefix; the one with metric=10 must
-        // beat the one with metric=100 (RouteSelector::compare orders
-        // by admin_distance, then metric, then age).
+    fn ffi_route_selectors_apply_their_own_decision_process() {
+        // The generic comparator orders by admin distance, then metric:
+        // the route with metric=10 wins.
         let r1 = build_route_with_metric([10, 0, 0, 0], 24, 100);
         let r2 = build_route_with_metric([10, 0, 0, 0], 24, 10);
         let routes = [r1, r2];
         let winner = unsafe { lr_route_selector_select(routes.as_ptr(), routes.len()) };
         assert_eq!(winner, 1, "the lower-metric route wins");
+        for r in routes {
+            unsafe { crate::policy_objects::lr_route_free(r) };
+        }
 
+        // RFC 4271 §9.1.2.2 compares LOCAL_PREF before any metric: the
+        // route with LOCAL_PREF 200 wins even though its metric is worse.
+        let preferred = build_route_with_local_pref_and_metric([10, 0, 0, 0], 24, 200, 100);
+        let metric_better = build_route_with_local_pref_and_metric([10, 0, 0, 0], 24, 100, 10);
+        let routes = [preferred, metric_better];
         let winner_bgp = unsafe { lr_route_selector_select_bgp(routes.as_ptr(), routes.len()) };
-        assert_eq!(winner_bgp, 1, "BGP selector agrees");
-
-        // Cleanup: both handles are still owned by the test.
+        assert_eq!(winner_bgp, 0, "the higher LOCAL_PREF route wins");
         for r in routes {
             unsafe { crate::policy_objects::lr_route_free(r) };
         }
