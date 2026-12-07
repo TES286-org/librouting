@@ -79,7 +79,7 @@ use lr_ospf::lsa::{
     OPAQUE_TYPE_EXT_LINK, OPAQUE_TYPE_EXT_PREFIX, OPAQUE_TYPE_RI,
 };
 use lr_ospf::origination::{
-    finalize_v2_packet, originate_network_lsa, originate_router_lsa, v2_packet_checksum_ok,
+    finalize_v2_packet, originate_network_lsa, originate_router_lsa, v2_packet_checksum_gate_ok,
     RouterLsaLink,
 };
 use lr_ospf::packet::{HelloBody, LsUpdateBody, OspfBody, OspfHeader, OspfPacket, OspfPacketType};
@@ -2464,6 +2464,30 @@ impl OspfDaemon {
                                     ospf_router_id(authed)
                                 );
                             }
+                            // RFC 2328 §8.2: the checksum gate runs
+                            // before ANY further processing — the
+                            // Hello branch below drives the neighbor
+                            // table (DR/BDR election, dead-timer
+                            // refresh), and a corrupted Hello that
+                            // fails the checksum must not keep a
+                            // ghost neighbor electable. Crypto-auth
+                            // packets (AuType 2) pass without a
+                            // checksum: §D.4.3(2) sends the field as 0
+                            // and the digest carries the integrity —
+                            // without the exemption an FRR or BIRD
+                            // authenticated peer's packets all land
+                            // here, and the adjacency never forms.
+                            if !v2_packet_checksum_gate_ok(authed) {
+                                if ospf_debug_enabled() {
+                                    log_debug!(
+                                        Component::Ospf,
+                                        "dbg-drop pre-hello checksum kind={} len={}",
+                                        authed.get(1).copied().unwrap_or(0),
+                                        authed.len()
+                                    );
+                                }
+                                continue;
+                            }
                             // §10.5: parse Hellos for the interface's
                             // neighbor table (election + Hello lists).
                             // Only same-area Hellos from other routers
@@ -2556,7 +2580,7 @@ impl OspfDaemon {
             if rid == self.router_id.as_u32() {
                 continue; // our own multicast (loopback)
             }
-            if !v2_packet_checksum_ok(&bytes[..len as usize]) {
+            if !v2_packet_checksum_gate_ok(&bytes[..len as usize]) {
                 if ospf_debug_enabled() {
                     log_debug!(
                         Component::Ospf,
@@ -4319,11 +4343,13 @@ fn apply_ospf_auth(auth: &mut OspfAuthState, bytes: &mut Vec<u8>) -> bool {
             ca.advance_seq();
             // Rebuild the header with au_type = 2 and the RFC 2328
             // §D.3.1 auth_data field `(key_id | auth_data_len |
-            // crypto_seq | 0x0000)`. Zero the checksum too: the
-            // checksum is recomputed over the header + body below so
-            // the MAC input matches the packet AS TRANSMITTED
-            // (RFC 5709 §3.3 — "the OSPFv2 Packet" with the auth
-            // fields in place AND the finalized checksum).
+            // crypto_seq | 0x0000)`. RFC 2328 §D.4.3(2) sets the
+            // checksum field to 0 — "The checksum field in the
+            // standard OSPF header is not calculated, but is instead
+            // set to 0" — and the MAC input matches the packet AS
+            // TRANSMITTED (RFC 5709 §3.3): a zero checksum, the auth
+            // fields in place, header + body, and the trailer
+            // appended after (not counted in the OSPF length field).
             let l = ca.algorithm.digest_len();
             let mut header_bytes: Vec<u8> = bytes[..lr_ospf::packet::OspfHeader::LEN].to_vec();
             header_bytes[12..14].copy_from_slice(&0u16.to_be_bytes());
@@ -4336,27 +4362,21 @@ fn apply_ospf_auth(auth: &mut OspfAuthState, bytes: &mut Vec<u8>) -> bool {
             header_bytes[17] = l as u8;
             header_bytes[18..22].copy_from_slice(&ca.crypto_seq.to_be_bytes());
             header_bytes[22..24].copy_from_slice(&[0u8, 0u8]);
-            // Compute the OSPFv2 §A.1 checksum over the modified
-            // header + body (excluding the trailer, which has not
-            // been appended yet) and write it into the header. The
-            // `v2_packet_checksum` helper respects the OSPF length
-            // field at offset 2..4 (which the codec set to the body
-            // length), so the trailer that will be appended later is
-            // excluded — RFC 5709 §3 says the trailer is NOT counted
-            // in the OSPF length.
-            let mut finalized = header_bytes.clone();
-            finalized.extend_from_slice(&bytes[lr_ospf::packet::OspfHeader::LEN..]);
-            let sum = lr_ospf::origination::finalize_v2_packet(&mut finalized);
-            debug_assert!(sum, "header + body ≥ 24 bytes (checked above)");
-            // The MAC is computed over the finalized header (with
-            // the real checksum) + body — exactly the bytes that
-            // will go on the wire.
-            let (header_finalized, body_finalized) =
-                finalized.split_at(lr_ospf::packet::OspfHeader::LEN);
+            // The checksum stays 0 on the wire — the FRR and BIRD
+            // form: FRR's `ospf_fill_header` writes checksum 0 for
+            // crypto packets, BIRD's `ospf_pkt_finalize2` leaves the
+            // field zeroed for `OSPF_AUTH_CRYPT`, and both skip the
+            // checksum verification on receive for AuType 2. A
+            // previously finalized checksum in `bytes` is discarded
+            // with the rebuild above.
+            let (header_finalized, body_finalized) = (
+                header_bytes.as_slice(),
+                &bytes[lr_ospf::packet::OspfHeader::LEN..],
+            );
             let trailer = ca.sign_trailer(header_finalized, body_finalized);
-            // Reassemble: finalized header + body + trailer. The
+            // Reassemble: zero-checksum header + body + trailer. The
             // `body_finalized` slice is the same body the codec
-            // produced; only the header's checksum field changed.
+            // produced; only the header changed.
             let mut out = header_finalized.to_vec();
             out.extend_from_slice(body_finalized);
             out.extend_from_slice(&trailer);

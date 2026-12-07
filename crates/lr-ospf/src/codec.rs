@@ -380,7 +380,9 @@ fn decode_packet_v3_with_checksum(
 /// observed on the wire for v3 checksum verification; `None` skips the
 /// v3 checksum gate (the legacy [`decode_slice`](OspfCodec::decode_slice)
 /// contract — the codec never sees the IPv6 header). The v2 checksum
-/// gate runs unconditionally for v2 packets.
+/// gate exempts cryptographic-auth packets (RFC 2328 §D.4.3(2) sends
+/// the checksum field as 0 under AuType 2) — see
+/// [`v2_packet_checksum_gate_ok`](crate::origination::v2_packet_checksum_gate_ok).
 fn decode_packet_inner(
     b: &[u8],
     version: OspfVersion,
@@ -404,8 +406,11 @@ fn decode_packet_inner(
             )),
         );
     }
-    if version == OspfVersion::V2 && !crate::origination::v2_packet_checksum_ok(b) {
+    if version == OspfVersion::V2 && !crate::origination::v2_packet_checksum_gate_ok(b) {
         // RFC 2328 §8.2: packets failing the checksum are discarded.
+        // Crypto-auth packets (AuType 2) carry checksum 0 by §D.4.3(2)
+        // and pass the gate — the digest, not the checksum, carries
+        // their integrity.
         return Err(ParseError::invalid(12, "ospf.header.checksum"));
     }
     if version == OspfVersion::V3 {
@@ -1321,6 +1326,52 @@ mod tests {
         let bytes = codec.encode_vec(&pkt).unwrap();
         let mut dec = OspfCodec::v3();
         assert!(dec.decode_slice(&bytes).unwrap().is_some());
+    }
+
+    #[test]
+    fn v2_crypto_auth_checksum_zero_decodes() {
+        // RFC 2328 §D.4.3(2): a cryptographic-auth packet carries the
+        // checksum field as 0 — the FRR and BIRD wire form. The decode
+        // gate must exempt AuType 2 (BIRD verifies the checksum only
+        // when `pkt->autype != OSPF_AUTH_CRYPT`), or an FRR/BIRD
+        // authenticated peer's packets all die at the checksum gate and
+        // the adjacency never forms.
+        let codec = OspfCodec::v2();
+        let pkt = OspfPacket {
+            header: header(1, 0x01020304),
+            body: OspfBody::Hello(HelloBody {
+                network_mask: 0xffffff00,
+                hello_interval: 10,
+                options: 0x02,
+                priority: 1,
+                dead_interval: 40,
+                dr: 0,
+                bdr: 0,
+                neighbors: vec![],
+            }),
+        };
+        let mut bytes = codec.encode_vec(&pkt).unwrap();
+        bytes[14..16].copy_from_slice(&2u16.to_be_bytes()); // au_type = 2
+        finalized_v2(&mut bytes);
+        assert_eq!(&bytes[12..14], &[0, 0], "checksum stays 0");
+        let mut dec = OspfCodec::v2();
+        let decoded = dec
+            .decode_slice(&bytes)
+            .expect("the crypto-auth form decodes (checksum 0 exempted)")
+            .expect("one full packet");
+        assert_eq!(decoded.header.router_id, pkt.header.router_id);
+        // Corruption inside a crypto packet's body is the MAC's job to
+        // catch, not the checksum gate's — the codec still decodes the
+        // bytes; the daemon's `authenticated_ospf_packet` rejects the
+        // bad digest before the codec is reached.
+        let mut corrupted = bytes.clone();
+        let last = corrupted.len() - 1;
+        corrupted[last] ^= 0x01;
+        let mut dec2 = OspfCodec::v2();
+        assert!(
+            dec2.decode_slice(&corrupted).is_ok(),
+            "the checksum gate does not cover crypto-auth packets"
+        );
     }
 
     #[test]

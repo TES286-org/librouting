@@ -74,6 +74,61 @@ fn v2_packet_checksum_short_input() {
     assert!(!v2_packet_checksum_ok(&short));
 }
 
+/// RFC 2328 §D.4.3(2): a cryptographic-auth packet (AuType 2) carries
+/// the checksum field as 0 — FRR's `ospf_fill_header` writes 0 for
+/// crypto packets and BIRD's `ospf_pkt_finalize2` leaves the field
+/// zeroed for `OSPF_AUTH_CRYPT`. `finalize_v2_packet` must not
+/// overwrite the zero, and the receive-side gate must accept the
+/// checksum-0 form (BIRD's `ospf_rx_hook` verifies the checksum only
+/// when `pkt->autype != OSPF_AUTH_CRYPT`).
+#[test]
+fn v2_crypto_auth_packet_carries_checksum_zero() {
+    let mut wire = OspfCodec::v2().encode_vec(&hello()).unwrap();
+    wire[14..16].copy_from_slice(&2u16.to_be_bytes()); // au_type = 2
+    assert!(finalize_v2_packet(&mut wire));
+    assert_eq!(&wire[12..14], &[0, 0], "checksum stays 0 (§D.4.3(2))");
+    // A re-finalize of the crypto packet leaves the zero in place
+    // (idempotent — the MAC'd header never changes).
+    assert!(finalize_v2_packet(&mut wire));
+    assert_eq!(&wire[12..14], &[0, 0]);
+    assert!(
+        v2_packet_checksum_gate_ok(&wire),
+        "the crypto form passes the receive gate"
+    );
+}
+
+/// The receive-side gate keeps rejecting corrupt non-crypto packets:
+/// a NullAuth Hello with a corrupted body byte fails, and a Simple
+/// Password packet with a corrupted checksum field fails too.
+#[test]
+fn v2_packet_checksum_gate_rejects_corrupt_non_crypto_packets() {
+    let mut wire = OspfCodec::v2().encode_vec(&hello()).unwrap();
+    assert!(finalize_v2_packet(&mut wire));
+    assert!(v2_packet_checksum_gate_ok(&wire), "intact packet passes");
+    let mut bad = wire.clone();
+    let last = bad.len() - 1;
+    bad[last] ^= 0x01; // corrupt a body byte
+    assert!(
+        !v2_packet_checksum_gate_ok(&bad),
+        "a corrupted NullAuth packet fails the gate"
+    );
+    // Simple Password (au_type 1): corrupting the checksum field
+    // fails the gate the same way.
+    let mut simple = wire.clone();
+    simple[14..16].copy_from_slice(&1u16.to_be_bytes());
+    assert!(finalize_v2_packet(&mut simple));
+    assert!(v2_packet_checksum_gate_ok(&simple));
+    let mut bad_simple = simple.clone();
+    bad_simple[12] ^= 0x40; // corrupt the checksum field
+    assert!(
+        !v2_packet_checksum_gate_ok(&bad_simple),
+        "a corrupted SimplePassword packet fails the gate"
+    );
+    // A short slice fails the gate regardless of au_type.
+    let short: Vec<u8> = vec![0u8; 10];
+    assert!(!v2_packet_checksum_gate_ok(&short));
+}
+
 #[test]
 fn router_lsa_structure_and_checksum() {
     let lsa = originate_router_lsa(
