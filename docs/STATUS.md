@@ -57,13 +57,13 @@ files of the `lr-cli` binary crate, which is not a library.
 | Link-Local Next Hop capability and MP next-hop handling (draft-ietf-idr-linklocal-capability-06) | yes | `lr-bgp::extensions::link_local_next_hop`, `lr-bgp::path::mp_nlri`, `lr-bgp::fsm`, `lr-bgp::advertise` |
 | Best-path selection and the router-id tiebreak | yes | `lr-bgp::best_path` |
 | Standard, extended and large communities | yes | `lr-bgp::path::communities` |
-| Well-known communities and attribute flags | yes | `lr-bgp::path::well_known`, `lr-bgp::path` |
+| Well-known communities and attribute flags | yes | `lr-bgp::path::well_known`, `lr-bgp::path`; the RFC 1997 §2 egress gates run in `lr-bgp::advertise` |
 | ATOMIC_AGGREGATE, AGGREGATOR, ORIGINATOR_ID, CLUSTER_LIST typed accessors (RFC 4271 §5.1.6/§5.1.7, RFC 4456 §7/§8) | yes | `lr-bgp::path::PathAttributes`, `lr-bgp::path::well_known::{OriginatorId, ClusterList}` |
 | AIGP typed accessor and TLV codec (RFC 7311) | yes | `lr-bgp::path::PathAttributes`, `lr-bgp::path::well_known::Aigp` |
 | PMSI Tunnel typed accessor and codec (RFC 6514 §5) | yes | `lr-bgp::path::PathAttributes`, `lr-bgp::path::well_known::PmsiTunnel` |
 | Labelled-unicast NLRI and MP helpers (RFC 8277) | yes | `lr-bgp::path::labeled_nlri`, `lr-bgp::path::mp_nlri`; SAFI 4 dispatch, plain decoders reject it, header readers still report family/next-hop |
 | NLRI types and prefix encoding | yes | `lr-bgp::nlri` |
-| Egress rewrite rules, iBGP split horizon, next-hop-self | yes | `lr-bgp::advertise` |
+| Egress rewrite rules, iBGP split horizon, next-hop-self, non-transitive attribute strip (RFC 4271 §5) | yes | `lr-bgp::advertise`; `BgpPeer::strip_non_transitive_egress` runs before the export policy in `lr-router::instance` |
 | Per-peer configuration: hold time, families, max-prefix, GTSM | yes | `lr-bgp::peer` |
 | RPKI-RTR PDU codec and client (RFC 8210) | yes | `lr-bgp::rtr::pdu`, `lr-bgp::rtr::client` |
 | ROA table and origin validation (RFC 6811) | yes | `lr-bgp::roa`, `lr-bgp::roa_store`, `lr-bgp::roa_loader` |

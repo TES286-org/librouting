@@ -3,11 +3,24 @@
 //! [`BgpPeer::advertise`] converts a Loc-RIB route back into a wire UPDATE,
 //! applying the per-neighbor egress rules before encoding:
 //!
-//! | Topology            | AS_PATH            | NEXT_HOP         | LOCAL_PREF |
-//! |---------------------|--------------------|------------------|------------|
-//! | eBGP / confed-ext   | prepend local AS   | next-hop-self*   | stripped   |
-//! | iBGP / confed-int   | unchanged          | preserved        | injected (default 100) |
-//! | RR client           | unchanged          | preserved        | preserved  |
+//! | Topology            | AS_PATH            | NEXT_HOP         | LOCAL_PREF | MED / reflection attrs |
+//! |---------------------|--------------------|------------------|------------|------------------------|
+//! | eBGP                | prepend local AS   | next-hop-self*   | stripped   | MED + reflection attrs stripped (§5) |
+//! | route-server client | unchanged          | preserved        | stripped   | MED kept (transparent), reflection attrs stripped |
+//! | confed-external     | AS_CONFED prepend  | next-hop-self*   | injected (RFC 5065 §5.2) | MED kept (§5.2), reflection attrs stripped |
+//! | iBGP / confed-int   | unchanged          | preserved        | injected (default 100) | kept |
+//! | RR client            | unchanged          | preserved        | preserved  | kept |
+//!
+//! MED, ORIGINATOR_ID and CLUSTER_LIST are optional non-transitive
+//! (RFC 4271 §5) and cross no AS boundary toward a plain eBGP peer —
+//! [`BgpPeer::strip_non_transitive_egress`] applies that strip before
+//! the caller's export policy, so a policy `set_med` still reaches the
+//! wire.
+//!
+//! The well-known communities of RFC 1997 §2 gate the advertisement
+//! itself: NO_ADVERTISE withholds the route everywhere, NO_EXPORT
+//! outside the local confederation, NO_EXPORT_SUBCONFED outside the
+//! local member-AS.
 //!
 //! \* `next-hop-self`: rewritten to [`PeerConfig::local_address`] when
 //! configured; otherwise preserved.
@@ -177,6 +190,27 @@ impl BgpPeer {
             return false;
         }
 
+        // --- Well-known communities (RFC 1997 §2) ---
+        // NO_ADVERTISE withholds the route from every peer. NO_EXPORT
+        // withholds it outside the local confederation: a plain eBGP peer
+        // or a route-server client, but never a confederation member.
+        // NO_EXPORT_SUBCONFED withholds it outside the local member-AS:
+        // eBGP peers, route-server clients and confederation-external
+        // peers. BIRD enforces the same three gates in `bgp_export_ok`
+        // and FRR in `bgp_community_filter`; NOPEER (RFC 3765, obsoleted
+        // by RFC 9234's OTC) is enforced by neither and by nothing here.
+        if attrs.has_community(Community::NO_ADVERTISE) {
+            return false;
+        }
+        if attrs.has_community(Community::NO_EXPORT) && matches!(topo.role, PeerRole::Ebgp) {
+            return false;
+        }
+        if attrs.has_community(Community::NO_EXPORT_SUBCONFED)
+            && matches!(topo.role, PeerRole::Ebgp | PeerRole::ConfederationExternal)
+        {
+            return false;
+        }
+
         // Exchange plane (feature `exchange-plane`): attach the
         // record-set attribute (or forward the received type-251
         // forwarding material) after every early-return egress gate —
@@ -269,6 +303,19 @@ impl BgpPeer {
             }
         } else {
             attrs.remove(AttrType::LocalPref);
+            // RFC 4271 §5: the optional non-transitive reflection
+            // attributes cross no AS boundary. BIRD's
+            // `bgp_export_originator_id` / `bgp_export_cluster_list`
+            // unset both toward every peer outside the local member-AS;
+            // FRR's `subgroup_announce_check` clears them on every
+            // non-iBGP→iBGP direction. A route-server client keeps
+            // nothing either — RFC 7947 §2.5 transparency covers
+            // AS_PATH / NEXT_HOP / MED, not the reflection attributes
+            // of a member-AS the client is not part of.
+            if !matches!(topo.role, PeerRole::Ibgp | PeerRole::ConfederationInternal) {
+                attrs.remove(AttrType::OriginatorId);
+                attrs.remove(AttrType::ClusterList);
+            }
         }
 
         // --- NEXT_HOP ---
@@ -562,6 +609,91 @@ impl BgpPeer {
         // ceiling an oversized UPDATE is refused (no silent truncation),
         // and the router must not record it in the Adj-RIB-Out.
         self.send_msg(&BgpMessage::Update(update))
+    }
+
+    /// Strip the optional non-transitive attributes a route may not
+    /// carry across an AS boundary (RFC 4271 §5) — the egress half of
+    /// the attribute rules [`BgpPeer::advertise`] applies:
+    ///
+    /// * MULTI_EXIT_DISC toward a plain eBGP peer, unless the route is
+    ///   locally originated (`RouteOrigin::proto == 2` — the MED a local
+    ///   policy or a redistribute metric produced is this speaker's
+    ///   own value, not a neighbour's).
+    /// * ORIGINATOR_ID and CLUSTER_LIST toward every peer outside the
+    ///   local member-AS (RFC 4456 §5; kept toward iBGP and
+    ///   confederation-internal peers — the attributes stay inside
+    ///   the member-AS the reflection is defined for).
+    ///
+    /// A route-server client keeps its MED (RFC 7947 §2.5 transparent
+    /// exchange, as BIRD's `bgp_update_attrs` keeps it); a
+    /// confederation peer keeps it under the RFC 5065 §5.2 exception,
+    /// while a plain eBGP peer loses it as FRR's `bgp_attr_adjust`
+    /// does.
+    ///
+    /// Run this **before** the caller's export policy applies its sets:
+    /// a route-map `set_med` toward an eBGP peer then reaches the wire,
+    /// which is FRR's ordering ("Remove MED if its an EBGP peer — will
+    /// get overwritten by route-maps"). The daemon's egress pipeline
+    /// calls this on every candidate before the hook chain; embedders
+    /// driving [`BgpPeer::advertise`] directly with their own policy run
+    /// it at the equivalent position.
+    pub fn strip_non_transitive_egress(&self, route: &mut Route) {
+        let topo = self.cfg.compute_topology();
+        if matches!(topo.role, PeerRole::Ebgp) && !topo.rs_client && route.origin.proto != 2 {
+            route
+                .attributes
+                .remove(lr_core::attr::AttrTag(AttrType::MultiExitDisc.to_u8()));
+        }
+        if !matches!(topo.role, PeerRole::Ibgp | PeerRole::ConfederationInternal) {
+            route
+                .attributes
+                .remove(lr_core::attr::AttrTag(AttrType::OriginatorId.to_u8()));
+            route
+                .attributes
+                .remove(lr_core::attr::AttrTag(AttrType::ClusterList.to_u8()));
+        }
+    }
+
+    /// True when the well-known communities of RFC 1997 §2 permit
+    /// advertising `route` toward this peer: NO_ADVERTISE withholds the
+    /// route everywhere, NO_EXPORT outside the local confederation,
+    /// NO_EXPORT_SUBCONFED outside the local member-AS. The egress
+    /// pipeline consults this where the Adj-RIB-Out desired-set is
+    /// built, so a route that gains one of the communities is
+    /// withdrawn, not merely skipped; `advertise` re-checks it as the
+    /// choke point for callers that bypass the pipeline.
+    ///
+    /// Reads the raw COMMUNITIES attribute — no typed-view conversion,
+    /// since the desired-set consults this once per candidate per
+    /// re-selection.
+    pub fn community_egress_permits(&self, route: &Route) -> bool {
+        let topo = self.cfg.compute_topology();
+        let role_gates = |comm: u32| -> bool {
+            if comm == Community::NO_ADVERTISE.0 {
+                return false;
+            }
+            if comm == Community::NO_EXPORT.0 && matches!(topo.role, PeerRole::Ebgp) {
+                return false;
+            }
+            if comm == Community::NO_EXPORT_SUBCONFED.0
+                && matches!(topo.role, PeerRole::Ebgp | PeerRole::ConfederationExternal)
+            {
+                return false;
+            }
+            true
+        };
+        match route
+            .attributes
+            .get(lr_core::attr::AttrTag(AttrType::Communities.to_u8()))
+        {
+            None => true,
+            Some(a) => a
+                .value
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|c| role_gates(u32::from_be_bytes([c[0], c[1], c[2], c[3]]))),
+        }
     }
 
     /// Withdraw prefixes previously advertised to this peer (single-path

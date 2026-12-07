@@ -7787,3 +7787,347 @@ fn addpath_tx_ids_follow_the_path_not_the_rank_slot() {
         "the departed path withdraws under the identifier it held"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Egress non-transitive attributes (RFC 4271 §5) and the RFC 1997 §2
+// well-known community gates, at the router level.
+
+/// A three-speaker chain: B —(eBGP)— A —(eBGP)— C. A learns from B and
+/// re-advertises to C, so the egress pipeline's per-peer attribute
+/// handling is observable at C.
+fn ebgp_chain() -> (
+    DefaultRouter,
+    SessionHandle,
+    SessionHandle,
+    DefaultRouter,
+    SessionHandle,
+    DefaultRouter,
+    SessionHandle,
+) {
+    let mut a = DefaultRouter::new();
+    let mut b = DefaultRouter::new();
+    let mut c = DefaultRouter::new();
+    let a_b = a
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]))
+                .with_mrai_ms(0)
+                .with_graceful_restart(0),
+        )
+        .unwrap();
+    let a_c = a
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64514), RouterId::from_v4([10, 0, 0, 1]))
+                .with_mrai_ms(0)
+                .with_graceful_restart(0),
+        )
+        .unwrap();
+    let b_a = b
+        .add_session(
+            SessionConfig::bgp(Asn(64513), Asn(64512), RouterId::from_v4([10, 0, 0, 2]))
+                .with_mrai_ms(0)
+                .with_graceful_restart(0),
+        )
+        .unwrap();
+    let c_a = c
+        .add_session(
+            SessionConfig::bgp(Asn(64514), Asn(64512), RouterId::from_v4([10, 0, 0, 3]))
+                .with_mrai_ms(0)
+                .with_graceful_restart(0),
+        )
+        .unwrap();
+    establish(&mut a, a_b, &mut b, b_a);
+    establish(&mut a, a_c, &mut c, c_a);
+    (a, a_b, a_c, b, b_a, c, c_a)
+}
+
+/// `ebgp_chain` with the A–B session still unstarted, so per-session
+/// configuration that must precede `start_session` (the soft-reconfig
+/// retention flag) can be applied before the handshake. The A–C session
+/// is established; the caller establishes A–B itself.
+fn ebgp_chain_pending_b() -> (
+    DefaultRouter,
+    SessionHandle,
+    SessionHandle,
+    DefaultRouter,
+    SessionHandle,
+    DefaultRouter,
+    SessionHandle,
+) {
+    let mut a = DefaultRouter::new();
+    let mut b = DefaultRouter::new();
+    let mut c = DefaultRouter::new();
+    let a_b = a
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]))
+                .with_mrai_ms(0)
+                .with_graceful_restart(0),
+        )
+        .unwrap();
+    let a_c = a
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64514), RouterId::from_v4([10, 0, 0, 1]))
+                .with_mrai_ms(0)
+                .with_graceful_restart(0),
+        )
+        .unwrap();
+    let b_a = b
+        .add_session(
+            SessionConfig::bgp(Asn(64513), Asn(64512), RouterId::from_v4([10, 0, 0, 2]))
+                .with_mrai_ms(0)
+                .with_graceful_restart(0),
+        )
+        .unwrap();
+    let c_a = c
+        .add_session(
+            SessionConfig::bgp(Asn(64514), Asn(64512), RouterId::from_v4([10, 0, 0, 3]))
+                .with_mrai_ms(0)
+                .with_graceful_restart(0),
+        )
+        .unwrap();
+    establish(&mut a, a_c, &mut c, c_a);
+    (a, a_b, a_c, b, b_a, c, c_a)
+}
+
+/// Route the chain-test speakers exchange, carrying a MED of 50 from
+/// the origin speaker.
+fn med_chain_advertise(
+    b: &mut DefaultRouter,
+    b_a: SessionHandle,
+    a: &mut DefaultRouter,
+    a_b: SessionHandle,
+    a_c: SessionHandle,
+    c: &mut DefaultRouter,
+    c_a: SessionHandle,
+) {
+    use lr_policy::action::SetAction;
+    let mut rm = lr_policy::RouteMap::new();
+    rm.push(lr_policy::RouteMapEntry {
+        matches: Vec::new(),
+        sets: vec![SetAction::SetMed(50)],
+        verdict: Some(true),
+    });
+    b.originate_family_with_route_map(
+        Prefix::new_v4([198, 51, 100, 0], 24),
+        NlriFamily::IPV4_UNICAST,
+        Some(IpAddr::V4([192, 0, 2, 10])),
+        &rm,
+        &AllMatchResolver,
+    )
+    .expect("origin installs the route");
+    let advertisement = b.drain_output(b_a);
+    assert!(!advertisement.is_empty());
+    a.feed_input(a_b, &advertisement).unwrap();
+    // A re-advertises to C (no MRAI delay).
+    let relayed = a.drain_output(a_c);
+    assert!(!relayed.is_empty(), "A relays the route to C");
+    c.feed_input(c_a, &relayed).unwrap();
+}
+
+/// RFC 4271 §5: a MED a speaker receives from one eBGP peer never
+/// crosses the boundary to the next — C ends with the route but
+/// without the MED, while A's Loc-RIB still shows the value it
+/// learned from B.
+#[test]
+fn med_learned_from_one_ebgp_peer_is_not_re_advertised_to_another() {
+    let (mut a, a_b, a_c, mut b, b_a, mut c, c_a) = ebgp_chain();
+    med_chain_advertise(&mut b, b_a, &mut a, a_b, a_c, &mut c, c_a);
+
+    let a_best: PathAttributes = a
+        .rib_snapshot()
+        .into_iter()
+        .find(|r| r.key.prefix == "198.51.100.0/24".parse().unwrap())
+        .expect("A holds the route")
+        .attributes
+        .clone()
+        .into();
+    assert_eq!(
+        a_best.med(),
+        Some(lr_bgp::path::Med(50)),
+        "A's Loc-RIB keeps the learned MED"
+    );
+
+    let c_best: PathAttributes = c
+        .rib_snapshot()
+        .into_iter()
+        .find(|r| r.key.prefix == "198.51.100.0/24".parse().unwrap())
+        .expect("C holds the route")
+        .attributes
+        .clone()
+        .into();
+    assert_eq!(
+        c_best.med(),
+        None,
+        "the MED must not cross the eBGP boundary to C"
+    );
+}
+
+/// The strip runs before the export policy, so a route-map `set_med`
+/// toward the eBGP peer still reaches the wire (FRR's ordering: the
+/// inherited MED is removed first and the route-map overwrites it).
+/// C therefore sees the policy's 77, not B's 50 and not nothing.
+#[test]
+fn export_policy_med_replaces_the_stripped_inherited_med() {
+    struct SetMedHook;
+    impl lr_policy::hooks::ExportHook for SetMedHook {
+        fn name(&self) -> &str {
+            "set-med"
+        }
+        fn on_export(&self, route: &mut Route) -> HookVerdict {
+            let mut attrs: PathAttributes = std::mem::take(&mut route.attributes).into();
+            attrs.insert(PathAttribute::new(
+                PathAttrFlags::new().set_optional(true),
+                AttrType::MultiExitDisc,
+                lr_bgp::path::Med(77).encode().to_vec(),
+            ));
+            route.attributes = attrs.into();
+            HookVerdict::Keep
+        }
+    }
+    let (mut a, a_b, a_c, mut b, b_a, mut c, c_a) = ebgp_chain();
+    a.hooks_mut().export.push(Box::new(SetMedHook));
+    med_chain_advertise(&mut b, b_a, &mut a, a_b, a_c, &mut c, c_a);
+
+    let c_best: PathAttributes = c
+        .rib_snapshot()
+        .into_iter()
+        .find(|r| r.key.prefix == "198.51.100.0/24".parse().unwrap())
+        .expect("C holds the route")
+        .attributes
+        .clone()
+        .into();
+    assert_eq!(
+        c_best.med(),
+        Some(lr_bgp::path::Med(77)),
+        "the export policy's MED must reach the wire, not the inherited one"
+    );
+}
+
+/// RFC 1997 §2: a route whose Loc-RIB copy carries NO_ADVERTISE stays
+/// in the local RIB but never enters the eBGP session's Adj-RIB-Out —
+/// the classic `route-map in set community no-advertise` shape, with
+/// the import hook tagging the route A learns from B.
+#[test]
+fn no_advertise_route_stays_out_of_the_ebgp_adj_rib_out() {
+    struct TagNoAdvertiseHook;
+    impl lr_policy::hooks::ImportHook for TagNoAdvertiseHook {
+        fn name(&self) -> &str {
+            "tag-no-advertise"
+        }
+        fn on_import(&self, route: &mut Route) -> HookVerdict {
+            let mut attrs: PathAttributes = std::mem::take(&mut route.attributes).into();
+            attrs.insert_community(Community::NO_ADVERTISE);
+            route.attributes = attrs.into();
+            HookVerdict::Keep
+        }
+    }
+    let (mut a, a_b, a_c, mut b, b_a, c, c_a) = ebgp_chain();
+    a.hooks_mut().import.push(Box::new(TagNoAdvertiseHook));
+    // Drain the initial-dump residue (the EoR marker of the empty
+    // Loc-RIB at establishment) so only real advertisements remain.
+    let _ = a.drain_output(a_c);
+
+    b.originate(
+        Prefix::new_v4([198, 51, 100, 0], 24),
+        Some(IpAddr::V4([192, 0, 2, 10])),
+    );
+    let advertisement = b.drain_output(b_a);
+    assert!(!advertisement.is_empty());
+    a.feed_input(a_b, &advertisement).unwrap();
+    // A holds the route...
+    assert_eq!(a.rib_len(), 1);
+    let a_best: PathAttributes = a.rib_snapshot()[0].attributes.clone().into();
+    assert!(
+        a_best.has_community(Community::NO_ADVERTISE),
+        "the import hook tagged the route"
+    );
+    // ...but nothing leaves toward C: the wire is silent and the
+    // Adj-RIB-Out for the session stays empty.
+    assert!(
+        a.drain_output(a_c).is_empty(),
+        "no UPDATE leaves for C while the route carries NO_ADVERTISE"
+    );
+    assert!(
+        a.adj_rib_out
+            .paths_for(
+                RouteOrigin {
+                    proto: 0,
+                    peer: a_c.0
+                },
+                &RouteKey::new(
+                    Prefix::new_v4([198, 51, 100, 0], 24),
+                    NlriFamily::IPV4_UNICAST
+                )
+            )
+            .is_empty(),
+        "the NO_ADVERTISE route never enters C's Adj-RIB-Out"
+    );
+    let _ = c;
+    let _ = c_a;
+}
+
+/// A route that GAINS NO_ADVERTISE on a soft reconfiguration is
+/// withdrawn from the eBGP neighbor: the desired-set drops it, so the
+/// Adj-RIB-Out diff emits a withdrawal for the previously advertised
+/// path.
+#[test]
+fn route_gaining_no_advertise_is_withdrawn_from_the_neighbor() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    struct SharedFlagHook(std::sync::Arc<AtomicBool>);
+    impl lr_policy::hooks::ImportHook for SharedFlagHook {
+        fn name(&self) -> &str {
+            "shared-flag-no-advertise"
+        }
+        fn on_import(&self, route: &mut Route) -> HookVerdict {
+            if !self.0.load(Ordering::Relaxed) {
+                return HookVerdict::Keep;
+            }
+            let mut attrs: PathAttributes = std::mem::take(&mut route.attributes).into();
+            attrs.insert_community(Community::NO_ADVERTISE);
+            route.attributes = attrs.into();
+            HookVerdict::Keep
+        }
+    }
+    let (mut a, a_b, a_c, mut b, b_a, mut c, c_a) = ebgp_chain_pending_b();
+    let shared = std::sync::Arc::new(AtomicBool::new(false));
+    a.hooks_mut()
+        .import
+        .push(Box::new(SharedFlagHook(std::sync::Arc::clone(&shared))));
+    a.set_session_soft_reconfig_inbound(a_b, true).unwrap();
+    establish(&mut a, a_b, &mut b, b_a);
+    // Drain the initial-dump residue (the EoR marker of the empty
+    // Loc-RIB at establishment) so only real advertisements remain.
+    let _ = a.drain_output(a_c);
+
+    // First pass without the community: C learns the route.
+    b.originate(
+        Prefix::new_v4([198, 51, 100, 0], 24),
+        Some(IpAddr::V4([192, 0, 2, 10])),
+    );
+    let advertisement = b.drain_output(b_a);
+    a.feed_input(a_b, &advertisement).unwrap();
+    let relayed = a.drain_output(a_c);
+    assert!(!relayed.is_empty(), "C initially receives the route");
+    c.feed_input(c_a, &relayed).unwrap();
+    assert_eq!(c.rib_len(), 1, "C holds the route before the reconfig");
+
+    // A soft re-import with the hook now tagging NO_ADVERTISE: the
+    // route's Loc-RIB copy is replaced, the desired-set toward C drops
+    // it, and the diff withdraws the advertised path.
+    shared.store(true, Ordering::Relaxed);
+    let re = a.soft_reconfig_inbound(a_b).unwrap();
+    assert_eq!(re, 1, "one route re-imported");
+    let withdrawal = a.drain_output(a_c);
+    assert!(
+        !withdrawal.is_empty(),
+        "the reconfiguration must emit a withdrawal toward C"
+    );
+    c.feed_input(c_a, &withdrawal).unwrap();
+    assert_eq!(
+        c.rib_len(),
+        0,
+        "C loses the route after the community arrived"
+    );
+    // A keeps the route — NO_ADVERTISE confines the route to A, it
+    // does not remove it from A's own RIB.
+    assert_eq!(a.rib_len(), 1);
+}

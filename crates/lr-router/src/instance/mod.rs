@@ -3779,11 +3779,23 @@ impl DefaultRouter {
                 if !self.orf_permits(session, key.family, &route.key.prefix) {
                     continue;
                 }
+                // RFC 1997 §2: a route carrying NO_ADVERTISE / NO_EXPORT /
+                // NO_EXPORT_SUBCONFED stays out of the desired set, so the
+                // Adj-RIB-Out diff withdraws what the session advertised
+                // before the community arrived.
+                if !peer.community_egress_permits(route) {
+                    continue;
+                }
                 let mut candidate = route.clone();
                 // Placeholder: the transmit identifier is assigned
                 // from the Adj-RIB-Out below (`stable_path_ids`), not
                 // from the rank slot.
                 candidate.path_id = 0;
+                // RFC 4271 §5 strip of the non-transitive attributes
+                // (MED / ORIGINATOR_ID / CLUSTER_LIST) runs before the
+                // export hooks, so a route-map `set_med` still reaches
+                // the wire (FRR `bgp_attr_adjust` ordering).
+                peer.strip_non_transitive_egress(&mut candidate);
                 if matches!(
                     hooks.run_export_to(&mut candidate, session),
                     HookVerdict::Drop
@@ -3793,13 +3805,16 @@ impl DefaultRouter {
                 desired.push(candidate);
             }
             if let Some(copy) = redistributed {
-                let mut candidate = copy;
-                candidate.path_id = 0;
-                if !matches!(
-                    hooks.run_export_to(&mut candidate, session),
-                    HookVerdict::Drop
-                ) {
-                    desired.push(candidate);
+                if peer.community_egress_permits(&copy) {
+                    let mut candidate = copy;
+                    candidate.path_id = 0;
+                    peer.strip_non_transitive_egress(&mut candidate);
+                    if !matches!(
+                        hooks.run_export_to(&mut candidate, session),
+                        HookVerdict::Drop
+                    ) {
+                        desired.push(candidate);
+                    }
                 }
             }
         } else if !summary_only_suppressed {
@@ -3808,9 +3823,11 @@ impl DefaultRouter {
                     && best.origin.peer != session
                     && !rfc8212_deny_export
                     && self.orf_permits(session, key.family, &best.key.prefix)
+                    && peer.community_egress_permits(best)
                 {
                     let mut candidate = best.clone();
                     candidate.path_id = 0;
+                    peer.strip_non_transitive_egress(&mut candidate);
                     if !matches!(
                         hooks.run_export_to(&mut candidate, session),
                         HookVerdict::Drop
@@ -3824,13 +3841,16 @@ impl DefaultRouter {
             // contributed no BGP path (the static-aggregate case).
             if desired.is_empty() && !rfc8212_deny_export {
                 if let Some(copy) = redistributed {
-                    let mut candidate = copy;
-                    candidate.path_id = 0;
-                    if !matches!(
-                        hooks.run_export_to(&mut candidate, session),
-                        HookVerdict::Drop
-                    ) {
-                        desired.push(candidate);
+                    if peer.community_egress_permits(&copy) {
+                        let mut candidate = copy;
+                        candidate.path_id = 0;
+                        peer.strip_non_transitive_egress(&mut candidate);
+                        if !matches!(
+                            hooks.run_export_to(&mut candidate, session),
+                            HookVerdict::Drop
+                        ) {
+                            desired.push(candidate);
+                        }
                     }
                 }
             }
@@ -4125,12 +4145,22 @@ impl DefaultRouter {
         // post-hook advertisements, so the identifier assignment must
         // compare post-hook routes or a surviving path would not match
         // its own stored copy (RFC 7911 §1/§5, `stable_path_ids`).
+        // RFC 1997 §2 gates the communities and RFC 4271 §5 strips the
+        // non-transitive attributes before the hooks run — the same
+        // pre-policy position `export_work_for` uses, so a refreshed
+        // table and a steady-state re-export emit the same attributes.
+        let Some(SessionState::Bgp { peer, .. }) = self.sessions.get(&session) else {
+            self.hooks = hooks;
+            return;
+        };
         let snapshot: Vec<Vec<Route>> = snapshot
             .into_iter()
             .map(|mut set| {
                 set.retain_mut(|route| {
-                    !rfc8212_deny_export
-                        && !matches!(hooks.run_export_to(route, session), HookVerdict::Drop)
+                    !rfc8212_deny_export && peer.community_egress_permits(route) && {
+                        peer.strip_non_transitive_egress(route);
+                        !matches!(hooks.run_export_to(route, session), HookVerdict::Drop)
+                    }
                 });
                 if add_path_tx && !set.is_empty() {
                     let key = set[0].key.clone();
@@ -4506,7 +4536,15 @@ impl DefaultRouter {
                 if rfc8212_deny_export {
                     continue;
                 }
+                // RFC 1997 §2 community gate and RFC 4271 §5 strip run
+                // before the export hooks — the pre-policy position the
+                // steady-state `export_work_for` uses, so the initial dump
+                // carries the same attributes a re-export would.
+                if !peer.community_egress_permits(route) {
+                    continue;
+                }
                 let mut r = route.clone();
+                peer.strip_non_transitive_egress(&mut r);
                 if matches!(hooks.run_export_to(&mut r, h), HookVerdict::Drop) {
                     continue;
                 }
