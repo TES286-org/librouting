@@ -17,6 +17,31 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — extended communities carry their value in the RFC 4360 wire
+form (issue #101)
+
+`ExtendedCommunity` decoded and encoded every extended community as a
+fixed 4-byte global + 2-byte local pair, but only the IPv4 and
+four-octet-AS forms have that layout. A two-octet-AS route target a
+real peer sends — `00 02 FD E8 00 00 00 64`, AS 65000:100 — decoded as
+global `0xFDE80000` / local `0x64`, and a two-octet-AS community built
+locally encoded with the AS zero-padded into a 4-byte field, which a
+spec-compliant peer reads as AS 0. The struct now stores the six
+value octets raw and interprets them through the kind byte
+(`two_octet_as` / `ipv4` / `four_octet_as` / `opaque` constructors, the
+`form()` accessor), so equality, matching and the wire round trip are
+byte-exact for every registered kind byte. The egress strip also
+removes the attribute's non-transitive entries before crossing the AS
+boundary (RFC 4360 §6, as BIRD's `ec_set_del_nontrans` and FRR's
+`ecommunity_strip_non_transitive` do); the filter DSL tuple picks the
+wire form from the administrator literal the way BIRD's
+`f_new_ec_item` does (a two-octet AS takes the two-octet-AS form with
+a four-byte local part); and the C ABI carries the six raw value
+octets in `lr_ext_comm_t` and the handle entry points
+(`lr_bgp_ext_community_new` / `_value`, the route-level add/set/read
+trio, the encode/decode pair), with the Go, Python and C++ bindings
+following the same shape.
+
 ### Fixed — OSPFv2 crypto-auth packets carry the checksum as zero
 (issue #101)
 

@@ -307,10 +307,15 @@ The parser dispatches on the leading tokens, in this order:
   to community patterns; large-community triples and extended-community tuples
   require concrete integers in every field.
 - A leading `(` followed by `rt`/`target`/`ro`/`soo`/`origin` and a comma is an
-  extended-community tuple. The global administrator is a 4-octet AS (`u32`) or
-  an IPv4 address; the local part must be a plain integer in `0..=65535`, with
-  no `*` wildcard. IPv6 administrators are rejected: extended communities have
-  no IPv6 form (use RFC 9256 large communities for that).
+  extended-community tuple. The global administrator is an AS number (`u32`)
+  or an IPv4 address, and the literal's shape picks the RFC 4360 wire form the
+  same way BIRD's `f_new_ec_item` does: an IPv4 literal takes the
+  IPv4-address-specific form, an AS number that fits two octets takes the
+  two-octet-AS form (whose local part spans four bytes), and a larger AS
+  number takes the four-octet-AS form (whose local part must fit `u16`). The
+  local part is a plain integer with no `*` wildcard. IPv6 administrators are
+  rejected: extended communities have no IPv6 form (use RFC 9256 large
+  communities for that).
 - Anything else falls through to `parse_expr`, so `[ 1, 2 ]`, `[ "x" ]` and
   `[ ( 42 ) ]` are all allowed. Elements are comma-separated: a bare `_` is a
   primary expression, so `[ _ ]` parses as a one-element set, but
@@ -1083,11 +1088,16 @@ reject;
 
 The local part of an extended community is always a concrete integer; there is
 no `*` wildcard form for the local part. Matching is exact record membership —
-every field (kind, subtype, global, local) must match byte-for-byte.
+the whole 8-byte wire record must match, so a two-octet-AS route target and a
+four-octet-AS route target with the same numbers never compare equal, exactly
+as BIRD's `ec_set_contains` compares the full u64.
 
-The tuple encodes a transitive community: a four-octet AS administrator uses
-type `0x02` with subtype `0x02` (Route Target) or `0x03` (Route Origin) per
-RFC 5668 §2, and an IPv4 administrator uses type `0x01` per RFC 4360 §3.1.
+The tuple encodes a transitive community. The administrator literal picks the
+wire form, as BIRD's `f_new_ec_item` does: an AS number that fits two octets
+takes type `0x00` (RFC 4360 §3.1, with a four-byte local administrator), a
+larger AS number takes type `0x02` (RFC 5668 §2), and an IPv4 literal takes
+type `0x01` (RFC 4360 §3.2) — each with subtype `0x02` (Route Target) or
+`0x03` (Route Origin / SoO).
 The non-transitive variants (`0x42`, `0x41`) are not produced by the tuple
 syntax.
 
