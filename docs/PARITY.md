@@ -319,6 +319,33 @@ the routing table.
   for the policy part. `tests/interop/aggregate_bird.sh` checks the
   shape against BIRD.
 
+## 16. Egress MED and non-transitive attributes (RFC 4271 §5)
+
+Pure reference map — the three speakers strip the same attributes by
+default, so no knob changes the outcome:
+
+- **MED** leaves the speaker toward a plain eBGP peer only when the
+  route is locally originated or the export policy set it. FRR removes
+  it in `bgp_attr_adjust` before route-maps ("Remove MED if its an
+  EBGP peer — will get overwritten by route-maps"), BIRD in
+  `bgp_update_attrs` unless the filter set it this pass. lr runs
+  `BgpPeer::strip_non_transitive_egress` at the same position. A
+  route-server client keeps the MED (RFC 7947 §2.5 transparent
+  exchange), and a confederation peer keeps it under the RFC 5065
+  §5.2 exception. FRR's `neighbor X med-unchanged` and BIRD's
+  `allow med` keep a learned MED toward eBGP; lr has no equivalent
+  knob — the exceptions the RFC names are the only ones.
+- **ORIGINATOR_ID and CLUSTER_LIST** stay inside the local member-AS.
+  BIRD unsets both toward any peer outside it, FRR clears them on
+  every non iBGP-to-iBGP direction, and lr strips them toward every
+  peer outside iBGP and confederation-internal sessions.
+- **Well-known communities (RFC 1997 §2)** gate the advertisement:
+  `no-advertise` withholds the route everywhere, `no-export` outside
+  the local confederation, `no-export-subconfed` outside the local
+  member-AS. BIRD and FRR enforce the same three gates; FRR relaxes
+  them only for a fully transparent route-server client pair, which
+  lr does not model.
+
 ## Deliberate non-parities
 
 Recorded so that nobody "fixes" them by accident:

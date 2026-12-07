@@ -1244,3 +1244,269 @@ fn otc_marking_preserves_an_existing_value() {
         "the existing OTC value survives the egress pass"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Egress non-transitive attributes (RFC 4271 §5, RFC 4456 §5) and
+// well-known communities (RFC 1997 §2).
+
+/// A route carrying the full non-transitive set — a peer-learned MED,
+/// ORIGINATOR_ID and CLUSTER_LIST — for the egress strip tests.
+fn non_transitive_route(origin: u32) -> Route {
+    let mut route = bgp_route(&[64500], [192, 0, 2, 1], [203, 0, 113, 0], 24, origin);
+    let mut attrs: PathAttributes = route.attributes.clone().into();
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_optional(true),
+        AttrType::MultiExitDisc,
+        crate::path::Med(50).encode().to_vec(),
+    ));
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_optional(true),
+        AttrType::OriginatorId,
+        crate::path::OriginatorId::from_v4([10, 0, 0, 9])
+            .encode()
+            .to_vec(),
+    ));
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_optional(true),
+        AttrType::ClusterList,
+        crate::path::ClusterList(vec![RouterId::from_v4([10, 0, 0, 8])]).encode(),
+    ));
+    route.attributes = attrs.into();
+    route
+}
+
+/// RFC 4271 §5: optional non-transitive attributes cross no AS boundary.
+/// `strip_non_transitive_egress` — which the egress pipeline runs before
+/// the export policy — drops a peer-learned MED and the reflection
+/// attributes, and the UPDATE toward the eBGP peer carries none of them.
+#[test]
+fn ebgp_egress_strips_med_and_reflection_attributes() {
+    let cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    let mut peer = established_peer(cfg);
+    let mut route = non_transitive_route(0);
+    peer.strip_non_transitive_egress(&mut route);
+    let stripped: PathAttributes = route.attributes.clone().into();
+    assert_eq!(stripped.med(), None, "the strip removes the MED");
+    assert_eq!(stripped.originator_id(), None);
+    assert!(!stripped.has_cluster_list());
+
+    assert!(peer.advertise(&route));
+    let update = decode_first_update(&peer.drain_outgoing());
+    assert_eq!(update.attributes.med(), None, "MED must not cross to eBGP");
+    assert_eq!(
+        update.attributes.originator_id(),
+        None,
+        "ORIGINATOR_ID must not cross to eBGP"
+    );
+    assert!(
+        !update.attributes.has_cluster_list(),
+        "CLUSTER_LIST must not cross to eBGP"
+    );
+}
+
+/// The same attributes ride the iBGP egress untouched: MED and the
+/// reflection attributes stay inside the member-AS (RFC 4456 §5 — the
+/// attributes are meaningful within the local AS only, but never cross
+/// it).
+#[test]
+fn ibgp_egress_keeps_med_and_reflection_attributes() {
+    let cfg = PeerConfig::new(Asn(64512), Asn(64512), RouterId::from_v4([10, 0, 0, 1]));
+    let mut peer = established_peer(cfg);
+    let mut route = non_transitive_route(0);
+    peer.strip_non_transitive_egress(&mut route);
+    let kept: PathAttributes = route.attributes.clone().into();
+    assert_eq!(kept.med(), Some(crate::path::Med(50)));
+    assert!(kept.originator_id().is_some());
+    assert!(kept.has_cluster_list());
+
+    assert!(peer.advertise(&route));
+    let update = decode_first_update(&peer.drain_outgoing());
+    assert_eq!(update.attributes.med(), Some(crate::path::Med(50)));
+    assert!(update.attributes.originator_id().is_some());
+    assert!(update.attributes.has_cluster_list());
+}
+
+/// RFC 5065 §5.2: the MED restriction is lifted inside the
+/// confederation, while the reflection attributes stay within the
+/// member-AS — a confederation-external peer keeps the MED but loses
+/// ORIGINATOR_ID and CLUSTER_LIST.
+#[test]
+fn confederation_external_keeps_med_strips_reflection_attributes() {
+    let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    cfg.confederation = Some(ConfederationConfig::new(vec![64512, 64513, 64514]));
+    let mut peer = established_peer(cfg);
+    let mut route = non_transitive_route(0);
+    peer.strip_non_transitive_egress(&mut route);
+    let attrs: PathAttributes = route.attributes.clone().into();
+    assert_eq!(attrs.med(), Some(crate::path::Med(50)));
+    assert_eq!(attrs.originator_id(), None);
+    assert!(!attrs.has_cluster_list());
+
+    assert!(peer.advertise(&route));
+    let update = decode_first_update(&peer.drain_outgoing());
+    assert_eq!(update.attributes.med(), Some(crate::path::Med(50)));
+    assert_eq!(update.attributes.originator_id(), None);
+    assert!(!update.attributes.has_cluster_list());
+}
+
+/// A route-server client is transparent for the MED (RFC 7947 §2.5 — the
+/// RS forwards the client's own value, as BIRD's `bgp_update_attrs`
+/// does for `rs client`), while the reflection attributes still stay
+/// within the member-AS.
+#[test]
+fn route_server_client_keeps_med_but_not_reflection_attributes() {
+    let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    cfg.route_server = crate::role::RouteServerConfig::new_client();
+    let peer = established_peer(cfg);
+    let mut route = non_transitive_route(0);
+    peer.strip_non_transitive_egress(&mut route);
+    let attrs: PathAttributes = route.attributes.clone().into();
+    assert_eq!(attrs.med(), Some(crate::path::Med(50)));
+    assert_eq!(attrs.originator_id(), None);
+    assert!(!attrs.has_cluster_list());
+}
+
+/// A locally originated MED is this speaker's own value (RFC 4271 §5.1.4
+/// — the MED the local policy or redistribute metric produced), not a
+/// neighbour's; the strip keeps it toward the eBGP peer, matching FRR's
+/// `from != peer_self` arm.
+#[test]
+fn locally_originated_med_survives_the_egress_strip() {
+    let cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    let peer = established_peer(cfg);
+    let mut route = non_transitive_route(2);
+    peer.strip_non_transitive_egress(&mut route);
+    let attrs: PathAttributes = route.attributes.clone().into();
+    assert_eq!(attrs.med(), Some(crate::path::Med(50)));
+    // The reflection attributes of a locally originated route still
+    // leave the member-AS: they carry a neighbouring speaker's
+    // reflection state, which the local speaker never takes part in.
+    assert_eq!(attrs.originator_id(), None);
+    assert!(!attrs.has_cluster_list());
+}
+
+/// A route carrying the given community.
+fn community_route(c: Community) -> Route {
+    let mut route = bgp_route(&[64500], [192, 0, 2, 1], [203, 0, 113, 0], 24, 0);
+    let mut attrs: PathAttributes = route.attributes.clone().into();
+    attrs.insert_community(c);
+    route.attributes = attrs.into();
+    route
+}
+
+fn confed_peer_config(local: u32, peer_as: u32) -> PeerConfig {
+    let mut cfg = PeerConfig::new(Asn(local), Asn(peer_as), RouterId::from_v4([10, 0, 0, 1]));
+    cfg.confederation = Some(ConfederationConfig::new(vec![64512, 64513, 64514]));
+    cfg
+}
+
+/// RFC 1997 §2: NO_ADVERTISE withholds the route from every peer — the
+/// community never leaves the local speaker.
+#[test]
+fn no_advertise_withholds_the_route_from_every_peer() {
+    let route = community_route(Community::NO_ADVERTISE);
+    for cfg in [
+        PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1])),
+        PeerConfig::new(Asn(64512), Asn(64512), RouterId::from_v4([10, 0, 0, 1])),
+        confed_peer_config(64512, 64513),
+    ] {
+        let mut peer = established_peer(cfg);
+        assert!(
+            !peer.advertise(&route),
+            "NO_ADVERTISE must withhold the route"
+        );
+        assert!(peer.drain_outgoing().is_empty());
+    }
+}
+
+/// RFC 1997 §2: NO_EXPORT confines the route to the local
+/// confederation — an eBGP peer (or route-server client) never sees it,
+/// while confederation and iBGP peers do.
+#[test]
+fn no_export_withholds_the_route_outside_the_confederation() {
+    let route = community_route(Community::NO_EXPORT);
+    // Plain eBGP peer: withheld.
+    let mut ebgp = established_peer(PeerConfig::new(
+        Asn(64512),
+        Asn(200),
+        RouterId::from_v4([10, 0, 0, 1]),
+    ));
+    assert!(!ebgp.advertise(&route));
+    assert!(ebgp.drain_outgoing().is_empty());
+
+    // Route-server client: withheld — the client is outside the local
+    // confederation.
+    let mut rs_cfg = PeerConfig::new(Asn(64512), Asn(200), RouterId::from_v4([10, 0, 0, 1]));
+    rs_cfg.route_server = crate::role::RouteServerConfig::new_client();
+    let mut rs = established_peer(rs_cfg);
+    assert!(!rs.advertise(&route));
+
+    // Confederation peer (internal and external): advertised.
+    for cfg in [
+        confed_peer_config(64512, 64513),
+        PeerConfig::new(Asn(64512), Asn(64512), RouterId::from_v4([10, 0, 0, 1])),
+    ] {
+        let mut peer = established_peer(cfg);
+        assert!(peer.advertise(&route));
+        assert!(!peer.drain_outgoing().is_empty());
+    }
+}
+
+/// RFC 1997 §2: NO_EXPORT_SUBCONFED confines the route to the local
+/// member-AS — an eBGP peer and a confederation-external peer never see
+/// it, while member-AS (iBGP / confed-internal) peers do.
+#[test]
+fn no_export_subconfed_withholds_the_route_outside_the_member_as() {
+    let route = community_route(Community::NO_EXPORT_SUBCONFED);
+    for cfg in [
+        PeerConfig::new(Asn(64512), Asn(200), RouterId::from_v4([10, 0, 0, 1])),
+        confed_peer_config(64512, 64513),
+    ] {
+        let mut peer = established_peer(cfg);
+        assert!(
+            !peer.advertise(&route),
+            "NO_EXPORT_SUBCONFED must withhold the route outside the member-AS"
+        );
+        assert!(peer.drain_outgoing().is_empty());
+    }
+    // Confederation-internal (same member-AS): advertised.
+    let mut internal_cfg =
+        PeerConfig::new(Asn(64512), Asn(64512), RouterId::from_v4([10, 0, 0, 1]));
+    internal_cfg.confederation = Some(ConfederationConfig::new(vec![64512, 64513, 64514]));
+    let mut internal = established_peer(internal_cfg);
+    assert!(internal.advertise(&route));
+    assert!(!internal.drain_outgoing().is_empty());
+}
+
+/// The community gates and the strip agree with the choke point:
+/// `community_egress_permits` answers exactly what `advertise` enforces.
+#[test]
+fn community_egress_permits_matches_the_advertise_gate() {
+    let no_export = community_route(Community::NO_EXPORT);
+    let no_export_subconfed = community_route(Community::NO_EXPORT_SUBCONFED);
+    let no_advertise = community_route(Community::NO_ADVERTISE);
+
+    // Plain eBGP: all three communities gate.
+    let ebgp = BgpPeer::new(PeerConfig::new(
+        Asn(64512),
+        Asn(200),
+        RouterId::from_v4([10, 0, 0, 1]),
+    ));
+    assert!(!ebgp.community_egress_permits(&no_export));
+    assert!(!ebgp.community_egress_permits(&no_export_subconfed));
+    assert!(!ebgp.community_egress_permits(&no_advertise));
+
+    // Confederation-external: NO_EXPORT passes, NO_EXPORT_SUBCONFED gates.
+    let confed = BgpPeer::new(confed_peer_config(64512, 64513));
+    assert!(confed.community_egress_permits(&no_export));
+    assert!(!confed.community_egress_permits(&no_export_subconfed));
+
+    // iBGP: both communities pass (the route never leaves the AS).
+    let ibgp = BgpPeer::new(PeerConfig::new(
+        Asn(64512),
+        Asn(64512),
+        RouterId::from_v4([10, 0, 0, 1]),
+    ));
+    assert!(ibgp.community_egress_permits(&no_export));
+    assert!(ibgp.community_egress_permits(&no_export_subconfed));
+}

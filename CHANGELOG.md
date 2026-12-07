@@ -17,6 +17,35 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — eBGP egress strips the non-transitive attributes (issue #101)
+
+`BgpPeer::advertise` stripped only LOCAL_PREF toward external peers, so
+a route learned from an iBGP neighbour carried its MULTI_EXIT_DISC,
+ORIGINATOR_ID and CLUSTER_LIST onto the eBGP wire. RFC 4271 §5 forbids
+propagating optional non-transitive attributes to a neighbouring AS, and
+RFC 4456 §5 scopes the reflection attributes to the local member-AS. The
+strip now runs at the position FRR's `bgp_attr_adjust` uses — before the
+export policy — so a route-map `set_med` toward the peer still reaches
+the wire while an inherited MED does not. A route-server client keeps
+the MED (RFC 7947 §2.5), a confederation peer keeps it under the
+RFC 5065 §5.2 exception, and a locally originated MED survives
+everywhere. The reflection attributes leave only iBGP and
+confederation-internal sessions.
+
+### Fixed — the well-known communities gate egress (issue #101)
+
+NO_EXPORT, NO_ADVERTISE and NO_EXPORT_SUBCONFED carried names and wire
+values but no consumer: a route tagged `no-advertise` was announced to
+every peer anyway. RFC 1997 §2 now governs egress: `no-advertise`
+withholds the route from every peer, `no-export` outside the local
+confederation, `no-export-subconfed` outside the local member-AS — the
+gates BIRD's `bgp_export_ok` and FRR's `bgp_community_filter` run. The
+desired-set construction consults them where the Adj-RIB-Out diff is
+built, so a route that gains one of the communities is withdrawn from
+the neighbour instead of merely skipped, and `advertise` re-checks
+them for callers that drive the peer directly. NOPEER (RFC 3765,
+obsoleted by the RFC 9234 OTC) stays inert, as in both references.
+
 ### Fixed — graceful LDP shutdown removes transit swap routes (issue #101)
 
 `LdpDaemon::shutdown` uninstalled the local pop routes (`tails`) and the
