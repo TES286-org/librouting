@@ -268,7 +268,7 @@ fn row2(
     row.DestinationPrefix.Prefix = dst;
     row.DestinationPrefix.PrefixLength = prefix.prefix_len;
     row.NextHop = nh;
-    row.Loopback = loopback_flag;
+    row.Loopback = u8::from(loopback_flag);
     row
 }
 
@@ -664,7 +664,7 @@ fn stage_apipa_address(if_index: u32, addr: Ipv4Addr, on_link_prefix_len: u8) ->
     // for the resolution-steal shape): the on-link length of the
     // address — exactly the `New-NetIPAddress -PrefixLength` argument.
     row.OnLinkPrefixLength = on_link_prefix_len;
-    row.SkipAsSource = true;
+    row.SkipAsSource = 1;
     // SAFETY: `row` is a fully initialised stack value; the API only
     // reads from it.
     unsafe { CreateUnicastIpAddressEntry(&row) }

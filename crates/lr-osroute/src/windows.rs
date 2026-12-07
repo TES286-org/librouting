@@ -208,8 +208,9 @@ impl IpHelper {
         // loopback=TRUE`); the SDK never documents that default. A set
         // Loopback flag means loopback delivery under the weak host
         // model, which is exactly the local-accept trap this crate
-        // exists to avoid — clear it explicitly on every row.
-        row.Loopback = false;
+        // exists to avoid — clear it explicitly on every row. The
+        // generated struct spells the SDK BOOLEAN as a `u8`.
+        row.Loopback = 0;
         row.InterfaceIndex = if_index;
         row.DestinationPrefix = IP_ADDRESS_PREFIX {
             Prefix: sockaddr_for(&prefix.addr, 0),
@@ -217,7 +218,7 @@ impl IpHelper {
         };
         row.NextHop = sockaddr_for(next_hop, if_index);
         row.Protocol = mib_protocol(protocol);
-        row.Immortal = true;
+        row.Immortal = 1;
         if prefix.prefix_len == 0 {
             // A /0 destination carries no address bits.
             row.DestinationPrefix.PrefixLength = 0;
@@ -260,7 +261,7 @@ impl IpHelper {
         // default is TRUE on audited builds; a blackhole row with the
         // flag set is the weak-host local-accept trap in its purest
         // form. Clear it explicitly.
-        row.Loopback = false;
+        row.Loopback = 0;
         row.InterfaceIndex = if_index;
         row.DestinationPrefix = IP_ADDRESS_PREFIX {
             Prefix: sockaddr_for(&prefix.addr, 0),
@@ -271,7 +272,7 @@ impl IpHelper {
         // docs for why every loopback-delivery form is a trap.
         row.NextHop = sockaddr_for(&on_link_next_hop(prefix), if_index);
         row.Protocol = RouteProtocolNetMgmt;
-        row.Immortal = true;
+        row.Immortal = 1;
         if prefix.prefix_len == 0 {
             row.DestinationPrefix.PrefixLength = 0;
         }
@@ -705,7 +706,7 @@ mod tests {
         let row = IpHelper::make_blackhole_row(&prefix, 7);
         assert_eq!(row.InterfaceIndex, 7);
         assert_ne!(row.InterfaceIndex, LOOPBACK_IF_INDEX);
-        assert!(!row.Loopback);
+        assert_eq!(row.Loopback, 0);
         // SAFETY: make_blackhole_row populated the IPv4 arm for an IPv4
         // prefix.
         let next_hop = unsafe { &*core::ptr::addr_of!(row.NextHop).cast::<SOCKADDR_IN>() };
@@ -723,7 +724,7 @@ mod tests {
         );
         let row = IpHelper::make_blackhole_row(&prefix, 7);
         assert_eq!(row.InterfaceIndex, 7);
-        assert!(!row.Loopback);
+        assert_eq!(row.Loopback, 0);
         // SAFETY: make_blackhole_row populated the IPv6 arm for an IPv6
         // prefix.
         let next_hop = unsafe { &*core::ptr::addr_of!(row.NextHop).cast::<SOCKADDR_IN6>() };
@@ -742,7 +743,7 @@ mod tests {
     fn route_row_clears_the_loopback_flag() {
         let prefix = Prefix::new_v4([203, 0, 113, 0], 24);
         let row = IpHelper::make_row(&prefix, &IpAddr::V4([10, 0, 0, 1]), 42, Protocol::Bgp);
-        assert!(!row.Loopback);
+        assert_eq!(row.Loopback, 0);
         let prefix_v6 = Prefix::new_v6(
             [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
             64,
@@ -753,7 +754,7 @@ mod tests {
             42,
             Protocol::Babel,
         );
-        assert!(!row_v6.Loopback);
+        assert_eq!(row_v6.Loopback, 0);
     }
 
     /// The install ledger deduplicates repeated installs of the same
