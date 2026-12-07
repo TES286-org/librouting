@@ -37,8 +37,8 @@ use crate::fsm::BgpPeer;
 use crate::message::update::{Nlri, Update};
 use crate::message::BgpMessage;
 use crate::path::{
-    AttrType, Community, LocalPref, MpNextHop, MpReach, PathAttrFlags, PathAttribute,
-    PathAttributes,
+    AttrType, Community, ExtendedCommunity, LocalPref, MpNextHop, MpReach, PathAttrFlags,
+    PathAttribute, PathAttributes,
 };
 use crate::role::otc::Otc;
 use crate::role::PeerRole;
@@ -623,6 +623,15 @@ impl BgpPeer {
     ///   local member-AS (RFC 4456 §5; kept toward iBGP and
     ///   confederation-internal peers — the attributes stay inside
     ///   the member-AS the reflection is defined for).
+    /// * the non-transitive entries of the EXTENDED_COMMUNITIES
+    ///   attribute (RFC 4360 §6: a non-transitive extended community
+    ///   is removed before crossing the AS boundary, but not when
+    ///   crossing a confederation boundary). BIRD's
+    ///   `bgp_export_ext_community` runs the same filter for
+    ///   non-interior sessions, and FRR's `bgp_attr_adjust` strips
+    ///   for every eBGP peer including locally originated routes.
+    ///   When the filtered set comes back empty the attribute is
+    ///   removed.
     ///
     /// A route-server client keeps its MED (RFC 7947 §2.5 transparent
     /// exchange, as BIRD's `bgp_update_attrs` keeps it); a
@@ -651,6 +660,26 @@ impl BgpPeer {
             route
                 .attributes
                 .remove(lr_core::attr::AttrTag(AttrType::ClusterList.to_u8()));
+            let tag = lr_core::attr::AttrTag(AttrType::ExtendedCommunities.to_u8());
+            if let Some(attr) = route.attributes.get(tag).cloned() {
+                let kept: Vec<ExtendedCommunity> = ExtendedCommunity::decode_set(&attr.value)
+                    .into_iter()
+                    .filter(|c| c.is_transitive())
+                    .collect();
+                if kept.len() * 8 == attr.value.len() {
+                    // Nothing to strip: the set already holds only
+                    // transitive communities.
+                } else if kept.is_empty() {
+                    route.attributes.remove(tag);
+                } else {
+                    let flags = attr.flags;
+                    route.attributes.insert(lr_core::attr::Attribute {
+                        tag,
+                        flags,
+                        value: ExtendedCommunity::encode_set(&kept),
+                    });
+                }
+            }
         }
     }
 

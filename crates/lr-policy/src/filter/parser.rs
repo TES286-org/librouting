@@ -7,6 +7,7 @@
 
 use core::fmt;
 
+use lr_bgp::path::communities::ExtendedCommunity;
 use lr_core::addr::IpAddr;
 
 use crate::filter::ast::{
@@ -1616,6 +1617,14 @@ impl Parser {
         }
         // Extended community tuple (RFC 4360, BIRD syntax):
         // `(rt, <asn|ip>, <local>)` / `(ro, ...)` / `(soo, ...)`.
+        // The global-administrator literal selects the wire form,
+        // as BIRD's `f_new_ec_item` does: an IPv4 literal takes the
+        // IPv4-address-specific form (RFC 4360 §3.2), an integer
+        // that fits two octets takes the two-octet-AS form (RFC 4360
+        // §3.1, with a four-byte local administrator) and a larger
+        // integer takes the four-octet-AS form (RFC 5668 §2). All
+        // spell here are transitive — RT and RO are transitive
+        // communities (RFC 4360 §4/§5).
         if matches!(tok_kind, TokenKind::LParen) {
             let save = self.pos;
             self.advance(); // (
@@ -1632,22 +1641,29 @@ impl Parser {
                 self.advance(); // name
                 if matches!(self.peek_kind(), Some(TokenKind::Comma)) {
                     self.advance();
-                    // Global administrator: integer (4-octet AS) or IP.
+                    // Global administrator: integer (AS) or IPv4.
                     let global_tok = self.peek().cloned();
-                    let (kind, global) = match global_tok.map(|t| t.kind) {
+                    let community_head = match global_tok.map(|t| t.kind) {
                         Some(TokenKind::Int(n)) if (0..=u32::MAX as i64).contains(&n) => {
-                            // 4-octet AS specific, transitive
-                            // (RFC 5668 §2: the high-order octet is
-                            // 0x02 for a transitive community and
-                            // 0x42 for a non-transitive one; RT/RO
-                            // are transitive).
-                            (0x02u8, n as u32)
+                            if n <= u16::MAX as i64 {
+                                // Two-octet AS specific, transitive
+                                // (RFC 4360 §3.1: the kind byte is
+                                // 0x00; 0x40 would be the
+                                // non-transitive spelling).
+                                ExtendedCommunityHead::TwoOctetAs(n as u16)
+                            } else {
+                                // Four-octet AS specific, transitive
+                                // (RFC 5668 §2: the kind byte is
+                                // 0x02; 0x42 would be the
+                                // non-transitive spelling).
+                                ExtendedCommunityHead::FourOctetAs(n as u32)
+                            }
                         }
                         Some(TokenKind::Ip(IpAddr::V4(octets))) => {
                             // IPv4 specific, transitive (RFC 4360
-                            // §3.1: 0x01 for a transitive community,
-                            // 0x41 for a non-transitive one).
-                            (0x01u8, u32::from_be_bytes(octets))
+                            // §3.2: the kind byte is 0x01; 0x41
+                            // would be the non-transitive spelling).
+                            ExtendedCommunityHead::Ipv4(octets)
                         }
                         Some(TokenKind::Ip(IpAddr::V6(_))) => {
                             return Err(self.err(
@@ -1667,15 +1683,16 @@ impl Parser {
                     if matches!(self.peek_kind(), Some(TokenKind::Comma)) {
                         self.advance();
                         let local_tok = self.peek().cloned();
+                        let local_span = local_tok.as_ref().map(|t| t.span).unwrap_or(tok_span);
                         let local = match local_tok.map(|t| t.kind) {
-                            Some(TokenKind::Int(n)) if (0..=u16::MAX as i64).contains(&n) => {
-                                n as u16
+                            Some(TokenKind::Int(n)) if (0..=u32::MAX as i64).contains(&n) => {
+                                n as u32
                             }
                             _ => {
                                 return Err(self.err(
                                     tok_span,
                                     ParseErrorKind::InvalidCommunity(
-                                        "extended community local part must be 0..=65535"
+                                        "extended community local part must be 0..=4294967295"
                                             .to_string(),
                                     ),
                                 ));
@@ -1685,10 +1702,41 @@ impl Parser {
                         if matches!(self.peek_kind(), Some(TokenKind::RParen)) {
                             self.advance(); // )
                             let span = tok_span.merge(self.last_consumed_span());
-                            return Ok(Expr::Lit(
-                                Value::ExtCommunities(vec![(kind, subtype, global, local)]),
-                                span,
-                            ));
+                            let community = match community_head {
+                                ExtendedCommunityHead::TwoOctetAs(asn) => {
+                                    ExtendedCommunity::two_octet_as(0x00, subtype, asn, local)
+                                }
+                                ExtendedCommunityHead::Ipv4(addr) => {
+                                    if local > u16::MAX as u32 {
+                                        return Err(self.err(
+                                            local_span,
+                                            ParseErrorKind::InvalidCommunity(
+                                                "the IPv4 administrator form's local part must be 0..=65535"
+                                                    .to_string(),
+                                            ),
+                                        ));
+                                    }
+                                    ExtendedCommunity::ipv4(0x01, subtype, addr, local as u16)
+                                }
+                                ExtendedCommunityHead::FourOctetAs(asn) => {
+                                    if local > u16::MAX as u32 {
+                                        return Err(self.err(
+                                            local_span,
+                                            ParseErrorKind::InvalidCommunity(
+                                                "the four-octet AS form's local part must be 0..=65535"
+                                                    .to_string(),
+                                            ),
+                                        ));
+                                    }
+                                    ExtendedCommunity::four_octet_as(
+                                        0x02,
+                                        subtype,
+                                        asn,
+                                        local as u16,
+                                    )
+                                }
+                            };
+                            return Ok(Expr::Lit(Value::ExtCommunities(vec![community]), span));
                         }
                     }
                 }
@@ -1699,6 +1747,18 @@ impl Parser {
         }
         self.parse_expr()
     }
+}
+
+/// The global-administrator half of an extended-community tuple
+/// literal — the literal's shape picks the RFC 4360 wire form, as
+/// BIRD's `f_new_ec_item` picks `ec_as2` / `ec_ip4` / `ec_as4`.
+enum ExtendedCommunityHead {
+    /// An integer that fits two octets — the two-octet-AS form.
+    TwoOctetAs(u16),
+    /// An IPv4 literal — the IPv4-address-specific form.
+    Ipv4([u8; 4]),
+    /// A larger integer — the four-octet-AS form.
+    FourOctetAs(u32),
 }
 
 /// Built-in function names the evaluator resolves in

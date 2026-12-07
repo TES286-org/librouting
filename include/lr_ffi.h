@@ -2726,6 +2726,21 @@ typedef struct OpaqueBgpExtCommunity {
 typedef struct OpaqueBgpExtCommunity *lr_bgp_ext_community_t;
 
 /**
+ * One RFC 4360 extended community, embedder-side: the kind byte,
+ * the subtype byte and the six value octets in wire order. The kind
+ * byte picks the value layout — two-octet AS specific (`0x00` /
+ * non-transitive `0x40`), IPv4-address specific (`0x01`/`0x41`),
+ * four-octet AS specific (`0x02`/`0x42`, RFC 5668 §2) or opaque
+ * (`0x03`/`0x43` and every other kind byte) — and bit 6 carries the
+ * transitivity.
+ */
+typedef struct lr_ext_comm_t {
+  uint8_t kind;
+  uint8_t subtype;
+  uint8_t value[6];
+} lr_ext_comm_t;
+
+/**
  * Opaque `Tlv` handle.
  */
 typedef struct OpaqueBgpLsTlv {
@@ -3182,16 +3197,6 @@ typedef struct OpaqueFilter {
 } OpaqueFilter;
 
 typedef struct OpaqueFilter *lr_filter_t;
-
-/**
- * One RFC 4360 extended community, embedder-side.
- */
-typedef struct lr_ext_comm_t {
-  uint8_t kind;
-  uint8_t subtype;
-  uint32_t global;
-  uint16_t local;
-} lr_ext_comm_t;
 
 /**
  * The C callback table backing a [`FilterContext`]. Every field may
@@ -7493,13 +7498,19 @@ int32_t lr_bgp_large_community_decode_set(const uint8_t *data,
                                           uintptr_t *out_count);
 
 /**
- * Construct an `ExtendedCommunity` (RFC 4360/7153:
- * `kind:subtype:global:local`, 8 bytes wire form).
+ * Construct an `ExtendedCommunity` (RFC 4360/7153). `value` points
+ * to the six value octets in wire order — the kind byte picks their
+ * layout (two-octet AS specific, IPv4-address specific, four-octet
+ * AS specific or opaque), so every wire form round-trips through
+ * this constructor unchanged.
+ *
+ * # Safety
+ * `value` must point to 6 readable bytes; the bytes are copied
+ * before the call returns.
  */
 lr_bgp_ext_community_t lr_bgp_ext_community_new(uint8_t kind,
                                                 uint8_t subtype,
-                                                uint32_t global,
-                                                uint16_t local);
+                                                const uint8_t *value);
 
 /**
  * Read the kind (high) byte.
@@ -7518,20 +7529,41 @@ uint8_t lr_bgp_ext_community_kind(lr_bgp_ext_community_t c);
 uint8_t lr_bgp_ext_community_subtype(lr_bgp_ext_community_t c);
 
 /**
- * Read the 32-bit global-administrator field.
+ * Read the interpreted global-administrator field. The kind byte
+ * picks the layout (RFC 4360 §2): a two-octet-AS community yields
+ * the 2-byte AS number, an IPv4-address community yields the
+ * address as a 32-bit integer in dotted order (10.0.0.1 is
+ * 0x0A000001), a four-octet-AS community yields the 4-byte AS
+ * number, and an opaque community yields the first four value
+ * octets big-endian.
  *
  * # Safety
  * See [`lr_bgp_ext_community_kind`].
  */
-uint32_t lr_bgp_ext_community_global(lr_bgp_ext_community_t c);
+uint64_t lr_bgp_ext_community_global(lr_bgp_ext_community_t c);
 
 /**
- * Read the 16-bit local-data field.
+ * Read the interpreted local-administrator field. The kind byte
+ * picks the layout (RFC 4360 §2): a two-octet-AS community yields
+ * the 4-byte local administrator, the IPv4-address and
+ * four-octet-AS communities yield the 2-byte local administrator,
+ * and an opaque community yields the last two value octets
+ * big-endian.
  *
  * # Safety
  * See [`lr_bgp_ext_community_kind`].
  */
-uint16_t lr_bgp_ext_community_local(lr_bgp_ext_community_t c);
+uint32_t lr_bgp_ext_community_local(lr_bgp_ext_community_t c);
+
+/**
+ * Write the six raw value octets, wire order, to `out`. Reading
+ * them back through [`lr_bgp_ext_community_new`] with the same kind
+ * and subtype reproduces the community exactly.
+ *
+ * # Safety
+ * `c` must be a valid handle; `out` must point to 6 writable bytes.
+ */
+int32_t lr_bgp_ext_community_value(lr_bgp_ext_community_t c, uint8_t *out);
 
 /**
  * Drop a boxed `ExtendedCommunity`. Safe to call with `NULL`.
@@ -7543,31 +7575,26 @@ uint16_t lr_bgp_ext_community_local(lr_bgp_ext_community_t c);
 void lr_bgp_ext_community_free(lr_bgp_ext_community_t c);
 
 /**
- * Encode a flat array of `(kind, subtype, global, local)` specs as
- * the on-wire EXTENDED_COMMUNITIES attribute body (RFC 4360 §3 —
- * 8 bytes per entry). The specs are passed as a flat `uint32_t`
- * array (`kind << 24 | subtype << 16 | global_hi << 8 | global_lo`
- * in slot 0, `global_lo_or_local_hi` etc.). For ABI simplicity the
- * caller passes a flat `uint32_t` array of `count * 3` values:
- * `(kind_subtype_combined, global, local)`, where
- * `kind_subtype_combined = (kind << 8) | subtype`.
- *
- * The caller frees `*out` with [`crate::bytes::lr_bytes_free`].
+ * Encode an array of `lr_ext_comm_t` records (the exact 8-byte wire
+ * form each: kind, subtype, six value octets) as the on-wire
+ * EXTENDED_COMMUNITIES attribute body (RFC 4360 §3 — `count * 8`
+ * bytes). The caller frees `*out` with
+ * [`crate::bytes::lr_bytes_free`].
  *
  * # Safety
- * `specs` must point to `count * 3` readable `uint32_t` values;
+ * `specs` must point to `count` readable `lr_ext_comm_t` values;
  * `out` must point to writable `lr_bytes_t`.
  */
-int32_t lr_bgp_ext_community_encode_set(const uint32_t *specs,
+int32_t lr_bgp_ext_community_encode_set(const struct lr_ext_comm_t *specs,
                                         uintptr_t count,
                                         struct lr_bytes_t *out);
 
 /**
  * Decode an EXTENDED_COMMUNITIES attribute body (RFC 4360 §3 — flat
- * `count * 8` bytes big-endian) into a flat `uint32_t` array (3
- * entries per extended community: `kind_subtype_combined`, `global`,
- * `local`). The caller frees `*out_values` with
- * [`crate::handle::lr_bytes_free`] and reads `*out_count` triples.
+ * `count * 8` bytes) into packed `lr_ext_comm_t` records — the same
+ * shape [`lr_bgp_ext_community_encode_set`] takes, so the pair
+ * round-trips exactly. The caller frees `*out_values` with
+ * [`crate::handle::lr_bytes_free`] and reads `*out_count` records.
  *
  * # Safety
  * `data` must point to `len` readable bytes; `out_values` and
@@ -17723,16 +17750,17 @@ int32_t lr_route_set_large_communities(lr_route_t route, const uint32_t *triples
 int64_t lr_route_large_communities(lr_route_t route, uint32_t *out, uintptr_t cap);
 
 /**
- * Append one extended community (RFC 4360).
+ * Append one extended community (RFC 4360). `value` points to the
+ * six value octets in wire order; the kind byte picks their layout.
  *
  * # Safety
- * `route` must be a live handle.
+ * `route` must be a live handle; `value` must point to 6 readable
+ * bytes.
  */
 int32_t lr_route_add_ext_community(lr_route_t route,
                                    uint8_t kind,
                                    uint8_t subtype,
-                                   uint32_t global,
-                                   uint16_t local);
+                                   const uint8_t *value);
 
 /**
  * Replace the whole EXTENDED_COMMUNITIES attribute.

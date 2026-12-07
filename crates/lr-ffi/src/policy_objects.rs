@@ -26,7 +26,7 @@
 //! (the caller's pointer is nulled where documented) or copy the
 //! object, as stated per entry.
 
-use crate::error::{set_last_error, LR_ERR_PANIC};
+use crate::error::{set_last_error, LrError, LR_ERR_PANIC};
 use crate::guarded;
 use crate::handle::{lr_prefix_list_t, lr_resolver_t, lr_route_map_t, lr_route_t};
 use crate::policy::{lr_prefix_t, LrProtocol};
@@ -84,14 +84,30 @@ pub const LR_EVAL_FALLTHROUGH: i32 = -1;
 
 // ---- C struct surface ----
 
-/// One RFC 4360 extended community, embedder-side.
+/// One RFC 4360 extended community, embedder-side: the kind byte,
+/// the subtype byte and the six value octets in wire order. The kind
+/// byte picks the value layout — two-octet AS specific (`0x00` /
+/// non-transitive `0x40`), IPv4-address specific (`0x01`/`0x41`),
+/// four-octet AS specific (`0x02`/`0x42`, RFC 5668 §2) or opaque
+/// (`0x03`/`0x43` and every other kind byte) — and bit 6 carries the
+/// transitivity.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct lr_ext_comm_t {
     pub kind: u8,
     pub subtype: u8,
-    pub global: u32,
-    pub local: u16,
+    pub value: [u8; 6],
+}
+
+impl lr_ext_comm_t {
+    /// Convert into the typed Rust view.
+    pub(crate) fn into_ext(self) -> lr_bgp::path::communities::ExtendedCommunity {
+        lr_bgp::path::communities::ExtendedCommunity {
+            kind: self.kind,
+            subtype: self.subtype,
+            value: self.value,
+        }
+    }
 }
 
 /// One route-map match condition.
@@ -787,24 +803,35 @@ pub unsafe extern "C" fn lr_route_large_communities(
     )
 }
 
-/// Append one extended community (RFC 4360).
+/// Append one extended community (RFC 4360). `value` points to the
+/// six value octets in wire order; the kind byte picks their layout.
 ///
 /// # Safety
-/// `route` must be a live handle.
+/// `route` must be a live handle; `value` must point to 6 readable
+/// bytes.
 #[no_mangle]
 pub unsafe extern "C" fn lr_route_add_ext_community(
     route: lr_route_t,
     kind: u8,
     subtype: u8,
-    global: u32,
-    local: u16,
+    value: *const u8,
 ) -> i32 {
     guarded(
-        || {
+        || unsafe {
             let Some(r) = as_route(route) else { return -1 };
+            if value.is_null() {
+                set_last_error("lr_route_add_ext_community: value is NULL".into());
+                return LrError::Null as i32;
+            }
+            let mut raw = [0u8; 6];
+            raw.copy_from_slice(std::slice::from_raw_parts(value, 6));
             policy_bgp::add_ext_community(
                 r,
-                lr_bgp::path::communities::ExtendedCommunity::new(kind, subtype, global, local),
+                lr_bgp::path::communities::ExtendedCommunity {
+                    kind,
+                    subtype,
+                    value: raw,
+                },
             );
             0
         },
@@ -831,14 +858,7 @@ pub unsafe extern "C" fn lr_route_set_ext_communities(
             } else {
                 unsafe { std::slice::from_raw_parts(items, count) }.to_vec()
             };
-            let cs = raw
-                .into_iter()
-                .map(|e| {
-                    lr_bgp::path::communities::ExtendedCommunity::new(
-                        e.kind, e.subtype, e.global, e.local,
-                    )
-                })
-                .collect();
+            let cs = raw.into_iter().map(lr_ext_comm_t::into_ext).collect();
             policy_bgp::set_ext_communities(r, cs);
             0
         },
@@ -872,8 +892,7 @@ pub unsafe extern "C" fn lr_route_ext_communities(
                     *out.add(i) = lr_ext_comm_t {
                         kind: c.kind,
                         subtype: c.subtype,
-                        global: c.global,
-                        local: c.local,
+                        value: c.value,
                     }
                 };
             }

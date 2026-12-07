@@ -117,9 +117,11 @@ fn as_path_and_communities_round_trip() {
     assert_eq!(&got[..6], &triples);
     assert_eq!(&got[6..], &[1, 2, 3]);
 
-    // Extended communities.
+    // Extended communities: a four-octet-AS route target in the
+    // non-transitive spelling (kind 0x42), AS 64512, local 5 — the
+    // six value octets in wire order.
     assert_eq!(
-        unsafe { lr_route_add_ext_community(r, 0x42, 0x02, 64512, 5) },
+        unsafe { lr_route_add_ext_community(r, 0x42, 0x02, [0, 0, 0xFC, 0x00, 0, 5].as_ptr()) },
         0
     );
     let n = unsafe { lr_route_ext_communities(r, std::ptr::null_mut(), 0) };
@@ -127,8 +129,7 @@ fn as_path_and_communities_round_trip() {
     let mut got = [lr_ext_comm_t {
         kind: 0,
         subtype: 0,
-        global: 0,
-        local: 0,
+        value: [0; 6],
     }; 1];
     assert_eq!(
         unsafe { lr_route_ext_communities(r, got.as_mut_ptr(), 1) },
@@ -136,8 +137,7 @@ fn as_path_and_communities_round_trip() {
     );
     assert_eq!(got[0].kind, 0x42);
     assert_eq!(got[0].subtype, 0x02);
-    assert_eq!(got[0].global, 64512);
-    assert_eq!(got[0].local, 5);
+    assert_eq!(got[0].value, [0, 0, 0xFC, 0x00, 0, 5]);
 
     unsafe { lr_route_free(r) };
 }

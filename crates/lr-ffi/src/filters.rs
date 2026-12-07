@@ -36,6 +36,8 @@
 //! null checks, documented error codes. Callback pointers must stay
 //! valid for the duration of the `lr_filter_evaluate` call only.
 
+use lr_bgp::path::communities::ExtendedCommunity;
+
 use crate::error::{set_last_error, LR_ERR_PANIC};
 use crate::guarded;
 use crate::handle::lr_bytes_t;
@@ -414,11 +416,8 @@ impl FilterContext for RouteFilterContext {
             .map(|c| (c.global_admin, c.local_data1, c.local_data2))
             .collect()
     }
-    fn bgp_ext_communities(&self, route: &Route) -> Vec<(u8, u8, u32, u16)> {
+    fn bgp_ext_communities(&self, route: &Route) -> Vec<ExtendedCommunity> {
         lr_policy::bgp::ext_communities(route)
-            .into_iter()
-            .map(|c| (c.kind, c.subtype, c.global, c.local))
-            .collect()
     }
     fn bgp_origin(&self, route: &Route) -> Option<u8> {
         route
@@ -470,12 +469,8 @@ impl FilterContext for RouteFilterContext {
             .collect();
         lr_policy::bgp::set_large_communities(route, cs)
     }
-    fn set_bgp_ext_communities(&self, route: &mut Route, set: Vec<(u8, u8, u32, u16)>) {
-        let cs = set
-            .into_iter()
-            .map(|(k, s, g, l)| lr_bgp::path::communities::ExtendedCommunity::new(k, s, g, l))
-            .collect();
-        lr_policy::bgp::set_ext_communities(route, cs)
+    fn set_bgp_ext_communities(&self, route: &mut Route, set: Vec<ExtendedCommunity>) {
+        lr_policy::bgp::set_ext_communities(route, set)
     }
 }
 
@@ -575,7 +570,7 @@ impl FilterContext for FfiFilterContext<'_> {
             None => RouteFilterContext.bgp_large_communities(route),
         }
     }
-    fn bgp_ext_communities(&self, route: &Route) -> Vec<(u8, u8, u32, u16)> {
+    fn bgp_ext_communities(&self, route: &Route) -> Vec<ExtendedCommunity> {
         match self.table.bgp_ext_communities {
             Some(cb) => {
                 // Two-pass: probe, then read.
@@ -594,8 +589,7 @@ impl FilterContext for FfiFilterContext<'_> {
                     lr_ext_comm_t {
                         kind: 0,
                         subtype: 0,
-                        global: 0,
-                        local: 0,
+                        value: [0; 6],
                     };
                     n as usize
                 ];
@@ -611,9 +605,7 @@ impl FilterContext for FfiFilterContext<'_> {
                     return Vec::new();
                 }
                 out.truncate(written as usize);
-                out.into_iter()
-                    .map(|e| (e.kind, e.subtype, e.global, e.local))
-                    .collect()
+                out.into_iter().map(lr_ext_comm_t::into_ext).collect()
             }
             None => RouteFilterContext.bgp_ext_communities(route),
         }
@@ -740,16 +732,15 @@ impl FilterContext for FfiFilterContext<'_> {
             None => RouteFilterContext.set_bgp_large_communities(route, set),
         }
     }
-    fn set_bgp_ext_communities(&self, route: &mut Route, set: Vec<(u8, u8, u32, u16)>) {
+    fn set_bgp_ext_communities(&self, route: &mut Route, set: Vec<ExtendedCommunity>) {
         match self.table.set_bgp_ext_communities {
             Some(cb) => {
                 let items: Vec<lr_ext_comm_t> = set
                     .iter()
-                    .map(|(k, s, g, l)| lr_ext_comm_t {
-                        kind: *k,
-                        subtype: *s,
-                        global: *g,
-                        local: *l,
+                    .map(|c| lr_ext_comm_t {
+                        kind: c.kind,
+                        subtype: c.subtype,
+                        value: c.value,
                     })
                     .collect();
                 unsafe {

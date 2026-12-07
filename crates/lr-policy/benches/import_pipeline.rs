@@ -42,6 +42,7 @@
 //! the TOML→DSL migration lands.
 
 use criterion::{criterion_group, criterion_main, Criterion, Throughput};
+use lr_bgp::path::communities::ExtendedCommunity;
 use lr_core::addr::{Asn, Prefix};
 use lr_core::attr::{AttrTag, Attribute, Attributes};
 use lr_core::nlri::NlriFamily;
@@ -149,11 +150,11 @@ impl FilterContext for BenchCtx {
     fn bgp_large_communities(&self, _route: &Route) -> Vec<(u32, u32, u32)> {
         Vec::new()
     }
-    fn bgp_ext_communities(&self, _route: &Route) -> Vec<(u8, u8, u32, u16)> {
+    fn bgp_ext_communities(&self, _route: &Route) -> Vec<ExtendedCommunity> {
         Vec::new()
     }
     fn set_bgp_large_communities(&self, _route: &mut Route, _set: Vec<(u32, u32, u32)>) {}
-    fn set_bgp_ext_communities(&self, _route: &mut Route, _set: Vec<(u8, u8, u32, u16)>) {}
+    fn set_bgp_ext_communities(&self, _route: &mut Route, _set: Vec<ExtendedCommunity>) {}
 }
 
 /// Build a route for index `i` — distinct /24 in the 10/8 space,

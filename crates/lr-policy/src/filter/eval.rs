@@ -8,6 +8,7 @@
 
 use core::fmt;
 
+use lr_bgp::path::communities::ExtendedCommunity;
 use lr_core::addr::{Asn, IpAddr};
 use lr_core::rib::Route;
 
@@ -194,8 +195,8 @@ pub trait FilterContext {
     /// absent.
     fn bgp_large_communities(&self, route: &Route) -> Vec<(u32, u32, u32)>;
     /// BGP EXTENDED_COMMUNITIES (`bgp.ext_communities`, RFC 4360) as
-    /// raw `(type, subtype, global, local)` records; empty when absent.
-    fn bgp_ext_communities(&self, route: &Route) -> Vec<(u8, u8, u32, u16)>;
+    /// typed records; empty when absent.
+    fn bgp_ext_communities(&self, route: &Route) -> Vec<ExtendedCommunity>;
     /// BGP ORIGIN (`bgp.origin`): `0 = IGP`, `1 = EGP`, `2 = INCOMPLETE`.
     fn bgp_origin(&self, route: &Route) -> Option<u8>;
     /// BGP ATOMIC_AGGREGATE (`bgp.atomic_aggregate`, RFC 4271 §5.1.6):
@@ -561,7 +562,7 @@ pub trait FilterContext {
     fn set_bgp_large_communities(&self, route: &mut Route, set: Vec<(u32, u32, u32)>);
     /// Replace the whole EXTENDED_COMMUNITIES attribute (RFC 4360);
     /// an empty set drops it.
-    fn set_bgp_ext_communities(&self, route: &mut Route, set: Vec<(u8, u8, u32, u16)>);
+    fn set_bgp_ext_communities(&self, route: &mut Route, set: Vec<ExtendedCommunity>);
 }
 
 /// Internal control-flow signal — `Continue` keeps evaluating the
@@ -1784,7 +1785,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
         value: &Value,
         op: &str,
         span: Span,
-    ) -> Result<Vec<(u8, u8, u32, u16)>, EvalError> {
+    ) -> Result<Vec<ExtendedCommunity>, EvalError> {
         let mut out = Vec::new();
         let mut push_item = |it: &Value| -> Result<(), EvalError> {
             match it {
@@ -2418,7 +2419,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
                 }
                 let items = self.ext_communities_from_value(&args[0], method, span)?;
                 let cur = self.ctx.bgp_ext_communities(route);
-                let out: Vec<(u8, u8, u32, u16)> = match method {
+                let out: Vec<ExtendedCommunity> = match method {
                     "add" => {
                         let mut out = cur;
                         for c in items {
@@ -2843,7 +2844,7 @@ fn apply_set_op(
             Ok(Value::LargeCommunities(out))
         }
         Value::ExtCommunities(cs) => {
-            let out: Vec<(u8, u8, u32, u16)> = cs
+            let out: Vec<ExtendedCommunity> = cs
                 .iter()
                 .filter(|c| {
                     let m = items.iter().any(|p| match p {
