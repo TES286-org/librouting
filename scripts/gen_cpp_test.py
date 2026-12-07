@@ -146,6 +146,14 @@ def test_consumed_handle_is_passed_by_release():
     assert "h.get()" not in text, text
 
 
+def test_consumed_set_matches_the_generated_abi():
+    # A typo or a rename in the C ABI must not silently drop a function
+    # back to `get()`; keep the hand-maintained set honest.
+    abi = json.loads(m.ABI.read_text(encoding="utf-8"))
+    names = {f["name"] for fs in abi["by_handle"].values() for f in fs}
+    assert m.CONSUMED_FIRST_HANDLE <= names, m.CONSUMED_FIRST_HANDLE - names
+
+
 def test_borrowed_handle_is_passed_by_get():
     abi = sample_abi()
     f = {
