@@ -55,7 +55,7 @@ optional edges the diagram omits.
 | `lr-peer-health` | `lr-core` |
 | `lr-bfd` | `lr-core` |
 | `lr-ldp` | `lr-core` |
-| `lr-rib` | `lr-core` |
+| `lr-rib` | `lr-core`, `lr-bgp` |
 | `lr-bgp` | `lr-core`, `lr-mpls` (`labeled_unicast`) |
 | `lr-babel` | `lr-core` |
 | `lr-ospf` | `lr-core` |
