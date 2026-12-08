@@ -331,6 +331,28 @@ fn decode_body(kind: u8, body: &[u8], rx_v4_add_path: bool) -> Result<BgpMessage
     }
 }
 
+/// An OPEN whose body cannot hold the fixed header (RFC 4271 §4.1:
+/// 10 octets) is a message whose declared Length sits below the
+/// 29-octet OPEN minimum. RFC 4271 §6.1: "if the Length field of an
+/// OPEN message is less than the minimum length of the OPEN message
+/// … the Error Subcode MUST be set to Bad Message Length. The Data
+/// field MUST contain the erroneous Length field." FRR's
+/// `bgp_open_receive` sends the same Header/Bad-Msg-Length form with
+/// the two-octet length in the Data field.
+fn open_header_length_error(body_len: usize) -> BgpError {
+    let declared = (body_len + BgpHeader::LEN) as u16;
+    BgpError::Notification(BgpNotification::new(
+        crate::error::BgpErrorCode::Header as u8,
+        crate::error::BgpHeaderErrorSubcode::BadMessageLength as u8,
+        declared.to_be_bytes().to_vec(),
+    ))
+}
+
+/// An OPEN whose optional-parameters region is internally inconsistent
+/// (a declared extent running past the message, or a parameter header
+/// or value overrunning the region) is an OPEN Message Error
+/// (RFC 4271 §6.2); subcode 8 is an unregistered diagnostic value
+/// lr uses for the shape — the session dies either way.
 fn bad_open_length() -> BgpError {
     BgpError::Notification(BgpNotification::new(
         crate::error::BgpErrorCode::Open as u8,
@@ -341,7 +363,7 @@ fn bad_open_length() -> BgpError {
 
 fn decode_open(body: &[u8]) -> Result<Open, BgpError> {
     if body.len() < 10 {
-        return Err(bad_open_length());
+        return Err(open_header_length_error(body.len()));
     }
     let version = body[0];
     let my_as = lr_core::addr::Asn(u16::from_be_bytes([body[1], body[2]]) as u32);
