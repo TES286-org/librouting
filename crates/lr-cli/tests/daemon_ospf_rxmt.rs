@@ -89,7 +89,11 @@ fn config_check_accepts_ospf_rxmt_interval_key() {
     ));
     std::fs::write(
         &path,
-        "ospf {\n\
+        "protocol \"ospf\";\n\
+             bgp {\n\
+             router_id \"192.0.2.1\";\n\
+             }\n\
+             ospf {\n\
              rxmt_interval 8;\n\
              }\n\
              ospf {\n\
@@ -141,7 +145,11 @@ fn config_check_accepts_ospf_retransmit_interval_alias() {
     ));
     std::fs::write(
         &path,
-        "ospf {\n\
+        "protocol \"ospf\";\n\
+             bgp {\n\
+             router_id \"192.0.2.1\";\n\
+             }\n\
+             ospf {\n\
              retransmit_interval 8;\n\
              }\n\
              ospf {\n\
@@ -189,7 +197,11 @@ fn config_check_rejects_ospf_rxmt_interval_zero() {
     ));
     std::fs::write(
         &path,
-        "ospf {\n\
+        "protocol \"ospf\";\n\
+             bgp {\n\
+             router_id \"192.0.2.1\";\n\
+             }\n\
+             ospf {\n\
              rxmt_interval 0;\n\
              }\n",
     )
