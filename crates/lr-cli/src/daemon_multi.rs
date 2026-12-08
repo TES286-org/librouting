@@ -319,7 +319,10 @@ pub(crate) fn run_multi_daemon(cfg: &DaemonConfig, rid: RouterId, set: &[String]
             // multi-protocol daemon is a per-engine reload tracked
             // as future work. The BGP engine continues to honour
             // the `[damping]` block it was started with; the
-            // supervisor's SIGHUP does not change it.
+            // supervisor's SIGHUP does not change it. The engine's
+            // reload closure reports the un-applied change (a
+            // restart-required note) so the operator is not left
+            // inferring why the fresh block has no effect.
             move || {
                 // The engines registered their reload closures on the
                 // shared runtime (the BGP engine's peer-set reload:

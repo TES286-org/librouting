@@ -1266,18 +1266,25 @@ impl BgpReloadContext {
                 // peer with `soft_reconfig_inbound` re-imports from
                 // its pre-policy snapshot; every other peer gets an
                 // RFC 2918 ROUTE-REFRESH so the peer re-advertises
-                // through the fresh filter.
+                // through the fresh filter. A session that can do
+                // neither (no refresh capability negotiated, no
+                // pre-policy slice retained) keeps its Adj-RIB-In
+                // under the old policy — named in the report rather
+                // than silently absorbed.
                 let mut reconfigured = 0;
                 let mut refreshed = 0;
+                let mut stuck = 0;
                 {
                     let mut r = self.router.write().unwrap();
                     let registry = self.registry.read().unwrap();
                     for entry in registry.iter() {
                         let soft = entry.spec.soft_reconfig_inbound.unwrap_or(false);
+                        let mut session_reapplied = false;
                         for hh in [Some(entry.handle), entry.handle_in].into_iter().flatten() {
                             if soft {
                                 if r.soft_reconfig_inbound(hh).is_ok_and(|n| n > 0) {
                                     reconfigured += 1;
+                                    session_reapplied = true;
                                 }
                             } else {
                                 // RFC 2918 refresh, one request per
@@ -1296,16 +1303,57 @@ impl BgpReloadContext {
                                 }
                                 if any {
                                     refreshed += 1;
+                                    session_reapplied = true;
                                 }
+                            }
+                        }
+                        if !soft && !session_reapplied {
+                            // Only the no-soft path can be genuinely
+                            // stuck: with soft reconfiguration the
+                            // re-import runs unconditionally, so a zero
+                            // count means an empty Adj-RIB-In (nothing
+                            // to re-apply — the fresh policy governs
+                            // everything the peer sends next).
+                            stuck += 1;
+                        }
+                    }
+                }
+                // Re-apply the egress policy too, FRR `clear soft out`
+                // semantics: re-derive each online session's
+                // Adj-RIB-Out from the Loc-RIB through the fresh
+                // export pipeline — the prior advertisements a
+                // tightened policy no longer permits are withdrawn,
+                // and locally originated routes (which never sat in an
+                // Adj-RIB-In, so the inbound pass above cannot reach
+                // them) follow the fresh policy immediately instead of
+                // riding whatever the next unrelated Loc-RIB change
+                // re-runs. Needs no negotiation with the peer — the
+                // sender owns its Adj-RIB-Out.
+                let mut re_exported = 0;
+                {
+                    let mut r = self.router.write().unwrap();
+                    let registry = self.registry.read().unwrap();
+                    for entry in registry.iter() {
+                        for hh in [Some(entry.handle), entry.handle_in].into_iter().flatten() {
+                            if r.soft_reconfig_outbound(hh).is_ok_and(|n| n > 0) {
+                                re_exported += 1;
                             }
                         }
                     }
                 }
                 lines.push(format!(
                     "reload: policy recompiled ({} session(s) soft-reconfigured, \
-                     {} route-refreshed)",
-                    reconfigured, refreshed
+                     {} route-refreshed, {} re-exported)",
+                    reconfigured, refreshed, re_exported
                 ));
+                if stuck > 0 {
+                    lines.push(format!(
+                        "reload: {stuck} session(s) could not re-apply the inbound policy — \
+                         no RFC 2918 route-refresh negotiated and soft-reconfig-inbound not \
+                         enabled; their Adj-RIB-In follows the old policy until the peer \
+                         re-advertises or the session restarts"
+                    ));
+                }
             }
         }
 

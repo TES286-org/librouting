@@ -8131,3 +8131,72 @@ fn route_gaining_no_advertise_is_withdrawn_from_the_neighbor() {
     // does not remove it from A's own RIB.
     assert_eq!(a.rib_len(), 1);
 }
+
+/// A pure egress-policy change re-runs the export pipeline for the
+/// online session: the prior advertisements a fresh policy no longer
+/// permits are withdrawn, and the Loc-RIB route itself stays. Without
+/// the outbound pass a tightened export filter left the old
+/// advertisement in the session's Adj-RIB-Out until an unrelated
+/// Loc-RIB change re-ran the pipeline for that prefix.
+#[test]
+fn soft_reconfig_outbound_reapplies_the_egress_policy() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    struct DenyWhenFlagged(std::sync::Arc<AtomicBool>);
+    impl lr_policy::hooks::ExportHook for DenyWhenFlagged {
+        fn name(&self) -> &str {
+            "deny-when-flagged"
+        }
+        fn on_export(&self, _route: &mut Route) -> HookVerdict {
+            if self.0.load(Ordering::Relaxed) {
+                HookVerdict::Drop
+            } else {
+                HookVerdict::Keep
+            }
+        }
+    }
+    let (mut a, a_b, a_c, mut b, b_a, mut c, c_a) = ebgp_chain();
+    let shared = std::sync::Arc::new(AtomicBool::new(false));
+    a.hooks_mut()
+        .export
+        .push(Box::new(DenyWhenFlagged(std::sync::Arc::clone(&shared))));
+    // Drain the establishment residue (the EoR marker of the empty
+    // Loc-RIB) so only real advertisements remain in the drains below.
+    let _ = a.drain_output(a_c);
+
+    // The permissive policy first: C learns the relayed route.
+    b.originate(
+        Prefix::new_v4([198, 51, 100, 0], 24),
+        Some(IpAddr::V4([192, 0, 2, 10])),
+    );
+    let advertisement = b.drain_output(b_a);
+    a.feed_input(a_b, &advertisement).unwrap();
+    let relayed = a.drain_output(a_c);
+    assert!(!relayed.is_empty());
+    c.feed_input(c_a, &relayed).unwrap();
+    assert_eq!(c.rib_len(), 1, "C holds the route under the old policy");
+
+    // Fresh policy denies everything on export. Nothing in A's Loc-RIB
+    // changes, so without the outbound re-run the Adj-RIB-Out would
+    // keep serving the old advertisement.
+    shared.store(true, Ordering::Relaxed);
+    let n = a.soft_reconfig_outbound(a_c).unwrap();
+    assert_eq!(n, 0, "the deny-all export re-advertises nothing");
+    let withdrawal = a.drain_output(a_c);
+    assert!(
+        !withdrawal.is_empty(),
+        "the outbound pass must withdraw the now-denied advertisement"
+    );
+    c.feed_input(c_a, &withdrawal).unwrap();
+    assert_eq!(c.rib_len(), 0, "C loses the route under the fresh policy");
+    assert_eq!(a.rib_len(), 1, "A keeps the route in its Loc-RIB");
+
+    // Un-denying and re-running re-advertises it again: the pass is a
+    // full re-derivation, not a one-way teardown.
+    shared.store(false, Ordering::Relaxed);
+    let n = a.soft_reconfig_outbound(a_c).unwrap();
+    assert_eq!(n, 1, "one route re-advertised");
+    let re = a.drain_output(a_c);
+    assert!(!re.is_empty());
+    c.feed_input(c_a, &re).unwrap();
+    assert_eq!(c.rib_len(), 1, "C holds the route again");
+}

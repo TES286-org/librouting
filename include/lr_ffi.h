@@ -6778,10 +6778,25 @@ int32_t lr_bfd_session_set_keyed_auth(lr_bfd_session_t s, lr_bfd_keyed_auth_t au
 
 uint8_t lr_bfd_session_keyed_auth_present(lr_bfd_session_t s);
 
+/**
+ * Change a session's timer parameters at runtime, RFC 5880 §6.8.3:
+ * `desired_min_tx` / `required_min_rx` are microseconds; an
+ * interval change while Up is confirmed through the §6.5
+ * Poll/Final sequence. `detect_mult` is the new detection
+ * multiplier — not a negotiated interval, so it never initiates a
+ * Poll sequence on its own: the next packet this session transmits
+ * carries it (§6.8.4), and the peer's detection time follows from
+ * the packet it holds last. Zero is clamped to one.
+ *
+ * Events the re-point produced (state changes, outbound queue
+ * activity) are written to `out_array` / `out_count` in the
+ * ownership shape every event-array entry point uses.
+ */
 int32_t lr_bfd_session_update_timers(lr_bfd_session_t s,
                                      uint64_t now_ms,
                                      uint32_t desired_min_tx,
                                      uint32_t required_min_rx,
+                                     uint8_t detect_mult,
                                      lr_bfd_session_event_t **out_array,
                                      uintptr_t *out_count);
 

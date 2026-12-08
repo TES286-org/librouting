@@ -2878,8 +2878,8 @@ func (x *BfdSession) KeyedAuthPresent() (uint8, error) {
 	return uint8(res), nil
 }
 
-func (x *BfdSession) UpdateTimers(now_ms uint64, desired_min_tx uint32, required_min_rx uint32, out_array **C.lr_bfd_session_event_t, out_count *C.uintptr_t) (int32, error) {
-	rc := C.lr_bfd_session_update_timers(x.ptr, C.uint64_t(now_ms), C.uint32_t(desired_min_tx), C.uint32_t(required_min_rx), out_array, out_count)
+func (x *BfdSession) UpdateTimers(now_ms uint64, desired_min_tx uint32, required_min_rx uint32, detect_mult uint8, out_array **C.lr_bfd_session_event_t, out_count *C.uintptr_t) (int32, error) {
+	rc := C.lr_bfd_session_update_timers(x.ptr, C.uint64_t(now_ms), C.uint32_t(desired_min_tx), C.uint32_t(required_min_rx), C.uint8_t(detect_mult), out_array, out_count)
 	if rc < 0 {
 		return 0, fmt.Errorf("lr_bfd_session_update_timers: %s", LastError())
 	}

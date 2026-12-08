@@ -37,7 +37,10 @@ let outbound = session.drain_outgoing();
 let events = session.tick(Instant::from_millis(200));
 
 // Change the intervals while Up: Poll/Final confirmation (§6.5).
-let events = session.update_timers(Instant::from_millis(200), 200_000, 200_000);
+// The detect multiplier rides along and takes effect without a
+// Poll sequence (§6.8.4: the peer derives its detection time from
+// each packet's Detect Mult field).
+let events = session.update_timers(Instant::from_millis(200), 200_000, 200_000, 3);
 ```
 
 `feed_bytes` and `tick` return `Vec<BfdSessionEvent>`:
@@ -52,7 +55,10 @@ transmit interval is `max(desired tx, peer required rx)` (§6.8.7)
 jittered down by 0-25% and floored at one second while the session is
 not Up (§6.8.3). `tx_interval_us()` exposes the current value for
 diagnostics. An interval change while Up goes through Poll/Final
-confirmation via `update_timers(now, desired_tx_us, required_rx_us)`.
+confirmation via `update_timers(now, desired_tx_us,
+required_rx_us, detect_mult)`; the multiplier itself is not a
+negotiated interval — the next packet carries it and the peer's
+detection time follows from the packet it holds last (§6.8.4).
 
 The sockets. One shared receive socket demultiplexes every session by
 the Your Discriminator in the packet; each session transmits from its

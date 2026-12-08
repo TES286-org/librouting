@@ -373,10 +373,17 @@ impl<'a> Parser<'a> {
         tok
     }
 
-    /// Diagnostics location of the current cursor.
+    /// Diagnostics location of the current cursor. At the end of the
+    /// frame (an unexpected-EOF diagnostic) the last token's line is
+    /// the closest statement to name.
     fn where_(&self) -> String {
         let frame = self.frame();
-        let line = frame.toks.get(frame.pos).map(|t| t.line).unwrap_or(1);
+        let line = frame
+            .toks
+            .get(frame.pos)
+            .map(|t| t.line)
+            .or_else(|| frame.toks.last().map(|t| t.line))
+            .unwrap_or(1);
         format!("{}:{}", self.files[frame.file_id], line)
     }
 
@@ -628,9 +635,10 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    /// Parse `name [identity] { … }` and lower it. The name token is
-    /// still under the cursor when called.
+    /// `name [identity] { … }` — `name` is still under the cursor
+    /// when called.
     fn parse_block(&mut self, parent: &str, name: &str) -> Result<(), String> {
+        let header_line = self.peek().map(|t| t.line).unwrap_or(1);
         let def = block_def(parent, name).ok_or_else(|| {
             if parent.is_empty() {
                 self.err(format!(
@@ -689,7 +697,7 @@ impl<'a> Parser<'a> {
                     // Identity sugar: `peer "core-1"` behaves exactly
                     // like `name "core-1";` as the first statement.
                     let section = def.section.to_string();
-                    self.apply(&section, id_key, &value)?;
+                    self.apply(&section, id_key, &value, header_line)?;
                 }
             }
             Entry::Filter => unreachable!("handled above"),
@@ -778,9 +786,9 @@ impl<'a> Parser<'a> {
         let body = self.frame().src[open.offset + 1..close_offset].to_string();
         self.enter_array("filter", "filter")?;
         if let Some(name) = identity {
-            self.apply("filter", "name", &name)?;
+            self.apply("filter", "name", &name, open.line)?;
         }
-        self.apply("filter", "body", &escape_string(&body))?;
+        self.apply("filter", "body", &escape_string(&body), open.line)?;
         Ok(())
     }
 
@@ -842,6 +850,7 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_key_stmt(&mut self, key: &str) -> Result<(), String> {
+        let stmt_line = self.peek().map(|t| t.line).unwrap_or(1);
         self.bump(); // the key ident
         let value = self.parse_value()?;
         if !matches!(self.peek().map(|t| &t.kind), Some(TokKind::Semi)) {
@@ -857,17 +866,17 @@ impl<'a> Parser<'a> {
             other => render_value(&other)
                 .ok_or_else(|| self.err("array values must be strings or bare words"))?,
         };
-        self.apply(&section, key, &lowered)
+        self.apply(&section, key, &lowered, stmt_line)
     }
 
     /// Hand one `(section, key, value)` triple to the shared dispatch.
-    /// `line` is converted to the 0-based convention
-    /// `apply_config_key` reports from.
-    fn apply(&mut self, section: &str, key: &str, value: &str) -> Result<(), String> {
-        let line = self
-            .peek()
-            .map(|t| t.line)
-            .unwrap_or_else(|| self.frame().toks.last().map(|t| t.line).unwrap_or(1));
+    /// `line` is the 1-based source line of the statement the triple
+    /// came from — the key token's line (captured before the parser
+    /// consumed the statement) so the diagnostic names the statement
+    /// that carries the problem, not whatever follows it. It is
+    /// converted to the 0-based convention `apply_config_key`
+    /// reports from.
+    fn apply(&mut self, section: &str, key: &str, value: &str, line: usize) -> Result<(), String> {
         let file = self.files[self.frame().file_id].clone();
         apply_config_key(self.cfg, section, key, value, line.saturating_sub(1))
             .map_err(|e| format!("{file}:{line}: {e}"))

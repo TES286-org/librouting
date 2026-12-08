@@ -1812,6 +1812,41 @@ impl DefaultRouter {
         Ok(count)
     }
 
+    /// FRR `clear ip bgp * soft out`: re-run the full egress
+    /// pipeline — the RFC 8212 export posture, the well-known
+    /// community gates, the non-transitive stripping, the export
+    /// hook chain and the originator stamping — for every family
+    /// session `h` carries, against the current Loc-RIB. Routes the
+    /// fresh policy no longer permits are withdrawn; the ones it
+    /// permits are re-advertised with the fresh attributes. Unlike
+    /// [`Self::soft_reconfig_inbound`] this needs no negotiation with
+    /// the peer: the sender re-derives its own Adj-RIB-Out.
+    ///
+    /// Locally originated routes (which never passed an Adj-RIB-In)
+    /// are covered by the pass — a tightened export policy stops
+    /// announcing them here instead of waiting for an unrelated
+    /// Loc-RIB change to re-run the pipeline for that prefix.
+    ///
+    /// Returns the number of routes re-advertised. `Err` when the
+    /// session is not a known BGP peer.
+    pub fn soft_reconfig_outbound(&mut self, h: SessionHandle) -> Result<usize, String> {
+        let families: Vec<NlriFamily> = match self.sessions.get(&h.0) {
+            Some(SessionState::Bgp { peer, .. }) => peer.config().mp_families.clone(),
+            _ => return Err(format!("BGP session {} not found", h.0)),
+        };
+        let mut re_advertised = 0;
+        for family in families {
+            re_advertised += self.reannounce_to_session(h.0, family, false);
+        }
+        if re_advertised > 0 {
+            self.pending_events.push(RouterEvent::Log(format!(
+                "session {}: soft reconfiguration outbound — re-advertised {} routes",
+                h.0, re_advertised
+            )));
+        }
+        Ok(re_advertised)
+    }
+
     /// Return the **pre-policy** Adj-RIB-In snapshot for `h` — the
     /// raw received routes (before the safety net or import hook
     /// chain ran), retained only when `soft_reconfig_inbound` is on
@@ -4069,7 +4104,13 @@ impl DefaultRouter {
     /// This intentionally re-runs export hooks rather than replaying cached
     /// bytes so a policy update is reflected immediately. Entries no longer
     /// permitted by policy are withdrawn before the refreshed advertisements.
-    fn reannounce_to_session(&mut self, session: u64, family: NlriFamily, initial_dump: bool) {
+    /// Returns the number of routes the pass re-advertised.
+    fn reannounce_to_session(
+        &mut self,
+        session: u64,
+        family: NlriFamily,
+        initial_dump: bool,
+    ) -> usize {
         let origin = RouteOrigin {
             proto: 0,
             peer: session,
@@ -4151,7 +4192,7 @@ impl DefaultRouter {
         // table and a steady-state re-export emit the same attributes.
         let Some(SessionState::Bgp { peer, .. }) = self.sessions.get(&session) else {
             self.hooks = hooks;
-            return;
+            return 0;
         };
         let snapshot: Vec<Vec<Route>> = snapshot
             .into_iter()
@@ -4198,7 +4239,7 @@ impl DefaultRouter {
         if let Some(SessionState::Bgp { peer, conn, .. }) = self.sessions.get_mut(&session) {
             if !peer.is_established() {
                 self.hooks = hooks;
-                return;
+                return 0;
             }
             // RFC 7313 brackets the refreshed table with BoRR/EoRR when
             // negotiated. Older RFC 2918 peers receive the same UPDATE delta
@@ -4239,11 +4280,13 @@ impl DefaultRouter {
             }
         }
         self.hooks = hooks;
+        let re_advertised = advertised.len();
         for route in advertised {
             self.adj_rib_out.advertise(origin, &route, route.path_id);
             self.pending_events
                 .push(RouterEvent::PrefixAdvertised(route.key.prefix));
         }
+        re_advertised
     }
 
     /// Withdraw specific advertised paths of one prefix. Withdrawals are

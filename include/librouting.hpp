@@ -11988,8 +11988,8 @@ inline std::uint8_t keyed_auth_present(BfdSessionHandle const& h) {
     return lr_bfd_session_keyed_auth_present(h.get());
 }
 
-inline std::int32_t update_timers(BfdSessionHandle const& h, std::uint64_t now_ms, std::uint32_t desired_min_tx, std::uint32_t required_min_rx, lr_bfd_session_event_t ** out_array, std::uintptr_t* out_count) {
-    std::int32_t rc = lr_bfd_session_update_timers(h.get(), now_ms, desired_min_tx, required_min_rx, out_array, out_count);
+inline std::int32_t update_timers(BfdSessionHandle const& h, std::uint64_t now_ms, std::uint32_t desired_min_tx, std::uint32_t required_min_rx, std::uint8_t detect_mult, lr_bfd_session_event_t ** out_array, std::uintptr_t* out_count) {
+    std::int32_t rc = lr_bfd_session_update_timers(h.get(), now_ms, desired_min_tx, required_min_rx, detect_mult, out_array, out_count);
     if (rc < 0) throw Error(std::string("lr_bfd_session_update_timers failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
     return rc;
 }

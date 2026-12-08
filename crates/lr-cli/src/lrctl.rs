@@ -1041,6 +1041,15 @@ fn read_reply_silence(
                     if until_eof {
                         return Err("read: timed out before the route dump ended".into());
                     }
+                    // A short command that never produced a byte is a
+                    // hung daemon, not an empty reply: report the
+                    // timeout so the caller's exit code reflects it.
+                    // (A reply already in `body` ends the read above —
+                    // the daemon answers short commands in one write,
+                    // so a received slice is the whole reply.)
+                    if body.is_empty() {
+                        return Err("read: timed out before the daemon replied".into());
+                    }
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(20));
@@ -1856,8 +1865,10 @@ mod route_output_tests {
     /// A dump whose producer stays silent past the budget fails with
     /// the dump-timeout error (rather than silently swallowing the
     /// already-received slice); a short command in the same shape
-    /// completes with the partial body instead. Exercises the budget
-    /// through [`super::read_reply_silence`] with a millisecond-scale
+    /// completes with the partial body instead — but a short command
+    /// that never sees a byte at all fails with its own timeout error
+    /// rather than an empty `Ok`. Exercises the budgets through
+    /// [`super::read_reply_silence`] with a millisecond-scale
     /// deadline so the test does not wait the real budgets out.
     #[cfg(any(unix, windows))]
     #[test]
@@ -1901,6 +1912,19 @@ mod route_output_tests {
             super::read_reply_silence(answered, false, Duration::from_millis(40)).unwrap(),
             "ok\n",
             "a short command completes on the first WouldBlock after data"
+        );
+
+        /// Never yields a chunk — the daemon hung before answering.
+        struct Silent;
+        impl Read for Silent {
+            fn read(&mut self, _buffer: &mut [u8]) -> io::Result<usize> {
+                Err(io::ErrorKind::WouldBlock.into())
+            }
+        }
+        assert_eq!(
+            super::read_reply_silence(Silent, false, Duration::from_millis(40)),
+            Err("read: timed out before the daemon replied".to_string()),
+            "a short command that never sees a byte fails loudly"
         );
     }
 

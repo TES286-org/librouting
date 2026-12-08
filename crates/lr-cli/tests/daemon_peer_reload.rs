@@ -349,12 +349,25 @@ fn sighup_swaps_import_filter_without_session_bounce() {
     // Swap the filter body to accept; the session must NOT bounce.
     write_conf("accept;");
     a.signal(SIGHUP);
-    let after = wait_log_all(&a.log, &["reload: policy recompiled", "route-refreshed"]);
+    let after = wait_log_all(
+        &a.log,
+        &[
+            "reload: policy recompiled",
+            "route-refreshed",
+            "re-exported",
+        ],
+    );
     wait_log_all(&a.log, &["route installed 198.51.100.0/24"]);
     let establishments_after = after.matches("→ Established").count();
     assert_eq!(
         establishments_before, establishments_after,
         "a policy-only reload must not re-establish the session; log:\n{after}"
+    );
+    // The peer negotiated route refresh, so the reload report must not
+    // carry the could-not-reapply inbound warning.
+    assert!(
+        !after.contains("could not re-apply the inbound policy"),
+        "a refresh-capable peer must not be reported stuck; log:\n{after}"
     );
 
     let _ = std::fs::remove_dir_all(&dir);

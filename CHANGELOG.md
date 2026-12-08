@@ -17,6 +17,86 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — peer FQDN and Software Version strings refuse control
+characters (issue #101)
+
+The FQDN (code 73) and Software Version (code 75) decoders validated
+only UTF-8 and the length fields, and the daemon rendered both strings
+verbatim into `lrctl show sessions detail` lines. A peer that
+advertised a hostname of `edge-1\nerror: session down` forged output
+lines — and any line starting with `error:` flips `lrctl`'s exit code,
+so the peer controlled the operator's tooling. An ESC in either string
+opened an ANSI escape sequence in the terminal view. Both decoders
+refuse a value whose string carries a control character (Unicode `Cc`)
+at the decode boundary, the same posture as the invalid-UTF-8 refusal;
+the FFI inspection surface inherits the guarantee.
+
+### Fixed — a policy reload re-runs the egress pipeline for the online
+sessions (issue #101)
+
+A policy swap re-applied only the inbound side — soft reconfiguration
+or an RFC 2918 ROUTE-REFRESH — so a pure export-policy tightening left
+every prior advertisement in the online sessions' Adj-RIB-Out until an
+unrelated Loc-RIB change re-ran that prefix, and locally originated
+routes (which never sit in an Adj-RIB-In) kept flowing under the old
+filter indefinitely. `DefaultRouter::soft_reconfig_outbound` re-derives
+a session's Adj-RIB-Out from the Loc-RIB through the full export
+pipeline — FRR `clear ip bgp * soft out` semantics — withdrawing the
+advertisements the fresh policy no longer permits, with no peer
+negotiation needed. The reload runs it for every online session and
+reports the count. Sessions whose inbound policy could not be re-applied
+at all (no route-refresh capability, no retained pre-policy slice) are
+named in the reload report instead of being silently absorbed.
+
+### Fixed — the BFD detect multiplier rides the timer re-point to live
+sessions (issue #101)
+
+`BfdSession::update_timers` carried only the two intervals, so a
+re-point that changed the `[bfd]` multiplier updated the supervisor's
+stored triple (which new sessions start from) but no live session —
+every established session kept transmitting the multiplier it was built
+with while the reload log reported the new value. The multiplier is not
+a negotiated interval: RFC 5880 §6.8.4 derives the peer's detection
+time from the Detect Mult field of each received packet, so the new
+value rides the next packet and never initiates a §6.8.3 Poll sequence
+on its own. `lr_bfd_session_update_timers` gains the parameter and a
+header doc; the Go, Python and C++ bindings follow the new signature.
+
+### Fixed — an lrctl short command that times out unanswered exits
+non-zero (issue #101)
+
+`read_reply_silence` broke out of its loop on the timeout of a short
+command and returned the buffer as success — an empty buffer became
+`Ok("")`, which `proxy` printed as nothing and exited 0. A daemon whose
+API thread wedged before repaying the round trip therefore failed
+silently. The empty-body timeout now fails with its own error so the
+`Err` arm exits 1; a reply that already arrived still ends the read,
+and a route dump keeps its dump-timeout error.
+
+### Fixed — DSL statement diagnostics carry the statement's own line
+(issue #101)
+
+The parser attributed a `key value;` diagnostic to the line of the
+token sitting after the semicolon — `peek()` runs after the statement
+is consumed — so an error or warning for the second statement of a
+multi-line file named the third line, and a statement at end of file
+fell back to line 1. The key statement anchors on its key token's line,
+the block-identity sugar (`peer "core-1" { … }`) on the block header,
+and the filter name/body on the block's opening brace. The
+`line N: unknown key` warning records now name the offending statement.
+
+### Fixed — a multi-protocol reload reports an un-applied `[damping]`
+change (issue #101)
+
+The multi-protocol supervisor passes no damping handle into its reload,
+so a SIGHUP that changed the `[damping]` block completed its report
+without a word about it — the BGP engine kept running the damping table
+it started with and the operator had to infer why the fresh block had
+no effect. The embedded engine's reload closure appends a
+restart-required line whenever the fresh `[damping]` block differs
+from the one the engine actually runs, so the reload output names the
+limitation instead of hiding it.
+
 ### Fixed — OSPF crypto-auth anti-replay records are per sending
 neighbour (issue #101)
 

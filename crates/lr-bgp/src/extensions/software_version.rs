@@ -56,8 +56,10 @@ pub fn peer_offered(peer_caps: &[Capability]) -> bool {
 
 /// The peer's advertised version string, decoded from its OPEN
 /// capability. Returns `None` when the peer did not advertise the
-/// capability or its value is malformed (empty, or not valid
-/// UTF-8 after the detected draft encoding is stripped).
+/// capability or its value is malformed (empty, not valid UTF-8
+/// after the detected draft encoding is stripped, or carrying a
+/// control character — the string is rendered into operator
+/// output, so the decoder refuses injection-shaped values).
 pub fn peer_software_version(peer_caps: &[Capability]) -> Option<String> {
     peer_caps
         .iter()
