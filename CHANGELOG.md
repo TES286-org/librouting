@@ -17,6 +17,21 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the OSPF interface MTU reads the host-endian ifreq word
+(issue #101)
+
+`OspfV2Transport::mtu` and `OspfV6Transport::mtu` decoded the
+`SIOCGIFMTU` result with a two-byte `from_le_bytes` read, but
+`ifru_mtu` is a host-endian C `int` occupying all four bytes. On the
+big-endian target (s390x) the read returned 0 for every real
+interface MTU, and the 576 floor then silently rewrote the DBD
+interface MTU to 576 — RFC 2328 §10.6 peers that compare the field
+(BIRD enforces equality) refused the adjacency. The decode now reads
+the full word with `from_ne_bytes` through the shared `ifreq_mtu`
+helper, clamped into the two-byte DBD field's range, and unit tests
+pin the host-endianness round-trip, the old two-byte read's zero on
+big-endian bytes, and the 576 / u16::MAX bounds.
+
 ### Fixed — peer FQDN and Software Version strings refuse control
 characters (issue #101)
 
