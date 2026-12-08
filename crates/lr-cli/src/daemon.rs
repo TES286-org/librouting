@@ -2773,7 +2773,7 @@ fn run_bgp_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHost>) -
                 let lines = ctx.reload_peers(fresh)?;
                 let mut out = lines;
                 if embedded_reload_note {
-                    let mut applied = damping_at_start.lock().unwrap();
+                    let applied = damping_at_start.lock().unwrap();
                     if *applied != fresh.damping {
                         out.push(
                             "reload: [damping] changed but the multi-protocol daemon keeps the \
