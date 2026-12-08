@@ -36,7 +36,10 @@ pub fn peer_offered(peer_caps: &[Capability]) -> bool {
 /// The peer's advertised `(hostname, domain)` pair, decoded from
 /// its OPEN capability. Returns `None` when the peer did not
 /// advertise the capability or its value is malformed (length
-/// fields do not add up, or either string is not valid UTF-8).
+/// fields do not add up, either string is not valid UTF-8, or
+/// either string carries a control character — the pair is
+/// rendered into operator output, so the decoder refuses
+/// injection-shaped values).
 pub fn peer_fqdn(peer_caps: &[Capability]) -> Option<(String, String)> {
     peer_caps
         .iter()

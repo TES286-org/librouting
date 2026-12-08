@@ -225,10 +225,12 @@ impl Capability {
     }
 
     /// Decode the FQDN capability into `(hostname, domain)` UTF-8
-    /// strings. Returns `None` when the lengths do not add up, or
-    /// when either string is not valid UTF-8 (the draft specifies
+    /// strings. Returns `None` when the lengths do not add up, when
+    /// either string is not valid UTF-8 (the draft specifies
     /// UTF-8; a peer that ships bytes that are not UTF-8 is in
-    /// violation and the capability is refused).
+    /// violation and the capability is refused), or when either
+    /// string contains a control character — see
+    /// [`display_line_safe`].
     pub fn as_fqdn(&self) -> Option<(String, String)> {
         if self.code != CapabilityCode::Fqdn {
             return None;
@@ -247,6 +249,9 @@ impl Capability {
             return None;
         }
         let domain = core::str::from_utf8(&bytes[2 + hlen..]).ok()?;
+        if !display_line_safe(hostname) || !display_line_safe(domain) {
+            return None;
+        }
         Some((hostname.to_string(), domain.to_string()))
     }
 
@@ -302,9 +307,10 @@ impl Capability {
     /// - Otherwise the whole value is the latest form's UTF-8 string.
     ///
     /// Returns `None` for an empty value (the latest draft calls this
-    /// an encoding error and says to ignore the capability) or when
-    /// the selected slice is not valid UTF-8. The ambiguous case — a
-    /// latest-form string whose first octet happens to equal
+    /// an encoding error and says to ignore the capability), when the
+    /// selected slice is not valid UTF-8, or when the string contains
+    /// a control character — see [`display_line_safe`]. The ambiguous
+    /// case — a latest-form string whose first octet happens to equal
     /// `len - 1` — is resolved in favour of the draft-11 form, the
     /// same tie-break FRR uses.
     pub fn as_software_version(&self) -> Option<String> {
@@ -317,7 +323,11 @@ impl Capability {
         } else {
             &self.value[..]
         };
-        core::str::from_utf8(bytes).ok().map(String::from)
+        let s = core::str::from_utf8(bytes).ok()?;
+        if !display_line_safe(s) {
+            return None;
+        }
+        Some(s.to_string())
     }
 
     /// draft-ietf-idr-addpath-paths-limit-00 PATHS-LIMIT capability
@@ -388,6 +398,22 @@ fn truncate_utf8(bytes: &[u8], max: usize) -> &[u8] {
         end -= 1;
     }
     &bytes[..end]
+}
+
+/// True when the string holds no control character (the Unicode `Cc`
+/// class: newlines, carriage returns, ESC, other C0/C1 codes).
+///
+/// The peer's FQDN and Software Version strings are rendered into
+/// line-oriented operator output — `lrctl show sessions detail`, the
+/// FFI inspection surface. A control character in a peer-supplied
+/// string is output injection: a newline forges a whole extra line
+/// (one starting with `error:` would flip `lrctl`'s exit code), an
+/// ESC opens an ANSI escape sequence. Neither string is a
+/// legitimate hostname or version identifier with one — RFC 1123
+/// §2.1 restricts a hostname further still — so the decoders refuse
+/// such values exactly as they refuse invalid UTF-8.
+fn display_line_safe(s: &str) -> bool {
+    !s.chars().any(char::is_control)
 }
 
 /// True when `index` starts a UTF-8 character (or is the end of the
@@ -581,6 +607,48 @@ mod tests {
         assert!(cap.as_fqdn().is_none());
     }
 
+    /// A control character in a peer-supplied hostname or domain is
+    /// output injection (`display_line_safe`): a newline would forge
+    /// an extra `lrctl show sessions detail` line, an ESC an ANSI
+    /// sequence. The decoder refuses the whole capability rather
+    /// than passing the string downstream.
+    #[test]
+    fn fqdn_rejects_control_characters() {
+        // A forged newline + "error:" line inside the hostname.
+        let value = {
+            let h = b"edge-1\nerror: session down";
+            let mut v = vec![h.len() as u8];
+            v.extend_from_slice(h);
+            v.push(0);
+            v
+        };
+        let cap = Capability::new(CapabilityCode::Fqdn, value);
+        assert!(cap.as_fqdn().is_none());
+
+        // The same injection through the domain half.
+        let value = {
+            let mut v = vec![0];
+            v.push(b"\n".len() as u8);
+            v.push(b'\n');
+            v
+        };
+        let cap = Capability::new(CapabilityCode::Fqdn, value);
+        assert!(cap.as_fqdn().is_none());
+
+        // An ESC-prefixed hostname (ANSI sequence opening) is refused
+        // as well; DEL and the C1 range are covered by `is_control`.
+        let value = vec![1, 0x1b, 0];
+        let cap = Capability::new(CapabilityCode::Fqdn, value);
+        assert!(cap.as_fqdn().is_none());
+
+        // The honest shape — no control characters — still decodes.
+        let cap = Capability::fqdn("edge-1", "example.net");
+        assert_eq!(
+            cap.as_fqdn(),
+            Some(("edge-1".to_string(), "example.net".to_string()))
+        );
+    }
+
     #[test]
     fn bfd_strict_mode_has_empty_value() {
         let cap = Capability::bfd_strict_mode();
@@ -673,6 +741,36 @@ mod tests {
         // Draft-11 form whose declared body is invalid UTF-8.
         let cap = Capability::new(CapabilityCode::SoftwareVersion, vec![2, 0xff, 0xfe]);
         assert!(cap.as_software_version().is_none());
+    }
+
+    /// The version string is rendered into operator output like the
+    /// FQDN strings, so the same control-character refusal applies
+    /// (`display_line_safe`).
+    #[test]
+    fn software_version_rejects_control_characters() {
+        // A forged newline + "error:" line.
+        let cap = Capability::new(
+            CapabilityCode::SoftwareVersion,
+            b"lr/2.0\nerror: session down".to_vec(),
+        );
+        assert!(cap.as_software_version().is_none());
+
+        // A carriage return alone is still a control character.
+        let cap = Capability::new(CapabilityCode::SoftwareVersion, b"lr/2.0\r".to_vec());
+        assert!(cap.as_software_version().is_none());
+
+        // The draft-11 form gets the same treatment through its
+        // length-prefixed body: `[4, 'x', ESC, '[', '2']` decodes the
+        // 4-byte body "x\x1b[2", which still holds the ESC.
+        let cap = Capability::new(
+            CapabilityCode::SoftwareVersion,
+            vec![4, b'x', 0x1b, b'[', b'2'],
+        );
+        assert!(cap.as_software_version().is_none());
+
+        // An honest string still decodes.
+        let cap = Capability::new(CapabilityCode::SoftwareVersion, b"lr/2.0".to_vec());
+        assert_eq!(cap.as_software_version(), Some("lr/2.0".to_string()));
     }
 
     /// A latest-form string whose first octet happens to be
