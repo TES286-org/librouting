@@ -6,6 +6,7 @@
 
 use core::fmt;
 
+use lr_bgp::path::communities::ExtendedCommunity;
 use lr_core::addr::{Asn, IpAddr, Prefix};
 use lr_core::rib::Protocol;
 
@@ -328,9 +329,12 @@ pub enum Value {
     /// A large-community set (RFC 8092) — `(global, data1, data2)`
     /// triples, e.g. `bgp.large_communities += [ 64512:100:200 ]`.
     LargeCommunities(Vec<(u32, u32, u32)>),
-    /// An extended-community set (RFC 4360) — raw
-    /// `(type, subtype, global, local)` records.
-    ExtCommunities(Vec<(u8, u8, u32, u16)>),
+    /// An extended-community set (RFC 4360) — typed records, e.g.
+    /// `bgp.ext_communities += [ (rt, 64512, 100) ]`. The tuple
+    /// spelling in the source selects the wire form (two-octet AS,
+    /// IPv4 or four-octet AS, as BIRD's `f_new_ec_item` does), and
+    /// matching is wire-exact on the whole 8-byte record.
+    ExtCommunities(Vec<ExtendedCommunity>),
     /// A generic set — used for prefix sets and AS-path sets in
     /// membership tests (`net ~ [ 10.0.0.0/8, 192.0.2.0/24 ]`).
     /// Each element retains its original type (Prefix, Asn, Int).
@@ -435,11 +439,11 @@ impl fmt::Display for Value {
             }
             Value::ExtCommunities(v) => {
                 write!(f, "[")?;
-                for (i, (kind, subtype, g, l)) in v.iter().enumerate() {
+                for (i, c) in v.iter().enumerate() {
                     if i > 0 {
                         write!(f, " ")?;
                     }
-                    ext_community_display(f, *kind, *subtype, *g, *l)?;
+                    write!(f, "{c}")?;
                 }
                 write!(f, "]")
             }
@@ -456,27 +460,6 @@ impl fmt::Display for Value {
             Value::Protocol(p) => write!(f, "{:?}", p),
             Value::RoaState(s) => write!(f, "{}", s.as_str()),
         }
-    }
-}
-
-/// Render one extended community BIRD-style: named kinds first
-/// (`(rt, 64512, 100)`), raw type/subtype for private shapes.
-fn ext_community_display(
-    f: &mut fmt::Formatter<'_>,
-    kind: u8,
-    subtype: u8,
-    global: u32,
-    local: u16,
-) -> fmt::Result {
-    let name = match (kind & 0x0f, subtype) {
-        (0x00..=0x02, 0x02) => "rt",
-        (0x00..=0x02, 0x03) => "ro",
-        _ => "",
-    };
-    if name.is_empty() {
-        write!(f, "({kind:#04x}/{subtype:#04x}, {global}, {local})")
-    } else {
-        write!(f, "({name}, {global}, {local})")
     }
 }
 

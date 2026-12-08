@@ -2,7 +2,8 @@
 //! communities.
 //!
 //! Standard community: 4 bytes, hi 2 = AS, lo 2 = value.
-//! Extended: 8 bytes, type:subtype:global:local.
+//! Extended: 8 bytes, kind:subtype plus a six-byte value whose layout
+//! depends on the kind byte (RFC 4360 §3.1-§3.3, RFC 5668 §2).
 //! Large: 12 bytes, global_admin:local_part1:local_part2.
 //!
 //! Well-known community aliases (RFC 8326 §4): the
@@ -132,13 +133,56 @@ pub enum CommunityKind {
     Custom,
 }
 
-/// BGP extended community. 8 bytes wire-format.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// BGP extended community (RFC 4360, RFC 7153). 8 bytes on the
+/// wire: a kind byte, a subtype byte and a six-byte value whose
+/// layout depends on the kind byte's specific form:
+///
+/// - two-octet AS specific (`0x00`/`0x40`): 2-byte AS + 4-byte local
+///   (RFC 4360 §3.1)
+/// - IPv4-address specific (`0x01`/`0x41`): 4-byte IPv4 + 2-byte
+///   local (RFC 4360 §3.2)
+/// - four-octet AS specific (`0x02`/`0x42`): 4-byte AS + 2-byte
+///   local (RFC 5668 §2)
+/// - opaque (`0x03`/`0x43` and every other kind byte): 6 opaque
+///   bytes (RFC 4360 §3.3, RFC 7153 §2)
+///
+/// Bit 6 of the kind byte (`0x40`) carries the transitivity (RFC
+/// 4360 §3.1-§3.3 pair each form's transitive and non-transitive
+/// spelling; FRR's `ECOMMUNITY_FLAG_NON_TRANSITIVE`, BIRD's
+/// `EC_TBIT`): 0 transitive, 1 non-transitive.
+///
+/// The value octets are stored raw, in wire order, so equality,
+/// hashing and ordering are wire-exact — the property BIRD's u64
+/// `ec` representation guarantees with `ec_get`/`ec_set_contains`.
+/// Use [`ExtendedCommunity::form`] to read the interpreted fields.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ExtendedCommunity {
+    /// Kind (high) byte of the type field. Bit 6 (`0x40`) is the
+    /// non-transitive flag; the low bits select the value form.
     pub kind: u8,
+    /// Sub-type (low) byte of the type field.
     pub subtype: u8,
-    pub global: u32,
-    pub local: u16,
+    /// The six value octets, wire order. Interpret with
+    /// [`ExtendedCommunity::form`].
+    pub value: [u8; 6],
+}
+
+/// The interpreted layout of an [`ExtendedCommunity`]'s six value
+/// octets, selected by the kind byte (RFC 4360 §2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ExtendedCommunityForm {
+    /// Two-octet AS specific (`0x00`/`0x40`, RFC 4360 §3.1):
+    /// `asn` occupies the first two octets, `local` the last four.
+    TwoOctetAs { asn: u16, local: u32 },
+    /// IPv4-address specific (`0x01`/`0x41`, RFC 4360 §3.2):
+    /// `addr` occupies the first four octets, `local` the last two.
+    Ipv4 { addr: [u8; 4], local: u16 },
+    /// Four-octet AS specific (`0x02`/`0x42`, RFC 5668 §2):
+    /// `asn` occupies the first four octets, `local` the last two.
+    FourOctetAs { asn: u32, local: u16 },
+    /// Opaque (`0x03`/`0x43` and any other kind byte, RFC 4360
+    /// §3.3): all six octets are the value.
+    Opaque([u8; 6]),
 }
 
 /// BGP Large Community (RFC 8092 §2). 12 bytes wire format:
@@ -198,20 +242,99 @@ impl fmt::Display for LargeCommunity {
     }
 }
 
-impl fmt::Display for ExtendedCommunity {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:{}:{}", self.kind, self.global, self.local)
-    }
-}
-
 impl ExtendedCommunity {
-    pub fn new(kind: u8, subtype: u8, global: u32, local: u16) -> Self {
+    /// Two-octet-AS-specific form (RFC 4360 §3.1): a 2-byte AS in
+    /// the global-administrator sub-field and a 4-byte local
+    /// administrator. Pass the transitive `0x00` or the
+    /// non-transitive `0x40` as `kind`.
+    pub const fn two_octet_as(kind: u8, subtype: u8, asn: u16, local: u32) -> Self {
+        let a = asn.to_be_bytes();
+        let l = local.to_be_bytes();
         Self {
             kind,
             subtype,
-            global,
-            local,
+            value: [a[0], a[1], l[0], l[1], l[2], l[3]],
         }
+    }
+
+    /// IPv4-address-specific form (RFC 4360 §3.2): a 4-byte IPv4
+    /// address in the global-administrator sub-field and a 2-byte
+    /// local administrator. Pass the transitive `0x01` or the
+    /// non-transitive `0x41` as `kind`.
+    pub const fn ipv4(kind: u8, subtype: u8, addr: [u8; 4], local: u16) -> Self {
+        let l = local.to_be_bytes();
+        Self {
+            kind,
+            subtype,
+            value: [addr[0], addr[1], addr[2], addr[3], l[0], l[1]],
+        }
+    }
+
+    /// Four-octet-AS-specific form (RFC 5668 §2): a 4-byte AS in the
+    /// global-administrator sub-field and a 2-byte local
+    /// administrator. Pass the transitive `0x02` or the
+    /// non-transitive `0x42` as `kind`.
+    pub const fn four_octet_as(kind: u8, subtype: u8, asn: u32, local: u16) -> Self {
+        let a = asn.to_be_bytes();
+        let l = local.to_be_bytes();
+        Self {
+            kind,
+            subtype,
+            value: [a[0], a[1], a[2], a[3], l[0], l[1]],
+        }
+    }
+
+    /// Opaque form (RFC 4360 §3.3): all six value octets are opaque.
+    /// Every kind byte that is not `0x00`-`0x03`/`0x40`-`0x43` is
+    /// treated as opaque too (RFC 7153 §4.2), so this constructor
+    /// accepts any kind.
+    pub const fn opaque(kind: u8, subtype: u8, value: [u8; 6]) -> Self {
+        Self {
+            kind,
+            subtype,
+            value,
+        }
+    }
+
+    /// The interpreted layout of the six value octets, selected by
+    /// the kind byte (RFC 4360 §2). Bit 6 (the transitivity flag)
+    /// selects between the transitive and non-transitive spelling
+    /// of the same form; every kind byte outside the four
+    /// structured forms reads back as opaque.
+    pub const fn form(&self) -> ExtendedCommunityForm {
+        match self.kind & !0x40 {
+            0x00 => ExtendedCommunityForm::TwoOctetAs {
+                asn: u16::from_be_bytes([self.value[0], self.value[1]]),
+                local: u32::from_be_bytes([
+                    self.value[2],
+                    self.value[3],
+                    self.value[4],
+                    self.value[5],
+                ]),
+            },
+            0x01 => ExtendedCommunityForm::Ipv4 {
+                addr: [self.value[0], self.value[1], self.value[2], self.value[3]],
+                local: u16::from_be_bytes([self.value[4], self.value[5]]),
+            },
+            0x02 => ExtendedCommunityForm::FourOctetAs {
+                asn: u32::from_be_bytes([
+                    self.value[0],
+                    self.value[1],
+                    self.value[2],
+                    self.value[3],
+                ]),
+                local: u16::from_be_bytes([self.value[4], self.value[5]]),
+            },
+            _ => ExtendedCommunityForm::Opaque(self.value),
+        }
+    }
+
+    /// True when the community is transitive (RFC 4360 §3.1-§3.3:
+    /// bit 6 of the kind byte is 0). Non-transitive communities are
+    /// stripped at the AS boundary by
+    /// [`crate::advertise::BgpPeer::strip_non_transitive_egress`].
+    pub const fn is_transitive(&self) -> bool {
+        self.kind & 0x40 == 0
     }
 
     pub fn decode_set(b: &[u8]) -> Vec<Self> {
@@ -219,13 +342,12 @@ impl ExtendedCommunity {
         for chunk in b.as_chunks::<8>().0 {
             let kind = chunk[0];
             let subtype = chunk[1];
-            let global = u32::from_be_bytes([chunk[2], chunk[3], chunk[4], chunk[5]]);
-            let local = u16::from_be_bytes([chunk[6], chunk[7]]);
+            let mut value = [0u8; 6];
+            value.copy_from_slice(&chunk[2..8]);
             out.push(Self {
                 kind,
                 subtype,
-                global,
-                local,
+                value,
             });
         }
         out
@@ -236,10 +358,55 @@ impl ExtendedCommunity {
         for c in set {
             out.push(c.kind);
             out.push(c.subtype);
-            out.extend_from_slice(&c.global.to_be_bytes());
-            out.extend_from_slice(&c.local.to_be_bytes());
+            out.extend_from_slice(&c.value);
         }
         out
+    }
+}
+
+impl fmt::Display for ExtendedCommunity {
+    /// Render in the BIRD filter spelling (its `ec_format`): the
+    /// subtype name for the well-known Route Target / Route Origin
+    /// subtypes, then the interpreted global and local
+    /// administrator fields. Only transitive kind bytes print
+    /// readably, so the output of a community the DSL can spell
+    /// always parses back; everything else prints the generic form
+    /// with the full type field.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.kind & 0x40 != 0 {
+            return Self::fmt_generic(self, f);
+        }
+        let kind = match self.subtype {
+            0x02 => "rt",
+            0x03 => "ro",
+            _ => return Self::fmt_generic(self, f),
+        };
+        match (self.kind, self.form()) {
+            (0x00, ExtendedCommunityForm::TwoOctetAs { asn, local }) => {
+                write!(f, "({kind}, {asn}, {local})")
+            }
+            (0x01, ExtendedCommunityForm::Ipv4 { addr, local }) => write!(
+                f,
+                "({kind}, {}.{}.{}.{}, {local})",
+                addr[0], addr[1], addr[2], addr[3]
+            ),
+            (0x02, ExtendedCommunityForm::FourOctetAs { asn, local }) => {
+                write!(f, "({kind}, {asn}, {local})")
+            }
+            _ => Self::fmt_generic(self, f),
+        }
+    }
+}
+
+impl ExtendedCommunity {
+    /// The fallback rendering: the full type field plus the value
+    /// octets as two 32-bit words, mirroring BIRD's generic arm —
+    /// lossless for every kind byte.
+    fn fmt_generic(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let type_field = ((self.kind as u16) << 8) | self.subtype as u16;
+        let hi = u32::from_be_bytes([self.value[0], self.value[1], self.value[2], self.value[3]]);
+        let lo = u32::from_be_bytes([self.value[4], self.value[5], 0, 0]) >> 16;
+        write!(f, "(generic, 0x{type_field:04x}, 0x{hi:08x}, 0x{lo:04x})")
     }
 }
 
@@ -280,14 +447,134 @@ mod tests {
     }
 
     #[test]
-    fn extended_community_roundtrip() {
+    fn extended_community_wire_forms() {
+        // RFC 4360 §3.1: two-octet AS specific — the kind byte, the
+        // subtype, the 2-byte AS and the 4-byte local administrator.
+        // AS 65000 (0xFDE8), local 100.
+        let rt2 = ExtendedCommunity::two_octet_as(0x00, 0x02, 65000, 100);
+        assert_eq!(
+            ExtendedCommunity::encode_set(&[rt2]),
+            [0x00, 0x02, 0xFD, 0xE8, 0x00, 0x00, 0x00, 0x64]
+        );
+        assert_eq!(
+            rt2.form(),
+            ExtendedCommunityForm::TwoOctetAs {
+                asn: 65000,
+                local: 100
+            }
+        );
+
+        // RFC 4360 §3.2: IPv4-address specific — 10.0.0.1, local 100.
+        let rtip = ExtendedCommunity::ipv4(0x01, 0x02, [10, 0, 0, 1], 100);
+        assert_eq!(
+            ExtendedCommunity::encode_set(&[rtip]),
+            [0x01, 0x02, 0x0A, 0x00, 0x00, 0x01, 0x00, 0x64]
+        );
+        assert_eq!(
+            rtip.form(),
+            ExtendedCommunityForm::Ipv4 {
+                addr: [10, 0, 0, 1],
+                local: 100
+            }
+        );
+
+        // RFC 5668 §2: four-octet AS specific — AS 4200000000
+        // (0xFA56EA00), local 100.
+        let rt4 = ExtendedCommunity::four_octet_as(0x02, 0x02, 4200000000, 100);
+        assert_eq!(
+            ExtendedCommunity::encode_set(&[rt4]),
+            [0x02, 0x02, 0xFA, 0x56, 0xEA, 0x00, 0x00, 0x64]
+        );
+        assert_eq!(
+            rt4.form(),
+            ExtendedCommunityForm::FourOctetAs {
+                asn: 4200000000,
+                local: 100
+            }
+        );
+
+        // RFC 4360 §3.3: opaque — six opaque octets.
+        let op = ExtendedCommunity::opaque(0x03, 0x0b, [0, 0, 0, 1, 0, 2]);
+        assert_eq!(
+            ExtendedCommunity::encode_set(&[op]),
+            [0x03, 0x0B, 0x00, 0x00, 0x00, 0x01, 0x00, 0x02]
+        );
+        assert_eq!(op.form(), ExtendedCommunityForm::Opaque([0, 0, 0, 1, 0, 2]));
+
+        // The non-transitive variants of each form keep their value
+        // layout and set only bit 6 of the kind byte (RFC 4360 §3.1:
+        // 0x00 or 0x40).
+        let nt = ExtendedCommunity::two_octet_as(0x40, 0x02, 65000, 100);
+        assert_eq!(
+            ExtendedCommunity::encode_set(&[nt]),
+            [0x40, 0x02, 0xFD, 0xE8, 0x00, 0x00, 0x00, 0x64]
+        );
+        assert_eq!(nt.form(), rt2.form());
+        assert!(!nt.is_transitive());
+        assert!(rt2.is_transitive());
+        // Bit 6 of the kind byte is the transitivity — the 0x80 bit
+        // is a separate registry range (RFC 7153 §5.1.1 lists 0x80
+        // as the transitive Generic Experimental type), so a 0x80
+        // kind byte is still transitive.
+        let transitive_experimental = ExtendedCommunity::opaque(0x80, 0x00, [1, 2, 3, 4, 5, 6]);
+        assert!(transitive_experimental.is_transitive());
+        let non_transitive_fcfs = ExtendedCommunity::opaque(0xC0, 0x00, [1, 2, 3, 4, 5, 6]);
+        assert!(!non_transitive_fcfs.is_transitive());
+    }
+
+    #[test]
+    fn extended_community_decode_is_form_aware() {
+        // A two-octet-AS route target a real peer sends (the wire
+        // bytes FRR/BIRD emit for `rt 65000:100`) decodes into the
+        // RFC 4360 §3.1 fields; before the form-aware type it read
+        // back as global 0xFDE80000 / local 0x64.
+        let wire = [0x00u8, 0x02, 0xFD, 0xE8, 0x00, 0x00, 0x00, 0x64];
+        let set = ExtendedCommunity::decode_set(&wire);
+        assert_eq!(set.len(), 1);
+        assert_eq!(
+            set[0].form(),
+            ExtendedCommunityForm::TwoOctetAs {
+                asn: 65000,
+                local: 100
+            }
+        );
+        // Wire-exact round trip for every form plus two opaque kind
+        // bytes an IANA registry might assign tomorrow.
         let set = vec![
-            ExtendedCommunity::new(0x00, 0x02, 64512, 100),
-            ExtendedCommunity::new(0x01, 0x03, 0xdeadbeef, 0xbeef),
+            ExtendedCommunity::two_octet_as(0x00, 0x02, 65000, 100),
+            ExtendedCommunity::ipv4(0x01, 0x03, [192, 0, 2, 1], 7),
+            ExtendedCommunity::four_octet_as(0x02, 0x02, 64512, 100),
+            ExtendedCommunity::opaque(0x03, 0x0b, [0, 0, 0, 1, 0, 2]),
+            ExtendedCommunity::opaque(0x43, 0x0b, [0, 0, 0, 1, 0, 2]),
+            ExtendedCommunity::opaque(0x05, 0x00, [1, 2, 3, 4, 5, 6]),
+            ExtendedCommunity::opaque(0x80, 0x00, [1, 2, 3, 4, 5, 6]),
         ];
         let enc = ExtendedCommunity::encode_set(&set);
+        assert_eq!(enc.len(), set.len() * 8);
         let dec = ExtendedCommunity::decode_set(&enc);
         assert_eq!(dec, set);
+        // Trailing partial record is ignored (tolerant decode).
+        assert_eq!(ExtendedCommunity::decode_set(&enc[..15]).len(), 1);
+    }
+
+    #[test]
+    fn extended_community_display() {
+        // The BIRD filter spelling for the forms the DSL spells.
+        let rt2 = ExtendedCommunity::two_octet_as(0x00, 0x02, 65000, 100);
+        assert_eq!(rt2.to_string(), "(rt, 65000, 100)");
+        let rtip = ExtendedCommunity::ipv4(0x01, 0x02, [10, 0, 0, 1], 100);
+        assert_eq!(rtip.to_string(), "(rt, 10.0.0.1, 100)");
+        let rt4 = ExtendedCommunity::four_octet_as(0x02, 0x02, 4200000000, 100);
+        assert_eq!(rt4.to_string(), "(rt, 4200000000, 100)");
+        let ro = ExtendedCommunity::two_octet_as(0x00, 0x03, 65000, 100);
+        assert_eq!(ro.to_string(), "(ro, 65000, 100)");
+        // Non-transitive and unknown-kind communities print the
+        // lossless generic form (their transitivity or kind byte
+        // has no DSL spelling).
+        let nt = ExtendedCommunity::two_octet_as(0x40, 0x02, 65000, 100);
+        assert_eq!(nt.to_string(), "(generic, 0x4002, 0xfde80000, 0x0064)");
+        let unk = ExtendedCommunity::opaque(0x05, 0x00, [1, 2, 3, 4, 5, 6]);
+        assert_eq!(unk.to_string(), "(generic, 0x0500, 0x01020304, 0x0506)");
     }
 
     #[test]

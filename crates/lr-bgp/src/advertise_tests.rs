@@ -1385,6 +1385,116 @@ fn locally_originated_med_survives_the_egress_strip() {
     assert!(!attrs.has_cluster_list());
 }
 
+/// A route carrying a mixed EXTENDED_COMMUNITIES set: one transitive
+/// two-octet-AS route target, one non-transitive route target and one
+/// transitive route origin (RFC 4360 §2 bit 7 carries the
+/// transitivity).
+fn ext_community_route() -> Route {
+    let mut route = bgp_route(&[64500], [192, 0, 2, 1], [203, 0, 113, 0], 24, 0);
+    let set = vec![
+        crate::path::communities::ExtendedCommunity::two_octet_as(0x00, 0x02, 65000, 100),
+        crate::path::communities::ExtendedCommunity::two_octet_as(0x40, 0x02, 65000, 101),
+        crate::path::communities::ExtendedCommunity::two_octet_as(0x00, 0x03, 65000, 102),
+    ];
+    let mut attrs: PathAttributes = route.attributes.clone().into();
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_optional(true).set_transitive(true),
+        AttrType::ExtendedCommunities,
+        crate::path::communities::ExtendedCommunity::encode_set(&set),
+    ));
+    route.attributes = attrs.into();
+    route
+}
+
+/// A route's EXTENDED_COMMUNITIES entries, read through the typed
+/// view.
+fn ext_communities_of(route: &Route) -> Vec<crate::path::communities::ExtendedCommunity> {
+    let attrs: PathAttributes = route.attributes.clone().into();
+    attrs.extended_communities()
+}
+
+/// RFC 4360 §6: a non-transitive extended community is removed before
+/// the route crosses the AS boundary — the egress strip filters the
+/// attribute's entries, keeping the transitive ones, exactly as
+/// BIRD's `ec_set_del_nontrans` does for non-interior sessions and
+/// FRR's `ecommunity_strip_non_transitive` does for every eBGP peer.
+#[test]
+fn ebgp_egress_strips_non_transitive_ext_communities() {
+    let cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    let mut peer = established_peer(cfg);
+    let mut route = ext_community_route();
+    peer.strip_non_transitive_egress(&mut route);
+    let kept = ext_communities_of(&route);
+    assert_eq!(
+        kept,
+        vec![
+            crate::path::communities::ExtendedCommunity::two_octet_as(0x00, 0x02, 65000, 100),
+            crate::path::communities::ExtendedCommunity::two_octet_as(0x00, 0x03, 65000, 102),
+        ],
+        "only the transitive entries survive the eBGP egress"
+    );
+
+    assert!(peer.advertise(&route));
+    let update = decode_first_update(&peer.drain_outgoing());
+    assert_eq!(
+        update.attributes.extended_communities(),
+        kept,
+        "the UPDATE carries only the transitive entries"
+    );
+}
+
+/// A set whose every entry is non-transitive drops the whole
+/// attribute at the AS boundary rather than sending an empty one.
+#[test]
+fn ebgp_egress_drops_an_all_non_transitive_ext_community_set() {
+    let cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    let mut peer = established_peer(cfg);
+    let mut route = bgp_route(&[64500], [192, 0, 2, 1], [203, 0, 113, 0], 24, 0);
+    let set = vec![
+        crate::path::communities::ExtendedCommunity::two_octet_as(0x40, 0x02, 65000, 100),
+        crate::path::communities::ExtendedCommunity::ipv4(0x41, 0x02, [10, 0, 0, 1], 7),
+    ];
+    let mut attrs: PathAttributes = route.attributes.clone().into();
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_optional(true).set_transitive(true),
+        AttrType::ExtendedCommunities,
+        crate::path::communities::ExtendedCommunity::encode_set(&set),
+    ));
+    route.attributes = attrs.into();
+
+    peer.strip_non_transitive_egress(&mut route);
+    assert!(
+        route
+            .attributes
+            .get(lr_core::attr::AttrTag(
+                AttrType::ExtendedCommunities.to_u8()
+            ))
+            .is_none(),
+        "an all-non-transitive set drops the attribute entirely"
+    );
+
+    assert!(peer.advertise(&route));
+    let update = decode_first_update(&peer.drain_outgoing());
+    assert!(update.attributes.extended_communities().is_empty());
+}
+
+/// RFC 4360 §6: the strip spares the confederation boundary — an
+/// iBGP or confederation-internal peer keeps the non-transitive
+/// entries (they are meaningful inside the member-AS).
+#[test]
+fn ibgp_egress_keeps_non_transitive_ext_communities() {
+    let cfg = PeerConfig::new(Asn(64512), Asn(64512), RouterId::from_v4([10, 0, 0, 1]));
+    let mut peer = established_peer(cfg);
+    let mut route = ext_community_route();
+    peer.strip_non_transitive_egress(&mut route);
+    let kept = ext_communities_of(&route);
+    assert_eq!(kept.len(), 3, "nothing is stripped toward iBGP");
+
+    assert!(peer.advertise(&route));
+    let update = decode_first_update(&peer.drain_outgoing());
+    assert_eq!(update.attributes.extended_communities(), kept);
+}
+
 /// A route carrying the given community.
 fn community_route(c: Community) -> Route {
     let mut route = bgp_route(&[64500], [192, 0, 2, 1], [203, 0, 113, 0], 24, 0);

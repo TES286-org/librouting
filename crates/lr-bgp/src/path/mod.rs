@@ -20,7 +20,9 @@ pub mod mp_nlri;
 pub mod well_known;
 
 pub use as_path::{AsPath, AsPathSegment, AsPathType};
-pub use communities::{Community, CommunityKind, ExtendedCommunity, LargeCommunity};
+pub use communities::{
+    Community, CommunityKind, ExtendedCommunity, ExtendedCommunityForm, LargeCommunity,
+};
 #[cfg(feature = "labeled_unicast")]
 pub use labeled_nlri::{
     decode_list as decode_labeled_list, decode_mp_reach as decode_labeled_mp_reach,

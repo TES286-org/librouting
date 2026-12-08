@@ -136,14 +136,9 @@ impl FilterContext for StubCtx {
             })
             .unwrap_or_default()
     }
-    fn bgp_ext_communities(&self, route: &Route) -> Vec<(u8, u8, u32, u16)> {
+    fn bgp_ext_communities(&self, route: &Route) -> Vec<ExtendedCommunity> {
         attr(route, TAG_EXT_COMMUNITIES)
-            .map(|b| {
-                lr_bgp::path::communities::ExtendedCommunity::decode_set(&b)
-                    .into_iter()
-                    .map(|c| (c.kind, c.subtype, c.global, c.local))
-                    .collect()
-            })
+            .map(|b| lr_bgp::path::communities::ExtendedCommunity::decode_set(&b))
             .unwrap_or_default()
     }
     fn set_bgp_large_communities(&self, route: &mut Route, set: Vec<(u32, u32, u32)>) {
@@ -161,11 +156,8 @@ impl FilterContext for StubCtx {
             value: lr_bgp::path::communities::LargeCommunity::encode_set(&cs),
         });
     }
-    fn set_bgp_ext_communities(&self, route: &mut Route, set: Vec<(u8, u8, u32, u16)>) {
-        let cs: Vec<lr_bgp::path::communities::ExtendedCommunity> = set
-            .into_iter()
-            .map(|(k, s, g, l)| lr_bgp::path::communities::ExtendedCommunity::new(k, s, g, l))
-            .collect();
+    fn set_bgp_ext_communities(&self, route: &mut Route, set: Vec<ExtendedCommunity>) {
+        let cs = set;
         if cs.is_empty() {
             route.attributes.remove(AttrTag::raw(TAG_EXT_COMMUNITIES));
             return;
@@ -1109,10 +1101,12 @@ fn ext_communities_tuple_literal_appends() {
         EvalResult::Accept,
     );
     // Route Target: transitive (0x02) 4-octet-AS specific, subtype
-    // 0x02 (RFC 5668 §2).
+    // 0x02 (RFC 5668 §2) — a four-byte AS picks the four-octet form.
     assert_eq!(
         StubCtx.bgp_ext_communities(&r),
-        vec![(0x02, 0x02, 4200000000, 100)],
+        vec![ExtendedCommunity::four_octet_as(
+            0x02, 0x02, 4200000000, 100
+        )],
     );
     // IPv4 administrator form.
     assert_eq!(
@@ -1124,7 +1118,7 @@ fn ext_communities_tuple_literal_appends() {
     );
     assert_eq!(
         StubCtx.bgp_ext_communities(&r)[1],
-        (0x01, 0x02, 0xC000_0201, 5),
+        ExtendedCommunity::ipv4(0x01, 0x02, [192, 0, 2, 1], 5),
     );
 }
 
@@ -1139,8 +1133,11 @@ fn ext_communities_ro_soo_names_map_to_subtype_3() {
         EvalResult::Accept,
     );
     let cs = StubCtx.bgp_ext_communities(&r);
-    assert_eq!(cs[0], (0x02, 0x03, 65000, 1));
-    assert_eq!(cs[1], (0x02, 0x03, 65001, 2));
+    // A two-octet AS literal takes the two-octet-AS form (RFC 4360
+    // §3.1), as BIRD's `f_new_ec_item` picks `ec_as2` for key <
+    // 0x10000.
+    assert_eq!(cs[0], ExtendedCommunity::two_octet_as(0x00, 0x03, 65000, 1));
+    assert_eq!(cs[1], ExtendedCommunity::two_octet_as(0x00, 0x03, 65001, 2));
 }
 
 #[test]
@@ -1162,7 +1159,7 @@ fn ext_communities_delete_filter_membership() {
     );
     assert_eq!(
         StubCtx.bgp_ext_communities(&r),
-        vec![(0x02, 0x02, 65001, 2)],
+        vec![ExtendedCommunity::two_octet_as(0x00, 0x02, 65001, 2)],
     );
     assert_eq!(
             run(
@@ -1178,8 +1175,22 @@ fn ext_communities_delete_filter_membership() {
 fn ext_communities_reject_v6_admin_and_bad_local() {
     let f = compile("test", "bgp.ext_communities += [(rt, 2001:db8::1, 1)];");
     assert!(f.is_err(), "IPv6 administrator form must be rejected");
+    // The two-octet-AS form's local administrator is four bytes
+    // (RFC 4360 §3.1), so 70000 is fine there; the four-octet-AS and
+    // IPv4 forms cap it at 65535 (RFC 5668 §2 / RFC 4360 §3.2), as
+    // BIRD's `f_new_ec_item` enforces with `check_u16`.
     let f = compile("test", "bgp.ext_communities += [(rt, 65000, 70000)];");
-    assert!(f.is_err(), "local part above u16::MAX must be rejected");
+    assert!(f.is_ok(), "two-octet-AS local part reaches u32::MAX");
+    let f = compile("test", "bgp.ext_communities += [(rt, 4200000000, 70000)];");
+    assert!(
+        f.is_err(),
+        "four-octet-AS local part above u16::MAX must be rejected"
+    );
+    let f = compile("test", "bgp.ext_communities += [(rt, 192.0.2.1, 70000)];");
+    assert!(
+        f.is_err(),
+        "IPv4-administrator local part above u16::MAX must be rejected"
+    );
 }
 
 #[test]

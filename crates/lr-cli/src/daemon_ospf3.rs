@@ -483,15 +483,15 @@ struct Neighbor {
 /// `crypto_seq` (via `advance_seq`) and the receive path can update
 /// the anti-replay `last_peer_seq` (via `verify_with_source`).
 ///
-/// The shared `last_peer_seq` mirrors the v2 daemon's `CryptoAuth`
-/// shape: anti-replay across multiple peers with a single key is
-/// approximate (the strongest seen sequence number sticks and any
-/// peer whose seq regresses below it is rejected). RFC 7166 §4.6
-/// specifies the check per sending neighbor — the sequence number
-/// "MUST be greater than the sequence number in the last accepted
-/// OSPFv3 packet of the same OSPFv3 packet type", so a strict
-/// per-peer (and per-packet-type) table is the long-term shape; a
-/// single-peer deployment (the common p2p lab) is exact today.
+/// The anti-replay record is kept per sending neighbor and packet
+/// type (RFC 7166 §4.6: the sequence number "MUST be greater than the
+/// sequence number in the last accepted OSPFv3 packet of the same
+/// OSPFv3 packet type" from that neighbor) — `verify_with_source`
+/// keys the record by the packet's source IPv6 address and its packet
+/// type, so a shared key on a multi-access segment never lets one
+/// neighbor's sequence number make another's packets look like
+/// replays, and out-of-order arrival between types (RFC 4222
+/// prioritisation) never trips the check.
 ///
 /// The `source_v6` field on the inner [`V3Auth`] is left at the
 /// `[0;16]` default — the daemon sends from a per-interface

@@ -17,6 +17,49 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — OSPF crypto-auth anti-replay records are per sending
+neighbour (issue #101)
+
+`CryptoAuth` kept one last-seen sequence number for the whole
+instance, so on a multi-access segment with cryptographic
+authentication neighbor A's sequence 100 made neighbor B's legitimate
+sequence 1 look like a replay — a deterministic adjacency failure,
+not an approximation (RFC 2328 §D.5.3(2) reads the record "in the
+sending neighbor's data structure"). The record is a map keyed by the
+packet's IPv4 source address (`CryptoAuth::verify_from`), while the
+single-neighbor `verify` spelling keeps its behaviour under a
+reserved key. The v3 side keys its records by source address and
+packet type, which RFC 7166 §4.6 requires ("the last accepted OSPFv3
+packet of the same OSPFv3 type" from that neighbour) and which also
+keeps RFC 4222-style out-of-order arrival between types from tripping
+the check; the strictly-greater rule (equality is a replay) is
+unchanged.
+
+### Fixed — extended communities carry their value in the RFC 4360 wire
+form (issue #101)
+
+`ExtendedCommunity` decoded and encoded every extended community as a
+fixed 4-byte global + 2-byte local pair, but only the IPv4 and
+four-octet-AS forms have that layout. A two-octet-AS route target a
+real peer sends — `00 02 FD E8 00 00 00 64`, AS 65000:100 — decoded as
+global `0xFDE80000` / local `0x64`, and a two-octet-AS community built
+locally encoded with the AS zero-padded into a 4-byte field, which a
+spec-compliant peer reads as AS 0. The struct now stores the six
+value octets raw and interprets them through the kind byte
+(`two_octet_as` / `ipv4` / `four_octet_as` / `opaque` constructors, the
+`form()` accessor), so equality, matching and the wire round trip are
+byte-exact for every registered kind byte. The egress strip also
+removes the attribute's non-transitive entries before crossing the AS
+boundary (RFC 4360 §6, as BIRD's `ec_set_del_nontrans` and FRR's
+`ecommunity_strip_non_transitive` do); the filter DSL tuple picks the
+wire form from the administrator literal the way BIRD's
+`f_new_ec_item` does (a two-octet AS takes the two-octet-AS form with
+a four-byte local part); and the C ABI carries the six raw value
+octets in `lr_ext_comm_t` and the handle entry points
+(`lr_bgp_ext_community_new` / `_value`, the route-level add/set/read
+trio, the encode/decode pair), with the Go, Python and C++ bindings
+following the same shape.
+
 ### Fixed — OSPFv2 crypto-auth packets carry the checksum as zero
 (issue #101)
 

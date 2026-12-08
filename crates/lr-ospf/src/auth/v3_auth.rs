@@ -87,10 +87,20 @@ pub struct V3Auth {
     /// IPv6 source address of the OSPFv3 packets; embedded in Apad so
     /// the source is protected by the digest (RFC 7166 §2.3).
     pub source_v6: [u8; 16],
-    /// Last sequence number seen from the peer (anti-replay). `None`
-    /// until the first packet is seen (always accepted to bootstrap).
-    last_peer_seq: Option<u64>,
+    /// Last sequence number recorded per sending neighbor and packet
+    /// type (anti-replay, RFC 7166 §4.6: the packet is dropped when
+    /// its sequence number is less than **or equal to** the last
+    /// accepted "OSPFv3 packet of the same OSPFv3 type" from that
+    /// neighbor, so both the neighbor identity and the type key the
+    /// record). [`V3Auth::verify`] records under the configured
+    /// `source_v6`; [`V3Auth::verify_with_source`] under the received
+    /// packet's source.
+    peer_seqs: std::collections::HashMap<V3ReplayKey, u64>,
 }
+
+/// The per-neighbor, per-packet-type replay record key (RFC 7166
+/// §4.6).
+type V3ReplayKey = ([u8; 16], u8);
 
 impl V3Auth {
     /// Create a new v3 auth instance with HMAC-SHA-256 (the recommended
@@ -102,7 +112,7 @@ impl V3Auth {
             algorithm: CryptoAlgorithm::HmacSha256,
             crypto_seq: 0,
             source_v6: [0u8; 16],
-            last_peer_seq: None,
+            peer_seqs: std::collections::HashMap::new(),
         }
     }
 
@@ -243,77 +253,30 @@ impl V3Auth {
     /// `packet` is the OSPFv3 packet (header + body, without the
     /// trailer); `lls` the optional LLS data block; `trailer` the
     /// appended authentication trailer.
+    ///
+    /// The single-neighbor spelling: the replay record keys on the
+    /// configured `source_v6` and the packet's type. Use
+    /// [`V3Auth::verify_with_source`] when one instance serves
+    /// several neighbors.
     pub fn verify(&mut self, packet: &[u8], lls: &[u8], trailer: &[u8]) -> bool {
-        if trailer.len() < V3_TRAILER_HEADER {
-            return false;
-        }
-        let auth_type = u16::from_be_bytes([trailer[0], trailer[1]]);
-        if auth_type != V3_AUTH_TYPE_HMAC {
-            return false;
-        }
-        // RFC 7166 §4.1: Auth Data Len = length of the ENTIRE trailer,
-        // 16-octet fixed header included.
-        let auth_data_len = u16::from_be_bytes([trailer[2], trailer[3]]) as usize;
-        if auth_data_len != trailer.len() || auth_data_len != self.trailer_len() {
-            return false;
-        }
-        let sa_id = u16::from_be_bytes([trailer[6], trailer[7]]);
-        if sa_id != self.sa_id {
-            return false;
-        }
-        let peer_seq = u64::from_be_bytes([
-            trailer[8],
-            trailer[9],
-            trailer[10],
-            trailer[11],
-            trailer[12],
-            trailer[13],
-            trailer[14],
-            trailer[15],
-        ]);
-        // Anti-replay per RFC 7166 §4.6: the 64-bit sequence number
-        // "MUST be greater than the sequence number in the last
-        // accepted OSPFv3 packet of the same OSPFv3 packet type from
-        // the sending OSPFv3 neighbor" — OSPFv3 is deliberately
-        // STRICTER than the OSPFv2 rule (RFC 2328 §D.5.3(2) discards
-        // only strictly-lower values, so a byte-identical v2
-        // retransmission verifies). The v3 sender increments the
-        // sequence for every packet it sends, so equality is a replay
-        // here. The first packet (including a seq-0 one) bootstraps
-        // the recorded value.
-        if let Some(last) = self.last_peer_seq {
-            if peer_seq <= last {
-                return false;
-            }
-        }
-
-        // Recompute the MAC over packet + LLS + trailer filled with Apad.
-        let l = self.algorithm.digest_len();
-        let mut trailer_with_apad = trailer.to_vec();
-        trailer_with_apad.truncate(V3_TRAILER_HEADER);
-        trailer_with_apad.extend_from_slice(&apad(self.source_v6, l));
-        let expected_mac = self.compute_mac(packet, lls, &trailer_with_apad);
-        let received_mac = &trailer[V3_TRAILER_HEADER..];
-        if received_mac != expected_mac.as_slice() {
-            return false;
-        }
-        self.last_peer_seq = Some(peer_seq);
-        true
+        self.verify_with_source(packet, lls, trailer, self.source_v6)
     }
 
-    /// Same as [`V3Auth::verify`] but with the IPv6 source address
-    /// (the one embedded in Apad, RFC 7166 §4.5) passed explicitly.
-    /// Use this when a daemon shares one [`V3Auth`] across multiple
-    /// peers and the source IPv6 address is the *received packet's*
-    /// source (the peer's link-local) — different peers have
-    /// different sources, so the shared `self.source_v6` field cannot
-    /// hold the right value for every verify call.
+    /// The per-sending-neighbor spelling of [`V3Auth::verify`]: the
+    /// IPv6 source address (the one embedded in Apad, RFC 7166 §4.5)
+    /// is passed explicitly as the *received packet's* source (the
+    /// peer's link-local) — a daemon sharing one [`V3Auth`] across a
+    /// multi-access segment keys each neighbor's replay record by its
+    /// own source address.
     ///
-    /// Like [`V3Auth::verify`] this method takes `&mut self` because
-    /// it advances the anti-replay `last_peer_seq` field on success
-    /// (RFC 7166 §4.6). The `source_v6` field of `self` is left
-    /// untouched so a subsequent sign call still sees the daemon's
-    /// configured source.
+    /// The anti-replay record keys on `(source, packet type)`
+    /// (RFC 7166 §4.6: a packet is dropped when its sequence number is
+    /// less than **or equal to** the last accepted OSPFv3 packet "of
+    /// the same OSPFv3 packet type" from that neighbor). Like
+    /// [`V3Auth::verify`] this method takes `&mut self` because it
+    /// advances the neighbor's record on success. The `source_v6`
+    /// field of `self` is left untouched so a subsequent sign call
+    /// still sees the daemon's configured source.
     pub fn verify_with_source(
         &mut self,
         packet: &[u8],
@@ -336,6 +299,12 @@ impl V3Auth {
         if sa_id != self.sa_id {
             return false;
         }
+        // The OSPFv3 packet type (RFC 5340 §A.3.1, header byte 1)
+        // keys the replay record together with the source.
+        if packet.len() < 2 {
+            return false;
+        }
+        let packet_type = packet[1];
         let peer_seq = u64::from_be_bytes([
             trailer[8],
             trailer[9],
@@ -346,10 +315,19 @@ impl V3Auth {
             trailer[14],
             trailer[15],
         ]);
-        // Anti-replay per RFC 7166 §4.6 — see `verify`: strictly
-        // greater than the last accepted value; equality is a replay.
-        if let Some(last) = self.last_peer_seq {
-            if peer_seq <= last {
+        // Anti-replay per RFC 7166 §4.6: the 64-bit sequence number
+        // "MUST be greater than the sequence number in the last
+        // accepted OSPFv3 packet of the same OSPFv3 packet type from
+        // the sending OSPFv3 neighbor" — OSPFv3 is deliberately
+        // STRICTER than the OSPFv2 rule (RFC 2328 §D.5.3(2) discards
+        // only strictly-lower values, so a byte-identical v2
+        // retransmission verifies). The v3 sender increments the
+        // sequence for every packet it sends, so equality is a replay
+        // here. The first packet of a (neighbor, type) pair (including
+        // a seq-0 one) bootstraps its record.
+        let key = (source_v6, packet_type);
+        if let Some(last) = self.peer_seqs.get(&key) {
+            if peer_seq <= *last {
                 return false;
             }
         }
@@ -363,7 +341,7 @@ impl V3Auth {
         if received_mac != expected_mac.as_slice() {
             return false;
         }
-        self.last_peer_seq = Some(peer_seq);
+        self.peer_seqs.insert(key, peer_seq);
         true
     }
 }
@@ -395,10 +373,15 @@ mod tests {
     use super::*;
 
     fn make_v3_packet() -> Vec<u8> {
-        // A minimal 24-byte OSPFv3 header (Hello, no body).
+        make_v3_packet_of_type(1)
+    }
+
+    /// A minimal 24-byte OSPFv3 header of the given packet type
+    /// (1 Hello, 4 LS Update, ...) with no body.
+    fn make_v3_packet_of_type(kind: u8) -> Vec<u8> {
         let mut h = vec![0u8; 24];
         h[0] = 3; // version 3
-        h[1] = 1; // type = Hello
+        h[1] = kind;
         h[2..4].copy_from_slice(&24u16.to_be_bytes()); // length
         h[4..8].copy_from_slice(&1u32.to_be_bytes()); // router id
         h[8..12].copy_from_slice(&0u32.to_be_bytes()); // area id
@@ -510,6 +493,62 @@ mod tests {
         assert!(
             !verifier.verify(&packet, &[], &old_trailer),
             "replayed older packet must be discarded"
+        );
+    }
+
+    #[test]
+    fn replay_records_are_per_neighbor_and_packet_type() {
+        // RFC 7166 §4.6: the sequence number must be greater than the
+        // last accepted "OSPFv3 packet of the same OSPFv3 type" from
+        // that neighbor — so a shared V3Auth on a multi-access
+        // segment keeps one record per (source, packet type), and
+        // out-of-order arrival between types (RFC 4222
+        // prioritisation) never trips the check.
+        let peer_a = src();
+        let peer_b = [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2];
+
+        // Neighbor A sends a Hello with sequence 5.
+        let mut a = V3Auth::new(1, b"key".to_vec()).with_source(peer_a);
+        a.crypto_seq = 5;
+        let hello = make_v3_packet();
+        let trailer = a.sign_trailer(&hello, &[]);
+
+        let mut verifier = V3Auth::new(1, b"key".to_vec());
+        assert!(
+            verifier.verify_with_source(&hello, &[], &trailer, peer_a),
+            "neighbor A's Hello accepted"
+        );
+        // The same sequence from neighbor B is not A's replay: B
+        // keeps its own record.
+        let mut b = V3Auth::new(1, b"key".to_vec()).with_source(peer_b);
+        b.crypto_seq = 5;
+        let trailer_b = b.sign_trailer(&hello, &[]);
+        assert!(
+            verifier.verify_with_source(&hello, &[], &trailer_b, peer_b),
+            "neighbor B's same-sequence Hello is not a replay of A's"
+        );
+        // Neighbor A sends an LS Update with the same sequence 5 —
+        // a different packet type, so a different record.
+        let mut a4 = V3Auth::new(1, b"key".to_vec()).with_source(peer_a);
+        a4.crypto_seq = 5;
+        let lsu = make_v3_packet_of_type(4);
+        let trailer_lsu = a4.sign_trailer(&lsu, &[]);
+        assert!(
+            verifier.verify_with_source(&lsu, &[], &trailer_lsu, peer_a),
+            "a different packet type keeps its own sequence record"
+        );
+        // An equal-sequence Hello from neighbor A is a replay.
+        assert!(
+            !verifier.verify_with_source(&hello, &[], &trailer, peer_a),
+            "equal-sequence Hello from neighbor A is a replay"
+        );
+        // A lower-sequence Hello from neighbor B is a replay of B's.
+        let mut b4 = V3Auth::new(1, b"key".to_vec()).with_source(peer_b);
+        b4.crypto_seq = 4;
+        let trailer_b4 = b4.sign_trailer(&hello, &[]);
+        assert!(
+            !verifier.verify_with_source(&hello, &[], &trailer_b4, peer_b),
+            "lower-sequence Hello from neighbor B is a replay"
         );
     }
 

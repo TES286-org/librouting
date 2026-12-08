@@ -475,11 +475,11 @@ impl FilterContext for DaemonFilterContext {
             .map(|c| (c.global_admin, c.local_data1, c.local_data2))
             .collect()
     }
-    fn bgp_ext_communities(&self, route: &lr_core::rib::Route) -> Vec<(u8, u8, u32, u16)> {
+    fn bgp_ext_communities(
+        &self,
+        route: &lr_core::rib::Route,
+    ) -> Vec<lr_bgp::path::communities::ExtendedCommunity> {
         lr_policy::bgp::ext_communities(route)
-            .into_iter()
-            .map(|c| (c.kind, c.subtype, c.global, c.local))
-            .collect()
     }
     fn set_bgp_large_communities(
         &self,
@@ -495,13 +495,9 @@ impl FilterContext for DaemonFilterContext {
     fn set_bgp_ext_communities(
         &self,
         route: &mut lr_core::rib::Route,
-        set: Vec<(u8, u8, u32, u16)>,
+        set: Vec<lr_bgp::path::communities::ExtendedCommunity>,
     ) {
-        let cs: Vec<lr_bgp::path::communities::ExtendedCommunity> = set
-            .into_iter()
-            .map(|(k, s, g, l)| lr_bgp::path::communities::ExtendedCommunity::new(k, s, g, l))
-            .collect();
-        lr_policy::bgp::set_ext_communities(route, cs);
+        lr_policy::bgp::set_ext_communities(route, set);
     }
 }
 

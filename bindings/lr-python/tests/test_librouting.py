@@ -593,7 +593,7 @@ def test_policy_objects():
     assert rt.communities() == [(64512 << 16) | 100]
     rt.add_large_community(4200000000, 7, 9)
     assert rt.large_communities() == [4200000000, 7, 9]
-    rt.add_ext_community(0x42, 0x02, 64512, 5)
+    rt.add_ext_community(librouting.ext_community_four_octet_as(0x42, 0x02, 64512, 5))
     rt.set_metric(42)
     assert rt.metric() == 42
     rt.set_tag(None)
@@ -693,9 +693,17 @@ def test_route_attribute_readers_and_replacers():
     except librouting.LrError:
         pass
 
-    # ext_communities: set/round-trip.
-    rt.set_ext_communities([(0x42, 0x02, 64512, 5), (0x01, 0x01, 65000, 100)])
-    assert rt.ext_communities() == [(0x42, 0x02, 64512, 5), (0x01, 0x01, 65000, 100)]
+    # ext_communities: set/round-trip. The raw value octets survive
+    # the trip whatever the kind byte's form (RFC 4360).
+    items = [
+        librouting.ext_community_four_octet_as(0x42, 0x02, 64512, 5),
+        librouting.ext_community_ipv4(0x01, 0x01, "192.0.2.1", 100),
+        librouting.ext_community_two_octet_as(0x00, 0x02, 65000, 100),
+    ]
+    assert items[2].value == bytes.fromhex("fde800000064")
+    assert items[0].transitive() is False and items[2].transitive() is True
+    rt.set_ext_communities(items)
+    assert rt.ext_communities() == items
     # Empty drops.
     rt.set_ext_communities([])
     assert rt.ext_communities() == []

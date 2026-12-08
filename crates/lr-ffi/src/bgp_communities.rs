@@ -28,7 +28,9 @@
 // the crate's `-D warnings` clippy gate.
 #![allow(unused_unsafe)]
 
-use lr_bgp::path::communities::{Community, CommunityKind, ExtendedCommunity, LargeCommunity};
+use lr_bgp::path::communities::{
+    Community, CommunityKind, ExtendedCommunity, ExtendedCommunityForm, LargeCommunity,
+};
 
 use crate::error::{set_last_error, LrError, LR_ERR_PANIC};
 use crate::guarded;
@@ -495,17 +497,35 @@ pub unsafe extern "C" fn lr_bgp_large_community_decode_set(
 
 // ---- ExtendedCommunity surface ----
 
-/// Construct an `ExtendedCommunity` (RFC 4360/7153:
-/// `kind:subtype:global:local`, 8 bytes wire form).
+/// Construct an `ExtendedCommunity` (RFC 4360/7153). `value` points
+/// to the six value octets in wire order — the kind byte picks their
+/// layout (two-octet AS specific, IPv4-address specific, four-octet
+/// AS specific or opaque), so every wire form round-trips through
+/// this constructor unchanged.
+///
+/// # Safety
+/// `value` must point to 6 readable bytes; the bytes are copied
+/// before the call returns.
 #[no_mangle]
-pub extern "C" fn lr_bgp_ext_community_new(
+pub unsafe extern "C" fn lr_bgp_ext_community_new(
     kind: u8,
     subtype: u8,
-    global: u32,
-    local: u16,
+    value: *const u8,
 ) -> lr_bgp_ext_community_t {
     guarded(
-        || box_ext(ExtendedCommunity::new(kind, subtype, global, local)),
+        || unsafe {
+            if value.is_null() {
+                set_last_error("lr_bgp_ext_community_new: value is NULL".to_string());
+                return std::ptr::null_mut();
+            }
+            let mut raw = [0u8; 6];
+            raw.copy_from_slice(std::slice::from_raw_parts(value, 6));
+            box_ext(ExtendedCommunity {
+                kind,
+                subtype,
+                value: raw,
+            })
+        },
         std::ptr::null_mut(),
     )
 }
@@ -531,25 +551,88 @@ pub unsafe extern "C" fn lr_bgp_ext_community_subtype(c: lr_bgp_ext_community_t)
     )
 }
 
-/// Read the 32-bit global-administrator field.
+/// Read the interpreted global-administrator field. The kind byte
+/// picks the layout (RFC 4360 §2): a two-octet-AS community yields
+/// the 2-byte AS number, an IPv4-address community yields the
+/// address as a 32-bit integer in dotted order (10.0.0.1 is
+/// 0x0A000001), a four-octet-AS community yields the 4-byte AS
+/// number, and an opaque community yields the first four value
+/// octets big-endian.
 ///
 /// # Safety
 /// See [`lr_bgp_ext_community_kind`].
 #[no_mangle]
-pub unsafe extern "C" fn lr_bgp_ext_community_global(c: lr_bgp_ext_community_t) -> u32 {
+pub unsafe extern "C" fn lr_bgp_ext_community_global(c: lr_bgp_ext_community_t) -> u64 {
     guarded(
-        || unsafe { borrow_ext(c).map(|x| x.global).unwrap_or(0) },
+        || unsafe {
+            borrow_ext(c)
+                .map(|x| match x.form() {
+                    ExtendedCommunityForm::TwoOctetAs { asn, .. } => asn as u64,
+                    ExtendedCommunityForm::Ipv4 { addr, .. } => u32::from_be_bytes(addr) as u64,
+                    ExtendedCommunityForm::FourOctetAs { asn, .. } => asn as u64,
+                    ExtendedCommunityForm::Opaque(value) => {
+                        u32::from_be_bytes([value[0], value[1], value[2], value[3]]) as u64
+                    }
+                })
+                .unwrap_or(0)
+        },
         0,
     )
 }
 
-/// Read the 16-bit local-data field.
+/// Read the interpreted local-administrator field. The kind byte
+/// picks the layout (RFC 4360 §2): a two-octet-AS community yields
+/// the 4-byte local administrator, the IPv4-address and
+/// four-octet-AS communities yield the 2-byte local administrator,
+/// and an opaque community yields the last two value octets
+/// big-endian.
 ///
 /// # Safety
 /// See [`lr_bgp_ext_community_kind`].
 #[no_mangle]
-pub unsafe extern "C" fn lr_bgp_ext_community_local(c: lr_bgp_ext_community_t) -> u16 {
-    guarded(|| unsafe { borrow_ext(c).map(|x| x.local).unwrap_or(0) }, 0)
+pub unsafe extern "C" fn lr_bgp_ext_community_local(c: lr_bgp_ext_community_t) -> u32 {
+    guarded(
+        || unsafe {
+            borrow_ext(c)
+                .map(|x| match x.form() {
+                    ExtendedCommunityForm::TwoOctetAs { local, .. } => local,
+                    ExtendedCommunityForm::Ipv4 { local, .. } => local as u32,
+                    ExtendedCommunityForm::FourOctetAs { local, .. } => local as u32,
+                    ExtendedCommunityForm::Opaque(value) => {
+                        u32::from(value[4]) << 8 | u32::from(value[5])
+                    }
+                })
+                .unwrap_or(0)
+        },
+        0,
+    )
+}
+
+/// Write the six raw value octets, wire order, to `out`. Reading
+/// them back through [`lr_bgp_ext_community_new`] with the same kind
+/// and subtype reproduces the community exactly.
+///
+/// # Safety
+/// `c` must be a valid handle; `out` must point to 6 writable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn lr_bgp_ext_community_value(
+    c: lr_bgp_ext_community_t,
+    out: *mut u8,
+) -> i32 {
+    guarded(
+        || unsafe {
+            let Some(x) = borrow_ext(c) else {
+                return LrError::InvalidHandle as i32;
+            };
+            if out.is_null() {
+                set_last_error("lr_bgp_ext_community_value: out is NULL".to_string());
+                return LrError::Null as i32;
+            }
+            std::ptr::copy_nonoverlapping(x.value.as_ptr(), out, 6);
+            LrError::Ok as i32
+        },
+        LrError::Panic as i32,
+    )
 }
 
 /// Drop a boxed `ExtendedCommunity`. Safe to call with `NULL`.
@@ -570,23 +653,18 @@ pub unsafe extern "C" fn lr_bgp_ext_community_free(c: lr_bgp_ext_community_t) {
     )
 }
 
-/// Encode a flat array of `(kind, subtype, global, local)` specs as
-/// the on-wire EXTENDED_COMMUNITIES attribute body (RFC 4360 §3 —
-/// 8 bytes per entry). The specs are passed as a flat `uint32_t`
-/// array (`kind << 24 | subtype << 16 | global_hi << 8 | global_lo`
-/// in slot 0, `global_lo_or_local_hi` etc.). For ABI simplicity the
-/// caller passes a flat `uint32_t` array of `count * 3` values:
-/// `(kind_subtype_combined, global, local)`, where
-/// `kind_subtype_combined = (kind << 8) | subtype`.
-///
-/// The caller frees `*out` with [`crate::bytes::lr_bytes_free`].
+/// Encode an array of `lr_ext_comm_t` records (the exact 8-byte wire
+/// form each: kind, subtype, six value octets) as the on-wire
+/// EXTENDED_COMMUNITIES attribute body (RFC 4360 §3 — `count * 8`
+/// bytes). The caller frees `*out` with
+/// [`crate::bytes::lr_bytes_free`].
 ///
 /// # Safety
-/// `specs` must point to `count * 3` readable `uint32_t` values;
+/// `specs` must point to `count` readable `lr_ext_comm_t` values;
 /// `out` must point to writable `lr_bytes_t`.
 #[no_mangle]
 pub unsafe extern "C" fn lr_bgp_ext_community_encode_set(
-    specs: *const u32,
+    specs: *const crate::policy_objects::lr_ext_comm_t,
     count: usize,
     out: *mut lr_bytes_t,
 ) -> i32 {
@@ -598,28 +676,19 @@ pub unsafe extern "C" fn lr_bgp_ext_community_encode_set(
             if specs.is_null() && count != 0 {
                 return LR_ERR_NULL;
             }
-            if !count.is_multiple_of(3) {
-                set_last_error(
-                    "lr_bgp_ext_community_encode_set: count must be a multiple of 3".into(),
-                );
-                return LR_ERR_OTHER;
-            }
-            let slice: &[u32] = if count == 0 {
+            let slice: &[crate::policy_objects::lr_ext_comm_t] = if count == 0 {
                 &[]
             } else {
                 unsafe { std::slice::from_raw_parts(specs, count) }
             };
-            let mut comms = Vec::with_capacity(count / 3);
-            for chunk in slice.as_chunks::<3>().0 {
-                let kind = ((chunk[0] >> 8) & 0xff) as u8;
-                let subtype = (chunk[0] & 0xff) as u8;
-                comms.push(ExtendedCommunity::new(
-                    kind,
-                    subtype,
-                    chunk[1],
-                    chunk[2] as u16,
-                ));
-            }
+            let comms: Vec<ExtendedCommunity> = slice
+                .iter()
+                .map(|e| ExtendedCommunity {
+                    kind: e.kind,
+                    subtype: e.subtype,
+                    value: e.value,
+                })
+                .collect();
             let bytes = ExtendedCommunity::encode_set(&comms);
             unsafe { *out = lr_bytes_t::from_vec(bytes) }
             0
@@ -629,10 +698,10 @@ pub unsafe extern "C" fn lr_bgp_ext_community_encode_set(
 }
 
 /// Decode an EXTENDED_COMMUNITIES attribute body (RFC 4360 §3 — flat
-/// `count * 8` bytes big-endian) into a flat `uint32_t` array (3
-/// entries per extended community: `kind_subtype_combined`, `global`,
-/// `local`). The caller frees `*out_values` with
-/// [`crate::handle::lr_bytes_free`] and reads `*out_count` triples.
+/// `count * 8` bytes) into packed `lr_ext_comm_t` records — the same
+/// shape [`lr_bgp_ext_community_encode_set`] takes, so the pair
+/// round-trips exactly. The caller frees `*out_values` with
+/// [`crate::handle::lr_bytes_free`] and reads `*out_count` records.
 ///
 /// # Safety
 /// `data` must point to `len` readable bytes; `out_values` and
@@ -652,20 +721,15 @@ pub unsafe extern "C" fn lr_bgp_ext_community_decode_set(
             let slice = unsafe { std::slice::from_raw_parts(data, len) };
             let comms = ExtendedCommunity::decode_set(slice);
             let n = comms.len();
-            // 3 u32 entries per community — the SAME shape
-            // [`lr_bgp_ext_community_encode_set`] takes as input
-            // (count multiple of 3, chunks of 3 u32s). The previous
-            // writer emitted `local` as a bare u16 (10 bytes per
-            // community), so the output could not round-trip through
-            // the encoder without repacking, and a consumer sizing
-            // its buffer by the documented 3-u32 stride read past
-            // the allocation from the second community on.
-            let mut raw = Vec::with_capacity(n * 12);
+            // Packed lr_ext_comm_t records — 8 bytes each, the same
+            // shape [`lr_bgp_ext_community_encode_set`] takes as
+            // input, so the decoded output round-trips through the
+            // encoder unchanged.
+            let mut raw = Vec::with_capacity(n * 8);
             for c in comms {
-                let combined = ((c.kind as u32) << 8) | (c.subtype as u32);
-                raw.extend_from_slice(&combined.to_be_bytes());
-                raw.extend_from_slice(&c.global.to_be_bytes());
-                raw.extend_from_slice(&(c.local as u32).to_be_bytes());
+                raw.push(c.kind);
+                raw.push(c.subtype);
+                raw.extend_from_slice(&c.value);
             }
             unsafe {
                 *out_values = lr_bytes_t::from_vec(raw);
@@ -880,29 +944,82 @@ mod tests {
 
     #[test]
     fn ffi_ext_community_new_and_readers() {
-        let c = lr_bgp_ext_community_new(0x00, 0x02, 64512, 100);
+        // Two-octet-AS form (RFC 4360 §3.1): kind 0x00, subtype 0x02,
+        // AS 64512, local 100 — the raw value octets in wire order.
+        let c =
+            unsafe { lr_bgp_ext_community_new(0x00, 0x02, [0xFC, 0x00, 0, 0, 0, 100].as_ptr()) };
         assert!(!c.is_null());
         assert_eq!(unsafe { lr_bgp_ext_community_kind(c) }, 0x00);
         assert_eq!(unsafe { lr_bgp_ext_community_subtype(c) }, 0x02);
         assert_eq!(unsafe { lr_bgp_ext_community_global(c) }, 64512);
         assert_eq!(unsafe { lr_bgp_ext_community_local(c) }, 100);
+        let mut value = [0u8; 6];
+        assert_eq!(
+            unsafe { lr_bgp_ext_community_value(c, value.as_mut_ptr()) },
+            0
+        );
+        assert_eq!(value, [0xFC, 0x00, 0, 0, 0, 100]);
         unsafe { lr_bgp_ext_community_free(c) };
+
+        // IPv4 form (RFC 4360 §3.2): kind 0x01, 10.0.0.1, local 7.
+        let c = unsafe { lr_bgp_ext_community_new(0x01, 0x02, [10, 0, 0, 1, 0, 7].as_ptr()) };
+        assert!(!c.is_null());
+        assert_eq!(unsafe { lr_bgp_ext_community_global(c) }, 0x0A000001);
+        assert_eq!(unsafe { lr_bgp_ext_community_local(c) }, 7);
+        unsafe { lr_bgp_ext_community_free(c) };
+
+        // Four-octet-AS form (RFC 5668 §2): kind 0x02, AS 4200000000,
+        // local 100.
+        let c = unsafe {
+            lr_bgp_ext_community_new(0x02, 0x02, [0xFA, 0x56, 0xEA, 0x00, 0, 100].as_ptr())
+        };
+        assert!(!c.is_null());
+        assert_eq!(unsafe { lr_bgp_ext_community_global(c) }, 4200000000);
+        assert_eq!(unsafe { lr_bgp_ext_community_local(c) }, 100);
+        unsafe { lr_bgp_ext_community_free(c) };
+
+        // Opaque form (RFC 4360 §3.3): kind 0x03 — global/local read
+        // the opaque octets big-endian.
+        let c = unsafe { lr_bgp_ext_community_new(0x03, 0x0b, [1, 2, 3, 4, 5, 6].as_ptr()) };
+        assert!(!c.is_null());
+        assert_eq!(unsafe { lr_bgp_ext_community_global(c) }, 0x01020304);
+        assert_eq!(unsafe { lr_bgp_ext_community_local(c) }, 0x0506);
+        unsafe { lr_bgp_ext_community_free(c) };
+
+        // NULL value is refused, not dereferenced.
+        assert!(unsafe { lr_bgp_ext_community_new(0x00, 0x02, std::ptr::null()) }.is_null());
     }
 
     #[test]
     fn ffi_ext_community_encode_decode_roundtrip() {
-        // Two extended communities, each as (kind_subtype_combined, global, local).
-        // (0x00 << 8 | 0x02, 64512, 100) and (0x01 << 8 | 0x03, 0xdeadbeef, 0xbeef).
-        let specs: [u32; 6] = [0x0002, 64512, 100, 0x0103, 0xdeadbeef, 0xbeef];
+        // Two records in the exact wire form: a two-octet-AS route
+        // target (AS 64512, local 100) and an IPv4 route origin
+        // (10.0.0.1, local 7).
+        let specs = [
+            crate::policy_objects::lr_ext_comm_t {
+                kind: 0x00,
+                subtype: 0x02,
+                value: [0xFC, 0x00, 0, 0, 0, 100],
+            },
+            crate::policy_objects::lr_ext_comm_t {
+                kind: 0x01,
+                subtype: 0x03,
+                value: [10, 0, 0, 1, 0, 7],
+            },
+        ];
         let mut out = lr_bytes_t {
             ptr: std::ptr::null_mut(),
             len: 0,
             cap: 0,
         };
-        let rc = unsafe { lr_bgp_ext_community_encode_set(specs.as_ptr(), 6, &raw mut out) };
+        let rc = unsafe { lr_bgp_ext_community_encode_set(specs.as_ptr(), 2, &raw mut out) };
         assert_eq!(rc, 0);
         let bytes = unsafe { bytes_to_vec(&mut out) };
-        assert_eq!(bytes.len(), 16); // 2 * 8
+        // The attribute body is the records themselves: 2 * 8 bytes.
+        assert_eq!(
+            bytes,
+            [0x00, 0x02, 0xFC, 0x00, 0, 0, 0, 100, 0x01, 0x03, 10, 0, 0, 1, 0, 7]
+        );
 
         let mut dec = lr_bytes_t {
             ptr: std::ptr::null_mut(),
@@ -921,39 +1038,20 @@ mod tests {
         assert_eq!(rc, 0);
         assert_eq!(count, 2);
         let raw = unsafe { bytes_to_vec(&mut dec) };
-        // Per ext community: combined (u32) + global (u32) + local
-        // (u32) = 12 bytes — the same 3-u32 stride the encoder takes.
-        // 2 ext communities = 24 bytes.
-        assert_eq!(raw.len(), 24);
-
-        // Decode the first ext community back from the raw bytes.
-        let combined_0 = u32::from_be_bytes([raw[0], raw[1], raw[2], raw[3]]);
-        let global_0 = u32::from_be_bytes([raw[4], raw[5], raw[6], raw[7]]);
-        let local_0 = u32::from_be_bytes([raw[8], raw[9], raw[10], raw[11]]);
-        assert_eq!(combined_0, 0x0002);
-        assert_eq!(global_0, 64512);
-        assert_eq!(local_0, 100);
-
-        // The second community starts at the next 12-byte stride —
-        // the documented layout a C consumer walks.
-        let combined_1 = u32::from_be_bytes([raw[12], raw[13], raw[14], raw[15]]);
-        let global_1 = u32::from_be_bytes([raw[16], raw[17], raw[18], raw[19]]);
-        let local_1 = u32::from_be_bytes([raw[20], raw[21], raw[22], raw[23]]);
-        assert_eq!(combined_1, 0x0103);
-        assert_eq!(global_1, 0xdeadbeef);
-        assert_eq!(local_1, 0xbeef);
+        // Packed lr_ext_comm_t records — the same shape the encoder
+        // takes, so the round trip is byte-identical.
+        assert_eq!(raw, bytes);
     }
 
     #[test]
-    fn ffi_ext_community_encode_rejects_bad_count() {
-        let specs: [u32; 5] = [1, 2, 3, 4, 5];
+    fn ffi_ext_community_encode_rejects_null() {
         let mut out = lr_bytes_t {
             ptr: std::ptr::null_mut(),
             len: 0,
             cap: 0,
         };
-        let rc = unsafe { lr_bgp_ext_community_encode_set(specs.as_ptr(), 5, &raw mut out) };
-        assert_eq!(rc, LR_ERR_OTHER);
+        let rc = unsafe { lr_bgp_ext_community_encode_set(std::ptr::null(), 1, &raw mut out) };
+        assert_eq!(rc, LR_ERR_NULL);
     }
 
     #[test]

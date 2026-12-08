@@ -1399,9 +1399,9 @@ class BgpExtCommunity:
         return self._ptr
 
     @classmethod
-    def new(cls, kind, subtype, global_, local):
+    def new(cls, kind, subtype, value):
         """Construct a new ``lr_bgp_ext_community_t``. Throws ``LrError`` on failure."""
-        p = _lib.lr_bgp_ext_community_new(kind, subtype, global_, local)
+        p = _lib.lr_bgp_ext_community_new(kind, subtype, value)
         if not p:
             raise LrError(last_error())
         return cls(p)
@@ -1421,6 +1421,13 @@ class BgpExtCommunity:
     def local(self):
         """Low-level wrapper for ``lr_bgp_ext_community_local``. See ``include/lr_ffi.h``."""
         return _lib.lr_bgp_ext_community_local(self._ptr)
+
+    def value(self, out):
+        """Low-level wrapper for ``lr_bgp_ext_community_value``. See ``include/lr_ffi.h``."""
+        rc = _lib.lr_bgp_ext_community_value(self._ptr, out)
+        if rc < 0:
+            raise LrError(last_error())
+        return rc
 
 
 class BgpLsAttr:

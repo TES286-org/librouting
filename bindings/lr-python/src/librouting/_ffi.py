@@ -663,8 +663,7 @@ typedef struct OpaqueDamping *lr_damping_t;
 typedef struct lr_ext_comm_t {
     uint8_t kind;
     uint8_t subtype;
-    uint32_t global;
-    uint16_t local;
+    uint8_t value[6];
 } lr_ext_comm_t;
 
 typedef struct lr_match_t {
@@ -695,9 +694,9 @@ typedef struct lr_community_entry_t {
 typedef struct lr_filter_context_t {
     void *user_data;
     /* Every field may be NULL (built-in route-backed behaviour).
-     * The full callback table mirrors the C ABI struct in
-     * include/lr_ffi.h (lines 2877-2938) so Python embedders can
-     * supply custom ROA / BGP attribute hooks. */
+     * The full callback table mirrors the C ABI struct
+     * lr_filter_context_t in include/lr_ffi.h so Python embedders
+     * can supply custom ROA / BGP attribute hooks. */
     int32_t (*bgp_local_pref)(void *user_data, lr_route_t route, uint32_t *out);
     int32_t (*bgp_med)(void *user_data, lr_route_t route, uint32_t *out);
     int32_t (*bgp_next_hop)(void *user_data, lr_route_t route,
@@ -763,7 +762,7 @@ int32_t lr_route_set_large_communities(lr_route_t route, const uint32_t *triples
                                        uintptr_t count);
 int64_t lr_route_large_communities(lr_route_t route, uint32_t *out, uintptr_t cap);
 int32_t lr_route_add_ext_community(lr_route_t route, uint8_t kind, uint8_t subtype,
-                                   uint32_t global, uint16_t local);
+                                   const uint8_t *value);
 int32_t lr_route_set_ext_communities(lr_route_t route, const struct lr_ext_comm_t *items,
                                      uintptr_t count);
 int64_t lr_route_ext_communities(lr_route_t route, struct lr_ext_comm_t *out, uintptr_t cap);
@@ -2713,16 +2712,16 @@ int32_t lr_bgp_large_community_decode_set(
 lr_bgp_ext_community_t lr_bgp_ext_community_new(
     uint8_t kind,
     uint8_t subtype,
-    uint32_t global,
-    uint16_t local
+    const uint8_t * value
 );
 uint8_t lr_bgp_ext_community_kind(lr_bgp_ext_community_t c);
 uint8_t lr_bgp_ext_community_subtype(lr_bgp_ext_community_t c);
-uint32_t lr_bgp_ext_community_global(lr_bgp_ext_community_t c);
-uint16_t lr_bgp_ext_community_local(lr_bgp_ext_community_t c);
+uint64_t lr_bgp_ext_community_global(lr_bgp_ext_community_t c);
+uint32_t lr_bgp_ext_community_local(lr_bgp_ext_community_t c);
+int32_t lr_bgp_ext_community_value(lr_bgp_ext_community_t c, uint8_t * out);
 void lr_bgp_ext_community_free(lr_bgp_ext_community_t c);
 int32_t lr_bgp_ext_community_encode_set(
-    const uint32_t * specs,
+    const struct lr_ext_comm_t * specs,
     uintptr_t count,
     struct lr_bytes_t * out
 );

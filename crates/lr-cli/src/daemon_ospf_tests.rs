@@ -50,7 +50,7 @@ fn ospf_router_id_read_never_panics_on_short_payloads() {
     for len in 0..8 {
         let short = vec![0u8; len];
         assert!(
-            authenticated_ospf_packet(&mut auth, &short).is_none(),
+            authenticated_ospf_packet(&mut auth, &short, Ipv4Addr::from([10, 0, 0, 1])).is_none(),
             "short payload is rejected before the warn block"
         );
         assert_eq!(ospf_router_id(&short), 0, "no id to read at len {len}");
@@ -271,7 +271,7 @@ fn authenticated_ospf_packet_null_accepts_everything() {
     .unwrap();
     let mut auth = OspfAuthState::None;
     assert!(
-        authenticated_ospf_packet(&mut auth, &pkt).is_some(),
+        authenticated_ospf_packet(&mut auth, &pkt, Ipv4Addr::from([10, 0, 0, 1])).is_some(),
         "NullAuth accepts"
     );
     // Even a packet with au_type = 1 is accepted under NullAuth (the
@@ -281,7 +281,7 @@ fn authenticated_ospf_packet_null_accepts_everything() {
     let mut au1 = pkt.clone();
     au1[14..16].copy_from_slice(&1u16.to_be_bytes());
     assert!(
-        authenticated_ospf_packet(&mut auth, &au1).is_some(),
+        authenticated_ospf_packet(&mut auth, &au1, Ipv4Addr::from([10, 0, 0, 1])).is_some(),
         "NullAuth ignores wire au_type"
     );
 }
@@ -309,32 +309,32 @@ fn authenticated_ospf_packet_simple_password_round_trip() {
     let mut auth = OspfAuthState::Simple(lr_ospf::auth::SimplePassword::new(b"secret12"));
     apply_ospf_auth(&mut auth, &mut pkt);
     assert!(
-        authenticated_ospf_packet(&mut auth, &pkt).is_some(),
+        authenticated_ospf_packet(&mut auth, &pkt, Ipv4Addr::from([10, 0, 0, 1])).is_some(),
         "signed packet verifies against the same password"
     );
     // Wrong password → reject.
     let mut wrong = OspfAuthState::Simple(lr_ospf::auth::SimplePassword::new(b"WRONG!!!1"));
     assert!(
-        authenticated_ospf_packet(&mut wrong, &pkt).is_none(),
+        authenticated_ospf_packet(&mut wrong, &pkt, Ipv4Addr::from([10, 0, 0, 1])).is_none(),
         "packet signed with 'secret12' does not verify against 'WRONG!!!1'"
     );
     // Tampered auth_data → reject.
     let mut tampered = pkt.clone();
     tampered[16] ^= 0xff;
     assert!(
-        authenticated_ospf_packet(&mut auth, &tampered).is_none(),
+        authenticated_ospf_packet(&mut auth, &tampered, Ipv4Addr::from([10, 0, 0, 1])).is_none(),
         "tampered auth_data is rejected"
     );
     // Wrong au_type → reject.
     let mut wrong_au = pkt.clone();
     wrong_au[14..16].copy_from_slice(&0u16.to_be_bytes()); // NullAuth
     assert!(
-        authenticated_ospf_packet(&mut auth, &wrong_au).is_none(),
+        authenticated_ospf_packet(&mut auth, &wrong_au, Ipv4Addr::from([10, 0, 0, 1])).is_none(),
         "au_type = 0 under SimplePassword config is rejected"
     );
     // Truncated header → reject.
     assert!(
-        authenticated_ospf_packet(&mut auth, &pkt[..20]).is_none(),
+        authenticated_ospf_packet(&mut auth, &pkt[..20], Ipv4Addr::from([10, 0, 0, 1])).is_none(),
         "truncated header is rejected"
     );
 }
@@ -789,13 +789,17 @@ fn apply_ospf_auth_crypto_hmac_sha1_trailer_length() {
 
 /// `authenticated_ospf_packet(Crypto, ...)` round-trips: a packet signed by
 /// `apply_ospf_auth` verifies against the same key. The anti-replay
-/// `last_peer_seq` updates so the second packet verifies too.
+/// record updates per source so later packets verify too, and a
+/// second neighbor's low sequence is not a replay of the first
+/// neighbor's (RFC 2328 §D.5.3(2) keeps the record per sending
+/// neighbor).
 #[test]
 fn authenticated_ospf_packet_crypto_round_trip() {
     let key = b"shared-secret".to_vec();
     let sender = Arc::new(Mutex::new(lr_ospf::auth::CryptoAuth::new(1, key.clone())));
     let mut receiver =
         OspfAuthState::Crypto(Arc::new(Mutex::new(lr_ospf::auth::CryptoAuth::new(1, key))));
+    let peer_a = Ipv4Addr::from([10, 0, 0, 1]);
     for i in 1..=3 {
         let mut pkt = build_hello(
             RouterId::from_u32(0x0a00_0001),
@@ -816,10 +820,39 @@ fn authenticated_ospf_packet_crypto_round_trip() {
         apply_ospf_auth(&mut send_auth, &mut pkt);
         finalize_v2_packet(&mut pkt);
         assert!(
-            authenticated_ospf_packet(&mut receiver, &pkt).is_some(),
+            authenticated_ospf_packet(&mut receiver, &pkt, peer_a).is_some(),
             "packet #{i} verifies against the same key"
         );
     }
+
+    // A second neighbor on the same segment: its sequence 1 must not
+    // be measured against neighbor A's recorded 3 — with the previous
+    // shared record the packet was rejected and the adjacency could
+    // never form.
+    let mut fresh = lr_ospf::auth::CryptoAuth::new(1, b"shared-secret".to_vec());
+    fresh.crypto_seq = 1;
+    let mut pkt = build_hello(
+        RouterId::from_u32(0x0a00_0002),
+        0,
+        &HelloWire {
+            network_mask: 0xffff_ff00,
+            hello_interval: 10,
+            options: 0x02,
+            dead_interval: 40,
+            priority: 1,
+            dr: 0,
+            bdr: 0,
+        },
+        vec![],
+    )
+    .unwrap();
+    let mut send_auth = OspfAuthState::Crypto(Arc::new(Mutex::new(fresh)));
+    apply_ospf_auth(&mut send_auth, &mut pkt);
+    finalize_v2_packet(&mut pkt);
+    assert!(
+        authenticated_ospf_packet(&mut receiver, &pkt, Ipv4Addr::from([10, 0, 0, 2])).is_some(),
+        "neighbor B's sequence 1 is not a replay of neighbor A's sequence 3"
+    );
 }
 
 /// `authenticated_ospf_packet(Crypto, ...)` rejects a packet whose trailer
@@ -855,7 +888,7 @@ fn authenticated_ospf_packet_crypto_rejects_tampered_digest() {
     let last = pkt.len() - 1;
     pkt[last] ^= 0xff;
     assert!(
-        authenticated_ospf_packet(&mut auth, &pkt).is_none(),
+        authenticated_ospf_packet(&mut auth, &pkt, Ipv4Addr::from([10, 0, 0, 1])).is_none(),
         "tampered digest is rejected"
     );
 }
@@ -893,7 +926,7 @@ fn authenticated_ospf_packet_crypto_rejects_wrong_key_id() {
     apply_ospf_auth(&mut send_auth, &mut pkt);
     finalize_v2_packet(&mut pkt);
     assert!(
-        authenticated_ospf_packet(&mut auth, &pkt).is_none(),
+        authenticated_ospf_packet(&mut auth, &pkt, Ipv4Addr::from([10, 0, 0, 1])).is_none(),
         "packet with key_id 1 under a key_id 7 config is rejected"
     );
 }
@@ -929,7 +962,7 @@ fn authenticated_ospf_packet_crypto_rejects_wrong_key() {
     apply_ospf_auth(&mut send_auth, &mut pkt);
     finalize_v2_packet(&mut pkt);
     assert!(
-        authenticated_ospf_packet(&mut auth, &pkt).is_none(),
+        authenticated_ospf_packet(&mut auth, &pkt, Ipv4Addr::from([10, 0, 0, 1])).is_none(),
         "packet signed with a different secret is rejected"
     );
 }
@@ -962,28 +995,28 @@ fn authenticated_ospf_packet_crypto_anti_replay_rejects_stale_seq() {
         )
         .unwrap()
     };
-    // First packet (seq = 1) — accepted; last_peer_seq becomes Some(1).
+    // First packet (seq = 1) — accepted; the peer's record becomes 1.
     let mut p1 = build();
     let mut s = OspfAuthState::Crypto(Arc::clone(&sender));
     apply_ospf_auth(&mut s, &mut p1);
     finalize_v2_packet(&mut p1);
     assert!(
-        authenticated_ospf_packet(&mut receiver, &p1).is_some(),
+        authenticated_ospf_packet(&mut receiver, &p1, Ipv4Addr::from([10, 0, 0, 1])).is_some(),
         "first packet (seq 1) is accepted to bootstrap"
     );
-    // Second packet (seq = 2) — accepted; last_peer_seq becomes Some(2).
+    // Second packet (seq = 2) — accepted; the peer's record becomes 2.
     let mut p2 = build();
     let mut s = OspfAuthState::Crypto(Arc::clone(&sender));
     apply_ospf_auth(&mut s, &mut p2);
     finalize_v2_packet(&mut p2);
     assert!(
-        authenticated_ospf_packet(&mut receiver, &p2).is_some(),
+        authenticated_ospf_packet(&mut receiver, &p2, Ipv4Addr::from([10, 0, 0, 1])).is_some(),
         "second packet (seq 2 > 1) is accepted"
     );
-    // Replay p1 (seq = 1, < last_peer_seq = 2) — rejected: RFC 2328
+    // Replay p1 (seq = 1, < the peer's record 2) — rejected: RFC 2328
     // §D.5.3(2) discards strictly lower sequences.
     assert!(
-        authenticated_ospf_packet(&mut receiver, &p1).is_none(),
+        authenticated_ospf_packet(&mut receiver, &p1, Ipv4Addr::from([10, 0, 0, 1])).is_none(),
         "replayed packet (seq 1 < 2) is rejected by anti-replay"
     );
 }
@@ -1012,7 +1045,7 @@ fn authenticated_ospf_packet_crypto_rejects_wrong_au_type() {
     )
     .unwrap();
     assert!(
-        authenticated_ospf_packet(&mut auth, &pkt).is_none(),
+        authenticated_ospf_packet(&mut auth, &pkt, Ipv4Addr::from([10, 0, 0, 1])).is_none(),
         "NullAuth packet (au_type 0) under Crypto config is rejected"
     );
 }
@@ -1045,7 +1078,7 @@ fn authenticated_ospf_packet_crypto_rejects_truncated_trailer() {
     pkt[14..16].copy_from_slice(&2u16.to_be_bytes()); // au_type = 2
     pkt[17] = 32; // auth_data_len = 32 (SHA-256), but no trailer present
     assert!(
-        authenticated_ospf_packet(&mut auth, &pkt).is_none(),
+        authenticated_ospf_packet(&mut auth, &pkt, Ipv4Addr::from([10, 0, 0, 1])).is_none(),
         "packet claiming a 32-byte trailer but missing it is rejected"
     );
 }
@@ -1594,8 +1627,8 @@ fn authenticated_packet_strips_the_crypto_trailer_before_the_codec_sees_it() {
         1,
         key.to_vec(),
     ))));
-    let authed =
-        authenticated_ospf_packet(&mut receiver, &first).expect("the signed packet verifies");
+    let authed = authenticated_ospf_packet(&mut receiver, &first, Ipv4Addr::from([10, 0, 0, 1]))
+        .expect("the signed packet verifies");
     let ospf_len = u16::from_be_bytes([authed[2], authed[3]]) as usize;
     assert_eq!(
         authed.len(),
@@ -1615,7 +1648,7 @@ fn authenticated_packet_strips_the_crypto_trailer_before_the_codec_sees_it() {
         matches!(codec.decode_slice(authed), Ok(Some(_))),
         "the first authenticated packet decodes"
     );
-    let authed2 = authenticated_ospf_packet(&mut receiver, &second)
+    let authed2 = authenticated_ospf_packet(&mut receiver, &second, Ipv4Addr::from([10, 0, 0, 1]))
         .expect("the second signed packet verifies (higher crypto_seq)");
     assert!(
         matches!(codec.decode_slice(authed2), Ok(Some(_))),

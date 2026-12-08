@@ -3090,10 +3090,67 @@ func (r *Route) SetLargeCommunities(triples []uint32) error {
         return nil
 }
 
+// ExtCommunity mirrors lr_ext_comm_t (RFC 4360): the kind byte, the
+// subtype byte and the six value octets in wire order. The kind byte
+// picks the value layout — build one with ExtCommunityTwoOctetAS,
+// ExtCommunityIPv4, ExtCommunityFourOctetAS or ExtCommunityOpaque
+// instead of assembling Value by hand.
+type ExtCommunity struct {
+        Kind    byte
+        Subtype byte
+        Value   [6]byte
+}
+
+// ExtCommunityTwoOctetAS builds the two-octet-AS-specific form
+// (RFC 4360 §3.1): a 2-byte AS and a 4-byte local administrator.
+// kind is normally 0x00 (transitive) or 0x40 (non-transitive).
+func ExtCommunityTwoOctetAS(kind, subtype byte, asn uint16, local uint32) ExtCommunity {
+        var c ExtCommunity
+        c.Kind, c.Subtype = kind, subtype
+        c.Value[0], c.Value[1] = byte(asn>>8), byte(asn)
+        c.Value[2], c.Value[3] = byte(local>>24), byte(local>>16)
+        c.Value[4], c.Value[5] = byte(local>>8), byte(local)
+        return c
+}
+
+// ExtCommunityIPv4 builds the IPv4-address-specific form
+// (RFC 4360 §3.2): a 4-byte address and a 2-byte local
+// administrator. kind is normally 0x01 (transitive) or 0x41
+// (non-transitive).
+func ExtCommunityIPv4(kind, subtype byte, addr [4]byte, local uint16) ExtCommunity {
+        var c ExtCommunity
+        c.Kind, c.Subtype = kind, subtype
+        copy(c.Value[0:4], addr[:])
+        c.Value[4], c.Value[5] = byte(local>>8), byte(local)
+        return c
+}
+
+// ExtCommunityFourOctetAS builds the four-octet-AS-specific form
+// (RFC 5668 §2): a 4-byte AS and a 2-byte local administrator.
+// kind is normally 0x02 (transitive) or 0x42 (non-transitive).
+func ExtCommunityFourOctetAS(kind, subtype byte, asn uint32, local uint16) ExtCommunity {
+        var c ExtCommunity
+        c.Kind, c.Subtype = kind, subtype
+        c.Value[0], c.Value[1] = byte(asn>>24), byte(asn>>16)
+        c.Value[2], c.Value[3] = byte(asn>>8), byte(asn)
+        c.Value[4], c.Value[5] = byte(local>>8), byte(local)
+        return c
+}
+
+// ExtCommunityOpaque builds the opaque form (RFC 4360 §3.3): six
+// opaque value octets.
+func ExtCommunityOpaque(kind, subtype byte, value [6]byte) ExtCommunity {
+        return ExtCommunity{Kind: kind, Subtype: subtype, Value: value}
+}
+
+// Transitive reports the kind byte's non-transitive bit (RFC 4360
+// §3.1-§3.3): bit 0x40.
+func (c ExtCommunity) Transitive() bool { return c.Kind&0x40 == 0 }
+
 // AddExtCommunity appends one RFC 4360 extended community.
-func (r *Route) AddExtCommunity(kind, subtype byte, global uint32, local uint16) error {
-        if rc := C.lr_route_add_ext_community(r.ptr, C.uint8_t(kind), C.uint8_t(subtype),
-                C.uint32_t(global), C.uint16_t(local)); rc != 0 {
+func (r *Route) AddExtCommunity(c ExtCommunity) error {
+        if rc := C.lr_route_add_ext_community(r.ptr, C.uint8_t(c.Kind), C.uint8_t(c.Subtype),
+                (*C.uint8_t)(unsafe.Pointer(&c.Value[0]))); rc != 0 {
                 return fmt.Errorf("lr_route_add_ext_community: %s (rc=%d)", LastError(), int(rc))
         }
         return nil
@@ -3113,8 +3170,12 @@ func (r *Route) ExtCommunities() ([]ExtCommunity, error) {
         }
         out := make([]ExtCommunity, 0, len(raw))
         for _, e := range raw {
-                out = append(out, ExtCommunity{Kind: byte(e.kind), Subtype: byte(e.subtype),
-                        Global: uint32(e.global), Local: uint16(e.local)})
+                var c ExtCommunity
+                c.Kind, c.Subtype = byte(e.kind), byte(e.subtype)
+                for i := 0; i < 6; i++ {
+                        c.Value[i] = byte(e.value[i])
+                }
+                out = append(out, c)
         }
         return out, nil
 }
@@ -3128,8 +3189,9 @@ func (r *Route) SetExtCommunities(items []ExtCommunity) error {
                 for i, it := range items {
                         raw[i].kind = C.uint8_t(it.Kind)
                         raw[i].subtype = C.uint8_t(it.Subtype)
-                        raw[i].global = C.uint32_t(it.Global)
-                        raw[i].local = C.uint16_t(it.Local)
+                        for j := 0; j < 6; j++ {
+                                raw[i].value[j] = C.uint8_t(it.Value[j])
+                        }
                 }
                 p = &raw[0]
         }
@@ -3137,14 +3199,6 @@ func (r *Route) SetExtCommunities(items []ExtCommunity) error {
                 return fmt.Errorf("lr_route_set_ext_communities: %s (rc=%d)", LastError(), int(rc))
         }
         return nil
-}
-
-// ExtCommunity mirrors lr_ext_comm_t (RFC 4360).
-type ExtCommunity struct {
-        Kind    byte
-        Subtype byte
-        Global  uint32
-        Local   uint16
 }
 
 // SetMetric sets the route's cross-protocol metric.

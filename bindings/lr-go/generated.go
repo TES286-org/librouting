@@ -2177,8 +2177,8 @@ func NewBgpConfedConfig(members *C.uint32_t, count uintptr, confederation_id uin
 	return x, nil
 }
 
-func NewBgpExtCommunity(kind uint8, subtype uint8, global uint32, local uint16) (*BgpExtCommunity, error) {
-	p := C.lr_bgp_ext_community_new(C.uint8_t(kind), C.uint8_t(subtype), C.uint32_t(global), C.uint16_t(local))
+func NewBgpExtCommunity(kind uint8, subtype uint8, value *C.uint8_t) (*BgpExtCommunity, error) {
+	p := C.lr_bgp_ext_community_new(C.uint8_t(kind), C.uint8_t(subtype), value)
 	if p == nil {
 		return nil, fmt.Errorf("lr_bgp_ext_community_new: %s", LastError())
 	}
@@ -3338,17 +3338,25 @@ func (x *BgpExtCommunity) Subtype() (uint8, error) {
 	return uint8(res), nil
 }
 
-func (x *BgpExtCommunity) Global() (uint32, error) {
+func (x *BgpExtCommunity) Global() (uint64, error) {
 	res := C.lr_bgp_ext_community_global(x.ptr)
+	return uint64(res), nil
+}
+
+func (x *BgpExtCommunity) Local() (uint32, error) {
+	res := C.lr_bgp_ext_community_local(x.ptr)
 	return uint32(res), nil
 }
 
-func (x *BgpExtCommunity) Local() (uint16, error) {
-	res := C.lr_bgp_ext_community_local(x.ptr)
-	return uint16(res), nil
+func (x *BgpExtCommunity) Value(out *C.uint8_t) (int32, error) {
+	rc := C.lr_bgp_ext_community_value(x.ptr, out)
+	if rc < 0 {
+		return 0, fmt.Errorf("lr_bgp_ext_community_value: %s", LastError())
+	}
+	return int32(rc), nil
 }
 
-func (x *BgpExtCommunity) EncodeSet(specs *C.uint32_t, count uintptr, out *C.lr_bytes_t) (int32, error) {
+func (x *BgpExtCommunity) EncodeSet(specs *C.lr_ext_comm_t, count uintptr, out *C.lr_bytes_t) (int32, error) {
 	rc := C.lr_bgp_ext_community_encode_set(specs, C.uintptr_t(count), out)
 	if rc < 0 {
 		return 0, fmt.Errorf("lr_bgp_ext_community_encode_set: %s", LastError())
@@ -7388,7 +7396,7 @@ func BgpLargeCommunityDecodeSet(data *C.uint8_t, len uintptr, out_values *C.lr_b
 	return int32(rc), nil
 }
 
-func BgpExtCommunityEncodeSet(specs *C.uint32_t, count uintptr, out *C.lr_bytes_t) (int32, error) {
+func BgpExtCommunityEncodeSet(specs *C.lr_ext_comm_t, count uintptr, out *C.lr_bytes_t) (int32, error) {
 	rc := C.lr_bgp_ext_community_encode_set(specs, C.uintptr_t(count), out)
 	if rc < 0 {
 		return 0, fmt.Errorf("lr_bgp_ext_community_encode_set: %s", LastError())
