@@ -4571,8 +4571,24 @@ fn spawn_connector(
                 let sockaddr = match resolve(&remote) {
                     Some(a) => a,
                     None => {
-                        log_error!(Component::Bgp, "peer {label}: cannot resolve {remote}");
-                        return;
+                        // A resolution failure is usually transient
+                        // (the resolver restarting, a cold DNS path at
+                        // boot) — the same class of failure as a
+                        // refused TCP dial below. Retiring the
+                        // connector here meant a single failed lookup
+                        // permanently disabled the peer until a daemon
+                        // restart, while a peer that resolved but
+                        // refused connections retried forever. Ride
+                        // the same backoff ladder a failed dial uses
+                        // (FRR's bgpd retries the resolution on each
+                        // ConnectRetry expiry).
+                        log_warn!(
+                            Component::Bgp,
+                            "peer {label}: cannot resolve {remote} (retrying in {backoff_ms}ms)"
+                        );
+                        sleep_interruptible_peer(&rt, &stop, Duration::from_millis(backoff_ms));
+                        backoff_ms = (backoff_ms * 2).min(30_000);
+                        continue;
                     }
                 };
                 // Route-aware dial guard: before dialing, check whether

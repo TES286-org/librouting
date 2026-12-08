@@ -47,6 +47,17 @@ seeds its fresh parse with the running daemon's identity so a
 flag-started daemon does not have its binds reload refused for a
 field its file never mentions.
 
+### Fixed — a peer hostname that fails to resolve retries with the
+connector's backoff (issue #101)
+
+The outbound connector thread exited on the first DNS resolution
+failure, so a peer configured by hostname was permanently disabled
+by one transient lookup failure — a cold resolver path at boot, a
+restarting resolver — while a peer that resolved but refused
+connections retried forever on the 1 s to 30 s ladder. A resolution
+failure now rides the same backoff ladder a refused dial uses
+(FRR's bgpd retries the resolution on each ConnectRetry expiry).
+
 ### Fixed — peer FQDN and Software Version strings refuse control
 characters (issue #101)
 
