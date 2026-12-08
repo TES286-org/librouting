@@ -134,6 +134,7 @@ extern "C" {
 }
 
 const SIGTERM: i32 = 15;
+const SIGHUP: i32 = 1;
 
 /// Read a log file until it contains every needle (bounded wait).
 fn wait_log_all(path: &std::path::Path, needles: &[&str]) -> String {
@@ -448,5 +449,77 @@ fn multi_protocol_toml_array_selects_the_combination() {
     let (ok, text) = d.wait_exit();
     assert!(ok, "clean shutdown from the TOML-selected combination");
     assert!(text.contains("multi-protocol shutdown complete"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A multi-protocol SIGHUP that changes the `[damping]` block reports
+/// the change instead of ignoring it silently: the supervisor does not
+/// re-sync the BGP engine's damping controller, so the fresh block has
+/// no effect until a restart — the operator must see why. A reload
+/// that leaves the block alone must not carry the note.
+#[test]
+fn multi_protocol_reload_reports_the_damping_restart_requirement() {
+    let tag = std::process::id();
+    let dir = std::env::temp_dir().join(format!("lr-daemon-multi-damp-{tag}"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let conf = dir.join("multi.lr");
+    let write_conf = |damping: &str| {
+        std::fs::write(
+            &conf,
+            format!(
+                "bgp {{\n\
+                 local_as 64512;\n\
+                 router_id \"10.0.0.1\";\n\
+                 ebgp_policy \"accept-all\";\n\
+                 local_address 127.0.0.1;\n\
+                 }}\n\
+                 babel {{\n\
+                 port 18698;\n\
+                 }}\n{damping}"
+            ),
+        )
+        .unwrap();
+    };
+    write_conf("");
+    let mut d = Daemon::spawn(
+        &[
+            "--protocol",
+            "bgp,babel",
+            "--config",
+            conf.to_str().unwrap(),
+        ],
+        "damp",
+    );
+    wait_log_all(
+        &d.log,
+        &[
+            "protocols:   bgp,babel (one shared Loc-RIB)",
+            "babel listening on 127.0.0.1:18698",
+            "2 engine(s) running",
+            "no --peer/--listen given; idling (tick loop only)",
+        ],
+    );
+
+    // A reload with the damping block unchanged reports the engine
+    // reloads and carries no damping note.
+    d.signal(SIGHUP);
+    let steady = wait_log_all(&d.log, &["reload: note: engine reloads apply"]);
+    assert!(
+        !steady.contains("damping"),
+        "an unchanged [damping] block must not produce a note; log:\n{steady}"
+    );
+
+    // Flipping damping on: the fresh block cannot take effect on the
+    // running engine, and the reload says so.
+    write_conf("damping {\n    enabled true;\n}\n");
+    d.signal(SIGHUP);
+    wait_log_all(
+        &d.log,
+        &["[damping] changed but the multi-protocol daemon keeps the"],
+    );
+
+    d.signal(SIGTERM);
+    let (ok, _) = d.wait_exit();
+    assert!(ok, "clean shutdown after the damping reload");
     let _ = std::fs::remove_dir_all(&dir);
 }

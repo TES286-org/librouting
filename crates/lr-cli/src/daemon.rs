@@ -2759,15 +2759,36 @@ fn run_bgp_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHost>) -
                 next_collision_group: std::sync::atomic::AtomicU64::new(cfg.peers.len() as u64),
             });
         let ctx = Arc::clone(&reload_ctx);
+        // What the engine actually runs damping with. The standalone
+        // daemon re-syncs damping through `reload_config`'s
+        // `damping_state`; the embedded engine does not surface its
+        // controller to the supervisor, so an embedded reload reports
+        // the change it cannot apply instead of staying silent (the
+        // operator sees why the fresh `[damping]` block has no effect
+        // until a restart).
+        let damping_at_start = Arc::new(Mutex::new(cfg.damping.clone()));
+        let embedded_reload_note = embedded;
         let engine_reload: EngineReloadFn =
             Arc::new(move |fresh: &DaemonConfig| -> Result<Vec<String>, String> {
                 let lines = ctx.reload_peers(fresh)?;
+                let mut out = lines;
+                if embedded_reload_note {
+                    let mut applied = damping_at_start.lock().unwrap();
+                    if *applied != fresh.damping {
+                        out.push(
+                            "reload: [damping] changed but the multi-protocol daemon keeps the \
+                             damping block it started with (a per-engine damping reload is \
+                             not supported) — restart the daemon to apply it"
+                                .into(),
+                        );
+                    }
+                }
                 // The config as last applied becomes the next diff
                 // base. `reload_peers` validated the fresh table; the
                 // daemon-level sections (networks, statics, ROA…)
                 // validated before it ran.
                 *ctx.current_config.lock().unwrap() = fresh.clone();
-                Ok(lines)
+                Ok(out)
             });
         // Standalone: the daemon's own reload closure reads the local
         // cell. Embedded: the supervisor's daemon-wide reload drains
