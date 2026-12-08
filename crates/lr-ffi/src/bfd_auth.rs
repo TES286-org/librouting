@@ -362,12 +362,25 @@ pub unsafe extern "C" fn lr_bfd_session_keyed_auth_present(
     )
 }
 
+/// Change a session's timer parameters at runtime, RFC 5880 §6.8.3:
+/// `desired_min_tx` / `required_min_rx` are microseconds; an
+/// interval change while Up is confirmed through the §6.5
+/// Poll/Final sequence. `detect_mult` is the new detection
+/// multiplier — not a negotiated interval, so it never initiates a
+/// Poll sequence on its own: the next packet this session transmits
+/// carries it (§6.8.4), and the peer's detection time follows from
+/// the packet it holds last. Zero is clamped to one.
+///
+/// Events the re-point produced (state changes, outbound queue
+/// activity) are written to `out_array` / `out_count` in the
+/// ownership shape every event-array entry point uses.
 #[no_mangle]
 pub unsafe extern "C" fn lr_bfd_session_update_timers(
     s: crate::bfd_session::lr_bfd_session_t,
     now_ms: u64,
     desired_min_tx: u32,
     required_min_rx: u32,
+    detect_mult: u8,
     out_array: *mut *mut crate::bfd_session::lr_bfd_session_event_t,
     out_count: *mut usize,
 ) -> i32 {
@@ -379,7 +392,12 @@ pub unsafe extern "C" fn lr_bfd_session_update_timers(
             if out_array.is_null() || out_count.is_null() {
                 return LR_ERR_NULL;
             }
-            let events = sess.update_timers(Instant(now_ms), desired_min_tx, required_min_rx);
+            let events = sess.update_timers(
+                Instant(now_ms),
+                desired_min_tx,
+                required_min_rx,
+                detect_mult,
+            );
             crate::bfd_session::write_event_array(events, out_array, out_count)
         },
         LR_ERR_PANIC,

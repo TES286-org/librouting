@@ -4000,6 +4000,13 @@
           "is_struct": false
         },
         {
+          "name": "detect_mult",
+          "type": "uint8_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        },
+        {
           "name": "out_array",
           "type": "lr_bfd_session_event_t **",
           "is_const": false,
@@ -50616,6 +50623,13 @@
           {
             "name": "required_min_rx",
             "type": "uint32_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
+          },
+          {
+            "name": "detect_mult",
+            "type": "uint8_t",
             "is_const": false,
             "is_ptr": false,
             "is_struct": false

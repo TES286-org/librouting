@@ -2554,6 +2554,7 @@ int32_t lr_bfd_session_update_timers(
     uint64_t now_ms,
     uint32_t desired_min_tx,
     uint32_t required_min_rx,
+    uint8_t detect_mult,
     lr_bfd_session_event_t ** out_array,
     uintptr_t * out_count
 );

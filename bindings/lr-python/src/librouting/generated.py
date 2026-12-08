@@ -1020,9 +1020,9 @@ class BfdSession:
         """Low-level wrapper for ``lr_bfd_session_keyed_auth_present``. See ``include/lr_ffi.h``."""
         return _lib.lr_bfd_session_keyed_auth_present(self._ptr)
 
-    def update_timers(self, now_ms, desired_min_tx, required_min_rx, out_array, out_count):
+    def update_timers(self, now_ms, desired_min_tx, required_min_rx, detect_mult, out_array, out_count):
         """Low-level wrapper for ``lr_bfd_session_update_timers``. See ``include/lr_ffi.h``."""
-        rc = _lib.lr_bfd_session_update_timers(self._ptr, now_ms, desired_min_tx, required_min_rx, out_array, out_count)
+        rc = _lib.lr_bfd_session_update_timers(self._ptr, now_ms, desired_min_tx, required_min_rx, detect_mult, out_array, out_count)
         if rc < 0:
             raise LrError(last_error())
         return rc

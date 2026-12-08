@@ -369,7 +369,11 @@ impl SupervisorState {
         (true, effect)
     }
 
-    /// Re-point every session's timers (RFC 5880 §6.8.3).
+    /// Re-point every session's timers (RFC 5880 §6.8.3). The detect
+    /// multiplier rides the same re-point: it is not a negotiated
+    /// interval, so it does not join the §6.8.3 Poll sequencing — the
+    /// next packet each session transmits carries it, and the peer's
+    /// §6.8.4 detection time follows from the packet it holds last.
     fn update_timers(
         &mut self,
         min_tx_ms: u32,
@@ -382,9 +386,12 @@ impl SupervisorState {
         self.detect_mult = detect_mult;
         let now = Instant(start.elapsed().as_millis() as u64);
         for p in self.peers.iter_mut() {
-            let evs =
-                p.session
-                    .update_timers(now, min_tx_ms.max(1) * 1000, min_rx_ms.max(1) * 1000);
+            let evs = p.session.update_timers(
+                now,
+                min_tx_ms.max(1) * 1000,
+                min_rx_ms.max(1) * 1000,
+                detect_mult,
+            );
             apply_events(p, evs);
             flush_peer(p);
         }

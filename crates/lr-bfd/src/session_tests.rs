@@ -515,8 +515,8 @@ fn simultaneous_timer_polls_complete_on_both_peers() {
     }
     assert!(a.is_up() && b.is_up());
 
-    a.update_timers(Instant(10), 200_000, 100_000);
-    b.update_timers(Instant(10), 300_000, 100_000);
+    a.update_timers(Instant(10), 200_000, 100_000, a.config().detect_mult);
+    b.update_timers(Instant(10), 300_000, 100_000, b.config().detect_mult);
     a.tick(Instant(120));
     b.tick(Instant(120));
     let poll_a = a.drain_outgoing();
@@ -548,7 +548,7 @@ fn interval_increase_waits_for_final() {
     assert!(s.is_up());
     assert_eq!(s.tx_interval_us(), 100_000);
     let _ = s.drain_outgoing(); // the Up announcement
-    let _ = s.update_timers(Instant(25), 300_000, 100_000);
+    let _ = s.update_timers(Instant(25), 300_000, 100_000, s.config().detect_mult);
     assert!(s.poll_active());
     // The running cadence is still the old one.
     assert_eq!(s.tx_interval_us(), 100_000);
@@ -588,7 +588,7 @@ fn interval_decrease_applies_immediately() {
     let p1 = make_packet(State::Init, 0x22222222, 0x11111111);
     let _ = s.feed_bytes(Instant(10), &encode_packet(&p1));
     assert!(s.is_up());
-    let _ = s.update_timers(Instant(25), 50_000, 40_000);
+    let _ = s.update_timers(Instant(25), 50_000, 40_000, s.config().detect_mult);
     // The peer still advertises required rx = 100ms, so the
     // effective interval stays peer-limited.
     assert_eq!(s.tx_interval_us(), 100_000);
@@ -1028,4 +1028,55 @@ fn next_deadline_advances_after_tick() {
         before.0,
         after.0
     );
+}
+
+/// RFC 5880 §6.8.4: the detect multiplier is carried per packet —
+/// the peer derives its detection time from the Detect Mult field of
+/// the packet it holds last. A multiplier change therefore applies
+/// with the next transmission and, unlike an interval change, never
+/// initiates a §6.8.3 Poll sequence on its own. A re-point that
+/// reached only the supervisor's stored triple (new sessions) left
+/// every live session transmitting the old multiplier until it was
+/// recreated.
+#[test]
+fn detect_mult_re_point_rides_the_next_packet_without_a_poll() {
+    let mut s = make_session();
+    let _ = s.drain_outgoing();
+    let p1 = make_packet(State::Init, 0x22222222, 0x11111111);
+    let _ = s.feed_bytes(Instant(10), &encode_packet(&p1));
+    assert!(s.is_up());
+    assert_eq!(s.config().detect_mult, 3);
+    let _ = s.drain_outgoing(); // the Up announcement
+
+    // Intervals unchanged, multiplier 3 -> 5.
+    let _ = s.update_timers(Instant(25), 100_000, 100_000, 5);
+    assert_eq!(s.config().detect_mult, 5);
+    assert!(
+        !s.poll_active(),
+        "a multiplier change alone must not start a Poll"
+    );
+
+    // The next periodic packet carries the new multiplier.
+    let mut sent = None;
+    for step in 0..300u64 {
+        let evs = s.tick(Instant(26 + step));
+        let out = s.drain_outgoing();
+        if !out.is_empty() {
+            sent = Some(out);
+            break;
+        }
+        assert!(
+            !evs.iter().any(|e| matches!(e, BfdSessionEvent::Timeout)),
+            "session timed out before the next packet"
+        );
+    }
+    let sent = sent.expect("periodic packet transmitted");
+    let pkt = decode_first(&sent);
+    assert_eq!(pkt.detect_mult, 5);
+    assert!(!pkt.flags.contains(PacketFlags::POLL));
+
+    // A multiplier of zero is refused into the minimum: §3 says the
+    // field must be 1-255 and the encode path clamps to 1.
+    let _ = s.update_timers(Instant(50), 100_000, 100_000, 0);
+    assert_eq!(s.config().detect_mult, 1);
 }

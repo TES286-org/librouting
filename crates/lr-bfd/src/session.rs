@@ -430,21 +430,28 @@ impl BfdSession {
     }
 
     /// Change timer parameters at runtime (§6.8.3). While the session
-    /// is Up the change is confirmed with a Poll sequence carried on
-    /// the periodic packets (§6.5); an increased TX interval / reduced
-    /// RX interval takes effect only after the peer's Final, everything
-    /// else applies immediately.
+    /// is Up an interval change is confirmed with a Poll sequence
+    /// carried on the periodic packets (§6.5); an increased TX
+    /// interval / reduced RX interval takes effect only after the
+    /// peer's Final, everything else applies immediately.
+    ///
+    /// The detect multiplier is not a negotiated interval: §6.8.4
+    /// derives the peer's detection time from the Detect Mult field
+    /// of each received packet, so a new multiplier simply rides the
+    /// next packet and never initiates a Poll sequence on its own.
     pub fn update_timers(
         &mut self,
         now: Instant,
         desired_min_tx: u32,
         required_min_rx: u32,
+        detect_mult: u8,
     ) -> Vec<BfdSessionEvent> {
         let desired_min_tx = desired_min_tx.max(1);
         let required_min_rx = required_min_rx.max(1);
         let old_tx = self.desired_min_tx;
         let old_rx = self.required_min_rx;
         let live = self.state == State::Up && self.remote_disc != 0;
+        self.cfg.detect_mult = detect_mult.max(1);
 
         // §6.8.3: defer application of an increased tx interval / a
         // reduced rx interval until the poll completes; everything
