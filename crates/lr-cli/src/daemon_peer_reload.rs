@@ -1307,7 +1307,13 @@ impl BgpReloadContext {
                                 }
                             }
                         }
-                        if !session_reapplied {
+                        if !soft && !session_reapplied {
+                            // Only the no-soft path can be genuinely
+                            // stuck: with soft reconfiguration the
+                            // re-import runs unconditionally, so a zero
+                            // count means an empty Adj-RIB-In (nothing
+                            // to re-apply — the fresh policy governs
+                            // everything the peer sends next).
                             stuck += 1;
                         }
                     }
@@ -1343,9 +1349,9 @@ impl BgpReloadContext {
                 if stuck > 0 {
                     lines.push(format!(
                         "reload: {stuck} session(s) could not re-apply the inbound policy — \
-                         no RFC 2918 route-refresh negotiated and no \
-                         soft-reconfig-inbound retained; their Adj-RIB-In follows the \
-                         old policy until the peer re-advertises or the session restarts"
+                         no RFC 2918 route-refresh negotiated and soft-reconfig-inbound not \
+                         enabled; their Adj-RIB-In follows the old policy until the peer \
+                         re-advertises or the session restarts"
                     ));
                 }
             }
