@@ -85,7 +85,7 @@ mod imp {
         fn connect(fd: i32, addr: *const SockaddrStorage, addrlen: u32) -> i32;
         fn close(fd: i32) -> i32;
         fn fcntl(fd: i32, cmd: i32, ...) -> i32;
-        fn poll(fds: *mut PollFd, nfds: u64, timeout: i32) -> i32;
+        fn poll(fds: *mut PollFd, nfds: usize, timeout: i32) -> i32;
         fn getsockopt(
             fd: i32,
             level: i32,

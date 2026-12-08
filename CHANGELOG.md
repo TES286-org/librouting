@@ -32,6 +32,18 @@ helper, clamped into the two-byte DBD field's range, and unit tests
 pin the host-endianness round-trip, the old two-byte read's zero on
 big-endian bytes, and the 576 / u16::MAX bounds.
 
+### Fixed — the `poll` FFI declarations carry the pointer-sized
+`nfds_t` (issue #101)
+
+The four `poll(2)` extern declarations across `lr-osroute`
+(`linux.rs`, `tcp_auth.rs`, `tcp_bind.rs`, `gtsm.rs`) typed the
+`nfds_t` parameter as `u64`. The C type is `unsigned long`, which is
+4 bytes on a 32-bit target, so the ABI only matched by accident on
+the 64-bit targets in the matrix. The declarations now use `usize`,
+which is `unsigned long` on every Unix ABI, and the signatures agree
+across the crate (rustc's `clashing_extern_declarations` lint no
+longer has a divergence to report).
+
 ### Fixed — peer FQDN and Software Version strings refuse control
 characters (issue #101)
 
