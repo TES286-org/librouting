@@ -266,6 +266,46 @@ babel {
         assert!(err.contains("unterminated filter body"), "{err}");
     }
 
+    /// A `key value;` diagnostic (error or warning) carries the line
+    /// the statement itself sits on — the key token's line, captured
+    /// before the parser consumed the statement. The old cursor-based
+    /// lookup named the line of whatever follows the semicolon: a
+    /// config whose second statement is bad reported the error on the
+    /// third line, and at end of file fell back to line 1.
+    #[test]
+    fn statement_diagnostics_carry_their_own_line() {
+        // Line 1 is fine; line 2 holds the rejected suffix; line 3
+        // is the statement the old cursor-based lookup would have
+        // blamed (it read the line of the token after the
+        // semicolon).
+        let err =
+            parse("bgp { hold_time 90s; }\nbgp { hold_time 5k; }\nbgp { as 65000; }").unwrap_err();
+        assert!(
+            err.starts_with("inline:2:"),
+            "the error must name line 2, got: {err}"
+        );
+
+        // A rejected value on the last statement of a block: the
+        // cursor after the semicolon lands on the '}', whose line the
+        // old lookup would have taken; the statement is on line 3.
+        let err =
+            parse("bgp { hold_time 90s; }\nbgp { router_id 10.0.0.1; }\nbgp { hold_time 5k; }")
+                .unwrap_err();
+        assert!(
+            err.starts_with("inline:3:"),
+            "the error must name line 3, got: {err}"
+        );
+
+        // Warnings follow the same anchor: the tolerated unknown key
+        // sits on line 2, and the `}` of the block follows it.
+        let cfg = parse("bgp { hold_time 90s; }\nbgp { hold_time_typo 30; }\n").unwrap();
+        assert!(
+            cfg.warnings.iter().any(|w| w.contains("line 2:")),
+            "the warning must name line 2, got: {:?}",
+            cfg.warnings
+        );
+    }
+
     #[test]
     fn repeated_blocks_merge_like_repeated_toml_tables() {
         let cfg = parse(
