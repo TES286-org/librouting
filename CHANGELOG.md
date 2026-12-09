@@ -17,6 +17,23 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — a short OPEN is a Bad Message Length error (issue #101)
+
+An OPEN whose body could not hold the fixed 10-octet header (RFC
+4271 §4.1 — the declared Length sits below the 29-octet OPEN
+minimum) was reported as an OPEN Message Error with the unregistered
+subcode 8, citing RFC 9205 for a value that RFC never registers.
+RFC 4271 §6.1 mandates the shape for this arm: "if the Length field
+of an OPEN message is less than the minimum length of the OPEN
+message … the Error Subcode MUST be set to Bad Message Length. The
+Data field MUST contain the erroneous Length field." The decoder now
+emits Message Header Error / Bad Message Length with the declared
+length in the Data field — the same NOTIFICATION FRR's
+`bgp_open_receive` sends. The optional-parameters inconsistency arms
+(a declared extent running past the message, a parameter overrunning
+its region) stay OPEN Message Errors per RFC 4271 §6.2, with the
+subcode documented as lr's unregistered diagnostic value.
+
 ### Fixed — `config check` runs the daemon's startup gates (issue
 #101)
 

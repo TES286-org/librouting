@@ -224,6 +224,36 @@ fn open_decodes_extended_encoding_below_255_octets() {
     }
 }
 
+/// An OPEN shorter than the 29-octet minimum (RFC 4271 §4.1) is a
+/// Header/Bad Message Length error whose Data carries the erroneous
+/// Length field (RFC 4271 §6.1) — the same NOTIFICATION FRR's
+/// `bgp_open_receive` sends, not an OPEN Message Error.
+#[test]
+fn open_shorter_than_the_minimum_is_a_bad_message_length_error() {
+    // A 6-octet body: the fixed OPEN header (version, AS, hold time,
+    // BGP Identifier, Optional Parameters Length) cannot even be read.
+    let body = [4, 0xfc, 0x00, 0x00, 90];
+    let mut frame = vec![0xffu8; 16];
+    frame.extend_from_slice(&(19 + body.len() as u16).to_be_bytes());
+    frame.push(crate::message::BgpMessageType::Open as u8);
+    frame.extend_from_slice(&body);
+
+    let err = BgpCodec::new().decode_slice(&frame).unwrap_err();
+    match err {
+        BgpError::Notification(n) => {
+            assert_eq!(n.error_code, crate::error::BgpErrorCode::Header as u8);
+            assert_eq!(
+                n.error_subcode,
+                crate::error::BgpHeaderErrorSubcode::BadMessageLength as u8
+            );
+            // The Data field carries the erroneous Length field
+            // (RFC 4271 §6.1): the declared 24-octet total.
+            assert_eq!(n.data, (19 + body.len() as u16).to_be_bytes().to_vec());
+        }
+        other => panic!("expected a NOTIFICATION, got {other:?}"),
+    }
+}
+
 /// A declared extended parameter region that runs past the message is
 /// a Bad OPEN Length error, not a silent truncation.
 #[test]

@@ -63,7 +63,11 @@ pub enum BgpOpenErrorSubcode {
     AuthenticationFailure = 5,
     UnacceptableHoldTime = 6,
     UnsupportedCapability = 7,
-    /// RFC 9205 — Bad OPEN message length.
+    /// Bad OPEN message length — subcode 8 is unregistered; lr uses
+    /// it as the diagnostic value for an optional-parameters region
+    /// that is internally inconsistent (RFC 4271 §6.2). A Length
+    /// field below the 29-octet OPEN minimum is a Header/Bad Message
+    /// Length error instead (RFC 4271 §6.1).
     BadOpenLength = 8,
     /// RFC 9234 §4.2 — the BGP Role capabilities do not pair, a
     /// strict-mode peer omitted the capability, or the peer sent
