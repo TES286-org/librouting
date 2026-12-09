@@ -240,9 +240,9 @@ pub fn validate_update(u: &Update, session: &UpdateSession) -> UpdateVerdict {
                 // 7607 grades an AS 0 in the field the same way: RFC
                 // 7606 §3f sends AGGREGATOR defects to attribute
                 // discard, so the UPDATE itself stands.
-                if len != if session.asn4 { 8 } else { 6 } {
-                    discard.push(ty);
-                } else if aggregator_as_is_zero(&attr.value, session.asn4) {
+                if len != if session.asn4 { 8 } else { 6 }
+                    || aggregator_as_is_zero(&attr.value, session.asn4)
+                {
                     discard.push(ty);
                 }
                 false

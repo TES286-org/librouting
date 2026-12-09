@@ -5648,8 +5648,7 @@ impl RouterInstance for DefaultRouter {
                 // every session, and a mid-life divergence is a
                 // configuration the embedder built deliberately.
                 if self.bgp_speaker_identity.is_none() {
-                    self.bgp_speaker_identity =
-                        Some((cfg.local_as.as_u32(), cfg.local_bgp_id));
+                    self.bgp_speaker_identity = Some((cfg.local_as.as_u32(), cfg.local_bgp_id));
                 }
             }
             SessionKind::Ospfv2 | SessionKind::Ospfv3 => {

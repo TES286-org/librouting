@@ -36,7 +36,11 @@ cargo build --release -p lr-cli
 
 `--local-as` and `--router-id` are required; without them the daemon
 prints `error: --local-as is required` or `error: --router-id is
-required`, prints the usage banner and exits 2.
+required`, prints the usage banner and exits 2. RFC 6286 §2.2
+reserves `0.0.0.0` as a BGP Identifier, so the value is rejected with
+`router_id 0.0.0.0 is reserved` at the same gate — every FRR or BIRD
+peer would refuse the resulting OPEN with Bad BGP Identifier (2/3),
+leaving a session that can never come up.
 
 The same shape as a native `.lr` file:
 
@@ -116,7 +120,10 @@ Things worth knowing before you write one:
   with `daemon: peer <name>: inbound peers require --listen` and exit 2.
 - A peer with neither `remote` nor `address` is an error:
   `daemon: peer <name>: 'remote' or 'address' is required`.
-- `peer_as` of 0 inherits the global. If neither is set:
+- A peer without its own `peer_as` inherits the global one. An
+  explicit `peer_as = 0` is a parse error — RFC 7607 reserves AS 0,
+  and the file loads neither with the value written into it nor with
+  the global silently substituted for it. If neither is set:
   `daemon: peer <name>: no peer AS configured (set peer_as or the
   global --peer-as)`.
 - For an eBGP outbound peer with no source address the daemon warns that

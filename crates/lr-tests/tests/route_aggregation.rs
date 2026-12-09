@@ -897,8 +897,7 @@ fn aggregate_after_session_removal_keeps_the_speaker_identity() {
     let decoded = lr_bgp::path::Aggregator::decode(&aggregator.value)
         .expect("AGGREGATOR value decodes as AS + speaker");
     assert_eq!(
-        decoded.asn.0,
-        64512,
+        decoded.asn.0, 64512,
         "AGGREGATOR carries the cached local AS, not AS 0"
     );
     assert_eq!(

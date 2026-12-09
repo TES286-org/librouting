@@ -114,8 +114,5 @@ fn cli_zero_router_id_fails() {
         "0.0.0.0",
     ]);
     assert_eq!(code, 2, "{out}");
-    assert!(
-        out.contains("0.0.0.0 is reserved (RFC 6286"),
-        "{out}"
-    );
+    assert!(out.contains("0.0.0.0 is reserved (RFC 6286"), "{out}");
 }

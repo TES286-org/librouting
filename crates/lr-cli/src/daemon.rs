@@ -218,8 +218,7 @@ use daemon_peer_reload::listeners_overlap;
 /// OPEN with Bad BGP Identifier (2/3) and the session can never form,
 /// so the CLI names the mistake instead of starting a dead session.
 fn parse_router_id_arg(text: &str) -> Result<RouterId, String> {
-    let rid = RouterId::from_str(text)
-        .map_err(|_| format!("invalid router-id: {text}"))?;
+    let rid = RouterId::from_str(text).map_err(|_| format!("invalid router-id: {text}"))?;
     if rid.as_u32() == 0 {
         return Err(
             "router-id 0.0.0.0 is reserved (RFC 6286 §2.2: the BGP Identifier MUST NOT be zero)"

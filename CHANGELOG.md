@@ -17,6 +17,67 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the OPEN receive boundary enforces the identifier and
+parameter rules (issue #101)
+
+A received OPEN was accepted with a BGP Identifier of 0.0.0.0, with
+an Optional Parameter this speaker does not recognize, and carried a
+duplicate-with-local-identifier check that ran on eBGP sessions too.
+RFC 4271 §6.1 + RFC 6286 §2.2 make a zero identifier a Bad BGP
+Identifier (2/3) — FRR's `bgp_open_receive` and BIRD's `bgp_rx_open`
+both refuse it, with the received identifier as the NOTIFICATION
+data; lr now sends the same. The duplicate check is scoped to iBGP
+sessions, the AS-wide uniqueness scope the rule exists for (FRR
+gates it on `peer->sort == BGP_PEER_IBGP`, BIRD on `p->is_internal`)
+— two eBGP speakers that happen to share an identifier now form the
+session as they do against both references. RFC 4271 §6.2's
+Unsupported Optional Parameter (2/4) lands in the same place: a peer
+trying to negotiate, say, OPEN authentication (parameter type 1)
+gets an explicit refusal instead of a silent authentication-less
+session.
+
+### Fixed — RFC 7607: AS 0 never rides the wire (issue #101)
+
+Receive side: an AS_PATH carrying AS 0 now treats every route in the
+message as withdrawn (RFC 7606's arm for a malformed mandatory
+attribute, the one FRR's `aspath_check_as_zero` drives); AS 0 in the
+AGGREGATOR / AS4_PATH / AS4_AGGREGATOR is an attribute discard (RFC
+7606 §3f/§7.7, RFC 6793 §6) so the UPDATE stands without the
+attribute. Emit side: the aggregate origination no longer falls back
+to the historical `(AS 0, 0.0.0.0)` AGGREGATOR when no BGP session
+is live — a compliant peer answers AS 0 by discarding the route. The
+speaker identity learned from the first BGP session is cached (the
+`ospf_router_id` precedent), so an aggregate computed with every
+peer torn down still names the speaker; with no identity ever known
+the optional attribute is omitted.
+
+Configuration: the zero values that can only be mistakes are refused
+at the source. `router_id = 0.0.0.0` is rejected by the config-file
+identity gate and the CLI argument parse (RFC 6286 §2.2: a BGP
+speaker MUST NOT use 0 as its BGP Identifier; every FRR or BIRD peer
+answers the resulting OPEN with Bad BGP Identifier, so the session
+could never come up). An explicit `peer_as = 0` is a parse error —
+it previously rode the inheritance merge as an unset key and
+silently picked up the global `peer_as` — and the global
+`bgp.peer_as = 0` is refused instead of reading back later as "no
+peer AS configured".
+
+### Fixed — the nightly supply-chain and VM-harness jobs are green
+again (issue #101)
+
+`cargo audit` failed the nightly supply-chain job on serde_json
+1.0.154 (RUSTSEC-2026-0650, a stack overflow parsing untrusted
+input; patched in 1.0.157) — the lockfile moves to 1.0.157 and
+clears the yanked `serde` 1.0.229 / `pin-project-lite` 0.2.17
+entries next to it. The kernel-gated VM harness failed every night
+since the runner kernels' module trees grew past ~500 MB: the
+initramfs packed the whole tree into a 530 MB cpio that a 1 GiB
+guest cannot unpack ("Initramfs unpacking failed: write error").
+`build_initramfs.sh` now copies the `modprobe --show-depends`
+closure of the three modules the guest actually loads (veth,
+mpls_router, mpls_iptunnel, dependencies included) instead of the
+whole tree — the same mechanism mkinitcpio uses.
+
 ### Fixed — a short OPEN is a Bad Message Length error (issue #101)
 
 An OPEN whose body could not hold the fixed 10-octet header (RFC
