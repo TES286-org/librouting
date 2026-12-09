@@ -58,6 +58,50 @@ connections retried forever on the 1 s to 30 s ladder. A resolution
 failure now rides the same backoff ladder a refused dial uses
 (FRR's bgpd retries the resolution on each ConnectRetry expiry).
 
+### Fixed — the OSPF interface MTU reads the host-endian ifreq word
+(issue #101)
+
+`OspfV2Transport::mtu` and `OspfV6Transport::mtu` decoded the
+`SIOCGIFMTU` result with a two-byte `from_le_bytes` read, but
+`ifru_mtu` is a host-endian C `int` occupying all four bytes. On the
+big-endian target (s390x) the read returned 0 for every real
+interface MTU, and the 576 floor then silently rewrote the DBD
+interface MTU to 576 — RFC 2328 §10.6 peers that compare the field
+(BIRD enforces equality) refused the adjacency. The decode now reads
+the full word with `from_ne_bytes` through the shared `ifreq_mtu`
+helper, clamped into the two-byte DBD field's range, and unit tests
+pin the host-endianness round-trip, the old two-byte read's zero on
+big-endian bytes, and the 576 / u16::MAX bounds.
+
+### Fixed — the `poll` FFI declarations carry the pointer-sized
+`nfds_t` (issue #101)
+
+The four `poll(2)` extern declarations across `lr-osroute`
+(`linux.rs`, `tcp_auth.rs`, `tcp_bind.rs`, `gtsm.rs`) typed the
+`nfds_t` parameter as `u64`. The C type is `unsigned long`, which is
+4 bytes on a 32-bit target, so the ABI only matched by accident on
+the 64-bit targets in the matrix. The declarations now use `usize`,
+which is `unsigned long` on every Unix ABI, and the signatures agree
+across the crate (rustc's `clashing_extern_declarations` lint no
+longer has a divergence to report).
+
+### Changed — the IBM Power-Z native checks run nightly (issue #95)
+
+The s390x and ppc64le native builds and tests move from the per-push
+CI workflow to the Nightly workflow's new `ibm-pz-native` matrix, on
+the IBM Power-Z App runner labels `ubuntu-26.04-s390x` and
+`ubuntu-26.04-ppc64le-p10`. The arrangement is the onboarding
+agreement with the Power-Z service: one daily pass covering the day's
+commits instead of a run per push, keeping the shared runner capacity
+usable. ppc64le gains native execution (build, clippy, nextest,
+doctests and the two lr-vs-lr loopback interop labs) for the first
+time; s390x keeps the same coverage shape it had per-push. The
+per-push `cross` matrix entries for both architectures stay in ci.yml
+as the always-available cross-build safety net, so every push still
+link-checks both targets. Until the repository is enabled for the
+Power-Z App images, the nightly matrix entries sit queued ("no runner
+found"); the nightly run is not a merge gate, so nothing blocks.
+
 ### Fixed — peer FQDN and Software Version strings refuse control
 characters (issue #101)
 

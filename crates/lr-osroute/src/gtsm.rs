@@ -272,7 +272,7 @@ mod imp {
         // the rustc lint for the redeclaration.
         fn bind(fd: i32, addr: *const c_void, addrlen: u32) -> i32;
         fn connect(fd: i32, addr: *const SockaddrStorage, addrlen: u32) -> i32;
-        fn poll(fds: *mut PollFd, nfds: u64, timeout_ms: i32) -> i32;
+        fn poll(fds: *mut PollFd, nfds: usize, timeout_ms: i32) -> i32;
         fn fcntl(fd: i32, cmd: i32, ...) -> i32;
         fn close(fd: i32) -> i32;
     }
