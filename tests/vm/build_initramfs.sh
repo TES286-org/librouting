@@ -89,11 +89,54 @@ for elf in "$RFS"/usr/bin/* "$RFS"/usr/sbin/*; do
     done
 done
 
-# --- kernel modules (full tree incl. linux-modules-extra) ---
-mkdir -p "$RFS/lib/modules"
-cp -r "$KMOD" "$RFS/lib/modules/"
-# regenerate the module index: distro module debs ship one, but merged
-# trees (base + extra) and trimmed trees need a fresh depmod pass
+# --- kernel modules: the dependency closure of the modules the guest
+#     actually modprobes (veth, mpls_router, mpls_iptunnel — see the
+#     guest /init below). Copying the host's whole tree (base +
+#     linux-modules-extra) put ~500 MB into the cpio once the runner
+#     kernels' module trees grew that large, and a 1 GiB guest cannot
+#     unpack an initramfs of that size — the kernel keeps the
+#     compressed cpio resident while unpacking it, so the unpack dies
+#     with "Initramfs unpacking failed: write error". modprobe
+#     --show-depends resolves each module's closure from the tree
+#     being copied (dependencies first), which is everything the
+#     guest's own `modprobe` calls load and nothing else. A module
+#     missing from the tree (no linux-modules-extra) is skipped with a
+#     note — the guest's modprobe fails the same way it did with the
+#     full copy, and the affected test phases SKIP.
+mkdir -p "$RFS/lib/modules/$KVER"
+DEPLIST=$(mktemp /tmp/lr-vm-moddeps.XXXXXX)
+copied=0
+for m in veth mpls_router mpls_iptunnel; do
+    if ! modprobe -d "$LR_VM_KERNEL" -S "$KVER" --show-depends "$m" \
+            > "$DEPLIST" 2>/dev/null; then
+        echo "note: module $m not in the tree; guest phases needing it SKIP" >&2
+        continue
+    fi
+    while read -r ko; do
+        if [ -z "$ko" ]; then
+            continue
+        fi
+        rel=${ko#"$LR_VM_KERNEL/lib/modules/$KVER/"}
+        if [ "$rel" = "$ko" ]; then
+            continue
+        fi
+        dst="$RFS/lib/modules/$KVER/$rel"
+        if [ -e "$dst" ]; then
+            continue
+        fi
+        mkdir -p "$(dirname "$dst")"
+        cp -L "$ko" "$dst"
+        copied=$((copied + 1))
+    done < <(sed -n 's/^insmod \([^ ]*\).*/\1/p' "$DEPLIST")
+done
+rm -f "$DEPLIST"
+if [ "$copied" -eq 0 ]; then
+    echo "FATAL: no modules copied — the guest needs at least veth" >&2
+    exit 1
+fi
+# regenerate the module index over the trimmed tree: the guest's
+# modprobe resolves through modules.dep/modules.alias, which depmod
+# rebuilds from the copied .ko files (compressed modules included)
 depmod -b "$RFS" "$KVER" >/dev/null 2>&1 || \
     "$RFS/usr/sbin/depmod" -b "$RFS" "$KVER" >/dev/null 2>&1 || true
 [ -s "$RFS/lib/modules/$KVER/modules.dep" ] || {
