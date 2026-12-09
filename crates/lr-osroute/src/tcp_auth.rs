@@ -522,7 +522,11 @@ mod imp {
         // the rustc lint for the redeclaration.
         fn bind(fd: i32, addr: *const core::ffi::c_void, addrlen: u32) -> i32;
         fn connect(fd: i32, addr: *const SockaddrStorage, addrlen: u32) -> i32;
-        fn poll(fds: *mut PollFd, nfds: u64, timeout_ms: i32) -> i32;
+        // `poll` is also declared in `linux.rs`; `nfds_t` is
+        // `unsigned long` (pointer-sized), so the parameter is
+        // `usize` there and here — the shapes must agree, the crate
+        // links one C symbol.
+        fn poll(fds: *mut PollFd, nfds: usize, timeout_ms: i32) -> i32;
         fn fcntl(fd: i32, cmd: i32, ...) -> i32;
         fn close(fd: i32) -> i32;
     }

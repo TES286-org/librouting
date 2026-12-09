@@ -262,12 +262,10 @@ entire RFC scope. The major ones:
 - **IBM Power (ppc64le) and IBM Z (s390x) CI gate** — pending.
   The cross-build job is green on `main` for both
   `powerpc64le-unknown-linux-gnu` and `s390x-unknown-linux-gnu`; the
-  s390x gate closes when the `s390x-native` job (running on a
-  self-hosted s390x runner, `[self-hosted, Linux, s390x]`) has been
-  green for a release window without an arch-specific patch landing.
-  The ppc64le native gate is blocked on the IBM-provided
-  `ubuntu-26.04-ppc64le` / `ubuntu-26.04-ppc64le-p10` runner labels
-  clearing review or a self-hosted ppc64le runner being registered.
+  gate closes when the nightly `ibm-pz-native` matrix (the IBM
+  Power-Z App runners `ubuntu-26.04-s390x` and
+  `ubuntu-26.04-ppc64le-p10`) has been green for a release window
+  without an arch-specific patch landing.
   See [`ROADMAP.md`](ROADMAP.md) §Compatibility, `IBM
   Power (ppc64le) and IBM Z (s390x) targeted compatibility
   improvements`.

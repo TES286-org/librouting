@@ -153,6 +153,22 @@ fn os_error(context: &'static str) -> OspfTransportError {
     }
 }
 
+/// Decode the `ifru_mtu` word out of a filled `struct ifreq` buffer.
+///
+/// `ifru_mtu` is a host-endian C `int` occupying all four bytes at
+/// offset 16, so the word is read with `from_ne_bytes`. A
+/// two-byte `from_le_bytes` read of the same field returns 0 on the
+/// big-endian targets (s390x), which the 576 floor then silently
+/// rewrites into a wrong DBD interface MTU (RFC 2328 §10.6 — BIRD
+/// enforces equality on the field). The value is clamped into the
+/// two-byte DBD field's range with the IPv4 minimum as the floor,
+/// matching the interface MTUs every RFC 2328 §10.6 peer compares
+/// against.
+fn ifreq_mtu(ifr: &[u8; 40]) -> u16 {
+    let mtu = i32::from_ne_bytes([ifr[16], ifr[17], ifr[18], ifr[19]]);
+    mtu.clamp(576, u16::MAX as i32) as u16
+}
+
 /// Read the `sin_addr` octets out of a `struct sockaddr*` pointer when
 /// it is an AF_INET one.
 ///
@@ -701,10 +717,9 @@ impl OspfV2Transport {
         if rc < 0 {
             return Err(os_error("SIOCGIFMTU"));
         }
-        // ifru_mtu is a host-endian int; BIRD enforces exact equality
-        // on the DBD MTU field, so this must be the real value.
-        let mtu = u16::from_le_bytes([ifr[16], ifr[17]]);
-        Ok(mtu.max(576))
+        // ifru_mtu is a host-endian C int (all 4 bytes) — see
+        // `ifreq_mtu` for the from_ne_bytes requirement.
+        Ok(ifreq_mtu(&ifr))
     }
 }
 
@@ -1000,8 +1015,9 @@ impl OspfV6Transport {
         if rc < 0 {
             return Err(os_error("SIOCGIFMTU"));
         }
-        let mtu = u16::from_le_bytes([ifr[16], ifr[17]]);
-        Ok(mtu.max(576))
+        // ifru_mtu is a host-endian C int (all 4 bytes) — see
+        // `ifreq_mtu` for the from_ne_bytes requirement.
+        Ok(ifreq_mtu(&ifr))
     }
 }
 
@@ -1032,6 +1048,52 @@ impl Drop for OspfV2Transport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ifreq_mtu_reads_the_host_endianness_word() {
+        // A 1500-byte interface MTU as the kernel writes it: a
+        // host-endian C int at offset 16 of the ifreq. Building the
+        // buffer with to_ne_bytes and decoding with from_ne_bytes
+        // round-trips on both little- and big-endian hosts, which is
+        // the property the DBD MTU field depends on (RFC 2328 §10.6).
+        let mut ifr = [0u8; 40];
+        ifr[16..20].copy_from_slice(&1500i32.to_ne_bytes());
+        assert_eq!(ifreq_mtu(&ifr), 1500);
+    }
+
+    #[test]
+    fn ifreq_mtu_would_read_zero_with_a_little_endian_two_byte_read() {
+        // The s390x failure mode, pinned: the same kernel value
+        // (1500 as a big-endian int) decoded through the old
+        // two-byte from_le_bytes read yields 0, not 1500. The full
+        // four-byte from_ne_bytes decode reads it back correctly on
+        // a big-endian host; on a little-endian host this test
+        // constructs the big-endian bytes explicitly to document the
+        // difference between the two decodings.
+        let mut ifr = [0u8; 40];
+        ifr[16..20].copy_from_slice(&1500i32.to_be_bytes());
+        let old_read = u16::from_le_bytes([ifr[16], ifr[17]]);
+        assert_eq!(
+            old_read, 0,
+            "the pre-fix two-byte from_le_bytes read of a big-endian MTU word"
+        );
+    }
+
+    #[test]
+    fn ifreq_mtu_floors_below_the_ipv4_minimum_and_caps_at_u16() {
+        // The DBD interface MTU field is two bytes and RFC 791 fixes
+        // the IPv4 minimum at 576; a nonsense value below the floor
+        // rises to it, and an MTU beyond the two-byte field (a
+        // 65536-byte loopback) caps at the field's maximum rather
+        // than truncating to 0.
+        let mut ifr = [0u8; 40];
+        ifr[16..20].copy_from_slice(&100i32.to_ne_bytes());
+        assert_eq!(ifreq_mtu(&ifr), 576);
+        ifr[16..20].copy_from_slice(&65536i32.to_ne_bytes());
+        assert_eq!(ifreq_mtu(&ifr), u16::MAX);
+        ifr[16..20].copy_from_slice(&9000i32.to_ne_bytes());
+        assert_eq!(ifreq_mtu(&ifr), 9000);
+    }
 
     #[test]
     fn masks_roundtrip() {

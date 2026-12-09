@@ -2100,6 +2100,7 @@ impl DaemonConfig {
         self.finalize_paths_limit()?;
         self.finalize_exchange_plane()?;
         self.finalize_hold_time()?;
+        self.finalize_speaker_identity()?;
         Ok(())
     }
 
@@ -2123,6 +2124,123 @@ impl DaemonConfig {
                     return Err(bad(&format!("peer '{}'", peer.label()), v));
                 }
             }
+        }
+        Ok(())
+    }
+
+    /// The startup gates the daemon itself runs: the router-id, the
+    /// local AS for the BGP engine, the TCP-AO algorithm names and
+    /// the values that can only ever be configuration mistakes. Every
+    /// load path funnels through `finalize` — TOML, the `.lr` DSL,
+    /// the BIRD/FRR translators and `lr-daemon config check` — so a
+    /// config that would be refused at boot is refused at the source
+    /// instead, and `config check` passes exactly when a daemon would
+    /// accept the file.
+    ///
+    /// The checks mirror the daemon's own startup sequence
+    /// (`daemon.rs`): every engine except a babel-only daemon needs a
+    /// router-id (Babel derives its router-id from the local address,
+    /// RFC 8966 §3.3); a BGP engine needs a non-zero local AS; the
+    /// TCP-AO algorithm name only reaches the kernel when TCP-AO keys
+    /// are configured and MD5 is not in play
+    /// (`build_peer_tcp_auth`), so the same shapes are validated
+    /// here.
+    fn finalize_speaker_identity(&mut self) -> Result<(), String> {
+        // Router-id: required and a dotted-quad IPv4 when the config
+        // wires an engine that needs one — every engine except a
+        // babel-only daemon derives its speaker identity from it
+        // (Babel derives its router-id from the local address, RFC
+        // 8966 §3.3). A fragment with no engine content (a
+        // filter-only file, a policy library) is a legitimate
+        // `config check` input and carries no engine identity to
+        // validate; a config that declares peers or interfaces is a
+        // whole config, and a daemon would refuse it at boot without
+        // the identity.
+        let babel_only = self.protocol_set().len() == 1
+            && self.protocol_set().first().is_some_and(|p| p == "babel");
+        let wires_an_engine = !self.peers.is_empty()
+            || self.peer_addr.is_some()
+            || !self.listen_addrs.is_empty()
+            || !self.networks.is_empty()
+            || !self.labeled_networks.is_empty()
+            || !self.ospf_interfaces.is_empty()
+            || !self.ospf_areas.is_empty()
+            || !self.ldp_interfaces.is_empty()
+            || !self.ldp_targeted.is_empty()
+            || !self.babel_interfaces.is_empty();
+        if !self.router_id.is_empty() {
+            if lr_core::prelude::RouterId::from_str(&self.router_id).is_err() {
+                return Err(format!(
+                    "invalid router_id '{}' (expected a dotted-quad IPv4 address)",
+                    self.router_id
+                ));
+            }
+        } else if !babel_only && wires_an_engine {
+            return Err("router_id is required (the babel-only daemon derives its router-id from the local address)".to_string());
+        }
+        // Local AS: the BGP OPEN carries it (RFC 4271 §4.2); AS 0 is
+        // the "not set" sentinel and the daemon refuses to boot the
+        // BGP engine with it. The same engine-content gate as the
+        // router-id keeps fragments checkable.
+        if self.runs_protocol("bgp") && self.local_as == 0 && wires_an_engine {
+            return Err("local_as is required for the bgp engine".to_string());
+        }
+        // TCP-AO algorithm: mirror `build_peer_tcp_auth`'s resolution
+        // — MD5 wins when both are configured, and without keys the
+        // name never reaches the kernel. An unreachable name is a
+        // typo, and the daemon's per-peer error at session build time
+        // is too late for `config check` to have claimed "OK".
+        if self.md5_key.is_none() && !self.tcp_ao_keys.is_empty() {
+            let name = self.tcp_ao_algorithm.trim();
+            if lr_osroute::tcp_auth::TcpAoAlgorithm::parse(name).is_none() {
+                return Err(format!(
+                    "unknown tcp_ao_algorithm '{name}' (use hmac-sha1 or cmac-aes)"
+                ));
+            }
+        }
+        for peer in &self.peers {
+            let md5 = peer.md5_key.as_ref().or(self.md5_key.as_ref());
+            let ao_keys = peer
+                .tcp_ao_keys
+                .clone()
+                .unwrap_or_else(|| self.tcp_ao_keys.clone());
+            if md5.is_some() || ao_keys.is_empty() {
+                continue;
+            }
+            let name = peer
+                .tcp_ao_algorithm
+                .clone()
+                .unwrap_or_else(|| self.tcp_ao_algorithm.clone());
+            let name = name.trim();
+            if lr_osroute::tcp_auth::TcpAoAlgorithm::parse(name).is_none() {
+                return Err(format!(
+                    "peer '{}': unknown tcp_ao_algorithm '{name}' (use hmac-sha1 or cmac-aes)",
+                    peer.label()
+                ));
+            }
+        }
+        // BFD detect multiplier: RFC 5880 §6.8.6 — "If the Detect Mult
+        // field is zero, the packet MUST be discarded" — and the
+        // packet encoder refuses to write a zero on the wire, so a
+        // configured zero can only ever surface as an encoder error
+        // per transmitted packet. Reject it at the source.
+        if self.bfd_multiplier == 0 {
+            return Err(
+                "bad bfd_multiplier 0 (RFC 5880 §6.8.6: the Detect Mult field must be non-zero)"
+                    .to_string(),
+            );
+        }
+        // Well-known service ports: a zero port binds to a
+        // kernel-assigned ephemeral port, so the daemon would listen
+        // where no peer ever dials — a silent no-peers configuration
+        // that no valid deployment wants. Babel: RFC 8966 §B.1 port
+        // 6696 (the old 6697 was never a default); LDP: RFC 5036
+        // §4.2 port 646.
+        if self.babel_port == 0 {
+            return Err("bad babel port 0 (a zero port binds an ephemeral port no peer dials; RFC 8966 §B.1 uses 6696)".to_string());
+        }
+        if self.ldp_port == 0 {
+            return Err("bad ldp port 0 (a zero port binds an ephemeral port no peer dials; RFC 5036 §4.2 uses 646)".to_string());
         }
         Ok(())
     }

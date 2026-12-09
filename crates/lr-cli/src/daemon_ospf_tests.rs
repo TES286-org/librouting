@@ -605,6 +605,7 @@ fn finalize_ospf_auth_simple_without_password_fails_closed() {
 fn finalize_ospf_auth_long_password_warns() {
     let mut cfg = DaemonConfig::with_defaults();
     cfg.protocol = "ospf".into();
+    cfg.router_id = "192.0.2.254".to_string();
     cfg.ospf_interfaces.push(crate::daemon_config::OspfIfSpec {
         name: Some("lo".into()),
         ..Default::default()
@@ -1137,6 +1138,7 @@ fn finalize_ospf_auth_crypto_without_key_id_fails_closed() {
 fn finalize_ospf_auth_crypto_sha1_warns() {
     let mut cfg = DaemonConfig::with_defaults();
     cfg.protocol = "ospf".into();
+    cfg.router_id = "192.0.2.254".to_string();
     cfg.ospf_interfaces.push(crate::daemon_config::OspfIfSpec {
         name: Some("lo".into()),
         ..Default::default()
@@ -1165,6 +1167,7 @@ fn finalize_ospf_auth_crypto_sha1_warns() {
 fn finalize_ospf_auth_crypto_with_stale_password_warns() {
     let mut cfg = DaemonConfig::with_defaults();
     cfg.protocol = "ospf".into();
+    cfg.router_id = "192.0.2.254".to_string();
     cfg.ospf_interfaces.push(crate::daemon_config::OspfIfSpec {
         name: Some("lo".into()),
         ..Default::default()

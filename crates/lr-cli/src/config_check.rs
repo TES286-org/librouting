@@ -76,7 +76,13 @@ fn config_check_cmd(args: &[String]) -> ExitCode {
         return ExitCode::from(2);
     };
 
-    let mut cfg = DaemonConfig::default();
+    // Seed with the same defaults the daemon itself starts from
+    // (`parse_args`), not the derived `Default::default()`: the two
+    // differ (hold_time 90 vs 0, bfd_multiplier 3 vs 0, babel_port
+    // 6696 vs 0, ...), and a check seeded with the derived zeros
+    // validates a config the daemon never sees — the exact "OK" the
+    // doc comment above promises can never produce.
+    let mut cfg = DaemonConfig::with_defaults();
     if let Err(e) = load_config_file(path, forced, &mut cfg) {
         eprintln!("config check: {path}: {e}");
         return ExitCode::from(1);

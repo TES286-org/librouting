@@ -34,6 +34,91 @@ length in the Data field — the same NOTIFICATION FRR's
 its region) stay OPEN Message Errors per RFC 4271 §6.2, with the
 subcode documented as lr's unregistered diagnostic value.
 
+### Fixed — `config check` runs the daemon's startup gates (issue
+#101)
+
+`lr-daemon config check` seeded the configuration with the derived
+`DaemonConfig::default()` — zeros — instead of the daemon's own base
+(`with_defaults()`: hold time 90, BFD 100/100/3, Babel port 6696, …),
+and `finalize` validated none of the speaker identity, so a file with
+`router_id = "not-an-ip"`, `local_as = 0` plus a peer, or a typo'd
+`tcp_ao_algorithm` checked "OK" while the daemon refused it at boot —
+breaking the checker's own "check passes is exactly a daemon would
+accept this file" contract.
+
+`finalize` now carries the gates: a router-id that is set must parse
+as a dotted quad; a config that wires an engine (peers, interfaces,
+listeners) must carry a router-id — every engine except a
+babel-only daemon needs one, RFC 8966 §3.3 — and a local AS for the
+BGP engine; a TCP-AO algorithm name is validated exactly when
+TCP-AO keys are configured and MD5 is not in play (the resolution
+`build_peer_tcp_auth` applies). Fragments without engine content (a
+filter-only file) stay checkable. The zero-value mistakes that can
+only ever be configuration errors are refused at the source:
+`bfd_multiplier = 0` (RFC 5880 §6.8.6 discards a Detect Mult of zero
+and the encoder refuses to write one) and `port = 0` for Babel and
+LDP (a zero port binds an ephemeral port no peer dials). `config
+check` seeds from `with_defaults()` so the validated configuration
+is the one the daemon would actually run, and the LDP bind reload
+seeds its fresh parse with the running daemon's identity so a
+flag-started daemon does not have its binds reload refused for a
+field its file never mentions.
+
+### Fixed — a peer hostname that fails to resolve retries with the
+connector's backoff (issue #101)
+
+The outbound connector thread exited on the first DNS resolution
+failure, so a peer configured by hostname was permanently disabled
+by one transient lookup failure — a cold resolver path at boot, a
+restarting resolver — while a peer that resolved but refused
+connections retried forever on the 1 s to 30 s ladder. A resolution
+failure now rides the same backoff ladder a refused dial uses
+(FRR's bgpd retries the resolution on each ConnectRetry expiry).
+
+### Fixed — the OSPF interface MTU reads the host-endian ifreq word
+(issue #101)
+
+`OspfV2Transport::mtu` and `OspfV6Transport::mtu` decoded the
+`SIOCGIFMTU` result with a two-byte `from_le_bytes` read, but
+`ifru_mtu` is a host-endian C `int` occupying all four bytes. On the
+big-endian target (s390x) the read returned 0 for every real
+interface MTU, and the 576 floor then silently rewrote the DBD
+interface MTU to 576 — RFC 2328 §10.6 peers that compare the field
+(BIRD enforces equality) refused the adjacency. The decode now reads
+the full word with `from_ne_bytes` through the shared `ifreq_mtu`
+helper, clamped into the two-byte DBD field's range, and unit tests
+pin the host-endianness round-trip, the old two-byte read's zero on
+big-endian bytes, and the 576 / u16::MAX bounds.
+
+### Fixed — the `poll` FFI declarations carry the pointer-sized
+`nfds_t` (issue #101)
+
+The four `poll(2)` extern declarations across `lr-osroute`
+(`linux.rs`, `tcp_auth.rs`, `tcp_bind.rs`, `gtsm.rs`) typed the
+`nfds_t` parameter as `u64`. The C type is `unsigned long`, which is
+4 bytes on a 32-bit target, so the ABI only matched by accident on
+the 64-bit targets in the matrix. The declarations now use `usize`,
+which is `unsigned long` on every Unix ABI, and the signatures agree
+across the crate (rustc's `clashing_extern_declarations` lint no
+longer has a divergence to report).
+
+### Changed — the IBM Power-Z native checks run nightly (issue #95)
+
+The s390x and ppc64le native builds and tests move from the per-push
+CI workflow to the Nightly workflow's new `ibm-pz-native` matrix, on
+the IBM Power-Z App runner labels `ubuntu-26.04-s390x` and
+`ubuntu-26.04-ppc64le-p10`. The arrangement is the onboarding
+agreement with the Power-Z service: one daily pass covering the day's
+commits instead of a run per push, keeping the shared runner capacity
+usable. ppc64le gains native execution (build, clippy, nextest,
+doctests and the two lr-vs-lr loopback interop labs) for the first
+time; s390x keeps the same coverage shape it had per-push. The
+per-push `cross` matrix entries for both architectures stay in ci.yml
+as the always-available cross-build safety net, so every push still
+link-checks both targets. Until the repository is enabled for the
+Power-Z App images, the nightly matrix entries sit queued ("no runner
+found"); the nightly run is not a merge gate, so nothing blocks.
+
 ### Fixed — peer FQDN and Software Version strings refuse control
 characters (issue #101)
 

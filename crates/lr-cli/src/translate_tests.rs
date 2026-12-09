@@ -11,6 +11,12 @@ fn render(out: super::ConfigOut) -> String {
 fn roundtrip(dsl: &str) -> DaemonConfig {
     let mut cfg = DaemonConfig::with_defaults();
     cfg.protocol = "bgp".to_string();
+    // The speaker identity a daemon would hold from its flags: the
+    // translated snippets under test carry policy, not identity, and
+    // `finalize` requires a non-empty router-id / local AS for the
+    // bgp engine exactly like the daemon's startup gates.
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     crate::config_dsl::parse_dsl_text(dsl, None, &mut cfg).expect("generated DSL must load");
     cfg.finalize().expect("generated DSL must finalize");
     cfg
@@ -22,6 +28,11 @@ fn roundtrip(dsl: &str) -> DaemonConfig {
 fn roundtrip_ospf(dsl: &str) -> DaemonConfig {
     let mut cfg = DaemonConfig::with_defaults();
     cfg.protocol = "ospf".to_string();
+    cfg.router_id = "192.0.2.254".to_string();
+    // A redistribution target makes the converter emit a multi-engine
+    // protocol set ("bgp,ospf"), which overrides the seed above and
+    // needs the local AS the bgp engine's gate requires.
+    cfg.local_as = 64512;
     crate::config_dsl::parse_dsl_text(dsl, None, &mut cfg).expect("generated DSL must load");
     cfg.finalize().expect("generated DSL must finalize");
     cfg
