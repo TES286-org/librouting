@@ -36,7 +36,10 @@ pub(crate) struct PeerSpec {
     pub remote: Option<String>,
     /// Expected source IP of inbound connections (listen-only peer).
     pub address: Option<String>,
-    /// Peer AS; `0` = inherit the global `peer_as`.
+    /// Peer AS; an unset key (`0` internally) inherits the global
+    /// `peer_as` through the merge. RFC 7607 reserves AS 0 itself, so
+    /// the parse layers reject an explicit `peer_as = 0` before the
+    /// sentinel can be reached from a config file.
     pub peer_as: u32,
     /// Name of a `[peer-template.<name>]` this peer extends
     /// (`extends = "<name>"`); per-peer keys override template keys.
@@ -2169,11 +2172,28 @@ impl DaemonConfig {
             || !self.ldp_targeted.is_empty()
             || !self.babel_interfaces.is_empty();
         if !self.router_id.is_empty() {
-            if lr_core::prelude::RouterId::from_str(&self.router_id).is_err() {
-                return Err(format!(
-                    "invalid router_id '{}' (expected a dotted-quad IPv4 address)",
-                    self.router_id
-                ));
+            match lr_core::prelude::RouterId::from_str(&self.router_id) {
+                Err(_) => {
+                    return Err(format!(
+                        "invalid router_id '{}' (expected a dotted-quad IPv4 address)",
+                        self.router_id
+                    ));
+                }
+                // RFC 6286 §2.2: "a BGP speaker MUST NOT use the value
+                // 0 as its BGP Identifier" — every FRR or BIRD peer
+                // answers the resulting OPEN with Bad BGP Identifier
+                // (2/3), so the session can never form. Refuse the
+                // value at the source instead of letting the daemon
+                // start into a guaranteed-dead session. The OSPF
+                // router-id rides the same field and is equally
+                // unusable at zero.
+                Ok(id) if id.as_u32() == 0 => {
+                    return Err(
+                        "router_id 0.0.0.0 is reserved (RFC 6286 §2.2: the BGP Identifier MUST NOT be zero)"
+                            .to_string(),
+                    );
+                }
+                Ok(_) => {}
             }
         } else if !babel_only && wires_an_engine {
             return Err("router_id is required (the babel-only daemon derives its router-id from the local address)".to_string());
@@ -4521,9 +4541,19 @@ pub(crate) fn apply_config_key(
                 .map_err(|_| format!("line {}: bad local_as", lineno + 1))?
         }
         "bgp.peer_as" => {
-            cfg.peer_as = value
+            let parsed: u32 = value
                 .parse()
-                .map_err(|_| format!("line {}: bad peer_as", lineno + 1))?
+                .map_err(|_| format!("line {}: bad peer_as", lineno + 1))?;
+            // RFC 7607 reserves AS 0; the historical "unset" sentinel
+            // read it back later as "no peer AS configured", which
+            // hid the typo behind a message about a missing value.
+            if parsed == 0 {
+                return Err(format!(
+                    "line {}: peer_as 0 is reserved (RFC 7607)",
+                    lineno + 1
+                ));
+            }
+            cfg.peer_as = parsed;
         }
         "bgp.router_id" => cfg.router_id = value.to_string(),
         "bgp.peer_addr" => cfg.peer_addr = Some(normalize_addr_value(value)),
@@ -6714,7 +6744,21 @@ fn apply_peer_key(peer: &mut PeerSpec, key: &str, value: &str) -> Result<bool, S
         "name" => peer.name = Some(value.to_string()),
         "remote" => peer.remote = Some(normalize_addr_value(value)),
         "address" => peer.address = Some(normalize_addr_value(value)),
-        "peer_as" => peer.peer_as = value.parse().map_err(|_| "bad peer_as".to_string())?,
+        "peer_as" => {
+            let parsed: u32 = value.parse().map_err(|_| "bad peer_as".to_string())?;
+            // RFC 7607 reserves AS 0; an explicit `peer_as = 0` here
+            // would otherwise silently ride the inheritance merge as
+            // an unset key and pick up the global value — a typo the
+            // operator cannot see. Leaving the key out inherits the
+            // global `peer_as`.
+            if parsed == 0 {
+                return Err(
+                    "peer_as 0 is reserved (RFC 7607); leave the key out to inherit the global peer_as"
+                        .to_string(),
+                );
+            }
+            peer.peer_as = parsed;
+        }
         "extends" => peer.extends = Some(value.to_string()),
         "hold_time" => peer.hold_time = Some(value.parse().map_err(|_| "bad hold_time")?),
         "graceful_restart_time" => {

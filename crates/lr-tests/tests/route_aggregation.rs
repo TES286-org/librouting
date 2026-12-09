@@ -812,3 +812,98 @@ fn nested_aggregates_withdraw_from_the_innermost_out() {
         "the specific is withdrawn"
     );
 }
+
+/// RFC 7607 (egress side): an aggregate computed with no BGP session
+/// live must not carry an AGGREGATOR with AS 0 — a compliant peer
+/// answers AS 0 in AGGREGATOR by discarding the route (RFC 7606
+/// procedures via RFC 7607). With no speaker identity ever known the
+/// optional attribute is omitted; with one learned from a session
+/// that has since been removed it is still emitted correctly.
+#[test]
+fn aggregate_without_a_bgp_session_omits_the_aggregator() {
+    // Pure origination: no BGP session ever existed.
+    let mut a = DefaultRouter::new();
+    a.originate(
+        Prefix::new_v4([203, 0, 113, 1], 32),
+        Some(IpAddr::V4([192, 0, 2, 1])),
+    );
+    a.add_aggregate(Prefix::new_v4([203, 0, 113, 0], 24));
+
+    let snap = a.rib_snapshot();
+    let agg = snap
+        .iter()
+        .find(|r| r.key.prefix == Prefix::new_v4([203, 0, 113, 0], 24))
+        .expect("aggregate route exists");
+    let attrs: lr_bgp::path::PathAttributes = agg.attributes.clone().into();
+    assert!(
+        attrs.get(lr_bgp::path::AttrType::Aggregator).is_none(),
+        "no speaker identity ever known: AGGREGATOR is omitted, not AS 0"
+    );
+    // ATOMIC_AGGREGATE still marks the information loss (RFC 4271
+    // §5.1.4).
+    assert!(
+        attrs.get(lr_bgp::path::AttrType::AtomicAggregate).is_some(),
+        "ATOMIC_AGGREGATE is present on the identity-less aggregate"
+    );
+}
+
+/// Once a BGP session has existed the identity is cached: an aggregate
+/// recomputed after the session is gone still names the speaker.
+#[test]
+fn aggregate_after_session_removal_keeps_the_speaker_identity() {
+    let mut a = DefaultRouter::new();
+    let mut b = DefaultRouter::new();
+    let ha = a
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64513), V4_A)
+                .with_local_address(IpAddr::V4([192, 0, 2, 1])),
+        )
+        .unwrap();
+    let hb = b
+        .add_session(
+            SessionConfig::bgp(Asn(64513), Asn(64512), V4_B)
+                .with_local_address(IpAddr::V4([192, 0, 2, 2])),
+        )
+        .unwrap();
+    a.start_session(ha).unwrap();
+    b.start_session(hb).unwrap();
+    pump(&mut a, ha, &mut b, hb);
+
+    // Originate the specific and let the aggregate form with the
+    // session live.
+    a.originate(
+        Prefix::new_v4([203, 0, 113, 1], 32),
+        Some(IpAddr::V4([192, 0, 2, 1])),
+    );
+    a.add_aggregate(Prefix::new_v4([203, 0, 113, 0], 24));
+
+    // The session goes away; the aggregate recomputes from the local
+    // specific alone.
+    a.remove_session(ha).unwrap();
+    a.originate(
+        Prefix::new_v4([203, 0, 113, 2], 32),
+        Some(IpAddr::V4([192, 0, 2, 1])),
+    );
+
+    let snap = a.rib_snapshot();
+    let agg = snap
+        .iter()
+        .find(|r| r.key.prefix == Prefix::new_v4([203, 0, 113, 0], 24))
+        .expect("aggregate route exists");
+    let attrs: lr_bgp::path::PathAttributes = agg.attributes.clone().into();
+    let aggregator = attrs
+        .get(lr_bgp::path::AttrType::Aggregator)
+        .expect("AGGREGATOR survives the session removal");
+    let decoded = lr_bgp::path::Aggregator::decode(&aggregator.value)
+        .expect("AGGREGATOR value decodes as AS + speaker");
+    assert_eq!(
+        decoded.asn.0,
+        64512,
+        "AGGREGATOR carries the cached local AS, not AS 0"
+    );
+    assert_eq!(
+        decoded.speaker,
+        [10, 0, 0, 1],
+        "AGGREGATOR carries the cached local BGP Identifier"
+    );
+}
