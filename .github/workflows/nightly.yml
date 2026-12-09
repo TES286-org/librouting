@@ -76,6 +76,131 @@ jobs:
         # unification before scanning the lock file.
         run: cargo deny check
 
+  # Native build + test on IBM Power (ppc64le) and IBM Z (s390x)
+  # hardware, on the IBM Power-Z GitHub App runner labels
+  # (https://github.com/marketplace/power-z-gha-runner,
+  # https://github.com/IBM/actionspz). Per the onboarding agreement
+  # with the Power-Z service the two architectures run here — one
+  # daily pass covering the day's commits — instead of on every PR,
+  # so the per-push `cross` matrix entry (cross-build, link-only) is
+  # the in-CI safety net and this job is the native execution. The
+  # open work is tracked on issue #95.
+  #
+  # Until the repository is enabled for the Power-Z App images, a
+  # matrix entry whose label matches no runner stays queued and
+  # GitHub eventually marks it "no runner found" — the nightly run is
+  # not a merge gate, so nothing blocks. The same shape the
+  # `riscv-native` job in ci.yml already carries for the RISE App.
+  #
+  # Both targets are Rust Tier 2 with host tools on stable
+  # (https://forge.rust-lang.org/release/platform-support.html), so
+  # the pinned stable toolchain installs `rustc` + `cargo` natively
+  # on each runner. No nightly-only codegen is needed for the
+  # project's hot paths: the wire codecs use `to_be_bytes` /
+  # `from_be_bytes` (native loads + byte-swap on every target), and
+  # the filter DSL bytecode VM is straight-line Rust that
+  # auto-vectorizes on POWER VSX / zSeries vx. `RUSTFLAGS` stays at
+  # its default so the CI artifacts remain portable across runner
+  # CPU generations.
+  #
+  # The workspace is target-OS-aware, not target-arch-aware: the
+  # socket constants, struct layouts and syscall numbers are
+  # identical across every Linux architecture librouting targets.
+  # The kernel-gated #[ignore]d tests self-skip without CAP_NET_ADMIN,
+  # so this job runs the same `cargo nextest` + doctest pair as the
+  # x86_64 `unit-tests` job. s390x is the only big-endian target in
+  # the matrix, so the byte-order discipline the wire codecs follow
+  # is mechanically verified on real hardware every night.
+  #
+  # clippy runs here (not just on the lint job) because
+  # arch-conditional code (the `c_char` signedness casts in
+  # `lr-ffi::core` / `lr-ffi::srv6`) only compiles on its own
+  # architecture. fmt is NOT re-run — rustfmt is deterministic and
+  # platform-independent.
+  #
+  # Interop labs: the same two lr-vs-lr loopback labs as the
+  # `riscv-native`, `windows-interop` and `macos-interop` jobs —
+  # `two_daemon.sh` + `labeled_unicast.sh`. The full BIRD/FRR suite
+  # stays on the per-push x86_64 `interop` job (the BIRD / FRR
+  # packages are not necessarily preinstalled on the Power-Z images
+  # and the hardware is slow enough that the package install plus
+  # every lab would dominate the job). The two smoke labs verify the
+  # daemon binary actually exchanges BGP routes end-to-end on the
+  # target architecture, not just that it compiles.
+  ibm-pz-native:
+    name: Native IBM Power-Z (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          - ubuntu-26.04-s390x
+          - ubuntu-26.04-ppc64le-p10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Cache cargo registry + target
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "ibm-pz-${{ matrix.runner }}"
+      - name: Install cargo-nextest
+        # cargo-nextest does not ship prebuilt binaries for ppc64le or
+        # s390x (https://github.com/nextest-rs/nextest/releases), so
+        # taiki-e/install-action falls back to a `cargo install` from
+        # source on these architectures. The from-source build pulls
+        # nextest's transitive deps once and reuses them on a warm
+        # cache. Same nextest rationale as the per-push unit-tests
+        # job: each test runs in its own process so a hung test is
+        # killed within the slow-timeout window.
+        timeout-minutes: 15
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - name: cargo clippy
+        # Per-arch clippy — see job-level comment. Same -D warnings
+        # gate as the lint job.
+        timeout-minutes: 45
+        run: cargo clippy --workspace --all-features --all-targets -- -D warnings
+      - name: cargo build (workspace)
+        # Builds the lr-daemon binary the interop steps below reuse
+        # (target/debug/lr-daemon, resolved by tests/interop/_lr_daemon.sh).
+        timeout-minutes: 45
+        run: cargo build --workspace --all-features
+      - name: cargo nextest (workspace, unit + integration)
+        # Mirrors the per-push unit-tests job. nextest +
+        # .config/nextest.toml's slow-timeout (5 min of no stdout)
+        # bounds any single hung test to <=5 min. --no-fail-fast, the
+        # same reasoning as riscv-native: a single timing-sensitive
+        # daemon E2E flake must not cancel the rest of the suite —
+        # the nightly is the only native run for these
+        # architectures, so per-test signal is the whole point.
+        timeout-minutes: 45
+        run: cargo nextest run --workspace --all-features --no-fail-fast
+      - name: cargo test --doc (workspace)
+        # nextest's doctest support is still unstable; the stable
+        # path is cargo test --doc.
+        timeout-minutes: 20
+        run: cargo test --doc --workspace --all-features
+      - name: Two-daemon TCP interop (lr <-> lr)
+        # Architecture smoke test #1: two lr-daemons on loopback TCP,
+        # BGP OPEN/KEEPALIVE/UPDATE exchange, route install + withdrawal
+        # on session loss. Pure userspace, no privileges, no external
+        # daemons. Same script the windows-interop, macos-interop
+        # and riscv-native jobs run — keeps the non-x86_64 coverage
+        # shape consistent.
+        timeout-minutes: 10
+        run: ./tests/interop/two_daemon.sh
+      - name: RFC 8277 labelled-unicast interop (lr <-> lr)
+        # Architecture smoke test #2: MP-BGP labelled-unicast (AFI=1,
+        # SAFI=4) route exchange between two lr-daemons. Exercises
+        # the MPLS label-stack path end-to-end. Same script the
+        # windows-interop, macos-interop and riscv-native jobs run.
+        timeout-minutes: 10
+        run: ./tests/interop/labeled_unicast.sh
+
   # Self-test of the tests/vm harness: boot a minimal initramfs VM with
   # the runner's own kernel (6.8+ has TCP-AO + the MPLS modules) and run
   # the kernel-gated interop scripts (tcp_ao.sh, mpls_lsp.sh, ldp.sh,

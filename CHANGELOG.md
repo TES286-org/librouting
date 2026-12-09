@@ -17,6 +17,23 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Changed — the IBM Power-Z native checks run nightly (issue #95)
+
+The s390x and ppc64le native builds and tests move from the per-push
+CI workflow to the Nightly workflow's new `ibm-pz-native` matrix, on
+the IBM Power-Z App runner labels `ubuntu-26.04-s390x` and
+`ubuntu-26.04-ppc64le-p10`. The arrangement is the onboarding
+agreement with the Power-Z service: one daily pass covering the day's
+commits instead of a run per push, keeping the shared runner capacity
+usable. ppc64le gains native execution (build, clippy, nextest,
+doctests and the two lr-vs-lr loopback interop labs) for the first
+time; s390x keeps the same coverage shape it had per-push. The
+per-push `cross` matrix entries for both architectures stay in ci.yml
+as the always-available cross-build safety net, so every push still
+link-checks both targets. Until the repository is enabled for the
+Power-Z App images, the nightly matrix entries sit queued ("no runner
+found"); the nightly run is not a merge gate, so nothing blocks.
+
 ### Fixed — peer FQDN and Software Version strings refuse control
 characters (issue #101)
 
