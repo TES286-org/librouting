@@ -23,6 +23,7 @@ use crate::message::{keepalive::Keepalive, open::Open, update::Update, BgpMessag
 use crate::path::{AttrType, PathAttrFlags, PathAttribute, PathAttributes};
 use crate::peer::PeerConfig;
 use crate::role::otc::Otc;
+use crate::role::PeerRole;
 
 use lr_core::addr::{Asn, RouterId};
 use lr_core::error::ParseError;
@@ -1119,6 +1120,18 @@ impl BgpPeer {
         for p in &open.params {
             if p.param_type == crate::message::open::OpenParam::PARAM_TYPE_CAPABILITY {
                 caps.extend(Capability::decode_set(&p.value));
+            } else {
+                // RFC 4271 §6.2: an Optional Parameter this speaker does
+                // not recognize is an error, not something to drop on the
+                // floor — the subcode is Unsupported Optional Parameter.
+                // Both references reject the session on an unknown type
+                // (FRR `bgp_open_option_parse`'s default arm, BIRD
+                // `bgp_read_options`'s else arm), so a peer trying to
+                // negotiate, say, OPEN authentication (parameter type 1)
+                // gets an explicit refusal instead of a silent
+                // authentication-less session.
+                self.enqueue_notification(BgpErrorCode::Open, 4);
+                return (BgpState::Idle, vec![BgpAction::Close]);
             }
         }
         // Dynamic AS4 negotiation (RFC 6793 §4.2.2): 4-byte AS_PATH encoding
@@ -1165,8 +1178,21 @@ impl BgpPeer {
             self.enqueue_notification(BgpErrorCode::Open, 2);
             return (BgpState::Idle, vec![BgpAction::Close]);
         }
-        if open.bgp_id == self.cfg.local_bgp_id {
-            self.enqueue_notification(BgpErrorCode::Open, 3);
+        // RFC 4271 §6.1 + RFC 6286 §2.2: a BGP Identifier of 0.0.0.0 is
+        // syntactically invalid, and the duplicate-with-local check is
+        // AS-wide uniqueness — it only carries meaning on an iBGP session.
+        // FRR gates the duplicate arm on `peer->sort == BGP_PEER_IBGP`
+        // and BIRD on `p->is_internal`; a zero identifier is rejected
+        // on every session kind (FRR sends the received ID as the
+        // NOTIFICATION data, BIRD the same four bytes).
+        if open.bgp_id.as_u32() == 0
+            || (self.cfg.peer_role() == PeerRole::Ibgp && open.bgp_id == self.cfg.local_bgp_id)
+        {
+            self.enqueue_notification_with_data(
+                BgpErrorCode::Open,
+                3,
+                open.bgp_id.to_v4_bytes().to_vec(),
+            );
             return (BgpState::Idle, vec![BgpAction::Close]);
         }
         if open.hold_time != 0 && open.hold_time < 3 {

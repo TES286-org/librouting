@@ -102,6 +102,27 @@ const fn expected_flags(ty: AttrType) -> Option<(bool, bool)> {
     }
 }
 
+/// RFC 7607: AS 0 is reserved; an AS_PATH (or AS4_PATH) that carries
+/// it is malformed. Checked on every session kind — the RFC states
+/// the rule without an internal/external qualifier.
+fn as_path_carries_as_zero(path: &crate::path::AsPath) -> bool {
+    path.segments
+        .iter()
+        .any(|seg| seg.ases.iter().any(|num| num.as_u32() == 0))
+}
+
+/// RFC 7607 for the AGGREGATOR: the leading AS field must not be zero.
+/// The length was already checked by the caller, so the slice is in
+/// range; `asn4` selects the 4-byte form (RFC 6793 §2) against the
+/// legacy 2-byte form.
+fn aggregator_as_is_zero(value: &[u8], asn4: bool) -> bool {
+    if asn4 {
+        value.len() == 8 && u32::from_be_bytes([value[0], value[1], value[2], value[3]]) == 0
+    } else {
+        value.len() == 6 && u16::from_be_bytes([value[0], value[1]]) == 0
+    }
+}
+
 /// Grade the attribute defects of one UPDATE (RFC 4271 §6.3 as revised
 /// by RFC 7606 §3 and §7).
 ///
@@ -166,13 +187,30 @@ pub fn validate_update(u: &Update, session: &UpdateSession) -> UpdateVerdict {
                 // segment type, overrun, underrun or a zero-length
                 // segment (RFC 7606 §7.2). An empty attribute is a
                 // valid AS_PATH (RFC 7606 §4).
-                !attr.value.is_empty()
-                    && (if session.asn4 {
+                if attr.value.is_empty() {
+                    false
+                } else {
+                    let decoded = if session.asn4 {
                         crate::path::AsPath::decode_4(&attr.value)
                     } else {
                         crate::path::AsPath::decode(&attr.value)
-                    })
-                    .is_none()
+                    };
+                    match decoded {
+                        None => true,
+                        Some(path) => {
+                            // RFC 7607: "An UPDATE message that contains
+                            // the AS number of zero in the AS_PATH ...
+                            // MUST be considered as malformed and be
+                            // handled by the procedures specified in
+                            // [RFC7606]" — the AS_PATH arm of those
+                            // procedures is treat-as-withdraw.
+                            if as_path_carries_as_zero(&path) {
+                                flag_withdraw("AS_PATH carries AS 0 (RFC 7607)");
+                            }
+                            false
+                        }
+                    }
+                }
             }
             // RFC 4271 §5.1.3: the well-known NEXT_HOP is exactly four
             // octets. The 16/32-octet IPv6 forms belong to MP_REACH_NLRI
@@ -198,8 +236,13 @@ pub fn validate_update(u: &Update, session: &UpdateSession) -> UpdateVerdict {
             }
             AttrType::Aggregator => {
                 // RFC 7606 §7.7 + RFC 6793 §2: informational only —
-                // attribute discard, at the negotiated AS width.
+                // attribute discard, at the negotiated AS width. RFC
+                // 7607 grades an AS 0 in the field the same way: RFC
+                // 7606 §3f sends AGGREGATOR defects to attribute
+                // discard, so the UPDATE itself stands.
                 if len != if session.asn4 { 8 } else { 6 } {
+                    discard.push(ty);
+                } else if aggregator_as_is_zero(&attr.value, session.asn4) {
                     discard.push(ty);
                 }
                 false
@@ -228,14 +271,38 @@ pub fn validate_update(u: &Update, session: &UpdateSession) -> UpdateVerdict {
             AttrType::Otc => len != 4,
             AttrType::As4Path => {
                 // RFC 6793 §6: a malformed AS4_PATH is discarded, and
-                // the FSM's normalization drops it either way.
-                if crate::path::AsPath::decode_4(&attr.value).is_none() && !attr.value.is_empty() {
-                    discard.push(ty);
+                // the FSM's normalization drops it either way. RFC
+                // 7607 routes AS 0 in the AS4_PATH through the same
+                // attribute discard.
+                if attr.value.is_empty() {
+                    false
+                } else {
+                    match crate::path::AsPath::decode_4(&attr.value) {
+                        None => {
+                            discard.push(ty);
+                            false
+                        }
+                        Some(path) => {
+                            if as_path_carries_as_zero(&path) {
+                                discard.push(ty);
+                            }
+                            false
+                        }
+                    }
                 }
-                false
             }
             AttrType::As4Aggregator => {
-                if len != 8 {
+                // RFC 7607 + RFC 6793 §6: an AS4_AGGREGATOR carrying
+                // AS 0 is malformed and lands in the same attribute
+                // discard as the length defect.
+                if len != 8
+                    || u32::from_be_bytes([
+                        attr.value[0],
+                        attr.value[1],
+                        attr.value[2],
+                        attr.value[3],
+                    ]) == 0
+                {
                     discard.push(ty);
                 }
                 false
@@ -329,6 +396,137 @@ mod tests {
             },
         );
         assert_eq!(v, UpdateVerdict::Discard(vec![]));
+    }
+
+    /// RFC 7607: AS 0 in the AS_PATH is malformed, and the AS_PATH arm
+    /// of the RFC 7606 procedures is treat-as-withdraw (FRR returns
+    /// BGP_ATTR_PARSE_WITHDRAW for `aspath_check_as_zero`).
+    #[test]
+    fn as_path_with_as_zero_is_treated_as_withdraw() {
+        let mut attrs = valid_announcement(true);
+        attrs.insert(attr(AttrType::AsPath, WK, &{
+            let mut p = AsPath::new();
+            p.segments.push(AsPathSegment {
+                kind: AsPathType::Sequence,
+                ases: vec![lr_core::addr::Asn(64512), lr_core::addr::Asn(0)],
+            });
+            p.encode_4()
+        }));
+        let u = update(attrs, &[203]);
+        let v = validate_update(
+            &u,
+            &UpdateSession {
+                internal: false,
+                asn4: true,
+            },
+        );
+        assert_eq!(
+            v,
+            UpdateVerdict::Withdraw("AS_PATH carries AS 0 (RFC 7607)")
+        );
+    }
+
+    /// The 2-byte AS_PATH form catches the zero the same way.
+    #[test]
+    fn as_path_with_as_zero_at_two_byte_width_is_treated_as_withdraw() {
+        let mut attrs = valid_announcement(false);
+        attrs.insert(attr(AttrType::AsPath, WK, &{
+            let mut p = AsPath::new();
+            p.segments.push(AsPathSegment {
+                kind: AsPathType::Sequence,
+                ases: vec![lr_core::addr::Asn(0)],
+            });
+            p.encode_2()
+        }));
+        let u = update(attrs, &[203]);
+        let v = validate_update(
+            &u,
+            &UpdateSession {
+                internal: false,
+                asn4: false,
+            },
+        );
+        assert_eq!(
+            v,
+            UpdateVerdict::Withdraw("AS_PATH carries AS 0 (RFC 7607)")
+        );
+    }
+
+    /// RFC 7607 + RFC 7606 §3f/§7.7: an AGGREGATOR carrying AS 0 is an
+    /// attribute discard — the UPDATE stands without the attribute
+    /// (FRR's `bgp_attr_aggregator` logs and does not store it).
+    #[test]
+    fn aggregator_with_as_zero_is_attribute_discard() {
+        let mut attrs = valid_announcement(true);
+        attrs.insert(attr(AttrType::Aggregator, OT, &[0, 0, 0, 0, 10, 0, 0, 1]));
+        let u = update(attrs, &[203]);
+        let v = validate_update(
+            &u,
+            &UpdateSession {
+                internal: false,
+                asn4: true,
+            },
+        );
+        assert_eq!(v, UpdateVerdict::Discard(vec![AttrType::Aggregator]));
+    }
+
+    /// The legacy 2-byte AGGREGATOR form catches the zero as well.
+    #[test]
+    fn legacy_aggregator_with_as_zero_is_attribute_discard() {
+        let mut attrs = valid_announcement(false);
+        attrs.insert(attr(AttrType::Aggregator, OT, &[0, 0, 10, 0, 0, 1]));
+        let u = update(attrs, &[203]);
+        let v = validate_update(
+            &u,
+            &UpdateSession {
+                internal: false,
+                asn4: false,
+            },
+        );
+        assert_eq!(v, UpdateVerdict::Discard(vec![AttrType::Aggregator]));
+    }
+
+    /// RFC 7607 + RFC 6793 §6: AS 0 in the AS4_PATH is an attribute
+    /// discard, the UPDATE processed further.
+    #[test]
+    fn as4_path_with_as_zero_is_attribute_discard() {
+        let mut attrs = valid_announcement(true);
+        let mut p = AsPath::new();
+        p.segments.push(AsPathSegment {
+            kind: AsPathType::Sequence,
+            ases: vec![lr_core::addr::Asn(0), lr_core::addr::Asn(64512)],
+        });
+        attrs.insert(attr(AttrType::As4Path, OT, &p.encode_4()));
+        let u = update(attrs, &[203]);
+        let v = validate_update(
+            &u,
+            &UpdateSession {
+                internal: false,
+                asn4: true,
+            },
+        );
+        assert_eq!(v, UpdateVerdict::Discard(vec![AttrType::As4Path]));
+    }
+
+    /// RFC 7607 + RFC 6793 §6: AS 0 in the AS4_AGGREGATOR is an
+    /// attribute discard.
+    #[test]
+    fn as4_aggregator_with_as_zero_is_attribute_discard() {
+        let mut attrs = valid_announcement(true);
+        attrs.insert(attr(
+            AttrType::As4Aggregator,
+            OT,
+            &[0, 0, 0, 0, 10, 0, 0, 1],
+        ));
+        let u = update(attrs, &[203]);
+        let v = validate_update(
+            &u,
+            &UpdateSession {
+                internal: false,
+                asn4: true,
+            },
+        );
+        assert_eq!(v, UpdateVerdict::Discard(vec![AttrType::As4Aggregator]));
     }
 
     #[test]

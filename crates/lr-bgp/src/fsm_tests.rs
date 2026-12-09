@@ -249,6 +249,85 @@ fn notification_code_subcode(wire: &[u8]) -> Option<(u8, u8)> {
     }
 }
 
+/// Drive one peer through ManualStart/TransportOpen into OpenSent and
+/// feed it a hand-built OPEN from the configured peer identity.
+fn receive_open(
+    cfg: PeerConfig,
+    peer_as: Asn,
+    peer_id: RouterId,
+    params: Vec<crate::message::open::OpenParam>,
+) -> (BgpState, Vec<u8>) {
+    let mut peer = BgpPeer::new(cfg);
+    peer.step(BgpEvent::ManualStart);
+    peer.step(BgpEvent::TransportOpen);
+    let _ = peer.drain_outgoing(); // local OPEN
+    let mut open = Open::new(peer_as, 90, peer_id);
+    open.params = params;
+    peer.step(BgpEvent::Message(BgpMessage::Open(open)));
+    (peer.state(), peer.drain_outgoing())
+}
+
+#[test]
+fn open_with_zero_bgp_identifier_is_refused() {
+    // RFC 4271 §6.1 / RFC 6286 §2.2: FRR and BIRD both send OPEN
+    // error 2/3 (Bad BGP Identifier) for a zero identifier; lr sends
+    // the received ID as the NOTIFICATION data the same way.
+    let cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    let (state, out) = receive_open(cfg, Asn(64513), RouterId::from_v4([0, 0, 0, 0]), vec![]);
+    assert_eq!(state, BgpState::Idle);
+    assert_eq!(notification_code_subcode(&out), Some((2, 3)));
+    // The NOTIFICATION carries the offending identifier as its data.
+    let msg = crate::codec::BgpCodec::new()
+        .decode_slice(&out)
+        .unwrap()
+        .unwrap();
+    if let BgpMessage::Notification(n) = msg {
+        assert_eq!(n.data, vec![0, 0, 0, 0]);
+    } else {
+        panic!("expected a NOTIFICATION");
+    }
+}
+
+#[test]
+fn open_with_duplicate_bgp_identifier_on_ibgp_is_refused() {
+    // RFC 6286 §2.2: AS-wide uniqueness — a duplicate with the local
+    // speaker's own ID on an iBGP session is a Bad BGP Identifier.
+    let cfg = PeerConfig::new(Asn(64512), Asn(64512), RouterId::from_v4([10, 0, 0, 1]));
+    let (state, out) = receive_open(cfg, Asn(64512), RouterId::from_v4([10, 0, 0, 1]), vec![]);
+    assert_eq!(state, BgpState::Idle);
+    assert_eq!(notification_code_subcode(&out), Some((2, 3)));
+}
+
+#[test]
+fn open_with_duplicate_bgp_identifier_on_ebgp_is_accepted() {
+    // The duplicate check is an iBGP-scope rule: FRR gates it on
+    // `peer->sort == BGP_PEER_IBGP` and BIRD on `p->is_internal`, so
+    // two eBGP speakers that happen to share an identifier still
+    // form the session.
+    let cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    let (state, out) = receive_open(cfg, Asn(64513), RouterId::from_v4([10, 0, 0, 1]), vec![]);
+    assert_eq!(state, BgpState::OpenConfirm);
+    assert_eq!(out.get(18).copied(), Some(4)); // KEEPALIVE
+}
+
+#[test]
+fn open_with_unknown_optional_parameter_is_refused() {
+    // RFC 4271 §6.2: an unrecognized Optional Parameter gets subcode 4
+    // (Unsupported Optional Parameter) — FRR's `bgp_open_option_parse`
+    // default arm and BIRD's `bgp_read_options` else arm both reject
+    // the session instead of silently dropping the parameter. Type 1
+    // (Authentication Information) is the parameter a legacy peer
+    // would actually try to negotiate.
+    let cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    let params = vec![crate::message::open::OpenParam {
+        param_type: 1, // Authentication Information
+        value: vec![0],
+    }];
+    let (state, out) = receive_open(cfg, Asn(64513), RouterId::from_v4([10, 0, 0, 2]), params);
+    assert_eq!(state, BgpState::Idle);
+    assert_eq!(notification_code_subcode(&out), Some((2, 4)));
+}
+
 #[test]
 fn role_mismatch_raises_open_error_11() {
     use crate::role::OtcRole;
