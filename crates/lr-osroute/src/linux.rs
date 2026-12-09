@@ -1019,7 +1019,7 @@ extern "C" {
     fn getsockname(fd: i32, addr: *mut core::ffi::c_void, len: *mut u32) -> i32;
     fn sendmsg(fd: i32, msg: *const libc_msghdr, flags: i32) -> isize;
     fn recv(fd: i32, buf: *mut core::ffi::c_void, len: usize, flags: i32) -> isize;
-    fn poll(fds: *mut libc_pollfd, nfds: u64, timeout_ms: i32) -> i32;
+    fn poll(fds: *mut libc_pollfd, nfds: usize, timeout_ms: i32) -> i32;
     fn close(fd: i32) -> i32;
 }
 
@@ -1038,7 +1038,7 @@ unsafe fn libc_sendmsg(fd: i32, msg: *const libc_msghdr, flags: i32) -> isize {
 unsafe fn libc_recv(fd: i32, buf: *mut core::ffi::c_void, len: usize, flags: i32) -> isize {
     recv(fd, buf, len, flags)
 }
-unsafe fn libc_poll(fds: *mut libc_pollfd, nfds: u64, timeout_ms: i32) -> i32 {
+unsafe fn libc_poll(fds: *mut libc_pollfd, nfds: usize, timeout_ms: i32) -> i32 {
     poll(fds, nfds, timeout_ms)
 }
 unsafe fn libc_close(fd: i32) -> i32 {
