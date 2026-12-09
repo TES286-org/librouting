@@ -651,6 +651,7 @@ fn finalize_ospf_rejects_simple_under_v3() {
 fn finalize_ospf_accepts_simple_under_v2() {
     let mut cfg = DaemonConfig::with_defaults();
     cfg.protocol = "ospf".to_string();
+    cfg.router_id = "192.0.2.254".to_string();
     cfg.ospf_version = "v2".to_string();
     cfg.ospf_interfaces.push(crate::daemon_config::OspfIfSpec {
         name: Some("lo".to_string()),

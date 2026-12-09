@@ -273,9 +273,24 @@ fn compute_rebind_diff(
 /// (set up in [`run_ldp_daemon`]) is a thin wrapper that delegates
 /// here so the unit tests can exercise the diff + queue + log-line
 /// shape without spinning up a full daemon.
+/// The speaker identity a reload starts from: the protocol, router-id
+/// and local AS the daemon was started with (CLI flags included —
+/// the file never re-applies the flags). The LDP bind reload does
+/// not apply identity changes, but `finalize` validates the whole
+/// config, so the fresh parse must carry the running identity
+/// instead of the `with_defaults` base the bgp engine's gates would
+/// otherwise reject.
+#[derive(Clone)]
+pub(crate) struct LdpReloadIdentity {
+    pub(crate) protocol: String,
+    pub(crate) router_id: String,
+    pub(crate) local_as: u32,
+}
+
 fn reload_ldp_binds(
     path: Option<&str>,
     dialect: Option<&str>,
+    identity: LdpReloadIdentity,
     pending_rebinds: &Arc<Mutex<Vec<RebindOp>>>,
     current_binds: &Arc<Mutex<BTreeMap<Prefix, GenericLabel>>>,
 ) -> Vec<String> {
@@ -314,6 +329,15 @@ fn reload_ldp_binds(
     };
 
     let mut fresh = DaemonConfig::with_defaults();
+    // The running speaker identity rides the fresh parse (the config
+    // file still overrides every field it carries): the reload path
+    // never re-applies the startup CLI flags, so without the seed a
+    // flag-started daemon would parse its own file as a
+    // default-identity config and `finalize` would refuse the
+    // reload for a field the file never mentions.
+    fresh.protocol = identity.protocol.clone();
+    fresh.router_id = identity.router_id.clone();
+    fresh.local_as = identity.local_as;
     if let Err(e) = crate::daemon_config::load_config_file(path, forced, &mut fresh) {
         lines.push(format!("ldp: {e} (keeping current config)"));
         return lines;
@@ -944,10 +968,19 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
             let current_binds = Arc::clone(&current_binds);
             let config_path = cfg.config_path.clone();
             let config_dialect = cfg.config_dialect.clone();
+            // The reload seeds the fresh parse with the identity this
+            // daemon booted with — protocol `ldp`, the startup
+            // router-id and local AS (flags included).
+            let identity = LdpReloadIdentity {
+                protocol: "ldp".to_string(),
+                router_id: cfg.router_id.clone(),
+                local_as: cfg.local_as,
+            };
             move || {
                 reload_ldp_binds(
                     config_path.as_deref(),
                     config_dialect.as_deref(),
+                    identity.clone(),
                     &pending_rebinds,
                     &current_binds,
                 )

@@ -43,8 +43,8 @@ fn inline_comment_on_value_line_parses() {
 #[test]
 fn ir_parse_is_deterministic() {
     let text = include_str!("../../../templates/daemon.toml");
-    let mut first = DaemonConfig::default();
-    let mut second = DaemonConfig::default();
+    let mut first = DaemonConfig::with_defaults();
+    let mut second = DaemonConfig::with_defaults();
     parse_toml_subset(text, &mut first).unwrap();
     parse_toml_subset(text, &mut second).unwrap();
     first.finalize().unwrap();
@@ -123,7 +123,7 @@ fn ir_distinguishes_different_configs() {
 #[test]
 fn shipped_template_resolves_to_expected_ir() {
     let text = include_str!("../../../templates/daemon.toml");
-    let mut cfg = DaemonConfig::default();
+    let mut cfg = DaemonConfig::with_defaults();
     parse_toml_subset(text, &mut cfg).unwrap();
     cfg.finalize().unwrap();
 
@@ -160,7 +160,7 @@ fn shipped_template_resolves_to_expected_ir() {
 #[test]
 fn shipped_lr_template_resolves_to_expected_ir() {
     let text = include_str!("../../../templates/daemon.lr");
-    let mut cfg = DaemonConfig::default();
+    let mut cfg = DaemonConfig::with_defaults();
     crate::config_dsl::parse_dsl_text(text, None, &mut cfg).unwrap();
     cfg.finalize().unwrap();
 
@@ -198,9 +198,9 @@ fn shipped_templates_match_across_frontends() {
     let toml_text = include_str!("../../../templates/daemon.toml");
     let lr_text = include_str!("../../../templates/daemon.lr");
 
-    let mut toml_cfg = DaemonConfig::default();
+    let mut toml_cfg = DaemonConfig::with_defaults();
     parse_toml_subset(toml_text, &mut toml_cfg).unwrap();
-    let mut lr_cfg = DaemonConfig::default();
+    let mut lr_cfg = DaemonConfig::with_defaults();
     crate::config_dsl::parse_dsl_text(lr_text, None, &mut lr_cfg).unwrap();
     assert_eq!(toml_cfg, lr_cfg, "pre-finalize IRs must be equal");
     assert!(toml_cfg.warnings.is_empty());
@@ -238,6 +238,8 @@ fn template_example_blocks_parse_and_compile_once_uncommented() {
          format \"jq\";\n    interval 3600;\n    {program_line}\n}}\n"
     );
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     crate::config_dsl::parse_dsl_text(&roa_block, None, &mut cfg).unwrap();
     cfg.finalize().unwrap();
     assert_eq!(cfg.roa_sources.len(), 1);
@@ -259,6 +261,8 @@ fn template_example_blocks_parse_and_compile_once_uncommented() {
          filter \"in\" {{\n    {filter_line}\n    accept;\n}}\n"
     );
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     crate::config_dsl::parse_dsl_text(&dsl, None, &mut cfg).unwrap();
     cfg.finalize().unwrap();
     let filters =
@@ -312,6 +316,8 @@ fn peer_tables_parse_and_inherit() {
 #[test]
 fn kernel_export_filter_parses_and_resolves() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     parse_toml_subset(
         "[kernel]\nexport_filter = \"kernel-out\"\n\n\
          [[filter]]\nname = \"kernel-out\"\nbody = \"reject;\"\n",
@@ -436,6 +442,7 @@ fn bfd_globals_and_peer_overrides_parse() {
 #[test]
 fn bfd_defaults_inherit_from_globals() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
     parse_toml_subset(
         "[bgp]\nlocal_as = 1\npeer_as = 2\nbfd = true\nbfd_multihop = true\n\n\
              [[peer]]\nremote = \"192.0.2.2:179\"\n",
@@ -657,6 +664,8 @@ fn peer_templates_inherit_and_override() {
 #[test]
 fn template_chains_resolve_least_specific_first() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     parse_toml_subset(
         "[peer-template.base]\npeer_as = 64500\nhold_time = 60\n\n\
              [peer-template.fast]\nextends = \"base\"\nhold_time = 10\n\n\
@@ -737,6 +746,7 @@ fn area_ids_parse_both_spellings() {
 #[test]
 fn ospf_graceful_restart_keys_parse() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
     cfg.protocol = "ospf".to_string();
     parse_toml_subset(
         "[ospf]\ngraceful_restart = true\ngrace_period = 30\n\
@@ -767,6 +777,7 @@ fn ospf_grace_period_out_of_range_is_rejected() {
 #[test]
 fn ospf_srv6_locator_tables_parse() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
     cfg.protocol = "ospf".to_string();
     parse_toml_subset(
         "[ospf]\nversion = \"v3\"\nsrv6_receive = true\nsrv6_o_flag = true\n\
@@ -834,12 +845,14 @@ fn ospf_srv6_configuration_is_rejected_under_v2() {
 #[test]
 fn ospf_extended_lsas_parses_under_v3() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
     cfg.protocol = "ospf".to_string();
     parse_toml_subset("[ospf]\nversion = \"v3\"\nextended_lsas = true\n", &mut cfg).unwrap();
     cfg.finalize().unwrap();
     assert!(cfg.ospf_extended_lsas);
     // Default off — a v3 config without the knob stays legacy.
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
     cfg.protocol = "ospf".to_string();
     parse_toml_subset("[ospf]\nversion = \"v3\"\n", &mut cfg).unwrap();
     cfg.finalize().unwrap();
@@ -850,6 +863,7 @@ fn ospf_extended_lsas_parses_under_v3() {
 fn ospf_srv6_end_x_validation_is_fail_closed() {
     let case = |toml: &str| {
         let mut cfg = DaemonConfig::with_defaults();
+        cfg.router_id = "192.0.2.254".to_string();
         cfg.protocol = "ospf".to_string();
         parse_toml_subset(toml, &mut cfg).unwrap();
         cfg.finalize().unwrap_err()
@@ -899,6 +913,7 @@ fn ospf_srv6_end_x_validation_is_fail_closed() {
     );
     // A non-IPv6 SID is refused at the parse site.
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
     cfg.protocol = "ospf".to_string();
     let err = parse_toml_subset(
         "[ospf]\nversion = \"v3\"\n\n\
@@ -910,6 +925,7 @@ fn ospf_srv6_end_x_validation_is_fail_closed() {
     assert!(err.contains("bad srv6_end_x"), "fail-closed error: {err}");
     // A non-prefix LAN base is refused at the parse site.
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
     cfg.protocol = "ospf".to_string();
     let err = parse_toml_subset(
         "[ospf]\nversion = \"v3\"\n\n\
@@ -927,6 +943,7 @@ fn ospf_srv6_end_x_validation_is_fail_closed() {
     // adjacency) and on broadcast (the §9.1 DR adjacency) alike,
     // and the LAN base beside it.
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
     cfg.protocol = "ospf".to_string();
     parse_toml_subset(
         "[ospf]\nversion = \"v3\"\n\n\
@@ -941,6 +958,7 @@ fn ospf_srv6_end_x_validation_is_fail_closed() {
         Some("2001:db8:a:1::100")
     );
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
     cfg.protocol = "ospf".to_string();
     parse_toml_subset(
         "[ospf]\nversion = \"v3\"\n\n\
@@ -1016,6 +1034,7 @@ fn ospf_gr_defaults_match_bird_frr() {
 #[test]
 fn ospf_tables_parse() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
     cfg.protocol = "ospf".to_string();
     parse_toml_subset(
             "[ospf]\nhello_interval = 5\ndead_interval = 20\n\n\
@@ -1048,6 +1067,7 @@ fn ospf_tables_parse() {
 #[test]
 fn ospf_rxmt_interval_global_and_per_interface_parse() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
     cfg.protocol = "ospf".to_string();
     parse_toml_subset(
         "[ospf]\nrxmt_interval = 10\n\n\
@@ -1082,6 +1102,7 @@ fn ospf_rxmt_interval_alias_retransmit_interval_is_accepted() {
     // through `lr translate frr` keeps the field name the source
     // operator recognizes.
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
     cfg.protocol = "ospf".to_string();
     parse_toml_subset(
         "[ospf]\nretransmit_interval = 8\n\n\
@@ -1145,6 +1166,7 @@ fn ospf_rxmt_interval_defaults_to_bird_frr_5s() {
 #[test]
 fn ospf_interface_area_defaults_to_backbone() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
     cfg.protocol = "ospf".to_string();
     parse_toml_subset("[[ospf.interface]]\nname = \"eth0\"\n", &mut cfg).unwrap();
     cfg.finalize().unwrap();
@@ -1158,6 +1180,7 @@ fn ospf_interface_area_defaults_to_backbone() {
 #[test]
 fn ospf_section_area_key_sets_default_area() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
     cfg.protocol = "ospf".to_string();
     parse_toml_subset(
         "[ospf]\narea = 1\n\n\
@@ -1220,6 +1243,8 @@ fn ospf_backbone_cannot_be_stub() {
 #[test]
 fn ospf_segment_routing_config_validates() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     parse_toml_subset(
         "[ospf]\nsrgb_base = 20000\nsrgb_range = 4000\n\n\
              [[ospf.prefix_sid]]\nprefix = \"10.0.0.0/24\"\nsid = 100\nnode = true\n\n\
@@ -1235,6 +1260,7 @@ fn ospf_segment_routing_config_validates() {
 
     // SIDs without an SRGB get FRR's default block.
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
     cfg.protocol = "ospf".to_string();
     parse_toml_subset(
         "[[ospf.prefix_sid]]\nprefix = \"10.0.0.0/24\"\nsid = 5\n",
@@ -1247,6 +1273,7 @@ fn ospf_segment_routing_config_validates() {
 
     // Half an SRGB is a config bug.
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
     cfg.protocol = "ospf".to_string();
     parse_toml_subset("[ospf]\nsrgb_base = 16000\n", &mut cfg).unwrap();
     let err = cfg.finalize().expect_err("base without range must fail");
@@ -1254,6 +1281,7 @@ fn ospf_segment_routing_config_validates() {
 
     // SID outside the SRGB fails closed.
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
     cfg.protocol = "ospf".to_string();
     parse_toml_subset(
         "[ospf]\nsrgb_base = 16000\nsrgb_range = 100\n\n\
@@ -1300,6 +1328,8 @@ fn ospf_duplicate_and_missing_area_ids_fail() {
 #[test]
 fn ospf_tables_in_bgp_mode_warn() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     parse_toml_subset("[[ospf.interface]]\nname = \"eth0\"\n", &mut cfg).unwrap();
     cfg.finalize().unwrap();
     assert!(
@@ -1372,6 +1402,8 @@ fn ospf_tables_with_multi_protocol_set_do_not_warn() {
     // An OSPF table is honoured (not warned about) as soon as the
     // protocol set includes ospf — including combinations.
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     cfg.protocol = "bgp,ospf".to_string();
     parse_toml_subset("[[ospf.area]]\nid = 0\n", &mut cfg).unwrap();
     cfg.finalize().unwrap();
@@ -1389,6 +1421,8 @@ fn ospf_tables_with_multi_protocol_set_do_not_warn() {
 #[test]
 fn ldp_tables_parse() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     cfg.protocol = "ldp".to_string();
     parse_toml_subset(
         "[ldp]\ntransport = \"10.99.1.1\"\nport = 646\nkeepalive_time = 15\n\
@@ -1460,12 +1494,15 @@ fn ldp_label_range_exhaustion_fails() {
 #[test]
 fn ldp_targeted_link_local_rejected() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     cfg.protocol = "ldp".to_string();
     parse_toml_subset("[[ldp.targeted]]\naddress = \"fe80::1\"\n", &mut cfg).unwrap();
     let err = cfg.finalize().expect_err("link-local targeted must fail");
     assert!(err.contains("link-local"), "{err}");
     // The bracketed v6 form parses and passes for global addresses.
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
     cfg.protocol = "ldp".to_string();
     parse_toml_subset(
         "[[ldp.targeted]]\naddress = \"[2001:db8::1]:646\"\n",
@@ -1582,6 +1619,8 @@ fn ldp_zero_keepalive_fails() {
 #[test]
 fn ldp_tables_in_bgp_mode_warn() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     parse_toml_subset("[[ldp.interface]]\nname = \"eth0\"\n", &mut cfg).unwrap();
     cfg.finalize().unwrap();
     assert!(
@@ -1766,6 +1805,8 @@ fn babel_key_unknown_algorithm_fails_closed() {
 #[test]
 fn babel_key_interface_scope_parses() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     parse_toml_subset(
         "[[babel.interface]]\nname = \"veth*\"\n\
              [[babel.interface]]\nname = \"lan*\"\n\
@@ -1845,6 +1886,8 @@ fn babel_key_literal_scope_narrower_than_block_passes() {
     // A literal key scope (veth0) inside a broader interface block
     // pattern (veth*) overlaps in exactly one direction — legal.
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     parse_toml_subset(
         "[[babel.interface]]\nname = \"veth*\"\n\
              [[babel.key]]\nsecret = \"x\"\ninterface = \"veth0\"\n",
@@ -1912,6 +1955,8 @@ fn exchange_plane_globals_and_peers_parse() {
 #[test]
 fn roa_tables_parse_and_finalize() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     parse_toml_subset(
         "[[roa]]\nprefix = \"203.0.113.0/24\"\nasn = 64512\n\n\
              [[roa]]\nprefix = \"198.51.100.0/24\"\nmax_length = 26\nasn = 64513\n",
@@ -2005,6 +2050,8 @@ fn roa_without_asn_fails() {
 #[test]
 fn roa_source_file_path_parses() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     parse_toml_subset(
         "[[bgp.roa_source]]\npath = \"/etc/lr/roas.bird\"\nformat = \"bird\"\n",
         &mut cfg,
@@ -2022,6 +2069,8 @@ fn roa_source_file_path_parses() {
 #[test]
 fn roa_source_url_parses() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     parse_toml_subset(
         "[[bgp.roa_source]]\nurl = \"https://rpki.example.com/roas.json\"\nformat = \"jq\"\nprogram = \".roas[] | \\\"roa \\\\(.prefix) max \\\\(.maxLength) as \\\\(.asn);\\\"\"\ninterval = 3600\n",
         &mut cfg,
@@ -2041,6 +2090,8 @@ fn roa_source_url_parses() {
 #[test]
 fn roa_source_format_inferred_from_extension() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     parse_toml_subset(
         "[[bgp.roa_source]]\npath = \"/etc/lr/roas.json\"\nprogram = \".roas[] | \\\"roa \\\\(.prefix) max \\\\(.maxLength) as \\\\(.asn);\\\"\"\n",
         &mut cfg,
@@ -2130,6 +2181,8 @@ fn roa_source_rejects_zero_interval() {
 #[test]
 fn roa_source_warns_when_interval_set_for_file() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     parse_toml_subset(
         "[[bgp.roa_source]]\npath = \"/etc/lr/roas.bird\"\ninterval = 60\n",
         &mut cfg,
@@ -2148,6 +2201,8 @@ fn roa_source_warns_when_interval_set_for_file() {
 #[test]
 fn roa_source_multiple_sources_parse() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     parse_toml_subset(
         "[[bgp.roa_source]]\npath = \"/etc/lr/roas.bird\"\nformat = \"bird\"\n\
          [[bgp.roa_source]]\nurl = \"https://example.com/roas.json\"\nformat = \"jq\"\nprogram = \".\"\ninterval = 900\n",
@@ -2230,6 +2285,8 @@ fn roa_source_program_and_program_file_mutually_exclusive() {
 #[test]
 fn roa_source_program_parses() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     parse_toml_subset(
         "[[bgp.roa_source]]\npath = \"/etc/lr/roas.json\"\nformat = \"jq\"\nprogram = \".roas[] | \\\"roa \\\\\\(.prefix) max \\\\\\(.maxLength) as \\\\\\(.asn);\\\"\"\n",
         &mut cfg,
@@ -2244,6 +2301,8 @@ fn roa_source_program_parses() {
 #[test]
 fn roa_source_program_file_parses() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     parse_toml_subset(
         "[[bgp.roa_source]]\npath = \"/etc/lr/roas.json\"\nformat = \"jq\"\nprogram_file = \"/etc/lr/transform.jq\"\n",
         &mut cfg,
@@ -2267,6 +2326,8 @@ fn roa_source_program_literal_string_preserves_inner_quotes() {
     // which truncated `'.roas[] | "...";'` to `.roas[] | "...;`
     // (missing the closing quote) and broke jq.
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     parse_toml_subset(
         "[[bgp.roa_source]]\npath = \"/etc/lr/roas.json\"\nformat = \"jq\"\nprogram = '.roas[] | \"roa \\(.prefix) max \\(.maxLength) as \\(.asn);\"'\n",
         &mut cfg,
@@ -2288,6 +2349,8 @@ fn roa_source_program_inline_comment_outside_literal_is_stripped() {
     // forms so an embedded `#` (in a jq program or a User-Agent
     // string) survives.
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     parse_toml_subset(
         "[[bgp.roa_source]]\npath = \"/etc/lr/roas.json\"\nformat = \"jq\"\nprogram = '.roas[] | \"x#y\"' # operator note\n",
         &mut cfg,
@@ -2307,6 +2370,8 @@ fn roa_source_user_agent_literal_string_preserves_inner_quotes() {
     // Same property for `user_agent` (an HTTP header value that
     // may carry `(` and `;` chars, common in real UA strings).
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     parse_toml_subset(
         "[[bgp.roa_source]]\nurl = \"https://example.com/roas.json\"\nformat = \"jq\"\nprogram = '.'\ninterval = 60\nuser_agent = 'Mozilla/5.0 (lr; #test)'\n",
         &mut cfg,
@@ -2322,6 +2387,8 @@ fn roa_source_user_agent_literal_string_preserves_inner_quotes() {
 #[test]
 fn filter_tables_parse() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     parse_toml_subset(
             "[[filter]]\nname = \"customer-in\"\nbody = \"if net ~ 203.0.113.0/24 then accept; reject;\"\n\
              description = \"drop non-customer prefixes\"\n",
@@ -2370,6 +2437,8 @@ fn peer_filter_attachment_parses() {
 #[test]
 fn babel_interface_tables_parse() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     parse_toml_subset(
             "[[babel.interface]]\nname = \"eth*\"\ntype = \"wired\"\nrxcost = 96\nhello_interval_ms = 4000\n\n\
              [[babel.interface]]\nname = \"wlan0\"\ntype = \"wireless\"\nrxcost = 256\n",
@@ -2387,6 +2456,8 @@ fn babel_interface_tables_parse() {
 #[test]
 fn static_routes_parse_and_finalize() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     parse_toml_subset(
             "[[static.route]]\nprefix = \"203.0.113.0/24\"\nnext_hop = \"198.51.100.1\"\nmetric = 10\n\n\
              [[static.route]]\nprefix = \"2001:db8:1::/48\"\nnext_hop = \"2001:db8:2::1\"\n\n\
@@ -2494,6 +2565,8 @@ fn babel_interface_accepts_positive_intervals() {
     // The guard is a lower bound, not a change to valid configs: a
     // legal (sub-second) pair still loads.
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     parse_toml_subset(
         "[[babel.interface]]\nname = \"eth0\"\nhello_interval_ms = 250\nupdate_interval_ms = 750\n",
         &mut cfg,
@@ -2621,6 +2694,8 @@ fn rpki_defaults_to_disabled() {
 #[test]
 fn rpki_table_parses() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     parse_toml_subset(
         "[bgp.rpki]\ncache = \"rpki.example.net:8282\"\nrefresh_interval = 600\n\
              retry_interval = 120\nexpire_interval = 1440\n",
@@ -2637,6 +2712,8 @@ fn rpki_table_parses() {
 #[test]
 fn rpki_v6_bracketed_cache_parses() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     parse_toml_subset("[bgp.rpki]\ncache = \"[2001:db8::1]:8282\"\n", &mut cfg).unwrap();
     cfg.finalize().unwrap();
     assert_eq!(cfg.rpki.cache.as_deref(), Some("[2001:db8::1]:8282"));
@@ -2888,6 +2965,8 @@ fn aggregate_unknown_key_fails_closed() {
 #[test]
 fn aggregate_summary_only_and_as_set_parse() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     parse_toml_subset(
         "[[aggregate]]\nprefix = \"198.51.100.0/23\"\nsummary_only = true\nas_set = true\n",
         &mut cfg,
@@ -2910,6 +2989,8 @@ fn aggregate_summary_only_and_as_set_default_false() {
     // advertised, and the AS_PATH carries an empty AS_SEQUENCE +
     // ATOMIC_AGGREGATE).
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     parse_toml_subset("[[aggregate]]\nprefix = \"198.51.100.0/23\"\n", &mut cfg).unwrap();
     cfg.finalize().unwrap();
     assert_eq!(cfg.aggregates.len(), 1);
@@ -3173,6 +3254,8 @@ fn toml_bgp_route_reflector_cluster_id_malformed_fails() {
 #[test]
 fn toml_peer_route_reflector_client_parses() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     cfg.protocol = "bgp".to_string();
     parse_toml_subset(
         "[[peer]]\nremote = \"192.0.2.2\"\npeer_as = 64512\nroute_reflector_client = true\n",
@@ -3188,6 +3271,8 @@ fn toml_peer_route_reflector_client_parses() {
 #[test]
 fn toml_peer_route_reflector_client_false_parses() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     cfg.protocol = "bgp".to_string();
     parse_toml_subset(
         "[[peer]]\nremote = \"192.0.2.2\"\npeer_as = 64512\nroute_reflector_client = false\n",
@@ -3209,6 +3294,8 @@ fn toml_peer_route_reflector_client_false_parses() {
 #[test]
 fn toml_peer_shutdown_true_parses() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     cfg.protocol = "bgp".to_string();
     parse_toml_subset(
         "[[peer]]\nremote = \"192.0.2.2\"\npeer_as = 64512\nshutdown = true\n",
@@ -3224,6 +3311,8 @@ fn toml_peer_shutdown_true_parses() {
 #[test]
 fn toml_peer_shutdown_false_parses() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     cfg.protocol = "bgp".to_string();
     parse_toml_subset(
         "[[peer]]\nremote = \"192.0.2.2\"\npeer_as = 64512\nshutdown = false\n",
@@ -3243,6 +3332,8 @@ fn toml_peer_shutdown_false_parses() {
 #[test]
 fn toml_peer_shutdown_defaults_to_none() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     cfg.protocol = "bgp".to_string();
     parse_toml_subset(
         "[[peer]]\nremote = \"192.0.2.2\"\npeer_as = 64512\n",
@@ -3401,15 +3492,22 @@ fn toml_peer_exchange_plane_policy_role_rejects_typo() {
     );
 }
 
-/// A DaemonConfig constructed via `Default::default()` (the SIGHUP
-/// reload path, the .lr DSL emitter, several tests) leaves the global
-/// `exchange_plane_policy_role` at the empty string. `finalize` rewrites
-/// the empty form to the canonical "unset" so the wire byte the daemon
-/// stamps onto the policy-intent record always carries a valid RFC 9234
-/// vocabulary word — the empty string is never sent on the wire.
+/// A config whose global `exchange_plane_policy_role` sits at the
+/// empty string (the value the reload path and every direct
+/// construction start from) is rewritten by `finalize` to the
+/// canonical "unset", so the wire byte the daemon stamps onto the
+/// policy-intent record always carries a valid RFC 9234 vocabulary
+/// word — the empty string is never sent on the wire.
 #[test]
 fn finalize_rewrites_empty_global_role_to_unset() {
-    let mut cfg = DaemonConfig::default();
+    let mut cfg = DaemonConfig {
+        router_id: "192.0.2.254".to_string(),
+        local_as: 64512,
+        bfd_multiplier: 3,
+        babel_port: 6696,
+        ldp_port: 646,
+        ..DaemonConfig::default()
+    };
     // Sanity check: the field really is empty before finalize.
     assert_eq!(cfg.exchange_plane_policy_role, "");
     cfg.finalize().expect("finalize tolerates the empty string");
@@ -3701,6 +3799,7 @@ fn paths_limit_teardown_subcode_resolution_and_inert_case() {
 
     // Per-peer subcode covers a global teardown action.
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
     parse_toml_subset(
         "[bgp]\nlocal_as = 64512\nadd_path = true\npaths_limit = \"1:1:16\"\n\
          paths_limit_action = \"teardown\"\n\n\
@@ -3714,6 +3813,8 @@ fn paths_limit_teardown_subcode_resolution_and_inert_case() {
     // Teardown with no non-zero limit never fires — no subcode
     // needed.
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     parse_toml_subset(
         "[bgp]\nlocal_as = 64512\npaths_limit_action = \"teardown\"\n\n\
          [[peer]]\nremote = \"192.0.2.2:179\"\npeer_as = 64513\n",
@@ -3731,6 +3832,7 @@ fn paths_limit_teardown_subcode_resolution_and_inert_case() {
 #[test]
 fn peer_template_inherits_capability_block() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
     parse_toml_subset(
         "[bgp]\nlocal_as = 64512\n\n\
          [peer-template.upstream]\nremote = \"192.0.2.2:179\"\npeer_as = 64513\n\
@@ -4013,6 +4115,8 @@ fn dsl_numeric_and_bool_typos_fail_closed() {
 #[test]
 fn hold_time_below_three_fails_the_load() {
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     let err = parse_toml_subset("[bgp]\nhold_time = 2\n", &mut cfg)
         .and_then(|_| cfg.finalize())
         .expect_err("hold_time 2 must fail the load");
@@ -4020,6 +4124,8 @@ fn hold_time_below_three_fails_the_load() {
 
     // A per-peer override takes the same gate.
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     let err = parse_toml_subset(
         "[[peer]]\nname = \"x\"\nremote = \"127.0.0.1:179\"\nhold_time = 1\n",
         &mut cfg,
@@ -4030,11 +4136,164 @@ fn hold_time_below_three_fails_the_load() {
 
     // 0 (keepalives off) and 3 (the floor) stay valid spellings.
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     parse_toml_subset("[bgp]\nhold_time = 0\n", &mut cfg)
         .and_then(|_| cfg.finalize())
         .expect("hold_time 0 is the RFC 4271 no-keepalive form");
     let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
     parse_toml_subset("[bgp]\nhold_time = 3\n", &mut cfg)
         .and_then(|_| cfg.finalize())
         .expect("hold_time 3 is the RFC 4271 floor");
+}
+
+// --- finalize_speaker_identity: the startup gates at config time ------
+
+/// A config that wires an engine (peers, interfaces, listeners)
+/// carries the same identity gates the daemon runs at boot: an
+/// unparsable router-id refuses the load instead of failing at
+/// session build time.
+#[test]
+fn speaker_identity_rejects_malformed_router_id() {
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "not-an-ip".to_string();
+    cfg.local_as = 64512;
+    parse_toml_subset(
+        "[[peer]]\nremote = \"192.0.2.2:179\"\npeer_as = 64513\n",
+        &mut cfg,
+    )
+    .unwrap();
+    let err = cfg.finalize().expect_err("a garbage router-id must fail");
+    assert!(err.contains("invalid router_id"), "{err}");
+}
+
+/// A whole config without a router-id fails the same gate the daemon
+/// enforces (`--router-id is required`) — `config check` passes
+/// exactly when a daemon would accept the file.
+#[test]
+fn speaker_identity_requires_router_id_when_an_engine_is_wired() {
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.local_as = 64512;
+    parse_toml_subset(
+        "[[peer]]\nremote = \"192.0.2.2:179\"\npeer_as = 64513\n",
+        &mut cfg,
+    )
+    .unwrap();
+    let err = cfg
+        .finalize()
+        .expect_err("a peer without a router-id must fail");
+    assert!(err.contains("router_id is required"), "{err}");
+}
+
+/// A fragment (no peers, no interfaces, no listeners) stays a valid
+/// `config check` input: filter-only files and policy libraries carry
+/// no engine identity to validate.
+#[test]
+fn speaker_identity_skips_fragments_without_engine_content() {
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset("[bgp]\nhold_time = 90\n", &mut cfg).unwrap();
+    cfg.finalize()
+        .expect("a fragment without engine content passes");
+}
+
+/// The babel-only daemon derives its router-id from the local address
+/// (RFC 8966 §3.3), so its interfaces carry no router-id requirement.
+#[test]
+fn speaker_identity_babel_only_needs_no_router_id() {
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.protocol = "babel".to_string();
+    parse_toml_subset(
+        "[[babel.interface]]\nname = \"eth0\"\nhello_interval_ms = 4000\n",
+        &mut cfg,
+    )
+    .unwrap();
+    cfg.finalize()
+        .expect("a babel-only config needs no router-id");
+}
+
+/// The BGP engine needs a local AS even when the router-id is present
+/// — the daemon refuses AS 0 at boot and the check surface agrees.
+#[test]
+fn speaker_identity_requires_local_as_for_bgp_with_peers() {
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    parse_toml_subset(
+        "[[peer]]\nremote = \"192.0.2.2:179\"\npeer_as = 64513\n",
+        &mut cfg,
+    )
+    .unwrap();
+    let err = cfg
+        .finalize()
+        .expect_err("a bgp peer without a local AS must fail");
+    assert!(err.contains("local_as is required"), "{err}");
+}
+
+/// A TCP-AO algorithm typo is caught at load time when (and only
+/// when) TCP-AO keys are configured and MD5 is not in play — the
+/// same resolution `build_peer_tcp_auth` applies at session build
+/// time, where the failure previously surfaced per peer.
+#[test]
+fn speaker_identity_rejects_unknown_tcp_ao_algorithm_with_keys() {
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
+    parse_toml_subset(
+        "[bgp]\ntcp_ao_algorithm = \"sha256\"\ntcp_ao_keys = [\"1:alpha\"]\n\n\
+         [[peer]]\nremote = \"192.0.2.2:179\"\npeer_as = 64513\n",
+        &mut cfg,
+    )
+    .unwrap();
+    let err = cfg
+        .finalize()
+        .expect_err("a bogus algorithm name must fail");
+    assert!(err.contains("unknown tcp_ao_algorithm"), "{err}");
+
+    // MD5 in play: the algorithm never reaches the kernel, so the
+    // name is not validated (the daemon's own resolution order).
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
+    parse_toml_subset(
+        "[bgp]\nmd5_key = \"secret\"\ntcp_ao_algorithm = \"sha256\"\n\n\
+         [[peer]]\nremote = \"192.0.2.2:179\"\npeer_as = 64513\ntcp_ao_keys = [\"1:alpha\"]\n",
+        &mut cfg,
+    )
+    .unwrap();
+    cfg.finalize()
+        .expect("md5 wins; the algorithm name is inert");
+}
+
+/// A zero BFD detect multiplier is refused at the source: RFC 5880
+/// §6.8.6 discards a Detect Mult of zero and the packet encoder
+/// refuses to write one, so a configured zero can only surface as a
+/// per-packet encoder error.
+#[test]
+fn speaker_identity_rejects_zero_bfd_multiplier() {
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
+    parse_toml_subset("[bgp]\nbfd_multiplier = 0\n", &mut cfg).unwrap();
+    let err = cfg.finalize().expect_err("bfd_multiplier 0 must fail");
+    assert!(err.contains("bfd_multiplier"), "{err}");
+}
+
+/// A zero Babel or LDP port binds a kernel-assigned ephemeral port no
+/// peer ever dials — a silent no-peers configuration.
+#[test]
+fn speaker_identity_rejects_zero_service_ports() {
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
+    parse_toml_subset("[babel]\nport = 0\n", &mut cfg).unwrap();
+    let err = cfg.finalize().expect_err("babel port 0 must fail");
+    assert!(err.contains("babel port"), "{err}");
+
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
+    parse_toml_subset("[ldp]\nport = 0\n", &mut cfg).unwrap();
+    let err = cfg.finalize().expect_err("ldp port 0 must fail");
+    assert!(err.contains("ldp port"), "{err}");
 }

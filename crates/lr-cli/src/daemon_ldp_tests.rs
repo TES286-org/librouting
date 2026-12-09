@@ -247,13 +247,25 @@ fn parse_ldp_binds_rejects_bad_prefix() {
 }
 
 /// `reload_ldp_binds` with `path = None` (a daemon started without
+/// The speaker identity the reload seeds its fresh parse with — the
+/// values a daemon started with `--protocol ldp --router-id …` would
+/// hold. The seed keeps `finalize`'s speaker gates satisfied for
+/// config files that carry only the LDP tables.
+fn ldp_identity() -> LdpReloadIdentity {
+    LdpReloadIdentity {
+        protocol: "ldp".to_string(),
+        router_id: "192.0.2.254".to_string(),
+        local_as: 65001,
+    }
+}
+
 /// `--config`, e.g. via CLI flags) re-opens the log file and reports
 /// "nothing to reload" — the queue and `current_binds` stay empty.
 #[test]
 fn reload_ldp_binds_no_path_no_op() {
     let pending = Arc::new(Mutex::new(Vec::<RebindOp>::new()));
     let current = Arc::new(Mutex::new(BTreeMap::new()));
-    let lines = reload_ldp_binds(None, None, &pending, &current);
+    let lines = reload_ldp_binds(None, None, ldp_identity(), &pending, &current);
     // The log file reopen line is always present (best-effort).
     assert!(
         lines
@@ -287,6 +299,7 @@ fn reload_ldp_binds_missing_file_keeps_state() {
     let lines = reload_ldp_binds(
         Some("/nonexistent/ldp-config-that-does-not-exist.toml"),
         None,
+        ldp_identity(),
         &pending,
         &current,
     );
@@ -313,6 +326,9 @@ fn reload_ldp_binds_same_config_zero_ops() {
     std::fs::write(
         &tmp,
         "[ldp]\n\
+         [[ldp.interface]]\n\
+         name = \"lo\"\n\
+\
          [[ldp.bind]]\n\
          prefix = \"10.0.0.0/24\"\n\
          label = 100\n",
@@ -322,7 +338,13 @@ fn reload_ldp_binds_same_config_zero_ops() {
     let mut current = BTreeMap::new();
     current.insert(p([10, 0, 0, 0], 24), lbl(100));
     let current = Arc::new(Mutex::new(current));
-    let lines = reload_ldp_binds(tmp.to_str(), Some("toml"), &pending, &current);
+    let lines = reload_ldp_binds(
+        tmp.to_str(),
+        Some("toml"),
+        ldp_identity(),
+        &pending,
+        &current,
+    );
     let _ = std::fs::remove_file(&tmp);
     assert!(
         lines
@@ -342,6 +364,9 @@ fn reload_ldp_binds_adds_new_bind() {
     std::fs::write(
         &tmp,
         "[ldp]\n\
+         [[ldp.interface]]\n\
+         name = \"lo\"\n\
+\
          [[ldp.bind]]\n\
          prefix = \"10.0.0.0/24\"\n\
          label = 100\n\
@@ -354,7 +379,13 @@ fn reload_ldp_binds_adds_new_bind() {
     let mut current = BTreeMap::new();
     current.insert(p([10, 0, 0, 0], 24), lbl(100));
     let current = Arc::new(Mutex::new(current));
-    let lines = reload_ldp_binds(tmp.to_str(), Some("toml"), &pending, &current);
+    let lines = reload_ldp_binds(
+        tmp.to_str(),
+        Some("toml"),
+        ldp_identity(),
+        &pending,
+        &current,
+    );
     let _ = std::fs::remove_file(&tmp);
     assert!(
         lines
@@ -387,6 +418,9 @@ fn reload_ldp_binds_label_change_and_remove() {
     std::fs::write(
         &tmp,
         "[ldp]\n\
+         [[ldp.interface]]\n\
+         name = \"lo\"\n\
+\
          [[ldp.bind]]\n\
          prefix = \"10.0.0.0/24\"\n\
          label = 200\n",
@@ -397,7 +431,13 @@ fn reload_ldp_binds_label_change_and_remove() {
     current.insert(p([10, 0, 0, 0], 24), lbl(100));
     current.insert(p([10, 0, 1, 0], 24), lbl(101));
     let current = Arc::new(Mutex::new(current));
-    let lines = reload_ldp_binds(tmp.to_str(), Some("toml"), &pending, &current);
+    let lines = reload_ldp_binds(
+        tmp.to_str(),
+        Some("toml"),
+        ldp_identity(),
+        &pending,
+        &current,
+    );
     let _ = std::fs::remove_file(&tmp);
     assert!(
         lines

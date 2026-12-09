@@ -50,6 +50,9 @@ fn config_check_accepts_single_ldp_bind() {
     std::fs::write(
         &path,
         "protocol \"ldp\";\n\
+             bgp {\n\
+             router_id \"192.0.2.1\";\n\
+             }\n\
              ldp {\n\
              label_min 1000;\n\
              label_max 50000;\n\
@@ -104,6 +107,9 @@ fn config_check_accepts_multiple_ldp_binds() {
     std::fs::write(
         &path,
         "protocol \"ldp\";\n\
+             bgp {\n\
+             router_id \"192.0.2.1\";\n\
+             }\n\
              ldp {\n\
              label_min 1000;\n\
              label_max 50000;\n\
@@ -169,6 +175,9 @@ fn config_check_accepts_auto_allocate_label_zero() {
     std::fs::write(
         &path,
         "protocol \"ldp\";\n\
+             bgp {\n\
+             router_id \"192.0.2.1\";\n\
+             }\n\
              ldp {\n\
              label_min 1000;\n\
              label_max 2000;\n\
@@ -223,6 +232,9 @@ fn config_check_rejects_duplicate_ldp_bind_prefix() {
     std::fs::write(
         &path,
         "protocol \"ldp\";\n\
+             bgp {\n\
+             router_id \"192.0.2.1\";\n\
+             }\n\
              ldp {\n\
              label_min 1000;\n\
              label_max 50000;\n\
@@ -283,6 +295,9 @@ fn config_check_rejects_label_out_of_range() {
     std::fs::write(
         &path,
         "protocol \"ldp\";\n\
+             bgp {\n\
+             router_id \"192.0.2.1\";\n\
+             }\n\
              ldp {\n\
              label_min 1000;\n\
              label_max 50000;\n\

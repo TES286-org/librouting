@@ -102,6 +102,14 @@ fn roundtrip(dsl: &str) {
     } else {
         "bgp".to_string()
     };
+    // The speaker identity a daemon would hold from its flags: corpus
+    // fixtures carry policy, not identity, and `finalize` requires a
+    // router-id for every non-babel engine (a local AS for bgp) —
+    // the same gates the daemon itself runs at startup.
+    if cfg.protocol != "ospf" {
+        cfg.local_as = 64512;
+    }
+    cfg.router_id = "192.0.2.254".to_string();
     crate::config_dsl::parse_dsl_text(dsl, None, &mut cfg)
         .expect("corpus: generated DSL must load");
     cfg.finalize().expect("corpus: generated DSL must finalize");
