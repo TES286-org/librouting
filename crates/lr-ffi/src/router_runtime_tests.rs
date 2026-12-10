@@ -340,7 +340,7 @@ fn set_babel_link_cost_params_succeeds() {
     let r = fresh_router();
     let h = add_babel(r, true);
     assert_eq!(
-        unsafe { lr_router_set_babel_link_cost_params(r, h, 1_000, 100_000, 96) },
+        unsafe { lr_router_set_babel_link_cost_params(r, h, 1_000, 100_000, 96, 96) },
         0
     );
     drop_router(r);
@@ -348,8 +348,23 @@ fn set_babel_link_cost_params_succeeds() {
 
 #[test]
 fn set_babel_link_cost_params_invalid_router_is_an_error() {
-    let rc = unsafe { lr_router_set_babel_link_cost_params(std::ptr::null_mut(), 0, 0, 0, 0) };
+    let rc = unsafe { lr_router_set_babel_link_cost_params(std::ptr::null_mut(), 0, 0, 0, 0, 96) };
     assert_eq!(rc, -2);
+}
+
+#[test]
+fn set_babel_link_cost_params_zero_nominal_rxcost_is_an_error() {
+    // RFC 8966 §3.4.3: the cost is strictly positive — a zero nominal
+    // receive cost would make every passing link free.
+    let r = fresh_router();
+    let h = add_babel(r, true);
+    let rc = unsafe { lr_router_set_babel_link_cost_params(r, h, 1_000, 100_000, 96, 0) };
+    assert_eq!(rc, -6);
+    assert!(
+        last_error().contains("strictly positive"),
+        "the refusal names the reason"
+    );
+    drop_router(r);
 }
 
 // ---- babel_note_peer ---------------------------------------------------

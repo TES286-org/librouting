@@ -801,7 +801,7 @@ int main() {
         set_babel_own_router_id(r, hb, id);
 
         // set_babel_link_cost_params.
-        set_babel_link_cost_params(r, hb, 1000, 100000, 96);
+        set_babel_link_cost_params(r, hb, 1000, 100000, 96, 96);
 
         // babel_rtt_us / babel_rtt_echo_pair return nullopt on a
         // fresh session (no RTT sample yet).

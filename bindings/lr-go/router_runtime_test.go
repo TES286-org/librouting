@@ -289,8 +289,8 @@ func TestSetBabelOwnRouterIDSucceeds(t *testing.T) {
 	}
 }
 
-// TestSetBabelLinkCostParamsSucceeds asserts that the link-cost ramp
-// can be configured.
+// TestSetBabelLinkCostParamsSucceeds asserts that the link-cost
+// parameters (RTT ramp + nominal receive cost) can be configured.
 func TestSetBabelLinkCostParamsSucceeds(t *testing.T) {
 	r, err := NewRouter()
 	if err != nil {
@@ -302,7 +302,7 @@ func TestSetBabelLinkCostParamsSucceeds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AddBabelSession: %v", err)
 	}
-	if err := r.SetBabelLinkCostParams(h, 1000, 100000, 96); err != nil {
+	if err := r.SetBabelLinkCostParams(h, 1000, 100000, 96, 96); err != nil {
 		t.Fatalf("SetBabelLinkCostParams: %v", err)
 	}
 }

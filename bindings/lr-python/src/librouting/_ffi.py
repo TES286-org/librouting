@@ -1962,7 +1962,8 @@ int32_t lr_router_set_babel_link_cost_params(lr_router_t r,
                                             uint64_t session,
                                             uint32_t rtt_min_us,
                                             uint32_t rtt_max_us,
-                                            uint16_t rtt_cost);
+                                            uint16_t rtt_cost,
+                                            uint16_t nominal_rxcost);
 int32_t lr_router_babel_note_peer(lr_router_t r,
                                   uint64_t session,
                                   uint8_t is_v6,

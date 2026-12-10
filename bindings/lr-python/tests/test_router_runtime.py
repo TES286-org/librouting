@@ -165,7 +165,7 @@ def test_set_babel_link_cost_params_succeeds():
     """The link-cost ramp can be configured."""
     with librouting.Router() as r:
         h = r.add_babel_session(bytes([0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]))
-        assert r.set_babel_link_cost_params(h, 1000, 100000, 96) is None
+        assert r.set_babel_link_cost_params(h, 1000, 100000, 96, 96) is None
 
 
 def test_babel_note_peer_v4_succeeds():

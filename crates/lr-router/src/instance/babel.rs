@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use lr_babel::{
     dest_of, BabelCodec, BabelFrame, BabelNeighbor, BabelRoute, BabelRouteCache, PeerRoute,
-    RouteDest,
+    RouteDest, DEFAULT_RXCOST,
 };
 use lr_core::addr::{IpAddr, Prefix};
 use lr_core::nlri::NlriFamily;
@@ -36,9 +36,11 @@ pub(super) struct PeerState {
 }
 
 impl PeerState {
-    fn new(address: IpAddr, now_ms: u64) -> Self {
+    fn new(address: IpAddr, now_ms: u64, nominal_rxcost: u16) -> Self {
+        let mut neighbor = BabelNeighbor::new(address, now_ms);
+        neighbor.set_configured_rxcost(nominal_rxcost);
         Self {
-            neighbor: BabelNeighbor::new(address, now_ms),
+            neighbor,
             router_id: [0; 8],
             next_hop_v4: None,
             next_hop_v6: None,
@@ -75,6 +77,13 @@ pub(super) struct BabelRuntime {
     pub(super) rtt_min_us: u32,
     pub(super) rtt_max_us: u32,
     pub(super) rtt_cost: u16,
+    /// The interface's nominal receive cost C (RFC 8966 §A.2.1) the
+    /// per-neighbour rxcost takes while the Hello history passes the
+    /// k-out-of-j selection — the reception-side twin of the `rxcost`
+    /// value the daemon's IHUs advertise. Babeld's `ifp->cost` / BIRD's
+    /// `cf->rxcost`; rides [`RouterApi::set_babel_link_cost_params`] so
+    /// an embedder or a reload retunes both sides together.
+    pub(super) nominal_rxcost: u16,
     /// Router-id of this speaker. Updates echoing it back (a peer
     /// re-advertising our own claims) are ignored — BIRD's
     /// `babel_handle_update` guard.
@@ -155,6 +164,7 @@ impl BabelRuntime {
             rtt_min_us: 10_000,
             rtt_max_us: 120_000,
             rtt_cost: 0,
+            nominal_rxcost: DEFAULT_RXCOST,
             own_router_id: None,
             route_request: false,
             own_seqno_request: None,
@@ -169,28 +179,75 @@ impl BabelRuntime {
     pub(super) fn note_peer(&mut self, peer: IpAddr) {
         self.current_peer = Some(peer);
         self.neighbor.address = peer;
+        let nominal = self.nominal_rxcost;
         self.peers
             .entry(peer)
-            .or_insert_with(|| PeerState::new(peer, 0));
+            .or_insert_with(|| PeerState::new(peer, 0, nominal));
+    }
+
+    /// The k-out-of-j cost of one neighbour (RFC 8966 §3.4.3): the
+    /// txcost learned from the peer's IHU plus the measured-RTT penalty,
+    /// gated on both reachability halves — "if the txcost is infinite,
+    /// then the cost is infinite" and "if no Hello TLVs of either kind
+    /// were received recently, then the cost is infinite" are two of the
+    /// three conditions RFC 8966 §3.4.3 lists as MUST (babeld's
+    /// `neighbour_cost` rejects on `a >= INFINITY` then `b >= INFINITY`;
+    /// BIRD's `babel_update_cost` seeds `txcost = BABEL_INFINITY` and
+    /// breaks out when no Hello of the window was received). The third
+    /// MUST — the cost is strictly positive — holds because a zero
+    /// txcost (an IHU advertising `rxcost 0`) is clamped up to 1.
+    fn effective_cost(
+        neighbor: &BabelNeighbor,
+        rtt_min_us: u32,
+        rtt_max_us: u32,
+        rtt_cost: u16,
+        now_ms: u64,
+    ) -> Option<u32> {
+        if neighbor.txcost >= 0xffff {
+            return None;
+        }
+        if neighbor.rxcost >= 0xffff {
+            return None;
+        }
+        let rtt = u32::from(neighbor.rtt_cost(now_ms, rtt_min_us, rtt_max_us, rtt_cost));
+        Some(neighbor.txcost.saturating_add(rtt).max(1))
     }
 
     /// Reception-side link cost toward `peer` (RFC 8966 §3.4.3, babeld
     /// `neighbour_cost`, BIRD `babel_update_cost`): the txcost learned from
-    /// that neighbour's IHU plus the measured-RTT penalty. `None` while no
-    /// IHU has arrived — babeld treats such a neighbour's routes as
-    /// unusable (cost INFINITY), so Updates from it are not accepted.
+    /// that neighbour's IHU plus the measured-RTT penalty, `None` while
+    /// either reachability half is down — no IHU yet (babeld treats such a
+    /// neighbour's routes as unusable, cost INFINITY) or the Hello history
+    /// failed the k-out-of-j selection (§A.2.1), so Updates from it are
+    /// not accepted.
     pub(super) fn link_cost(&self, peer: IpAddr, now_ms: u64) -> Option<u32> {
         let state = self.peers.get(&peer)?;
-        if state.neighbor.txcost >= 0xffff {
-            return None;
-        }
-        let rtt = u32::from(state.neighbor.rtt_cost(
-            now_ms,
+        Self::effective_cost(
+            &state.neighbor,
             self.rtt_min_us,
             self.rtt_max_us,
             self.rtt_cost,
-        ));
-        Some(state.neighbor.txcost.saturating_add(rtt))
+            now_ms,
+        )
+    }
+
+    /// Apply a link-cost flip of `peer` to its cached routes — the
+    /// BIRD `babel_update_cost` tail that runs after every cost
+    /// recompute: a finite cost re-points every route the neighbour
+    /// taught (BIRD recomputes `r->metric = babel_compute_metric(...)`
+    /// and reselects), an infinite cost marks them unreachable without
+    /// evicting them (the cache entry keeps the advert so a brief link
+    /// flap re-points without a full relearn; the route hold timer
+    /// still bounds how long a dead entry lingers).
+    fn apply_cost_flip(&mut self, peer: IpAddr, new_cost: Option<u32>) {
+        match new_cost {
+            Some(cost) => {
+                self.routes.set_neighbor_cost(peer, cost);
+            }
+            None => {
+                self.routes.mark_neighbor_unreachable(peer);
+            }
+        }
     }
 
     /// The source address the current frame belongs to.
@@ -215,7 +272,7 @@ impl BabelRuntime {
         // BIRD `babel_get_neighbor` / FRR `find_neighbour`: the first packet
         // from a source address creates the neighbour entry.
         if !self.peers.contains_key(&peer) {
-            let mut state = PeerState::new(peer, now_ms);
+            let mut state = PeerState::new(peer, now_ms, self.nominal_rxcost);
             if self.neighbor.address == peer {
                 state.neighbor = self.neighbor.clone();
             }
@@ -227,18 +284,34 @@ impl BabelRuntime {
             match tlv.kind {
                 TlvType::Hello => {
                     if let Some(h) = Hello::decode(&tlv.value) {
-                        let state = self.peers.get_mut(&peer).expect("peer inserted above");
-                        match h.timestamp {
-                            Some(ts) => state.neighbor.hello_timestamped(
-                                h.seqno,
-                                h.interval_cs,
-                                ts,
-                                now_ms,
-                                now_us,
-                            ),
-                            None => state.neighbor.hello(h.seqno, h.interval_cs, now_ms),
+                        // RFC 8966 §3.4.1: after receiving a Hello the node
+                        // "recomputes the association's cost (Section 3.4.3)
+                        // and runs the route selection procedure
+                        // (Section 3.6)" — BIRD `babel_update_cost` runs on
+                        // every Hello, not just every IHU. Without this arm
+                        // a Hello history that recovered (rxcost back to
+                        // finite after the k-out-of-j window refills) would
+                        // leave the neighbour's routes at INFINITY until
+                        // the peer's next IHU or a gc sweep.
+                        let old_cost = self.link_cost(peer, now_ms);
+                        {
+                            let state = self.peers.get_mut(&peer).expect("peer inserted above");
+                            match h.timestamp {
+                                Some(ts) => state.neighbor.hello_timestamped(
+                                    h.seqno,
+                                    h.interval_cs,
+                                    ts,
+                                    now_ms,
+                                    now_us,
+                                ),
+                                None => state.neighbor.hello(h.seqno, h.interval_cs, now_ms),
+                            }
+                            state.announced = true;
                         }
-                        state.announced = true;
+                        let new_cost = self.link_cost(peer, now_ms);
+                        if old_cost != new_cost {
+                            self.apply_cost_flip(peer, new_cost);
+                        }
                     }
                 }
                 TlvType::Ihu => {
@@ -260,30 +333,7 @@ impl BabelRuntime {
                         // this neighbour's routes' metrics and reselects.
                         let new_cost = self.link_cost(peer, now_ms);
                         if old_cost != new_cost {
-                            match new_cost {
-                                Some(cost) => {
-                                    self.routes.set_neighbor_cost(peer, cost);
-                                }
-                                None => {
-                                    // The neighbour declared its link
-                                    // unusable (rxcost = INFINITY). BIRD
-                                    // sets `r->metric = BABEL_INFINITY` and
-                                    // lets `babel_select_route` skip the
-                                    // route; the route stays in the cache
-                                    // and is refreshed or expired by the
-                                    // normal hold timer. Immediately
-                                    // retracting all routes when the peer's
-                                    // IHU flips between 96 and 65535
-                                    // caused the production "71 routes
-                                    // withdrawn → re-installed → withdrawn"
-                                    // churn — every IHU flip mass-withdrew
-                                    // and re-learned 71 routes. Marking
-                                    // them unreachable loses the election
-                                    // without removing them, so a brief
-                                    // IHU flip no longer churns the Loc-RIB.
-                                    self.routes.mark_neighbor_unreachable(peer);
-                                }
-                            }
+                            self.apply_cost_flip(peer, new_cost);
                         }
                     }
                 }
@@ -530,55 +580,70 @@ impl BabelRuntime {
     }
 
     /// One expiry sweep (RFC 8966 §3.2.5): routes whose re-announcement
-    /// hold time lapsed are dropped, and Hellos whose 1.5× interval
-    /// expiry passed are shifted out of the 16-bit history bitmask
-    /// (BIRD `babel_expire_hello`). The Hello expiry degrades the
-    /// neighbour's rxcost continuously — without it, lr's history stays
-    /// frozen between Hellos and rxcost doesn't reflect packet loss
-    /// until the next Hello's seqno gap reveals it. Returns the Loc-RIB
-    /// delta: withdrawals from route expiry or a link cost flip, and
-    /// re-installs when a cost flip recovers a neighbour's routes.
-    /// `diff` consumes the published set as it computes the delta, so
-    /// every delta it produces must be returned — dropping one would
-    /// leave the Loc-RIB permanently behind the runtime's view (an
-    /// improved metric would never reach the RIB).
+    /// hold time lapsed are dropped, Hellos whose 1.5× interval expiry
+    /// passed are shifted out of the 16-bit history bitmask (BIRD
+    /// `babel_expire_hello`), and neighbours whose IHU hold time lapsed
+    /// get their txcost reset to INFINITY (RFC 8966 §3.4.2, BIRD
+    /// `babel_expire_ihu`). The Hello expiry degrades the neighbour's
+    /// rxcost continuously — without it, lr's history stays frozen
+    /// between Hellos and rxcost doesn't reflect packet loss until the
+    /// next Hello's seqno gap reveals it. Returns the Loc-RIB delta:
+    /// withdrawals from route expiry or from a link cost that flipped
+    /// to INFINITY. `diff` consumes the published set as it computes
+    /// the delta, so every delta it produces must be returned —
+    /// dropping one would leave the Loc-RIB permanently behind the
+    /// runtime's view.
     pub(super) fn gc(&mut self, now_ms: u64) -> RuntimeDelta {
-        // Expire old Hello slots for every neighbour. This shifts the
-        // 16-bit bitmask and recomputes rxcost — matching BIRD's
-        // `babel_expire_hello` which runs on a per-neighbour timer.
-        let mut hello_changed = false;
-        for state in self.peers.values_mut() {
-            if state.neighbor.expire_hellos(now_ms) {
-                hello_changed = true;
+        // Per-neighbour expiry pass, BIRD `babel_expire_neighbors`. Within
+        // one sweep a cost can only degrade: the txcost only resets toward
+        // INFINITY (§3.4.2), the Hello expiry only lowers the k-out-of-j
+        // ratio (§A.1), and the RTT read is time-based — so the only flip
+        // this sweep propagates is finite→INFINITY; a recovery arrives
+        // with the next Hello or IHU frame, whose handlers run the same
+        // comparison (§3.4.1/§3.4.2 both mandate the recompute after
+        // arrival).
+        let mut link_changed = false;
+        for (peer, state) in self.peers.iter_mut() {
+            // The pre-expiry cost, read BEFORE the expiries mutate the
+            // neighbour: the flip must compare the pre-expiry cost
+            // against the post-expiry one (reading the post-expiry
+            // state on both sides mislabels every transition).
+            let was_usable = Self::effective_cost(
+                &state.neighbor,
+                self.rtt_min_us,
+                self.rtt_max_us,
+                self.rtt_cost,
+                now_ms,
+            )
+            .is_some();
+            let expired_hellos = state.neighbor.expire_hellos(now_ms);
+            let expired_ihu = state.neighbor.expire_ihu(now_ms);
+            if !expired_hellos && !expired_ihu {
+                continue;
             }
-        }
-        // If any neighbour's rxcost changed, recompute link costs and
-        // potentially retract routes from neighbours whose cost flipped
-        // to INFINITY. This is the same logic as the IHU handler: a
-        // cost change to None (INFINITY) marks routes unreachable
-        // rather than removing them.
-        if hello_changed {
-            for (peer, state) in &self.peers {
-                let old_cost = state.neighbor.rxcost;
-                let new_cost = self.link_cost(*peer, now_ms);
-                if old_cost >= 0xffff && new_cost.is_some() {
-                    // Neighbour recovered: recompute route metrics.
-                    if let Some(cost) = new_cost {
-                        self.routes.set_neighbor_cost(*peer, cost);
-                    }
-                } else if old_cost < 0xffff && new_cost.is_none() {
-                    // Neighbour became unreachable: mark routes INFINITY.
-                    self.routes.mark_neighbor_unreachable(*peer);
-                }
+            let now_usable = Self::effective_cost(
+                &state.neighbor,
+                self.rtt_min_us,
+                self.rtt_max_us,
+                self.rtt_cost,
+                now_ms,
+            )
+            .is_some();
+            if was_usable && !now_usable {
+                // Neighbour became unreachable: mark its routes
+                // INFINITY (they stay cached for the hold time, so a
+                // recovered link re-points them without a relearn).
+                self.routes.mark_neighbor_unreachable(*peer);
+                link_changed = true;
             }
         }
         let expired = self.routes.expire(now_ms);
-        if !expired.is_empty() || hello_changed {
+        if !expired.is_empty() || link_changed {
             let mut delta = self.diff();
             if !delta.withdrawn.is_empty() && delta.withdraw_reason.is_empty() {
                 // Name the actual cause: route expiry when routes aged
-                // out, a Hello-driven link-cost flip when the sweep
-                // marked the neighbour unreachable instead.
+                // out, a link-cost flip when the sweep marked the
+                // neighbour unreachable instead.
                 delta.withdraw_reason = if !expired.is_empty() {
                     format!(
                         "babel route hold time expired ({} route(s) aged out at {} ms)",
@@ -593,10 +658,9 @@ impl BabelRuntime {
                 };
             }
             // The whole delta travels — including install-only deltas
-            // (a recovered neighbour's routes re-entering the feasible
-            // set, a metric improvement from a decayed RTT penalty):
-            // `diff` already advanced the published set, so a dropped
-            // install would never reappear.
+            // (a cost flip that re-points routes without withdrawing
+            // them): `diff` already advanced the published set, so a
+            // dropped install would never reappear.
             return delta;
         }
         RuntimeDelta::default()
