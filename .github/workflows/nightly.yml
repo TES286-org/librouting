@@ -223,9 +223,10 @@ jobs:
         # modprobe fails silently and the MPLS dataplane phases of
         # mpls_lsp.sh + ldp.sh SKIP — which is how the nightly log
         # showed "load mpls_router to exercise it" while claiming
-        # success. The initramfs copies the host module tree, so the
-        # install must happen BEFORE build_initramfs.sh runs (i.e.
-        # before run_vm.sh).
+        # success. The initramfs copies the dependency closure of
+        # the modules the guest modprobes (resolved from this tree),
+        # so the install must happen BEFORE build_initramfs.sh runs
+        # (i.e. before run_vm.sh).
         run: |
           sudo apt-get install -y --no-install-recommends \
             "linux-modules-extra-$(uname -r)" || \

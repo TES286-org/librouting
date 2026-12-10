@@ -572,6 +572,17 @@ pub struct DefaultRouter {
     ospf_grace_events: Vec<OspfGraceEvent>,
     /// OSPF router ID (all OSPF sessions must agree on it).
     ospf_router_id: Option<u32>,
+    /// BGP speaker identity `(local_as, local_bgp_id)` learned from the
+    /// first BGP session added to the instance — the daemon wires the
+    /// same identity into every BGP session, so the first one carries
+    /// the speaker's own. `recompute_aggregate` needs it when no BGP
+    /// session is live (pure origination, or every peer torn down):
+    /// RFC 4271 §9.2.2.2's AGGREGATOR wants "the AS number and BGP
+    /// Identifier of the last BGP speaker that performed route
+    /// aggregation", and the historical fallback `(AS 0, 0.0.0.0)` put
+    /// an AS 0 on the wire — RFC 7607 forbids emitting it and a
+    /// compliant peer discards the route.
+    bgp_speaker_identity: Option<(u32, RouterId)>,
     /// RFC 8665 reception: when on, every area recompute projects the
     /// area LSDB into a per-node SR database and attaches the resolved
     /// Prefix-SID labels (RFC 8660 head-end) to the routes they map
@@ -869,6 +880,7 @@ impl Default for DefaultRouter {
             ospf_grace_seen: BTreeMap::new(),
             ospf_grace_events: Vec::new(),
             ospf_router_id: None,
+            bgp_speaker_identity: None,
             ospf_sr_receive: false,
             ospf_srv6_receive: false,
             ospf_v3_extended_lsas: false,
@@ -2529,8 +2541,16 @@ impl DefaultRouter {
         };
         // RFC 4271 §9.2.2.2: the AGGREGATOR carries "the AS number and
         // BGP Identifier of the last BGP speaker that performed route
-        // aggregation" — both come from the originating session.
-        let (local_as, bgp_id) = self
+        // aggregation". The identity comes from a live session, falling
+        // back to the one cached from the first BGP session the
+        // instance ever had — an aggregate computed with every peer
+        // torn down (or a pure-origination instance) still names the
+        // speaker. With no identity ever known the attribute is
+        // omitted: it is optional (RFC 4271 §4.3), and the historical
+        // `(AS 0, 0.0.0.0)` fallback put an AS 0 on the wire — RFC
+        // 7607 forbids emitting it, and a compliant peer answers by
+        // discarding the whole route.
+        let aggregator_identity = self
             .sessions
             .values()
             .find_map(|s| match s {
@@ -2539,7 +2559,7 @@ impl DefaultRouter {
                 }
                 _ => None,
             })
-            .unwrap_or((0, lr_core::addr::RouterId::from_u32(0)));
+            .or(self.bgp_speaker_identity);
         let already_originated = self.originated.contains_key(&key);
         // RFC 4271 §9.2.2.2 d: when `as_set` is set, the aggregate's
         // AS_PATH carries an `AS_SET` segment enumerating every AS
@@ -2655,18 +2675,22 @@ impl DefaultRouter {
                     Vec::new(),
                 ));
             }
-            let mut agg_val = Vec::with_capacity(8);
-            agg_val.extend_from_slice(&local_as.to_be_bytes());
-            agg_val.extend_from_slice(&bgp_id.to_v4_bytes());
-            attrs.insert(PathAttribute::new(
-                // AGGREGATOR is optional transitive (RFC 4271 §4.3,
-                // flags 0xC0). BIRD rejects a non-optional AGGREGATOR
-                // with "Malformed attribute - conflicting flags" —
-                // caught live in the aggregate_bird.sh interop.
-                PathAttrFlags::new().set_optional(true).set_transitive(true),
-                AttrType::Aggregator,
-                agg_val,
-            ));
+            // The AGGREGATOR rides the route only when a speaker
+            // identity is known — see the lookup above.
+            if let Some((local_as, bgp_id)) = aggregator_identity {
+                let mut agg_val = Vec::with_capacity(8);
+                agg_val.extend_from_slice(&local_as.to_be_bytes());
+                agg_val.extend_from_slice(&bgp_id.to_v4_bytes());
+                attrs.insert(PathAttribute::new(
+                    // AGGREGATOR is optional transitive (RFC 4271 §4.3,
+                    // flags 0xC0). BIRD rejects a non-optional AGGREGATOR
+                    // with "Malformed attribute - conflicting flags" —
+                    // caught live in the aggregate_bird.sh interop.
+                    PathAttrFlags::new().set_optional(true).set_transitive(true),
+                    AttrType::Aggregator,
+                    agg_val,
+                ));
+            }
             let route = Route {
                 key: key.clone(),
                 origin: RouteOrigin { proto: 2, peer: 0 },
@@ -5617,6 +5641,14 @@ impl RouterInstance for DefaultRouter {
                 }
                 if self.safety.is_none() {
                     self.safety = Some(SafetyNet::new(cfg.local_as));
+                }
+                // Learn the speaker identity for the aggregate
+                // origination path — see the field's doc comment. First
+                // BGP session wins; the daemon wires one identity into
+                // every session, and a mid-life divergence is a
+                // configuration the embedder built deliberately.
+                if self.bgp_speaker_identity.is_none() {
+                    self.bgp_speaker_identity = Some((cfg.local_as.as_u32(), cfg.local_bgp_id));
                 }
             }
             SessionKind::Ospfv2 | SessionKind::Ospfv3 => {

@@ -231,7 +231,10 @@ max-prefix, are in [`../examples/`](../examples/).
 - **Aggregation** (RFC 4271 §9.2.2.2). `add_aggregate(prefix)`
   originates the aggregate while a more specific is in the Loc-RIB, with
   an empty AS_PATH, ATOMIC_AGGREGATE and AGGREGATOR, and withdraws it
-  when the last specific goes away.
+  when the last specific goes away. The AGGREGATOR carries the speaker
+  identity from a live BGP session, or the one remembered from the
+  first session the instance ever had; when no identity is known
+  (RFC 7607 forbids emitting AS 0) the optional attribute is omitted.
 - **BMP** (RFC 7854). `set_bmp_sink` receives an encoded message when a
   session reaches Established, when it goes down, and when a route
   enters the Loc-RIB; `lr_bmp::BmpCodec` (`feed` plus `next_message`)

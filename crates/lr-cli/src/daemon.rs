@@ -211,6 +211,23 @@ use daemon_bfd::BfdFlags;
 use daemon_config::{parse_daemon_protocol, DaemonConfig, PeerSpec};
 use daemon_peer_reload::listeners_overlap;
 
+/// Parse the `--router-id` argument, refusing the reserved zero value
+/// the same way `DaemonConfig::finalize_speaker_identity` does for the
+/// file-based paths. RFC 6286 §2.2: a BGP speaker MUST NOT use 0.0.0.0
+/// as its BGP Identifier — every FRR or BIRD peer answers the resulting
+/// OPEN with Bad BGP Identifier (2/3) and the session can never form,
+/// so the CLI names the mistake instead of starting a dead session.
+fn parse_router_id_arg(text: &str) -> Result<RouterId, String> {
+    let rid = RouterId::from_str(text).map_err(|_| format!("invalid router-id: {text}"))?;
+    if rid.as_u32() == 0 {
+        return Err(
+            "router-id 0.0.0.0 is reserved (RFC 6286 §2.2: the BGP Identifier MUST NOT be zero)"
+                .to_string(),
+        );
+    }
+    Ok(rid)
+}
+
 fn print_usage() {
     println!(
         "lr-daemon — reference librouting BGP daemon\n\n\
@@ -504,10 +521,10 @@ fn daemon_main() -> ExitCode {
             print_usage();
             return ExitCode::from(2);
         }
-        let rid = match RouterId::from_str(&cfg.router_id) {
+        let rid = match parse_router_id_arg(&cfg.router_id) {
             Ok(r) => r,
-            Err(_) => {
-                eprintln!("error: invalid router-id: {}", cfg.router_id);
+            Err(e) => {
+                eprintln!("error: {e}");
                 return ExitCode::from(2);
             }
         };
@@ -529,10 +546,10 @@ fn daemon_main() -> ExitCode {
         print_usage();
         return ExitCode::from(2);
     }
-    let rid = match RouterId::from_str(&cfg.router_id) {
+    let rid = match parse_router_id_arg(&cfg.router_id) {
         Ok(r) => r,
-        Err(_) => {
-            eprintln!("error: invalid router-id: {}", cfg.router_id);
+        Err(e) => {
+            eprintln!("error: {e}");
             return ExitCode::from(2);
         }
     };

@@ -4297,3 +4297,55 @@ fn speaker_identity_rejects_zero_service_ports() {
     let err = cfg.finalize().expect_err("ldp port 0 must fail");
     assert!(err.contains("ldp port"), "{err}");
 }
+
+/// RFC 6286 §2.2: a BGP Identifier of 0.0.0.0 is reserved — every
+/// FRR or BIRD peer answers the OPEN with Bad BGP Identifier (2/3),
+/// so the session can never form. The gate refuses the value at load
+/// time instead of letting the daemon start into a dead session.
+#[test]
+fn speaker_identity_rejects_zero_router_id() {
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "0.0.0.0".to_string();
+    cfg.local_as = 64512;
+    parse_toml_subset(
+        "[[peer]]\nremote = \"192.0.2.2:179\"\npeer_as = 64513\n",
+        &mut cfg,
+    )
+    .unwrap();
+    let err = cfg.finalize().expect_err("a zero router-id must fail");
+    assert!(err.contains("router_id 0.0.0.0 is reserved"), "{err}");
+}
+
+/// RFC 7607 reserves AS 0. An explicit `peer_as = 0` in a peer block
+/// previously rode the inheritance merge as an unset key and silently
+/// picked up the global `peer_as` — the parse layer rejects it now,
+/// with the message that says what to do instead.
+#[test]
+fn peer_as_zero_is_rejected_at_parse_time() {
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
+    cfg.peer_as = 64513;
+    let err = parse_toml_subset(
+        "[[peer]]\nremote = \"192.0.2.2:179\"\npeer_as = 0\n",
+        &mut cfg,
+    )
+    .expect_err("an explicit peer_as = 0 must fail the parse");
+    assert!(err.contains("peer_as 0 is reserved"), "{err}");
+}
+
+/// The same rejection on the global key — the historical sentinel
+/// read it back later as "no peer AS configured", hiding the typo
+/// behind a message about a missing value.
+#[test]
+fn global_peer_as_zero_is_rejected_at_parse_time() {
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
+    let err = parse_toml_subset(
+        "[bgp]\npeer_as = 0\n\n[[peer]]\nremote = \"192.0.2.2:179\"\n",
+        &mut cfg,
+    )
+    .expect_err("an explicit bgp.peer_as = 0 must fail the parse");
+    assert!(err.contains("peer_as 0 is reserved"), "{err}");
+}

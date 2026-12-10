@@ -96,3 +96,23 @@ fn cli_allow_local_as_typo_fails() {
     assert_eq!(code, 2, "{out}");
     assert!(out.contains("bad --allow-local-as 'anY'"), "{out}");
 }
+
+/// RFC 6286 §2.2: a BGP Identifier of 0.0.0.0 is reserved — every
+/// FRR or BIRD peer answers the resulting OPEN with Bad BGP
+/// Identifier (2/3), so the session can never form. The daemon names
+/// the mistake at startup instead of running into a dead session
+/// (the arg-synthesized config runs the same identity gate the
+/// file-based path runs).
+#[test]
+fn cli_zero_router_id_fails() {
+    let (code, out) = run(&[
+        "--local-as",
+        "64512",
+        "--peer-as",
+        "64513",
+        "--router-id",
+        "0.0.0.0",
+    ]);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("0.0.0.0 is reserved (RFC 6286"), "{out}");
+}
