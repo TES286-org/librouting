@@ -35446,6 +35446,13 @@
           "is_const": false,
           "is_ptr": false,
           "is_struct": false
+        },
+        {
+          "name": "nominal_rxcost",
+          "type": "uint16_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
         }
       ]
     },
@@ -62012,6 +62019,13 @@
           },
           {
             "name": "rtt_cost",
+            "type": "uint16_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
+          },
+          {
+            "name": "nominal_rxcost",
             "type": "uint16_t",
             "is_const": false,
             "is_ptr": false,

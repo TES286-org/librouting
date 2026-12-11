@@ -396,17 +396,25 @@ pub unsafe extern "C" fn lr_router_set_babel_own_router_id(
     )
 }
 
-/// Configure the reception-side link-cost ramp of Babel session `h`
-/// (RFC 8966 §A.2.4): the RTT penalty bounds and the maximum applied
-/// on top of the txcost learned from the peer's IHU when an Update's
-/// advertised metric is folded into the local route metric.
-/// `rtt_cost` 0 (babeld's default) keeps the RTT feature off. Returns
-/// 0 on success (incl. non-Babel session), `LR_ERR_INVALID_HANDLE`
-/// (-2) on an invalid router.
+/// Configure the reception-side link-cost parameters of Babel session
+/// `h`: the RTT penalty bounds and the maximum (RFC 8966 §A.2.4)
+/// applied on top of the txcost learned from the peer's IHU when an
+/// Update's advertised metric is folded into the local route metric,
+/// plus the interface's nominal receive cost C (RFC 8966 §A.2.1 —
+/// babeld's `ifp->cost`, BIRD's `cf->rxcost`), the rxcost the
+/// session's neighbours report while their Hello history passes the
+/// k-out-of-j selection. `rtt_cost` 0 (babeld's default) keeps the
+/// RTT feature off; `nominal_rxcost` 0 is refused (a zero cost would
+/// make every link free, against the §3.4.3 "cost is strictly
+/// positive" MUST) and 0xFFFF disables the session's links (a
+/// receive cost of INFINITY never passes the cost computation).
+/// Returns 0 on success (incl. non-Babel session),
+/// `LR_ERR_INVALID_HANDLE` (-2) on an invalid router, `LR_ERR_OTHER`
+/// (-6) on a zero `nominal_rxcost`.
 ///
-/// The three parameters are microseconds: rtt_min_us is the lower
-/// bound below which no penalty is applied, rtt_max_us is the upper
-/// bound above which the penalty saturates at `rtt_cost`.
+/// rtt_min_us is the lower bound below which no penalty is applied,
+/// rtt_max_us is the upper bound above which the penalty saturates at
+/// `rtt_cost` (both microseconds).
 ///
 /// # Safety
 /// `r` must be a valid `lr_router_t`.
@@ -417,9 +425,18 @@ pub unsafe extern "C" fn lr_router_set_babel_link_cost_params(
     rtt_min_us: u32,
     rtt_max_us: u32,
     rtt_cost: u16,
+    nominal_rxcost: u16,
 ) -> i32 {
     guarded(
         || unsafe {
+            if nominal_rxcost == 0 {
+                set_last_error(
+                    "lr_router_set_babel_link_cost_params: nominal_rxcost must be > 0 \
+                     (RFC 8966 §3.4.3: the cost is strictly positive)"
+                        .to_string(),
+                );
+                return LR_ERR_OTHER;
+            }
             let mut router = match unsafe { lock_router(r) } {
                 Some(g) => g,
                 None => return LR_ERR_INVALID_HANDLE,
@@ -429,6 +446,7 @@ pub unsafe extern "C" fn lr_router_set_babel_link_cost_params(
                 rtt_min_us,
                 rtt_max_us,
                 rtt_cost,
+                nominal_rxcost,
             );
             0
         },

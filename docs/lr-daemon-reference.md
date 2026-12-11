@@ -769,7 +769,7 @@ authentication on the intended interface.
 | `type`, `kind` | enum | `wired` | `wireless`, `tunnel` |
 | `hello_interval_ms`, `hello_interval` | int | 1000 | Milliseconds; must be > 0 |
 | `update_interval_ms`, `update_interval` | int | 3 × hello | Milliseconds; must be > 0 |
-| `rxcost` | int | 96 | |
+| `rxcost` | int | 96 | The interface's nominal receive cost (RFC 8966 §A.2.1): the value the interface's IHUs advertise toward its peers (§3.4.2) and the rxcost its own neighbours report while their Hello history passes the k-out-of-j selection. 96 wired, 256 wireless |
 | `rtt_cost` | int | 0 / 96 | 96 on a `tunnel` interface |
 | `rtt_min_us`, `rtt_min` | int | 10000 | Microseconds |
 | `rtt_max_us`, `rtt_max` | int | 120000 | Microseconds |

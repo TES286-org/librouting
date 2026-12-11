@@ -25,6 +25,17 @@ pub const RTT_ECHO_FRESHNESS_MS: u64 = 1_000;
 /// stale echo rather than a real delay, and the sample is discarded.
 pub const RTT_SANITY_US: u32 = 600_000_000;
 
+/// The k-out-of-j selection threshold (RFC 8966 §A.2.1, BIRD's `limit`):
+/// the link counts as up when at least `RXCOST_LIMIT` of the last 16
+/// expected Hellos were received (`rcv * 16 >= RXCOST_LIMIT * cnt`,
+/// 12/16 = 75%).
+pub const RXCOST_LIMIT: u8 = 12;
+
+/// The nominal receive cost a wired interface starts with: babeld's and
+/// BIRD's default `rxcost 96`, the constant C of the k-out-of-j strategy
+/// (RFC 8966 §A.2.1). Wireless deployments override it.
+pub const DEFAULT_RXCOST: u16 = 96;
+
 /// One neighbor as seen by the Babel speaker. The embedder drives Hello/IHU
 /// arrival by calling [`BabelNeighbor::hello`] and [`BabelNeighbor::ihu`].
 #[derive(Debug, Clone)]
@@ -53,13 +64,29 @@ pub struct BabelNeighbor {
     pub hello_expiry_ms: u64,
     pub hello_interval_cs: u16,
     pub last_hello_received_ms: u64,
+    /// The neighbour's receive cost, recomputed on every Hello arrival
+    /// and Hello expiry by the k-out-of-j selection (RFC 8966 §A.2.1):
+    /// [`Self::configured_rxcost`] while the link counts as up,
+    /// 0xFFFF (INFINITY) otherwise.
     pub rxcost: u32,
+    /// The transmission cost learned from the neighbour's IHUs
+    /// (RFC 8966 §3.4.2): the rxcost the *peer* announced toward us.
+    /// 0xFFFF (INFINITY) until the first IHU and again after the IHU
+    /// hold time lapses ([`Self::expire_ihu`]).
     pub txcost: u32,
     pub last_ihu_received_ms: u64,
     pub ihu_interval_cs: u16,
     /// BABEL-RTT state (RFC 8966 §A.2.4). `None` until the first
     /// timestamped Hello arrives from this neighbor.
     pub rtt: Option<RttState>,
+    /// The interface's nominal receive cost — the constant C of the
+    /// k-out-of-j strategy (RFC 8966 §A.2.1): the rxcost the local side
+    /// reports while the Hello history passes the selection, the value
+    /// an IHU toward this neighbour advertises, and babeld's
+    /// `ifp->cost` / BIRD's `cf->rxcost`. Defaults to
+    /// [`DEFAULT_RXCOST`] (96, the wired default); a wireless interface
+    /// sets 256.
+    pub configured_rxcost: u16,
 }
 
 /// Round-trip-time measurement state for one neighbor
@@ -134,6 +161,7 @@ impl BabelNeighbor {
             last_ihu_received_ms: 0,
             ihu_interval_cs: 0,
             rtt: None,
+            configured_rxcost: DEFAULT_RXCOST,
         }
     }
 
@@ -146,7 +174,12 @@ impl BabelNeighbor {
         self.hello_interval_cs = interval_cs;
         self.last_hello_received_ms = now_ms;
         self.update_hello_history(seqno, now_ms);
-        self.rxcost = compute_rxcost(self.hello_map, self.hello_cnt, 12);
+        self.rxcost = compute_rxcost(
+            self.hello_map,
+            self.hello_cnt,
+            RXCOST_LIMIT,
+            self.configured_rxcost,
+        );
     }
 
     /// Align the history to the received sequence number, then append
@@ -207,7 +240,12 @@ impl BabelNeighbor {
             changed = true;
         }
         if changed {
-            self.rxcost = compute_rxcost(self.hello_map, self.hello_cnt, 12);
+            self.rxcost = compute_rxcost(
+                self.hello_map,
+                self.hello_cnt,
+                RXCOST_LIMIT,
+                self.configured_rxcost,
+            );
         }
         changed
     }
@@ -237,10 +275,50 @@ impl BabelNeighbor {
     }
 
     /// Record an incoming IHU (rxcost, interval) without an RTT echo.
+    /// The received rxcost becomes this neighbour's txcost
+    /// (RFC 8966 §3.4.2); the interval seeds the IHU hold timer that
+    /// [`Self::expire_ihu`] enforces.
     pub fn ihu(&mut self, rxcost: u16, interval_cs: u16, now_ms: u64) {
         self.txcost = rxcost as u32;
         self.ihu_interval_cs = interval_cs;
         self.last_ihu_received_ms = now_ms;
+    }
+
+    /// Retune the interface's nominal receive cost (RFC 8966 §A.2.1) —
+    /// a reload changed the `rxcost` key. The rxcost is recomputed from
+    /// the current Hello history so the change applies without waiting
+    /// for the next Hello arrival or expiry.
+    pub fn set_configured_rxcost(&mut self, configured_rxcost: u16) {
+        self.configured_rxcost = configured_rxcost;
+        self.rxcost = compute_rxcost(
+            self.hello_map,
+            self.hello_cnt,
+            RXCOST_LIMIT,
+            configured_rxcost,
+        );
+    }
+
+    /// Expire the IHU hold timer (RFC 8966 §3.4.2): "When a
+    /// neighbour's IHU timer expires, the neighbour's txcost is set
+    /// to infinity." The hold time is 3.5 × the interval the last IHU
+    /// advertised (Appendix B, "IHU Hold time"; BIRD's
+    /// `BABEL_IHU_EXPIRY_FACTOR`, `interval * 7/2`). BIRD treats an
+    /// interval of 0 as expiring immediately, and so does this: the
+    /// next sweep past `last_ihu_received_ms` resets the txcost.
+    ///
+    /// Returns `true` on the finite→INFINITY flip (the caller must
+    /// re-run route selection); `false` when the txcost was already
+    /// infinite or the hold time has not lapsed.
+    pub fn expire_ihu(&mut self, now_ms: u64) -> bool {
+        if self.txcost >= 0xffff {
+            return false;
+        }
+        let hold_ms = u64::from(self.ihu_interval_cs) * 10 * 7 / 2;
+        if now_ms.saturating_sub(self.last_ihu_received_ms) >= hold_ms {
+            self.txcost = 0xffff;
+            return true;
+        }
+        false
     }
 
     /// Record an incoming IHU carrying a BABEL-RTT echo pair
@@ -335,24 +413,21 @@ fn hello_expiry_ms(interval_cs: u16) -> u64 {
     (u64::from(interval_cs) * 10 * 3) / 2
 }
 
-/// Reception cost (RFC 8966 §A.4.1 / §A.4.3, BIRD `babel_update_cost`).
+/// Reception cost (RFC 8966 §3.4.3, BIRD `babel_update_cost`).
 ///
 /// Uses the k-out-of-j selection from RFC 8966 §A.2.1: the link is
 /// considered good if `popcount(hello_map) * 16 >= limit * hello_cnt`,
 /// where `limit` is the minimum fraction of Hellos that must be
 /// received (BIRD's `limit` config, default 12 = 75%). When the link
-/// is good, the rxcost is the interface's configured `rxcost` (passed
-/// by the caller). When the link is bad or no Hellos have been
-/// received, the rxcost is INFINITY (0xFFFF).
+/// is good, the rxcost is `configured_rxcost` — the interface's
+/// nominal receive cost C (babeld's `ifp->cost`, BIRD's `cf->rxcost`,
+/// 96 for wired interfaces, 256 for wireless). When the link is bad
+/// or no Hellos have been received, the rxcost is INFINITY (0xFFFF).
 ///
 /// This matches BIRD's binary threshold — there is no gradual
 /// degradation. babeld uses a similar approach with a 16-bit `reach`
 /// bitmask and a `0xC000` threshold (at least 2 of the last 4 Hellos).
-///
-/// The `configured_rxcost` parameter is the interface's `rxcost`
-/// field (96 for wired, 256 for wireless). The caller must pass the
-/// right value for the interface type.
-fn compute_rxcost(hello_map: u16, hello_cnt: u8, _limit: u8) -> u32 {
+fn compute_rxcost(hello_map: u16, hello_cnt: u8, limit: u8, configured_rxcost: u16) -> u32 {
     if hello_cnt == 0 {
         return 0xffff;
     }
@@ -361,13 +436,11 @@ fn compute_rxcost(hello_map: u16, hello_cnt: u8, _limit: u8) -> u32 {
     // k-out-of-j: link is good if rcv/max >= limit/16.
     // BIRD: `if (rcv * 16 < cf->limit * max) break;` → INFINITY.
     // Default limit=12: need rcv*16 >= 12*max, i.e. rcv >= max*0.75.
-    if rcv * 16 < u32::from(_limit) * max {
+    if rcv * 16 < u32::from(limit) * max {
         return 0xffff;
     }
-    // Link is good — return the nominal cost. The caller (the
-    // interface) provides the configured rxcost; for now we use the
-    // babeld/BIRD default of 96 for wired interfaces.
-    96
+    // Link is good — the nominal receive cost C applies.
+    u32::from(configured_rxcost)
 }
 
 #[cfg(test)]

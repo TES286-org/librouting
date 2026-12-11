@@ -4,10 +4,19 @@
 //! derived from rxcost (RFC 8966 §3.4.3). Realisability is the feasibility
 //! condition from §3.2.2.
 
-/// Compute the link cost from a peer's RX cost at our interface.
+/// Widen a receive cost to the 32-bit metric algebra (RFC 8966 §3.1):
+/// rxcosts are 16-bit "small" metrics where 0xFFFF is INFINITY.
+///
+/// This is the widening that feeds a computed rxcost into the metric
+/// algebra — an identity on the value. It is *not* the effective link
+/// cost of a neighbour: per the k-out-of-j strategy (RFC 8966 §A.2.1,
+/// babeld's `neighbour_cost`, BIRD's `babel_update_cost`), the
+/// effective cost is the txcost learned from the peer's IHU, gated on
+/// the Hello history passing the k-out-of-j selection, with the RTT
+/// penalty added on top — see
+/// `lr-router::instance::babel::BabelRuntime::link_cost` for that
+/// computation.
 pub fn link_cost(rxcost: u16) -> u32 {
-    // RFC 8966 §3.4.2 defines link cost as the smaller of rxcost and 0xffff;
-    // in practice we just use rxcost as a 16-bit metric.
     rxcost as u32
 }
 

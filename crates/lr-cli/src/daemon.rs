@@ -6420,17 +6420,21 @@ fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> ExitCode {
             .write()
             .unwrap()
             .set_babel_own_router_id(h, iface.router_id);
-        // Reception-side link-cost ramp (§A.2.4): the RTT bounds and
-        // maximum penalty applied on top of the txcost learned from the
-        // peer's IHU when an Update's advertised metric is folded into
-        // the local route metric. Without this the runtime keeps the
-        // babeld default (rtt_cost 0 — feature off) regardless of the
-        // interface's `rtt_cost` configuration.
+        // Reception-side link-cost parameters (§A.2.4 + §A.2.1): the
+        // RTT bounds and maximum penalty applied on top of the txcost
+        // learned from the peer's IHU when an Update's advertised metric
+        // is folded into the local route metric, plus the interface's
+        // `rxcost` — the nominal receive cost C the session's own
+        // neighbours report while their Hello history passes k-out-of-j.
+        // Without this the runtime keeps the babeld defaults (rtt_cost 0
+        // — feature off; nominal cost 96) regardless of the interface's
+        // `rtt_cost` / `rxcost` configuration.
         router.write().unwrap().set_babel_link_cost_params(
             h,
             iface.rtt_min_us,
             iface.rtt_max_us,
             iface.rtt_cost,
+            iface.rxcost,
         );
         if !iface.auth_debug_line.is_empty() {
             log_info!(Component::Daemon, "{}", iface.auth_debug_line);
@@ -8228,10 +8232,14 @@ impl BabelIfRetune {
             && self.auth.is_none()
     }
 
-    /// Whether the retune touches the session-side RTT cost parameters
-    /// (they ride `set_babel_link_cost_params`, not the iface struct).
-    fn rtt_params_changed(&self) -> bool {
-        self.rtt_cost.is_some() || self.rtt_min_us.is_some() || self.rtt_max_us.is_some()
+    /// Whether the retune touches the session-side link-cost parameters
+    /// (they ride `set_babel_link_cost_params`, not the iface struct):
+    /// the RTT bounds and the nominal receive cost.
+    fn link_cost_params_changed(&self) -> bool {
+        self.rtt_cost.is_some()
+            || self.rtt_min_us.is_some()
+            || self.rtt_max_us.is_some()
+            || self.rxcost.is_some()
     }
 
     /// One operator-facing summary of the changed fields.
@@ -8717,6 +8725,7 @@ fn drain_babel_reload(
                         iface.rtt_min_us,
                         iface.rtt_max_us,
                         iface.rtt_cost,
+                        iface.rxcost,
                     );
                     if !iface.auth_debug_line.is_empty() {
                         log_info!(Component::Daemon, "{}", iface.auth_debug_line);
@@ -8799,12 +8808,13 @@ fn drain_babel_reload(
                     if let Some(v) = retune.next_hop_v6 {
                         iface.next_hop_v6 = v;
                     }
-                    if retune.rtt_params_changed() {
+                    if retune.link_cost_params_changed() {
                         router.write().unwrap().set_babel_link_cost_params(
                             iface.session,
                             iface.rtt_min_us,
                             iface.rtt_max_us,
                             iface.rtt_cost,
+                            iface.rxcost,
                         );
                     }
                     // Announce the fresh parameters promptly: the next

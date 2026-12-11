@@ -72,7 +72,7 @@ any single character, `\` escapes the next character.
 | `type` / `kind` | string | `"wired"` | `wired`, `wireless` or `tunnel` |
 | `hello_interval_ms` | duration | 1000 ms | Hello interval (RFC 8966 §3.1) |
 | `update_interval_ms` | duration | 3× hello | Multicast update interval |
-| `rxcost` | int | 96 | Receive cost advertised (§3.5.2) |
+| `rxcost` | int | 96 | Nominal receive cost: advertised in IHUs (§3.4.2) and applied to the local k-out-of-j rxcost (§A.2.1) |
 | `rtt_cost` | int | 96 on `tunnel`, else 0 | RTT metric penalty (§A.2.4) |
 | `rtt_send` | bool | `rtt_cost > 0` | Send BABEL-RTT timestamp sub-TLVs in Hellos and echo them in IHUs (BIRD `rtt send yes`, FRR `babel enable-timestamps`). Defaults to off when `rtt_cost` is 0; on when `rtt_cost > 0` so a config that only sets the penalty keeps working. Set `rtt_send true` to measure RTT without applying a metric penalty. |
 | `rtt_min` | duration | 10 ms | Lower RTT bound |

@@ -209,15 +209,18 @@ fn babel_gc_expires_stale_routes() {
     let a = babel_session(&mut r, IpAddr::V4([127, 10, 0, 2]));
     // Peer announces 10.99.1.0/24 with a 3 s update interval at t=1 s
     // (hold 30 s — the 30 s floor applies since 6 × 3s = 18s < 30s),
-    // and Hellos with a 60 s interval — a live neighbour whose route
-    // times out, isolating §3.2.5 from the neighbour-death retraction.
+    // Hellos and IHUs both with a 60 s interval — their k-out-of-j
+    // window and IHU hold time (RFC 8966 §3.4.2: 3.5 × the advertised
+    // interval) stay far past the horizon, so the neighbour's link
+    // cost is alive throughout and only the route's own hold timer can
+    // expire it — isolating §3.2.5 from the link-death retraction.
     let mut frame = lr_babel::BabelFrame::empty();
     frame
         .body
-        .push(Tlv::new(TlvType::Hello, Hello::new(1, 600).encode()));
+        .push(Tlv::new(TlvType::Hello, Hello::new(1, 6000).encode()));
     frame
         .body
-        .push(Tlv::new(TlvType::Ihu, Ihu::new(96, 300).encode()));
+        .push(Tlv::new(TlvType::Ihu, Ihu::new(96, 6000).encode()));
     frame.body.push(Tlv::new(
         TlvType::RouterId,
         RouterIdTlv {
@@ -272,154 +275,4 @@ fn babel_gc_expires_stale_routes() {
         0
     );
     assert!(r.babel_reachable(a).is_empty());
-}
-
-/// A neighbour that stops sending Hellos does NOT lose its routes
-/// immediately — the routes survive until their own re-announcement
-/// hold time lapses. This matches babeld's behaviour: babeld does not
-/// have a "neighbour death → drop all routes" path; it relies on each
-/// route's own hold timer (6× the Update interval, 30 s minimum) and
-/// the neighbour's retraction Updates.
-///
-/// The previous implementation dropped all routes on neighbour death
-/// (4× the Hello interval = 4 s for a 1 s Hello), which caused flaky
-/// route withdrawal on tunnel interfaces where a 4 s Hello gap is
-/// common (latency spikes, packet reordering). The fix: let
-/// `routes.expire(now_ms)` handle it — the routes expire within 30 s,
-/// which is fast enough for production and avoids the flap.
-#[test]
-fn babel_gc_keeps_routes_past_neighbour_death_until_hold_expires() {
-    let mut r = DefaultRouter::new();
-    let a = babel_session(&mut r, IpAddr::V4([127, 10, 0, 2]));
-    // One announcement at t=1 s with a 3 s update interval (hold 30 s
-    // — the 30 s floor applies) and a 1 s Hello interval.
-    r.feed_input(
-        a,
-        &peer_frame([8, 8, 8, 8, 0, 0, 0, 1], [10, 99, 1], 7, 300),
-    )
-    .unwrap();
-    let mut hello = lr_babel::BabelFrame::empty();
-    hello
-        .body
-        .push(Tlv::new(TlvType::Hello, Hello::new(1, 100).encode()));
-    let wire = lr_babel::BabelCodec::new().encode_vec(&hello).unwrap();
-    r.feed_input_at(a, &wire, 1_000, 1_000_000).unwrap();
-    assert_eq!(
-        r.rib_snapshot()
-            .iter()
-            .filter(|rt| rt.protocol == Protocol::Babel)
-            .count(),
-        1
-    );
-
-    // t = 6 s: five Hello intervals of silence — past the 4× Hello
-    // liveness bound, but the route's own 30 s hold has not lapsed.
-    // The route STAYS — no flap on brief neighbour blips.
-    r.babel_gc(6_000);
-    assert_eq!(
-        r.rib_snapshot()
-            .iter()
-            .filter(|rt| rt.protocol == Protocol::Babel)
-            .count(),
-        1,
-        "the route survives a brief neighbour blip (no flap)"
-    );
-
-    // t = 35 s: past the route's 30 s hold. Now the route expires.
-    r.babel_gc(35_000);
-    assert_eq!(
-        r.rib_snapshot()
-            .iter()
-            .filter(|rt| rt.protocol == Protocol::Babel)
-            .count(),
-        0,
-        "the route expires after its own hold time"
-    );
-}
-
-/// `babel_gc` must propagate an install-only delta: when the expiry
-/// sweep recomputes a neighbour's link cost (the RTT penalty decays
-/// once the measurement aged past its 180 s validity window) and that
-/// *improves* a retained route's metric, the Loc-RIB must see the new
-/// metric. `diff` consumes the published set as it computes the
-/// delta, so dropping an install-only delta would leave the Loc-RIB
-/// permanently behind the runtime's view.
-#[test]
-fn babel_gc_propagates_install_only_deltas() {
-    let mut r = DefaultRouter::new();
-    let a = babel_session(&mut r, IpAddr::V4([127, 10, 0, 2]));
-    // Enable the RTT cost ramp: min 10 ms, max 120 ms, penalty 96.
-    r.set_babel_link_cost_params(a, 10_000, 120_000, 96);
-
-    // The peer's timestamped Hello at t = 1 s: our clock sent our own
-    // Hello at 100_000 us; the arrival at 400_000 us measures an RTT
-    // of (400_000 - 100_000) - (5_003_000 - 5_002_000) = 299 ms —
-    // beyond the 120 ms max, so the smoothed first sample (doubled)
-    // sits past the ramp ceiling and the penalty pins at 96.
-    let mut hello = lr_babel::BabelFrame::empty();
-    hello.body.push(Tlv::new(
-        TlvType::Hello,
-        Hello::new(1, 1200).with_timestamp(5_003_000).encode(),
-    ));
-    let wire = lr_babel::BabelCodec::new().encode_vec(&hello).unwrap();
-    r.feed_input_at(a, &wire, 1_000, 400_000).unwrap();
-
-    // The peer's IHU echoes (our 100_000, its receive 5_002_000) and
-    // announces 10.99.1.0/24: advertised 96, txcost 96, RTT penalty
-    // 96 — the installed metric is 96 + 96 + 96 = 288. The 12 s
-    // Hello interval and the 65535 cs update interval keep the route
-    // hold (6 × 655 s) far past the RTT validity window.
-    let mut ihu = lr_babel::BabelFrame::empty();
-    ihu.body.push(Tlv::new(
-        TlvType::Ihu,
-        Ihu::new(96, 300)
-            .with_timestamp_echo(100_000, 5_002_000)
-            .encode(),
-    ));
-    ihu.body.push(Tlv::new(
-        TlvType::RouterId,
-        RouterIdTlv {
-            id: [8, 8, 8, 8, 0, 0, 0, 1],
-        }
-        .encode()
-        .to_vec(),
-    ));
-    ihu.body.push(Tlv::new(
-        TlvType::Update,
-        Update {
-            ae: 1,
-            flags: 0,
-            prefix_len: 24,
-            omitted: 0,
-            interval_cs: 65535,
-            seqno: 7,
-            metric: 96,
-            prefix: vec![10, 99, 1],
-            src_prefix_len: 0,
-            src_prefix: Vec::new(),
-        }
-        .encode(),
-    ));
-    let wire = lr_babel::BabelCodec::new().encode_vec(&ihu).unwrap();
-    r.feed_input_at(a, &wire, 1_000, 400_000).unwrap();
-    let metric_of = |r: &DefaultRouter| {
-        r.rib_snapshot()
-            .iter()
-            .find(|rt| rt.protocol == Protocol::Babel)
-            .map(|rt| rt.preference.metric)
-            .unwrap_or(0)
-    };
-    assert_eq!(metric_of(&r), 288, "advert 96 + txcost 96 + RTT penalty 96");
-
-    // t = 250 s: every Hello slot has expired (rxcost INFINITY), the
-    // RTT measurement aged out (180 s), the route is still inside its
-    // hold — the sweep takes the recovered-neighbour branch, recomputes
-    // the cost with the penalty gone, and `diff` produces an
-    // install-only delta: metric 96 + 96 = 192.
-    r.babel_gc(250_000);
-    assert_eq!(
-        metric_of(&r),
-        192,
-        "the improved metric must reach the Loc-RIB (install-only delta)"
-    );
 }

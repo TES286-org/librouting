@@ -250,18 +250,24 @@ pub trait RouterInstance {
     /// implementors without a Babel runtime.
     fn set_babel_own_router_id(&mut self, _h: SessionHandle, _id: [u8; 8]) {}
 
-    /// Configure the reception-side link-cost ramp of Babel session `h`
-    /// (RFC 8966 §A.2.4): the RTT penalty bounds and maximum applied on
-    /// top of the txcost learned from the peer's IHU when an Update's
-    /// advertised metric is folded into the local route metric.
-    /// `rtt_cost` 0 (babeld's default) keeps the RTT feature off.
-    /// Default: no-op for implementors without a Babel runtime.
+    /// Configure the reception-side link-cost parameters of Babel
+    /// session `h`: the RTT penalty bounds and maximum (RFC 8966
+    /// §A.2.4) applied on top of the txcost learned from the peer's
+    /// IHU when an Update's advertised metric is folded into the local
+    /// route metric, and the interface's nominal receive cost C
+    /// (RFC 8966 §A.2.1 — babeld's `ifp->cost`, BIRD's `cf->rxcost`) —
+    /// the rxcost the session's neighbours report while their Hello
+    /// history passes the k-out-of-j selection. `rtt_cost` 0
+    /// (babeld's default) keeps the RTT feature off; the nominal cost
+    /// defaults to 96 (the wired default — a wireless interface passes
+    /// 256). Default: no-op for implementors without a Babel runtime.
     fn set_babel_link_cost_params(
         &mut self,
         _h: SessionHandle,
         _rtt_min_us: u32,
         _rtt_max_us: u32,
         _rtt_cost: u16,
+        _nominal_rxcost: u16,
     ) {
     }
 
@@ -6629,11 +6635,20 @@ impl RouterInstance for DefaultRouter {
         rtt_min_us: u32,
         rtt_max_us: u32,
         rtt_cost: u16,
+        nominal_rxcost: u16,
     ) {
         if let Some(SessionState::Babel { runtime, .. }) = self.sessions.get_mut(&h.0) {
             runtime.rtt_min_us = rtt_min_us;
             runtime.rtt_max_us = rtt_max_us;
             runtime.rtt_cost = rtt_cost;
+            runtime.nominal_rxcost = nominal_rxcost;
+            // The live neighbours recompute their rxcost from the new
+            // nominal cost right away, so an operator's reload applies
+            // without waiting for the next Hello arrival or expiry.
+            runtime.neighbor.set_configured_rxcost(nominal_rxcost);
+            for state in runtime.peers.values_mut() {
+                state.neighbor.set_configured_rxcost(nominal_rxcost);
+            }
         }
     }
 
