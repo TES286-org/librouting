@@ -529,9 +529,10 @@ pub unsafe extern "C" fn lr_bgp_well_known_cluster_list_encode(
 
 // ---- AIGP (RFC 7311) ----
 
-/// Decode an AIGP attribute (RFC 7311). `data` is the TLV form: a
-/// single TLV with type 1 (AIGP) and a 64-bit accumulated metric.
-/// Writes the metric to `*out_metric`.
+/// Decode an AIGP attribute (RFC 7311). `data` is the TLV stream: a
+/// TLV with a 1-octet type, a 2-octet length (including the header),
+/// and, for type 1 (AIGP), a 64-bit accumulated metric. The first
+/// type-1 TLV supplies the metric. Writes it to `*out_metric`.
 ///
 /// # Safety
 /// `data` must point to `len` readable bytes. `out_metric` must
@@ -563,7 +564,7 @@ pub unsafe extern "C" fn lr_bgp_well_known_aigp_decode(
     )
 }
 
-/// Encode an AIGP attribute. Writes the TLV form (12 bytes: 2-byte
+/// Encode an AIGP attribute. Writes the TLV form (11 bytes: 1-byte
 /// type + 2-byte length + 8-byte metric).
 ///
 /// # Safety
@@ -850,8 +851,8 @@ mod tests {
         let rc = lr_bgp_well_known_aigp_encode(12345, &raw mut out);
         assert_eq!(rc, 0);
         let bytes = unsafe { bytes_to_vec(&mut out) };
-        // AIGP TLV: type(2) + length(2) + metric(8) = 12 bytes.
-        assert_eq!(bytes.len(), 12);
+        // AIGP TLV: type(1) + length(2) + metric(8) = 11 bytes.
+        assert_eq!(bytes.len(), 11);
 
         let mut metric = 0u64;
         let rc =

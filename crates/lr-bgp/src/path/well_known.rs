@@ -292,12 +292,12 @@ impl ClusterList {
 ///   "an AIGP TLV that is not understood MUST be preserved") so the
 ///   attribute round-trips byte-for-byte.
 ///
-/// The typed view surfaces the *accumulated metric* — the sum of
-/// every type-1 TLV's 8-byte value. RFC 7311 §3.4.3 ("Modifications
-/// by a Non-Originator") specifies a single type-1 TLV whose value
-/// is updated in place; summing is the defensive choice for the
-/// "multiple type-1 TLVs" case a malformed peer might emit and
-/// matches the attribute's "accumulated" semantics.
+/// The typed view surfaces the *accumulated metric* — the value of
+/// the **first** type-1 TLV. RFC 7311 §3: an attribute SHOULD carry
+/// no more than one AIGP TLV, and "if it contains more than one
+/// AIGP TLV, only the first one is used"; any later AIGP TLVs are
+/// passed along unchanged. The codec preserves the raw bytes, so
+/// duplicates and unknown TLVs round-trip unmodified.
 ///
 /// The codec stores the raw attribute bytes verbatim in
 /// [`crate::path::PathAttribute::value`]; this type is the typed
@@ -306,8 +306,8 @@ impl ClusterList {
 pub struct Aigp(pub u64);
 
 /// AIGP TLV type codes (RFC 7311 §3, IANA "BGP AIGP TLV Types"
-/// registry).
-pub const AIGP_TLV_AIGP: u16 = 1;
+/// registry). The Type field is a single octet.
+pub const AIGP_TLV_AIGP: u8 = 1;
 
 impl Aigp {
     /// Construct from an accumulated metric value.
@@ -321,56 +321,58 @@ impl Aigp {
     }
 
     /// Decode the AIGP attribute's value field (a TLV stream) and
-    /// return the accumulated metric — the sum of every type-1
-    /// (AIGP) TLV's 8-byte big-endian value. Returns `None` when the
-    /// TLV stream is malformed (a TLV length runs past the end of
-    /// the attribute, or a type-1 TLV's value is not exactly 8
-    /// bytes). Unknown TLV types are skipped, preserving forward
-    /// compatibility (RFC 7311 §3 p5).
+    /// return the accumulated metric — the 8-byte big-endian value
+    /// of the **first** type-1 (AIGP) TLV (RFC 7311 §3). Returns
+    /// `None` when the TLV stream is malformed (a TLV length runs
+    /// past the end of the attribute, the length is below its
+    /// 3-octet header, or a type-1 TLV is not the fixed 11-octet
+    /// form). Unknown TLV types are skipped, and duplicate type-1
+    /// TLVs are not an error, preserving forward compatibility
+    /// (RFC 7311 §3.2).
     ///
     /// An empty value field decodes to `Aigp(0)` — RFC 7311 does not
-    /// forbid an empty AIGP attribute, and a non-originator that
-    /// receives one cannot add to a metric that does not exist, so
-    /// the attribute is treated as "present, metric zero" rather
-    /// than malformed. Callers that need to distinguish "absent"
-    /// from "present but zero" consult [`PathAttributes::has_aigp`].
+    /// forbid an AIGP attribute without an AIGP TLV, and a
+    /// non-originator that receives one cannot add to a metric that
+    /// does not exist, so the attribute is treated as "present,
+    /// metric zero" rather than malformed. Callers that need to
+    /// distinguish "absent" from "present but zero" consult
+    /// [`PathAttributes::has_aigp`].
     pub fn decode(bytes: &[u8]) -> Option<Self> {
-        let mut acc: u64 = 0;
         let mut i = 0;
         while i < bytes.len() {
-            // TLV header: 2-byte type + 2-byte length (RFC 7311 §3).
-            if i + 4 > bytes.len() {
+            // TLV header: 1-octet type + 2-octet length (RFC 7311
+            // §3, Figure 1).
+            if i + 3 > bytes.len() {
                 return None;
             }
-            let tlv_type = u16::from_be_bytes([bytes[i], bytes[i + 1]]);
-            let tlv_len = u16::from_be_bytes([bytes[i + 2], bytes[i + 3]]) as usize;
-            // The length field includes the 4-byte header (RFC 7311
-            // §3: "the Length field ... includes the Type and Length
-            // fields").
-            if tlv_len < 4 {
+            let tlv_type = bytes[i];
+            let tlv_len = u16::from_be_bytes([bytes[i + 1], bytes[i + 2]]) as usize;
+            // The length field includes the Type and Length fields;
+            // the minimum is 3 (RFC 7311 §3).
+            if tlv_len < 3 {
                 return None;
             }
-            let value_len = tlv_len - 4;
-            let value_start = i + 4;
-            let value_end = value_start + value_len;
+            let value_start = i + 3;
+            let value_end = i + tlv_len;
             if value_end > bytes.len() {
                 return None;
             }
             if tlv_type == AIGP_TLV_AIGP {
-                // RFC 7311 §3: the type-1 TLV value is an 8-byte
-                // unsigned integer. A type-1 TLV with any other
-                // value width is malformed.
-                if value_len != 8 {
+                // RFC 7311 §3: the AIGP TLV is Type 1, Length 11,
+                // and an 8-octet value.
+                if tlv_len != 11 {
                     return None;
                 }
                 let mut v = [0u8; 8];
                 v.copy_from_slice(&bytes[value_start..value_end]);
-                acc = acc.wrapping_add(u64::from_be_bytes(v));
+                // Only the first AIGP TLV is used; later ones are
+                // passed along unchanged.
+                return Some(Self(u64::from_be_bytes(v)));
             }
             // Unknown TLV types are skipped (preserved by the codec).
             i = value_end;
         }
-        Some(Self(acc))
+        Some(Self(0))
     }
 
     /// Encode a single type-1 AIGP TLV carrying `self.0` as the
@@ -378,9 +380,9 @@ impl Aigp {
     /// (RFC 7311 §3.4.1); non-originators modify the existing
     /// TLV's value in place (§3.4.3) rather than appending.
     pub fn encode(self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(12);
-        out.extend_from_slice(&AIGP_TLV_AIGP.to_be_bytes()); // type
-        out.extend_from_slice(&12u16.to_be_bytes()); // length: 4 (header) + 8 (value)
+        let mut out = Vec::with_capacity(11);
+        out.push(AIGP_TLV_AIGP); // type
+        out.extend_from_slice(&11u16.to_be_bytes()); // length: 3 (header) + 8 (value)
         out.extend_from_slice(&self.0.to_be_bytes());
         out
     }
@@ -707,10 +709,10 @@ mod tests {
     fn aigp_roundtrips_single_type1_tlv() {
         let a = Aigp::from_metric(0x0123_4567_89ab_cdef);
         let wire = a.encode();
-        // type(2) + length(2) + value(8) = 12 bytes
-        assert_eq!(wire.len(), 12);
-        assert_eq!(&wire[0..2], &1u16.to_be_bytes()); // type 1
-        assert_eq!(&wire[2..4], &12u16.to_be_bytes()); // length 12
+        // type(1) + length(2) + value(8) = 11 bytes
+        assert_eq!(wire.len(), 11);
+        assert_eq!(wire[0], 1); // type 1
+        assert_eq!(&wire[1..3], &11u16.to_be_bytes()); // length 11
         let back = Aigp::decode(&wire).expect("single type-1 TLV decodes");
         assert_eq!(back, a);
         assert_eq!(back.metric(), 0x0123_4567_89ab_cdef);
@@ -735,54 +737,62 @@ mod tests {
 
     #[test]
     fn aigp_unknown_tlv_skipped_metric_preserved() {
-        // RFC 7311 §3 p5: an unknown TLV MUST be preserved. The
-        // typed view skips it; the codec preserves the raw bytes.
-        // Build: [type-1 TLV metric=100] [unknown type-99 TLV].
-        let mut wire = Aigp::from_metric(100).encode();
-        // Append an unknown TLV: type=99, length=6 (header + 2 value bytes).
-        wire.extend_from_slice(&99u16.to_be_bytes());
-        wire.extend_from_slice(&6u16.to_be_bytes());
+        // RFC 7311 §3.2: an unknown TLV MUST NOT make the attribute
+        // malformed. The typed view skips it; the codec preserves
+        // the raw bytes.
+        // Build: [unknown type-99 TLV] [type-1 TLV metric=100].
+        let mut wire = vec![99];
+        wire.extend_from_slice(&5u16.to_be_bytes()); // type(1) + length(2) + value(2)
         wire.extend_from_slice(&[0xaa, 0xbb]);
+        wire.extend_from_slice(&Aigp::from_metric(100).encode());
         let back = Aigp::decode(&wire).expect("unknown TLV is skipped, not rejected");
         assert_eq!(back, Aigp::from_metric(100));
     }
 
     #[test]
-    fn aigp_multiple_type1_tlvs_sum() {
-        // RFC 7311 §3.4.3 specifies a single type-1 TLV updated in
-        // place; the defensive choice for "multiple type-1 TLVs" is
-        // to sum them (the attribute's "accumulated" semantics).
+    fn aigp_uses_first_type1_tlv() {
+        // RFC 7311 §3: "if it contains more than one AIGP TLV, only
+        // the first one is used". Later TLVs are passed along
+        // unchanged and do not contribute to the metric.
         let mut wire = Aigp::from_metric(100).encode();
         wire.extend_from_slice(&Aigp::from_metric(23).encode());
-        let back = Aigp::decode(&wire).expect("multiple type-1 TLVs decode");
-        assert_eq!(back, Aigp::from_metric(123));
+        let back = Aigp::decode(&wire).expect("multiple type-1 TLVs are not malformed");
+        assert_eq!(back, Aigp::from_metric(100));
+    }
+
+    #[test]
+    fn aigp_no_type1_tlv_decodes_as_zero() {
+        // An attribute carrying only unknown TLVs has no AIGP TLV;
+        // RFC 7311 §3.2 does not make it malformed.
+        let wire = [99u8, 0, 3]; // type 99, length 3, empty value
+        assert_eq!(Aigp::decode(&wire), Some(Aigp::from_metric(0)));
     }
 
     #[test]
     fn aigp_rejects_truncated_tlv_header() {
-        // 3 bytes — not enough for the 4-byte TLV header.
-        assert!(Aigp::decode(&[0, 1, 2]).is_none());
+        // 2 bytes — not enough for the 3-byte TLV header.
+        assert!(Aigp::decode(&[1, 0]).is_none());
     }
 
     #[test]
     fn aigp_rejects_length_overrun() {
         // TLV header claims length 20 but only 4 bytes follow.
-        let mut wire = vec![0, 1, 0, 20];
+        let mut wire = vec![1, 0, 20];
         wire.extend_from_slice(&[0; 4]);
         assert!(Aigp::decode(&wire).is_none());
     }
 
     #[test]
     fn aigp_rejects_length_below_header() {
-        // RFC 7311 §3: the length includes the 4-byte header, so a
-        // length of 3 is malformed.
-        assert!(Aigp::decode(&[0, 1, 0, 3]).is_none());
+        // RFC 7311 §3: the length includes the Type and Length
+        // fields, so its minimum is 3.
+        assert!(Aigp::decode(&[99, 0, 2]).is_none());
     }
 
     #[test]
     fn aigp_rejects_wrong_type1_value_width() {
         // Type-1 TLV with a 7-byte value (must be exactly 8).
-        let mut wire = vec![0, 1, 0, 11]; // type 1, length 11 (4 header + 7 value)
+        let mut wire = vec![1, 0, 10]; // type 1, length 10 (3 header + 7 value)
         wire.extend_from_slice(&[0; 7]);
         assert!(Aigp::decode(&wire).is_none());
     }
@@ -853,7 +863,7 @@ mod tests {
                 .set_optional(true)
                 .set_transitive(false),
             AttrType::Aigp,
-            vec![0, 1, 2], // truncated TLV header
+            vec![1, 0, 20], // length runs past the end
         ));
         assert!(attrs_bad.aigp().is_none());
         assert!(attrs_bad.has_aigp());

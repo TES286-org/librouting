@@ -360,6 +360,32 @@ fn update_with_attributes() {
 }
 
 #[test]
+fn update_aigp_roundtrips_rfc7311_tlv() {
+    // RFC 7311 §3: the attribute value is a TLV stream; the AIGP TLV
+    // is Type 1, Length 11, and an 8-octet metric. A full UPDATE
+    // encode/decode must preserve that shape end to end.
+    use crate::path::well_known::Aigp;
+    let mut u = Update::new();
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags::new().set_optional(true),
+        AttrType::Aigp,
+        Aigp::from_metric(12_345).encode(),
+    ));
+    u.nlri
+        .push(Nlri::plain(Prefix::new_v4([203, 0, 113, 0], 24)));
+
+    let dec = roundtrip(BgpMessage::Update(u), false);
+    let BgpMessage::Update(d) = dec else {
+        panic!("expected UPDATE");
+    };
+    let attr = d.attributes.get(AttrType::Aigp).expect("AIGP survives");
+    assert_eq!(attr.value[0], 1); // Type
+    assert_eq!(&attr.value[1..3], &11u16.to_be_bytes()); // Length
+    assert_eq!(attr.value.len(), 11);
+    assert_eq!(d.attributes.aigp(), Some(Aigp::from_metric(12_345)));
+}
+
+#[test]
 fn update_withdrawn() {
     let mut u = Update::new();
     u.withdrawn

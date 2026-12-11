@@ -22672,9 +22672,10 @@ int32_t lr_bgp_well_known_cluster_list_encode(const uint32_t *clusters,
                                               struct lr_bytes_t *out);
 
 /**
- * Decode an AIGP attribute (RFC 7311). `data` is the TLV form: a
- * single TLV with type 1 (AIGP) and a 64-bit accumulated metric.
- * Writes the metric to `*out_metric`.
+ * Decode an AIGP attribute (RFC 7311). `data` is the TLV stream: a
+ * TLV with a 1-octet type, a 2-octet length (including the header),
+ * and, for type 1 (AIGP), a 64-bit accumulated metric. The first
+ * type-1 TLV supplies the metric. Writes it to `*out_metric`.
  *
  * # Safety
  * `data` must point to `len` readable bytes. `out_metric` must
@@ -22683,7 +22684,7 @@ int32_t lr_bgp_well_known_cluster_list_encode(const uint32_t *clusters,
 int32_t lr_bgp_well_known_aigp_decode(const uint8_t *data, uintptr_t len, uint64_t *out_metric);
 
 /**
- * Encode an AIGP attribute. Writes the TLV form (12 bytes: 2-byte
+ * Encode an AIGP attribute. Writes the TLV form (11 bytes: 1-byte
  * type + 2-byte length + 8-byte metric).
  *
  * # Safety
