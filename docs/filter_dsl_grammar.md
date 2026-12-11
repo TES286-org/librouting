@@ -614,9 +614,9 @@ fight the role FSM.
 accumulated metric a single administrative domain carries across contiguous
 BGP ASes so BGP can select paths by IGP distance end-to-end. The attribute's
 value field is a TLV stream whose type-1 TLV carries the metric; the field
-surfaces the accumulated value (the sum of every type-1 TLV, defensive against
-the malformed "multiple type-1 TLVs" case) as an `int` (`0` when absent or set
-to zero). The wire value is `u64`; the DSL's `int` is `i64`, so a value
+surfaces the value of the first type-1 TLV (RFC 7311 §3: later AIGP TLVs are
+passed along but not used) as an `int` (`0` when absent or set to zero). The
+wire value is `u64`; the DSL's `int` is `i64`, so a value
 exceeding `i64::MAX` saturates — practical IGP metrics are far below
 `i64::MAX`. The canonical metric-comparison idiom spells the same way it does
 in BIRD: `if bgp.aigp < 100 then accept;` (prefer lower-metric paths). The

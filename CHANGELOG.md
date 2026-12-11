@@ -17,6 +17,39 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — BGP withdrawals and AIGP match their wire formats (issue #101)
+
+Three protocol defects shared one shape: a value that worked only for
+the reference case the tests covered.
+
+An iBGP route is installed under `RouteOrigin::proto == 1`, but the
+live `WithdrawRoute` action, `soft_reconfig_inbound` and
+`adj_rib_in_snapshot` looked the route up under the eBGP slot
+(`proto == 0`). A live MP_UNREACH for an iBGP-learned route therefore
+missed its Adj-RIB-In entry and the stale path survived until the
+session went down; soft reconfiguration saw an empty pre-policy RIB.
+Withdrawals now derive the origin slot from the session role, the same
+`PeerRole::is_internal()` predicate the ingress FSM uses.
+
+RFC 7311 §3 encodes each AIGP TLV as a 1-octet Type, a 2-octet
+Length that includes the header (minimum 3), and the value; the AIGP
+TLV is Type 1, Length 11, with an 8-octet metric. The codec used a
+2-octet type and a 12-octet length, and summed duplicate type-1 TLVs
+although §3 requires only the first AIGP TLV to be used. Encode now
+emits the 11-octet form, decode reads the correct header, skips
+unknown TLVs, and surfaces the first type-1 value; later TLVs still
+round-trip untouched.
+
+RFC 8277 §2.4 withdraws a labelled binding with `Length |
+Compatibility (3 octets) | Prefix` — no label stack, and `Length`
+covers the 24 compatibility bits plus the prefix. The codec reused
+the announcement form, so it emitted label octets and parsed the
+peer's compatibility field as a label. Senders now emit `0x800000`
+as the RFC recommends, receivers ignore the field whatever its value
+(including the RFC 3107 `0x000000` form), and the decoded entries
+carry no label stack. Covered end to end by a two-router labelled
+announcement followed by a live withdrawal.
+
 ### Fixed — the OPEN receive boundary enforces the identifier and
 parameter rules (issue #101)
 
