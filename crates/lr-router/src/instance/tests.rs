@@ -2366,6 +2366,27 @@ fn ebgp_pair() -> (DefaultRouter, SessionHandle, DefaultRouter, SessionHandle) {
     (a, a_session, b, b_session)
 }
 
+/// A plain iBGP pair (same AS, no graceful restart, no MRAI).
+fn ibgp_pair() -> (DefaultRouter, SessionHandle, DefaultRouter, SessionHandle) {
+    let mut a = DefaultRouter::new();
+    let mut b = DefaultRouter::new();
+    let a_session = a
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64512), RouterId::from_v4([10, 0, 0, 1]))
+                .with_mrai_ms(0)
+                .with_graceful_restart(0),
+        )
+        .unwrap();
+    let b_session = b
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64512), RouterId::from_v4([10, 0, 0, 2]))
+                .with_mrai_ms(0)
+                .with_graceful_restart(0),
+        )
+        .unwrap();
+    (a, a_session, b, b_session)
+}
+
 fn logs_contain(a: &mut DefaultRouter, needle: &str) -> bool {
     a.poll_events()
         .iter()
@@ -2456,6 +2477,92 @@ fn rfc8212_ebgp_export_allowed_with_explicit_policy() {
     assert!(!advertisement.is_empty());
     b.feed_input(b_session, &advertisement).unwrap();
     assert_eq!(b.rib_len(), 1);
+}
+
+#[test]
+fn ibgp_live_withdraw_removes_the_installed_route() {
+    // iBGP routes are installed under `RouteOrigin::proto == 1` (the
+    // eBGP/iBGP convention). A live MP_UNREACH must look the route up
+    // under the same origin slot; otherwise the withdrawal misses the
+    // Adj-RIB-In entry and the stale path survives until the session
+    // goes down.
+    let (mut a, a_session, mut b, b_session) = ibgp_pair();
+    establish(&mut a, a_session, &mut b, b_session);
+
+    let key = b.originate(
+        Prefix::new_v4([203, 0, 113, 0], 24),
+        Some(IpAddr::V4([192, 0, 2, 1])),
+    );
+    let advertisement = b.drain_output(b_session);
+    assert!(!advertisement.is_empty());
+    a.feed_input(a_session, &advertisement).unwrap();
+    assert_eq!(a.rib_len(), 1);
+
+    b.unoriginate(&key);
+    let withdrawal = b.drain_output(b_session);
+    assert!(!withdrawal.is_empty());
+    a.feed_input(a_session, &withdrawal).unwrap();
+    assert_eq!(
+        a.rib_len(),
+        0,
+        "the iBGP withdrawal must remove the route from the Loc-RIB"
+    );
+}
+
+#[cfg(feature = "labeled_unicast")]
+#[test]
+fn labelled_live_withdraw_reaches_the_peer() {
+    // End-to-end RFC 8277 §2.4: the sender drops a labelled route,
+    // emit_paths builds the withdrawal NLRI (Length | Compatibility |
+    // Prefix), and the peer's labelled MP_UNREACH decoder removes the
+    // binding from its RIB.
+    let family = NlriFamily::IPV4_LABELED_UNICAST;
+    let config = |local, remote, id| {
+        SessionConfig::bgp(Asn(local), Asn(remote), RouterId::from_v4(id))
+            .with_mp_families(vec![NlriFamily::IPV4_UNICAST, family])
+            .with_mrai_ms(0)
+            .with_graceful_restart(0)
+    };
+    let mut a = DefaultRouter::new();
+    let mut b = DefaultRouter::new();
+    let a_session = a.add_session(config(64512, 64513, [10, 0, 0, 1])).unwrap();
+    let b_session = b.add_session(config(64513, 64512, [10, 0, 0, 2])).unwrap();
+    establish(&mut a, a_session, &mut b, b_session);
+
+    let key = a.originate_labeled(
+        Prefix::new_v4([198, 51, 100, 0], 24),
+        family,
+        lr_mpls::LabelStack::from_values([100]),
+        Some(IpAddr::V4([192, 0, 2, 1])),
+    );
+    let advertisement = a.drain_output(a_session);
+    assert!(!advertisement.is_empty());
+    b.feed_input(b_session, &advertisement).unwrap();
+    assert_eq!(b.rib_len(), 1, "the labelled route is installed");
+    let installed = b
+        .rib_snapshot()
+        .into_iter()
+        .find(|r| r.key.prefix == key.prefix)
+        .expect("labelled route in the peer RIB");
+    assert_eq!(installed.key.family, family);
+    assert_eq!(
+        PathAttributes::from(installed.attributes)
+            .label_stack()
+            .expect("label stack survives the announcement")
+            .labels()[0]
+            .value,
+        100
+    );
+
+    assert!(a.unoriginate(&key));
+    let withdrawal = a.drain_output(a_session);
+    assert!(!withdrawal.is_empty(), "the withdrawal is emitted");
+    b.feed_input(b_session, &withdrawal).unwrap();
+    assert_eq!(
+        b.rib_len(),
+        0,
+        "the RFC 8277 withdrawal removes the labelled route"
+    );
 }
 
 #[test]
@@ -2946,6 +3053,26 @@ fn soft_reconfig_inbound_retains_pre_policy_view() {
         snapshot[0].key.prefix,
         Prefix::new_v4([198, 51, 100, 0], 24)
     );
+}
+
+#[test]
+fn soft_reconfig_inbound_reads_ibgp_pre_policy_routes() {
+    // The pre-policy RIB stores an iBGP route under proto 1, so both
+    // the snapshot and the re-import must address that slot rather
+    // than the eBGP proto-0 slot.
+    let (mut a, a_session, mut b, b_session) = ibgp_pair();
+    a.set_session_soft_reconfig_inbound(a_session, true)
+        .unwrap();
+    establish(&mut a, a_session, &mut b, b_session);
+    b_advertise_to_a(&mut a, a_session, &mut b, b_session);
+
+    let snapshot = a.adj_rib_in_snapshot(a_session);
+    assert_eq!(snapshot.len(), 1, "iBGP pre-policy route is retained");
+    assert_eq!(snapshot[0].origin.proto, 1, "iBGP origin slot");
+
+    let n = a.soft_reconfig_inbound(a_session).unwrap();
+    assert_eq!(n, 1, "the iBGP route is re-evaluated");
+    assert_eq!(a.rib_len(), 1);
 }
 
 #[test]
