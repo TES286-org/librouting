@@ -38,7 +38,9 @@ TLV is Type 1, Length 11, with an 8-octet metric. The codec used a
 although §3 requires only the first AIGP TLV to be used. Encode now
 emits the 11-octet form, decode reads the correct header, skips
 unknown TLVs, and surfaces the first type-1 value; later TLVs still
-round-trip untouched.
+round-trip untouched. The public `well_known::AIGP_TLV_AIGP`
+constant is now `u8`, matching the one-octet wire field (BREAKING
+CHANGE for Rust embedders that named its type explicitly).
 
 RFC 8277 §2.4 withdraws a labelled binding with `Length |
 Compatibility (3 octets) | Prefix` — no label stack, and `Length`
