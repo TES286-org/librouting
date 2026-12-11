@@ -338,6 +338,7 @@ impl Aigp {
     /// distinguish "absent" from "present but zero" consult
     /// [`PathAttributes::has_aigp`].
     pub fn decode(bytes: &[u8]) -> Option<Self> {
+        let mut metric = None;
         let mut i = 0;
         while i < bytes.len() {
             // TLV header: 1-octet type + 2-octet length (RFC 7311
@@ -363,16 +364,20 @@ impl Aigp {
                 if tlv_len != 11 {
                     return None;
                 }
-                let mut v = [0u8; 8];
-                v.copy_from_slice(&bytes[value_start..value_end]);
-                // Only the first AIGP TLV is used; later ones are
-                // passed along unchanged.
-                return Some(Self(u64::from_be_bytes(v)));
+                if metric.is_none() {
+                    let mut v = [0u8; 8];
+                    v.copy_from_slice(&bytes[value_start..value_end]);
+                    // Only the first AIGP TLV is used; later ones are
+                    // passed along unchanged.
+                    metric = Some(u64::from_be_bytes(v));
+                }
             }
             // Unknown TLV types are skipped (preserved by the codec).
+            // The walk continues after the first AIGP TLV so a malformed
+            // trailing TLV still rejects the attribute.
             i = value_end;
         }
-        Some(Self(0))
+        Some(Self(metric.unwrap_or(0)))
     }
 
     /// Encode a single type-1 AIGP TLV carrying `self.0` as the
@@ -794,6 +799,16 @@ mod tests {
         // Type-1 TLV with a 7-byte value (must be exactly 8).
         let mut wire = vec![1, 0, 10]; // type 1, length 10 (3 header + 7 value)
         wire.extend_from_slice(&[0; 7]);
+        assert!(Aigp::decode(&wire).is_none());
+    }
+
+    #[test]
+    fn aigp_rejects_malformed_trailing_tlv() {
+        // The first AIGP TLV is valid, but the TLV after it claims a
+        // length past the end of the attribute. The whole stream is
+        // malformed even though the metric itself is readable.
+        let mut wire = Aigp::from_metric(100).encode();
+        wire.extend_from_slice(&[99, 0, 20, 0xaa]);
         assert!(Aigp::decode(&wire).is_none());
     }
 
