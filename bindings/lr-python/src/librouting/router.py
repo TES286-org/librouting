@@ -1372,13 +1372,19 @@ class Router:
         rtt_min_us: int,
         rtt_max_us: int,
         rtt_cost: int,
+        nominal_rxcost: int,
     ) -> None:
-        """Configure the reception-side link-cost ramp of Babel
-        session ``session`` (RFC 8966 §A.2.4): the RTT penalty bounds
-        and the maximum applied on top of the txcost learned from the
-        peer's IHU when an Update's advertised metric is folded into
-        the local route metric. ``rtt_cost`` 0 (babeld's default)
-        keeps the RTT feature off. All three parameters are
+        """Configure the reception-side link-cost parameters of Babel
+        session ``session``: the RTT penalty bounds and the maximum
+        (RFC 8966 §A.2.4) applied on top of the txcost learned from
+        the peer's IHU when an Update's advertised metric is folded
+        into the local route metric, plus the interface's nominal
+        receive cost C (RFC 8966 §A.2.1) — the rxcost the session's
+        neighbours report while their Hello history passes the
+        k-out-of-j selection. ``rtt_cost`` 0 (babeld's default) keeps
+        the RTT feature off; ``nominal_rxcost`` 0 is refused (RFC
+        8966 §3.4.3: the cost is strictly positive), 96 is the wired
+        default and 256 the wireless one. The RTT bounds are
         microseconds. A no-op for non-Babel sessions.
         """
         rc = get_lib().lr_router_set_babel_link_cost_params(
@@ -1387,6 +1393,7 @@ class Router:
             int(rtt_min_us),
             int(rtt_max_us),
             int(rtt_cost),
+            int(nominal_rxcost),
         )
         if rc != 0:
             raise LrError(

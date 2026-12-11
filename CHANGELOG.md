@@ -17,6 +17,58 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the Babel link cost honours the Hello history and the IHU
+hold time (issue #101)
+
+The Babel link cost ignored the receive half of the reachability
+detection entirely: a neighbour whose Hellos stopped kept a finite cost,
+and its routes stayed selected for the whole 30 s route hold — forwarding
+over a dead link, the opposite of RFC 8966 §3.4.3's "if no Hello TLVs of
+either kind were received recently, then the cost is infinite" (babeld's
+`neighbour_cost` rejects on an infinite rxcost; BIRD seeds
+`babel_update_cost` with INFINITY when the k-out-of-j window holds no
+Hello). The gc sweep's cost-flip test then read the post-expiry rxcost,
+so a link that just degraded compared as "recovered" and re-installed its
+routes.
+
+- `BabelRuntime::link_cost` gates the cost on both halves (§3.4.3): the
+  txcost learned from the peer's IHU and the rxcost the Hello history
+  computes; either being INFINITY makes the cost INFINITY. A zero txcost
+  (an IHU advertising rxcost 0) clamps up to 1 — the cost is strictly
+  positive (§3.4.3).
+- The IHU hold timer lands (§3.4.2: "When a neighbour's IHU timer expires,
+  the neighbour's txcost is set to infinity"): `BabelNeighbor::expire_ihu`
+  resets the txcost after 3.5 × the interval the last IHU advertised
+  (Appendix B "IHU Hold time"; BIRD's `BABEL_IHU_EXPIRY_FACTOR`), and the
+  gc sweep drives it — a neighbour whose IHUs lapse loses its routes even
+  while its Hellos keep arriving.
+- The gc sweep compares the pre-expiry cost against the post-expiry one,
+  per neighbour, so the only transition it propagates is the genuine
+  finite→INFINITY flip; a recovery arrives with the next Hello or IHU
+  frame. The Hello handler now runs the same cost recompute the IHU
+  handler runs (§3.4.1: "After receiving a Hello, the node recomputes
+  the association's cost and runs the route selection procedure") — a
+  recovered Hello history re-points the cached routes without a relearn.
+- The interface's nominal receive cost — the `rxcost` key, babeld's
+  `ifp->cost` / BIRD's `cf->rxcost` — now feeds the local side too
+  (`BabelNeighbor::configured_rxcost`, default 96 wired): it is the value
+  the k-out-of-j window reports while the link counts as up (§A.2.1),
+  where it was previously hardcoded. It rides
+  `set_babel_link_cost_params` next to the RTT bounds, and a reload
+  retunes the live neighbours immediately.
+- `lr_router_set_babel_link_cost_params` gained the `nominal_rxcost`
+  parameter (0 is refused — a free link is against the strict-positivity
+  MUST); the C header, the C++/Go/Python binding layers and the api
+  doc follow.
+
+Routes withdrawn this way leave the Loc-RIB on the sweep that observes
+the dead link — up to 24 s before the route hold time in the regression
+scenario — while a brief blip (a history still holding 12 of 16) keeps
+them: k-out-of-j is the flap filter, babeld/BIRD semantics. The
+router-level regressions pin all four transitions (blip, death, IHU
+expiry, recovery) plus the install-only metric delta a cheaper IHU
+produces.
+
 ### Fixed — the OPEN receive boundary enforces the identifier and
 parameter rules (issue #101)
 

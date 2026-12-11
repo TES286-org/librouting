@@ -185,15 +185,18 @@ func (r *Router) SetBabelOwnRouterID(session uint64, id [8]byte) error {
 	return nil
 }
 
-// BabelLinkCostParams configures the reception-side link-cost ramp
-// of a Babel session (RFC 8966 §A.2.4): the RTT penalty bounds and
-// the maximum applied on top of the txcost learned from the peer's
-// IHU when an Update's advertised metric is folded into the local
-// route metric. rttCost 0 (babeld's default) keeps the RTT feature
-// off. All three parameters are microseconds. A no-op (returns
-// nil) for non-Babel sessions.
-func (r *Router) SetBabelLinkCostParams(session uint64, rttMinUs, rttMaxUs uint32, rttCost uint16) error {
-	rc := C.lr_router_set_babel_link_cost_params(r.ptr, C.uint64_t(session), C.uint32_t(rttMinUs), C.uint32_t(rttMaxUs), C.uint16_t(rttCost))
+// BabelLinkCostParams configures the reception-side link-cost
+// parameters of a Babel session: the RTT penalty bounds and the
+// maximum (RFC 8966 §A.2.4) applied on top of the txcost learned
+// from the peer's IHU when an Update's advertised metric is folded
+// into the local route metric, plus the interface's nominal receive
+// cost C (RFC 8966 §A.2.1) — the rxcost the session's neighbours
+// report while their Hello history passes the k-out-of-j selection.
+// rttCost 0 (babeld's default) keeps the RTT feature off;
+// nominalRxcost 0 is refused (RFC 8966 §3.4.3: the cost is strictly
+// positive), 96 is the wired default and 256 the wireless one.
+func (r *Router) SetBabelLinkCostParams(session uint64, rttMinUs, rttMaxUs uint32, rttCost, nominalRxcost uint16) error {
+	rc := C.lr_router_set_babel_link_cost_params(r.ptr, C.uint64_t(session), C.uint32_t(rttMinUs), C.uint32_t(rttMaxUs), C.uint16_t(rttCost), C.uint16_t(nominalRxcost))
 	if rc != 0 {
 		return fmt.Errorf("lr_router_set_babel_link_cost_params: %s (rc=%d)", LastError(), int(rc))
 	}

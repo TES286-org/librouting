@@ -20736,17 +20736,25 @@ int32_t lr_router_babel_gc(lr_router_t r, uint64_t now_ms);
 int32_t lr_router_set_babel_own_router_id(lr_router_t r, uint64_t session, const uint8_t *id);
 
 /**
- * Configure the reception-side link-cost ramp of Babel session `h`
- * (RFC 8966 §A.2.4): the RTT penalty bounds and the maximum applied
- * on top of the txcost learned from the peer's IHU when an Update's
- * advertised metric is folded into the local route metric.
- * `rtt_cost` 0 (babeld's default) keeps the RTT feature off. Returns
- * 0 on success (incl. non-Babel session), `LR_ERR_INVALID_HANDLE`
- * (-2) on an invalid router.
+ * Configure the reception-side link-cost parameters of Babel session
+ * `h`: the RTT penalty bounds and the maximum (RFC 8966 §A.2.4)
+ * applied on top of the txcost learned from the peer's IHU when an
+ * Update's advertised metric is folded into the local route metric,
+ * plus the interface's nominal receive cost C (RFC 8966 §A.2.1 —
+ * babeld's `ifp->cost`, BIRD's `cf->rxcost`), the rxcost the
+ * session's neighbours report while their Hello history passes the
+ * k-out-of-j selection. `rtt_cost` 0 (babeld's default) keeps the
+ * RTT feature off; `nominal_rxcost` 0 is refused (a zero cost would
+ * make every link free, against the §3.4.3 "cost is strictly
+ * positive" MUST) and 0xFFFF disables the session's links (a
+ * receive cost of INFINITY never passes the cost computation).
+ * Returns 0 on success (incl. non-Babel session),
+ * `LR_ERR_INVALID_HANDLE` (-2) on an invalid router, `LR_ERR_OTHER`
+ * (-6) on a zero `nominal_rxcost`.
  *
- * The three parameters are microseconds: rtt_min_us is the lower
- * bound below which no penalty is applied, rtt_max_us is the upper
- * bound above which the penalty saturates at `rtt_cost`.
+ * rtt_min_us is the lower bound below which no penalty is applied,
+ * rtt_max_us is the upper bound above which the penalty saturates at
+ * `rtt_cost` (both microseconds).
  *
  * # Safety
  * `r` must be a valid `lr_router_t`.
@@ -20755,7 +20763,8 @@ int32_t lr_router_set_babel_link_cost_params(lr_router_t r,
                                              uint64_t session,
                                              uint32_t rtt_min_us,
                                              uint32_t rtt_max_us,
-                                             uint16_t rtt_cost);
+                                             uint16_t rtt_cost,
+                                             uint16_t nominal_rxcost);
 
 /**
  * Tell the Babel runtime the address the peer's datagrams come from.

@@ -2977,6 +2977,35 @@ mod babel_reload_tests {
         );
     }
 
+    /// An rxcost-only change re-points the session's link-cost model:
+    /// the retune carries the nominal receive cost, the report names
+    /// it, and the apply pass re-runs `set_babel_link_cost_params` so
+    /// the live neighbours' rxcost follows immediately (previously the
+    /// reload log announced `rxcost -> N` while only the advertised
+    /// IHU changed — the local cost computation kept the old value).
+    #[test]
+    fn babel_reload_plan_retunes_the_nominal_rxcost() {
+        let lo = lo_name();
+        let cfg = babel_cfg();
+        let coord = coord_with_lo(&cfg);
+        let mut fresh = cfg.clone();
+        fresh.babel_interfaces[0].rxcost = Some(192);
+        let lines = plan_babel_reload(&fresh, &coord).expect("valid fresh config");
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains(&format!("{lo} re-tuned (rxcost -> 192"))),
+            "the retune line names the new nominal receive cost: {lines:?}"
+        );
+        let plans = coord.take_plans();
+        assert_eq!(plans.len(), 1, "one plan queued");
+        assert!(
+            matches!(&plans[0].ops[0], BabelIfOp::Retune(name, retune)
+                if name == &lo && retune.rxcost == Some(192)),
+            "the op retunes the loopback unit's nominal receive cost"
+        );
+    }
+
     /// An interface dropped from the fresh configuration (the pattern
     /// no longer matches) tears its unit down.
     #[test]

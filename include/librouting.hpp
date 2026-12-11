@@ -1562,21 +1562,28 @@ inline void set_babel_own_router_id(Router& r,
     }
 }
 
-/// Configure the reception-side link-cost ramp of Babel session
-/// `session` (RFC 8966 §A.2.4): the RTT penalty bounds and the
-/// maximum applied on top of the txcost learned from the peer's IHU
-/// when an Update's advertised metric is folded into the local
-/// route metric. `rtt_cost` 0 (babeld's default) keeps the RTT
-/// feature off. All three parameters are microseconds. A no-op for
-/// non-Babel sessions.
+/// Configure the reception-side link-cost parameters of Babel
+/// session `session`: the RTT penalty bounds and the maximum
+/// (RFC 8966 §A.2.4) applied on top of the txcost learned from the
+/// peer's IHU when an Update's advertised metric is folded into the
+/// local route metric, plus the interface's nominal receive cost C
+/// (RFC 8966 §A.2.1) — the rxcost the session's neighbours report
+/// while their Hello history passes the k-out-of-j selection.
+/// `rtt_cost` 0 (babeld's default) keeps the RTT feature off;
+/// `nominal_rxcost` 0 is refused (RFC 8966 §3.4.3: the cost is
+/// strictly positive), 96 is the wired default and 256 the wireless
+/// one. The RTT bounds are microseconds. A no-op for non-Babel
+/// sessions.
 inline void set_babel_link_cost_params(Router& r,
                                        std::uint64_t session,
                                        std::uint32_t rtt_min_us,
                                        std::uint32_t rtt_max_us,
-                                       std::uint16_t rtt_cost) {
+                                       std::uint16_t rtt_cost,
+                                       std::uint16_t nominal_rxcost) {
     int rc = lr_router_set_babel_link_cost_params(r.get(), session,
                                                   rtt_min_us, rtt_max_us,
-                                                  rtt_cost);
+                                                  rtt_cost,
+                                                  nominal_rxcost);
     if (rc != 0) {
         const char* err = lr_last_error();
         throw Error("lr_router_set_babel_link_cost_params failed: " +

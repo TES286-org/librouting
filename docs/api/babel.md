@@ -146,6 +146,29 @@ neighbour's routes, and a retraction removes only that neighbour's copy.
 `BabelRouteTable` stays available for single-neighbour embedders and the
 C ABI.
 
+### Link cost
+
+A route's metric is the advertised metric plus the cost of the learning
+neighbour's link. `BabelRuntime::link_cost` computes that cost as the
+txcost the neighbour's IHU announced plus the RTT penalty (RFC 8966
+§A.2.4), and refuses it entirely — treating the link as infinite — while
+either reachability half is down (RFC 8966 §3.4.3):
+
+- no IHU has arrived, or the last one lapsed its hold time of 3.5 × the
+  interval it advertised (§3.4.2; the runtime's `gc` sweep resets the
+  txcost to INFINITY, BIRD's `babel_expire_ihu`);
+- the Hello history fails the k-out-of-j selection (§A.2.1 — fewer than
+  12 of the last 16 expected Hellos received).
+
+A link that goes infinite this way loses its routes from the Loc-RIB on
+the next sweep; the cached copies stay until their own hold time, so a
+recovered link (a Hello history passing the selection again, a fresh
+IHU) re-points them without a full relearn. The interface's nominal
+receive cost — the `rxcost` key, wired default 96 — is the value the
+passing history reports and the IHUs advertise; `set_babel_link_cost_params`
+carries it next to the RTT bounds so an embedder or a reload retunes both
+sides together.
+
 ## RFCs
 
 - RFC 8967 — MAC authentication: the stateful interface, the
@@ -155,7 +178,8 @@ C ABI.
 - RFC 9467 — PC verification updates: the unicast/multicast split
   (§3.1), the optional window (§3.2), §5 incremental deployment.
 - RFC 8966 — §3.5.3 (the sender as next hop), §4.6.4 (NextHop TLVs),
-  §A.2.4 (RTT cost) and §3.2.6 (Route Requests) for the pieces the
+  §A.2.4 (RTT cost), §3.2.6 (Route Requests), §3.4.2 (the IHU hold time),
+  §3.4.3 (the link-cost MUSTs) and §A.2.1 (k-out-of-j) for the pieces the
   `lr-router` Babel runtime consumes.
 
 ## See also

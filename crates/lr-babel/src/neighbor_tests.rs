@@ -328,3 +328,88 @@ fn large_seqno_jump_resets_history() {
     assert_eq!(n.hello_map, 0b1);
     assert_eq!(n.rxcost, 96);
 }
+
+/// The IHU hold timer (RFC 8966 §3.4.2): "When a neighbour's IHU timer
+/// expires, the neighbour's txcost is set to infinity." The hold time
+/// is 3.5 × the interval the last IHU advertised (Appendix B, "IHU
+/// Hold time"; BIRD's `BABEL_IHU_EXPIRY_FACTOR`).
+#[test]
+fn txcost_expires_after_the_ihu_hold_time() {
+    let mut n = BabelNeighbor::new(IpAddr::V4([10, 0, 0, 1]), 0);
+    // An IHU at t=0 advertising a 100 cs (1 s) interval: the hold time
+    // is 3.5 s.
+    n.ihu(96, 100, 0);
+    assert_eq!(n.txcost, 96);
+
+    // At 3.4 s the txcost is intact, and expire_ihu reports no change.
+    assert!(!n.expire_ihu(3_400));
+    assert_eq!(n.txcost, 96);
+
+    // At 3.5 s the timer lapses: the txcost resets to INFINITY and the
+    // flip is reported. A second call sees the already-infinite txcost
+    // and reports no change (the flip fires once).
+    assert!(n.expire_ihu(3_500));
+    assert_eq!(n.txcost, 0xffff);
+    assert!(!n.expire_ihu(3_600));
+
+    // A fresh IHU restores it and restarts the timer.
+    n.ihu(96, 100, 4_000);
+    assert_eq!(n.txcost, 96);
+    assert!(!n.expire_ihu(7_400));
+    assert!(n.expire_ihu(7_500));
+}
+
+/// BIRD treats an IHU with a zero interval as expiring immediately
+/// (`ihu_expiry = now + BABEL_IHU_EXPIRY_FACTOR(0)`): the next sweep
+/// past the receipt resets the txcost. lr does the same, so a
+/// degenerate IHU cannot pin a finite txcost forever.
+#[test]
+fn ihu_with_zero_interval_expires_on_the_next_sweep() {
+    let mut n = BabelNeighbor::new(IpAddr::V4([10, 0, 0, 1]), 0);
+    n.ihu(96, 0, 1_000);
+    assert_eq!(n.txcost, 96);
+    assert!(n.expire_ihu(1_001));
+    assert_eq!(n.txcost, 0xffff);
+}
+
+/// An IHU that never arrived leaves the txcost at INFINITY — the
+/// expiry is a no-op there (babeld/BIRD accept no Update from such a
+/// neighbour, cost INFINITY, RFC 8966 §3.4.3).
+#[test]
+fn expire_ihu_without_any_ihu_is_a_noop() {
+    let mut n = BabelNeighbor::new(IpAddr::V4([10, 0, 0, 1]), 0);
+    assert!(!n.expire_ihu(60_000));
+    assert_eq!(n.txcost, 0xffff);
+}
+
+/// The interface's nominal receive cost C (RFC 8966 §A.2.1) — the
+/// `rxcost` key — is the rxcost a passing Hello history reports, not
+/// the hardcoded wired default: a wireless interface (rxcost 256)
+/// measures 256 while the link is up. The pre-fix code ignored the
+/// configured value entirely on the receive side.
+#[test]
+fn rxcost_reports_the_configured_nominal_cost() {
+    let mut n = BabelNeighbor::new(IpAddr::V4([10, 0, 0, 1]), 0);
+    n.set_configured_rxcost(256);
+    n.hello(1, 100, 0);
+    assert_eq!(n.rxcost, 256, "a passing history reports the nominal cost");
+
+    // And the degradation is still binary: below 75% the rxcost is
+    // INFINITY regardless of the configured value.
+    n.hello(2, 100, 1_000);
+    assert!(n.expire_hellos(2_600));
+    assert_eq!(
+        n.rxcost, 0xffff,
+        "a failing history is INFINITY at any nominal cost"
+    );
+
+    // A retune recomputes the live rxcost from the current history:
+    // back to 96 (wired) on a still-passing window.
+    let mut m = BabelNeighbor::new(IpAddr::V4([10, 0, 0, 1]), 0);
+    for seqno in 1..=16u16 {
+        m.hello(seqno, 100, u64::from(seqno) * 1_000);
+    }
+    assert_eq!(m.rxcost, 96);
+    m.set_configured_rxcost(128);
+    assert_eq!(m.rxcost, 128, "the retune applies without a new Hello");
+}
