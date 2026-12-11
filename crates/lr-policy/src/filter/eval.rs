@@ -241,10 +241,10 @@ pub trait FilterContext {
         crate::bgp::has_otc(route)
     }
     /// BGP AIGP (`bgp.aigp`, RFC 7311) — the Accumulated IGP Metric
-    /// (the sum of every type-1 TLV's 8-byte value in the
-    /// attribute's TLV stream). `None` when the attribute is absent
-    /// or malformed; `Some(0)` when present but zero or when the
-    /// value field is empty. The default delegates to
+    /// (the 8-byte value of the first type-1 TLV in the attribute's
+    /// TLV stream). `None` when the attribute is absent or
+    /// malformed; `Some(0)` when present but zero or when the
+    /// attribute carries no type-1 TLV. The default delegates to
     /// [`lr_policy::bgp::aigp`].
     fn bgp_aigp(&self, route: &Route) -> Option<u64> {
         crate::bgp::aigp(route)

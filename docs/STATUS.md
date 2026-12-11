@@ -59,9 +59,9 @@ files of the `lr-cli` binary crate, which is not a library.
 | Standard, extended and large communities | yes | `lr-bgp::path::communities`; the extended form stores the six value octets raw and interprets them per the RFC 4360/RFC 5668 kind byte, and the egress strips the non-transitive entries at the AS boundary (`BgpPeer::strip_non_transitive_egress`) |
 | Well-known communities and attribute flags | yes | `lr-bgp::path::well_known`, `lr-bgp::path`; the RFC 1997 §2 egress gates run in `lr-bgp::advertise` |
 | ATOMIC_AGGREGATE, AGGREGATOR, ORIGINATOR_ID, CLUSTER_LIST typed accessors (RFC 4271 §5.1.6/§5.1.7, RFC 4456 §7/§8) | yes | `lr-bgp::path::PathAttributes`, `lr-bgp::path::well_known::{OriginatorId, ClusterList}` |
-| AIGP typed accessor and TLV codec (RFC 7311) | yes | `lr-bgp::path::PathAttributes`, `lr-bgp::path::well_known::Aigp` |
+| AIGP typed accessor and TLV codec (RFC 7311) | yes | `lr-bgp::path::PathAttributes`, `lr-bgp::path::well_known::Aigp`; 1-octet Type + 2-octet Length (inclusive, minimum 3), Type 1 / Length 11 / 8-octet metric, first type-1 TLV wins |
 | PMSI Tunnel typed accessor and codec (RFC 6514 §5) | yes | `lr-bgp::path::PathAttributes`, `lr-bgp::path::well_known::PmsiTunnel` |
-| Labelled-unicast NLRI and MP helpers (RFC 8277) | yes | `lr-bgp::path::labeled_nlri`, `lr-bgp::path::mp_nlri`; SAFI 4 dispatch, plain decoders reject it, header readers still report family/next-hop |
+| Labelled-unicast NLRI and MP helpers (RFC 8277) | yes | `lr-bgp::path::labeled_nlri`, `lr-bgp::path::mp_nlri`; SAFI 4 dispatch, announcements use the label-stack form, withdrawals the §2.4 Length/Compatibility/Prefix form, plain decoders reject SAFI 4, header readers still report family/next-hop |
 | NLRI types and prefix encoding | yes | `lr-bgp::nlri` |
 | Egress rewrite rules, iBGP split horizon, next-hop-self, non-transitive attribute strip (RFC 4271 §5) | yes | `lr-bgp::advertise`; `BgpPeer::strip_non_transitive_egress` runs before the export policy in `lr-router::instance` |
 | Per-peer configuration: hold time, families, max-prefix, GTSM | yes | `lr-bgp::peer` |

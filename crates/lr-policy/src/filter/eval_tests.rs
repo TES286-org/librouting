@@ -2665,10 +2665,7 @@ fn route_with_aigp(metric: u64) -> Route {
     let mut r = route_with("203.0.113.0/24", 100, 0);
     // AIGP is optional non-transitive (flags 0x80). The value is a
     // TLV stream: a single type-1 TLV carrying the 8-byte metric.
-    let mut value = Vec::with_capacity(12);
-    value.extend_from_slice(&1u16.to_be_bytes()); // type 1
-    value.extend_from_slice(&12u16.to_be_bytes()); // length 12 (4 header + 8 value)
-    value.extend_from_slice(&metric.to_be_bytes());
+    let value = lr_bgp::path::well_known::Aigp::from_metric(metric).encode();
     r.attributes.insert(Attribute {
         tag: AttrTag::raw(TAG_AIGP),
         flags: 0x80,

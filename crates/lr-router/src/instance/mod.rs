@@ -1359,6 +1359,18 @@ impl DefaultRouter {
         peer.config().route_reflector_client
     }
 
+    /// Whether `session` is an internal (iBGP or confederation-internal)
+    /// peer. Mirrors the role the BGP FSM uses to stamp
+    /// `RouteOrigin::proto` on installation (0 = eBGP, 1 = iBGP), so
+    /// withdrawal-side lookups address the same origin slot. False for
+    /// unknown or non-BGP sessions.
+    fn session_is_internal(&self, session: u64) -> bool {
+        let Some(SessionState::Bgp { peer, .. }) = self.sessions.get(&session) else {
+            return false;
+        };
+        peer.config().peer_role().is_internal()
+    }
+
     /// Emit a BMP Peer Up message (RFC 7854 §4.6) to the sink, when
     /// configured. Called when a BGP session transitions to Established.
     fn bmp_peer_up(&self, session: u64) {
@@ -1740,7 +1752,7 @@ impl DefaultRouter {
     /// not a known BGP peer.
     pub fn soft_reconfig_inbound(&mut self, h: SessionHandle) -> Result<usize, String> {
         let origin = RouteOrigin {
-            proto: 0,
+            proto: u32::from(self.session_is_internal(h.0)),
             peer: h.0,
         };
         // Collect the session's raw routes (clone to release the
@@ -1873,7 +1885,7 @@ impl DefaultRouter {
     /// or has no pre-policy routes retained.
     pub fn adj_rib_in_snapshot(&self, h: SessionHandle) -> Vec<Route> {
         let origin = RouteOrigin {
-            proto: 0,
+            proto: u32::from(self.session_is_internal(h.0)),
             peer: h.0,
         };
         self.pre_policy_adj_rib_in
@@ -4754,9 +4766,12 @@ impl DefaultRouter {
                 }
                 BgpAction::WithdrawRoute { key, path_id } => {
                     // Withdrawals carry the origin implicitly: the session
-                    // that reports them is the origin.
+                    // that reports them is the origin. The proto slot must
+                    // match the one the FSM used at installation
+                    // (0 = eBGP, 1 = iBGP), or an iBGP withdrawal misses
+                    // the Adj-RIB-In entry and leaves a stale path.
                     let origin = RouteOrigin {
-                        proto: 0,
+                        proto: u32::from(self.session_is_internal(session)),
                         peer: session,
                     };
                     self.withdraw_from_session(origin, &key, path_id);

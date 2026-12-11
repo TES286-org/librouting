@@ -253,12 +253,12 @@ pub fn has_otc(route: &Route) -> bool {
 }
 
 /// The route's AIGP attribute (RFC 7311) as the accumulated IGP
-/// metric — the sum of every type-1 TLV's 8-byte value in the
+/// metric — the 8-byte value of the first type-1 TLV in the
 /// attribute's TLV stream. `None` when the attribute is absent or
 /// the TLV stream is malformed (a TLV length runs past the end, or
-/// a type-1 TLV's value is not exactly 8 bytes). An empty value
-/// field decodes to `Some(0)` — RFC 7311 does not forbid an empty
-/// AIGP attribute.
+/// a type-1 TLV is not the fixed 11-octet form). An empty value
+/// field decodes to `Some(0)` — RFC 7311 does not forbid an AIGP
+/// attribute without an AIGP TLV.
 ///
 /// A present value of `0` ("set but zero") is returned as `Some(0)`
 /// — use [`has_aigp`] to distinguish "absent" from "set to zero" in
@@ -778,11 +778,12 @@ mod tests {
         let r_empty = route_with(vec![raw_attr(TAG_AIGP, 0x80, Vec::new())]);
         assert_eq!(aigp(&r_empty), Some(0));
         assert!(has_aigp(&r_empty));
-        // Malformed TLV stream (truncated header) — `aigp()` returns
-        // None; `has_aigp()` still reports presence (the attribute is
-        // on the route; only the value is unreadable). Mirrors the
-        // `cluster_list()` accessor's behaviour on a partial tail.
-        let r_bad = route_with(vec![raw_attr(TAG_AIGP, 0x80, vec![0, 1, 2])]);
+        // Malformed TLV stream (length runs past the end) — `aigp()`
+        // returns None; `has_aigp()` still reports presence (the
+        // attribute is on the route; only the value is unreadable).
+        // Mirrors the `cluster_list()` accessor's behaviour on a
+        // partial tail.
+        let r_bad = route_with(vec![raw_attr(TAG_AIGP, 0x80, vec![1, 0, 20])]);
         assert_eq!(aigp(&r_bad), None);
         assert!(has_aigp(&r_bad));
     }

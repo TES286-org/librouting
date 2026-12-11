@@ -741,10 +741,11 @@ impl BgpPeer {
         }
         let mut update = Update::new();
 
-        // RFC 8277 labelled-unicast withdrawals go through the labelled
-        // MP_UNREACH encoder. The label stack is implicit on withdrawal
-        // (only the prefix identifies the route); we synthesise a single
-        // implicit-null label so the NLRI bytes are well-formed.
+        // RFC 8277 §2.4 labelled-unicast withdrawals go through the
+        // labelled MP_UNREACH encoder. Their NLRI carries a 3-octet
+        // Compatibility field in place of the label stack, so no label
+        // needs to be synthesised: only the prefix and path identifier
+        // identify the binding.
         #[cfg(feature = "labeled_unicast")]
         if family.is_labeled_unicast() {
             let labelled: Vec<crate::path::LabeledNlri> = entries
@@ -752,9 +753,7 @@ impl BgpPeer {
                 .map(|e| {
                     crate::path::LabeledNlri::with_path_id(
                         e.path_id,
-                        lr_mpls::LabelStack::from_labels([lr_mpls::Label::new_value(
-                            lr_mpls::Label::IMPLICIT_NULL.value,
-                        )]),
+                        lr_mpls::LabelStack::new(),
                         e.prefix,
                     )
                 })

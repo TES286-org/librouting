@@ -646,10 +646,10 @@ impl PathAttributes {
     }
     /// AIGP (RFC 7311) — the Accumulated IGP Metric attribute. The
     /// value field is a TLV stream; the typed view surfaces the
-    /// accumulated metric (the sum of every type-1 TLV's 8-byte
-    /// value). `None` when the attribute is absent or the TLV stream
+    /// accumulated metric (the 8-byte value of the first type-1
+    /// TLV). `None` when the attribute is absent or the TLV stream
     /// is malformed (a TLV length runs past the end, or a type-1
-    /// TLV's value is not exactly 8 bytes). An empty value field
+    /// TLV is not the fixed 11-octet form). An empty value field
     /// decodes to `Aigp(0)` — use [`Self::has_aigp`] to distinguish
     /// "absent" from "present but zero".
     ///

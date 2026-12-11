@@ -206,9 +206,10 @@ the route carries (`bgp.lrxp.*`).
 - RFC 7311 — the AIGP ("Accumulated IGP Metric") attribute the filter
   DSL exposes as `bgp.aigp`; the typed accessor
   (`lr-bgp::path::PathAttributes::aigp`) decodes the attribute's TLV
-  stream (type-1 TLV = 8-byte accumulated metric, unknown TLVs
-  preserved) and surfaces the accumulated metric for metric-comparison
-  policies (`if bgp.aigp < 100 then accept;`). The daemon's best-path
+  stream (Type 1 / Length 11 / 8-byte accumulated metric; the first
+  type-1 TLV supplies the value, unknown TLVs are preserved) and
+  surfaces the accumulated metric for metric-comparison policies
+  (`if bgp.aigp < 100 then accept;`). The daemon's best-path
   decision process (RFC 7311 §4) is a future follow-up.
 - RFC 6514 §5 — the PMSI Tunnel attribute the filter DSL exposes as
   `bgp.pmsi_tunnel`; the typed accessor
