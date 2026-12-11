@@ -6,7 +6,6 @@
 
 bgp {
     router_id "10.0.0.1";
-    ebgp_policy accept-all;
 }
 ospf {
     area 1 {

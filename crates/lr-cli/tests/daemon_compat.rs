@@ -208,7 +208,10 @@ protocol bgp peer {{
 
 /// An FRR configuration runs natively, keeping FRR's documented
 /// `bgp enforce-first-as` default and the `# lr: neighbor …`
-/// per-peer directives.
+/// per-peer directives. The policy-less peer carries FRR's own
+/// opt-out (`no bgp ebgp-requires-policy`): without it the
+/// traditional profile's default-deny holds and no route flows —
+/// the same behaviour an FRR box shows.
 #[test]
 fn frr_dialect_config_runs_end_to_end() {
     let port = free_port();
@@ -225,6 +228,7 @@ fn frr_dialect_config_runs_end_to_end() {
              !\n\
              router bgp 64512\n\
               bgp router-id 10.0.0.3\n\
+              no bgp ebgp-requires-policy\n\
               neighbor 127.0.0.1 port {port} remote-as 64513\n\
               neighbor 127.0.0.1 update-source 192.0.2.3\n\
               network 203.0.113.0/24\n\

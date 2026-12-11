@@ -261,10 +261,19 @@ pub(super) fn load_native(dialect: Dialect, text: &str) -> Result<(String, Vec<S
             warnings.push(format!("unmapped: {note}"));
         }
     }
+    // The dialect-defaults line states exactly which set the
+    // conversion applied, so an operator sees the policy the source
+    // implementation would have run (BIRD: accept-all; FRR:
+    // traditional default-deny unless the config opts out).
     if dialect == Dialect::Frr {
-        warnings.push(
-            "frr dialect defaults applied: enforce-first-as on, accept-all eBGP policy".to_string(),
-        );
+        warnings.push(format!(
+            "frr dialect defaults applied: enforce-first-as on, {} eBGP policy",
+            if out.ebgp_policy_accept_all {
+                "accept-all"
+            } else {
+                "rfc8212 (default deny)"
+            }
+        ));
     } else {
         warnings.push("bird dialect defaults applied: accept-all eBGP policy".to_string());
     }
@@ -461,8 +470,25 @@ protocol bgp uplink {
         assert_eq!(cfg.peers[0].md5_key.as_deref(), Some("s3cret"));
         assert_eq!(cfg.peers[0].add_path, Some(true));
         // FRR dialect defaults: enforce-first-as ON (FRR's documented
-        // default), accept-all eBGP policy.
+        // default), the traditional profile's default-deny eBGP policy
+        // (FRR ≥7.4 compiled-in default — what a config without
+        // `frr defaults` runs).
         assert!(cfg.enforce_first_as);
+        assert_eq!(cfg.ebgp_policy, "rfc8212");
+    }
+
+    #[test]
+    fn native_frr_config_opting_out_of_requires_policy_runs_accept_all() {
+        let text = "frr version 10.3\n\
+                    !\n\
+                     router bgp 64512\n\
+                      bgp router-id 10.0.0.2\n\
+                      no bgp ebgp-requires-policy\n\
+                      neighbor 192.0.2.2 remote-as 64513\n\
+                     !\n";
+        let mut cfg = DaemonConfig::with_defaults();
+        load_config_text(text, Some(Dialect::Frr), None, &mut cfg).expect("compat load");
+        cfg.finalize().expect("finalize");
         assert_eq!(cfg.ebgp_policy, "accept-all");
     }
 

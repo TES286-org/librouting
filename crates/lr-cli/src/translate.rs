@@ -102,9 +102,31 @@
 //!   `protocol "bgp,<engine>,…"` key so the generated
 //!   config is loadable as-is (the daemon's `finalize` rejects a
 //!   `[[redistribute]]` whose source engine it does not run).
-//! - FRR `no bgp ebgp-requires-policy` is consumed silently — the
-//!   converter always emits `ebgp_policy = "accept-all"`, which is
-//!   the same intent.
+//! - FRR `frr defaults datacenter` switches the eBGP policy default
+//!   to `ebgp_policy = "accept-all"` (the profile runs without
+//!   `bgp ebgp-requires-policy`); the traditional profile — FRR's
+//!   compiled-in default and the shape every config without a
+//!   `frr defaults` line runs — keeps lr's own `rfc8212` default
+//!   (FRR 7.4+ defaults `bgp ebgp-requires-policy` on; the gate maps
+//!   1:1 onto lr's per-direction RFC 8212 check).
+//! - FRR `no bgp ebgp-requires-policy` → `ebgp_policy "accept-all"`
+//!   (the explicit opt-out of the default-deny gate).
+//! - FRR `bgp ebgp-requires-policy` — the explicit opt-in — is
+//!   consumed silently; under the traditional profile it re-arms
+//!   nothing lr does not already deny, and after `frr defaults
+//!   datacenter` it restores the default-deny (last line wins,
+//!   as in FRR).
+//! - FRR `[no] bgp enforce-first-as` (router level) → the lr
+//!   `enforce_first_as` global key. FRR's default is on, so a
+//!   `router bgp` stanza arms the check and only an explicit `no
+//!   bgp enforce-first-as` turns it back off.
+//! - FRR `no bgp default ipv4-unicast` → the per-peer
+//!   `default_ipv4_unicast = false` (IPv4 unicast is not
+//!   auto-activated; an explicit `neighbor … activate` inside
+//!   `address-family ipv4 unicast` re-arms the per-peer default).
+//! - FRR `ospf router-id A.B.C.D` inside `router ospf` →
+//!   `bgp.router_id` (the router-wide identity; the bare `router-id`
+//!   spelling FRR marks DEFUN_HIDDEN lands on the same key).
 //! - FRR `network PREFIX route-map NAME` → the prefix joins
 //!   `networks` AND one `[[bgp.network_route_map]]` row is emitted
 //!   so the daemon applies the route-map at origination (RFC 4271
@@ -113,16 +135,23 @@
 //!   route-map name is resolved by the daemon's finalize step
 //!   (fail-closed on typos); see issue #92 (defects.txt L75).
 //!
-//! Policy semantics: BIRD and FRR natively accept every route a peer
-//! sends unless a filter says otherwise, which is lr's
-//! `ebgp_policy "accept-all"` mode (RFC 8212 insecure deviation) —
-//! the converter always emits it, because the lr daemon's default
-//! (rfc8212 deny-by-default) would silently drop routes the source
-//! config would have accepted. Explicit maps, including the generated
-//! deny-alls for `import none`, are still applied in accept-all mode.
-//! Dialect defaults are applied so the output runs with the source
-//! implementation's semantics: an FRR config keeps FRR's
-//! `bgp enforce-first-as` default (on), BIRD keeps it off.
+//! Policy semantics: BIRD admits every route a peer sends unless a
+//! filter says otherwise (its BGP has no RFC 8212 gate), so a BIRD
+//! conversion always carries `ebgp_policy "accept-all"` — the RFC
+//! 8212 insecure deviation. An FRR conversion instead follows the
+//! source's profile: FRR 7.4+ under the traditional profile (the
+//! default) runs `bgp ebgp-requires-policy` on, which is exactly
+//! lr's own `rfc8212` default-deny — a peer without an explicit
+//! import/export policy exchanges nothing in FRR and the same in
+//! lr, per direction — so the converter emits no override at all;
+//! `frr defaults datacenter`, `no bgp ebgp-requires-policy` or an
+//! `lr: ebgp-policy` directive switches the conversion to
+//! `accept-all`. Explicit maps, including the generated deny-alls
+//! for `import none`, apply in either mode, exactly as they do
+//! under the source implementation. Dialect defaults are applied
+//! so the output runs with the source implementation's semantics:
+//! an FRR config keeps FRR's `bgp enforce-first-as` default (on),
+//! BIRD keeps it off.
 //!
 //! lr-specific extensions: `lr:` comment directives ride along in both
 //! dialects (`# lr: …` in BIRD and FRR, `! lr: …` also accepted in
@@ -137,7 +166,12 @@
 //! protocol stanzas. Non-BGP routing protocols (`protocol ospf …`,
 //! `router ospf`, …) are reported as ignored — the converter covers
 //! the BGP control plane. Lines inside a BGP stanza that have no
-//! mapping are kept as `# UNMAPPED:` comments; FRR peers whose
+//! mapping are kept as `# UNMAPPED:` comments, and so is any line
+//! inside an FRR `router …` stanza; FRR top-level housekeeping
+//! (`hostname`, `log …`, `line vty`, `service …`, `frr version`,
+//! `end`, `!`) and non-OSPF interface-block lines (`description`,
+//! `ip address`, …) are consumed silently — they configure the box
+//! lr does not model, not routing behaviour. FRR peers whose
 //! `remote-as` never appears are dropped with a note instead of
 //! emitting a peer that cannot start. FRR `neighbor X shutdown` /
 //! `no neighbor X shutdown` and BIRD `disabled (yes|no|...);` map
@@ -383,6 +417,22 @@ pub(super) struct ConfigOut {
     /// Dialect-specific default that differs from lr's: FRR runs with
     /// `bgp enforce-first-as` on, so an FRR config keeps that.
     enforce_first_as: Option<bool>,
+    /// Whether the conversion carries lr's `ebgp_policy "accept-all"`
+    /// (the RFC 8212 insecure deviation). BIRD sets this — its BGP
+    /// imports every route unless a filter says otherwise. An FRR
+    /// conversion starts from the traditional profile's default-deny
+    /// (`rfc8212`) and flips to `true` only when the source config
+    /// says so (`frr defaults datacenter` or
+    /// `no bgp ebgp-requires-policy`). Read by `compat` so the
+    /// dialect-defaults startup line states which policy was applied.
+    pub(super) ebgp_policy_accept_all: bool,
+    /// FRR `no bgp default ipv4-unicast` — FRR turns the implicit
+    /// IPv4-unicast activation off for every peer without an explicit
+    /// `neighbor … activate`; the post-pass at the end of the parse
+    /// applies the per-peer `default_ipv4_unicast = false` (the
+    /// converter's IR cannot express the global key — the shared
+    /// emitter diffs against the zero-default base).
+    default_ipv4_unicast: Option<bool>,
     /// FRR `bgp cluster-id A.B.C.D` / BIRD `route reflector cluster_id
     /// A.B.C.D;` → `[bgp] route_reflector_cluster_id`. Per RFC 4456
     /// §10 the local speaker's cluster id; absent in the source
@@ -473,7 +523,14 @@ pub(super) fn render_config(out: &ConfigOut) -> Result<String, String> {
 /// per-keyword brace arms would leak depth; counting every `{`/`}`
 /// on the (comment-stripped) line keeps any nesting shape balanced.
 fn translate_bird(text: &str) -> ConfigOut {
-    let mut out = ConfigOut::default();
+    // BIRD's BGP admits every route a peer sends unless an explicit
+    // filter says otherwise — there is no RFC 8212 default-deny gate.
+    // The conversion keeps that semantics: lr's `ebgp_policy
+    // "accept-all"` mode (the RFC 8212 Appendix A insecure deviation).
+    let mut out = ConfigOut {
+        ebgp_policy_accept_all: true,
+        ..ConfigOut::default()
+    };
     let mut current: Option<PeerOut> = None;
     let mut depth_in_peer = 0usize;
     // `protocol static <name> { route PREFIX …; }` — the prefixes the
@@ -828,8 +885,17 @@ fn translate_bird(text: &str) -> ConfigOut {
                 }
             }
             "bfd" if current.is_some() => {
+                // BIRD's tokenizer leaves the trailing `;` on the last
+                // token (`bfd off;` tokenizes as `off;`) — trim it
+                // before comparing, the same way `hold time` above
+                // does, or the comparison never matches.
                 if let Some(peer) = current.as_mut() {
-                    peer.bfd = Some(tokens.get(1).map(|t| *t != "off").unwrap_or(true));
+                    peer.bfd = Some(
+                        tokens
+                            .get(1)
+                            .map(|t| t.trim_end_matches(';') != "off")
+                            .unwrap_or(true),
+                    );
                 }
             }
             "import" | "export" if current.is_some() => {
@@ -1942,7 +2008,9 @@ fn translate_frr(text: &str) -> ConfigOut {
                 out.local_as = tokens[2].parse().ok();
                 // FRR's documented default: `bgp enforce-first-as` is
                 // ON. The native run keeps the source implementation's
-                // semantics, so the rendered config turns it on too.
+                // semantics, so the rendered config turns it on too —
+                // unless an explicit `no bgp enforce-first-as` later in
+                // the stanza overrides the arm.
                 out.enforce_first_as = Some(true);
             }
             "router" if tokens.len() >= 2 && (tokens[1] == "ospf" || tokens[1] == "ospfv3") => {
@@ -2001,8 +2069,57 @@ fn translate_frr(text: &str) -> ConfigOut {
                 af_ctx = None;
                 iface_ctx = Some(tokens[1].to_string());
             }
+            // `frr defaults traditional|datacenter` — the profile that
+            // sets FRR's behaviour defaults (bgpd/bgp_vty.c
+            // `FRR_CFG_DEFAULT_BOOL(BGP_EBGP_REQUIRES_POLICY, …)`):
+            // `datacenter` runs without `bgp ebgp-requires-policy`
+            // (lr's `ebgp_policy "accept-all"`), while `traditional` —
+            // FRR's compiled-in default and what a config without the
+            // statement runs — keeps the gate on (lr's own `rfc8212`
+            // default-deny, so no override is emitted). An explicit
+            // `no bgp ebgp-requires-policy` still wins over either
+            // profile, as in FRR.
+            "frr" if tokens.len() >= 3 && tokens[1] == "defaults" => {
+                match tokens[2] {
+                    "datacenter" => out.ebgp_policy_accept_all = true,
+                    "traditional" => {}
+                    other => out.unmapped_global.push(format!(
+                        "frr defaults {other} — unknown FRR defaults profile (expected traditional or datacenter)"
+                    )),
+                }
+            }
             "bgp" if tokens.len() >= 3 && tokens[1] == "router-id" => {
                 out.router_id = Some(tokens[2].to_string());
+            }
+            // `bgp enforce-first-as` (router level) — FRR's default is
+            // on, so the explicit on-form only re-arms what the `router
+            // bgp` arm already set; consuming it silently keeps a
+            // last-line-wins `no bgp enforce-first-as` from being
+            // noted as unmapped.
+            "bgp" if in_router_bgp && tokens.len() >= 2 && tokens[1] == "enforce-first-as" => {
+                out.enforce_first_as = Some(true);
+            }
+            // `bgp ebgp-requires-policy` (router level) — the explicit
+            // opt-in. FRR 7.4+ under the traditional profile (the
+            // compiled-in default) runs the gate on, which is lr's own
+            // `rfc8212` default; the arm still re-arms the flag so an
+            // explicit on-form after `frr defaults datacenter` (or
+            // after a stray `no` form earlier in the file) restores
+            // the default-deny, exactly as FRR's last-line-wins CLI
+            // does.
+            "bgp" if in_router_bgp && tokens.len() >= 2 && tokens[1] == "ebgp-requires-policy" => {
+                out.ebgp_policy_accept_all = false;
+            }
+            // `bgp default ipv4-unicast` — the explicit re-enable of
+            // the IPv4-unicast default activation (lr's own default),
+            // kept for symmetry with the `no` form below.
+            "bgp"
+                if in_router_bgp
+                    && tokens.len() >= 3
+                    && tokens[1] == "default"
+                    && tokens[2] == "ipv4-unicast" =>
+            {
+                out.default_ipv4_unicast = Some(true);
             }
             // FRR `bgp cluster-id A.B.C.D` (RFC 4456 §10): the local
             // speaker's cluster id. Maps onto lr's router-wide
@@ -2103,6 +2220,24 @@ fn translate_frr(text: &str) -> ConfigOut {
                     &mut out,
                 );
             }
+            // `ospf router-id A.B.C.D` inside `router ospf` — the
+            // OSPFv2 router identifier (RFC 2328 §C.1). This is the
+            // spelling current FRR writes (`ospfd/ospf_vty.c`
+            // `ospf_router_id_cmd`); the bare `router-id` form is
+            // FRR's DEFUN_HIDDEN legacy alias, kept for configs that
+            // still carry it. Maps onto the same `router_id` field the
+            // BGP and v3 arms fill (first writer wins — lr has one
+            // router-wide identity, FRR has one per daemon).
+            "ospf"
+                if in_router_ospf
+                    && !router_ospf_v3
+                    && tokens.len() >= 3
+                    && tokens[1] == "router-id" =>
+            {
+                if out.router_id.is_none() {
+                    out.router_id = Some(tokens[2].to_string());
+                }
+            }
             // `ospfv3 router-id A.B.C.D` inside `router ospfv3` — the
             // OSPFv3 router identifier (RFC 5340 §C.1 / FRR `ospf6d`'s
             // v3 spelling of the v2 `ospf router-id`). Maps onto the
@@ -2155,10 +2290,11 @@ fn translate_frr(text: &str) -> ConfigOut {
                     "{line} — no lr equivalent (FRR OSPFv3 router-level directive)"
                 ));
             }
-            // `router-id A.B.C.D` inside `router ospf` — the OSPF
-            // router identifier (RFC 2328 §C.1). The BGP arm above
-            // already covers `bgp router-id`; this arm handles the
-            // bare `router-id` form FRR uses inside `router ospf`.
+            // `router-id A.B.C.D` inside `router ospf` — the
+            // DEFUN_HIDDEN legacy spelling of `ospf router-id` (the
+            // v3 arm's comment above covers `ospfv3 router-id`; the BGP
+            // arm earlier covers `bgp router-id`). First writer wins
+            // the shared identity, as with the `ospf router-id` arm.
             "router-id" if tokens.len() >= 2 && in_router_ospf => {
                 if out.router_id.is_none() {
                     out.router_id = Some(tokens[1].to_string());
@@ -2372,21 +2508,77 @@ fn translate_frr(text: &str) -> ConfigOut {
             // removal is a no-op; consume silently instead of noting.
             "no" if tokens.len() >= 2 && tokens[1] == "redistribute" => {}
             // `no bgp ebgp-requires-policy` — FRR 7.4+ defaults to
-            // `ebgp-requires-policy` on; turning it off is the same
-            // as lr's `ebgp_policy = "accept-all"` (which the
-            // converter always emits). Consume silently — emitting a
-            // note would be noise since the rendered config already
-            // matches the source's intent.
+            // `ebgp-requires-policy` on (traditional profile); turning
+            // it off is lr's `ebgp_policy "accept-all"` mode (the RFC
+            // 8212 Appendix A insecure deviation). Consume silently —
+            // emitting a note would be noise since the rendered config
+            // carries exactly the source's intent.
             "no" if tokens.len() >= 3
                 && tokens[1] == "bgp"
-                && tokens[2] == "ebgp-requires-policy" => {}
+                && tokens[2] == "ebgp-requires-policy" =>
+            {
+                out.ebgp_policy_accept_all = true;
+            }
+            // `no bgp enforce-first-as` — the explicit opt-out of the
+            // leftmost-AS check. FRR's default is on, so without this
+            // arm an operator who turned the check off would get the
+            // dialect default back: the opposite of what the source
+            // config says (last line wins, as in FRR).
+            "no" if tokens.len() >= 3
+                && tokens[1] == "bgp"
+                && tokens[2] == "enforce-first-as" =>
+            {
+                out.enforce_first_as = Some(false);
+            }
+            // `no bgp default ipv4-unicast` — FRR turns the implicit IPv4-unicast
+            // activation off for every peer that has no explicit
+            // `neighbor … activate` of its own. lr's per-peer
+            // `default_ipv4_unicast = false` is the same knob, so the
+            // line maps onto a per-peer value in the post-pass at the
+            // end of the parse (the converter's IR cannot express the
+            // global key — the shared emitter diffs against the
+            // zero-default base).
+            "no" if tokens.len() >= 4
+                && tokens[1] == "bgp"
+                && tokens[2] == "default"
+                && tokens[3] == "ipv4-unicast" =>
+            {
+                out.default_ipv4_unicast = Some(false);
+            }
+            // `no bgp network import-check` — FRR originates a
+            // `network` prefix without requiring a matching route in
+            // the RIB. That is lr's own origination behaviour (the
+            // daemon injects every `networks` entry unconditionally),
+            // so the statement is consumed silently: the rendered
+            // config already matches the source's intent.
+            "no" if tokens.len() >= 4
+                && tokens[1] == "bgp"
+                && tokens[2] == "network"
+                && tokens[3] == "import-check" => {}
             "neighbor" if tokens.len() >= 3 => {
                 apply_frr_neighbor(&mut out, &tokens[2..], tokens[1], false, af_ctx.as_deref());
             }
             "no" if tokens.len() >= 4 && tokens[1] == "neighbor" => {
                 apply_frr_neighbor(&mut out, &tokens[3..], tokens[2], true, af_ctx.as_deref());
             }
-            _ => {}
+            // A statement inside a `router …` stanza that no arm
+            // above mapped (`timers bgp …`, `maximum-paths …`,
+            // `distance bgp …`, …) changes routing behaviour in the
+            // source implementation, so it stays visible as an
+            // UNMAPPED note — the converter's documented never-silent
+            // contract. Top-level housekeeping (`hostname`,
+            // `log …`, `line vty`, `service …`, `frr version`,
+            // `end`, …) and interface-block lines outside the OSPF
+            // subset fall through silently: they configure the box,
+            // not the routing, and lr models neither.
+            _ => {
+                if in_router_bgp || in_router_ospf {
+                    let stanza = if in_router_bgp { "bgp" } else { "ospf" };
+                    out.unmapped_global.push(format!(
+                        "{line} — no lr equivalent (FRR router {stanza} directive)"
+                    ));
+                }
+            }
         }
     }
     // A config without a trailing `!` on the last section leaves the
@@ -2447,6 +2639,27 @@ fn translate_frr(text: &str) -> ConfigOut {
     // list (when the route-map is a pure prefix-list allow) or pushes
     // an unmapped note describing what was lost.
     resolve_redistribute_route_maps(&mut out);
+    // `no bgp default ipv4-unicast` — the per-peer post-pass. FRR's
+    // form turns the implicit IPv4-unicast activation off for every
+    // peer without an explicit `neighbor … activate` of its own;
+    // lr's per-peer `default_ipv4_unicast = false` is the same knob.
+    // Applied after the dropped-stub retain so it reaches only peers
+    // that actually convert, and after the parse loop so the
+    // directive's position in the file (before or after the
+    // neighbor lines) cannot matter — FRR applies it per peer at
+    // commit time the same way.
+    if out.default_ipv4_unicast == Some(false) {
+        for peer in &mut out.peers {
+            peer.default_ipv4_unicast.get_or_insert(false);
+        }
+        if out.peers.is_empty() {
+            out.unmapped_global.push(
+                "no bgp default ipv4-unicast — no peer survived the conversion; \
+                 set `default_ipv4_unicast = false` on each peer manually"
+                    .to_string(),
+            );
+        }
+    }
     out
 }
 
@@ -2843,13 +3056,20 @@ fn apply_frr_neighbor(
         "activate" => {
             // IPv4 unicast is active by default in lr (FRR parity).
             // `neighbor ADDR activate` inside `address-family ipv6
-            // unicast` adds the v6 family; a bare activate (router
-            // context or ipv4) changes nothing.
+            // unicast` adds the v6 family; inside `address-family ipv4
+            // unicast` it is the explicit re-activation under `no bgp
+            // default ipv4-unicast` (lr's per-peer
+            // `default_ipv4_unicast` knob); a bare activate (router
+            // context) changes nothing.
             if af == Some("ipv6-unicast") {
                 if let Some(peer) = peer_for_or_create(out, &addr) {
                     if !peer.families.iter().any(|f| f == "ipv6-unicast") {
                         peer.families.push("ipv6-unicast".to_string());
                     }
+                }
+            } else if af == Some("ipv4-unicast") {
+                if let Some(peer) = peer_for_or_create(out, &addr) {
+                    peer.default_ipv4_unicast = Some(true);
                 }
             }
         }
@@ -3257,12 +3477,25 @@ fn to_daemon_config(out: &ConfigOut) -> Result<(DaemonConfig, Vec<String>), Stri
     if !out.networks.is_empty() {
         cfg.networks = out.networks.clone();
     }
-    // BIRD and FRR accept every route a peer sends unless a filter
-    // says otherwise — that is lr's `accept-all` mode (the RFC 8212
-    // insecure deviation the lr daemon does NOT default to). Per-peer
-    // maps, explicit or generated, still apply under accept-all, so
-    // `import none` conversions keep their deny-all behaviour.
-    cfg.ebgp_policy = "accept-all".to_string();
+    // BIRD has no RFC 8212 gate — its BGP imports every route a peer
+    // sends unless a filter says otherwise, so a BIRD conversion runs
+    // lr's `accept-all` mode (the RFC 8212 Appendix A insecure
+    // deviation) or the converted config would silently drop routes
+    // the source accepted. An FRR conversion follows the source's
+    // profile instead: the traditional profile (FRR's default, and
+    // what a config without `frr defaults` runs) keeps the
+    // `bgp ebgp-requires-policy` gate on — exactly lr's own
+    // `rfc8212` default, so no override is emitted — and
+    // `frr defaults datacenter` / `no bgp ebgp-requires-policy`
+    // flips it to `accept-all`. Per-peer maps, explicit or generated,
+    // still apply in either mode, so `import none` conversions keep
+    // their deny-all behaviour and a peer with a route-map in one
+    // direction keeps the other direction's gate, as FRR does (the
+    // import and export policy requirements are enforced
+    // independently, bgpd/bgp_route.c).
+    if out.ebgp_policy_accept_all {
+        cfg.ebgp_policy = "accept-all".to_string();
+    }
     if out.enforce_first_as == Some(true) {
         // Dialect default: FRR runs `bgp enforce-first-as` on, BIRD
         // has no such check. Set only when the source dialect differs
