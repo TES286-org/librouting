@@ -27,6 +27,21 @@
 //! - The number of labels `n` is not encoded explicitly — it is recovered
 //!   by walking the label stack until the S bit is set.
 //!
+//! Withdrawals use a different NLRI form (RFC 8277 §2.4): the label
+//! stack is replaced by a 3-octet Compatibility field that the receiver
+//! ignores, and `Length` counts the 24 compatibility bits plus the
+//! prefix bits:
+//!
+//! ```text
+//! +---------------------------+
+//! |    Length (1 octet)       |
+//! +---------------------------+
+//! |  Compatibility (3 octets) |
+//! +---------------------------+
+//! |   Prefix (variable)       |
+//! +---------------------------+
+//! ```
+//!
 //! When the family also negotiates RFC 7911 Add-Path, every NLRI entry is
 //! prefixed by a 4-octet path identifier (RFC 7911 §4.3), encoded before
 //! the length octet — the same convention as the plain NLRI form.
@@ -34,6 +49,29 @@
 use lr_core::addr::{IpAddr, Prefix};
 use lr_core::nlri::NlriFamily;
 use lr_mpls::{Label, LabelStack};
+
+/// RFC 8277 §2.4: on transmission the Compatibility field SHOULD be
+/// `0x800000`; receivers MUST ignore its value (some RFC 3107
+/// implementations send `0x000000` instead).
+const WITHDRAW_COMPATIBILITY: [u8; 3] = [0x80, 0x00, 0x00];
+
+/// Big-endian prefix octets truncated to the prefix length, with host
+/// bits cleared (RFC 4271 §5.1.3). Shared by the announcement and
+/// withdrawal encoders.
+fn prefix_octets(prefix: &Prefix) -> Vec<u8> {
+    let bits = prefix.prefix_len as usize;
+    let mut octets = match &prefix.addr {
+        IpAddr::V4(b) => b.to_vec(),
+        IpAddr::V6(b) => b.to_vec(),
+    };
+    octets.truncate(bits.div_ceil(8));
+    if !bits.is_multiple_of(8) {
+        if let Some(last) = octets.last_mut() {
+            *last &= 0xffu8 << (8 - bits % 8);
+        }
+    }
+    octets
+}
 
 /// One RFC 8277 labelled NLRI entry: an optional Add-Path identifier, an
 /// MPLS label stack, and the IP prefix it advertises.
@@ -81,22 +119,8 @@ impl LabeledNlri {
             return None;
         }
         let label_bytes = self.label_stack.encode_3octet();
-        let ip_octets = match &self.prefix.addr {
-            IpAddr::V4(b) => b.to_vec(),
-            IpAddr::V6(b) => b.to_vec(),
-        };
+        let ip_bytes = prefix_octets(&self.prefix);
         let ip_len_bits = self.prefix.prefix_len as usize;
-        let ip_octet_count = ip_len_bits.div_ceil(8);
-        let mut ip_bytes = ip_octets;
-        ip_bytes.truncate(ip_octet_count);
-        // Mask the last octet's host bits (defensive — callers should pass
-        // already-normalised prefixes; mirrors mp_nlri.rs).
-        if !ip_len_bits.is_multiple_of(8) {
-            if let Some(last) = ip_bytes.last_mut() {
-                let mask = 0xffu8 << (8 - ip_len_bits % 8);
-                *last &= mask;
-            }
-        }
         // Length octet = label-stack bits + prefix bits.
         let total_bits = (label_bytes.len() * 8) + ip_len_bits;
         if total_bits > u8::MAX as usize {
@@ -113,9 +137,13 @@ impl LabeledNlri {
         Some(out)
     }
 
-    /// Decode one entry from the front of `bytes`, returning the parsed
-    /// entry and the number of bytes consumed. Returns `None` on any
-    /// framing error.
+    /// Decode one MP_REACH announcement entry from the front of
+    /// `bytes`, returning the parsed entry and the number of bytes
+    /// consumed. Returns `None` on any framing error.
+    ///
+    /// This is the labelled NLRI form of RFC 8277 §2.2/§3; MP_UNREACH
+    /// withdrawals use the distinct §2.4 form and go through
+    /// [`decode_mp_unreach`] instead.
     ///
     /// `family` selects the IP prefix width (AFI=1 → 4-octet, AFI=2 →
     /// 16-octet). `add_path` toggles the RFC 7911 path-id prefix.
@@ -287,12 +315,30 @@ pub fn encode_mp_reach(
     out
 }
 
-/// Build the MP_UNREACH_NLRI attribute value for a labelled family.
+/// Build the MP_UNREACH_NLRI attribute value for a labelled family
+/// (RFC 8277 §2.4). Each entry contributes `[path-id] | Length |
+/// Compatibility (3 octets) | Prefix`; the entry's label stack is not
+/// encoded because a withdrawal identifies the binding by prefix only.
+/// Entries whose prefix length cannot fit the one-octet Length are
+/// skipped (they cannot form a valid withdrawal).
 pub fn encode_mp_unreach(family: NlriFamily, entries: &[LabeledNlri], add_path: bool) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(&family.afi.to_be_bytes());
     out.push(family.safi);
-    out.extend_from_slice(&encode_list(entries, add_path));
+    for entry in entries {
+        let prefix = prefix_octets(&entry.prefix);
+        // Length covers the 24 compatibility bits plus the prefix.
+        let total_bits = 24 + entry.prefix.prefix_len as usize;
+        if total_bits > u8::MAX as usize {
+            continue;
+        }
+        if add_path {
+            out.extend_from_slice(&entry.path_id.to_be_bytes());
+        }
+        out.push(total_bits as u8);
+        out.extend_from_slice(&WITHDRAW_COMPATIBILITY);
+        out.extend_from_slice(&prefix);
+    }
     out
 }
 
@@ -325,7 +371,11 @@ pub fn decode_mp_reach(
     Some((family, next_hop, entries))
 }
 
-/// Parse the MP_UNREACH_NLRI attribute value for a labelled family.
+/// Parse the MP_UNREACH_NLRI attribute value for a labelled family
+/// (RFC 8277 §2.4). The 3-octet Compatibility field is ignored on
+/// reception, whatever its value (`0x800000`, `0x000000`, or an
+/// RFC 3107 label); the returned entries carry an empty label stack
+/// because a withdrawal has no label field.
 pub fn decode_mp_unreach(b: &[u8], add_path: bool) -> Option<(NlriFamily, Vec<LabeledNlri>)> {
     if b.len() < 3 {
         return None;
@@ -336,8 +386,90 @@ pub fn decode_mp_unreach(b: &[u8], add_path: bool) -> Option<(NlriFamily, Vec<La
     if !family.is_labeled_unicast() {
         return None;
     }
-    let entries = decode_list(family, &b[3..], add_path)?;
-    Some((family, entries))
+    let mut out = Vec::new();
+    let mut i = 3;
+    while i < b.len() {
+        let (entry, consumed) = decode_withdraw_entry(family, &b[i..], add_path)?;
+        if consumed == 0 {
+            return None;
+        }
+        i += consumed;
+        out.push(entry);
+    }
+    Some((family, out))
+}
+
+/// Decode one RFC 8277 §2.4 withdrawal entry: `[path-id] | Length |
+/// Compatibility (3 octets) | Prefix`. The Compatibility bytes are
+/// skipped without inspection.
+fn decode_withdraw_entry(
+    family: NlriFamily,
+    bytes: &[u8],
+    add_path: bool,
+) -> Option<(LabeledNlri, usize)> {
+    let mut i = 0;
+    let path_id = if add_path {
+        if bytes.len() < 4 {
+            return None;
+        }
+        let id = u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+        i += 4;
+        id
+    } else {
+        0
+    };
+    if i >= bytes.len() {
+        return None;
+    }
+    let total_bits = bytes[i] as usize;
+    i += 1;
+    // The Compatibility field is mandatory: a Length below its 24
+    // bits cannot describe a withdrawal NLRI.
+    if total_bits < 24 {
+        return None;
+    }
+    let total_octets = total_bits.div_ceil(8);
+    if i + total_octets > bytes.len() {
+        return None;
+    }
+    // RFC 8277 §2.4: "Upon reception, the value of the Compatibility
+    // field MUST be ignored."
+    i += WITHDRAW_COMPATIBILITY.len();
+    let ip_bits = total_bits - 24;
+    if ip_bits > 32 && family.is_ipv4() {
+        return None;
+    }
+    if ip_bits > 128 && family.is_ipv6() {
+        return None;
+    }
+    let ip_octet_count = ip_bits.div_ceil(8);
+    let prefix = match family.afi {
+        1 => {
+            let mut a = [0u8; 4];
+            if ip_octet_count > 4 {
+                return None;
+            }
+            a[..ip_octet_count].copy_from_slice(&bytes[i..i + ip_octet_count]);
+            Prefix::new_v4(a, ip_bits as u8)
+        }
+        2 => {
+            let mut a = [0u8; 16];
+            if ip_octet_count > 16 {
+                return None;
+            }
+            a[..ip_octet_count].copy_from_slice(&bytes[i..i + ip_octet_count]);
+            Prefix::new_v6(a, ip_bits as u8)
+        }
+        _ => return None,
+    };
+    Some((
+        LabeledNlri {
+            path_id,
+            label_stack: LabelStack::new(),
+            prefix,
+        },
+        i + ip_octet_count,
+    ))
 }
 
 /// Same next-hop decoding rules as plain MP-BGP, restricted to the

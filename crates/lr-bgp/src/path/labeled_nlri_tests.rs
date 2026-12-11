@@ -167,21 +167,86 @@ fn mp_reach_ipv4_labelled_roundtrip() {
 
 #[test]
 fn mp_unreach_ipv4_labelled_roundtrip() {
+    // RFC 8277 §2.4: Length | Compatibility (3 octets) | Prefix. The
+    // withdrawal identifies the binding by prefix; no label stack is
+    // present, and the Compatibility field is ignored on reception.
     let family = NlriFamily::IPV4_LABELED_UNICAST;
     let entries = vec![
-        LabeledNlri::new(
-            LabelStack::from_labels([Label::new_value(100)]),
-            Prefix::new_v4([203, 0, 113, 0], 24),
-        ),
-        LabeledNlri::new(
-            LabelStack::from_labels([Label::new_value(200)]),
-            Prefix::new_v4([198, 51, 100, 0], 24),
-        ),
+        LabeledNlri::with_path_id(0, LabelStack::new(), Prefix::new_v4([203, 0, 113, 0], 24)),
+        LabeledNlri::with_path_id(0, LabelStack::new(), Prefix::new_v4([198, 51, 100, 0], 24)),
     ];
     let enc = encode_mp_unreach(family, &entries, false);
+    assert_eq!(
+        enc,
+        vec![
+            0, 1, 4, // AFI 1, SAFI 4
+            48, 0x80, 0, 0, 203, 0, 113, // Length = 24 + 24
+            48, 0x80, 0, 0, 198, 51, 100,
+        ]
+    );
     let (dec_fam, dec_entries) = decode_mp_unreach(&enc, false).unwrap();
     assert_eq!(dec_fam, family);
     assert_eq!(dec_entries, entries);
+    assert!(dec_entries.iter().all(|e| e.label_stack.is_empty()));
+}
+
+#[test]
+fn mp_unreach_ignores_compatibility_field() {
+    // RFC 8277 §2.4: the receiver MUST ignore the Compatibility value.
+    // Both the RFC 3107 `0x000000` form and an arbitrary legacy label
+    // are accepted.
+    let family = NlriFamily::IPV4_LABELED_UNICAST;
+    for compatibility in [[0x00, 0x00, 0x00], [0x00, 0x00, 0x64], [0xff, 0xff, 0xff]] {
+        let bytes = vec![
+            0,
+            1,
+            4, // AFI 1, SAFI 4
+            48,
+            compatibility[0],
+            compatibility[1],
+            compatibility[2],
+            203,
+            0,
+            113,
+        ];
+        let (dec_fam, entries) = decode_mp_unreach(&bytes, false).unwrap();
+        assert_eq!(dec_fam, family);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].prefix, Prefix::new_v4([203, 0, 113, 0], 24));
+        assert!(entries[0].label_stack.is_empty());
+    }
+}
+
+#[test]
+fn mp_unreach_add_path_roundtrip() {
+    let family = NlriFamily::IPV4_LABELED_UNICAST;
+    let entries = vec![LabeledNlri::with_path_id(
+        0xdead_beef,
+        LabelStack::new(),
+        Prefix::new_v4([10, 0, 0, 0], 8),
+    )];
+    let enc = encode_mp_unreach(family, &entries, true);
+    // path-id precedes the Length octet.
+    assert_eq!(&enc[3..7], &0xdead_beefu32.to_be_bytes());
+    assert_eq!(enc[7], 32); // 24 compatibility bits + /8
+    let (dec_fam, dec_entries) = decode_mp_unreach(&enc, true).unwrap();
+    assert_eq!(dec_fam, family);
+    assert_eq!(dec_entries, entries);
+}
+
+#[test]
+fn mp_unreach_rejects_length_below_compatibility() {
+    // Length 23 cannot cover the mandatory 3-octet Compatibility field.
+    let bytes = vec![0, 1, 4, 23, 0, 0, 0, 203, 0, 113];
+    assert!(decode_mp_unreach(&bytes, false).is_none());
+}
+
+#[test]
+fn mp_unreach_rejects_truncated_prefix() {
+    // Length claims 48 bits (24 compatibility + 24 prefix), but the
+    // prefix bytes are missing.
+    let bytes = vec![0, 1, 4, 48, 0x80, 0, 0, 203];
+    assert!(decode_mp_unreach(&bytes, false).is_none());
 }
 
 #[test]

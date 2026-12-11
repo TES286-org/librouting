@@ -1992,9 +1992,10 @@ impl BgpPeer {
 
         // --- MP_UNREACH_NLRI withdrawals (RFC 4760 + RFC 8277) ---
         // The plain MP_UNREACH decoder assumes NLRI is `<plen><prefix>`;
-        // RFC 8277 labelled NLRI is `<plen><labels><prefix>`. Dispatch on
-        // the family read from the first 3 bytes of the attribute value so
-        // labelled families go through the labelled decoder only. A
+        // an RFC 8277 withdrawal is `<plen><compatibility><prefix>` and
+        // carries no label stack (§2.4). Dispatch on the family read from
+        // the first 3 bytes of the attribute value so labelled families
+        // go through the labelled decoder only. A
         // framing failure — an attribute shorter than its AFI/SAFI header,
         // or IPv4/IPv6 NLRI entries that do not parse — leaves the NLRI
         // unlocatable, so the session resets (RFC 7606 §5.3); a family the
