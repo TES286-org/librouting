@@ -362,11 +362,12 @@ longer has a divergence to report).
 
 The s390x and ppc64le native builds and tests move from the per-push
 CI workflow to the Nightly workflow's new `ibm-pz-native` matrix, on
-the IBM Power-Z App runner labels `ubuntu-26.04-s390x` and
-`ubuntu-26.04-ppc64le-p10`. The arrangement is the onboarding
-agreement with the Power-Z service: one daily pass covering the day's
-commits instead of a run per push, keeping the shared runner capacity
-usable. ppc64le gains native execution (build, clippy, nextest,
+the IBM Power-Z App runner labels `ubuntu-26.04-s390x`,
+`ubuntu-26.04-ppc64le` (POWER9) and `ubuntu-26.04-ppc64le-p10`
+(POWER10). The arrangement is the onboarding agreement with the
+Power-Z service: one daily pass covering the day's commits instead of
+a run per push, keeping the shared runner capacity usable. ppc64le
+gains native execution (build, clippy, nextest,
 doctests and the two lr-vs-lr loopback interop labs) for the first
 time; s390x keeps the same coverage shape it had per-push. The
 per-push `cross` matrix entries for both architectures stay in ci.yml

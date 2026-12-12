@@ -23,7 +23,7 @@ Six per-push CI jobs run lab scripts, plus one nightly job:
 | `macos-interop` | CI | macOS | `two_daemon.sh`, `labeled_unicast.sh`, `bgp_kernel_install.sh` |
 | `windows-bird-interop` | CI | Windows | `bird_wsl.sh` |
 | `riscv-native` | CI | Ubuntu 24.04 on RISC-V (`ubuntu-24.04-riscv`, RISE Project) | `two_daemon.sh`, `labeled_unicast.sh` |
-| `ibm-pz-native` | Nightly | IBM Power-Z App (`ubuntu-26.04-s390x`, `ubuntu-26.04-ppc64le-p10`) | `two_daemon.sh`, `labeled_unicast.sh` |
+| `ibm-pz-native` | Nightly | IBM Power-Z App (`ubuntu-26.04-s390x`, `ubuntu-26.04-ppc64le`, `ubuntu-26.04-ppc64le-p10`) | `two_daemon.sh`, `labeled_unicast.sh` |
 
 The `riscv-native` and `ibm-pz-native` jobs run the same two lr-vs-lr
 loopback labs as the Windows and macOS interop jobs — a deliberately
