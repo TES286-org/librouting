@@ -4880,6 +4880,13 @@ impl DefaultRouter {
                     // and cleared on `reset()`, so it cleanly
                     // distinguishes the NOTIFICATION path from the
                     // hold-timer / transport-close / ManualStop paths.
+                    // A NOTIFICATION the FSM itself sent names the
+                    // remaining deliberate closes: its RFC 4271 §4.5
+                    // error code classifies the cause (a hold-timer
+                    // expiry, a malformed UPDATE the codec rejected)
+                    // and its Data field carries the diagnostic the
+                    // operator would otherwise need a packet capture
+                    // to read.
                     let cause = match self.sessions.get(&session) {
                         Some(SessionState::Bgp { peer, .. }) if peer.bfd_down_teardown() => {
                             SessionErrorKind::BfdDown
@@ -4894,8 +4901,44 @@ impl DefaultRouter {
                         _ if self.administrative_close.contains(&session) => {
                             SessionErrorKind::Manual
                         }
+                        Some(SessionState::Bgp { peer, .. }) => {
+                            match peer.last_sent_notification() {
+                                // Hold Timer Expired (code 4): the
+                                // FSM's own timer armed the NOTIFICATION.
+                                Some(n) if n.code == 4 => SessionErrorKind::HoldTimerExpired,
+                                // Message Header (1) / Open (2) /
+                                // Update (3) errors: the peer's bytes
+                                // could not be parsed — the codec
+                                // rejected them.
+                                Some(n) if matches!(n.code, 1..=3) => SessionErrorKind::ParseError,
+                                // Every other sent NOTIFICATION (a
+                                // Cease the router asked for, an FSM
+                                // error) keeps the generic bucket.
+                                Some(_) => SessionErrorKind::Other,
+                                None => SessionErrorKind::Other,
+                            }
+                        }
                         _ => SessionErrorKind::Other,
                     };
+                    // RFC 7606 §6 asks that a session-resetting defect
+                    // be logged naming the cause. The NOTIFICATION the
+                    // FSM queued carries it — surface the codes and the
+                    // diagnostic Data field so the operator sees the
+                    // same text the peer received.
+                    if let Some(SessionState::Bgp { peer, .. }) = self.sessions.get(&session) {
+                        if let Some(n) = peer.last_sent_notification() {
+                            let diag = if n.reason.is_empty() {
+                                String::new()
+                            } else {
+                                format!(": {}", n.reason)
+                            };
+                            self.pending_events.push(RouterEvent::Log(format!(
+                                "session {session} closed by a NOTIFICATION sent to the peer \
+                                 (error {}/{}){diag}",
+                                n.code, n.subcode
+                            )));
+                        }
+                    }
                     if let Some(SessionState::Bgp { stats, .. }) = self.sessions.get_mut(&session) {
                         stats.record_error(cause, self.now_ms);
                     }

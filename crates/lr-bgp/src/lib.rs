@@ -57,7 +57,7 @@ pub use error::{
     BgpUpdateErrorSubcode,
 };
 pub use extensions::bfd_strict_mode::BfdState;
-pub use fsm::{BgpAction, BgpEvent, BgpPeer, BgpState, PeerMessageStats};
+pub use fsm::{BgpAction, BgpEvent, BgpPeer, BgpState, PeerMessageStats, SentNotification};
 pub use message::{BgpHeader, BgpMessage, BgpMessageType};
 pub use peer::{MaxPrefixAction, NextHopPolicy, PathsLimitAction, PeerConfig};
 pub use roa::{RoaBuildError, RoaEntry, RoaError, RoaState, RoaTable, RoaTableBuilder};

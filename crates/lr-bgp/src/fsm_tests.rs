@@ -683,6 +683,51 @@ fn malformed_update_produces_notification_and_closes() {
     assert_eq!(out[20], 1, "subcode = Malformed Attribute List");
 }
 
+/// The NOTIFICATION the FSM sends on a fatal UPDATE is latched with
+/// its codes and diagnostic so the close paths can classify the
+/// teardown and log the cause without reading the wire. A session
+/// reset (the next incarnation) clears the latch.
+#[test]
+fn fatal_update_latches_the_sent_notification() {
+    let (mut a, _b) = make_peer_pair();
+    a.step(BgpEvent::ManualStart);
+    a.step(BgpEvent::TransportOpen);
+    a.step(BgpEvent::Message(crate::message::BgpMessage::Open(
+        crate::message::Open::new(Asn(64513), 30, RouterId::from_v4([10, 0, 0, 2])),
+    )));
+    a.step(BgpEvent::Message(crate::message::BgpMessage::Keepalive(
+        crate::message::keepalive::Keepalive,
+    )));
+    assert!(a.is_established());
+    assert!(a.last_sent_notification().is_none());
+
+    // An MP_REACH_NLRI whose next-hop length runs past the attribute
+    // (RFC 7606 §5.3 framing error) resets the session with a
+    // Malformed Attribute List NOTIFICATION.
+    let mut u = Update::new();
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags::new().set_optional(true),
+        AttrType::MpReachNlri,
+        vec![0x00, 0x02, 0x01, 200], // nh_len 200 > attribute body
+    ));
+    let actions = a.step(BgpEvent::Message(BgpMessage::Update(u)));
+    assert!(actions.iter().any(|x| matches!(x, BgpAction::Close)));
+    let n = a
+        .last_sent_notification()
+        .expect("the NOTIFICATION is latched");
+    assert_eq!(n.code, 3, "UPDATE Message Error");
+    assert_eq!(n.subcode, 1, "Malformed Attribute List");
+    assert!(
+        n.reason.contains("MP_REACH_NLRI"),
+        "the diagnostic names the defect: {}",
+        n.reason
+    );
+
+    // The next incarnation starts with a clean latch.
+    a.reset();
+    assert!(a.last_sent_notification().is_none());
+}
+
 /// `PeerMessageStats` counts every message at the wire boundary:
 /// the establishment handshake books one OPEN + one KEEPALIVE per
 /// direction, and a received NOTIFICATION books on the receiving

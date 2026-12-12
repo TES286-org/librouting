@@ -57,7 +57,12 @@ let actions = peer.feed_bytes(&inbound)?;  // Vec<BgpAction>
 arm/cancel a timer, install or withdraw a route, close); `feed_bytes`
 takes `&[u8]` and returns `Result<Vec<BgpAction>, ParseError>`.
 `peer.state()`, `peer.is_established()` and `peer.message_stats()` are
-the observable state.
+the observable state. `peer.last_sent_notification()` reports the
+NOTIFICATION the FSM last queued — the RFC 4271 §4.5 error code,
+subcode and the diagnostic text from the Data field — so an
+embedder can classify a close the FSM initiated (a malformed UPDATE,
+a hold-timer expiry) without reading the wire; `DefaultRouter`
+surfaces it as the session's `last_error` kind and a log line.
 
 Topology roles come from `PeerConfig`:
 
