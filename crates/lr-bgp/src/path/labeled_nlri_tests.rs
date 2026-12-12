@@ -20,6 +20,24 @@ fn ipv4_single_label_roundtrip() {
     assert_eq!(consumed, enc.len());
 }
 
+/// RFC 8277 §2.2: the 3-bit Rsrv field SHOULD be zero on transmission
+/// and MUST be ignored on reception. A peer that sets it must not have
+/// those bits interpreted as an RFC 3032 Traffic Class.
+#[test]
+fn decode_ignores_the_rsrv_bits() {
+    // Length 48, label value 100 with Rsrv=0b111 and S=1:
+    // 100 = 0x00064 → 0x00, 0x06, 0x40 | (7 << 1) | 1 = 0x4f.
+    let bytes = vec![48u8, 0x00, 0x06, 0x4f, 203, 0, 113];
+    let (dec, consumed) =
+        LabeledNlri::decode(NlriFamily::IPV4_LABELED_UNICAST, &bytes, false).unwrap();
+    assert_eq!(consumed, bytes.len());
+    assert_eq!(dec.label_stack.labels().len(), 1);
+    let label = &dec.label_stack.labels()[0];
+    assert_eq!(label.value, 100);
+    assert_eq!(label.tc, 0, "Rsrv bits are not a traffic class");
+    assert_eq!(dec.prefix, Prefix::new_v4([203, 0, 113, 0], 24));
+}
+
 #[test]
 fn ipv4_two_label_roundtrip() {
     // 3-octet NLRI form does not carry TTL — decode produces TTL=0.
