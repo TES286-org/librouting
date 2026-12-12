@@ -162,6 +162,13 @@ impl DurationHistogram {
             );
         }
         let count = self.count();
+        // The `+Inf` bucket closes the series: its value equals
+        // `_count`, which is how `histogram_quantile` and tools like
+        // `promtool check metrics` verify the cumulative buckets add
+        // up. Samples above the highest finite bound (they exist —
+        // `record` counts them in `count`/`sum` but no finite bucket)
+        // land here.
+        let _ = writeln!(out, "{metric}_bucket{open}le=\"+Inf\"}} {count}");
         let sum = self.sum_ns.load(std::sync::atomic::Ordering::Relaxed);
         let _ = writeln!(out, "{metric}_sum{labels} {}", format_secs(sum));
         let _ = writeln!(out, "{metric}_count{labels} {count}");

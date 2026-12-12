@@ -17,7 +17,8 @@ fn histogram_buckets_are_cumulative() {
     let mut out = String::new();
     h.render(&mut out, "test_hist", "{direction=\"import\"}");
     let lines: Vec<&str> = out.lines().collect();
-    assert_eq!(lines.len(), DurationHistogram::BOUNDS.len() + 2);
+    // 16 finite buckets + the +Inf bucket + _sum + _count.
+    assert_eq!(lines.len(), DurationHistogram::BOUNDS.len() + 3);
     // Bucket values strictly non-decreasing.
     let mut prev = 0u64;
     for (i, line) in lines.iter().enumerate() {
@@ -27,22 +28,32 @@ fn histogram_buckets_are_cumulative() {
             prev = value;
         }
     }
-    // The last bucket (10 ms) holds every in-bounds observation;
-    // _count additionally includes the out-of-bounds one.
+    // The last finite bucket (10 ms) holds every in-bounds
+    // observation; the +Inf bucket additionally includes the
+    // out-of-bounds one and must equal `_count` — the invariant
+    // `histogram_quantile` and `promtool check metrics` rely on.
     let last_bucket: u64 = lines[DurationHistogram::BOUNDS.len() - 1]
         .rsplit(' ')
         .next()
         .unwrap()
         .parse()
         .unwrap();
-    let count: u64 = lines[DurationHistogram::BOUNDS.len() + 1]
+    assert_eq!(last_bucket, DurationHistogram::BOUNDS.len() as u64);
+    let inf_line = lines[DurationHistogram::BOUNDS.len()];
+    assert!(
+        inf_line.contains("le=\"+Inf\""),
+        "the +Inf bucket line must follow the finite buckets: {inf_line}"
+    );
+    let inf_bucket: u64 = inf_line.rsplit(' ').next().unwrap().parse().unwrap();
+    let count: u64 = lines[DurationHistogram::BOUNDS.len() + 2]
         .rsplit(' ')
         .next()
         .unwrap()
         .parse()
         .unwrap();
-    assert_eq!(last_bucket, DurationHistogram::BOUNDS.len() as u64);
+    assert_eq!(inf_bucket, DurationHistogram::BOUNDS.len() as u64 + 1);
     assert_eq!(count, DurationHistogram::BOUNDS.len() as u64 + 1);
+    assert_eq!(inf_bucket, count, "+Inf bucket must equal _count");
     // `_count` == count() helper.
     assert_eq!(h.count(), count);
     // A bucket label renders with the comma join: the first line
@@ -81,30 +92,42 @@ fn registry_renders_prometheus_block() {
             "# HELP lr_filter_eval_duration_seconds Filter DSL evaluation latency, by direction and filter name."
         );
     assert_eq!(lines[1], "# TYPE lr_filter_eval_duration_seconds histogram");
-    // First series block: 16 buckets + sum + count.
+    // First series block: 16 finite buckets + the +Inf bucket + sum
+    // + count.
     assert!(lines[2].contains("direction=\"import\""));
     assert!(lines[2].contains("filter=\"in-filter\""));
     assert!(lines[2].contains("le=\"0.000000100\""));
+    let inf = 2 + DurationHistogram::BOUNDS.len();
+    assert!(
+        lines[inf].contains("le=\"+Inf\""),
+        "series closes with the +Inf bucket: {}",
+        lines[inf]
+    );
     assert_eq!(
-            lines[2 + DurationHistogram::BOUNDS.len()],
+            lines[inf + 1],
             "lr_filter_eval_duration_seconds_sum{direction=\"import\",filter=\"in-filter\"} 0.000000120"
         );
     assert_eq!(
-        lines[3 + DurationHistogram::BOUNDS.len()],
+        lines[inf + 2],
         "lr_filter_eval_duration_seconds_count{direction=\"import\",filter=\"in-filter\"} 1"
     );
+    // The +Inf bucket equals the count.
+    assert_eq!(lines[inf].rsplit(' ').next().unwrap(), "1");
     // Second series.
-    let second = 4 + DurationHistogram::BOUNDS.len();
+    let second = inf + 3;
     assert!(lines[second].contains("direction=\"export\""));
     assert!(lines[second].contains("filter=\"out-filter\""));
+    let second_inf = second + DurationHistogram::BOUNDS.len();
+    assert!(lines[second_inf].contains("le=\"+Inf\""));
     assert_eq!(
-            lines[second + DurationHistogram::BOUNDS.len()],
+            lines[second_inf + 1],
             "lr_filter_eval_duration_seconds_sum{direction=\"export\",filter=\"out-filter\"} 0.000000720"
         );
     assert_eq!(
-        lines[second + DurationHistogram::BOUNDS.len() + 1],
+        lines[second_inf + 2],
         "lr_filter_eval_duration_seconds_count{direction=\"export\",filter=\"out-filter\"} 2"
     );
+    assert_eq!(lines[second_inf].rsplit(' ').next().unwrap(), "2");
 }
 
 /// An empty registry renders nothing (the metric block is omitted
