@@ -1238,6 +1238,17 @@ pub(crate) struct DaemonConfig {
     /// equivalents are `protocol = "bgp,ospf"` and
     /// `protocols = ["bgp", "ospf"]`. See [`DaemonConfig::protocol_set`].
     pub protocol: String,
+    /// Whether any *frontend* spelled the protocol key: the CLI
+    /// `--protocol` flags, the TOML `protocol`/`protocols` keys or
+    /// the DSL `protocol`/`protocols` statements. When the operator
+    /// spelled nothing, [`DaemonConfig::protocol_set`] infers the set
+    /// from the configured engine content instead of running the
+    /// historical bgp-only default (a Babel-only file runs the Babel
+    /// engine its interfaces name, not a BGP daemon that ignores
+    /// them). Assigning `protocol` directly on the struct (test
+    /// harnesses, reload seeds, the translator's redistribute pass)
+    /// does not count as spelling: only the load paths set this.
+    pub protocol_explicit: bool,
     /// Babel multicast group address (default: ff02::1:6).
     pub babel_group: Option<String>,
     /// Babel local port (default: 6696).
@@ -2052,11 +2063,20 @@ impl DaemonConfig {
         self.listen_addrs.first().map(String::as_str)
     }
 
-    /// The protocol set this daemon runs (rc.3): the comma-separated
+    /// The protocol set this daemon runs (rc.3). When the operator
+    /// spelled the protocol key on any frontend
+    /// ([`Self::protocol_explicit`]), the comma-separated
     /// [`Self::protocol`] string splits into an order-preserving,
-    /// duplicate-free list of names. At least one name always comes
-    /// out (an empty or all-comma value falls back to `bgp`, matching
-    /// the historical default).
+    /// duplicate-free list of names. When nothing was spelled, the
+    /// set is inferred from the configured engine content — the
+    /// tables a config wires name the engines that consume them, so
+    /// a Babel-only file runs the Babel engine (no BGP daemon that
+    /// ignores its interfaces and demands a router-id Babel does not
+    /// need), an OSPF-only file runs OSPF, and a file that wires both
+    /// BGP peers and Babel interfaces runs the multi-protocol
+    /// supervisor. Either way at least one name always comes out (a
+    /// config with no engine content keeps the historical `bgp`
+    /// default — a bare `lr-daemon` is a BGP daemon).
     ///
     /// Combinations run in one process through the multi-protocol
     /// supervisor (`bgp,ospf`, `bgp,babel`, `ospf,babel`, …); a single
@@ -2064,6 +2084,12 @@ impl DaemonConfig {
     /// is fail-closed and lives with the dispatcher so every entry
     /// point (CLI, TOML, reload diagnostics) shares one message.
     pub fn protocol_set(&self) -> Vec<String> {
+        if !self.protocol_explicit {
+            let inferred = self.inferred_protocol_set();
+            if !inferred.is_empty() {
+                return inferred;
+            }
+        }
         let mut set: Vec<String> = Vec::new();
         for name in self
             .protocol
@@ -2077,6 +2103,40 @@ impl DaemonConfig {
         }
         if set.is_empty() {
             set.push("bgp".to_string());
+        }
+        set
+    }
+
+    /// The engines the *configured content* names, in dispatcher
+    /// order. This is the inference half of [`Self::protocol_set`]:
+    /// every marker below is a table whose only consumer is the named
+    /// engine, and the fields are read after the peer-template merge
+    /// in `finalize` (every consumer of `protocol_set` runs
+    /// post-merge). An explicit protocol key suppresses the
+    /// inference entirely.
+    fn inferred_protocol_set(&self) -> Vec<String> {
+        let mut set: Vec<String> = Vec::new();
+        // BGP: a session surface (peers, a listen address, the legacy
+        // single-peer address) or an origination table; a spelled
+        // local/peer AS declares the same intent on its own.
+        let bgp = !self.peers.is_empty()
+            || self.peer_addr.is_some()
+            || !self.listen_addrs.is_empty()
+            || !self.networks.is_empty()
+            || !self.labeled_networks.is_empty()
+            || self.local_as != 0
+            || self.peer_as != 0;
+        if bgp {
+            set.push("bgp".to_string());
+        }
+        if !self.ospf_areas.is_empty() || !self.ospf_interfaces.is_empty() {
+            set.push("ospf".to_string());
+        }
+        if !self.babel_interfaces.is_empty() {
+            set.push("babel".to_string());
+        }
+        if !self.ldp_interfaces.is_empty() || !self.ldp_targeted.is_empty() {
+            set.push("ldp".to_string());
         }
         set
     }
@@ -2138,6 +2198,7 @@ impl DaemonConfig {
         self.finalize_redistribution()?;
         self.finalize_aggregates()?;
         self.finalize_network_route_maps()?;
+        self.finalize_policy_references()?;
         self.finalize_shutdown()?;
         self.finalize_paths_limit()?;
         self.finalize_exchange_plane()?;
@@ -2608,6 +2669,14 @@ impl DaemonConfig {
                     "[[redistribute]] {source} -> {target} declared twice (duplicate pipe)"
                 ));
             }
+            // The daemon parses each `allow` entry as a CIDR prefix
+            // when it wires the pipe; parsing it here puts the same
+            // diagnostic on the `config check` path.
+            for text in &spec.allow {
+                if text.parse::<lr_core::addr::Prefix>().is_err() {
+                    return Err(format!("[[redistribute]] bad allow prefix '{text}'"));
+                }
+            }
         }
         Ok(())
     }
@@ -2683,6 +2752,105 @@ impl DaemonConfig {
                 return Err(format!(
                     "[[bgp.network_route_map]] {prefix_text} route-map \
                      '{route_map_name}' declared twice (duplicate)"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// The cross-section name references the daemon resolves when it
+    /// wires its live policy (`daemon_policy.rs`): route-map entries
+    /// name their match lists, peers name their import/export
+    /// route-maps and their import/export filters, and the Babel
+    /// import/export surfaces name their filters. Running the check
+    /// inside `finalize` puts it on every load path — `config check`,
+    /// startup and reload — so a typo'd name fails at the source with
+    /// the same sentence the daemon's own startup resolution reports,
+    /// instead of sailing through the check and killing the boot
+    /// (the kernel export filter and the per-network route-maps are
+    /// validated by their own finalize steps above).
+    fn finalize_policy_references(&mut self) -> Result<(), String> {
+        let prefix_lists: std::collections::BTreeSet<&str> =
+            self.prefix_lists.iter().map(|s| s.name.as_str()).collect();
+        let as_path_lists: std::collections::BTreeSet<&str> =
+            self.as_path_lists.iter().map(|s| s.name.as_str()).collect();
+        let community_lists: std::collections::BTreeSet<&str> = self
+            .community_lists
+            .iter()
+            .map(|s| s.name.as_str())
+            .collect();
+        let route_maps: std::collections::BTreeSet<&str> =
+            self.route_maps.iter().map(|s| s.name.as_str()).collect();
+        // `finalize_filters` has run: every filter carries a
+        // non-empty, unique name.
+        let declared_filters: std::collections::BTreeSet<&str> = self
+            .filters
+            .iter()
+            .filter_map(|s| s.name.as_deref())
+            .collect();
+        for map in &self.route_maps {
+            if let Some(name) = &map.match_prefix {
+                if !prefix_lists.contains(name.as_str()) {
+                    return Err(format!(
+                        "route-map '{}': unknown prefix-list '{name}'",
+                        map.name
+                    ));
+                }
+            }
+            if let Some(name) = &map.match_as_path {
+                if !as_path_lists.contains(name.as_str()) {
+                    return Err(format!(
+                        "route-map '{}': unknown as-path-list '{name}'",
+                        map.name
+                    ));
+                }
+            }
+            if let Some(name) = &map.match_community {
+                if !community_lists.contains(name.as_str()) {
+                    return Err(format!(
+                        "route-map '{}': unknown community-list '{name}'",
+                        map.name
+                    ));
+                }
+            }
+        }
+        for peer in &self.peers {
+            if let Some(name) = &peer.import {
+                if !route_maps.contains(name.as_str()) {
+                    return Err(format!("peer {}: unknown route-map '{name}'", peer.label()));
+                }
+            }
+            if let Some(name) = &peer.export {
+                if !route_maps.contains(name.as_str()) {
+                    return Err(format!("peer {}: unknown route-map '{name}'", peer.label()));
+                }
+            }
+            if let Some(name) = &peer.import_filter {
+                if !declared_filters.contains(name.as_str()) {
+                    return Err(format!("peer {}: unknown filter '{name}'", peer.label()));
+                }
+            }
+            if let Some(name) = &peer.export_filter {
+                if !declared_filters.contains(name.as_str()) {
+                    return Err(format!("peer {}: unknown filter '{name}'", peer.label()));
+                }
+            }
+        }
+        // The same sentence `compile_named_filter` reports at startup
+        // (owner "babel"), declared list included — the check and the
+        // boot failure read identically.
+        for name in [&self.babel_import_filter, &self.babel_export_filter]
+            .into_iter()
+            .flatten()
+        {
+            if !declared_filters.contains(name.as_str()) {
+                return Err(format!(
+                    "babel: unknown filter '{name}' (declared filters: {})",
+                    declared_filters
+                        .iter()
+                        .copied()
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 ));
             }
         }
@@ -2891,6 +3059,20 @@ impl DaemonConfig {
     /// grammar BIRD uses (`*`, `?`, `\`); the actual interface
     /// matching happens at daemon startup in `run_babel_daemon`.
     fn finalize_babel_interfaces(&mut self) -> Result<(), String> {
+        // The OSPF and LDP finalize gates warn when their tables are
+        // present but their engine is not in the protocol set (the
+        // tables are silently ignored otherwise). Babel owes the same
+        // contract: with the content inference in `protocol_set` this
+        // fires only when the operator *spelled* a set that leaves the
+        // babel engine out — the warning names the choice, and the
+        // validation below skips content the daemon will never read.
+        if !self.babel_interfaces.is_empty() && !self.runs_protocol("babel") {
+            self.warnings.push(format!(
+                "Babel tables present but the protocol set is '{}' (ignored)",
+                self.protocol
+            ));
+            return Ok(());
+        }
         for iface in &self.babel_interfaces {
             let Some(name) = iface.name.as_deref() else {
                 return Err("[[babel.interface]] without 'name'".to_string());
@@ -4843,7 +5025,10 @@ pub(crate) fn apply_config_key(
         // (`protocols = ["bgp", "ospf"]`). Like every other
         // overlapping key they override the CLI value. Names are
         // validated fail-closed by the dispatcher, not here, so
-        // the reload diagnostics name the same error.
+        // the reload diagnostics name the same error. Spelling the
+        // key on any frontend also suppresses the content
+        // inference in `protocol_set` (the operator picked, the
+        // content does not).
         "protocol" => {
             if value.is_empty() {
                 return Err(format!(
@@ -4852,6 +5037,7 @@ pub(crate) fn apply_config_key(
                 ));
             }
             cfg.protocol = value.to_string();
+            cfg.protocol_explicit = true;
         }
         "protocols" => {
             let list = parse_str_array(value);
@@ -4862,6 +5048,7 @@ pub(crate) fn apply_config_key(
                 ));
             }
             cfg.protocol = list.join(",");
+            cfg.protocol_explicit = true;
         }
         "user" => cfg.user = Some(value.to_string()),
         "group" => cfg.group = Some(value.to_string()),
@@ -7871,6 +8058,26 @@ pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
                 cfg.logging.file = Some(args[i + 1].clone());
                 i += 2;
             }
+            // The value flags an operator most plausibly ends a
+            // command line with: their guarded arms above consumed
+            // the `--flag value` form, so reaching a bare spelling
+            // means the flag is the LAST argument — its value is
+            // missing. Without these arms the fallthrough reported a
+            // *known* flag as "unknown arg", which sent the operator
+            // looking for a flag-name typo instead of the missing
+            // value.
+            "--config" => {
+                eprintln!("--config needs a value (a configuration file path)");
+                return Err(ExitCode::from(2));
+            }
+            "--config-dialect" => {
+                eprintln!("--config-dialect needs a value (lr | toml | bird | frr)");
+                return Err(ExitCode::from(2));
+            }
+            "--protocol" => {
+                eprintln!("--protocol needs a value (bgp | babel | ospf | bmp | ldp)");
+                return Err(ExitCode::from(2));
+            }
             "-h" | "--help" => {
                 return Err(ExitCode::SUCCESS);
             }
@@ -7882,6 +8089,9 @@ pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
     }
     if !protocol_flags.is_empty() {
         cfg.protocol = protocol_flags.join(",");
+        // The operator spelled the set on the command line: the
+        // config file's engine content no longer infers anything.
+        cfg.protocol_explicit = true;
     }
     if let Some(path) = config_path {
         // Dialect resolution: `--config-dialect` forces an

@@ -336,6 +336,11 @@ fn reload_ldp_binds(
     // default-identity config and `finalize` would refuse the
     // reload for a field the file never mentions.
     fresh.protocol = identity.protocol.clone();
+    // The running speaker picked its protocol set at startup (the CLI
+    // flag); the reload file's own tables must not re-infer the set
+    // from content — the daemon's choice stands exactly like the
+    // other seeded identity fields.
+    fresh.protocol_explicit = true;
     fresh.router_id = identity.router_id.clone();
     fresh.local_as = identity.local_as;
     if let Err(e) = crate::daemon_config::load_config_file(path, forced, &mut fresh) {

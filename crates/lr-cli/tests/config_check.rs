@@ -273,3 +273,148 @@ fn typoed_numeric_value_fails_the_check() {
     );
     let _ = std::fs::remove_file(&path);
 }
+
+/// A Babel-only file without a `protocol` key reports the babel
+/// engine and needs no router-id: the protocol set follows the
+/// configured content, so the check names the engine the file
+/// actually wires (it used to report `protocols: bgp` and demand the
+/// router-id the Babel engine does not need — RFC 8966 §3.3 derives
+/// its router-id from the local address).
+#[test]
+fn babel_only_file_reports_the_babel_engine_and_needs_no_router_id() {
+    let path = fixture(
+        "babel-only",
+        "[[babel.interface]]\n\
+         name = \"eth0\"\n\
+         hello_interval_ms = 4000\n",
+    );
+    let (code, stdout, stderr) = check(&["config", "check", path.to_str().unwrap()]);
+    assert_eq!(code, 0, "stderr: {stderr}");
+    assert!(stdout.contains("OK (dialect toml)"), "stdout: {stdout}");
+    assert!(stdout.contains("protocols: babel"), "stdout: {stdout}");
+    assert!(stdout.contains("babel: 1 interfaces"), "stdout: {stdout}");
+    assert!(
+        stdout.contains("warnings: 0"),
+        "stdout: {stdout} — the Babel-only file carries no router-id warning"
+    );
+    let _ = std::fs::remove_file(&path);
+
+    // The same file with a spelled `protocol = "bgp"` keeps the
+    // operator's choice: the babel tables are warned about, not
+    // silently re-interpreted.
+    let path = fixture(
+        "babel-spelled",
+        "protocol = \"bgp\"\n\
+         [bgp]\n\
+         router_id = \"10.0.0.1\"\n\
+         local_as = 64512\n\
+         [[babel.interface]]\n\
+         name = \"eth0\"\n",
+    );
+    let (code, stdout, stderr) = check(&["config", "check", path.to_str().unwrap()]);
+    assert_eq!(code, 0, "stderr: {stderr}");
+    assert!(stdout.contains("protocols: bgp"), "stdout: {stdout}");
+    assert!(
+        stdout.contains("Babel tables present but the protocol set"),
+        "stdout: {stdout}"
+    );
+    let _ = std::fs::remove_file(&path);
+}
+
+/// The policy-name references the daemon resolves at startup
+/// (`daemon_policy.rs`): a typo'd filter, route-map or match-list
+/// name fails the check with the same sentence the daemon's own
+/// wiring reports. Before the finalize gate these sailed through the
+/// check and killed the boot — the "check passes, daemon refuses"
+/// gap.
+#[test]
+fn policy_name_references_fail_the_check() {
+    // A peer naming a filter the file does not declare.
+    let path = fixture(
+        "policy-filter",
+        "[bgp]\n\
+         local_as = 64512\n\
+         peer_as = 64513\n\
+         router_id = \"10.0.0.1\"\n\n\
+         [[peer]]\n\
+         remote = \"192.0.2.2:179\"\n\
+         import_filter = \"does-not-exist\"\n",
+    );
+    let (code, _stdout, stderr) = check(&["config", "check", path.to_str().unwrap()]);
+    assert_eq!(code, 1);
+    assert!(
+        stderr.contains("unknown filter 'does-not-exist'"),
+        "stderr: {stderr}"
+    );
+    let _ = std::fs::remove_file(&path);
+
+    // A peer naming a route-map the file does not declare.
+    let path = fixture(
+        "policy-map",
+        "[bgp]\n\
+         local_as = 64512\n\
+         peer_as = 64513\n\
+         router_id = \"10.0.0.1\"\n\n\
+         [[peer]]\n\
+         remote = \"192.0.2.2:179\"\n\
+         import = \"no-such-map\"\n",
+    );
+    let (code, _stdout, stderr) = check(&["config", "check", path.to_str().unwrap()]);
+    assert_eq!(code, 1);
+    assert!(
+        stderr.contains("unknown route-map 'no-such-map'"),
+        "stderr: {stderr}"
+    );
+    let _ = std::fs::remove_file(&path);
+
+    // A route-map entry naming a prefix-list the file does not
+    // declare.
+    let path = fixture(
+        "policy-list",
+        "[bgp]\n\
+         local_as = 64512\n\
+         peer_as = 64513\n\
+         router_id = \"10.0.0.1\"\n\n\
+         [[route-map]]\n\
+         name = \"broken\"\n\
+         entry = 10\n\
+         match_prefix = \"no-such-list\"\n\
+         permit = true\n",
+    );
+    let (code, _stdout, stderr) = check(&["config", "check", path.to_str().unwrap()]);
+    assert_eq!(code, 1);
+    assert!(
+        stderr.contains("unknown prefix-list 'no-such-list'"),
+        "stderr: {stderr}"
+    );
+    let _ = std::fs::remove_file(&path);
+
+    // A declared reference passes: the same three shapes with the
+    // names present.
+    let path = fixture(
+        "policy-good",
+        "[bgp]\n\
+         local_as = 64512\n\
+         peer_as = 64513\n\
+         router_id = \"10.0.0.1\"\n\n\
+         [[filter]]\n\
+         name = \"in\"\n\
+         body = \"accept;\"\n\n\
+         [[prefix-list]]\n\
+         name = \"customer\"\n\
+         prefix = \"203.0.113.0/24\"\n\n\
+         [[route-map]]\n\
+         name = \"to-customer\"\n\
+         entry = 10\n\
+         match_prefix = \"customer\"\n\
+         permit = true\n\n\
+         [[peer]]\n\
+         remote = \"192.0.2.2:179\"\n\
+         import = \"to-customer\"\n\
+         import_filter = \"in\"\n",
+    );
+    let (code, stdout, stderr) = check(&["config", "check", path.to_str().unwrap()]);
+    assert_eq!(code, 0, "stderr: {stderr}");
+    assert!(stdout.contains("OK (dialect toml)"), "stdout: {stdout}");
+    let _ = std::fs::remove_file(&path);
+}

@@ -94,7 +94,10 @@ fn collect_cases() -> Vec<Case> {
 /// loadable" contract. OSPF cases load with `protocol "ospf"` (the
 /// OSPF tables are validated, not warned about); everything else
 /// loads as the default BGP protocol (Babel interface tables are
-/// tolerated as data under any protocol).
+/// data the BGP daemon warns about but tolerates). The seed marks
+/// the choice as spelled — an operator picked the set the way the
+/// harness does, and a spelled set keeps the content inference out
+/// of the loop.
 fn roundtrip(dsl: &str) {
     let mut cfg = DaemonConfig::with_defaults();
     cfg.protocol = if dsl.contains("\nospf {") {
@@ -102,6 +105,7 @@ fn roundtrip(dsl: &str) {
     } else {
         "bgp".to_string()
     };
+    cfg.protocol_explicit = true;
     // The speaker identity a daemon would hold from its flags: corpus
     // fixtures carry policy, not identity, and `finalize` requires a
     // router-id for every non-babel engine (a local AS for bgp) —

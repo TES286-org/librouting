@@ -11,6 +11,9 @@ fn render(out: super::ConfigOut) -> String {
 fn roundtrip(dsl: &str) -> DaemonConfig {
     let mut cfg = DaemonConfig::with_defaults();
     cfg.protocol = "bgp".to_string();
+    // The seed marks the choice as spelled, exactly as an operator
+    // picking the set would.
+    cfg.protocol_explicit = true;
     // The speaker identity a daemon would hold from its flags: the
     // translated snippets under test carry policy, not identity, and
     // `finalize` requires a non-empty router-id / local AS for the
@@ -28,6 +31,7 @@ fn roundtrip(dsl: &str) -> DaemonConfig {
 fn roundtrip_ospf(dsl: &str) -> DaemonConfig {
     let mut cfg = DaemonConfig::with_defaults();
     cfg.protocol = "ospf".to_string();
+    cfg.protocol_explicit = true;
     cfg.router_id = "192.0.2.254".to_string();
     // A redistribution target makes the converter emit a multi-engine
     // protocol set ("bgp,ospf"), which overrides the seed above and
@@ -807,9 +811,9 @@ protocol bgp uplink {
     assert_eq!(wg.name.as_deref(), Some("wg*"));
     assert_eq!(wg.kind, None);
     assert_eq!(wg.next_hop_ipv4.as_deref(), Some("192.0.2.1"));
-    // lr runs one protocol per daemon instance — the converter
-    // says so instead of silently switching the protocol key.
-    assert!(dsl.contains("lr runs one protocol per daemon instance"));
+    // The converter names the carry-over and the content inference
+    // instead of silently switching the protocol key.
+    assert!(dsl.contains("infers the protocol set from its content"));
 }
 
 #[test]
@@ -1025,9 +1029,9 @@ protocol bgp p1 {
     let eth2 = &cfg.ospf_interfaces[2];
     assert_eq!(eth2.name.as_deref(), Some("eth2"));
     assert_eq!(eth2.area, Some(1));
-    // The converter says so instead of silently switching the
-    // protocol key — same shape as the Babel note.
-    assert!(dsl.contains("lr runs one protocol per daemon instance"));
+    // The converter names the carry-over and the content inference —
+    // same shape as the Babel note.
+    assert!(dsl.contains("infers the protocol set from its content"));
 }
 
 #[test]
