@@ -6186,13 +6186,10 @@ fn run_bmp_collector(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
             })
             .expect("spawn ticker thread");
     }
-    listener
-        .set_nonblocking(true)
-        .map_err(|e| {
-            log_error!(Component::Bmp, "listener nonblocking: {e}");
-            ExitCode::from(1)
-        })
-        .unwrap();
+    if let Err(e) = listener.set_nonblocking(true) {
+        log_error!(Component::Bmp, "listener nonblocking: {e}");
+        return ExitCode::from(1);
+    }
     while running.load(Ordering::Relaxed) {
         dispatch_signals(&runtime);
         match listener.accept() {
