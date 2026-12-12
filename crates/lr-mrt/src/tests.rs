@@ -461,6 +461,28 @@ fn unknown_record_types_pass_through() {
     assert!(matches!(next, MrtRecord::Unknown { .. }));
 }
 
+/// A record whose header frames correctly but whose body fails to
+/// decode is consumed, so the reader reaches the following record
+/// instead of retrying the defect forever.
+#[test]
+fn malformed_record_body_does_not_wedge_the_reader() {
+    let valid = encode_peer_index_table(1, 5, "", &[]).unwrap();
+    let mut wire = Vec::new();
+    wire.extend_from_slice(&0u32.to_be_bytes()); // timestamp
+    wire.extend_from_slice(&msg_type::BGP4MP.to_be_bytes());
+    wire.extend_from_slice(&bgp4mp_subtype::MESSAGE_AS4.to_be_bytes());
+    wire.extend_from_slice(&0u32.to_be_bytes()); // zero-length body: malformed
+    wire.extend_from_slice(&valid);
+    let mut reader = MrtReader::new();
+    reader.feed(&wire);
+    assert!(reader.next_record().is_err());
+    assert!(matches!(
+        reader.next_record().unwrap(),
+        Some(MrtRecord::PeerIndexTable(_))
+    ));
+    assert!(reader.next_record().unwrap().is_none());
+}
+
 #[test]
 fn truncated_input_is_partial() {
     let wire = encode_peer_index_table(1, 5, "", &[]).unwrap();

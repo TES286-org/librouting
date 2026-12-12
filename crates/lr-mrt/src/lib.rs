@@ -306,9 +306,13 @@ impl MrtReader {
         if buf.len() < HEADER_LEN + length {
             return Ok(None);
         }
-        let record = decode_record(&buf[..HEADER_LEN + length])?;
+        // Consume the framed record even when its body fails to decode:
+        // the header gave a valid length, so the next record starts
+        // after it. Leaving the cursor in place would retry the same
+        // malformed record forever.
+        let record = decode_record(&buf[..HEADER_LEN + length]);
         self.start += HEADER_LEN + length;
-        Ok(Some(record))
+        record.map(Some)
     }
 
     /// Feed `bytes` and try to decode the next complete record.
