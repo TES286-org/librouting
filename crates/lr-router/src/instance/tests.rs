@@ -8327,3 +8327,106 @@ fn soft_reconfig_outbound_reapplies_the_egress_policy() {
     c.feed_input(c_a, &re).unwrap();
     assert_eq!(c.rib_len(), 1, "C holds the route again");
 }
+
+// ===== FRR `neighbor X next-hop-self [force]` / BIRD `next hop self` =====
+
+/// The SessionConfig policy rides `add_session` into the advertise
+/// path: an iBGP neighbor configured `next_hop_self` receives an
+/// eBGP-learned route with the speaker's own address as NEXT_HOP,
+/// while the same topology without the policy preserves the eBGP
+/// gateway (RFC 4271 §10). The e2e wiring (daemon `build_session_config`)
+/// resolves the per-peer bits; this test pins the router-side half.
+#[test]
+fn next_hop_self_policy_flips_the_ibgp_egress_next_hop() {
+    // Two speakers, three sessions: B —A (eBGP), A —C (iBGP,
+    // next_hop_self), A —D (iBGP, default policy).
+    let mut a = DefaultRouter::new();
+    let mut b = DefaultRouter::new();
+    let mut c = DefaultRouter::new();
+    let mut d = DefaultRouter::new();
+    let ha = a
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]))
+                .with_mrai_ms(0)
+                .with_graceful_restart(0)
+                .with_local_address(IpAddr::V4([192, 0, 2, 1])),
+        )
+        .unwrap();
+    let hb = b
+        .add_session(
+            SessionConfig::bgp(Asn(64513), Asn(64512), RouterId::from_v4([10, 0, 0, 2]))
+                .with_mrai_ms(0)
+                .with_graceful_restart(0)
+                .with_local_address(IpAddr::V4([192, 0, 2, 2])),
+        )
+        .unwrap();
+    let hc = a
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64512), RouterId::from_v4([10, 0, 0, 1]))
+                .with_mrai_ms(0)
+                .with_graceful_restart(0)
+                .with_local_address(IpAddr::V4([192, 0, 2, 1]))
+                .with_next_hop_policy(lr_bgp::NextHopPolicy::SelfAddress),
+        )
+        .unwrap();
+    let hd = a
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64512), RouterId::from_v4([10, 0, 0, 1]))
+                .with_mrai_ms(0)
+                .with_graceful_restart(0)
+                .with_local_address(IpAddr::V4([192, 0, 2, 1])),
+        )
+        .unwrap();
+    let hc_peer = c
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64512), RouterId::from_v4([10, 0, 0, 3]))
+                .with_mrai_ms(0)
+                .with_graceful_restart(0)
+                .with_local_address(IpAddr::V4([192, 0, 2, 3])),
+        )
+        .unwrap();
+    let hd_peer = d
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64512), RouterId::from_v4([10, 0, 0, 4]))
+                .with_mrai_ms(0)
+                .with_graceful_restart(0)
+                .with_local_address(IpAddr::V4([192, 0, 2, 4])),
+        )
+        .unwrap();
+    establish(&mut a, ha, &mut b, hb);
+    establish(&mut a, hc, &mut c, hc_peer);
+    establish(&mut a, hd, &mut d, hd_peer);
+    // Drain the End-of-RIB residue so the assertions see only the
+    // route under test.
+    let _ = a.drain_output(hc);
+    let _ = a.drain_output(hd);
+
+    // B advertises an eBGP route with its own address as next hop.
+    let p = Prefix::new_v4([203, 0, 113, 0], 24);
+    b.originate(p, Some(IpAddr::V4([192, 0, 2, 2])));
+    let adv = b.drain_output(hb);
+    assert!(!adv.is_empty());
+    a.feed_input(ha, &adv).unwrap();
+    let _ = a.drain_output(ha);
+
+    // C (next_hop_self) sees the speaker's address; D (default)
+    // keeps the eBGP gateway.
+    let to_c = a.drain_output(hc);
+    assert!(
+        !to_c.is_empty(),
+        "the next_hop_self session carries the route"
+    );
+    assert!(
+        to_c.windows(4).any(|w| w == [192, 0, 2, 1]),
+        "C's UPDATE carries the speaker's own address (192.0.2.1) as next hop"
+    );
+    let to_d = a.drain_output(hd);
+    assert!(
+        !to_d.is_empty(),
+        "the default-policy session carries the route"
+    );
+    assert!(
+        to_d.windows(4).any(|w| w == [192, 0, 2, 2]),
+        "D's UPDATE keeps the eBGP gateway (192.0.2.2) as next hop"
+    );
+}

@@ -394,6 +394,47 @@ func (r *Router) SetLocalAddress(session uint64, addr []byte) error {
         return nil
 }
 
+// NextHopPolicy is the per-session NEXT_HOP egress policy: FRR
+// `neighbor X next-hop-self [force]` / BIRD `next hop self` /
+// `next hop keep`, layered over the topological role's RFC 4271
+// default. The zero value is the role-based default.
+type NextHopPolicy uint8
+
+const (
+        // NextHopRole is the RFC 4271 §5.1.3/§10 default: the local
+        // address toward an external peer when one is configured, the
+        // received NEXT_HOP preserved toward an internal one.
+        NextHopRole NextHopPolicy = 0
+        // NextHopSelfAddress is FRR `neighbor X next-hop-self` / BIRD
+        // `next hop self`: the local address for every route except an
+        // iBGP-learned route advertised to an internal peer (FRR's
+        // `ibgp_to_ibgp` exception).
+        NextHopSelfAddress NextHopPolicy = 1
+        // NextHopForce is FRR `neighbor X next-hop-self force`: the
+        // local address even for iBGP-learned routes (reflection).
+        NextHopForce NextHopPolicy = 2
+        // NextHopPreserve is FRR `neighbor X attribute-unchanged
+        // next-hop` / BIRD `next hop keep`: the received NEXT_HOP
+        // survives even toward an external peer.
+        NextHopPreserve NextHopPolicy = 3
+)
+
+// SetNextHopPolicy sets the per-session NEXT_HOP egress policy (FRR
+// `neighbor X next-hop-self [force]` / BIRD `next hop self` /
+// `next hop keep`). Must be called before StartSession; unknown
+// handles or already-established sessions return an error.
+func (r *Router) SetNextHopPolicy(session uint64, policy NextHopPolicy) error {
+        rc := C.lr_router_set_next_hop_policy(
+                r.ptr,
+                C.uint64_t(session),
+                C.uint8_t(policy),
+        )
+        if rc != 0 {
+                return fmt.Errorf("lr_router_set_next_hop_policy: %s (rc=%d)", LastError(), int(rc))
+        }
+        return nil
+}
+
 // SetDefaultIPv4Unicast configures FRR `bgp default ipv4-unicast`
 // (W2.1) for one BGP session. When `enabled` is true (the default),
 // IPv4 unicast is implicitly active even when SetMpFamilies did not

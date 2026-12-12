@@ -1620,3 +1620,189 @@ fn community_egress_permits_matches_the_advertise_gate() {
     assert!(ibgp.community_egress_permits(&no_export));
     assert!(ibgp.community_egress_permits(&no_export_subconfed));
 }
+
+// ===== FRR `neighbor X next-hop-self [force]` / BIRD `next hop self` =====
+
+/// The default policy: an iBGP neighbor keeps the received NEXT_HOP
+/// (RFC 4271 §10) — the control the next_hop_self tests below flip.
+#[test]
+fn ibgp_default_policy_preserves_the_received_next_hop() {
+    let mut cfg = PeerConfig::new(Asn(64512), Asn(64512), RouterId::from_v4([10, 0, 0, 1]));
+    cfg.local_address = Some(IpAddr::V4([192, 0, 2, 1]));
+    let mut peer = established_peer(cfg);
+    // proto 0: eBGP-learned route; iBGP egress preserves NEXT_HOP.
+    let route = bgp_route(&[64500], [192, 0, 2, 9], [203, 0, 113, 0], 24, 0);
+    assert!(peer.advertise(&route));
+    let bytes = peer.drain_outgoing();
+    let mut dec = crate::codec::BgpCodec::new();
+    let mut r = lr_core::buf::ReadBuf::new(&bytes);
+    match dec.decode(&mut r) {
+        Ok(Some(BgpMessage::Update(u))) => {
+            assert_eq!(
+                u.attributes.next_hop().map(|n| n.to_ip()),
+                Some(IpAddr::V4([192, 0, 2, 9])),
+                "Role policy preserves the eBGP gateway toward iBGP"
+            );
+        }
+        _ => panic!("UPDATE did not decode"),
+    }
+}
+
+/// FRR `neighbor X next-hop-self` / BIRD `next hop self`: an iBGP
+/// neighbor receiving an eBGP-learned route gets our own address as
+/// NEXT_HOP, so the IGP does not have to carry the eBGP gateway.
+#[test]
+fn next_hop_self_rewrites_ebgp_learned_route_to_ibgp_peer() {
+    let mut cfg = PeerConfig::new(Asn(64512), Asn(64512), RouterId::from_v4([10, 0, 0, 1]));
+    cfg.local_address = Some(IpAddr::V4([192, 0, 2, 1]));
+    cfg.next_hop_policy = crate::peer::NextHopPolicy::SelfAddress;
+    let mut peer = established_peer(cfg);
+    let route = bgp_route(&[64500], [192, 0, 2, 9], [203, 0, 113, 0], 24, 0);
+    assert!(peer.advertise(&route));
+    let bytes = peer.drain_outgoing();
+    let mut dec = crate::codec::BgpCodec::new();
+    let mut r = lr_core::buf::ReadBuf::new(&bytes);
+    match dec.decode(&mut r) {
+        Ok(Some(BgpMessage::Update(u))) => {
+            assert_eq!(
+                u.attributes.next_hop().map(|n| n.to_ip()),
+                Some(IpAddr::V4([192, 0, 2, 1])),
+                "next_hop_self rewrites the eBGP-learned route to our address"
+            );
+        }
+        _ => panic!("UPDATE did not decode"),
+    }
+}
+
+/// FRR's plain `next-hop-self` keeps the originator's NEXT_HOP for a
+/// reflected route (`ibgp_to_ibgp`): an RR client receiving an
+/// iBGP-learned route keeps that route's NEXT_HOP.
+#[test]
+fn next_hop_self_preserves_a_reflected_route() {
+    let mut cfg = PeerConfig::new(Asn(64512), Asn(64512), RouterId::from_v4([10, 0, 0, 1]));
+    cfg.local_address = Some(IpAddr::V4([192, 0, 2, 1]));
+    cfg.route_reflector_client = true;
+    cfg.route_reflector.enabled = true;
+    cfg.next_hop_policy = crate::peer::NextHopPolicy::SelfAddress;
+    let mut peer = established_peer(cfg);
+    // proto 1: iBGP-learned; the RR-client reflection rule admits it.
+    let route = bgp_route(&[64500], [192, 0, 2, 9], [203, 0, 113, 0], 24, 1);
+    assert!(peer.advertise(&route));
+    let bytes = peer.drain_outgoing();
+    let mut dec = crate::codec::BgpCodec::new();
+    let mut r = lr_core::buf::ReadBuf::new(&bytes);
+    match dec.decode(&mut r) {
+        Ok(Some(BgpMessage::Update(u))) => {
+            assert_eq!(
+                u.attributes.next_hop().map(|n| n.to_ip()),
+                Some(IpAddr::V4([192, 0, 2, 9])),
+                "plain next_hop_self keeps the reflected route's next hop (FRR ibgp_to_ibgp)"
+            );
+        }
+        _ => panic!("UPDATE did not decode"),
+    }
+}
+
+/// FRR `neighbor X next-hop-self force`: the reflection exception is
+/// lifted — even an iBGP-learned route is re-pointed at our address.
+#[test]
+fn next_hop_self_force_rewrites_a_reflected_route() {
+    let mut cfg = PeerConfig::new(Asn(64512), Asn(64512), RouterId::from_v4([10, 0, 0, 1]));
+    cfg.local_address = Some(IpAddr::V4([192, 0, 2, 1]));
+    cfg.route_reflector_client = true;
+    cfg.route_reflector.enabled = true;
+    cfg.next_hop_policy = crate::peer::NextHopPolicy::Force;
+    let mut peer = established_peer(cfg);
+    let route = bgp_route(&[64500], [192, 0, 2, 9], [203, 0, 113, 0], 24, 1);
+    assert!(peer.advertise(&route));
+    let bytes = peer.drain_outgoing();
+    let mut dec = crate::codec::BgpCodec::new();
+    let mut r = lr_core::buf::ReadBuf::new(&bytes);
+    match dec.decode(&mut r) {
+        Ok(Some(BgpMessage::Update(u))) => {
+            assert_eq!(
+                u.attributes.next_hop().map(|n| n.to_ip()),
+                Some(IpAddr::V4([192, 0, 2, 1])),
+                "force rewrites even the reflected route's next hop"
+            );
+        }
+        _ => panic!("UPDATE did not decode"),
+    }
+}
+
+/// BIRD `next hop keep` / FRR `neighbor X attribute-unchanged
+/// next-hop`: even an eBGP neighbor keeps the received NEXT_HOP (the
+/// route-server / third-party next-hop posture).
+#[test]
+fn next_hop_preserve_keeps_the_received_next_hop_toward_ebgp() {
+    let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    cfg.local_address = Some(IpAddr::V4([192, 0, 2, 1]));
+    cfg.next_hop_policy = crate::peer::NextHopPolicy::Preserve;
+    let mut peer = established_peer(cfg);
+    let route = bgp_route(&[64500], [192, 0, 2, 9], [203, 0, 113, 0], 24, 0);
+    assert!(peer.advertise(&route));
+    let bytes = peer.drain_outgoing();
+    let mut dec = crate::codec::BgpCodec::new();
+    let mut r = lr_core::buf::ReadBuf::new(&bytes);
+    match dec.decode(&mut r) {
+        Ok(Some(BgpMessage::Update(u))) => {
+            assert_eq!(
+                u.attributes.next_hop().map(|n| n.to_ip()),
+                Some(IpAddr::V4([192, 0, 2, 9])),
+                "preserve keeps the received next hop even toward eBGP"
+            );
+        }
+        _ => panic!("UPDATE did not decode"),
+    }
+}
+
+/// A locally originated route with no NEXT_HOP still gets ours
+/// synthesized under every policy (RFC 4271 §6.3: the UPDATE without
+/// the attribute is discarded by the peer) — preserve narrows the
+/// rewrite, not the mandatory attribute.
+#[test]
+fn locally_originated_route_keeps_its_synthesized_next_hop_under_preserve() {
+    let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    cfg.local_address = Some(IpAddr::V4([192, 0, 2, 1]));
+    cfg.next_hop_policy = crate::peer::NextHopPolicy::Preserve;
+    let mut peer = established_peer(cfg);
+    let mut attrs = PathAttributes::new();
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::Origin,
+        vec![0],
+    ));
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::AsPath,
+        AsPath::from_sequence([]).encode_4(),
+    ));
+    let route = Route {
+        key: RouteKey::new(
+            Prefix::new_v4([203, 0, 113, 0], 24),
+            NlriFamily::IPV4_UNICAST,
+        ),
+        origin: RouteOrigin { proto: 2, peer: 0 },
+        protocol: Protocol::Bgp,
+        preference: Preference::new(20, 0),
+        next_hop: None,
+        attributes: attrs.into(),
+        age_ms: 0,
+        path_id: 0,
+        tag: None,
+    };
+    assert!(peer.advertise(&route));
+    let bytes = peer.drain_outgoing();
+    let mut dec = crate::codec::BgpCodec::new();
+    let mut r = lr_core::buf::ReadBuf::new(&bytes);
+    match dec.decode(&mut r) {
+        Ok(Some(BgpMessage::Update(u))) => {
+            assert_eq!(
+                u.attributes.next_hop().map(|n| n.to_ip()),
+                Some(IpAddr::V4([192, 0, 2, 1])),
+                "the mandatory NEXT_HOP attribute is still synthesized"
+            );
+        }
+        _ => panic!("UPDATE did not decode"),
+    }
+}

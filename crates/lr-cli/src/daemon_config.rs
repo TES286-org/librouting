@@ -68,6 +68,24 @@ pub(crate) struct PeerSpec {
     pub local_address: Option<String>,
     /// IPv6 source address for IPv6 NLRI / RFC 5549 ENH egress.
     pub local_address_v6: Option<String>,
+    /// FRR `neighbor X next-hop-self` / BIRD `next hop self`: the
+    /// per-peer next-hop-self bit. `None` inherits the router-wide
+    /// `[bgp] next_hop_self` (off). Combined with
+    /// [`next_hop_self_force`](Self::next_hop_self_force) into
+    /// `lr_bgp::NextHopPolicy` at session-build time.
+    pub next_hop_self: Option<bool>,
+    /// FRR `neighbor X next-hop-self force`: rewrite the NEXT_HOP to
+    /// the local address even for iBGP-learned routes advertised to an
+    /// internal peer (route reflection). `None` inherits the
+    /// router-wide `[bgp] next_hop_self_force` (off). Has no effect
+    /// unless next-hop-self is on.
+    pub next_hop_self_force: Option<bool>,
+    /// BIRD `next hop keep` / FRR `neighbor X attribute-unchanged
+    /// next-hop`: preserve the received NEXT_HOP even toward an
+    /// external peer. `None` inherits the router-wide
+    /// `[bgp] next_hop_preserve` (off). Mutually exclusive with
+    /// next-hop-self (finalize fails closed on the combination).
+    pub next_hop_preserve: Option<bool>,
     /// RFC 2385 TCP MD5 shared secret.
     pub md5_key: Option<String>,
     /// RFC 5925 TCP-AO keys as `id:secret` pairs.
@@ -1322,6 +1340,24 @@ pub(crate) struct DaemonConfig {
     /// default (FRR's default; the cost is duplicate RIB memory per
     /// peer). Per-peer overrides via `[peer] soft_reconfig_inbound`.
     pub soft_reconfig_inbound: bool,
+    /// FRR `neighbor X next-hop-self` / BIRD `next hop self`:
+    /// router-wide default for the per-peer `next_hop_self` knob.
+    /// When on, every BGP session advertises the local address as
+    /// NEXT_HOP (except iBGP-learned routes toward an internal peer,
+    /// FRR's `ibgp_to_ibgp` exception — force covers those). Off by
+    /// default. Per-peer overrides via `[[peer]] next_hop_self`.
+    pub next_hop_self: bool,
+    /// FRR `neighbor X next-hop-self force`: router-wide default for
+    /// the per-peer `next_hop_self_force` knob — the local address as
+    /// NEXT_HOP even for iBGP-learned routes (route reflection). Off
+    /// by default; no effect unless next-hop-self is on.
+    pub next_hop_self_force: bool,
+    /// BIRD `next hop keep` / FRR `neighbor X attribute-unchanged
+    /// next-hop`: router-wide default for the per-peer
+    /// `next_hop_preserve` knob — the received NEXT_HOP survives even
+    /// toward an external peer. Off by default. Mutually exclusive
+    /// with next-hop-self (finalize fails closed on the combination).
+    pub next_hop_preserve: bool,
     /// RFC 4456 §10 route-reflector cluster id (router-wide). When
     /// `Some("A.B.C.D")` the local speaker identifies as a route
     /// reflector with the given 4-byte cluster id, the value is
@@ -1949,6 +1985,9 @@ impl DaemonConfig {
             default_ipv4_unicast: true,
             allow_local_as: 0,
             soft_reconfig_inbound: false,
+            next_hop_self: false,
+            next_hop_self_force: false,
+            next_hop_preserve: false,
             exchange_plane: false,
             exchange_plane_keys: Vec::new(),
             exchange_plane_policy_role: "unset".to_string(),
@@ -2103,7 +2142,55 @@ impl DaemonConfig {
         self.finalize_paths_limit()?;
         self.finalize_exchange_plane()?;
         self.finalize_hold_time()?;
+        self.finalize_next_hop_policy()?;
         self.finalize_speaker_identity()?;
+        Ok(())
+    }
+
+    /// The NEXT_HOP egress knobs are one policy, not three: preserve
+    /// contradicts next-hop-self (one asks the daemon to rewrite the
+    /// NEXT_HOP everywhere, the other to never rewrite it), and
+    /// `next_hop_self_force` without `next_hop_self` is dead weight
+    /// the operator cannot see. Resolve the combination per peer (the
+    /// template merge above has run), fail closed on contradictions,
+    /// and reject the force bit that has nothing to force. The router
+    /// globals are checked first so an inherited peer reports the
+    /// effective source of the conflict.
+    fn finalize_next_hop_policy(&mut self) -> Result<(), String> {
+        if self.next_hop_preserve && self.next_hop_self {
+            return Err(
+                "[bgp] next_hop_preserve and next_hop_self contradict each other \
+                 (one preserves the received NEXT_HOP, the other rewrites it to the \
+                 local address); set only one"
+                    .to_string(),
+            );
+        }
+        if self.next_hop_self_force && !self.next_hop_self {
+            return Err(
+                "[bgp] next_hop_self_force without next_hop_self has no effect; \
+                 set next_hop_self too"
+                    .to_string(),
+            );
+        }
+        for peer in &self.peers {
+            let self_ = peer.next_hop_self.unwrap_or(self.next_hop_self);
+            let force = peer.next_hop_self_force.unwrap_or(self.next_hop_self_force);
+            let preserve = peer.next_hop_preserve.unwrap_or(self.next_hop_preserve);
+            let label = peer.label();
+            if preserve && self_ {
+                return Err(format!(
+                    "peer {label}: next_hop_preserve and next_hop_self contradict each other \
+                     (one preserves the received NEXT_HOP, the other rewrites it to the \
+                     local address); set only one"
+                ));
+            }
+            if force && !self_ {
+                return Err(format!(
+                    "peer {label}: next_hop_self_force without next_hop_self has no effect; \
+                     set next_hop_self too"
+                ));
+            }
+        }
         Ok(())
     }
 
@@ -3518,6 +3605,9 @@ fn merge_spec(over: &mut PeerSpec, base: &PeerSpec) {
     opt(&mut over.llgr_max_stale_time, &base.llgr_max_stale_time);
     opt(&mut over.local_address, &base.local_address);
     opt(&mut over.local_address_v6, &base.local_address_v6);
+    opt(&mut over.next_hop_self, &base.next_hop_self);
+    opt(&mut over.next_hop_self_force, &base.next_hop_self_force);
+    opt(&mut over.next_hop_preserve, &base.next_hop_preserve);
     opt(&mut over.md5_key, &base.md5_key);
     if over.tcp_ao_keys.is_none() {
         over.tcp_ao_keys = base.tcp_ao_keys.clone();
@@ -4711,6 +4801,15 @@ pub(crate) fn apply_config_key(
         }
         "bgp.soft_reconfig_inbound" => {
             cfg.soft_reconfig_inbound = parse_bool_line("bgp.soft_reconfig_inbound", value, lineno)?
+        }
+        "bgp.next_hop_self" => {
+            cfg.next_hop_self = parse_bool_line("bgp.next_hop_self", value, lineno)?
+        }
+        "bgp.next_hop_self_force" => {
+            cfg.next_hop_self_force = parse_bool_line("bgp.next_hop_self_force", value, lineno)?
+        }
+        "bgp.next_hop_preserve" => {
+            cfg.next_hop_preserve = parse_bool_line("bgp.next_hop_preserve", value, lineno)?
         }
         "bgp.exchange_plane" => {
             cfg.exchange_plane = parse_bool_line("bgp.exchange_plane", value, lineno)?
@@ -6772,6 +6871,20 @@ fn apply_peer_key(peer: &mut PeerSpec, key: &str, value: &str) -> Result<bool, S
         }
         "local_address" => peer.local_address = Some(normalize_addr_value(value)),
         "local_address_v6" => peer.local_address_v6 = Some(normalize_addr_value(value)),
+        // FRR `neighbor X next-hop-self [force]` / BIRD `next hop self`.
+        // `false` is the explicit un-set (a template override turning
+        // an inherited value back off), so it stays a `Some(false)`
+        // rather than a reset.
+        "next_hop_self" => peer.next_hop_self = Some(parse_bool_key("next_hop_self", value)?),
+        "next_hop_self_force" => {
+            peer.next_hop_self_force = Some(parse_bool_key("next_hop_self_force", value)?)
+        }
+        // BIRD `next hop keep` / FRR `neighbor X attribute-unchanged
+        // next-hop`: the received NEXT_HOP survives even toward an
+        // external peer.
+        "next_hop_preserve" => {
+            peer.next_hop_preserve = Some(parse_bool_key("next_hop_preserve", value)?)
+        }
         "md5_key" => peer.md5_key = Some(value.to_string()),
         "tcp_ao_keys" => peer.tcp_ao_keys = Some(parse_str_array(value)),
         "tcp_ao_algorithm" => peer.tcp_ao_algorithm = Some(value.to_string()),

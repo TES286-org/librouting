@@ -1581,6 +1581,32 @@ impl DefaultRouter {
         }
     }
 
+    /// Set the per-session NEXT_HOP egress policy (FRR
+    /// `neighbor X next-hop-self [force]` / BIRD `next hop self` /
+    /// `next hop keep`): `policy` widens or narrows the role-based
+    /// rewrite the advertise path applies. Must be called before
+    /// `start_session`; unknown handles or already-established
+    /// sessions return Err.
+    pub fn set_session_next_hop_policy(
+        &mut self,
+        h: SessionHandle,
+        policy: lr_bgp::NextHopPolicy,
+    ) -> Result<(), String> {
+        match self.sessions.get_mut(&h.0) {
+            Some(SessionState::Bgp { peer, .. }) => {
+                if peer.is_established() {
+                    return Err(format!(
+                        "session {} already established: next_hop_policy must be set before start",
+                        h.0
+                    ));
+                }
+                peer.config_mut().next_hop_policy = policy;
+                Ok(())
+            }
+            _ => Err(format!("BGP session {} not found", h.0)),
+        }
+    }
+
     /// Set the FRR `bgp default ipv4-unicast` posture for a
     /// single BGP session. When `on` is `true` (the library default —
     /// matches FRR), IPv4 unicast is implicitly active even when
@@ -5584,6 +5610,11 @@ impl RouterInstance for DefaultRouter {
                 p_cfg.soft_reconfig_inbound = cfg.soft_reconfig_inbound;
                 p_cfg.peer_id = h.0;
                 p_cfg.local_address = cfg.local_address;
+                // FRR `neighbor X next-hop-self [force]` / BIRD
+                // `next hop self` / `next hop keep`: the per-session
+                // NEXT_HOP egress policy rides PeerConfig into the
+                // advertise path; see `lr_bgp::peer::NextHopPolicy`.
+                p_cfg.next_hop_policy = cfg.next_hop_policy;
                 p_cfg.extended_next_hop = cfg.extended_next_hop.clone();
                 p_cfg.maximum_prefix = cfg.maximum_prefix;
                 p_cfg.maximum_prefix_action = cfg.maximum_prefix_action;

@@ -121,6 +121,23 @@ bgp {
     # from the peer. Off by default (the cost is duplicate RIB memory).
     # soft_reconfig_inbound false;
 
+    # NEXT_HOP egress policy, router-wide (per-peer override: the same
+    # keys inside the peer block). The three keys resolve into one
+    # policy; contradictions are load errors.
+    #   next_hop_self — FRR `neighbor X next-hop-self` / BIRD
+    #       `next hop self`: advertise the local address as NEXT_HOP for
+    #       every route, except an iBGP-learned route toward an internal
+    #       peer (FRR's `ibgp_to_ibgp` exception).
+    #   next_hop_self_force — FRR `next-hop-self force`: also rewrite
+    #       iBGP-learned routes (route reflection). No effect unless
+    #       next_hop_self is on.
+    #   next_hop_preserve — FRR `neighbor X attribute-unchanged
+    #       next-hop` / BIRD `next hop keep`: keep the received NEXT_HOP
+    #       even toward an external peer.
+    # next_hop_self false;
+    # next_hop_self_force false;
+    # next_hop_preserve false;
+
     # Exchange plane (experimental; docs/research/EXCHANGE-PLANE.md).
     # Experimental: requires a binary built with
     # `--features exchange-plane`; the plane only activates between two
@@ -260,13 +277,20 @@ bgp {
 # Templates may extend other templates (most specific key wins; cycles
 # and unknown names are startup errors).
 #
-# Available keys: name, remote, address, peer_as, hold_time,
+# Available keys: name, remote, address, peer_as, extends, hold_time,
 # graceful_restart_time, llgr_stale_time, llgr_max_stale_time,
-# local_address, local_address_v6, md5_key, tcp_ao_keys,
-# tcp_ao_algorithm, tcp_ao_maclen, add_path, add_path_max_paths,
-# mp_families, extended_next_hop, gtsm, max_prefixes, max_prefix_action,
-# max_prefix_threshold, bfd, bfd_multihop, import, export,
-# import_filter, export_filter.
+# local_address, local_address_v6, next_hop_self, next_hop_self_force,
+# next_hop_preserve, md5_key, tcp_ao_keys, tcp_ao_algorithm,
+# tcp_ao_maclen, add_path, add_path_max_paths, mp_families,
+# default_ipv4_unicast, allow_local_as, soft_reconfig_inbound,
+# extended_next_hop, extended_message, bgp_role, hostname, domain_name,
+# fqdn, bfd, bfd_multihop, bfd_strict_mode, software_version,
+# software_version_encoding, paths_limit, paths_limit_action,
+# paths_limit_cease_subcode, link_local_next_hop, orf, orf_entries,
+# gtsm, max_prefixes, max_prefix_action, max_prefix_threshold,
+# max_prefix_restart_time, route_reflector_client, shutdown,
+# graceful_shutdown, exchange_plane, exchange_plane_policy_role,
+# import, export, import_filter, export_filter.
 #
 # Note: inbound peers must share one auth configuration (the listener
 # socket is armed once); heterogeneous listener keys are future work.

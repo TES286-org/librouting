@@ -23,7 +23,9 @@
 //! local member-AS.
 //!
 //! \* `next-hop-self`: rewritten to [`PeerConfig::local_address`] when
-//! configured; otherwise preserved.
+//! configured; otherwise preserved. The per-session
+//! [`PeerConfig::next_hop_policy`] knob widens or narrows the
+//! role-based default — see [`crate::peer::NextHopPolicy`].
 //!
 //! Route-Reflector reflection (RFC 4456): when advertising to an RR client
 //! the speaker adds its ORIGINATOR_ID (if not present) and prepends its
@@ -327,7 +329,20 @@ impl BgpPeer {
         let mut next_hop = route
             .next_hop
             .or_else(|| attrs.next_hop().map(|n| n.to_ip()));
-        if topo.role.rewrites_next_hop() && !topo.rs_client {
+        // FRR `neighbor X next-hop-self [force]` / BIRD `next hop self`
+        // / `next hop keep`: the per-session policy widens or narrows
+        // the role-based rewrite. FRR's plain form stops short of the
+        // iBGP-learned-to-iBGP case (`bgp_route.c`'s `ibgp_to_ibgp`);
+        // `force` covers it, `preserve` disables every rewrite (the
+        // `attribute-unchanged next-hop` / route-server posture).
+        let ibgp_to_ibgp = learned_internal && topo.role.is_internal();
+        let rewrite_next_hop = match self.cfg.next_hop_policy {
+            crate::peer::NextHopPolicy::Preserve => false,
+            crate::peer::NextHopPolicy::Role => topo.role.rewrites_next_hop() && !topo.rs_client,
+            crate::peer::NextHopPolicy::SelfAddress => !ibgp_to_ibgp,
+            crate::peer::NextHopPolicy::Force => true,
+        };
+        if rewrite_next_hop {
             if let Some(local) = self.cfg.local_address {
                 let enh_ipv4_over_v6 =
                     route.key.family == NlriFamily::IPV4_UNICAST && self.ipv4_over_ipv6_active();

@@ -447,7 +447,7 @@ protocol bgp p1 {
     ipv4 {
         import all;
         export all;
-        next hop self;
+        missing lladdr drop;
     };
 }
 "#,
@@ -455,7 +455,7 @@ protocol bgp p1 {
     // Unmapped content stays visible; brace punctuation does not
     // leak into the notes and the stanza still closes.
     assert!(dsl.contains("# UNMAPPED: peer p1: description \"uplink to transit\";"));
-    assert!(dsl.contains("# UNMAPPED: peer p1: next hop self;"));
+    assert!(dsl.contains("# UNMAPPED: peer p1: missing lladdr drop;"));
     assert!(!dsl.contains("# UNMAPPED: }"));
     assert!(!dsl.contains("# UNMAPPED: {"));
 }
@@ -3238,4 +3238,129 @@ fn global_max_prefix_threshold_directive_maps() {
     .unwrap();
     assert_eq!(cfg.max_prefixes, Some(5000));
     assert_eq!(cfg.max_prefix_threshold, 80);
+}
+
+// ---- FRR `neighbor X next-hop-self [force]` / BIRD `next hop self` ----
+
+#[test]
+fn frr_neighbor_next_hop_self_maps_to_the_policy_key() {
+    let dsl = render(translate_frr(
+        "router bgp 64512\n\
+             neighbor 10.0.0.2 remote-as 64513\n\
+             neighbor 10.0.0.2 next-hop-self\n",
+    ));
+    let cfg = roundtrip(&dsl);
+    assert_eq!(cfg.peers[0].next_hop_self, Some(true));
+    assert_eq!(cfg.peers[0].next_hop_self_force, None);
+    assert_eq!(cfg.peers[0].next_hop_preserve, None);
+}
+
+#[test]
+fn frr_neighbor_next_hop_self_force_sets_both_keys() {
+    let dsl = render(translate_frr(
+        "router bgp 64512\n\
+             neighbor 10.0.0.2 remote-as 64512\n\
+             neighbor 10.0.0.2 next-hop-self force\n",
+    ));
+    let cfg = roundtrip(&dsl);
+    // `force` implies self: the daemon's finalize fails closed on
+    // force without self, so the converter emits both.
+    assert_eq!(cfg.peers[0].next_hop_self, Some(true));
+    assert_eq!(cfg.peers[0].next_hop_self_force, Some(true));
+}
+
+#[test]
+fn frr_no_neighbor_next_hop_self_is_the_explicit_unset() {
+    let dsl = render(translate_frr(
+        "router bgp 64512\n\
+             neighbor 10.0.0.2 remote-as 64513\n\
+             neighbor 10.0.0.2 next-hop-self\n\
+             no neighbor 10.0.0.2 next-hop-self\n",
+    ));
+    let cfg = roundtrip(&dsl);
+    assert_eq!(cfg.peers[0].next_hop_self, Some(false));
+    assert_eq!(cfg.peers[0].next_hop_self_force, Some(false));
+}
+
+#[test]
+fn frr_attribute_unchanged_next_hop_maps_to_preserve() {
+    let dsl = render(translate_frr(
+        "router bgp 64512\n\
+             neighbor 10.0.0.2 remote-as 64513\n\
+             neighbor 10.0.0.2 attribute-unchanged next-hop\n",
+    ));
+    let cfg = roundtrip(&dsl);
+    assert_eq!(cfg.peers[0].next_hop_preserve, Some(true));
+}
+
+#[test]
+fn frr_attribute_unchanged_with_as_path_stays_visible() {
+    let dsl = render(translate_frr(
+        "router bgp 64512\n\
+             neighbor 10.0.0.2 remote-as 64513\n\
+             neighbor 10.0.0.2 attribute-unchanged as-path next-hop\n",
+    ));
+    // as-path freezing has no lr equivalent — the line stays visible
+    // as an UNMAPPED note instead of being narrowed to the
+    // next-hop half.
+    assert!(
+        dsl.contains("neighbor 10.0.0.2 attribute-unchanged as-path next-hop (only the next-hop"),
+        "got: {dsl}"
+    );
+}
+
+#[test]
+fn bird_next_hop_self_maps_to_the_policy_key() {
+    let dsl = render(translate_bird(
+        "router id 10.0.0.1;\n\
+         protocol bgp uplink {\n\
+         local as 64512;\n\
+         neighbor 192.0.2.2 as 64512;\n\
+         next hop self;\n\
+         }\n",
+    ));
+    let cfg = roundtrip(&dsl);
+    assert_eq!(cfg.peers[0].next_hop_self, Some(true));
+}
+
+#[test]
+fn bird_next_hop_self_off_is_the_explicit_unset() {
+    let dsl = render(translate_bird(
+        "router id 10.0.0.1;\n\
+         protocol bgp uplink {\n\
+         local as 64512;\n\
+         neighbor 192.0.2.2 as 64512;\n\
+         next hop self off;\n\
+         }\n",
+    ));
+    let cfg = roundtrip(&dsl);
+    assert_eq!(cfg.peers[0].next_hop_self, Some(false));
+}
+
+#[test]
+fn bird_next_hop_keep_maps_to_preserve() {
+    let dsl = render(translate_bird(
+        "router id 10.0.0.1;\n\
+         protocol bgp uplink {\n\
+         local as 64512;\n\
+         neighbor 192.0.2.2 as 64513;\n\
+         next hop keep;\n\
+         }\n",
+    ));
+    let cfg = roundtrip(&dsl);
+    assert_eq!(cfg.peers[0].next_hop_preserve, Some(true));
+}
+
+#[test]
+fn bird_next_hop_preserve_is_the_newer_spelling_of_keep() {
+    let dsl = render(translate_bird(
+        "router id 10.0.0.1;\n\
+         protocol bgp uplink {\n\
+         local as 64512;\n\
+         neighbor 192.0.2.2 as 64513;\n\
+         next hop preserve;\n\
+         }\n",
+    ));
+    let cfg = roundtrip(&dsl);
+    assert_eq!(cfg.peers[0].next_hop_preserve, Some(true));
 }

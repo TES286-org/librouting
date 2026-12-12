@@ -3494,6 +3494,77 @@ mod inbound_peer_match_tests {
     }
 }
 
+/// `zone_link_local_source`: the connect path's source-bind zone
+/// derivation for link-local sessions. A zone-less link-local source
+/// and a scoped link-local peer yield the source with the peer's
+/// zone; every other shape passes through unchanged.
+mod zone_link_local_source_tests {
+    use super::*;
+
+    fn sa6(addr: &str, scope: u32) -> std::net::SocketAddr {
+        std::net::SocketAddr::V6(std::net::SocketAddrV6::new(
+            addr.parse().unwrap(),
+            179,
+            0,
+            scope,
+        ))
+    }
+
+    /// The one shape the helper exists for: a zone-less link-local
+    /// source plus a scoped link-local peer adopts the peer's zone —
+    /// `bind(2)` refuses the zone-less form with EINVAL, so without
+    /// the derivation a configured link-local source never dials.
+    #[test]
+    fn zone_less_link_local_source_adopts_the_scoped_peer_zone() {
+        let out = zone_link_local_source(sa6("fe80::78", 0), sa6("fe80::1812", 42));
+        assert_eq!(out, sa6("fe80::78", 42));
+    }
+
+    /// A source that already carries a zone keeps it — the operator's
+    /// spelling is never overwritten.
+    #[test]
+    fn scoped_source_keeps_its_own_zone() {
+        let out = zone_link_local_source(sa6("fe80::78", 7), sa6("fe80::1812", 42));
+        assert_eq!(out, sa6("fe80::78", 7));
+    }
+
+    /// A zone-less peer (a platform that does not report one) leaves
+    /// the source untouched — a zone is never guessed from a zone-less
+    /// destination.
+    #[test]
+    fn zone_less_peer_leaves_the_source_alone() {
+        let out = zone_link_local_source(sa6("fe80::78", 0), sa6("fe80::1812", 0));
+        assert_eq!(out, sa6("fe80::78", 0));
+    }
+
+    /// A non-link-local source (the ordinary global case) is returned
+    /// unchanged whatever the peer is.
+    #[test]
+    fn global_source_passes_through() {
+        let out = zone_link_local_source(sa6("2001:db8::1", 0), sa6("fe80::1812", 42));
+        assert_eq!(out, sa6("2001:db8::1", 0));
+    }
+
+    /// A global peer never rewrites the source: the scope of a
+    /// routable destination names nothing about the source's link.
+    #[test]
+    fn global_peer_leaves_the_source_alone() {
+        let out = zone_link_local_source(sa6("fe80::78", 0), sa6("2001:db8::2", 0));
+        assert_eq!(out, sa6("fe80::78", 0));
+    }
+
+    /// The IPv4 shapes pass through untouched.
+    #[test]
+    fn ipv4_shapes_pass_through() {
+        let v4: std::net::SocketAddr = "192.0.2.9:179".parse().unwrap();
+        assert_eq!(zone_link_local_source(v4, sa6("fe80::1812", 42)), v4);
+        assert_eq!(
+            zone_link_local_source(sa6("fe80::78", 0), v4),
+            sa6("fe80::78", 0)
+        );
+    }
+}
+
 mod tcp_auth_secret_tests {
     use super::*;
 
@@ -3520,5 +3591,167 @@ mod tcp_auth_secret_tests {
             !err.contains("bare-secret"),
             "the value never echoes: {err}"
         );
+    }
+}
+
+/// FRR `neighbor X next-hop-self [force]` / BIRD `next hop self` /
+/// `next hop keep`: the daemon's `build_session_config` resolves the
+/// per-peer bits over the router-wide `[bgp]` defaults into the
+/// single policy enum the advertise path reads, and `finalize`
+/// fails closed on the contradictory combinations.
+mod next_hop_policy_wiring_tests {
+    use super::*;
+    use crate::daemon_config::{DaemonConfig, PeerSpec};
+    use lr_core::addr::RouterId;
+
+    fn peer_with(extra: PeerSpec) -> PeerSpec {
+        PeerSpec {
+            remote: Some("192.0.2.2".to_string()),
+            peer_as: 64512,
+            ..extra
+        }
+    }
+
+    /// Per-peer keys win over the router-wide defaults; every bit on
+    /// becomes `Force`, `SelfAddress` alone is the plain form.
+    #[test]
+    fn build_session_config_resolves_the_next_hop_policy() {
+        let mut g = DaemonConfig::with_defaults();
+        g.local_as = 64512;
+        // Router-wide default off → Role.
+        let sc = build_session_config(
+            &g,
+            &peer_with(PeerSpec::default()),
+            RouterId::from_v4([10, 0, 0, 1]),
+        );
+        assert_eq!(sc.next_hop_policy, lr_bgp::NextHopPolicy::Role);
+
+        // Per-peer `next_hop_self` → SelfAddress.
+        let p = peer_with(PeerSpec {
+            next_hop_self: Some(true),
+            ..PeerSpec::default()
+        });
+        let sc = build_session_config(&g, &p, RouterId::from_v4([10, 0, 0, 1]));
+        assert_eq!(sc.next_hop_policy, lr_bgp::NextHopPolicy::SelfAddress);
+
+        // Per-peer force (with self) → Force.
+        let p = peer_with(PeerSpec {
+            next_hop_self: Some(true),
+            next_hop_self_force: Some(true),
+            ..PeerSpec::default()
+        });
+        let sc = build_session_config(&g, &p, RouterId::from_v4([10, 0, 0, 1]));
+        assert_eq!(sc.next_hop_policy, lr_bgp::NextHopPolicy::Force);
+
+        // Per-peer preserve → Preserve, even with a router-wide
+        // self default (the peer overrides the global).
+        let mut g2 = DaemonConfig::with_defaults();
+        g2.local_as = 64512;
+        g2.next_hop_self = true;
+        let p = peer_with(PeerSpec {
+            next_hop_preserve: Some(true),
+            ..PeerSpec::default()
+        });
+        let sc = build_session_config(&g2, &p, RouterId::from_v4([10, 0, 0, 1]));
+        assert_eq!(sc.next_hop_policy, lr_bgp::NextHopPolicy::Preserve);
+
+        // Router-wide self alone → SelfAddress for a peer that
+        // sets nothing.
+        let mut g3 = DaemonConfig::with_defaults();
+        g3.local_as = 64512;
+        g3.next_hop_self = true;
+        let sc = build_session_config(
+            &g3,
+            &peer_with(PeerSpec::default()),
+            RouterId::from_v4([10, 0, 0, 1]),
+        );
+        assert_eq!(sc.next_hop_policy, lr_bgp::NextHopPolicy::SelfAddress);
+    }
+
+    /// `finalize` rejects preserve + self on the same peer, force
+    /// without self, and the router-wide equivalents.
+    #[test]
+    fn finalize_rejects_contradictory_next_hop_policies() {
+        let mut g = DaemonConfig::with_defaults();
+        g.local_as = 64512;
+        g.next_hop_self = true;
+        g.next_hop_preserve = true;
+        let err = g.finalize().unwrap_err();
+        assert!(
+            err.contains("next_hop_preserve and next_hop_self contradict"),
+            "got: {err}"
+        );
+
+        let mut g = DaemonConfig::with_defaults();
+        g.local_as = 64512;
+        g.next_hop_self_force = true;
+        let err = g.finalize().unwrap_err();
+        assert!(
+            err.contains("next_hop_self_force without next_hop_self"),
+            "got: {err}"
+        );
+
+        let mut g = DaemonConfig::with_defaults();
+        g.local_as = 64512;
+        g.peers = vec![peer_with(PeerSpec {
+            next_hop_self: Some(true),
+            next_hop_preserve: Some(true),
+            ..PeerSpec::default()
+        })];
+        let err = g.finalize().unwrap_err();
+        assert!(
+            err.contains("peer 192.0.2.2") && err.contains("contradict"),
+            "got: {err}"
+        );
+
+        // A consistent config stays loadable (the router-id gate below
+        // the policy check needs the speaker identity set).
+        let mut g = DaemonConfig::with_defaults();
+        g.local_as = 64512;
+        g.router_id = "10.0.0.1".to_string();
+        g.peers = vec![peer_with(PeerSpec {
+            next_hop_self: Some(true),
+            next_hop_self_force: Some(true),
+            ..PeerSpec::default()
+        })];
+        g.finalize().unwrap();
+    }
+
+    /// The TOML subset and the `.lr` DSL share `apply_config_key`,
+    /// so both parse the new keys with the same schema: a bad value
+    /// is refused instead of silently ignored.
+    #[test]
+    fn peer_next_hop_keys_parse_in_both_dialects() {
+        // TOML subset.
+        let mut cfg = DaemonConfig::default();
+        crate::daemon_config::parse_toml_subset(
+            "[[peer]]\nremote = \"192.0.2.2\"\npeer_as = 64512\nnext_hop_self = true\nnext_hop_self_force = true\n",
+            &mut cfg,
+        )
+        .unwrap();
+        assert_eq!(cfg.peers[0].next_hop_self, Some(true));
+        assert_eq!(cfg.peers[0].next_hop_self_force, Some(true));
+        assert_eq!(cfg.peers[0].next_hop_preserve, None);
+
+        // A typo'd value fails closed.
+        let mut cfg = DaemonConfig::default();
+        let err = crate::daemon_config::parse_toml_subset(
+            "[[peer]]\nremote = \"192.0.2.2\"\nnext_hop_self = maybe\n",
+            &mut cfg,
+        )
+        .unwrap_err();
+        assert!(err.contains("bad next_hop_self"), "got: {err}");
+
+        // Unknown peer key: warned, not fatal (the [[peer]] schema).
+        let mut cfg = DaemonConfig::default();
+        crate::daemon_config::parse_toml_subset(
+            "[[peer]]\nremote = \"192.0.2.2\"\nnext_hop = true\n",
+            &mut cfg,
+        )
+        .unwrap();
+        assert!(cfg
+            .warnings
+            .iter()
+            .any(|w| w.contains("unknown peer key 'next_hop'")));
     }
 }

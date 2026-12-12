@@ -63,7 +63,7 @@ files of the `lr-cli` binary crate, which is not a library.
 | PMSI Tunnel typed accessor and codec (RFC 6514 §5) | yes | `lr-bgp::path::PathAttributes`, `lr-bgp::path::well_known::PmsiTunnel` |
 | Labelled-unicast NLRI and MP helpers (RFC 8277) | yes | `lr-bgp::path::labeled_nlri`, `lr-bgp::path::mp_nlri`; SAFI 4 dispatch, announcements use the label-stack form, withdrawals the §2.4 Length/Compatibility/Prefix form, plain decoders reject SAFI 4, header readers still report family/next-hop |
 | NLRI types and prefix encoding | yes | `lr-bgp::nlri` |
-| Egress rewrite rules, iBGP split horizon, next-hop-self, non-transitive attribute strip (RFC 4271 §5) | yes | `lr-bgp::advertise`; `BgpPeer::strip_non_transitive_egress` runs before the export policy in `lr-router::instance` |
+| Egress rewrite rules, iBGP split horizon, next-hop-self, non-transitive attribute strip (RFC 4271 §5) | yes | `lr-bgp::advertise`; the per-session policy (`lr-bgp::peer::NextHopPolicy`: FRR `next-hop-self [force]` / BIRD `next hop keep`) layers over the role default; `BgpPeer::strip_non_transitive_egress` runs before the export policy in `lr-router::instance` |
 | Per-peer configuration: hold time, families, max-prefix, GTSM | yes | `lr-bgp::peer` |
 | RPKI-RTR PDU codec and client (RFC 8210) | yes | `lr-bgp::rtr::pdu`, `lr-bgp::rtr::client` |
 | ROA table and origin validation (RFC 6811) | yes | `lr-bgp::roa`, `lr-bgp::roa_store`, `lr-bgp::roa_loader` |

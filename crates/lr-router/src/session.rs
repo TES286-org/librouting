@@ -216,6 +216,11 @@ pub struct SessionConfig {
     /// Local interface address: used as NEXT_HOP for eBGP egress
     /// (next-hop-self) and as the local identity for Babel/OSPF runtimes.
     pub local_address: Option<lr_core::addr::IpAddr>,
+    /// FRR `neighbor X next-hop-self [force]` / BIRD `next hop self` /
+    /// `next hop keep`: the per-session NEXT_HOP egress policy layered
+    /// over the topological role's RFC 4271 §5.1.3/§10 default. See
+    /// `lr_bgp::NextHopPolicy`.
+    pub next_hop_policy: lr_bgp::NextHopPolicy,
     /// OSPF area ID (0 = backbone).
     pub area_id: u32,
     /// OSPF area type policy (stub/NSSA, RFC 2328 §3.6 + RFC 3101).
@@ -441,6 +446,7 @@ impl SessionConfig {
             local_as_tolerance: 0,
             soft_reconfig_inbound: false,
             local_address: None,
+            next_hop_policy: lr_bgp::NextHopPolicy::Role,
             area_id: 0,
             ospf_area_type: OspfAreaType::Normal,
             ospf_mtu: 1500,
@@ -630,6 +636,16 @@ impl SessionConfig {
         self
     }
 
+    /// Set the per-session NEXT_HOP egress policy (FRR
+    /// `neighbor X next-hop-self [force]` / BIRD `next hop self` /
+    /// `next hop keep`; see `lr_bgp::NextHopPolicy`). The policy
+    /// rewrites or preserves the NEXT_HOP of advertised routes
+    /// relative to the topological role's default.
+    pub fn with_next_hop_policy(mut self, policy: lr_bgp::NextHopPolicy) -> Self {
+        self.next_hop_policy = policy;
+        self
+    }
+
     /// Set the peer's transport source address (RFC 4271 §9.1.2.2 step
     /// (h)): the router instance attaches this address to every BGP
     /// route learned from the session under the private
@@ -801,6 +817,7 @@ impl SessionConfig {
             local_as_tolerance: 0,
             soft_reconfig_inbound: false,
             local_address: None,
+            next_hop_policy: lr_bgp::NextHopPolicy::Role,
             area_id,
             ospf_area_type: OspfAreaType::Normal,
             ospf_mtu: 1500,
@@ -871,6 +888,7 @@ impl SessionConfig {
             local_as_tolerance: 0,
             soft_reconfig_inbound: false,
             local_address: Some(local_addr),
+            next_hop_policy: lr_bgp::NextHopPolicy::Role,
             area_id: 0,
             ospf_area_type: OspfAreaType::Normal,
             ospf_mtu: 1500,

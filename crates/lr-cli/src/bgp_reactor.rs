@@ -845,6 +845,55 @@ enum PumpOutcome {
     End(SessionEnd),
 }
 
+/// Pin a link-local peer address to the socket's egress interface in
+/// the daemon's `NEXTHOP_OIFS` registry. Both socket directions flow
+/// through here: the connector's submitted dial and the listener's
+/// accepted stream.
+///
+/// The scope id of a connected IPv6 socket is the interface index on
+/// every supported kernel (a link-local destination is unreachable
+/// without one — the dialer's `resolve` accepts the `%zone` spelling
+/// and the accepted peer's sockaddr carries the zone the SYN arrived
+/// on). A platform that reports neither the peer-side nor the local
+/// zone gets no pin — the mirror's kernel-side resolution stays in
+/// charge rather than pinning a guess.
+fn pin_peer_link_local_egress(stream: &MioTcpStream) {
+    let (peer, local) = (stream.peer_addr().ok(), stream.local_addr().ok());
+    if let Some((addr, if_index)) = link_local_egress_pin(peer.as_ref(), local.as_ref()) {
+        crate::register_nexthop_oif(lr_core::addr::IpAddr::V6(addr.octets()), if_index);
+    }
+}
+
+/// The pure decision `pin_peer_link_local_egress` applies: a
+/// link-local IPv6 peer address and the interface index it egresses,
+/// when the sockaddrs name one. The peer sockaddr's scope id wins; a
+/// platform that leaves it at zero falls back to the socket's own
+/// link-local side (a session whose peer is link-local runs on one
+/// link, so the local zone names the same interface). `None` for a
+/// non-link-local peer, a missing zone, or a v4 session — the kernel
+/// mirror's own resolution stays in charge for those.
+fn link_local_egress_pin(
+    peer: Option<&std::net::SocketAddr>,
+    local: Option<&std::net::SocketAddr>,
+) -> Option<(std::net::Ipv6Addr, u32)> {
+    let peer_v6 = match peer {
+        Some(std::net::SocketAddr::V6(a)) if a.ip().is_unicast_link_local() => a,
+        _ => return None,
+    };
+    let mut scope_id = peer_v6.scope_id();
+    if scope_id == 0 {
+        if let Some(std::net::SocketAddr::V6(a)) = local {
+            if a.ip().is_unicast_link_local() {
+                scope_id = a.scope_id();
+            }
+        }
+    }
+    if scope_id == 0 {
+        return None;
+    }
+    Some((*peer_v6.ip(), scope_id))
+}
+
 /// Register one session: start it in the router, flush the FSM's
 /// initial output (the OPEN), insert the slot and arm READABLE
 /// interest. The stream must already be non-blocking (the submission
@@ -867,6 +916,17 @@ fn register_session(
         bfd,
         on_end,
     } = parts;
+    // Pin the peer's link-local address to the session's egress
+    // interface before any route can be learned: routes this session
+    // installs carry the peer's address as NEXT_HOP when the UPDATE
+    // uses the link-local form (RFC 2545 §3 — the link-local next hop
+    // names the sender itself on the shared link), and the kernel
+    // mirror needs the interface for those (`NEXTHOP_OIFS`; see
+    // `daemon.rs`). Without the pin the mirror's fallback — a
+    // scope-less `RTM_GETROUTE` for a fe80::/10 gateway — resolves
+    // against whichever connected link-local route the kernel picks,
+    // which may be a different interface entirely.
+    pin_peer_link_local_egress(&mio_stream);
     // start_session, then the initial drain — the same order the old
     // session thread ran before its first pump iteration.
     let out = {
@@ -1673,5 +1733,54 @@ mod tests {
             Err(e) if e.kind() == ErrorKind::TimedOut => 0,
             Err(_) => 0,
         }
+    }
+
+    /// The link-local egress pin: a scoped fe80:: peer sockaddr yields
+    /// the pin, the peer scope wins over the local one, and a zero peer
+    /// scope falls back to the local link-local side. Non-link-local
+    /// peers and zone-less sockaddrs yield no pin — the kernel mirror's
+    /// own resolution stays in charge for those.
+    #[test]
+    fn link_local_egress_pin_decides_from_the_sockaddrs() {
+        let fe80 = "fe80::1812".parse::<std::net::Ipv6Addr>().unwrap();
+        let fe80_ours = "fe80::78".parse::<std::net::Ipv6Addr>().unwrap();
+        // Scoped peer: the pin carries the peer's scope id.
+        let peer = std::net::SocketAddrV6::new(fe80, 179, 0, 42);
+        let ours = std::net::SocketAddrV6::new(fe80_ours, 179, 0, 7);
+        assert_eq!(
+            link_local_egress_pin(
+                Some(&std::net::SocketAddr::V6(peer)),
+                Some(&std::net::SocketAddr::V6(ours))
+            ),
+            Some((fe80, 42))
+        );
+        // Zone-less peer: the local link-local side supplies the zone.
+        let peer_unscoped = std::net::SocketAddrV6::new(fe80, 179, 0, 0);
+        assert_eq!(
+            link_local_egress_pin(
+                Some(&std::net::SocketAddr::V6(peer_unscoped)),
+                Some(&std::net::SocketAddr::V6(ours))
+            ),
+            Some((fe80, 7))
+        );
+        // Zone-less peer and a global local side: no pin.
+        let global = std::net::SocketAddrV6::new("2001:db8::1".parse().unwrap(), 179, 0, 0);
+        assert_eq!(
+            link_local_egress_pin(
+                Some(&std::net::SocketAddr::V6(peer_unscoped)),
+                Some(&std::net::SocketAddr::V6(global))
+            ),
+            None
+        );
+        // No sockaddrs at all: no pin.
+        assert_eq!(link_local_egress_pin(None, None), None);
+        // A global peer address: no pin (the kernel resolves it).
+        assert_eq!(
+            link_local_egress_pin(Some(&std::net::SocketAddr::V6(global)), None),
+            None
+        );
+        // A v4 session: no pin.
+        let v4: std::net::SocketAddr = "192.0.2.9:179".parse().unwrap();
+        assert_eq!(link_local_egress_pin(Some(&v4), None), None);
     }
 }

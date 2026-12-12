@@ -773,6 +773,23 @@ fn bgp_block(cfg: &DaemonConfig, base: &DaemonConfig) -> Result<Vec<(String, Str
             cfg.soft_reconfig_inbound.to_string(),
         ));
     }
+    // FRR `neighbor X next-hop-self [force]` / BIRD `next hop self` /
+    // `next hop keep`: the router-wide NEXT_HOP policy defaults.
+    if cfg.next_hop_self != base.next_hop_self {
+        v.push(("next_hop_self".into(), cfg.next_hop_self.to_string()));
+    }
+    if cfg.next_hop_self_force != base.next_hop_self_force {
+        v.push((
+            "next_hop_self_force".into(),
+            cfg.next_hop_self_force.to_string(),
+        ));
+    }
+    if cfg.next_hop_preserve != base.next_hop_preserve {
+        v.push((
+            "next_hop_preserve".into(),
+            cfg.next_hop_preserve.to_string(),
+        ));
+    }
     if cfg.exchange_plane != base.exchange_plane {
         v.push(("exchange_plane".into(), cfg.exchange_plane.to_string()));
     }
@@ -911,6 +928,19 @@ fn peer_block(peer: &crate::daemon_config::PeerSpec) -> Result<Vec<(String, Stri
     }
     if let Some(x) = &peer.local_address_v6 {
         v.push(("local_address_v6".into(), fmt_string(x)));
+    }
+    // FRR `neighbor X next-hop-self [force]` / BIRD `next hop self` /
+    // `next hop keep`. `Some(false)` is the explicit un-set (a
+    // template override turning an inherited value back off) and
+    // emits as `false` so the round-trip survives.
+    if let Some(x) = peer.next_hop_self {
+        v.push(("next_hop_self".into(), x.to_string()));
+    }
+    if let Some(x) = peer.next_hop_self_force {
+        v.push(("next_hop_self_force".into(), x.to_string()));
+    }
+    if let Some(x) = peer.next_hop_preserve {
+        v.push(("next_hop_preserve".into(), x.to_string()));
     }
     if let Some(x) = &peer.md5_key {
         v.push(("md5_key".into(), fmt_string(x)));
