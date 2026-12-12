@@ -334,10 +334,58 @@ mod imp {
             if n == 0 {
                 return; // EOF
             }
-            if n >= MAX_CMD && !line.ends_with('\n') {
+            // Enforce the length cap for complete oversized lines too:
+            // `read_line` assembles the whole line before returning, so
+            // a client that writes a multi-megabyte command with its
+            // newline grows `line` without the in-loop `n` check ever
+            // running — the cap only fired for the EOF-with-partial
+            // case. Rejecting on the assembled length bounds the
+            // buffer for both shapes.
+            if line.len() > MAX_CMD {
                 let _ = writeln!(out, "error: command too long");
                 let _ = out.flush();
-                continue; // discard the oversized line
+                // An oversized line that is still missing its newline
+                // (EOF-partial, or the read loop hit the cap first):
+                // discard the remainder up to and including that
+                // newline. Without the drain, everything after the
+                // rejected bytes became the next "command" — a client
+                // could finish the rejected line with `shutdown` and
+                // have it run after the error reply.
+                if !line.ends_with('\n') {
+                    let mut idle_rounds = 0;
+                    loop {
+                        line.clear();
+                        match reader.read_line(&mut line) {
+                            Ok(0) => return, // EOF
+                            Ok(read) => {
+                                let _ = read;
+                                if line.ends_with('\n') {
+                                    break; // the oversized line is fully consumed
+                                }
+                                // Keep the buffer bounded against a
+                                // drip-feeder: once the discarded
+                                // chunk reaches the cap, drop it and
+                                // keep draining — the line is
+                                // oversized either way.
+                                if line.len() >= MAX_CMD {
+                                    continue;
+                                }
+                            }
+                            Err(e)
+                                if e.kind() == std::io::ErrorKind::WouldBlock
+                                    || e.kind() == std::io::ErrorKind::TimedOut =>
+                            {
+                                idle_rounds += 1;
+                                if idle_rounds > 40 || !deps.running.load(Ordering::Relaxed) {
+                                    return; // ~10 s idle timeout or shutdown
+                                }
+                                thread::sleep(Duration::from_millis(50));
+                            }
+                            Err(_) => return,
+                        }
+                    }
+                }
+                continue; // the oversized line is rejected wholesale
             }
             let cmd = line.trim();
             if cmd.is_empty() {
