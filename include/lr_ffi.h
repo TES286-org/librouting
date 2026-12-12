@@ -888,11 +888,10 @@ typedef struct OpaqueIpAddr IpAddr;
 #define LR_DAMPING_DEFAULT_REUSE_THRESHOLD 750
 
 /**
- * Default upper limit on the figure of merit (RFC 2439 §4.8.1 — a
- * ceiling on the penalty so a flapping route cannot accumulate
- * unbounded dampening).
+ * Default upper limit on the figure of merit — FRR's ceiling,
+ * reuse × 2^(60/15), so a /15 flap interval maxes out.
  */
-#define LR_DAMPING_DEFAULT_UPPER_LIMIT 60000
+#define LR_DAMPING_DEFAULT_UPPER_LIMIT 12000
 
 /**
  * Default decay interval in seconds (RFC 2439 §4.8.2).
@@ -900,14 +899,16 @@ typedef struct OpaqueIpAddr IpAddr;
 #define LR_DAMPING_DEFAULT_DECAY_INTERVAL_S 30
 
 /**
- * Default decay factor applied while the route is active (announced).
+ * Default decay factor applied while the route is active (announced):
+ * 2^(-30/900), a 15-minute half-life.
  */
-#define LR_DAMPING_DEFAULT_DECAY_FACTOR_ACTIVE 0.97
+#define LR_DAMPING_DEFAULT_DECAY_FACTOR_ACTIVE 0.977160
 
 /**
- * Default decay factor applied while the route is withdrawn.
+ * Default decay factor applied while the route is withdrawn: the same
+ * 15-minute half-life.
  */
-#define LR_DAMPING_DEFAULT_DECAY_FACTOR_WITHDRAWN 0.5
+#define LR_DAMPING_DEFAULT_DECAY_FACTOR_WITHDRAWN 0.977160
 
 
 
@@ -15341,8 +15342,8 @@ const char *lr_ospf_if_state_name(uint8_t state);
 /**
  * `Phase::name` — returns a NUL-terminated ASCII name
  * (`"ExStart"` / `"Exchange"` / `"Loading"` / `"Full"`). The Phase
- * enum is internal-only (not `repr(u8)`), so `phase` here is the
- * 0..=3 index used by the FFI to identify the variant.
+ * enum is internal-only (not `repr(u8)`), so `phase` is the published
+ * `LR_OSPF_PHASE_*` constant: 1 = ExStart through 4 = Full.
  *
  * The name is borrowed from a per-call `CString` allocated in a
  * thread-local buffer — the pointer is valid only until the next

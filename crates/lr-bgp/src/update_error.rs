@@ -157,7 +157,14 @@ pub fn validate_update(u: &Update, session: &UpdateSession) -> UpdateVerdict {
         // attributes (RFC 4271 §6.3).
         match expected_flags(ty) {
             Some((optional, transitive)) => {
-                if attr.flags.optional() != optional || attr.flags.transitive() != transitive {
+                if ty == AttrType::Aigp && attr.flags.transitive() {
+                    // RFC 7311 §3.2: an AIGP attribute carrying the
+                    // Transitive bit is malformed and discarded, not
+                    // treated as withdraw like a generic §3c flag
+                    // conflict.
+                    discard.push(ty);
+                } else if attr.flags.optional() != optional || attr.flags.transitive() != transitive
+                {
                     flag_withdraw(
                         "attribute flags conflict with the attribute's specification \
                          (RFC 7606 §3c)",
@@ -304,6 +311,22 @@ pub fn validate_update(u: &Update, session: &UpdateSession) -> UpdateVerdict {
                     ]) == 0
                 {
                     discard.push(ty);
+                }
+                false
+            }
+            AttrType::Aigp => {
+                // RFC 7311 §3.2: a malformed AIGP attribute is
+                // "quietly ignored and not passed along" — the
+                // attribute discard action, not treat-as-withdraw.
+                // The typed decoder rejects a truncated TLV header, a
+                // length that runs past the attribute, and a type-1
+                // TLV whose value is not 8 octets. The maximum metric
+                // 0xffff... is not useful for selection, so RFC 7311
+                // §3.2 says it SHOULD be discarded the same way.
+                match well_known::Aigp::decode(&attr.value) {
+                    None => discard.push(ty),
+                    Some(a) if a.metric() == u64::MAX => discard.push(ty),
+                    Some(_) => {}
                 }
                 false
             }
@@ -678,6 +701,72 @@ mod tests {
             ),
             UpdateVerdict::Withdraw(_)
         ));
+    }
+
+    /// RFC 7311 §3.2: a malformed AIGP attribute is discarded and the
+    /// UPDATE continues. This overrides the generic §3c flag conflict
+    /// (treat-as-withdraw) for an AIGP attribute carrying the
+    /// Transitive bit.
+    #[test]
+    fn malformed_aigp_is_discarded_not_withdrawn() {
+        let session = UpdateSession {
+            internal: false,
+            asn4: true,
+        };
+
+        // Optional transitive form: the Transitive bit conflicts with
+        // the optional non-transitive definition.
+        let mut attrs = valid_announcement(true);
+        attrs.insert(attr(
+            AttrType::Aigp,
+            OT,
+            &well_known::Aigp::from_metric(1).encode(),
+        ));
+        assert_eq!(
+            validate_update(&update(attrs, &[203]), &session),
+            UpdateVerdict::Discard(vec![AttrType::Aigp])
+        );
+
+        // A TLV length that runs past the end of the attribute.
+        let mut attrs = valid_announcement(true);
+        attrs.insert(attr(AttrType::Aigp, ONT, &[1, 0, 20, 0]));
+        assert_eq!(
+            validate_update(&update(attrs, &[203]), &session),
+            UpdateVerdict::Discard(vec![AttrType::Aigp])
+        );
+
+        // The maximum metric cannot be increased or compared, so
+        // RFC 7311 §3.2 says it SHOULD be discarded.
+        let mut attrs = valid_announcement(true);
+        attrs.insert(attr(
+            AttrType::Aigp,
+            ONT,
+            &well_known::Aigp::from_metric(u64::MAX).encode(),
+        ));
+        assert_eq!(
+            validate_update(&update(attrs, &[203]), &session),
+            UpdateVerdict::Discard(vec![AttrType::Aigp])
+        );
+    }
+
+    #[test]
+    fn well_formed_aigp_passes() {
+        let mut attrs = valid_announcement(true);
+        attrs.insert(attr(
+            AttrType::Aigp,
+            ONT,
+            &well_known::Aigp::from_metric(42).encode(),
+        ));
+        assert_eq!(
+            validate_update(
+                &update(attrs, &[203]),
+                &UpdateSession {
+                    internal: false,
+                    asn4: true
+                }
+            ),
+            UpdateVerdict::Discard(vec![])
+        );
     }
 
     /// RFC 7752 §3.3 defines the BGP-LS Attribute (type 29) as optional

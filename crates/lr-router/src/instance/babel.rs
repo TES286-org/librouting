@@ -565,7 +565,10 @@ impl BabelRuntime {
             return;
         };
         let advert_metric = u32::from(u.metric);
-        let metric = advert_metric.saturating_add(link).min(0xfffe);
+        // RFC 8966 §3.5.2: 0xFFFF is INFINITY and M(c, m) stays
+        // INFINITY when either input is; never fold it down to a
+        // finite 0xFFFE.
+        let metric = advert_metric.saturating_add(link).min(0xffff);
         self.routes.update(PeerRoute {
             key,
             neighbor: peer,

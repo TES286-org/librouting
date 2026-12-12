@@ -17,6 +17,66 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — wire decoders reject reserved values and malformed ranges
+(issue #101)
+
+Several decoders accepted values their wire formats reserve or contradict,
+so a malformed peer could install state a conforming speaker never
+produces, or lose state it did produce.
+
+- Babel treated an Update with a corrupt or duplicated Source Prefix
+  sub-TLV as an ordinary Update, silently turning a source-specific
+  route into a destination-only one. RFC 9079 §7.1 makes the sub-TLV
+  mandatory: a sub-TLV shorter than its Source Plen, a zero Source Plen,
+  a source prefix wider than the enclosing address family, or a second
+  Source Prefix now ignores the whole Update, as does a wildcard Update
+  that carries one.
+- Babel metric composition capped the result at 0xFFFE, turning an
+  infinite link cost into a finite one. RFC 8966 §3.5.2 defines 0xFFFF
+  as INFINITY and M(c, m) stays INFINITY when either input is, so the
+  clamp now saturates at 0xFFFF: an unreachable neighbour's routes stay
+  unselectable until the link recovers.
+- Labelled-unicast decode read the 3-bit Rsrv field as an RFC 3032
+  Traffic Class. RFC 8277 §2.2 reserves those bits and requires receivers
+  to ignore them; decode now leaves `Label::tc` zero.
+- A malformed AIGP attribute — a Transitive bit, a TLV length that runs
+  past the attribute, or the maximum 64-bit metric — is now the
+  attribute-discard action RFC 7311 §3.2 mandates, rather than the
+  treat-as-withdraw a generic RFC 7606 §3c flag conflict would apply.
+- An LDP Label Withdraw carrying a Label TLV removed every binding for
+  the FEC. RFC 5036 §3.5.10.1 withdraws only the named label, so a stale
+  withdraw no longer deletes a binding the peer re-advertised.
+- An OSPFv3 SRv6 Locator LSA decoded only the first locator: the walk
+  added an absolute end offset to the cursor instead of assigning it.
+  Multiple locators in one LSA (RFC 9513 §7) now all decode.
+- OSPFv2 SR mapping ranges that exceed the unicast prefixes of their
+  length or cover 224.0.0.0/3 are ignored (RFC 8665 §4), and the SID
+  offset is computed in u64 so a range cannot wrap into a prefix outside
+  its span.
+- An MRT record whose header framed correctly but whose body failed to
+  decode left the reader on the same record forever. The reader consumes
+  the frame, returns the error, and reaches the next record.
+- The peer-health stale sweep multiplied seconds by 1000 in u64, so a
+  large configured age wrapped to a small one and expired every entry.
+  The comparison is now in u128.
+
+### Fixed — FFI accessors match the header and the Rust defaults
+(issue #101)
+
+Three C accessors disagreed with the contract the header publishes.
+
+- The damping default macros now describe the same profile as
+  `DampingConfig::default` and `lr_damping_default_config`: upper limit
+  12000 instead of 60000, and both decay factors 0.977160 (a 15-minute
+  half-life) instead of 0.97 and 0.5. A test pins the two sets together.
+- `lr_bmp_peer_down_reason_name` returned names from another numbering
+  scheme. Codes 1..=5 now carry the RFC 7854 §4.9 names
+  (`LocalCloseNotification` through `PeerConfigRemoved`), matching
+  `lr-bmp`'s enum.
+- `lr_ospf_db_exchange_phase_name` accepted 0..=3 while the header
+  publishes `LR_OSPF_PHASE_*` as 1..=4, so every name was shifted by one.
+  It now accepts exactly the published constants.
+
 ### Fixed — the BIRD/FRR converter keeps the source's eBGP policy and
 timer semantics (issue #101)
 

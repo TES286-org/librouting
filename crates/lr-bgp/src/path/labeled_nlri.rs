@@ -186,9 +186,12 @@ impl LabeledNlri {
             let value = ((bytes[off] as u32) << 12)
                 | ((bytes[off + 1] as u32) << 4)
                 | ((bytes[off + 2] as u32) >> 4);
-            let tc = (bytes[off + 2] >> 1) & 0x07;
+            // RFC 8277 §2.2: the 3-bit Rsrv field MUST be ignored on
+            // reception. It is not the RFC 3032 TC field, so decoding
+            // it into `Label::tc` would leak a reserved value into the
+            // forwarding plane.
             let bottom = (bytes[off + 2] & 0x01) != 0;
-            labels.push(Label::new_value(value).with_tc(tc));
+            labels.push(Label::new_value(value));
             i += 3;
             if bottom {
                 break;

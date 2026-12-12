@@ -112,10 +112,8 @@ fn update_with_source_prefix_subtlv() {
     assert_eq!(dec, u);
 }
 
-#[test]
-fn update_ignores_invalid_source_subtlv() {
-    // Corrupt Source Prefix sub-TLV (length too short) → src cleared.
-    let u = Update {
+fn update_without_source_prefix() -> Update {
+    Update {
         ae: 1,
         flags: 0,
         prefix_len: 8,
@@ -126,12 +124,99 @@ fn update_ignores_invalid_source_subtlv() {
         prefix: vec![10],
         src_prefix_len: 0,
         src_prefix: Vec::new(),
-    };
-    let mut enc = u.encode();
-    enc.extend_from_slice(&[SOURCE_PREFIX_SUBTLV, 1, 8]); // plen says 1 octet but len=1
+    }
+}
+
+#[test]
+fn update_with_corrupt_source_prefix_is_ignored() {
+    // RFC 9079 §7.1: the Source Prefix sub-TLV is mandatory, so a
+    // Length below the Source Plen invalidates the whole Update
+    // rather than silently turning it into an ordinary route.
+    let mut enc = update_without_source_prefix().encode();
+    enc.extend_from_slice(&[SOURCE_PREFIX_SUBTLV, 1, 8]); // needs 2 body octets
+    assert!(Update::decode(&enc).is_none());
+}
+
+#[test]
+fn update_with_duplicate_source_prefix_is_ignored() {
+    let mut enc = update_without_source_prefix().encode();
+    enc.extend_from_slice(&[SOURCE_PREFIX_SUBTLV, 2, 8, 10]);
+    enc.extend_from_slice(&[SOURCE_PREFIX_SUBTLV, 2, 8, 10]);
+    assert!(Update::decode(&enc).is_none());
+}
+
+#[test]
+fn wildcard_update_with_source_prefix_is_ignored() {
+    // RFC 9079 §7.1: AE 0 (wildcard) must carry no Source Prefix.
+    let mut enc = Update {
+        ae: 0,
+        prefix_len: 0,
+        omitted: 0,
+        seqno: 3,
+        metric: 1,
+        prefix: Vec::new(),
+        ..update_without_source_prefix()
+    }
+    .encode();
+    enc.extend_from_slice(&[SOURCE_PREFIX_SUBTLV, 2, 8, 10]);
+    assert!(Update::decode(&enc).is_none());
+}
+
+#[test]
+fn zero_length_source_prefix_is_ignored() {
+    // RFC 9079 §7.1: Source Plen MUST NOT be 0; a zero-length source
+    // prefix is encoded as no sub-TLV at all.
+    let mut enc = update_without_source_prefix().encode();
+    enc.extend_from_slice(&[SOURCE_PREFIX_SUBTLV, 1, 0]);
+    assert!(Update::decode(&enc).is_none());
+}
+
+#[test]
+fn source_prefix_wider_than_the_address_family_is_ignored() {
+    let mut enc = update_without_source_prefix().encode();
+    // AE 1 cannot carry a /33 source prefix.
+    enc.extend_from_slice(&[SOURCE_PREFIX_SUBTLV, 6, 33, 0, 0, 0, 0]);
+    assert!(Update::decode(&enc).is_none());
+}
+
+#[test]
+fn source_prefix_extra_octets_are_ignored() {
+    // RFC 9079 §7.1: octets beyond ceil(Source Plen / 8) are ignored.
+    let mut enc = update_without_source_prefix().encode();
+    enc.extend_from_slice(&[SOURCE_PREFIX_SUBTLV, 3, 8, 10, 0xaa]);
     let dec = Update::decode(&enc).unwrap();
-    assert_eq!(dec.src_prefix_len, 0);
-    assert!(dec.src_prefix.is_empty());
+    assert_eq!(dec.src_prefix_len, 8);
+    assert_eq!(dec.src_prefix, vec![10]);
+}
+
+#[test]
+fn v4_via_v6_source_prefix_is_ipv4_width() {
+    // RFC 9229 §4.1: an AE 4 prefix is encoded exactly like AE 1, so
+    // its source prefix is an IPv4 prefix and a /32 is in range.
+    let mut enc = Update {
+        ae: 4,
+        prefix_len: 24,
+        prefix: vec![203, 0, 113],
+        ..update_without_source_prefix()
+    }
+    .encode();
+    enc.extend_from_slice(&[SOURCE_PREFIX_SUBTLV, 5, 32, 203, 0, 113, 7]);
+    let dec = Update::decode(&enc).unwrap();
+    assert_eq!(dec.src_prefix_len, 32);
+    assert_eq!(dec.src_prefix, vec![203, 0, 113, 7]);
+
+    // A /33 is still wider than the address family.
+    let mut enc = Update {
+        ae: 4,
+        prefix_len: 24,
+        prefix: vec![203, 0, 113],
+        ..update_without_source_prefix()
+    }
+    .encode();
+    // Length 6 = Source Plen plus the five octets a /33 needs, so the
+    // sub-TLV is well formed but the prefix does not fit AE 4.
+    enc.extend_from_slice(&[SOURCE_PREFIX_SUBTLV, 6, 33, 0, 0, 0, 0, 0]);
+    assert!(Update::decode(&enc).is_none());
 }
 
 #[test]

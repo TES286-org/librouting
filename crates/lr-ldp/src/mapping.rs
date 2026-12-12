@@ -65,6 +65,24 @@ impl LabelMappingStore {
         self.received.get_mut(&peer)?.remove(key)
     }
 
+    /// Remove a binding learned from a peer only when it is `label`
+    /// (Label Withdraw with a Label TLV, RFC 5036 §3.5.10.1). Returns
+    /// the removed label when the binding matched.
+    pub fn unlearn_if_label(
+        &mut self,
+        peer: LdpId,
+        key: &FecKey,
+        label: GenericLabel,
+    ) -> Option<GenericLabel> {
+        let bindings = self.received.get_mut(&peer)?;
+        if bindings.get(key) != Some(&label) {
+            // A stale withdraw for a label the peer no longer binds
+            // must not remove the current binding.
+            return None;
+        }
+        bindings.remove(key)
+    }
+
     /// Remove every binding learned from a peer (session teardown).
     /// Returns the removed count.
     pub fn unlearn_peer(&mut self, peer: LdpId) -> usize {
@@ -171,6 +189,30 @@ mod tests {
         assert_eq!(lib.unlearn_peer(peer(2)), 1);
         assert_eq!(lib.label_from(peer(2), &fec(1)), None);
         assert_eq!(lib.label_from(peer(3), &fec(1)), Some(GenericLabel(200)));
+    }
+
+    #[test]
+    fn unlearn_if_label_requires_a_match() {
+        let mut lib = LabelMappingStore::new();
+        let _ = lib.learn(peer(2), fec(1), GenericLabel(100));
+        // A withdraw naming a label the peer no longer binds (for
+        // example one superseded by a re-advertisement) is stale and
+        // must not remove the live binding (RFC 5036 §3.5.10.1).
+        assert_eq!(
+            lib.unlearn_if_label(peer(2), &fec(1), GenericLabel(99)),
+            None
+        );
+        assert_eq!(lib.label_from(peer(2), &fec(1)), Some(GenericLabel(100)));
+        assert_eq!(
+            lib.unlearn_if_label(peer(2), &fec(1), GenericLabel(100)),
+            Some(GenericLabel(100))
+        );
+        assert_eq!(lib.label_from(peer(2), &fec(1)), None);
+        // A second withdraw of the same label has nothing left to do.
+        assert_eq!(
+            lib.unlearn_if_label(peer(2), &fec(1), GenericLabel(100)),
+            None
+        );
     }
 
     #[test]

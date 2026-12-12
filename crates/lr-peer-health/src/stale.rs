@@ -56,11 +56,15 @@ impl StaleSet {
 
     pub fn sweep(&mut self, now_ms: u64, max_stale_age_s: u64) -> StaleSweepReport {
         let mut report = StaleSweepReport::default();
-        let max_age_ms = max_stale_age_s * 1000;
+        // Compare in u128: a configured age near u64::MAX seconds must
+        // not wrap into a tiny window, and a saturated u64 millisecond
+        // age must not tie with a saturated maximum and expire a route
+        // that is still younger than the configured age.
+        let max_age_ms = u128::from(max_stale_age_s) * 1000;
         let to_remove: Vec<Prefix> = self
             .inner
             .iter()
-            .filter(|(_, &marked)| now_ms.saturating_sub(marked) >= max_age_ms)
+            .filter(|(_, &marked)| u128::from(now_ms.saturating_sub(marked)) >= max_age_ms)
             .map(|(p, _)| *p)
             .collect();
         for p in &to_remove {
@@ -132,6 +136,16 @@ mod tests {
         let r = s.sweep(70_000, 60);
         assert_eq!(r.expired, 0);
         assert_eq!(r.remaining, 1);
+    }
+
+    #[test]
+    fn sweep_age_overflow_keeps_entries() {
+        let mut s = StaleSet::new();
+        s.mark(&p("10.0.0.0/8"), 0);
+        let r = s.sweep(u64::MAX, u64::MAX);
+        assert_eq!(r.expired, 0);
+        assert_eq!(r.remaining, 1);
+        assert!(s.is_stale(&p("10.0.0.0/8")));
     }
 
     #[test]

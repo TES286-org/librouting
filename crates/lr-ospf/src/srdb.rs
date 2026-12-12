@@ -93,15 +93,45 @@ pub struct SrRangeMapping {
     pub sid: SrPrefixSidTlv,
 }
 
+/// The number of prefixes a range of `prefix_len` may cover under
+/// RFC 8665 §4: every prefix the length can express except those
+/// inside the IPv4 multicast range 224.0.0.0/3.
+fn max_range_size(prefix_len: u8) -> u64 {
+    match prefix_len {
+        0 => 0,
+        1 => 1,
+        2 => 3,
+        3..=32 => (1u64 << prefix_len) - (1u64 << (prefix_len - 3)),
+        _ => 0,
+    }
+}
+
+/// Whether `range` satisfies the RFC 8665 §4 field constraints: a
+/// nonzero size no larger than the unicast prefixes its length can
+/// express, and no multicast prefix inside the covered span.
+fn range_is_valid(range: &crate::lsa::sr::SrPrefixRangeCore) -> bool {
+    if range.prefix_len > 32 {
+        return false;
+    }
+    let size = u64::from(range.range_size);
+    if size == 0 || size > max_range_size(range.prefix_len) {
+        return false;
+    }
+    let block = 1u64 << (32 - u32::from(range.prefix_len));
+    let base = u64::from(u32::from_be_bytes(range.prefix));
+    base + size * block <= 0xE000_0000
+}
+
 impl SrRangeMapping {
     /// The SID index assigned to `prefix`, per RFC 8665 §4 / RFC 8661
     /// §3.2: the advertised index plus the prefix's offset inside the
-    /// range. `None` when `prefix` falls outside the covered span.
+    /// range. `None` when `prefix` falls outside the covered span or
+    /// the range violates the §4 field constraints.
     pub fn index_for(&self, prefix: &Prefix) -> Option<u32> {
         let IpAddr::V4(octets) = prefix.addr else {
             return None; // OSPFv2 maps IPv4 unicast only
         };
-        if prefix.prefix_len != self.range.prefix_len {
+        if prefix.prefix_len != self.range.prefix_len || !range_is_valid(&self.range) {
             return None;
         }
         let base = u32::from_be_bytes(self.range.prefix);
@@ -110,15 +140,11 @@ impl SrRangeMapping {
             return None;
         }
         let shift = 32 - u32::from(self.range.prefix_len);
-        let offset = if shift == 0 {
-            addr - base
-        } else {
-            (addr - base) >> shift
-        };
-        if offset >= u32::from(self.range.range_size) {
+        let offset = (u64::from(addr) - u64::from(base)) >> shift;
+        if offset >= u64::from(self.range.range_size) {
             return None;
         }
-        Some(self.sid.sid.saturating_add(offset))
+        Some(self.sid.sid.saturating_add(offset as u32))
     }
 }
 
@@ -183,6 +209,12 @@ impl SrDatabase {
                                     let Some(sid) = sid else {
                                         continue; // range without a SID: no mapping
                                     };
+                                    if !range_is_valid(&range) {
+                                        // RFC 8665 §4: Range Size MUST NOT
+                                        // exceed the unicast prefixes of the
+                                        // length. Ignore the advertisement.
+                                        continue;
+                                    }
                                     db.prefix_ranges.push(SrRangeMapping {
                                         advertising_router: key.advertising_router,
                                         range,
@@ -886,6 +918,95 @@ mod tests {
         assert_eq!(range.index_for(&prefix([10, 77, 4, 0], 24)), None);
         assert_eq!(range.index_for(&prefix([10, 76, 0, 0], 24)), None);
         assert_eq!(range.index_for(&prefix([10, 77, 0, 0], 32)), None);
+    }
+
+    /// RFC 8665 §4: a range may not cover more prefixes than its
+    /// length can express (excluding 224.0.0.0/3), and a /0 range
+    /// cannot cover a unicast prefix at all. Malformed ranges never
+    /// map — and never overflow the offset shift.
+    #[test]
+    fn range_index_rejects_unexpressible_and_multicast_spans() {
+        let make = |len: u8, size: u16, p: [u8; 4]| SrRangeMapping {
+            advertising_router: 0x0d0d0d0d,
+            range: SrPrefixRangeCore {
+                prefix_len: len,
+                range_size: size,
+                flags: 0,
+                prefix: p,
+            },
+            sid: SrPrefixSidTlv {
+                flags: sid_flags::M | sid_flags::NP,
+                mt_id: 0,
+                algorithm: 0,
+                sid: 500,
+            },
+        };
+        // /0 can only express the default route, which includes the
+        // multicast range: no valid size exists.
+        assert_eq!(
+            make(0, 1, [0, 0, 0, 0]).index_for(&prefix([0, 0, 0, 0], 0)),
+            None
+        );
+        // A /1 has one unicast prefix (0.0.0.0/1); size 2 is invalid.
+        assert_eq!(
+            make(1, 2, [0, 0, 0, 0]).index_for(&prefix([0, 0, 0, 0], 1)),
+            None
+        );
+        // A /2 starting at 192.0.0.0 reaches into 224.0.0.0/3.
+        assert_eq!(
+            make(2, 2, [192, 0, 0, 0]).index_for(&prefix([192, 0, 0, 0], 2)),
+            None
+        );
+        // The three unicast /2 blocks are a valid span.
+        let range = make(2, 3, [0, 0, 0, 0]);
+        assert_eq!(range.index_for(&prefix([0, 0, 0, 0], 2)), Some(500));
+        assert_eq!(range.index_for(&prefix([64, 0, 0, 0], 2)), Some(501));
+        assert_eq!(range.index_for(&prefix([128, 0, 0, 0], 2)), Some(502));
+        assert_eq!(range.index_for(&prefix([192, 0, 0, 0], 2)), None);
+    }
+
+    /// The LSDB projection drops mapping-server ranges that violate
+    /// the §4 field constraints instead of publishing unusable spans.
+    #[test]
+    fn from_lsdb_ignores_invalid_mapping_ranges() {
+        let sid = SrPrefixSidTlv {
+            flags: sid_flags::M | sid_flags::NP,
+            mt_id: 0,
+            algorithm: 0,
+            sid: 700,
+        };
+        let mut lsdb = Lsdb::new();
+        put(
+            &mut lsdb,
+            range_lsa(
+                0x0d0d0d0d,
+                &SrPrefixRangeCore {
+                    prefix_len: 0,
+                    range_size: 1,
+                    flags: 0,
+                    prefix: [0, 0, 0, 0],
+                },
+                &sid,
+                1,
+            ),
+        );
+        put(
+            &mut lsdb,
+            range_lsa(
+                0x0d0d0d0d,
+                &SrPrefixRangeCore {
+                    prefix_len: 2,
+                    range_size: 3,
+                    flags: 0,
+                    prefix: [0, 0, 0, 0],
+                },
+                &sid,
+                2,
+            ),
+        );
+        let db = SrDatabase::from_lsdb(&lsdb);
+        assert_eq!(db.prefix_ranges.len(), 1);
+        assert_eq!(db.prefix_ranges[0].range.prefix_len, 2);
     }
 
     #[test]
