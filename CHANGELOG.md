@@ -17,6 +17,76 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — a BFD Down recorded during the handshake is enforced at
+the Established entry (issue #101, closes #192)
+
+The FSM's `Bfd(Down)` arms for OpenSent and OpenConfirm only record
+the state outside the strict-mode negotiation, and the reactor's
+`check_bfd_transition` committed its last-seen state before learning
+whether the FSM acted. A fast-fail that fired while the session was
+re-handshaking was consumed with no effect and no log line, and the
+session then sat Established over a dead BFD probe until the hold
+timer expired — the silent window the CI flake in issue #192
+recorded. The OpenConfirm → Established transition now re-evaluates
+the recorded BFD state for a probe that has been Up (draft
+draft-ietf-idr-bgp-bfd-strict-mode-19 §8.7.2 applied at the
+boundary): the recorded edge tears the session down with Cease / BFD
+Down the moment it gains meaning. A Down recovered to Up before the
+boundary lets the handshake finish, AdminDown never blocks (§8.7.1
+symmetry), and a probe that never came up keeps the draft §8.6.2
+letter — a non-strict handshake completes with BFD Down and no Up
+behind it, as in FRR, where only an Up→Down transition on an
+established peer tears the session. The reactor logs a
+recorded-but-unenforced Down edge — the delivery used to be silent —
+and the teardown path classifies the FSM-initiated close through the
+router's new `session_bfd_down_teardown` accessor, so the
+session-end reason says `bfd session down` instead of the generic
+Idle-shaped close.
+
+### Changed — the protocol set follows the configured content when
+the key is not spelled (issue #101)
+
+A config that spelled no `protocol` key ran the historical bgp-only
+default: a Babel-only file demanded the router-id the Babel engine
+does not need and `config check` reported `protocols: bgp` for it,
+and OSPF / LDP tables under the default were warned about as
+ignored. The set is now inferred from the engine content the file
+wires: BGP peers, a listen address, originated networks or a spelled
+local/peer AS activate `bgp`; OSPF area/interface tables activate
+`ospf`; Babel interface tables activate `babel`; LDP tables activate
+`ldp`; a file with no engine content keeps the BGP default. Spelling
+the key on the command line or in the file pins the set exactly, and
+Babel gains the same ignored-tables warning OSPF and LDP already
+carried for a spelled set that leaves the engine out. The BIRD/FRR
+converter notes now name the inference instead of instructing the
+operator to set the protocol key.
+
+### Fixed — `config check` resolves the policy name references
+(issue #101)
+
+A typo'd filter, route-map or match-list name sailed through
+`config check` and killed the daemon at boot: the cross-section
+references were resolved only when the live policy was wired, so a
+peer naming a filter the file never declared checked OK and failed
+at startup — breaking the check's own contract ("a passing check is
+exactly a daemon would accept this file"). `finalize` now validates
+them on every load path — check, startup, reload — with the same
+sentence the daemon's wiring reports: route-map entries against the
+declared prefix/as-path/community lists, peers against the declared
+route-maps and filters, the Babel import/export filter surfaces
+against the declared filters, and each `[[redistribute]]` allow
+entry as a parseable CIDR prefix. Filter bodies still compile only
+at startup; a passing check no longer fails for a name.
+
+### Fixed — a value flag as the last argument reports its missing
+value (issue #101)
+
+`--config`, `--config-dialect` and `--protocol` as the final token
+fell through to the unknown-argument arm, which sent the operator
+looking for a flag-name typo instead of the missing value. The three
+flags now report `--flag needs a value` with the expected shape in
+the message.
+
 ### Fixed — wire decoders reject reserved values and malformed ranges
 (issue #101)
 

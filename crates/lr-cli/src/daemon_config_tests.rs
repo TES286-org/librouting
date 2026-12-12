@@ -1326,11 +1326,18 @@ fn ospf_duplicate_and_missing_area_ids_fail() {
 }
 
 #[test]
-fn ospf_tables_in_bgp_mode_warn() {
+fn ospf_tables_under_a_spelled_bgp_set_warn() {
     let mut cfg = DaemonConfig::with_defaults();
     cfg.router_id = "192.0.2.254".to_string();
     cfg.local_as = 64512;
-    parse_toml_subset("[[ospf.interface]]\nname = \"eth0\"\n", &mut cfg).unwrap();
+    // The warning fires only when the operator *spelled* a set that
+    // leaves the engine out — an un-spelled config infers ospf from
+    // the table itself and runs it.
+    parse_toml_subset(
+        "protocol = \"bgp\"\n[[ospf.interface]]\nname = \"eth0\"\n",
+        &mut cfg,
+    )
+    .unwrap();
     cfg.finalize().unwrap();
     assert!(
         cfg.warnings
@@ -1414,6 +1421,113 @@ fn ospf_tables_with_multi_protocol_set_do_not_warn() {
         "{:?}",
         cfg.warnings
     );
+}
+
+// ---- protocol-set content inference (an un-spelled set follows the
+// configured engine content) ----
+
+#[test]
+fn protocol_set_infers_from_content_when_unspelled() {
+    // Babel interfaces name the babel engine — nothing else.
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset("[[babel.interface]]\nname = \"eth0\"\n", &mut cfg).unwrap();
+    assert_eq!(cfg.protocol_set(), ["babel".to_string()].as_slice());
+    assert!(
+        !cfg.runs_protocol("bgp"),
+        "a Babel-only file is not a BGP daemon"
+    );
+
+    // An OSPF area table names the ospf engine.
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset("[[ospf.area]]\nid = 0\n", &mut cfg).unwrap();
+    assert_eq!(cfg.protocol_set(), ["ospf".to_string()].as_slice());
+
+    // An LDP interface names the ldp engine.
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset("[[ldp.interface]]\nname = \"eth0\"\n", &mut cfg).unwrap();
+    assert_eq!(cfg.protocol_set(), ["ldp".to_string()].as_slice());
+
+    // BGP content: a peer is the bgp marker, and bgp leads a mixed set
+    // so the multi-protocol supervisor sees the dispatcher's order.
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset(
+        "[[babel.interface]]\nname = \"eth0\"\n\n[[peer]]\nremote = \"192.0.2.2:179\"\npeer_as = 10\n",
+        &mut cfg,
+    )
+    .unwrap();
+    assert_eq!(
+        cfg.protocol_set(),
+        ["bgp".to_string(), "babel".to_string()].as_slice()
+    );
+
+    // The bgp markers also cover the legacy single-peer address and a
+    // spelled local AS on its own.
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.local_as = 64512;
+    assert_eq!(cfg.protocol_set(), ["bgp".to_string()].as_slice());
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.peer_addr = Some("192.0.2.2:179".to_string());
+    assert_eq!(cfg.protocol_set(), ["bgp".to_string()].as_slice());
+}
+
+#[test]
+fn protocol_set_spelling_disables_the_inference() {
+    // The TOML key (and, through the same dispatch, the DSL statement
+    // and the CLI flag) marks the set as spelled: the content no
+    // longer infers anything, and the engine tables the spelled set
+    // leaves out are warned about, not adopted.
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset(
+        "protocol = \"bgp\"\n[[babel.interface]]\nname = \"eth0\"\n",
+        &mut cfg,
+    )
+    .unwrap();
+    assert_eq!(cfg.protocol_set(), ["bgp".to_string()].as_slice());
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
+    cfg.finalize().unwrap();
+    assert!(
+        cfg.warnings
+            .iter()
+            .any(|w| w.contains("Babel tables present but the protocol set")),
+        "{:?}",
+        cfg.warnings
+    );
+}
+
+#[test]
+fn babel_only_config_needs_no_router_id() {
+    // The user-facing contract the inference exists for: a Babel-only
+    // file without a protocol key finalizes without the router-id the
+    // Babel engine does not need (RFC 8966 §3.3 derives it from the
+    // local address) — it used to be refused with "router_id is
+    // required" by the bgp-only default.
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset("[[babel.interface]]\nname = \"eth0\"\n", &mut cfg).unwrap();
+    cfg.finalize()
+        .expect("a Babel-only file needs no router-id");
+
+    // The DSL frontend reaches the same place through the same
+    // dispatch (the corpus babel form: `interface eth0 { … }`).
+    let mut cfg = DaemonConfig::with_defaults();
+    crate::config_dsl::parse_dsl_text("babel { interface eth0 { } }\n", None, &mut cfg)
+        .expect("the DSL babel block parses");
+    assert_eq!(cfg.protocol_set(), ["babel".to_string()].as_slice());
+    cfg.finalize()
+        .expect("the DSL Babel-only file needs no router-id");
+
+    // The same file plus a BGP peer is a whole multi-protocol config
+    // and the router-id demand comes back with it.
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset(
+        "[[babel.interface]]\nname = \"eth0\"\n\n[[peer]]\nremote = \"192.0.2.2:179\"\npeer_as = 10\n",
+        &mut cfg,
+    )
+    .unwrap();
+    let err = cfg
+        .finalize()
+        .expect_err("the bgp engine needs the router-id");
+    assert!(err.contains("router_id is required"), "{err}");
 }
 
 // ---- LDP configuration ----
@@ -1617,11 +1731,17 @@ fn ldp_zero_keepalive_fails() {
 }
 
 #[test]
-fn ldp_tables_in_bgp_mode_warn() {
+fn ldp_tables_under_a_spelled_bgp_set_warn() {
     let mut cfg = DaemonConfig::with_defaults();
     cfg.router_id = "192.0.2.254".to_string();
     cfg.local_as = 64512;
-    parse_toml_subset("[[ldp.interface]]\nname = \"eth0\"\n", &mut cfg).unwrap();
+    // Same contract as the OSPF variant: a spelled set that leaves the
+    // engine out warns; an un-spelled config infers ldp from the table.
+    parse_toml_subset(
+        "protocol = \"bgp\"\n[[ldp.interface]]\nname = \"eth0\"\n",
+        &mut cfg,
+    )
+    .unwrap();
     cfg.finalize().unwrap();
     assert!(
         cfg.warnings

@@ -592,12 +592,17 @@ fn translate_bird(text: &str) -> ConfigOut {
                                 spec.next_hop_ipv6 = proto.next_hop_v6.clone();
                             }
                         }
-                        // lr runs one protocol per daemon instance: the
-                        // Babel interface parameters carry over, and the
-                        // operator picks the protocol with the top-level
-                        // `protocol = "babel"` key.
+                        // The interface parameters carry over and a
+                        // daemon loading the converted config infers
+                        // the protocol set from its content — the
+                        // babel interfaces activate the babel engine
+                        // (alongside any BGP peers, which the
+                        // multi-protocol supervisor runs in the same
+                        // instance). The per-interface notes follow.
                         out.unmapped_global.push(
-                            "protocol babel: lr runs one protocol per daemon instance —                              set the top-level `protocol = \"babel\"` key to activate Babel                              (the BGP peers above need their own instance)"
+                            "protocol babel: the interface parameters carry over; a daemon \
+                             loading this config infers the protocol set from its content \
+                             (babel interfaces activate the babel engine)"
                                 .to_string(),
                         );
                         for note in proto.iface_notes.drain(..) {
@@ -613,13 +618,15 @@ fn translate_bird(text: &str) -> ConfigOut {
                         // arrive on the same line.
                         finish_ospf_iface(proto);
                         finish_ospf_area(proto);
-                        // lr runs one protocol per daemon instance —
-                        // the OSPF area/interface blocks carry over,
-                        // and the operator picks the protocol with the
-                        // top-level `protocol = "ospf"` key (mirrors
-                        // the Babel note above).
+                        // The area/interface blocks carry over and a
+                        // daemon loading the converted config infers
+                        // the protocol set from its content — the OSPF
+                        // tables activate the ospf engine (alongside
+                        // any BGP peers). The per-block notes follow.
                         out.unmapped_global.push(
-                            "protocol ospf: lr runs one protocol per daemon instance —                              set the top-level `protocol = \"ospf\"` key to activate OSPF                              (the BGP peers above need their own instance)"
+                            "protocol ospf: the area/interface blocks carry over; a daemon \
+                             loading this config infers the protocol set from its content \
+                             (ospf areas/interfaces activate the ospf engine)"
                                 .to_string(),
                         );
                         for note in proto.proto_notes.drain(..) {
@@ -2064,12 +2071,15 @@ fn translate_frr(text: &str) -> ConfigOut {
                 router_ospf_v3 = tokens[1] == "ospfv3";
                 if router_ospf_v3 {
                     out.unmapped_global.push(
-                        "router ospfv3: set `ospf_version = \"v3\"` and `protocol = \"ospf\"` to activate OSPFv3"
+                        "router ospfv3: set `ospf_version = \"v3\"` for the OSPFv3 wire format — \
+                         a daemon loading this config infers the protocol set from its content \
+                         (ospf areas/interfaces activate the ospf engine)"
                             .to_string(),
                     );
                 } else {
                     out.unmapped_global.push(
-                        "router ospf: set `protocol = \"ospf\"` to activate OSPF (lr runs one protocol per daemon instance)"
+                        "router ospf: a daemon loading this config infers the protocol set \
+                         from its content (ospf areas/interfaces activate the ospf engine)"
                             .to_string(),
                     );
                 }
@@ -3604,7 +3614,10 @@ fn to_daemon_config(out: &ConfigOut) -> Result<(DaemonConfig, Vec<String>), Stri
     // rejects the pipe with "the daemon does not run the <engine>
     // engine". Set `protocol` so the generated config is loadable
     // as-is. The list is de-duplicated and keeps `bgp` first so a
-    // BGP-only config stays at the converter's default.
+    // BGP-only config stays at the converter's default. The emitted
+    // DSL carries the `protocol` statement, so a load of the
+    // generated text spells the set the same way this IR assignment
+    // does.
     if !out.redistribute_engines.is_empty() {
         let mut engines: Vec<&str> = vec!["bgp"];
         for eng in &out.redistribute_engines {
@@ -3613,6 +3626,7 @@ fn to_daemon_config(out: &ConfigOut) -> Result<(DaemonConfig, Vec<String>), Stri
             }
         }
         cfg.protocol = engines.join(",");
+        cfg.protocol_explicit = true;
     }
     // Global `lr:` directives resolve against the shared key dispatch
     // (top-level keys vs the bgp section, see [`directive_resolve`]);

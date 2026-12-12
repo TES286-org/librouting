@@ -1184,6 +1184,23 @@ fn check_bfd_transition(
             SessionEnd::ClosedByRouter
         });
     }
+    // A Down edge the FSM did not act on: the §8.3.2/§8.4.2/§8.5/§8.6.2
+    // arms only *record* it in the states that do not tear the session
+    // down (an Established session always acts; OpenSent/OpenConfirm
+    // act only under the strict-mode negotiation, Idle/Connect/Active
+    // never). The record is not lost — the OpenConfirm entry check
+    // re-evaluates it at the Established transition — but before this
+    // log the delivery was silent, and a fast-fail firing while the
+    // FSM re-handshakes looked exactly like "nothing happened".
+    if state == BfdState::Down {
+        log_info!(
+            crate::Component::Bgp,
+            "session #{}: bfd state changed to Down while the session is \
+             not Established; the FSM recorded it and re-evaluates it at \
+             the Established transition",
+            slot.handle.0
+        );
+    }
     None
 }
 
@@ -1299,8 +1316,23 @@ fn teardown(
     free.push(index);
 
     // Final router pass: classify the close, drain the last bytes.
-    let out = {
+    let (out, reason) = {
         let mut r = router.write().unwrap();
+        // The sweep only observes "FSM Idle" for a router-initiated
+        // close. When the FSM's BFD latch is set the Idle came from
+        // `bfd_down_close` (the Established-edge arm, or the
+        // OpenConfirm entry check that re-evaluates a Down recorded
+        // during the handshake) — classify the session end as the BFD
+        // teardown it is, so the operator-facing close reason keeps
+        // naming the fast-fail path. The latch survives the
+        // `TransportClose` step below; `reset()` clears it at the next
+        // `start_session`, after this slot is gone.
+        let reason = match reason {
+            SessionEnd::ClosedByRouter if r.session_bfd_down_teardown(slot.handle) => {
+                SessionEnd::BfdDown
+            }
+            other => other,
+        };
         match &reason {
             SessionEnd::AdminClose(subcode) => {
                 // A configuration reload closed this session: queue the
@@ -1316,7 +1348,7 @@ fn teardown(
             end if end.is_err_path() => r.close_session(slot.handle),
             _ => r.shutdown_session(slot.handle),
         }
-        r.drain_output(slot.handle)
+        (r.drain_output(slot.handle), reason)
     };
 
     // Deregister before the socket goes away so no stale token fires
@@ -1782,5 +1814,149 @@ mod tests {
         // A v4 session: no pin.
         let v4: std::net::SocketAddr = "192.0.2.9:179".parse().unwrap();
         assert_eq!(link_local_egress_pin(Some(&v4), None), None);
+    }
+
+    /// Handshake two `DefaultRouter`s to Established and flip the BFD
+    /// state to Down — the FSM latches its BFD-down teardown and goes
+    /// Idle. The reactor's teardown path must re-classify the bare
+    /// "closed by the router" end as the BFD teardown the FSM made, so
+    /// the operator-facing close reason keeps naming the fast-fail
+    /// path (issue #192: the log must say `bfd session down`, not the
+    /// generic hold-time-shaped close).
+    #[test]
+    fn teardown_reclassifies_a_bfd_latched_idle_as_bfd_down() {
+        let router = Arc::new(RwLock::new(DefaultRouter::new()));
+        let mut peer_router = DefaultRouter::new();
+
+        // The session under test, seeded with a live BFD before the
+        // handshake starts (the reactor's own registration order).
+        let handle = bgp_session(&mut router.write().unwrap());
+        {
+            let mut r = router.write().unwrap();
+            r.set_bfd_state(handle, Some(lr_bgp::BfdState::Up));
+            r.start_session(handle).unwrap();
+        }
+        // A matching peer session on the second router.
+        let peer_handle = peer_router
+            .add_session(SessionConfig::bgp(
+                Asn(64513),
+                Asn(64512),
+                RouterId::from_v4([10, 0, 0, 2]),
+            ))
+            .unwrap();
+        peer_router.start_session(peer_handle).unwrap();
+
+        // The OPEN exchange.
+        let open_a = router.write().unwrap().drain_output(handle);
+        peer_router.feed_input(peer_handle, &open_a).unwrap();
+        let open_b = peer_router.drain_output(peer_handle);
+        router.write().unwrap().feed_input(handle, &open_b).unwrap();
+        // The KEEPALIVE exchange completes the handshake.
+        let ka_a = router.write().unwrap().drain_output(handle);
+        peer_router.feed_input(peer_handle, &ka_a).unwrap();
+        let ka_b = peer_router.drain_output(peer_handle);
+        router.write().unwrap().feed_input(handle, &ka_b).unwrap();
+        assert_eq!(
+            router.read().unwrap().session_peer_state(handle),
+            Some("Established")
+        );
+
+        // BFD drops: the FSM queues Cease / BFD Down and goes Idle —
+        // the reactor's sweep would observe exactly "Idle" here.
+        router
+            .write()
+            .unwrap()
+            .set_bfd_state(handle, Some(lr_bgp::BfdState::Down));
+        assert_eq!(
+            router.read().unwrap().session_peer_state(handle),
+            Some("Idle")
+        );
+        assert!(router.read().unwrap().session_bfd_down_teardown(handle));
+        // Consume the NOTIFICATION the FSM queued so the teardown's
+        // final flush writes nothing that blocks on the loopback peer.
+        let _ = router.write().unwrap().drain_output(handle);
+
+        // The teardown path the sweep drives: a slot over a loopback
+        // socket, closed with the generic router-close reason.
+        let (_client, server) = loopback_pair();
+        server.set_nonblocking(true).unwrap();
+        let stream = MioTcpStream::from_std(server);
+        let (tx, rx) = std::sync::mpsc::channel::<SessionEnd>();
+        let mut slots = vec![Some(Slot {
+            stream,
+            handle,
+            bfd: None,
+            bfd_state_seen: Some(lr_bgp::BfdState::Down),
+            pending_out: Vec::new(),
+            pending_off: 0,
+            on_end: Some(Box::new(move |end| {
+                tx.send(end).unwrap();
+            })),
+        })];
+        let mut free = Vec::new();
+        let poll = Poll::new().unwrap();
+        let registry = poll.registry();
+        teardown(
+            &mut slots,
+            &mut free,
+            registry,
+            &router,
+            0,
+            SessionEnd::ClosedByRouter,
+        );
+        assert!(slots[0].is_none());
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            SessionEnd::BfdDown,
+            "the completion carries the BFD close reason, not the generic Idle"
+        );
+    }
+
+    /// The reclassification is keyed on the latch, not on the reason:
+    /// a router-initiated close on a session whose FSM never tore down
+    /// over BFD keeps the generic close. The BFD flag on the slot is
+    /// inert on its own — the latch lives in the FSM.
+    #[test]
+    fn teardown_keeps_the_generic_close_without_the_bfd_latch() {
+        let router = Arc::new(RwLock::new(DefaultRouter::new()));
+        // A started session whose FSM reached Idle without any BFD
+        // close (a ManualStop, matching what the sweep observes).
+        let handle = bgp_session(&mut router.write().unwrap());
+        {
+            let mut r = router.write().unwrap();
+            r.start_session(handle).unwrap();
+            r.feed_input(handle, &[]).unwrap();
+        }
+        let (_client, server) = loopback_pair();
+        server.set_nonblocking(true).unwrap();
+        let stream = MioTcpStream::from_std(server);
+        let (tx, rx) = std::sync::mpsc::channel::<SessionEnd>();
+        let mut slots = vec![Some(Slot {
+            stream,
+            handle,
+            bfd: None,
+            bfd_state_seen: None,
+            pending_out: Vec::new(),
+            pending_off: 0,
+            on_end: Some(Box::new(move |end| {
+                tx.send(end).unwrap();
+            })),
+        })];
+        let mut free = Vec::new();
+        let poll = Poll::new().unwrap();
+        let registry = poll.registry();
+        teardown(
+            &mut slots,
+            &mut free,
+            registry,
+            &router,
+            0,
+            SessionEnd::ClosedByRouter,
+        );
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            SessionEnd::ClosedByRouter,
+            "no BFD latch: the generic close reason stands"
+        );
     }
 }

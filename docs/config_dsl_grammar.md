@@ -225,7 +225,13 @@ Value lowering to the shared dispatch:
 
 Top-level keys select the protocol set: `protocol bgp;` (one name) or
 `protocol "bgp,ospf";` (quoted list) or `protocols [bgp, ospf];` (list
-form). Omitting them keeps BGP.
+form). Omitting them lets the daemon infer the set from the engine
+content the file wires — BGP peers, a listen address, originated
+networks or a spelled local AS activate `bgp`; OSPF area/interface
+blocks activate `ospf`; Babel interface blocks activate `babel`; LDP
+bind tables activate `ldp`; a file with no engine content keeps BGP.
+`lr-daemon.md` ("Running several protocols in one process") documents
+the inference and its marker list.
 
 Every value fails closed on a typo, in both dialects and on the
 command line:
@@ -351,10 +357,14 @@ and template counts, originated and labelled networks, the policy
 counts, the per-protocol counts and every warning. When the resolved
 dialect is `toml` it also prints the deprecation notice.
 
-It does **not** compile filter bodies and does not resolve
-route-map → list or peer → filter / route-map references: those are
-checked when the daemon builds its policy set, so a config that passes
-`config check` can still fail at startup.
+It resolves every cross-section name reference — route-map entries
+against the declared lists, peers against the declared route-maps and
+filters, the Babel and kernel filter surfaces against the declared
+filters — so a typo'd name fails the check with the same sentence the
+daemon reports. It does **not** compile filter bodies: a `[[filter]]`
+body that does not compile still fails when the daemon builds its
+policy set, so a config that passes `config check` can still fail at
+startup for a filter *body* (never for a name).
 
 Exit codes:
 

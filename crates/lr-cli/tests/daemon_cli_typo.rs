@@ -116,3 +116,21 @@ fn cli_zero_router_id_fails() {
     assert_eq!(code, 2, "{out}");
     assert!(out.contains("0.0.0.0 is reserved (RFC 6286"), "{out}");
 }
+
+/// A value-taking flag as the last argument is a *missing value*, not
+/// an unknown flag: the parse names the flag and the missing value
+/// instead of the old "unknown arg: --config", which sent the
+/// operator looking for a flag-name typo.
+#[test]
+fn cli_value_flag_as_last_argument_needs_a_value() {
+    for (flag, needle) in [
+        ("--config", "--config needs a value"),
+        ("--config-dialect", "--config-dialect needs a value"),
+        ("--protocol", "--protocol needs a value"),
+    ] {
+        let (code, out) = run(&[flag]);
+        assert_eq!(code, 2, "{flag}: {out}");
+        assert!(out.contains(needle), "{flag}: {out}");
+        assert!(!out.contains("unknown arg"), "{flag}: {out}");
+    }
+}

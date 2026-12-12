@@ -196,6 +196,20 @@ pub trait RouterInstance {
         false
     }
 
+    /// Whether the BGP FSM's last close of this session was a BFD-down
+    /// teardown (the `bfd_down_teardown` latch of
+    /// draft-ietf-idr-bgp-bfd-strict-mode-19 §8.7.2: set when the FSM
+    /// queues Cease / BFD Down, cleared by the next `start_session`).
+    /// The FSM reaches Idle on every deliberate close and an embedder
+    /// that only observes "Idle" cannot tell a BFD-driven teardown
+    /// from a hold-time expiry; this accessor names it, so the
+    /// operator-facing close reason keeps the fast-fail contract
+    /// visible. The default `false` keeps embedders without BFD
+    /// source-compatible.
+    fn session_bfd_down_teardown(&self, _h: SessionHandle) -> bool {
+        false
+    }
+
     /// Every path of every prefix (the RFC 7911 Add-Path view of the
     /// Loc-RIB), owned. Defaults to the best-path snapshot for
     /// implementors without path multiplicity.
@@ -6578,6 +6592,13 @@ impl RouterInstance for DefaultRouter {
             Some(SessionState::Bgp {
                 was_established, ..
             }) => *was_established,
+            _ => false,
+        }
+    }
+
+    fn session_bfd_down_teardown(&self, h: SessionHandle) -> bool {
+        match self.sessions.get(&h.0) {
+            Some(SessionState::Bgp { peer, .. }) => peer.bfd_down_teardown(),
             _ => false,
         }
     }

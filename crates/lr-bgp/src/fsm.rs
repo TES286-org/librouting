@@ -236,6 +236,18 @@ pub struct BgpPeer {
     /// survives [`BgpPeer::reset`] — BFD belongs to the transport
     /// incarnation, not the BGP handshake.
     bfd_state: Option<BfdState>,
+    /// Whether the reported BFD liveness was ever `Up` — the liveness
+    /// source has demonstrated it works, so a later Down is a
+    /// *failure* of a working probe rather than a probe that never
+    /// came up. Survives [`BgpPeer::reset`] like [`Self::bfd_state`]
+    /// (the BFD session is continuous across BGP incarnations). The
+    /// Established entry check distinguishes the two: §8.7.2 must not
+    /// let a session sit Established over a probe that just failed,
+    /// but §8.6.2 lets a non-strict handshake complete while BFD is
+    /// Down and never came up — the draft's event-driven reading
+    /// (and FRR: only an Up→Down transition on an established peer
+    /// tears the session).
+    bfd_was_up: bool,
     /// Whether both speakers advertised the BFD Strict-Mode capability
     /// (the draft's `BfdStrictNegotiated`). Recomputed at each OPEN.
     bfd_strict_negotiated: bool,
@@ -335,6 +347,7 @@ impl BgpPeer {
             add_path_rx: Vec::new(),
             extended_next_hop: Vec::new(),
             bfd_state: None,
+            bfd_was_up: false,
             bfd_strict_negotiated: false,
             bfd_pending: false,
             bfd_down_teardown: false,
@@ -1472,12 +1485,32 @@ impl BgpPeer {
                 }
             }
             (BgpState::OpenConfirm, BgpEvent::Message(BgpMessage::Keepalive(_))) => {
-                self.established = true;
-                my_actions.push(BgpAction::Emit(lr_core::event::Event::PeerStateChange {
-                    session: self.cfg.peer_id,
-                    peer_state: "Established",
-                }));
-                BgpState::Established
+                // §8.7.2 invariant, applied at the transition
+                // boundary: an Established session must not exist
+                // while a *working* BFD probe reports Down. A Down
+                // edge that arrived during the handshake is only
+                // *recorded* by the §8.3.2/§8.4.2/§8.5/§8.6.2 arms —
+                // OpenSent ignores it outside the strict-mode pending
+                // gate and OpenConfirm ignores it without the
+                // strict-mode negotiation — so without this check the
+                // edge is consumed with no effect and the session sits
+                // Established over a dead probe until the hold timer
+                // expires (the fast-fail contract silently lost). The
+                // `bfd_was_up` gate keeps §8.6.2's letter for a probe
+                // that never came up: a non-strict session may
+                // establish with BFD Down and no Up behind it, and
+                // only a probe that failed tears the transition down.
+                if self.bfd_state == Some(BfdState::Down) && self.bfd_was_up {
+                    my_actions.extend(self.bfd_down_close());
+                    BgpState::Idle
+                } else {
+                    self.established = true;
+                    my_actions.push(BgpAction::Emit(lr_core::event::Event::PeerStateChange {
+                        session: self.cfg.peer_id,
+                        peer_state: "Established",
+                    }));
+                    BgpState::Established
+                }
             }
             (BgpState::Established, BgpEvent::Message(BgpMessage::Keepalive(_))) => {
                 // RFC 4271 §4.4: when the negotiated Hold Time is zero,
@@ -1664,7 +1697,7 @@ impl BgpPeer {
             // because BFD was Down. Any non-Down state (Up, AdminDown,
             // Disabled) releases the pending transition.
             (BgpState::OpenSent, BgpEvent::Bfd(state)) => {
-                self.bfd_state = Some(*state);
+                self.note_bfd(*state);
                 if self.bfd_pending && state.satisfies_gate() {
                     my_actions.extend(self.leave_bfd_pending());
                     BgpState::OpenConfirm
@@ -1676,7 +1709,7 @@ impl BgpPeer {
             // when strict-mode was negotiated; the other BFD events are
             // ignored in this state.
             (BgpState::OpenConfirm, BgpEvent::Bfd(state)) => {
-                self.bfd_state = Some(*state);
+                self.note_bfd(*state);
                 if *state == BfdState::Down && self.bfd_strict_negotiated {
                     my_actions.extend(self.bfd_down_close());
                     BgpState::Idle
@@ -1688,7 +1721,7 @@ impl BgpPeer {
             // down with Cease / BFD Down. AdminDown, Disabled and Up
             // are ignored in this state (§8.7.1).
             (BgpState::Established, BgpEvent::Bfd(state)) => {
-                self.bfd_state = Some(*state);
+                self.note_bfd(*state);
                 if *state == BfdState::Down {
                     my_actions.extend(self.bfd_down_close());
                     BgpState::Idle
@@ -1699,7 +1732,7 @@ impl BgpPeer {
             // §8.3.2 / §8.4.2: BFD Down is ignored in Connect and
             // Active. Idle only records the state for the next OPEN.
             (BgpState::Idle | BgpState::Connect | BgpState::Active, BgpEvent::Bfd(state)) => {
-                self.bfd_state = Some(*state);
+                self.note_bfd(*state);
                 self.state
             }
             // §8.3.3 / §8.5.2: the BfdHoldTimer only bounds the
@@ -1855,13 +1888,28 @@ impl BgpPeer {
         // next OPEN must gate on the same value.
     }
 
+    /// Record the reported BFD liveness and latch the first `Up`:
+    /// the Established entry check needs "a working probe that
+    /// failed", not "a probe that never came up" (the field's doc
+    /// above).
+    fn note_bfd(&mut self, state: BfdState) {
+        self.bfd_state = Some(state);
+        if state == BfdState::Up {
+            self.bfd_was_up = true;
+        }
+    }
+
     /// Report the BFD liveness for this session
     /// (draft-ietf-idr-bgp-bfd-strict-mode-19 §4). `None` clears it
     /// (BFD not configured / disabled). Seeding the state before
     /// [`BgpPeer::step`] with `ManualStart` lets the OPEN-time gate
     /// see it; later transitions go through [`BgpEvent::Bfd`].
     pub fn set_bfd_state(&mut self, state: Option<BfdState>) {
-        self.bfd_state = state;
+        if let Some(state) = state {
+            self.note_bfd(state);
+        } else {
+            self.bfd_state = None;
+        }
     }
 
     /// The BFD liveness last reported by the embedder, or `None` when
