@@ -4015,6 +4015,32 @@ fn diagnose_source_address(cfg: &DaemonConfig, entry: &PeerEntry) {
     }
 }
 
+/// Give a zone-less link-local source sockaddr the session link's
+/// zone: when the peer is a link-local address with a scope id, the
+/// source is on the same link (RFC 4291 §2.5.6 — a link-local
+/// destination is on-link by definition), so the peer's scope names
+/// the interface the source must bind on. Anything else — a scoped
+/// source, a non-link-local source, a non-link-local or zone-less
+/// peer — is returned unchanged: a zone is only ever added, never
+/// guessed, and never overwritten when the operator spelled one.
+fn zone_link_local_source(
+    local: std::net::SocketAddr,
+    peer: std::net::SocketAddr,
+) -> std::net::SocketAddr {
+    match (local, peer) {
+        (std::net::SocketAddr::V6(mut src), std::net::SocketAddr::V6(dst))
+            if src.scope_id() == 0
+                && dst.scope_id() != 0
+                && src.ip().is_unicast_link_local()
+                && dst.ip().is_unicast_link_local() =>
+        {
+            src.set_scope_id(dst.scope_id());
+            std::net::SocketAddr::V6(src)
+        }
+        (local, _) => local,
+    }
+}
+
 /// Connect with the appropriate transport security:
 /// - TCP auth (MD5/AO) + GTSM: `connect_auth` creates the socket and
 ///   signs the SYN; GTSM's outbound TTL is set on the returned
@@ -4044,6 +4070,14 @@ fn connect_secure(
     auth: &TcpAuth,
     gtsm: &Gtsm,
 ) -> Result<TcpStream, (String, bool)> {
+    // A link-local source needs its zone to bind: `IpAddr`-configured
+    // sources carry none, and `bind(2)` refuses a zone-less link-local
+    // (EINVAL) — the session would never dial. The session link's zone
+    // comes from the peer sockaddr: a link-local destination is
+    // on-link per RFC 4291 §2.5.6, so the egress interface the peer's
+    // scope names is also the interface the source lives on — the
+    // zone of the one is the zone of the other.
+    let local = local.map(|l| zone_link_local_source(l, sockaddr));
     if !auth.is_none() {
         match lr_osroute::tcp_auth::connect_auth(sockaddr, auth, Duration::from_secs(5), local) {
             Ok(s) => {

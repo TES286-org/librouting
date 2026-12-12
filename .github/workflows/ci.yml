@@ -1135,6 +1135,18 @@ jobs:
         # phase lives in bgp_transit.sh below + the nightly VM harness.
         timeout-minutes: 10
         run: ./tests/interop/bgp_kernel_install.sh
+      - name: BGP link-local next-hop scope interop (session link vs decoy link)
+        # A session over a link-local IPv6 address installs its routes
+        # on the session's own link: the decoy interface (smaller
+        # ifindex, its own connected fe80::/64) is what the kernel's
+        # scope-less lookup would pick — the NEXTHOP_OIFS pin the
+        # reactor registers is what carries the right egress. Also
+        # proves the link-local source bind (the dial's zone derivation)
+        # and real delivery through the link-local gateway. Rootless
+        # user namespaces cover the whole lab; Linux-only (scope-id
+        # semantics), so it is not in the windows/macos/riscv jobs.
+        timeout-minutes: 10
+        run: ./tests/interop/bgp_link_local_nexthop.sh
       - name: BGP transit interop (three-router re-advertisement + far-edge FIB)
         # A route learned on edge r1 must survive the transit router's
         # re-advertisement into r3's kernel FIB; the ip_forward data

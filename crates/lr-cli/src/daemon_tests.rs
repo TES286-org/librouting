@@ -3494,6 +3494,77 @@ mod inbound_peer_match_tests {
     }
 }
 
+/// `zone_link_local_source`: the connect path's source-bind zone
+/// derivation for link-local sessions. A zone-less link-local source
+/// and a scoped link-local peer yield the source with the peer's
+/// zone; every other shape passes through unchanged.
+mod zone_link_local_source_tests {
+    use super::*;
+
+    fn sa6(addr: &str, scope: u32) -> std::net::SocketAddr {
+        std::net::SocketAddr::V6(std::net::SocketAddrV6::new(
+            addr.parse().unwrap(),
+            179,
+            0,
+            scope,
+        ))
+    }
+
+    /// The one shape the helper exists for: a zone-less link-local
+    /// source plus a scoped link-local peer adopts the peer's zone —
+    /// `bind(2)` refuses the zone-less form with EINVAL, so without
+    /// the derivation a configured link-local source never dials.
+    #[test]
+    fn zone_less_link_local_source_adopts_the_scoped_peer_zone() {
+        let out = zone_link_local_source(sa6("fe80::78", 0), sa6("fe80::1812", 42));
+        assert_eq!(out, sa6("fe80::78", 42));
+    }
+
+    /// A source that already carries a zone keeps it — the operator's
+    /// spelling is never overwritten.
+    #[test]
+    fn scoped_source_keeps_its_own_zone() {
+        let out = zone_link_local_source(sa6("fe80::78", 7), sa6("fe80::1812", 42));
+        assert_eq!(out, sa6("fe80::78", 7));
+    }
+
+    /// A zone-less peer (a platform that does not report one) leaves
+    /// the source untouched — a zone is never guessed from a zone-less
+    /// destination.
+    #[test]
+    fn zone_less_peer_leaves_the_source_alone() {
+        let out = zone_link_local_source(sa6("fe80::78", 0), sa6("fe80::1812", 0));
+        assert_eq!(out, sa6("fe80::78", 0));
+    }
+
+    /// A non-link-local source (the ordinary global case) is returned
+    /// unchanged whatever the peer is.
+    #[test]
+    fn global_source_passes_through() {
+        let out = zone_link_local_source(sa6("2001:db8::1", 0), sa6("fe80::1812", 42));
+        assert_eq!(out, sa6("2001:db8::1", 0));
+    }
+
+    /// A global peer never rewrites the source: the scope of a
+    /// routable destination names nothing about the source's link.
+    #[test]
+    fn global_peer_leaves_the_source_alone() {
+        let out = zone_link_local_source(sa6("fe80::78", 0), sa6("2001:db8::2", 0));
+        assert_eq!(out, sa6("fe80::78", 0));
+    }
+
+    /// The IPv4 shapes pass through untouched.
+    #[test]
+    fn ipv4_shapes_pass_through() {
+        let v4: std::net::SocketAddr = "192.0.2.9:179".parse().unwrap();
+        assert_eq!(zone_link_local_source(v4, sa6("fe80::1812", 42)), v4);
+        assert_eq!(
+            zone_link_local_source(sa6("fe80::78", 0), v4),
+            sa6("fe80::78", 0)
+        );
+    }
+}
+
 mod tcp_auth_secret_tests {
     use super::*;
 
