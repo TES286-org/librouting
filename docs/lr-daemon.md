@@ -183,6 +183,20 @@ are `bgp` (the default), `ospf`, `babel`, `bmp` and `ldp`. The config
 equivalents are the top-level `protocol = "bgp,ospf"` string and the
 `protocols = ["bgp", "ospf"]` array.
 
+Spelling the key — on the command line or in the file — pins the set
+exactly. A config that spells nothing gets its protocol set from the
+engine content it wires: BGP peers, a listen address, originated
+networks or a spelled local AS activate `bgp`; `[[ospf.area]]` /
+`[[ospf.interface]]` tables activate `ospf`; `[[babel.interface]]`
+tables activate `babel`; `[[ldp.*]]` tables activate `ldp`. A
+Babel-only file runs the Babel engine without demanding the router-id
+Babel does not need (RFC 8966 §3.3 derives it from the local address),
+and a file wiring both BGP peers and Babel interfaces runs the
+multi-protocol supervisor. A config with no engine content keeps the
+historical default: a bare `lr-daemon` is a BGP daemon.
+`DaemonConfig::protocol_set` in `crates/lr-cli/src/daemon_config.rs`
+owns the inference and its marker list.
+
 - A single name takes the classic dedicated-daemon path.
 - `bgp`, `ospf` and `babel` combine in one process. The others do not:
   a combination containing `bmp` or `ldp` fails closed with
