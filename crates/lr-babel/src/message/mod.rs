@@ -62,10 +62,16 @@ fn encode_timestamp_subtlv(value: &[u8]) -> Vec<u8> {
 }
 
 /// Parse the trailing sub-TLVs of a self-terminating TLV body and return
-/// the source-prefix sub-TLV's (plen, octets) if present. Unknown sub-TLVs
-/// are silently ignored (RFC 8966 §4.4); a second Source Prefix sub-TLV
-/// invalidates the enclosing TLV (RFC 9079 §7.1).
-fn parse_source_subtlv(tail: &[u8]) -> Option<(u8, Vec<u8>)> {
+/// the source-prefix sub-TLV's (plen, octets) if present.
+///
+/// The outer `Option` is the validity of the enclosing TLV: `None` means
+/// a Source Prefix sub-TLV is corrupt, duplicated, or has a zero Source
+/// Plen, or the sub-TLV sequence is truncated, and the caller must ignore
+/// the whole TLV (RFC 9079 §7.1 — the sub-TLV is mandatory, so a
+/// malformed one takes the parent with it). `Some(None)` means the TLV
+/// carries no source prefix. Unknown sub-TLVs are silently ignored
+/// (RFC 8966 §4.4).
+fn parse_source_subtlv(tail: &[u8]) -> Option<Option<(u8, Vec<u8>)>> {
     let mut src: Option<(u8, Vec<u8>)> = None;
     let mut i = 0;
     while i < tail.len() {
@@ -84,17 +90,27 @@ fn parse_source_subtlv(tail: &[u8]) -> Option<(u8, Vec<u8>)> {
         }
         if kind == SOURCE_PREFIX_SUBTLV {
             let body = &tail[i + 2..end];
-            if body.is_empty() || (body[0] as usize).div_ceil(8) + 1 > body.len() {
-                return None; // corrupt Source Prefix sub-TLV
+            if body.is_empty() {
+                return None; // no Source Plen octet
+            }
+            if body[0] == 0 {
+                // RFC 9079 §7.1: Source Plen MUST NOT be 0 — a
+                // zero-length source prefix is encoded as no sub-TLV.
+                return None;
+            }
+            let need = (body[0] as usize).div_ceil(8);
+            if 1 + need > body.len() {
+                return None; // Length below Source Plen → corrupt
             }
             if src.is_some() {
                 return None; // multiple Source Prefix sub-TLVs → ignore TLV
             }
-            src = Some((body[0], body[1..].to_vec()));
+            // RFC 9079 §7.1: octets beyond the encoded prefix are ignored.
+            src = Some((body[0], body[1..1 + need].to_vec()));
         }
         i = end;
     }
-    src
+    Some(src)
 }
 
 /// Serialize a Source Prefix sub-TLV.
@@ -453,8 +469,31 @@ impl Update {
         }
         let prefix = v[i..i + pfx_octets].to_vec();
         i += pfx_octets;
-        // Remaining bytes are sub-TLVs.
-        let (src_prefix_len, src_prefix) = parse_source_subtlv(&v[i..]).unwrap_or((0, Vec::new()));
+        // Remaining bytes are sub-TLVs. A malformed Source Prefix
+        // sub-TLV invalidates the whole Update: the sub-TLV is
+        // mandatory, and treating it as absent would turn a
+        // source-specific route into an ordinary one (RFC 9079 §7.1).
+        let source = parse_source_subtlv(&v[i..])?;
+        if ae == 0 && source.is_some() {
+            return None; // wildcard TLVs must not carry a source prefix
+        }
+        let (src_prefix_len, src_prefix) = match source {
+            Some((plen, octets)) => {
+                let max = match ae {
+                    // RFC 9229 §4.1: AE 4 (v4-via-v6) prefixes are
+                    // encoded exactly like AE 1, so the source prefix
+                    // is an IPv4 prefix too.
+                    1 | 4 => 32,
+                    2 | 3 => 128,
+                    _ => 0,
+                };
+                if usize::from(plen) > max {
+                    return None; // wider than the TLV's address family
+                }
+                (plen, octets)
+            }
+            None => (0, Vec::new()),
+        };
         Some(Self {
             ae,
             flags,
