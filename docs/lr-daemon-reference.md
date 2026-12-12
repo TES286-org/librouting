@@ -544,7 +544,7 @@ template it is a hard error. A peer with `remote` dials out; one with
 | Key | Type | Default | Notes |
 | --- | --- | --- | --- |
 | `name` | string | remote/address | Log and metrics label |
-| `remote` | string | — | `host:port` to dial |
+| `remote` | string | — | `host:port` to dial (see below) |
 | `address` | string | — | Expected inbound source IP |
 | `peer_as` | int | global | 0 = inherit |
 | `extends` | string | — | Peer template name |
@@ -597,6 +597,20 @@ Every field left unset inherits the `[bgp]` global of the same name, so
 a peer can be as short as `remote "192.0.2.2:179"`. `extends` chains are
 resolved least-specific first; a cycle or an unknown template name fails
 `finalize`.
+
+#### The `remote` address forms
+
+The connector resolves `remote` at every dial attempt, so a hostname
+tracks DNS and a `%zone` tracks the interface table. Accepted forms:
+
+- `host:port`, `[v6]:port` — the usual spellings, plus hostnames.
+- `[fe80::1%3]:179` — a numeric zone; the number is the interface
+  index. Portable across reboots only when the index is stable.
+- `[fe80::1%eth0]:179` or `fe80::1%eth0` — a named zone, resolved
+  through `if_nametoindex` at dial time. A zone that names no
+  interface behaves like any unresolvable remote: the connector logs
+  the failure and retries on its backoff ladder. The port is optional
+  in the bracketless literal form and defaults to 179.
 
 #### Address canonical form
 

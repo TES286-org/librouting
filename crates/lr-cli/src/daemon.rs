@@ -9863,14 +9863,17 @@ pub(crate) fn bind_tcp_reuse(addr: std::net::SocketAddr) -> std::io::Result<std:
 }
 
 fn resolve(addr: &str) -> Option<std::net::SocketAddr> {
-    // `to_socket_addrs` accepts both `host:port` and `[v6]:port` (incl.
-    // scope ids like `[fe80::1%eth0]:179`). Try the verbatim form first;
-    // for bare IPv6 hosts without brackets, attempt `[host]:179` so a
-    // user passing `--peer fe80::1%eth0` still gets a usable address.
+    // `to_socket_addrs` accepts both `host:port` and `[v6]:port`,
+    // including a *numeric* scope id (`[fe80::1%3]:179`). Try the
+    // verbatim form first; a *named* zone (`[fe80::1%eth0]:179`,
+    // `fe80::1%eth0`) needs the scope resolved by hand below.
     if let Ok(mut it) = addr.to_socket_addrs() {
         if let Some(a) = it.next() {
             return Some(a);
         }
+    }
+    if let Some(a) = resolve_scoped_ipv6(addr) {
+        return Some(a);
     }
     if !addr.starts_with('[') && addr.contains("::") {
         let bracketed = format!("[{}]", addr);
@@ -9891,6 +9894,112 @@ fn resolve(addr: &str) -> Option<std::net::SocketAddr> {
         }
     }
     None
+}
+
+/// Parse an IPv6 literal that carries a `%zone` suffix — the spelling
+/// the standard library's resolvers reject (`Ipv6Addr::from_str`
+/// refuses any zone, and `to_socket_addrs` only understands a numeric
+/// one). The zone becomes the socket's scope id (RFC 4007 §2):
+/// a numeric zone is the interface index itself, an interface name
+/// resolves through `if_nametoindex`. Accepted shapes: `[v6%zone]:port`,
+/// `[v6%zone]`, and a bare `v6%zone` — the port defaults to 179 like
+/// the bracketless fallback above. Returns `None` for every input
+/// without a zone (the caller's other paths handle those) and for a
+/// zone that names no interface.
+fn resolve_scoped_ipv6(addr: &str) -> Option<std::net::SocketAddr> {
+    use std::net::{Ipv6Addr, SocketAddrV6};
+    let (host, port) = if let Some(rest) = addr.strip_prefix('[') {
+        let close = rest.find(']')?;
+        let host = &rest[..close];
+        let tail = &rest[close + 1..];
+        let port = if let Some(p) = tail.strip_prefix(':') {
+            p.parse::<u16>().ok()?
+        } else if tail.is_empty() {
+            179
+        } else {
+            return None;
+        };
+        (host, port)
+    } else {
+        // A bare IPv6 literal cannot carry an unambiguous `:port`
+        // suffix (every hextet separator is a colon); the whole
+        // string is the address, the port is the BGP default.
+        (addr, 179)
+    };
+    let (ip_part, zone) = host.split_once('%')?;
+    let ip: Ipv6Addr = ip_part.parse().ok()?;
+    // A numeric zone is the scope id itself (the `ipv6_scopeid_pton`
+    // spelling); anything else is an interface name.
+    let scope = match zone.parse::<u32>() {
+        Ok(id) => id,
+        Err(_) => lr_osroute::ospf_transport::ipv6_ifindex_of(zone)?,
+    };
+    Some(std::net::SocketAddr::V6(SocketAddrV6::new(
+        ip, port, 0, scope,
+    )))
+}
+
+#[cfg(test)]
+mod resolve_tests {
+    use super::*;
+
+    /// The `%zone` suffix — an interface name — resolves to the
+    /// interface's scope id in every spelling the connector accepts.
+    /// The expected scope comes from the same `if_nametoindex` helper
+    /// the daemon's transport layer uses, so the test pins the wiring
+    /// (zone spelling → scope id), not the platform's index numbers.
+    #[test]
+    fn interface_name_zone_resolves_to_the_scope_id() {
+        let Some(entry) = lr_osroute::ospf_transport::list_interfaces()
+            .ok()
+            .and_then(|ifs| ifs.into_iter().next())
+        else {
+            // No enumerable interface (an exotic sandbox): the
+            // unknown-zone test below still covers the None path.
+            return;
+        };
+        let Some(scope) = lr_osroute::ospf_transport::ipv6_ifindex_of(&entry.name) else {
+            return;
+        };
+
+        let bracketed =
+            resolve(&format!("[fe80::1%{}]:179", entry.name)).expect("bracketed zone resolves");
+        match bracketed {
+            std::net::SocketAddr::V6(v6) => {
+                assert_eq!(v6.scope_id(), scope);
+                assert_eq!(v6.port(), 179);
+            }
+            other => panic!("expected a V6 socket address, got {other:?}"),
+        }
+
+        let bare = resolve(&format!("fe80::1%{}", entry.name)).expect("bare zone resolves");
+        match bare {
+            std::net::SocketAddr::V6(v6) => {
+                assert_eq!(v6.scope_id(), scope);
+                assert_eq!(v6.port(), 179, "the bare form defaults to the BGP port");
+            }
+            other => panic!("expected a V6 socket address, got {other:?}"),
+        }
+    }
+
+    /// A zone that names no interface cannot be scoped; the resolver
+    /// reports the failure instead of guessing scope 0.
+    #[test]
+    fn unknown_zone_name_fails_to_resolve() {
+        assert!(resolve("[fe80::1%lr-no-such-interface]:179").is_none());
+        assert!(resolve("fe80::1%lr-no-such-interface").is_none());
+    }
+
+    /// A numeric zone keeps its `to_socket_addrs` meaning: the number
+    /// is the scope id itself.
+    #[test]
+    fn numeric_zone_still_resolves() {
+        let a = resolve("[fe80::1%3]:179").expect("numeric zone resolves");
+        match a {
+            std::net::SocketAddr::V6(v6) => assert_eq!(v6.scope_id(), 3),
+            other => panic!("expected a V6 socket address, got {other:?}"),
+        }
+    }
 }
 
 /// Extract the IP component of a `host:port` or `[v6]:port` string.
