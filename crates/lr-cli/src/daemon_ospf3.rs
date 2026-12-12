@@ -1353,7 +1353,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
                 }
                 Err(e) => {
                     log_warn!(
-                        Component::Bgp,
+                        Component::Ospfv3,
                         "ospf add_session area {}: {}",
                         area_label(area),
                         e
@@ -2785,7 +2785,7 @@ impl Ospf3Daemon {
                         );
                     }
                     Err(e) => {
-                        log_warn!(Component::Bgp, "ospf3 add_session: {e}");
+                        log_warn!(Component::Ospfv3, "ospf3 add_session: {e}");
                         continue;
                     }
                 }

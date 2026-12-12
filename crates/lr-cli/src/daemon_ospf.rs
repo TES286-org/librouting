@@ -1211,7 +1211,7 @@ pub(super) fn run_ospf_daemon(
                 }
                 Err(e) => {
                     log_warn!(
-                        Component::Bgp,
+                        Component::Ospf,
                         "ospf add_session area {}: {}",
                         area_label(area),
                         e
@@ -2656,7 +2656,7 @@ impl OspfDaemon {
                             new_neighbors.push((ifindex, area, rid));
                         }
                         Err(e) => {
-                            log_warn!(Component::Bgp, "ospf add_session: {}", e);
+                            log_warn!(Component::Ospf, "ospf add_session: {}", e);
                             continue;
                         }
                     }

@@ -864,7 +864,7 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
         if let Some(port) = port_part {
             peer_ports.insert(addr_part, port);
         }
-        log_info!(Component::Bgp, "ldp targeted peer {}", peer.label());
+        log_info!(Component::Ldp, "ldp targeted peer {}", peer.label());
     }
     engine_cfg.targeted_peers = targeted_addrs;
 
