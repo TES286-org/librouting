@@ -17,6 +17,124 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — a remapped summary-LSA refresh converges instead of
+churning (issue #101)
+
+An ABR summarizing two overlapping prefixes (say `10.0.0.0/8` and
+`10.0.0.0/16`) re-derived the LS-ID for the remapped `/16` on every
+recomputation: its own prior instance occupied the broadcast slot
+(`10.0.255.255`), the assignment read the slot as taken, returned
+`None`, and the caller treated the destination as gone — flushing the
+LSA, reoriginating it at the initial sequence number, and repeating
+forever while both summaries stayed configured. The Appendix E slot
+derivation now treats a same-length occupant of the broadcast slot as
+the prefix's own prior instance (for a fixed mask the broadcast
+address maps one-to-one back to the network address, so the occupant
+necessarily summarizes the same prefix), and the batch assignment
+additionally lets a destination re-derive the slot its own prior
+instance holds — which also fixes the second Appendix E case: when the
+less-specific prefix arrives and a more-specific LSA already occupies
+the network address, the less-specific one takes the network address
+and the more-specific one moves to its broadcast address in the same
+batch, as RFC 2328 Appendix E prescribes ("originate two LSAs at
+once"), instead of remapping the newcomer.
+
+### Fixed — the FFI BGP4MP record constructors reject contradictory
+address inputs (issue #101)
+
+`lr_mrt_record_bgp4mp_message` and `lr_mrt_record_bgp4mp_state_change`
+read 4 address bytes for any buffer length other than 0 or 16: a 1- to
+3-byte buffer read past the caller's allocation, and an `af` of 2
+(IPv6) over a 4-byte buffer produced a record claiming IPv6 on the
+wire while carrying IPv4 addresses — the MRT reader derives each
+address's width from the AFI, so such a record could never round-trip.
+The constructors now accept only AFI 1 with 4-byte (or absent, kept as
+the IPv4 zero default) addresses and AFI 2 with 16-byte addresses, and
+return NULL with a last-error message naming the violated constraint
+for anything else.
+
+### Fixed — `lr_tcp_ao_key_copy` no longer trusts an out-of-range
+`key_len` (issue #101)
+
+The copy accessor read the caller's struct directly and copied
+`key_len` bytes out of the 80-byte `key_buf` array: a struct built
+outside the library with `key_len = 1000` read 920 bytes past the
+array. The constructors always validated the length; the accessor now
+rejects it with `LR_ERR_OTHER` and a last-error message instead of
+reading past the array.
+
+### Fixed — the non-Linux interface-address FFI stubs check their
+out-pointers (issue #101)
+
+The `lr_osroute_interface_v4_addrs` / `lr_osroute_interface_v6_addrs`
+replacements compiled on non-Linux targets dereferenced
+`out_count` / `out_array` without a NULL check — a C embedder passing
+NULL crashed with a write to the null page, where the Linux path
+returns `LR_ERR_NULL`. The stubs now mirror the Linux contract.
+
+### Changed — every boolean key accepts the documented spellings
+(issue #101)
+
+The grammar documents one boolean spelling set
+(`true|false|1|0|yes|no|on|off`) for every section, but the `[ldp]`,
+`[safety]` and `[bgp_ls]` keys parsed with `bool::from_str`, which
+accepts only `true`/`false` — the same directive spelled `yes` failed
+the load there while working everywhere else. All three sections route
+through the shared fail-closed parser now; a typo still fails the load
+naming the key, in every frontend.
+
+### Changed — the CLI and the config file reject the same impossible
+values (issue #101)
+
+`--ospf-rxmt-interval 0` silently clamped to 1 while the DSL rejected
+it, and a `max_prefix_threshold` above 100 (a percentage; the session
+layer clamped anything higher) loaded and ran at a different threshold
+than the file said. Both values now fail the load — the CLI flag with
+the same diagnostic the DSL reports, the threshold with a
+`0..=100`-range error naming the key — in the global `[bgp]` section,
+per-peer and on the command line alike.
+
+### Fixed — OSPF, OSPFv3 and LDP log lines route to their own
+components (issue #101)
+
+Five log sites (both `add_session` failure warnings in the OSPF and
+OSPFv3 daemons, the OSPFv3 area-add warning, and the LDP targeted-peer
+line) recorded under `Component::Bgp`, so `--log-target ospf=debug`
+never surfaced them and `bgp` could not be silenced without losing
+them. They now record under their own protocols' components.
+
+### Fixed — the filter-evaluation histogram renders the `+Inf` bucket
+(issue #101)
+
+The Prometheus exposition for `lr_filter_eval_duration_seconds`
+listed the 16 finite `le` buckets but never the closing `le="+Inf"`
+line, so the cumulative buckets did not add up to `_count` for any
+series that recorded a sample above the highest finite bound (10 ms)
+— `histogram_quantile` and `promtool check metrics` both flag the
+gap. The `+Inf` line now closes each series, equal to `_count`, as the
+metric's own documentation already described.
+
+### Fixed — the BMP collector exits instead of panicking when the
+listener cannot go non-blocking (issue #101)
+
+The BMP collector mode's `set_nonblocking` failure path mapped the
+error to an exit code and then `.unwrap()`d the result — logging the
+error and panicking anyway. It now returns the exit code.
+
+### Fixed — the runtime API rejects oversized command lines wholesale
+(issue #101)
+
+The 4 KiB command-length cap only fired for a client that sent
+partial data and closed the connection: `read_line` assembles a
+complete line before any length check runs, so a fast client could
+send a multi-megabyte command with its newline and have it dispatched
+as a (bogus) command, with every trailing line in the same write
+executed after the replies. A line longer than the cap — complete or
+missing its newline — now gets `error: command too long`, and a
+rejected line that is still missing its newline is drained up to and
+including that newline, so the tail of the rejected line cannot run as
+the next command.
+
 ### Fixed — TCP auth + GTSM arm the SYN's TTL before connect
 (issue #101)
 
