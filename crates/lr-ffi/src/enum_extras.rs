@@ -210,13 +210,23 @@ pub extern "C" fn lr_bmp_peer_type_name(v: u8) -> *const std::os::raw::c_char {
     )
 }
 
+/// Decode a wire reason code into the `lr-bmp` enum. Kept next to the
+/// name mapping so the two can never disagree about which variant a
+/// code denotes.
+fn peer_down_reason(v: u8) -> Option<PeerDownReason> {
+    Some(match v {
+        1 => PeerDownReason::LocalCloseNotification,
+        2 => PeerDownReason::LocalCloseNoNotification,
+        3 => PeerDownReason::RemoteCloseNotification,
+        4 => PeerDownReason::RemoteClose,
+        5 => PeerDownReason::PeerConfigRemoved,
+        _ => return None,
+    })
+}
+
 #[no_mangle]
 pub extern "C" fn lr_bmp_peer_down_reason_from_u8(v: u8) -> u8 {
-    // PeerDownReason is #[repr(u8)] with variants 1..=5.
-    match v {
-        1..=5 => v,
-        _ => 0,
-    }
+    peer_down_reason(v).map(|r| r as u8).unwrap_or(0)
 }
 
 #[no_mangle]
@@ -227,13 +237,9 @@ pub extern "C" fn lr_bmp_peer_down_reason_to_u8(v: u8) -> u8 {
 #[no_mangle]
 pub extern "C" fn lr_bmp_peer_down_reason_name(v: u8) -> *const std::os::raw::c_char {
     guarded(
-        || match v {
-            1 => name_ptr("LocalClose"),
-            2 => name_ptr("RemoteClose"),
-            3 => name_ptr("RemoteNotification"),
-            4 => name_ptr("DepletedResource"),
-            5 => name_ptr("AdminReset"),
-            _ => name_ptr("unknown"),
+        || match peer_down_reason(v) {
+            Some(reason) => name_ptr(&format!("{reason:?}")),
+            None => name_ptr("unknown"),
         },
         std::ptr::null(),
     )
@@ -608,10 +614,20 @@ mod tests {
 
     #[test]
     fn bmp_peer_down_reason_round_trip() {
-        // All PeerDownReason values map to a non-zero integer.
-        let name = unsafe { name_to_string(lr_bmp_peer_down_reason_name(1)) };
-        assert!(!name.is_empty() && name != "unknown");
-        // Unknown value 99 → "unknown".
+        // RFC 7854 §4.9 names, in wire-code order.
+        for (code, expected) in [
+            (1, "LocalCloseNotification"),
+            (2, "LocalCloseNoNotification"),
+            (3, "RemoteCloseNotification"),
+            (4, "RemoteClose"),
+            (5, "PeerConfigRemoved"),
+        ] {
+            assert_eq!(lr_bmp_peer_down_reason_from_u8(code), code);
+            let name = unsafe { name_to_string(lr_bmp_peer_down_reason_name(code)) };
+            assert_eq!(name, expected);
+        }
+        // Unknown value 99 → 0 and "unknown".
+        assert_eq!(lr_bmp_peer_down_reason_from_u8(99), 0);
         let name = unsafe { name_to_string(lr_bmp_peer_down_reason_name(99)) };
         assert_eq!(name, "unknown");
     }

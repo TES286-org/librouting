@@ -174,8 +174,8 @@ pub extern "C" fn lr_ospf_if_state_name(state: u8) -> *const std::os::raw::c_cha
 
 /// `Phase::name` — returns a NUL-terminated ASCII name
 /// (`"ExStart"` / `"Exchange"` / `"Loading"` / `"Full"`). The Phase
-/// enum is internal-only (not `repr(u8)`), so `phase` here is the
-/// 0..=3 index used by the FFI to identify the variant.
+/// enum is internal-only (not `repr(u8)`), so `phase` is the published
+/// `LR_OSPF_PHASE_*` constant: 1 = ExStart through 4 = Full.
 ///
 /// The name is borrowed from a per-call `CString` allocated in a
 /// thread-local buffer — the pointer is valid only until the next
@@ -188,10 +188,10 @@ pub extern "C" fn lr_ospf_db_exchange_phase_name(phase: u8) -> *const std::os::r
     guarded(
         || {
             let p = match phase {
-                0 => Phase::ExStart,
-                1 => Phase::Exchange,
-                2 => Phase::Loading,
-                3 => Phase::Full,
+                1 => Phase::ExStart,
+                2 => Phase::Exchange,
+                3 => Phase::Loading,
+                4 => Phase::Full,
                 _ => return std::ptr::null(),
             };
             let c = std::ffi::CString::new(p.name()).unwrap_or_default();
@@ -368,6 +368,20 @@ mod tests {
         assert_eq!(s, "Full");
         let p = lr_ospf_neighbor_state_name(99);
         assert!(p.is_null());
+    }
+
+    #[test]
+    fn ffi_db_exchange_phase_name_uses_published_constants() {
+        // The header publishes 1..=4; 0 and 5 are not phases.
+        let expected = [(1, "ExStart"), (2, "Exchange"), (3, "Loading"), (4, "Full")];
+        for (phase, name) in expected {
+            let p = lr_ospf_db_exchange_phase_name(phase);
+            assert!(!p.is_null(), "phase {phase} must be known");
+            let s = unsafe { std::ffi::CStr::from_ptr(p) }.to_str().unwrap();
+            assert_eq!(s, name);
+        }
+        assert!(lr_ospf_db_exchange_phase_name(0).is_null());
+        assert!(lr_ospf_db_exchange_phase_name(5).is_null());
     }
 
     #[test]
