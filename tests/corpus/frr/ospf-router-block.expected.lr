@@ -8,7 +8,7 @@
 # UNMAPPED: ospf interface eth0: ip ospf authentication-key … — no lr equivalent (FRR OSPF interface option)
 
 bgp {
-    ebgp_policy accept-all;
+    router_id "10.0.0.1";
 }
 ospf {
     area 2 {

@@ -82,13 +82,17 @@ EOF
 
 # The subject: lr-daemon runs the FRR-shaped config DIRECTLY — no
 # conversion step. FRR's own defaults (enforce-first-as on) carry over
-# through the compat surface; `lr: api-socket` is the lr extension.
+# through the compat surface; `no bgp ebgp-requires-policy` mirrors the
+# bgpd side's opt-out (the traditional profile's default-deny would
+# otherwise keep the policy-less session from exchanging anything,
+# exactly as on a real FRR box); `lr: api-socket` is the lr extension.
 cat >"$OUT/lr.frr.conf" <<EOF
 frr version 10
 frr defaults traditional
 !
 router bgp 64512
  bgp router-id 10.0.0.1
+ no bgp ebgp-requires-policy
  neighbor 127.0.0.1 port $PORT remote-as 64514
  neighbor 127.0.0.1 update-source 192.0.2.1
  network 203.0.113.0/24

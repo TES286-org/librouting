@@ -17,6 +17,54 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the BIRD/FRR converter keeps the source's eBGP policy and
+timer semantics (issue #101)
+
+Four semantic inversions sat on the migration path — the surface where
+an operator is least able to notice a change. Each was verified against
+the reference sources (`bgpd/bgp_vty.c`
+`FRR_CFG_DEFAULT_BOOL(BGP_EBGP_REQUIRES_POLICY, …)`, the BIRD 2
+`proto/bgp/config.Y` grammar, `ospfd/ospf_vty.c`'s
+`ospf_router_id_cmd`) before the fix, and each carries a regression
+test plus regenerated golden corpus.
+
+- `lr translate frr` no longer forces `ebgp_policy "accept-all"`. FRR
+  7.4+ under the traditional profile — the compiled-in default, and
+  what a config without a `frr defaults` line runs — keeps
+  `bgp ebgp-requires-policy` on: no route in or out of an external
+  peer without an explicit policy, each direction independently. That
+  is lr's own `rfc8212` default, so a converted traditional config now
+  stays as strict as its source instead of becoming more permissive —
+  the exact route-leak class RFC 8212 exists to close. `frr defaults
+  datacenter` and `no bgp ebgp-requires-policy` switch the conversion
+  to `accept-all`; an explicit `bgp ebgp-requires-policy` re-arms the
+  gate; BIRD conversions keep `accept-all` (BIRD has no such gate).
+  The compat-mode startup line states which policy was applied.
+- BIRD `bfd off;` converted to `bfd = true`: the trailing `;` rode the
+  value token and the `!= "off"` comparison never matched, so an
+  explicitly BFD-decoupled session came back BFD-coupled — a
+  responder outage would then tear the BGP session the source config
+  had deliberately protected. The comparison trims the token now.
+- FRR `no bgp enforce-first-as` was ignored while `router bgp` forced
+  the check on: an operator who had disabled the leftmost-AS check got
+  it back after conversion — the opposite of the source's intent. Both
+  spellings map now, last line wins as in FRR.
+- FRR `ospf router-id A.B.C.D` — the spelling current FRR writes
+  (`ospf_router_id_cmd`; the bare `router-id` form is `DEFUN_HIDDEN`)
+  — was dropped silently, leaving the converted config without a
+  router-id. Both spellings map onto the router-wide identity.
+- `no bgp default ipv4-unicast` maps onto the per-peer
+  `default_ipv4_unicast = false` (an explicit `neighbor … activate`
+  inside `address-family ipv4 unicast` re-arms the per-peer default),
+  and `no bgp network import-check` is consumed silently —
+  unconditional origination is lr's own behaviour.
+- An FRR statement inside a `router …` stanza that has no lr mapping
+  (`timers bgp`, `maximum-paths`, `distance bgp`, …) now surfaces as an
+  UNMAPPED note instead of vanishing — the converter's documented
+  never-silent contract, previously honoured only for BIRD stanzas.
+  Top-level housekeeping (`hostname`, `log …`, `end`) stays silent: it
+  configures the box, not the routing.
+
 ### Fixed — BGP withdrawals and AIGP match their wire formats (issue #101)
 
 Three protocol defects shared one shape: a value that worked only for

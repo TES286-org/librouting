@@ -5,7 +5,6 @@
 bgp {
     local_as 64512;
     router_id "10.0.0.1";
-    ebgp_policy accept-all;
     enforce_first_as true;
     route_reflector_cluster_id "10.0.0.254";
 }

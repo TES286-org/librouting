@@ -43,7 +43,6 @@ fn bird_single_peer() {
     let dsl = render(translate_bird(
         r#"
 router id 10.0.0.1;
-
 protocol bgp uplink {
     local as 64512;
     neighbor 192.168.1.2 as 64513;
@@ -74,6 +73,37 @@ protocol bgp uplink {
     assert!(dsl.contains("ebgp_policy accept-all;"));
     // `multihop 2` has no lr equivalent: kept as an UNMAPPED note.
     assert!(dsl.contains("# UNMAPPED: peer uplink: multihop 2;"));
+}
+
+/// BIRD `bfd off;` — the explicit disable. BIRD's tokenizer leaves
+/// the trailing `;` on the value token, so the comparison must trim
+/// it: untrimmed, `off;` != `off` and a disabled session converted
+/// to *enabled* — a BFD responder outage would then tear the BGP
+/// session the source config had deliberately decoupled.
+#[test]
+fn bird_bfd_off_maps_to_bfd_disabled() {
+    let out = translate_bird(
+        r#"
+router id 10.0.0.1;
+protocol bgp p1 {
+    local as 64512;
+    neighbor 192.0.2.2 as 64513;
+    bfd off;
+}
+"#,
+    );
+    assert_eq!(out.peers[0].bfd, Some(false));
+    let dsl = render(out);
+    let cfg = roundtrip(&dsl);
+    assert_eq!(cfg.peers[0].bfd, Some(false));
+    assert!(dsl.contains("bfd false;"), "got:\n{dsl}");
+    // The on-spellings stay enabled, with or without the semicolon.
+    for src in ["bfd on;", "bfd yes;", "bfd true;"] {
+        let out = translate_bird(&format!(
+            "router id 10.0.0.1;\nprotocol bgp p1 {{\n local as 64512;\n neighbor 192.0.2.2 as 64513;\n {src}\n}}\n"
+        ));
+        assert_eq!(out.peers[0].bfd, Some(true), "source: {src}");
+    }
 }
 
 #[test]
@@ -466,10 +496,13 @@ fn frr_ipv6_activate_adds_family() {
 fn frr_stub_without_remote_as_is_dropped_with_note() {
     let dsl = render(translate_frr("router bgp 64512\n neighbor 10.0.0.2 bfd\n"));
     // The peer cannot start without an AS — dropped, with the
-    // reason surfaced as a global UNMAPPED comment.
+    // reason surfaced as a global UNMAPPED comment. The eBGP policy
+    // stays at lr's `rfc8212` default: FRR's traditional profile
+    // (what a config without `frr defaults` runs) keeps the
+    // requires-policy gate on.
     assert!(dsl.contains("# UNMAPPED: neighbor 10.0.0.2: no `remote-as` line found, peer dropped"));
     assert!(!dsl.contains("\npeer "));
-    assert!(dsl.contains("ebgp_policy accept-all;"));
+    assert!(!dsl.contains("ebgp_policy accept-all;"));
 }
 
 // ---- D14.1: BIRD filter translation through the public path ----
@@ -1262,6 +1295,120 @@ fn frr_ospf_network_area_is_noted_as_unmapped() {
     ));
     assert!(dsl.contains("network 10.0.0.0/24 area 0"));
     assert!(dsl.contains("map the matching interface manually"));
+}
+
+/// `ospf router-id A.B.C.D` — the spelling current FRR writes
+/// inside `router ospf` (ospfd/ospf_vty.c `ospf_router_id_cmd`; the
+/// bare `router-id` form is DEFUN_HIDDEN legacy). Before the arm
+/// existed the line was dropped silently and the rendered config
+/// reached the daemon without any router-id — the corpus round-trip
+/// masked the loss by seeding one.
+#[test]
+fn frr_ospf_prefixed_router_id_maps_onto_the_identity() {
+    let dsl = render(translate_frr(
+        "router ospf\n\
+         ospf router-id 10.0.0.1\n\
+         !\n",
+    ));
+    let cfg = roundtrip_ospf(&dsl);
+    assert_eq!(cfg.router_id.as_str(), "10.0.0.1", "got:\n{dsl}");
+    // The legacy bare spelling still maps (first writer wins).
+    let legacy = render(translate_frr(
+        "router ospf\n router-id 10.0.0.2\n ospf router-id 10.0.0.3\n !\n",
+    ));
+    let legacy_cfg = roundtrip_ospf(&legacy);
+    assert_eq!(legacy_cfg.router_id.as_str(), "10.0.0.2", "got:\n{legacy}");
+}
+
+/// An FRR `router …` statement with no lr mapping must surface as an
+/// UNMAPPED note, not vanish: `timers bgp`, `maximum-paths` and
+/// `distance bgp` change routing behaviour in the source, and a
+/// silent drop would change the converted config's behaviour without
+/// the operator ever seeing it. Top-level housekeeping (`hostname`,
+/// `log …`, `end`) stays silent — it configures the box, not the
+/// routing.
+#[test]
+fn frr_unmapped_router_statements_are_noted() {
+    let dsl = render(translate_frr(
+        "hostname r1\n\
+         frr version 10\n\
+         log file /var/log/frr/frr.log\n\
+         end\n\
+         router bgp 64512\n\
+          timers bgp 3 9\n\
+          maximum-paths 4\n\
+          distance bgp 20 200 200\n\
+         !\n",
+    ));
+    for statement in [
+        "timers bgp 3 9",
+        "maximum-paths 4",
+        "distance bgp 20 200 200",
+    ] {
+        assert!(
+            dsl.contains(&format!("# UNMAPPED: {statement}")),
+            "{statement} must be noted, got:\n{dsl}"
+        );
+    }
+    // Housekeeping outside the router stanza stays silent.
+    assert!(!dsl.contains("hostname r1"));
+    assert!(!dsl.contains("log file"));
+    assert!(!dsl.contains("end"));
+}
+
+/// `no bgp network import-check` is lr's own origination behaviour
+/// (the daemon injects every `networks` entry without a RIB
+/// presence check), so the statement is consumed silently — a note
+/// would be noise.
+#[test]
+fn frr_no_bgp_network_import_check_is_consumed_silently() {
+    let dsl = render(translate_frr(
+        "router bgp 64512\n\
+         no bgp network import-check\n\
+         network 203.0.113.0/24\n\
+         !\n",
+    ));
+    let cfg = roundtrip(&dsl);
+    assert_eq!(cfg.networks, vec!["203.0.113.0/24".to_string()]);
+    assert!(
+        !dsl.contains("import-check"),
+        "the statement must not appear as an UNMAPPED note, got:\n{dsl}"
+    );
+}
+
+/// `no bgp default ipv4-unicast` — the dual-stack idiom: IPv4 unicast
+/// is not auto-activated for peers, each family is enabled explicitly.
+/// lr's per-peer knob carries exactly that, applied to every peer
+/// without an explicit activation of its own.
+#[test]
+fn frr_no_bgp_default_ipv4_unicast_maps_to_the_peer_key() {
+    let dsl = render(translate_frr(
+        "router bgp 64512\n\
+         no bgp default ipv4-unicast\n\
+         neighbor 192.0.2.2 remote-as 64513\n\
+         address-family ipv4 unicast\n\
+          neighbor 192.0.2.2 activate\n\
+         exit-address-family\n\
+         neighbor 192.0.2.3 remote-as 64514\n\
+         !\n",
+    ));
+    let cfg = roundtrip(&dsl);
+    // The explicitly activated peer keeps the family.
+    assert_eq!(cfg.peers[0].default_ipv4_unicast, Some(true), "got:\n{dsl}");
+    // The policy-less peer does not.
+    assert_eq!(
+        cfg.peers[1].default_ipv4_unicast,
+        Some(false),
+        "got:\n{dsl}"
+    );
+    assert!(dsl.contains("default_ipv4_unicast false;"));
+    // The flag may also precede the peers — the post-pass order is
+    // position-independent.
+    let early = render(translate_frr(
+        "router bgp 64512\n no bgp default ipv4-unicast\n neighbor 192.0.2.2 remote-as 64513\n !\n",
+    ));
+    let early_cfg = roundtrip(&early);
+    assert_eq!(early_cfg.peers[0].default_ipv4_unicast, Some(false));
 }
 
 #[test]
@@ -2201,15 +2348,121 @@ fn frr_no_bgp_ebgp_requires_policy_is_silently_consumed() {
              !\n",
     ));
     let cfg = roundtrip(&dsl);
-    // lr always emits `ebgp_policy = "accept-all"` (the converter's
-    // baseline), which is exactly what `no bgp ebgp-requires-policy`
-    // asks for. The FRR directive must not appear as an UNMAPPED
-    // note — that would be noise.
+    // `no bgp ebgp-requires-policy` opts the config out of FRR's
+    // traditional-profile default-deny, which is lr's
+    // `ebgp_policy = "accept-all"` mode. The FRR directive must not
+    // appear as an UNMAPPED note — that would be noise, the rendered
+    // config carries exactly its intent.
     assert!(
         !dsl.to_lowercase().contains("ebgp-requires-policy"),
-        "no bgp ebgp-requires-policy must not appear in rendered TOML, got:\n{dsl}"
+        "no bgp ebgp-requires-policy must not appear in rendered DSL, got:\n{dsl}"
+    );
+    assert_eq!(
+        cfg.ebgp_policy, "accept-all",
+        "no bgp ebgp-requires-policy must arm accept-all, got:\n{dsl}"
     );
     assert_eq!(cfg.local_as, 64512, "router bgp N must still set local_as");
+}
+
+/// FRR's traditional profile (the default, and what a config without
+/// `frr defaults` runs) keeps `bgp ebgp-requires-policy` on — a
+/// policy-less eBGP peer exchanges nothing, per direction, which is
+/// lr's own `rfc8212` default. The conversion must not loosen the
+/// source's default (bgpd/bgp_vty.c
+/// `FRR_CFG_DEFAULT_BOOL(BGP_EBGP_REQUIRES_POLICY, …)`).
+#[test]
+fn frr_traditional_default_keeps_rfc8212_deny() {
+    let dsl = render(translate_frr(
+        "frr version 10\n\
+             frr defaults traditional\n\
+             router bgp 64512\n\
+              bgp router-id 10.0.0.1\n\
+              neighbor 192.0.2.2 remote-as 64513\n\
+             !\n",
+    ));
+    let cfg = roundtrip(&dsl);
+    assert_eq!(
+        cfg.ebgp_policy, "rfc8212",
+        "the traditional profile must keep the default-deny, got:\n{dsl}"
+    );
+    assert!(!dsl.contains("ebgp_policy accept-all;"));
+}
+
+/// The explicit on-form of the gate is consumed silently: lr's
+/// default already denies, so an override would change nothing.
+#[test]
+fn frr_explicit_bgp_ebgp_requires_policy_is_consumed() {
+    let dsl = render(translate_frr(
+        "frr defaults datacenter\n\
+             router bgp 64512\n\
+              bgp ebgp-requires-policy\n\
+             !\n",
+    ));
+    let cfg = roundtrip(&dsl);
+    assert_eq!(
+        cfg.ebgp_policy, "rfc8212",
+        "bgp ebgp-requires-policy re-arms the gate over the datacenter profile, got:\n{dsl}"
+    );
+    assert!(
+        !dsl.to_lowercase().contains("ebgp-requires-policy"),
+        "the directive itself must not appear as an UNMAPPED note, got:\n{dsl}"
+    );
+}
+
+/// `frr defaults datacenter` runs without the requires-policy gate
+/// (FRR's own default for the profile), so the conversion carries
+/// lr's `accept-all` mode.
+#[test]
+fn frr_defaults_datacenter_switches_to_accept_all() {
+    let dsl = render(translate_frr(
+        "frr defaults datacenter\n\
+             router bgp 64512\n\
+              neighbor 192.0.2.2 remote-as 64513\n\
+             !\n",
+    ));
+    let cfg = roundtrip(&dsl);
+    assert_eq!(cfg.ebgp_policy, "accept-all");
+    assert!(dsl.contains("ebgp_policy accept-all;"));
+}
+
+/// An unknown profile name is a conversion gap, not a silent
+/// guess — the note names the statement.
+#[test]
+fn frr_unknown_defaults_profile_is_noted() {
+    let out = translate_frr("frr defaults lab\n");
+    assert!(
+        out.unmapped_global
+            .iter()
+            .any(|n| n.contains("frr defaults lab")),
+        "unknown profile must be noted, got {:?}",
+        out.unmapped_global
+    );
+}
+
+/// `no bgp enforce-first-as` must win over the `router bgp` stanza's
+/// FRR default (on) — without the arm the converted config enforced
+/// the exact check the source disabled (last line wins, as in FRR).
+#[test]
+fn frr_no_bgp_enforce_first_as_overrides_the_dialect_default() {
+    let dsl = render(translate_frr(
+        "router bgp 64512\n\
+             bgp enforce-first-as\n\
+             no bgp enforce-first-as\n\
+             neighbor 192.0.2.2 remote-as 64513\n\
+             !\n",
+    ));
+    let cfg = roundtrip(&dsl);
+    assert!(!cfg.enforce_first_as, "the no-form must win, got:\n{dsl}");
+    assert!(!dsl.contains("enforce_first_as"));
+    // The explicit on-form still arms it when nothing disables it.
+    let on = roundtrip(&render(translate_frr(
+        "router bgp 64512\n bgp enforce-first-as\n !\n",
+    )));
+    assert!(on.enforce_first_as);
+    assert!(render(translate_frr(
+        "router bgp 64512\n bgp enforce-first-as\n !\n",
+    ))
+    .contains("enforce_first_as true;"));
 }
 
 #[test]

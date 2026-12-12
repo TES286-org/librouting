@@ -52,7 +52,12 @@ routes.
 | BIRD `ipv4`/`ipv6` channels, FRR `address-family` plus `activate` | `mp_families` |
 | FRR `aggregate-address A.B.C.D/M [summary-only] [as-set] [route-map NAME]` | an `aggregate` block (`summary-only` / `as-set` carry through to `summary_only` / `as_set`; `route-map NAME` noted) |
 | FRR `redistribute <proto> [metric M] [route-map NAME]` (inside `router bgp`/`router ospf`/`router ospfv3`) | a `redistribute` block (`bgp`/`ospf`/`ospf3`/`babel`/`static`/`connected` sources map; `kernel`/`rip`/`isis` noted; `route-map NAME` lands on the pipe's `allow` list when it is a pure prefix-list allow, otherwise noted) |
-| FRR `no bgp ebgp-requires-policy` | consumed silently (`ebgp_policy "accept-all"` is the converter's default) |
+| FRR `[no] bgp enforce-first-as` (router level) | `bgp.enforce_first_as`; the `no` form wins over the stanza default (on) |
+| FRR `frr defaults datacenter` | `ebgp_policy "accept-all"` (the profile runs without the requires-policy gate) |
+| FRR `[no] bgp ebgp-requires-policy` | `ebgp_policy "accept-all"` for the `no` form; the on-form re-arms the default-deny. Neither appears as a note — the rendered config carries the intent |
+| FRR `no bgp default ipv4-unicast` | per-peer `default_ipv4_unicast = false` (an explicit `neighbor … activate` inside `address-family ipv4 unicast` re-arms the per-peer default) |
+| FRR `ospf router-id A.B.C.D` (and the hidden bare `router-id` form) | `bgp.router_id` |
+| FRR `no bgp network import-check` | consumed silently — unconditional origination is lr's own behaviour |
 | FRR `neighbor X shutdown` / `no neighbor X shutdown`, BIRD `disabled (yes\|no\|"reason")` | per-peer `shutdown` (RFC 4486 §3 + RFC 8203 §2: `true` keeps the connector passive and refuses inbound SYNs; the RFC 8203 message is silently stripped) |
 
 Anything the source file contains that has no lr equivalent is never
@@ -82,20 +87,25 @@ restores the source implementation's semantics:
 
 | Knob | BIRD file | FRR file | lr default |
 | --- | --- | --- | --- |
-| eBGP route policy (RFC 8212) | accept-all | accept-all | rfc8212, deny by default |
-| `bgp enforce-first-as` | off, no such check | on, FRR's default | off |
-| IPv4 unicast activation | implicit, channels refine | implicit on | implicit on |
+| eBGP route policy (RFC 8212) | accept-all | rfc8212 — the traditional profile (FRR's compiled-in default) keeps `bgp ebgp-requires-policy` on; `frr defaults datacenter` or `no bgp ebgp-requires-policy` switches the conversion to accept-all | rfc8212, deny by default |
+| `bgp enforce-first-as` | off, no such check | on, FRR's default (`no bgp enforce-first-as` turns it back off) | off |
+| IPv4 unicast activation | implicit, channels refine | implicit on (`no bgp default ipv4-unicast` disables it per peer) | implicit on |
 
-Accept-all is what both reference implementations do for a peer without
-filters: every route is admitted and exported unless an explicit filter
-— converted to a route-map — says otherwise. An `lr:` directive can
-override it back to RFC 8212 strictness.
+BIRD has no RFC 8212 gate: a peer without filters admits and exports every
+route, so a BIRD conversion carries `accept-all` or it would silently drop
+routes the source accepted. An FRR conversion follows the source's own
+profile instead — FRR 7.4 and later under the traditional profile (what a
+config without a `frr defaults` line runs) requires an import and an export
+policy per external peer, each direction independently, which is exactly
+lr's `rfc8212` default — so the rendered config stays silent on the knob and
+a policy-less external peer exchanges nothing, as on the source box. An
+`lr:` directive overrides either dialect.
 
 The startup lines `bird dialect defaults applied: accept-all eBGP
 policy` and `frr dialect defaults applied: enforce-first-as on,
-accept-all eBGP policy` state which set was applied.
-[`PARITY.md`](PARITY.md) §1 explains why the two dialects need the
-opposite default from lr's own.
+rfc8212 (default deny) eBGP policy` (or `… accept-all eBGP policy`
+when the source opted out) state which set was applied.
+[`PARITY.md`](PARITY.md) §1 explains the knob each dialect brings.
 
 ## lr-specific extensions: `lr:` comment directives
 
