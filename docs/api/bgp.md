@@ -57,7 +57,12 @@ let actions = peer.feed_bytes(&inbound)?;  // Vec<BgpAction>
 arm/cancel a timer, install or withdraw a route, close); `feed_bytes`
 takes `&[u8]` and returns `Result<Vec<BgpAction>, ParseError>`.
 `peer.state()`, `peer.is_established()` and `peer.message_stats()` are
-the observable state.
+the observable state. `peer.last_sent_notification()` reports the
+NOTIFICATION the FSM last queued — the RFC 4271 §4.5 error code,
+subcode and the diagnostic text from the Data field — so an
+embedder can classify a close the FSM initiated (a malformed UPDATE,
+a hold-timer expiry) without reading the wire; `DefaultRouter`
+surfaces it as the session's `last_error` kind and a log line.
 
 Topology roles come from `PeerConfig`:
 
@@ -208,6 +213,12 @@ max-prefix, are in [`../examples/`](../examples/).
 - **Extended next-hop / MP-BGP** (RFC 5549, RFC 8950). The 6-byte tuple
   form `<AFI:2, SAFI:2, NH-AFI:2>` is what BIRD 2 and FRR send and
   accept; the builders above cover the dual-stack session modes.
+  Inbound, an IPv6 next hop for IPv4 NLRI carries one of the RFC 8950
+  §3 forms — a 16-octet single address, or the 32-octet RFC 2545 §3
+  global + link-local pair (an unspecified or link-local first slot
+  forwards via the link-local second slot) — and both require the
+  `(1, 1, 2)` tuple negotiated in OPEN; without it the FSM treats
+  every route the message advertises as withdrawn (RFC 7606 §2).
 - **Labelled unicast** (RFC 8277, feature `labeled_unicast`, on by
   default). Add `NlriFamily::IPV4_LABELED_UNICAST` to `mp_families` and
   originate with `originate_labeled`.

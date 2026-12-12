@@ -2342,6 +2342,52 @@ fn session_summaries_list_multiple_sessions_in_order() {
     assert!(!s.iter().any(|x| x.established));
 }
 
+/// A fatal UPDATE the codec rejects resets the session with a
+/// NOTIFICATION the FSM sends. The router must classify the close
+/// through that NOTIFICATION — `SessionErrorKind::ParseError` on the
+/// session summary and a log line carrying the codes and the
+/// diagnostic — instead of the generic `Other` that hid the cause.
+#[test]
+fn fatal_update_close_classifies_through_the_sent_notification() {
+    use crate::session::SessionErrorKind;
+    let (mut a, a_session, mut b, b_session) = ebgp_pair();
+    establish(&mut a, a_session, &mut b, b_session);
+
+    // An MP_REACH_NLRI whose next-hop length runs past the attribute
+    // (RFC 7606 §5.3 framing error): the session resets with a
+    // Malformed Attribute List NOTIFICATION (code 3, subcode 1).
+    let mut frame = vec![0xffu8; 16];
+    frame.extend_from_slice(&30u16.to_be_bytes());
+    frame.push(2); // UPDATE
+    frame.extend_from_slice(&0u16.to_be_bytes()); // withdrawn len
+    frame.extend_from_slice(&7u16.to_be_bytes()); // attrs len
+    frame.extend_from_slice(&[0x80, 14, 4, 0x00, 0x02, 0x01, 200]);
+    a.feed_input(a_session, &frame).unwrap();
+    let _ = a.drain_output(a_session);
+    let events = a.poll_events();
+
+    let summary = a
+        .session_summaries()
+        .into_iter()
+        .find(|s| s.handle == a_session)
+        .expect("session exists");
+    assert_eq!(
+        summary.stats.last_error,
+        SessionErrorKind::ParseError,
+        "the malformed UPDATE must surface as a parse error, not the generic other"
+    );
+    let logged = events.iter().any(|e| {
+        matches!(e, RouterEvent::Log(m)
+            if m.contains("closed by a NOTIFICATION sent to the peer")
+                && m.contains("error 3/1")
+                && m.contains("MP_REACH_NLRI"))
+    });
+    assert!(
+        logged,
+        "the close must log the NOTIFICATION codes and diagnostic; got {events:?}"
+    );
+}
+
 // ===== RFC 8212 default eBGP route behaviors =====
 
 /// A plain eBGP pair (no graceful restart, no MRAI) with the

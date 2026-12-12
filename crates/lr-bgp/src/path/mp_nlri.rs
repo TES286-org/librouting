@@ -344,15 +344,26 @@ pub(crate) fn decode_next_hop(b: &[u8], family: NlriFamily) -> Option<MpNextHop>
             a.copy_from_slice(b);
             Some(MpNextHop::V4(a))
         }
-        // RFC 5549: IPv4 NLRI (AFI=1) carried over an IPv6 next-hop. The
-        // peer must have advertised the Extended Next-Hop capability for
-        // (1, 1, 2); the codec cannot enforce that here, so we accept the
-        // wire form and let the FSM / safety net reject unexpected
-        // families downstream.
+        // RFC 8950 §3: IPv4 unicast NLRI (AFI=1) with an IPv6
+        // next-hop. The 16-octet form carries a single IPv6 address,
+        // classified by prefix exactly like the AFI=2 form: an
+        // fe80::/10 address is a Link-Local-only next hop
+        // (draft-ietf-idr-linklocal-capability-06 §3 — the address
+        // test, not the NLRI family, classifies the form; BIRD's
+        // `bgp_decode_next_hop_ip` applies the same rule to an IPv4
+        // channel with extended next hops), anything else is the
+        // global form. The peer must have negotiated the Extended
+        // Next-Hop capability for (1, 1, 2); the FSM enforces that
+        // after the decode and treats every route the message
+        // advertises as withdrawn (RFC 7606 §2) when it was not.
         (1, 16) => {
             let mut a = [0u8; 16];
             a.copy_from_slice(b);
-            Some(MpNextHop::V4OverV6(a))
+            if crate::extensions::link_local_next_hop::is_link_local(&a) {
+                Some(MpNextHop::V6LinkLocal(a))
+            } else {
+                Some(MpNextHop::V4OverV6(a))
+            }
         }
         (2, 16) => {
             let mut a = [0u8; 16];
@@ -366,7 +377,18 @@ pub(crate) fn decode_next_hop(b: &[u8], family: NlriFamily) -> Option<MpNextHop>
                 Some(MpNextHop::V6Global(a))
             }
         }
-        (2, 32) => {
+        // RFC 8950 §3 builds the AFI=1 32-octet form "as per
+        // Section 3 of [RFC2545]": the first 16 octets are the
+        // global IPv6 address of the next hop, the second 16 the
+        // link-local IPv6 address of the next hop. The slot
+        // selection mirrors the AFI=2 branch — an unspecified (::)
+        // or link-local first slot means the sender forwards via
+        // the link-local second slot (draft-ietf-idr-linklocal-
+        // capability-06 §6 names the :: + fe80:: form "use the
+        // link-local address"). The result for IPv4 NLRI collapses
+        // to the single IPv6 address the route resolves over; the
+        // link-local-only result keeps the FSM's LL gate.
+        (1, 32) | (2, 32) => {
             let mut g = [0u8; 16];
             let mut l = [0u8; 16];
             g.copy_from_slice(&b[..16]);
@@ -385,6 +407,8 @@ pub(crate) fn decode_next_hop(b: &[u8], family: NlriFamily) -> Option<MpNextHop>
                 || crate::extensions::link_local_next_hop::is_unspecified(&g)
             {
                 Some(MpNextHop::V6LinkLocal(l))
+            } else if family.afi == 1 {
+                Some(MpNextHop::V4OverV6(g))
             } else {
                 Some(MpNextHop::V6GlobalLinkLocal(g, l))
             }

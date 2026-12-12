@@ -28,10 +28,17 @@
 //!
 //! - Inbound: an IPv4-NLRI UPDATE whose next hop is IPv6 carries it in
 //!   MP_REACH_NLRI (RFC 8950 §3: AFI = 1, SAFI = 1, a 16- or 32-byte
-//!   next-hop address), which decodes as the route's next hop. A
-//!   16-byte well-known NEXT_HOP attribute is not a valid wire form
-//!   for the family — the inbound validator treats it as malformed
-//!   (RFC 7606 §2 treat-as-withdraw).
+//!   next-hop address), which decodes as the route's next hop. The
+//!   16-byte form carries a single IPv6 address, classified by the
+//!   address (an fe80::/10 next hop is Link-Local-only); the 32-byte
+//!   form is the RFC 2545 §3 global + link-local pair, and an
+//!   unspecified or link-local first slot forwards via the link-local
+//!   second slot. An IPv6 next hop that arrives without the tuple
+//!   negotiated is a mismatched address family: the FSM treats every
+//!   route the message advertises as withdrawn (RFC 7606 §2) while the
+//!   session stays up. A 16-byte well-known NEXT_HOP attribute is not
+//!   a valid wire form for the family — the inbound validator treats
+//!   it as malformed (RFC 7606 §2 treat-as-withdraw).
 //! - Outbound: when the negotiated next hop for an IPv4-unicast route
 //!   is IPv6, the route is carried by MP_REACH_NLRI (AFI = 1, SAFI = 1)
 //!   with a 16-byte IPv6 next-hop — the interoperable form; a 16-byte

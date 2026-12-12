@@ -17,6 +17,75 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — TCP auth + GTSM arm the SYN's TTL before connect
+(issue #101)
+
+A peer configured with both TCP-MD5/TCP-AO and single-hop GTSM could
+never establish its outbound session: `connect_auth` performed the
+`connect(2)` inside its raw-socket path and the daemon only applied
+GTSM's outbound TTL to the stream it returned — after the SYN had
+already left at the kernel default (64). A min-TTL 255 listener
+discards that SYN (RFC 5082 §3.1), so the session sat in a
+connect-timeout loop. `connect_auth` takes the outbound TTL as a
+parameter and arms `IP_TTL` / `IPV6_UNICAST_HOPS` on the fd before
+`connect(2)`, alongside the key installation; a loopback test pins
+the behaviour against a live min-TTL listener (the armed SYN passes,
+the kernel-default SYN is discarded). The no-auth GTSM path already
+armed its fd and is unchanged.
+
+### Fixed — an FSM-initiated close names its NOTIFICATION cause
+(issue #101)
+
+A malformed UPDATE that reset the session left `last-error=other` on
+`show sessions`: the FSM had queued a NOTIFICATION with the RFC 4271
+§4.5 codes and a diagnostic (`malformed MP_REACH_NLRI NLRI`), but the
+close path classified every locally-initiated teardown through the
+generic bucket and the reason only existed on the wire. `BgpPeer` now
+latches the NOTIFICATION it last sent — codes plus the Data field as
+text — and the router's Close dispatch reads it: a Hold Timer Expired
+(code 4) records `hold-timer-expired`, a Message Header / Open /
+Update error (codes 1-3) records `parse-error`, and a log line
+carries the codes and the diagnostic so the cause is readable without
+a packet capture. BFD, received-NOTIFICATION and administrative
+closes keep their existing classification.
+
+### Fixed — a peer address names its IPv6 zone by interface
+(issue #101)
+
+A peer spelled `remote = "[fe80::1%eth0]:179"` never dialed: the
+standard library accepts only numeric scope ids (`[fe80::1%3]:179`),
+`Ipv6Addr::from_str` rejects any zone, and the resolver returned
+nothing — the connector logged "cannot resolve" and retried on its
+backoff ladder forever. `resolve` now parses a `%zone` on an IPv6
+literal itself: a numeric zone stays the interface index, an
+interface name resolves through `if_nametoindex` (the Windows
+`Ipv6IfIndex` variant on that platform), and both the bracketed and
+the bare spelling (`fe80::1%eth0`, defaulting to port 179) work. A
+zone that names no interface keeps the unresolvable-remote retry
+posture.
+
+### Fixed — the RFC 8950 32-octet next hop for IPv4 NLRI decodes
+(issue #101)
+
+A peer that negotiated Extended Next-Hop `(1, 1, 2)` and sent its
+IPv4 UPDATEs as MP_REACH with a 32-octet next hop — the RFC 2545 §3
+global + link-local pair, with the global slot `::` and the
+link-local slot naming the peer — reset the session with a Malformed
+Attribute List NOTIFICATION: the decoder had no `(1, 32)` branch, so
+`adj-rib-in` held one route and the session flapped. RFC 8950 §3
+defines the 16- and 32-octet forms for AFI = 1, SAFI = 1 built "as
+per Section 3 of [RFC2545]"; the decoder now accepts both. The
+32-octet slot selection mirrors the IPv6 family: an unspecified or
+link-local first slot forwards via the link-local second slot (a
+Link-Local-only result, gated on the transport exactly like the
+AFI=2 forms), a global first slot resolves over the global address.
+A 16-octet next hop for IPv4 NLRI is classified by the address —
+`fe80::/10` is Link-Local-only — and every IPv6 next hop for IPv4
+NLRI requires the `(1, 1, 2)` tuple negotiated: without it the routes
+are treated as withdrawn (RFC 7606 §2), the BIRD "mismatched AF"
+posture, instead of installing an IPv6 next hop the peer never
+agreed to carry.
+
 ### Fixed — a BFD Down recorded during the handshake is enforced at
 the Established entry (issue #101, closes #192)
 

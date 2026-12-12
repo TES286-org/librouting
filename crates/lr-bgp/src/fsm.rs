@@ -312,6 +312,28 @@ pub struct BgpPeer {
     /// stale-route retention after a NOTIFICATION, the peer announced it
     /// is not coming back). Cleared by [`BgpPeer::reset`].
     received_notification: bool,
+    /// The NOTIFICATION this speaker last sent, latched at
+    /// [`Self::send_msg`] so a close the FSM itself initiated can name
+    /// its RFC 4271 §4.5 cause (error code, subcode and the diagnostic
+    /// Data field) on the operator surfaces — `show sessions`
+    /// classification and the log — without a packet capture. Cleared
+    /// by [`BgpPeer::reset`]; `None` while no NOTIFICATION was sent in
+    /// this session incarnation.
+    sent_notification: Option<SentNotification>,
+}
+
+/// The NOTIFICATION the FSM last queued for the peer: the wire codes
+/// plus the Data field decoded as the diagnostic text the close paths
+/// attach (`malformed MP_REACH_NLRI NLRI`, …). Empty `reason` when the
+/// NOTIFICATION carried no data (a hold-timer expiry, a Cease).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SentNotification {
+    /// RFC 4271 §4.5 Error Code (1 Message Header Error … 6 Cease).
+    pub code: u8,
+    /// RFC 4271 §4.5 Error Subcode for `code`.
+    pub subcode: u8,
+    /// The Data field as text, when the sender attached a diagnostic.
+    pub reason: String,
 }
 
 /// Timer IDs used by BgpPeer.
@@ -370,6 +392,7 @@ impl BgpPeer {
             established: false,
             received_cease_collision: false,
             received_notification: false,
+            sent_notification: None,
         }
     }
 
@@ -767,6 +790,17 @@ impl BgpPeer {
             Ok(bytes) => {
                 self.out_buf.extend_from_slice(&bytes);
                 self.msg_stats.count_sent(msg);
+                if let BgpMessage::Notification(n) = msg {
+                    // Latch the cause for the close paths: the router
+                    // reads it when the FSM's Close action arrives and
+                    // surfaces the codes and diagnostic instead of a
+                    // generic "other".
+                    self.sent_notification = Some(SentNotification {
+                        code: n.error_code,
+                        subcode: n.error_subcode,
+                        reason: String::from_utf8_lossy(&n.data).into_owned(),
+                    });
+                }
                 true
             }
             Err(_) => false,
@@ -1880,6 +1914,7 @@ impl BgpPeer {
         self.negotiated_hold_time = 0;
         self.received_cease_collision = false;
         self.received_notification = false;
+        self.sent_notification = None;
         self.bfd_strict_negotiated = false;
         self.bfd_pending = false;
         self.bfd_down_teardown = false;
@@ -1952,6 +1987,14 @@ impl BgpPeer {
     /// follows silent transport deaths, not announced shutdowns).
     pub fn notification_received(&self) -> bool {
         self.received_notification
+    }
+
+    /// The NOTIFICATION this speaker last sent in the current session
+    /// incarnation, or `None` when none was. The close paths read it to
+    /// classify an FSM-initiated teardown (hold-timer expiry, malformed
+    /// UPDATE) and to log the diagnostic the NOTIFICATION carried.
+    pub fn last_sent_notification(&self) -> Option<&SentNotification> {
+        self.sent_notification.as_ref()
     }
 
     /// Extract routes from an inbound UPDATE (RFC 4271 §9.1.1 "update
@@ -2417,8 +2460,37 @@ impl BgpPeer {
             MpReachDecoded::Plain(mp) => {
                 let nh = mp_next_hop_to_ip(&mp.next_hop);
                 let link_local_only = matches!(mp.next_hop, crate::path::MpNextHop::V6LinkLocal(_));
+                // RFC 8950 §4: an IPv6 next hop for IPv4 unicast NLRI is
+                // usable only when both speakers advertised the Extended
+                // Next-Hop tuple (1, 1, 2) in OPEN. A peer that never
+                // negotiated it must not have its IPv4 routes resolve over
+                // an IPv6 address — every route the attribute advertises
+                // is withdrawn while the session stays up (the RFC 7606
+                // §2 posture BIRD's "mismatched AF" WITHDRAW takes; the
+                // codec accepts the wire form so inspection surfaces keep
+                // working).
+                let enh_ok = if mp.family == NlriFamily::IPV4_UNICAST
+                    && matches!(
+                        mp.next_hop,
+                        crate::path::MpNextHop::V4OverV6(_)
+                            | crate::path::MpNextHop::V6Global(_)
+                            | crate::path::MpNextHop::V6LinkLocal(_)
+                            | crate::path::MpNextHop::V6GlobalLinkLocal(..)
+                    ) {
+                    self.extended_next_hop_for(1, 1, 2)
+                } else {
+                    true
+                };
+                if !enh_ok {
+                    actions.push(BgpAction::Emit(lr_core::event::Event::Log(format!(
+                        "bgp: peer {}: UPDATE treated as withdraw (RFC 7606): \
+                         IPv6 next hop for IPv4 NLRI without the Extended \
+                         Next-Hop capability (RFC 8950 §4)",
+                        self.cfg.peer_as
+                    ))));
+                }
                 for entry in &mp.nlri {
-                    if link_local_only && !link_local_ok {
+                    if !enh_ok || (link_local_only && !link_local_ok) {
                         actions.push(BgpAction::WithdrawRoute {
                             key: RouteKey::new(entry.prefix, mp.family),
                             path_id: entry.path_id,

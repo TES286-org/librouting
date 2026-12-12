@@ -180,7 +180,7 @@ mod live {
             panic!("arm_listener: {e}");
         }
         let addr = listener.local_addr().unwrap();
-        let mut client = match connect_auth(addr, &auth, Duration::from_secs(5), None) {
+        let mut client = match connect_auth(addr, &auth, Duration::from_secs(5), None, None) {
             Ok(s) => s,
             Err(e) if skip(&e) => {
                 eprintln!("skipped (kernel): {e}");
@@ -213,7 +213,7 @@ mod live {
         let addr = listener.local_addr().unwrap();
         // The listener drops SYNs signed with the wrong key: connect
         // must fail (timeout or reset), never succeed.
-        let r = connect_auth(addr, &client_auth, Duration::from_secs(1), None);
+        let r = connect_auth(addr, &client_auth, Duration::from_secs(1), None, None);
         match r {
             Ok(_) => panic!("connection with wrong MD5 key was accepted"),
             Err(e) if skip(&e) => {
@@ -245,7 +245,7 @@ mod live {
             panic!("arm_listener: {e}");
         }
         let addr = listener.local_addr().unwrap();
-        let mut client = match connect_auth(addr, &auth, Duration::from_secs(5), None) {
+        let mut client = match connect_auth(addr, &auth, Duration::from_secs(5), None, None) {
             Ok(s) => s,
             Err(e) if skip(&e) => {
                 eprintln!("skipped (kernel): {e}");
@@ -287,7 +287,7 @@ mod live {
             panic!("arm_listener: {e}");
         }
         let addr = listener.local_addr().unwrap();
-        let r = connect_auth(addr, &client_auth, Duration::from_secs(1), None);
+        let r = connect_auth(addr, &client_auth, Duration::from_secs(1), None, None);
         match r {
             Ok(_) => panic!("connection with wrong TCP-AO key was accepted"),
             Err(e) if skip(&e) => {
@@ -306,9 +306,78 @@ mod live {
     fn connect_auth_none_is_plain_connect() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
-        let mut s = connect_auth(addr, &TcpAuth::None, Duration::from_secs(5), None).unwrap();
+        let mut s = connect_auth(addr, &TcpAuth::None, Duration::from_secs(5), None, None).unwrap();
         let (_c, _) = listener.accept().unwrap();
         s.write_all(b"x").unwrap();
+    }
+
+    /// RFC 5082 §3.1: with auth + GTSM combined, the `outbound_ttl`
+    /// parameter arms the fd *before* `connect(2)` so the SYN itself
+    /// carries TTL 255. The listener's min-TTL filter (255, single-hop)
+    /// accepts that SYN and discards a kernel-default one (TTL 64) —
+    /// the pre-fix `set_ttl`-after-connect behaviour left the session
+    /// permanently unable to establish against a min-TTL peer. The
+    /// loopback link does not decrement the TTL, so the armed value is
+    /// exactly what the filter sees.
+    #[test]
+    fn md5_gtsm_loopback_syn_carries_the_armed_ttl() {
+        use crate::gtsm::{arm_listener_gtsm, Gtsm};
+        let auth = TcpAuth::md5(b"interop-secret".as_slice()).unwrap();
+        let gtsm = Gtsm::single_hop();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        if let Err(e) = arm_listener(&listener, &auth) {
+            if skip(&e) {
+                eprintln!("skipped (kernel): {e}");
+                return;
+            }
+            panic!("arm_listener: {e}");
+        }
+        if let Err(e) = arm_listener_gtsm(&listener, &gtsm) {
+            if e.is_kernel_unsupported() {
+                eprintln!("skipped (kernel): {e}");
+                return;
+            }
+            panic!("arm_listener_gtsm: {e}");
+        }
+        let addr = listener.local_addr().unwrap();
+
+        // Armed TTL: the SYN passes the min-TTL filter and the MAC.
+        let client = match connect_auth(
+            addr,
+            &auth,
+            Duration::from_secs(5),
+            None,
+            Some(gtsm.outbound_ttl),
+        ) {
+            Ok(s) => s,
+            Err(e) if skip(&e) => {
+                eprintln!("skipped (kernel): {e}");
+                return;
+            }
+            Err(e) => panic!("connect_auth with the armed TTL: {e}"),
+        };
+        assert_eq!(
+            client.ttl().unwrap_or(0),
+            u32::from(gtsm.outbound_ttl),
+            "the established stream keeps the armed TTL"
+        );
+        let (_server, _peer) = listener
+            .accept()
+            .expect("min-TTL listener accepts the armed SYN");
+        drop(client);
+
+        // Without the TTL parameter the SYN departs at the kernel
+        // default (64) and the min-TTL listener discards it: connect
+        // times out. This is the RFC 5082 receive side doing its job —
+        // the caller must ask for the TTL to interoperate with it.
+        listener.set_nonblocking(true).unwrap();
+        match connect_auth(addr, &auth, Duration::from_secs(1), None, None) {
+            Ok(_) => panic!("kernel-default TTL SYN passed a min-TTL 255 filter"),
+            Err(e) if skip(&e) => {
+                eprintln!("skipped (kernel): {e}");
+            }
+            Err(_) => {} // discarded as required
+        }
     }
 
     /// Source binding + MD5: the SYN must carry both the configured
@@ -339,7 +408,8 @@ mod live {
             panic!("arm_listener: {e}");
         }
         let addr = listener.local_addr().unwrap();
-        let mut client = match connect_auth(addr, &auth, Duration::from_secs(5), Some(local)) {
+        let mut client = match connect_auth(addr, &auth, Duration::from_secs(5), Some(local), None)
+        {
             Ok(s) => s,
             Err(e) if skip(&e) => {
                 eprintln!("skipped (kernel): {e}");
