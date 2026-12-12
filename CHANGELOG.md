@@ -76,6 +76,66 @@ Three C accessors disagreed with the contract the header publishes.
 - `lr_ospf_db_exchange_phase_name` accepted 0..=3 while the header
   publishes `LR_OSPF_PHASE_*` as 1..=4, so every name was shifted by one.
   It now accepts exactly the published constants.
+### Fixed — a link-local BGP next hop keeps its egress interface in
+the kernel mirror (issue #101)
+
+A BGP session established over an IPv6 link-local address learns
+routes whose NEXT_HOP is the peer's link-local address (RFC 2545 §3
+names the sender itself on the shared link). The daemon's kernel
+mirror resolved such a gateway with a scope-less `RTM_GETROUTE`, and
+on a host with more than one connected `fe80::/64` route the kernel
+picked whichever interface had the smaller index — every route
+learned from the session landed on an arbitrary other link, not the
+one the session actually runs on. The reactor now pins a link-local
+peer address to the session socket's egress interface in the
+`NEXTHOP_OIFS` registry when the session is registered — the same
+table the Babel and OSPFv3 runtimes feed — so a link-local NEXT_HOP
+resolves to the interface the session's TCP connection egresses. The
+pin comes from the socket's own sockaddrs: the peer-side scope id,
+or the local link-local side's zone when the platform leaves the
+peer's at zero; a session that reports neither keeps the kernel's
+own resolution rather than pinning a guess. Both socket directions —
+the connector's dial and the listener's accepted stream — flow
+through the same pin.
+
+### Fixed — a link-local BGP source address can bind (issue #101)
+
+A BGP session configured with a link-local `local_address` /
+`local_address_v6` never dialed: the source sockaddr built from an
+`IpAddr` carries no zone, and `bind(2)` refuses a zone-less
+link-local with EINVAL — an error the dial's unassigned-address
+fallback does not cover, so the connector retried forever. The
+connect path now derives the source's zone from the peer sockaddr
+when both are link-local (RFC 4291 §2.5.6: a link-local destination
+is on-link, so the egress interface the peer's scope names is the
+interface the source lives on); a source that already carries a zone
+keeps it, and no zone is ever guessed for a non-link-local session.
+
+### Added — the per-session NEXT_HOP egress policy:
+`next_hop_self`, `next_hop_self_force`, `next_hop_preserve`
+(issue #101)
+
+FRR's `neighbor X next-hop-self [force]` and BIRD's `next hop self`
+/ `next hop keep` had no per-session equivalent — the role-based
+default (RFC 4271 §5.1.3: rewrite toward an external peer, §10:
+preserve toward an internal one) was the whole of the egress
+behaviour. The three keys resolve into one policy
+(`lr_bgp::NextHopPolicy`, layered over the role's default):
+`next_hop_self` advertises the local address as NEXT_HOP for every
+route except an iBGP-learned one toward an internal peer — FRR's
+`ibgp_to_ibgp` exception that keeps the originator's next hop so
+route reflection and recursion keep working; `next_hop_self_force`
+lifts that exception (also re-pointing reflected routes);
+`next_hop_preserve` keeps the received NEXT_HOP even toward an
+external peer (the route-server / third-party next-hop posture,
+FRR's `attribute-unchanged next-hop`). The keys exist per peer and
+router-wide in the daemon DSL, both dialects of the converter emit
+them, and the FFI carries the knob as
+`lr_router_set_next_hop_policy` with the Go / Python / C++ bindings
+following (`SetNextHopPolicy` / `set_next_hop_policy`). Contradictory
+combinations — preserve with self, force without self — are load
+errors; next-hop-self on a session with no configured local address
+logs a warning and keeps the received NEXT_HOP.
 
 ### Fixed — the BIRD/FRR converter keeps the source's eBGP policy and
 timer semantics (issue #101)

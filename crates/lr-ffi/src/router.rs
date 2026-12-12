@@ -1075,6 +1075,60 @@ pub extern "C" fn lr_router_set_soft_reconfig_inbound(
     )
 }
 
+/// FRR `neighbor X next-hop-self [force]` / BIRD `next hop self` /
+/// `next hop keep`: the per-session NEXT_HOP egress policy.
+///
+/// `mode` is one of `LR_NEXT_HOP_POLICY_*`:
+/// - `0` (`Role`) — the RFC 4271 §5.1.3/§10 default: the local
+///   address toward an external peer when one is configured, the
+///   received NEXT_HOP preserved toward an internal one.
+/// - `1` (`SelfAddress`) — FRR `neighbor X next-hop-self` / BIRD
+///   `next hop self`: the local address for every route except an
+///   iBGP-learned route advertised to an internal peer (FRR's
+///   `ibgp_to_ibgp` exception).
+/// - `2` (`Force`) — FRR `neighbor X next-hop-self force`: the
+///   local address even for iBGP-learned routes (route reflection).
+/// - `3` (`Preserve`) — FRR `neighbor X attribute-unchanged
+///   next-hop` / BIRD `next hop keep`: the received NEXT_HOP
+///   survives even toward an external peer.
+///
+/// Any other value fails with -2 (fail closed on a typo). Must be
+/// called after `lr_router_add_bgp_session*` and before
+/// `lr_router_start_session`; unknown handles or already-established
+/// sessions fail with -2.
+#[no_mangle]
+pub extern "C" fn lr_router_set_next_hop_policy(r: lr_router_t, session: u64, mode: u8) -> i32 {
+    guarded(
+        || {
+            let policy = match mode {
+                0 => lr_bgp::NextHopPolicy::Role,
+                1 => lr_bgp::NextHopPolicy::SelfAddress,
+                2 => lr_bgp::NextHopPolicy::Force,
+                3 => lr_bgp::NextHopPolicy::Preserve,
+                other => {
+                    set_last_error(format!(
+                        "bad next hop policy {other} (expected 0 Role, 1 SelfAddress, \
+                         2 Force or 3 Preserve)"
+                    ));
+                    return -2;
+                }
+            };
+            let mut router = match unsafe { lock_router(r) } {
+                Some(g) => g,
+                None => return -1,
+            };
+            match router.set_session_next_hop_policy(SessionHandle(session), policy) {
+                Ok(()) => 0,
+                Err(error) => {
+                    set_last_error(error);
+                    -2
+                }
+            }
+        },
+        LR_ERR_PANIC,
+    )
+}
+
 /// FRR `clear ip bgp * soft in`: re-evaluate the import policy
 /// against the pre-policy Adj-RIB-In for `session`, replacing the
 /// session's entries in the post-policy RIB with the re-imported

@@ -413,6 +413,20 @@ inline void set_local_address(Router& r, std::uint64_t session,
     }
 }
 
+/// Set the per-session NEXT_HOP egress policy: FRR
+/// `neighbor X next-hop-self [force]` / BIRD `next hop self` /
+/// `next hop keep`. `mode` is one of `LR_NEXT_HOP_POLICY_*`
+/// (Role/SelfAddress/Force/Preserve); see the C header for the exact
+/// semantics of each value.
+inline void set_next_hop_policy(Router& r, std::uint64_t session, std::uint8_t mode) {
+    int rc = lr_router_set_next_hop_policy(r.get(), session, mode);
+    if (rc != 0) {
+        const char* err = lr_last_error();
+        throw Error("lr_router_set_next_hop_policy failed: " +
+                    std::string(err ? err : "unknown"));
+    }
+}
+
 // ===== Local route lifecycle =====
 
 /// Originate a local IPv4 route into Loc-RIB and advertise it (FRR

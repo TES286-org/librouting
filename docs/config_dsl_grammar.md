@@ -192,8 +192,21 @@ bgp {
     link_local_next_hop true;           # draft-ietf-idr-linklocal-capability-06
     orf "1:1:64:both,2:1:64:receive";   # RFC 5291 capability modes
     orf_entries "1:1 10 permit 10.0.0.0/16 0 24";  # entries to send (afi:safi seq permit|deny prefix minlen maxlen)
+    next_hop_self false;                 # FRR `neighbor X next-hop-self`
+    next_hop_self_force false;           # force: also rewrite iBGP-learned routes
+    next_hop_preserve false;             # BIRD `next hop keep`
 }
 ```
+
+The three `next_hop_*` keys resolve into one egress policy: the
+role-based default rewrites the NEXT_HOP toward an external peer and
+preserves it toward an internal one; `next_hop_self` widens the
+rewrite (FRR's plain form keeps iBGP-learned routes toward an internal
+peer intact, `next_hop_self_force` covers those too), and
+`next_hop_preserve` disables every rewrite. Setting `next_hop_preserve`
+together with `next_hop_self`, or the force bit without self, is a
+load error. Per-peer overrides live inside the `peer` blocks with the
+same key names.
 
 Value lowering to the shared dispatch:
 

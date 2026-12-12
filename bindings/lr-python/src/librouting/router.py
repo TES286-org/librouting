@@ -17,6 +17,13 @@ METRIC_INHERIT = 0
 METRIC_FIXED = 1
 METRIC_ADD = 2
 
+# NEXT_HOP egress policy ids for `Router.set_next_hop_policy`
+# (mirrors the LR_NEXT_HOP_POLICY_* defines in lr_ffi.h).
+NEXT_HOP_POLICY_ROLE = 0
+NEXT_HOP_POLICY_SELF = 1
+NEXT_HOP_POLICY_FORCE = 2
+NEXT_HOP_POLICY_PRESERVE = 3
+
 
 class LrError(Exception):
     pass
@@ -334,6 +341,28 @@ class Router:
         if rc != 0:
             raise LrError(
                 f"lr_router_set_local_address failed (rc={rc}): {last_error()}"
+            )
+
+    def set_next_hop_policy(self, session: int, mode: int) -> None:
+        """Set the per-session NEXT_HOP egress policy.
+
+        ``mode`` is one of ``NEXT_HOP_POLICY_ROLE`` (0, the RFC 4271
+        role-based default), ``NEXT_HOP_POLICY_SELF`` (1, FRR
+        ``neighbor X next-hop-self`` / BIRD ``next hop self``),
+        ``NEXT_HOP_POLICY_FORCE`` (2, FRR ``next-hop-self force`` —
+        rewrite iBGP-learned routes too) or
+        ``NEXT_HOP_POLICY_PRESERVE`` (3, FRR ``attribute-unchanged
+        next-hop`` / BIRD ``next hop keep``). Any other value raises
+        :class:`LrError` (fail closed on a typo). Must be called
+        before :meth:`start_session`; unknown handles or
+        already-established sessions raise :class:`LrError`.
+        """
+        rc = get_lib().lr_router_set_next_hop_policy(
+            self._ptr, int(session), int(mode)
+        )
+        if rc != 0:
+            raise LrError(
+                f"lr_router_set_next_hop_policy failed (rc={rc}): {last_error()}"
             )
 
     def set_default_ipv4_unicast(self, session: int, enabled: bool) -> None:

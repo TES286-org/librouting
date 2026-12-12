@@ -248,6 +248,18 @@ struct PeerOut {
     /// becomes `shutdown = false` (FRR `no neighbor X shutdown`,
     /// BIRD `disabled no` — explicit un-shutdown).
     shutdown: Option<bool>,
+    /// FRR `neighbor X next-hop-self` / BIRD `next hop self`:
+    /// `Some(true)` becomes `next_hop_self = true`. FRR's `force`
+    /// form sets both this and
+    /// [`next_hop_self_force`](Self::next_hop_self_force) (the daemon
+    /// fails closed on force without self).
+    next_hop_self: Option<bool>,
+    /// FRR `neighbor X next-hop-self force`: `Some(true)` becomes
+    /// `next_hop_self_force = true`.
+    next_hop_self_force: Option<bool>,
+    /// BIRD `next hop keep` / FRR `neighbor X attribute-unchanged
+    /// next-hop`: `Some(true)` becomes `next_hop_preserve = true`.
+    next_hop_preserve: Option<bool>,
     /// Source lines with no lr equivalent.
     unmapped: Vec<String>,
 }
@@ -924,6 +936,29 @@ fn translate_bird(text: &str) -> ConfigOut {
                     &value,
                     &mut pending,
                 );
+            }
+            // BIRD `next hop self;` / `next hop self off;` /
+            // `next hop keep;` / `next hop preserve;` (BIRD's later
+            // spelling of keep): the NEXT_HOP egress policy. One BIRD
+            // BGP protocol block is one lr peer, so the directive
+            // scopes to the peer under construction. The `self off`
+            // form is the explicit un-set; `keep`/`preserve` are the
+            // preserve policy.
+            "next" if current.is_some() && tokens.len() >= 3 && tokens[1] == "hop" => {
+                let value = tokens[2].trim_end_matches(';');
+                let off = tokens.len() >= 4 && tokens[3].trim_end_matches(';') == "off";
+                if let Some(peer) = current.as_mut() {
+                    match (value, off) {
+                        ("self", false) => peer.next_hop_self = Some(true),
+                        ("self", true) => peer.next_hop_self = Some(false),
+                        ("keep" | "preserve", false) => peer.next_hop_preserve = Some(true),
+                        ("keep" | "preserve", true) => peer.next_hop_preserve = Some(false),
+                        _ => {
+                            peer.unmapped
+                                .push(format!("next hop {}", tokens[2..].join(" ")));
+                        }
+                    }
+                }
             }
             // BIRD `rr client;` (RFC 4456 §3): mark the peer as an
             // RR client. The cluster id half of the route-reflector
@@ -2964,6 +2999,15 @@ fn apply_frr_neighbor(
                     peer.shutdown = Some(false);
                 }
             }
+            // `no neighbor ADDR next-hop-self [force]` — the explicit
+            // un-set of the NEXT_HOP policy. `next_hop_self = false`
+            // turns an inherited (translated) value back off.
+            "next-hop-self" => {
+                if let Some(peer) = peer_for_or_create(out, &addr) {
+                    peer.next_hop_self = Some(false);
+                    peer.next_hop_self_force = Some(false);
+                }
+            }
             _ => {
                 if let Some(peer) = peer_for_or_create(out, &addr) {
                     peer.unmapped
@@ -3041,6 +3085,53 @@ fn apply_frr_neighbor(
         "bfd" => {
             if let Some(peer) = peer_for_or_create(out, &addr) {
                 peer.bfd = Some(true);
+            }
+        }
+        // FRR `neighbor ADDR next-hop-self [force]` — the per-neighbor
+        // NEXT_HOP policy. The plain form rewrites the advertised
+        // NEXT_HOP to the local address except for iBGP-learned routes
+        // toward an internal peer; `force` covers those too. The `no`
+        // form (handled with the negated lines below) turns it back
+        // off. Both flags are set for `force` — the daemon's finalize
+        // fails closed on force without self.
+        "next-hop-self" => {
+            if let Some(peer) = peer_for_or_create(out, &addr) {
+                let force = rest
+                    .get(1)
+                    .map(|t| t.trim_end_matches(';') == "force")
+                    .unwrap_or(false);
+                peer.next_hop_self = Some(true);
+                // Only the `force` qualifier carries the bit — the
+                // plain form leaves it unset instead of an explicit
+                // `false` the rendered DSL would carry around.
+                if force {
+                    peer.next_hop_self_force = Some(true);
+                }
+            }
+        }
+        // FRR `neighbor ADDR attribute-unchanged [as-path] [med]
+        // [next-hop]`: only the next-hop qualifier has an lr knob
+        // (`next_hop_preserve`). A line that also freezes as-path or
+        // med has no single-key equivalent — noted instead of being
+        // silently narrowed to the next-hop half.
+        "attribute-unchanged" => {
+            let quals: Vec<&str> = rest
+                .iter()
+                .skip(1)
+                .map(|t| t.trim_end_matches(';'))
+                .collect();
+            let next_hop_only =
+                quals.len() == 1 && (quals[0] == "next-hop" || quals[0] == "nexthop");
+            if let Some(peer) = peer_for_or_create(out, &addr) {
+                if next_hop_only {
+                    peer.next_hop_preserve = Some(true);
+                } else {
+                    peer.unmapped.push(format!(
+                        "neighbor {addr} attribute-unchanged {} (only the next-hop \
+                         qualifier maps; as-path/med stay unchanged only on FRR)",
+                        quals.join(" ")
+                    ));
+                }
             }
         }
         "route-map" => {
@@ -3701,6 +3792,12 @@ fn to_daemon_config(out: &ConfigOut) -> Result<(DaemonConfig, Vec<String>), Stri
             // §3): `Some(false)` is the explicit un-shutdown and
             // carries through.
             shutdown: peer.shutdown,
+            // FRR `neighbor X next-hop-self [force]` / BIRD
+            // `next hop self` / `next hop keep` — the NEXT_HOP egress
+            // policy keys. `Some(false)` carries the explicit un-set.
+            next_hop_self: peer.next_hop_self,
+            next_hop_self_force: peer.next_hop_self_force,
+            next_hop_preserve: peer.next_hop_preserve,
             ..Default::default()
         };
         if let Some(r) = &peer.remote {

@@ -33768,6 +33768,33 @@
       ]
     },
     {
+      "name": "lr_router_set_next_hop_policy",
+      "return_type": "int32_t",
+      "params": [
+        {
+          "name": "r",
+          "type": "lr_router_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        },
+        {
+          "name": "session",
+          "type": "uint64_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        },
+        {
+          "name": "mode",
+          "type": "uint8_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        }
+      ]
+    },
+    {
       "name": "lr_router_soft_reconfig_inbound",
       "return_type": "int64_t",
       "params": [
@@ -41968,6 +41995,22 @@
     {
       "name": "LR_MAX_PREFIX_RESTART",
       "value": "2"
+    },
+    {
+      "name": "LR_NEXT_HOP_POLICY_ROLE",
+      "value": "0"
+    },
+    {
+      "name": "LR_NEXT_HOP_POLICY_SELF",
+      "value": "1"
+    },
+    {
+      "name": "LR_NEXT_HOP_POLICY_FORCE",
+      "value": "2"
+    },
+    {
+      "name": "LR_NEXT_HOP_POLICY_PRESERVE",
+      "value": "3"
     },
     {
       "name": "LR_BABEL_TLV_PAD1",
@@ -60697,6 +60740,33 @@
           },
           {
             "name": "enabled",
+            "type": "uint8_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
+          }
+        ]
+      },
+      {
+        "name": "lr_router_set_next_hop_policy",
+        "return_type": "int32_t",
+        "params": [
+          {
+            "name": "r",
+            "type": "lr_router_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
+          },
+          {
+            "name": "session",
+            "type": "uint64_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
+          },
+          {
+            "name": "mode",
             "type": "uint8_t",
             "is_const": false,
             "is_ptr": false,

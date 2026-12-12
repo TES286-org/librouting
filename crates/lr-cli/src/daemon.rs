@@ -1440,6 +1440,23 @@ fn run_bgp_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHost>) -
                     spec.label()
                 );
             }
+            // next-hop-self without a source address: the policy asks
+            // the daemon to rewrite the NEXT_HOP to the local address,
+            // but no local address was resolved for the session — the
+            // advertisement keeps the received NEXT_HOP instead. The
+            // preserve policy never rewrites, so it is exempt.
+            if sc_out.next_hop_policy != lr_bgp::NextHopPolicy::Role
+                && sc_out.next_hop_policy != lr_bgp::NextHopPolicy::Preserve
+                && sc_out.local_address.is_none()
+            {
+                log_warn!(
+                    Component::Bgp,
+                    "peer {}: next_hop_self with no local_address; egress will keep \
+                     the received NEXT_HOP (--local-address / local_address; \
+                     local_address_v6 for an IPv6 session)",
+                    spec.label()
+                );
+            }
             match r.add_session(sc_out) {
                 Ok(h) => {
                     // RFC 4271 §6.8 challenger for bidirectional peers.
@@ -3149,6 +3166,22 @@ fn build_session_config(g: &DaemonConfig, p: &PeerSpec, rid: RouterId) -> Sessio
     if let Some(ip) = peer_local_address(g, p) {
         sc = sc.with_local_address(ip);
     }
+    // FRR `neighbor X next-hop-self [force]` / BIRD `next hop self` /
+    // `next hop keep`: resolve the per-peer bits over the router-wide
+    // defaults into the single policy enum the advertise path reads.
+    // `finalize` has already rejected the contradictory combinations.
+    let nh_self = p.next_hop_self.unwrap_or(g.next_hop_self);
+    let nh_force = p.next_hop_self_force.unwrap_or(g.next_hop_self_force);
+    let nh_preserve = p.next_hop_preserve.unwrap_or(g.next_hop_preserve);
+    sc = sc.with_next_hop_policy(if nh_preserve {
+        lr_bgp::NextHopPolicy::Preserve
+    } else if nh_force {
+        lr_bgp::NextHopPolicy::Force
+    } else if nh_self {
+        lr_bgp::NextHopPolicy::SelfAddress
+    } else {
+        lr_bgp::NextHopPolicy::Role
+    });
     // When the IPv6 source differs from the IPv4 one (the common case
     // for dual-stack hosts), prefer it for IPv6 / ENH egress: when the
     // transport is IPv6 it is the right next-hop-self for any family
@@ -4015,6 +4048,32 @@ fn diagnose_source_address(cfg: &DaemonConfig, entry: &PeerEntry) {
     }
 }
 
+/// Give a zone-less link-local source sockaddr the session link's
+/// zone: when the peer is a link-local address with a scope id, the
+/// source is on the same link (RFC 4291 §2.5.6 — a link-local
+/// destination is on-link by definition), so the peer's scope names
+/// the interface the source must bind on. Anything else — a scoped
+/// source, a non-link-local source, a non-link-local or zone-less
+/// peer — is returned unchanged: a zone is only ever added, never
+/// guessed, and never overwritten when the operator spelled one.
+fn zone_link_local_source(
+    local: std::net::SocketAddr,
+    peer: std::net::SocketAddr,
+) -> std::net::SocketAddr {
+    match (local, peer) {
+        (std::net::SocketAddr::V6(mut src), std::net::SocketAddr::V6(dst))
+            if src.scope_id() == 0
+                && dst.scope_id() != 0
+                && src.ip().is_unicast_link_local()
+                && dst.ip().is_unicast_link_local() =>
+        {
+            src.set_scope_id(dst.scope_id());
+            std::net::SocketAddr::V6(src)
+        }
+        (local, _) => local,
+    }
+}
+
 /// Connect with the appropriate transport security:
 /// - TCP auth (MD5/AO) + GTSM: `connect_auth` creates the socket and
 ///   signs the SYN; GTSM's outbound TTL is set on the returned
@@ -4044,6 +4103,14 @@ fn connect_secure(
     auth: &TcpAuth,
     gtsm: &Gtsm,
 ) -> Result<TcpStream, (String, bool)> {
+    // A link-local source needs its zone to bind: `IpAddr`-configured
+    // sources carry none, and `bind(2)` refuses a zone-less link-local
+    // (EINVAL) — the session would never dial. The session link's zone
+    // comes from the peer sockaddr: a link-local destination is
+    // on-link per RFC 4291 §2.5.6, so the egress interface the peer's
+    // scope names is also the interface the source lives on — the
+    // zone of the one is the zone of the other.
+    let local = local.map(|l| zone_link_local_source(l, sockaddr));
     if !auth.is_none() {
         match lr_osroute::tcp_auth::connect_auth(sockaddr, auth, Duration::from_secs(5), local) {
             Ok(s) => {

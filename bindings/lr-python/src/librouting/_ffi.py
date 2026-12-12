@@ -117,6 +117,9 @@ int32_t lr_router_set_local_as_tolerance(lr_router_t r,
 int32_t lr_router_set_soft_reconfig_inbound(lr_router_t r,
                                             uint64_t session,
                                             uint8_t enabled);
+int32_t lr_router_set_next_hop_policy(lr_router_t r,
+                                     uint64_t session,
+                                     uint8_t mode);
 int64_t lr_router_soft_reconfig_inbound(lr_router_t r,
                                         uint64_t session);
 int32_t lr_router_request_route_refresh(lr_router_t r,

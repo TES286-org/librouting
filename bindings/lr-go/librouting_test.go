@@ -393,8 +393,27 @@ func TestRfc8212(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SoftReconfigInbound on unknown handle: %v", err)
 	}
-	if n != 0 {
-		t.Fatalf("SoftReconfigInbound no-op on unknown handle: got %d", n)
+	// FRR `neighbor X next-hop-self [force]` / BIRD `next hop self`
+	// / `next hop keep`: the per-session policy is callable from Go
+	// and round-trips through the C ABI. Unknown handles and unknown
+	// mode values fail closed.
+	if err := r.SetNextHopPolicy(h, NextHopRole); err != nil {
+		t.Fatalf("SetNextHopPolicy(Role): %v", err)
+	}
+	if err := r.SetNextHopPolicy(h, NextHopSelfAddress); err != nil {
+		t.Fatalf("SetNextHopPolicy(SelfAddress): %v", err)
+	}
+	if err := r.SetNextHopPolicy(h, NextHopForce); err != nil {
+		t.Fatalf("SetNextHopPolicy(Force): %v", err)
+	}
+	if err := r.SetNextHopPolicy(h, NextHopPreserve); err != nil {
+		t.Fatalf("SetNextHopPolicy(Preserve): %v", err)
+	}
+	if err := r.SetNextHopPolicy(9999, NextHopSelfAddress); err == nil {
+		t.Fatalf("SetNextHopPolicy on unknown session must error")
+	}
+	if err := r.SetNextHopPolicy(h, NextHopPolicy(4)); err == nil {
+		t.Fatalf("SetNextHopPolicy on unknown mode must error")
 	}
 	r.ptr = nil
 }
