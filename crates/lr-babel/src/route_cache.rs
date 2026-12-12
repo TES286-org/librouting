@@ -172,7 +172,11 @@ impl BabelRouteCache {
     pub fn set_neighbor_cost(&mut self, neighbor: IpAddr, cost: u32) -> bool {
         let mut changed = false;
         for r in self.routes.values_mut().filter(|r| r.neighbor == neighbor) {
-            let metric = r.advert_metric.saturating_add(cost).min(0xfffe);
+            // RFC 8966 §3.5.2: 0xFFFF is INFINITY, and M(c, m) stays
+            // INFINITY when either input is. Capping at 0xFFFE would
+            // turn an unreachable route into a finite one and break
+            // the metric's monotonicity.
+            let metric = r.advert_metric.saturating_add(cost).min(0xffff);
             if r.metric != metric {
                 r.metric = metric;
                 changed = true;
@@ -484,6 +488,37 @@ mod tests {
         let chosen2 = c.best_routes(&keep2);
         assert_eq!(chosen2.len(), 1);
         assert_eq!(chosen2[0].neighbor, v6(4), "incumbent stays after recovery");
+    }
+
+    /// RFC 8966 §3.5.2: 0xFFFF is INFINITY and the metric composition
+    /// M(c, m) must stay INFINITY when the link cost is infinite. The
+    /// previous 0xFFFE clamp produced a finite metric for an
+    /// unreachable neighbour and broke the strict monotonicity the
+    /// feasibility condition (§3.5.2, §3.6) relies on.
+    #[test]
+    fn infinite_link_cost_stays_infinite() {
+        let mut c = BabelRouteCache::new();
+        c.update(route(v6(1), 1, 10, 1));
+        let dest = dest_of(&route(v6(1), 1, 0, 1).key);
+        assert_eq!(c.get(dest, v6(1)).map(|r| r.metric), Some(106));
+
+        assert!(c.set_neighbor_cost(v6(1), 0xffff));
+        assert_eq!(
+            c.get(dest, v6(1)).map(|r| r.metric),
+            Some(0xffff),
+            "an infinite link cost must make the route infinite"
+        );
+        assert!(best(&c).is_empty(), "an infinite route is not selectable");
+
+        // Overflowing the 16-bit metric range is also INFINITY, not a
+        // wrapped or capped finite value.
+        c.set_neighbor_cost(v6(1), u32::MAX);
+        assert_eq!(c.get(dest, v6(1)).map(|r| r.metric), Some(0xffff));
+
+        // And the route becomes selectable again once the link heals.
+        assert!(c.set_neighbor_cost(v6(1), 96));
+        assert_eq!(c.get(dest, v6(1)).map(|r| r.metric), Some(106));
+        assert_eq!(best(&c).len(), 1);
     }
 
     #[test]
