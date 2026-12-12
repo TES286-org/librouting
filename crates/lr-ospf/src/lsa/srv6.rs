@@ -965,7 +965,7 @@ impl Srv6LocatorLsaBody {
         while off + 4 <= body.len() {
             let (tlv, used) = Srv6LocatorTlv::decode(body, off)?;
             locators.push(tlv);
-            off += used;
+            off = used;
         }
         Some(Self { locators })
     }

@@ -741,6 +741,41 @@ fn locator_body_truncation_is_rejected() {
     assert!(Srv6LocatorLsaBody::decode(&bad).is_none());
 }
 
+/// RFC 9513 §7 carries several Locator TLVs in one LSA body; the
+/// decoder walks every one, not just the first.
+#[test]
+fn locator_body_decodes_every_locator() {
+    let first = Srv6LocatorTlv {
+        route_type: locator_route_type::INTRA_AREA,
+        algorithm: 0,
+        locator_len: 48,
+        options: 0,
+        metric: 10,
+        prefix: [0x20, 0x01, 0x0d, 0xb8, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        end_sids: vec![],
+        fwd_addr: None,
+        route_tag: None,
+        ..Default::default()
+    };
+    let second = Srv6LocatorTlv {
+        route_type: locator_route_type::INTER_AREA,
+        algorithm: 128,
+        locator_len: 32,
+        options: PREFIX_OPT_AC,
+        metric: 20,
+        prefix: [0x20, 0x01, 0x0d, 0xb9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        end_sids: vec![],
+        fwd_addr: None,
+        route_tag: Some(7),
+        ..Default::default()
+    };
+    let mut body = Vec::new();
+    first.encode(&mut body);
+    second.encode(&mut body);
+    let decoded = Srv6LocatorLsaBody::decode(&body).unwrap();
+    assert_eq!(decoded.locators, vec![first, second]);
+}
+
 /// RFC 9513 §9.1 figure 7, byte-pinned: Type 31, Behavior(2),
 /// Flags(1), Reserved1(1), Algorithm(1), Weight(1), Reserved2(2),
 /// SID(16) — note the field order differs from the End SID sub-TLV
