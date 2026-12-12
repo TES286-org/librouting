@@ -263,8 +263,8 @@ entire RFC scope. The major ones:
   The cross-build job is green on `main` for both
   `powerpc64le-unknown-linux-gnu` and `s390x-unknown-linux-gnu`; the
   gate closes when the nightly `ibm-pz-native` matrix (the IBM
-  Power-Z App runners `ubuntu-26.04-s390x` and
-  `ubuntu-26.04-ppc64le-p10`) has been green for a release window
+  Power-Z App runners `ubuntu-26.04-s390x`, `ubuntu-26.04-ppc64le`
+  and `ubuntu-26.04-ppc64le-p10`) has been green for a release window
   without an arch-specific patch landing.
   See [`ROADMAP.md`](ROADMAP.md) §Compatibility, `IBM
   Power (ppc64le) and IBM Z (s390x) targeted compatibility

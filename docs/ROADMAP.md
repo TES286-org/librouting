@@ -83,9 +83,10 @@ architectures in two ways: the `cross` matrix job cross-builds
 every push, and the nightly `ibm-pz-native` job runs `cargo nextest`,
 doctests and per-arch clippy on the IBM Power-Z GitHub App runners
 (<https://github.com/marketplace/power-z-gha-runner>, labels
-`ubuntu-26.04-s390x` and `ubuntu-26.04-ppc64le-p10`) — one daily
-pass covering the day's commits, per the Power-Z service's capacity
-arrangement. The follow-up is tracked on the issue tracker.
+`ubuntu-26.04-s390x`, `ubuntu-26.04-ppc64le` and
+`ubuntu-26.04-ppc64le-p10`) — one daily pass covering the day's
+commits, per the Power-Z service's capacity arrangement. The follow-up
+is tracked on the issue tracker.
 
 The workspace is target-OS-aware rather than target-arch-aware, so
 the Linux rtnetlink backend, the GTSM/TCP-AO socket constants and

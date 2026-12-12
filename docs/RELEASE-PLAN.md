@@ -119,9 +119,10 @@ The CI matrix in `.github/workflows/ci.yml` must cover:
   every push (always available, no third-party runner required), and
   the nightly `ibm-pz-native` job runs `cargo nextest`, doctests and
   per-arch clippy on the IBM Power-Z App runners
-  (`ubuntu-26.04-s390x`, `ubuntu-26.04-ppc64le-p10`) — one daily pass
-  covering the day's commits, per the Power-Z service's capacity
-  arrangement. The cross-build is release-blocking; the nightly native
+  (`ubuntu-26.04-s390x`, `ubuntu-26.04-ppc64le`,
+  `ubuntu-26.04-ppc64le-p10`) — one daily pass covering the day's
+  commits, per the Power-Z service's capacity arrangement. The
+  cross-build is release-blocking; the nightly native
   job is checked at the cut but is exempt when no runner with the
   label is available — GitHub marks the matrix entry "no runner found"
   and the cut proceeds. s390x is the only big-endian target in the
