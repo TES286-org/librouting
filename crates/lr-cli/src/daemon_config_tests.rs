@@ -599,7 +599,7 @@ fn safety_section_fail_closed_on_typo() {
     // A bad boolean fails.
     let mut cfg = DaemonConfig::with_defaults();
     let err = parse_toml_subset("[safety]\nenabled = maybe\n", &mut cfg).unwrap_err();
-    assert!(err.contains("bad enabled"), "{err}");
+    assert!(err.contains("bad safety.enabled"), "{err}");
 
     // A non-numeric max_as_path_loops fails.
     let mut cfg = DaemonConfig::with_defaults();
@@ -1672,9 +1672,13 @@ fn ldp_transit_allocation_defaults_on_and_parses() {
     let mut cfg = DaemonConfig::with_defaults();
     parse_toml_subset("[ldp]\ntransit_allocation = true\n", &mut cfg).unwrap();
     assert!(cfg.ldp_transit_allocation);
+    // The documented boolean spellings all parse.
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset("[ldp]\ntransit_allocation = \"yes\"\n", &mut cfg).unwrap();
+    assert!(cfg.ldp_transit_allocation);
     // Bad value fails closed.
     let mut cfg = DaemonConfig::with_defaults();
-    let err = parse_toml_subset("[ldp]\ntransit_allocation = \"yes\"\n", &mut cfg).unwrap_err();
+    let err = parse_toml_subset("[ldp]\ntransit_allocation = \"flase\"\n", &mut cfg).unwrap_err();
     assert!(err.contains("transit_allocation"), "{err}");
 }
 
@@ -4166,6 +4170,36 @@ fn max_prefixes_typo_or_zero_fails_instead_of_silently_disabling() {
     assert!(err.contains("must be >= 1"), "{err}");
 }
 
+// The threshold is a percentage; the session layer clamped anything
+// above 100 to 100, so a file that said 150 ran at 100 without a word.
+#[test]
+fn max_prefix_threshold_above_100_fails_at_the_source() {
+    for section in ["[bgp]", "[[peer]]"] {
+        let mut cfg = DaemonConfig::with_defaults();
+        let body = if section == "[[peer]]" {
+            "remote = \"192.0.2.2:179\"\n"
+        } else {
+            ""
+        };
+        let err = parse_toml_subset(
+            &format!("{section}\n{body}max_prefix_threshold = 150\n"),
+            &mut cfg,
+        )
+        .unwrap_err();
+        assert!(err.contains("0..=100"), "{section}: {err}");
+    }
+    // 0 and 100 themselves stay valid.
+    for value in ["0", "100"] {
+        let mut cfg = DaemonConfig::with_defaults();
+        parse_toml_subset(
+            &format!("[bgp]\nmax_prefix_threshold = {value}\n"),
+            &mut cfg,
+        )
+        .unwrap_or_else(|e| panic!("{value}: {e}"));
+        assert_eq!(cfg.max_prefix_threshold.to_string(), value);
+    }
+}
+
 #[test]
 fn bgp_bool_typo_fails_closed_and_every_spelling_round_trips() {
     let mut cfg = DaemonConfig::with_defaults();
@@ -4189,6 +4223,56 @@ fn bgp_bool_typo_fails_closed_and_every_spelling_round_trips() {
             .unwrap_or_else(|e| panic!("{spelling}: {e}"));
         assert_eq!(cfg.install_kernel, want, "{spelling}");
     }
+}
+
+// The grammar documents one boolean spelling set for every section
+// (`true|false|1|0|yes|no|on|off`). The `[ldp]`, `[safety]` and
+// `[bgp_ls]` keys once parsed with `bool::from_str`, which accepts
+// only `true`/`false` — the same directive spelled `yes` failed the
+// load there while working everywhere else.
+#[test]
+fn ldp_safety_bgp_ls_bool_spellings_match_the_documented_set() {
+    for (spelling, want) in [
+        ("true", true),
+        ("false", false),
+        ("1", true),
+        ("0", false),
+        ("yes", true),
+        ("no", false),
+        ("on", true),
+        ("off", false),
+    ] {
+        let mut cfg = DaemonConfig::with_defaults();
+        parse_toml_subset(&format!("[ldp]\nloop_detection = {spelling}\n"), &mut cfg)
+            .unwrap_or_else(|e| panic!("ldp {spelling}: {e}"));
+        assert_eq!(cfg.ldp_loop_detection, want, "ldp {spelling}");
+
+        let mut cfg = DaemonConfig::with_defaults();
+        parse_toml_subset(&format!("[safety]\nenabled = {spelling}\n"), &mut cfg)
+            .unwrap_or_else(|e| panic!("safety {spelling}: {e}"));
+        assert_eq!(cfg.safety.enabled, Some(want), "safety {spelling}");
+
+        let mut cfg = DaemonConfig::with_defaults();
+        parse_toml_subset(&format!("[bgp_ls]\nenabled = {spelling}\n"), &mut cfg)
+            .unwrap_or_else(|e| panic!("bgp_ls {spelling}: {e}"));
+        assert_eq!(cfg.bgp_ls.enabled, want, "bgp_ls {spelling}");
+    }
+    // A typo still fails the load in every one of the sections.
+    for (section, key) in [
+        ("ldp", "loop_detection"),
+        ("safety", "enabled"),
+        ("bgp_ls", "enabled"),
+    ] {
+        let mut cfg = DaemonConfig::with_defaults();
+        let err =
+            parse_toml_subset(&format!("[{section}]\n{key} = \"flase\"\n"), &mut cfg).unwrap_err();
+        assert!(err.contains("bad"), "{section}: {err}");
+    }
+    // The native dialect drives the same dispatch.
+    let mut cfg = DaemonConfig::with_defaults();
+    let err = crate::config_dsl::parse_dsl_text("ldp { loop_detection flase; }", None, &mut cfg)
+        .unwrap_err();
+    assert!(err.contains("bad ldp.loop_detection"), "{err}");
 }
 
 #[test]

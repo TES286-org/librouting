@@ -3880,10 +3880,6 @@ fn merge_spec(over: &mut PeerSpec, base: &PeerSpec) {
     opt(&mut over.graceful_shutdown, &base.graceful_shutdown);
 }
 
-fn parse_bool(value: &str) -> bool {
-    matches!(value, "true" | "1" | "yes")
-}
-
 /// Parse a boolean configuration value, failing closed on a spelling
 /// the schema does not name: `true | false | 1 | 0 | yes | no | on |
 /// off`. The lenient predecessor mapped every unrecognized spelling to
@@ -4904,7 +4900,18 @@ pub(crate) fn apply_config_key(
             cfg.max_prefix_action = parse_max_prefix_action(value)?.name().to_string();
         }
         "bgp.max_prefix_threshold" => {
-            cfg.max_prefix_threshold = parse_num_line("bgp.max_prefix_threshold", value, lineno)?;
+            let pct: u8 = parse_num_line("bgp.max_prefix_threshold", value, lineno)?;
+            // The session layer clamps at 100 (`SessionConfig`'s
+            // documented range is `0..=100`); reject the out-of-range
+            // value at the source instead, so the operator's file and
+            // the running session agree on the threshold.
+            if pct > 100 {
+                return Err(format!(
+                    "line {}: bad bgp.max_prefix_threshold '{value}' (0..=100 percentage)",
+                    lineno + 1
+                ));
+            }
+            cfg.max_prefix_threshold = pct;
         }
         "bgp.max_prefix_restart_time" => {
             cfg.max_prefix_restart_time =
@@ -6648,14 +6655,10 @@ fn apply_ldp_key(
             "transport" => cfg.ldp_transport = Some(normalize_addr_value(value)),
             "transport_v6" => cfg.ldp_transport_v6 = Some(normalize_addr_value(value)),
             "prefer_ipv6" => {
-                cfg.ldp_prefer_ipv6 = value
-                    .parse()
-                    .map_err(|_| format!("bad prefer_ipv6 '{value}' (true|false)"))?;
+                cfg.ldp_prefer_ipv6 = parse_bool_key("ldp.prefer_ipv6", value)?;
             }
             "install_kernel" => {
-                cfg.ldp_install_kernel = value
-                    .parse()
-                    .map_err(|_| format!("bad install_kernel '{value}' (true|false)"))?;
+                cfg.ldp_install_kernel = parse_bool_key("ldp.install_kernel", value)?;
             }
             "label_min" => {
                 cfg.ldp_label_min = value
@@ -6668,14 +6671,10 @@ fn apply_ldp_key(
                     .map_err(|_| format!("bad label_max '{value}'"))?;
             }
             "transit_allocation" => {
-                cfg.ldp_transit_allocation = value
-                    .parse()
-                    .map_err(|_| format!("bad transit_allocation '{value}' (true|false)"))?;
+                cfg.ldp_transit_allocation = parse_bool_key("ldp.transit_allocation", value)?;
             }
             "graceful_restart" => {
-                cfg.ldp_graceful_restart = value
-                    .parse()
-                    .map_err(|_| format!("bad graceful_restart '{value}' (true|false)"))?;
+                cfg.ldp_graceful_restart = parse_bool_key("ldp.graceful_restart", value)?;
             }
             "gr_reconnect_ms" => {
                 cfg.ldp_gr_reconnect_ms = value
@@ -6708,9 +6707,7 @@ fn apply_ldp_key(
                     .map_err(|_| format!("bad targeted_hold_time '{value}'"))?;
             }
             "loop_detection" => {
-                cfg.ldp_loop_detection = value
-                    .parse()
-                    .map_err(|_| format!("bad loop_detection '{value}' (true|false)"))?;
+                cfg.ldp_loop_detection = parse_bool_key("ldp.loop_detection", value)?;
             }
             "loop_hop_count_limit" => {
                 cfg.ldp_loop_hc_limit = value
@@ -6864,36 +6861,30 @@ fn apply_safety_key(
     if section != "safety" {
         return Ok(false);
     }
-    // `parse_safety_bool` parses a TOML bool and surfaces a uniform
-    // "bad <name> '<value>' (true|false)" error on typos. All boolean
-    // keys in the `[safety]` section route through it.
-    let parse_safety_bool = |v: &str, name: &str| -> Result<bool, String> {
-        if v == "true" || v == "false" {
-            Ok(parse_bool(v))
-        } else {
-            Err(format!("bad {name} '{v}' (true|false)"))
-        }
-    };
+    // All boolean keys in the `[safety]` section route through the
+    // shared `parse_bool_key`, so the section accepts the same
+    // boolean spellings the grammar documents
+    // (`true|false|1|0|yes|no|on|off`) and fails closed on a typo.
     match key {
-        "enabled" => cfg.safety.enabled = Some(parse_safety_bool(value, "enabled")?),
+        "enabled" => cfg.safety.enabled = Some(parse_bool_key("safety.enabled", value)?),
         "reject_as_loop" => {
-            cfg.safety.reject_as_loop = Some(parse_safety_bool(value, "reject_as_loop")?)
+            cfg.safety.reject_as_loop = Some(parse_bool_key("safety.reject_as_loop", value)?)
         }
         "reject_invalid_next_hop" => {
             cfg.safety.reject_invalid_next_hop =
-                Some(parse_safety_bool(value, "reject_invalid_next_hop")?)
+                Some(parse_bool_key("safety.reject_invalid_next_hop", value)?)
         }
         "reject_empty_as_path_ebgp" => {
             cfg.safety.reject_empty_as_path_ebgp =
-                Some(parse_safety_bool(value, "reject_empty_as_path_ebgp")?)
+                Some(parse_bool_key("safety.reject_empty_as_path_ebgp", value)?)
         }
         "reject_invalid_origin" => {
             cfg.safety.reject_invalid_origin =
-                Some(parse_safety_bool(value, "reject_invalid_origin")?)
+                Some(parse_bool_key("safety.reject_invalid_origin", value)?)
         }
         "reject_excessive_as_loop" => {
             cfg.safety.reject_excessive_as_loop =
-                Some(parse_safety_bool(value, "reject_excessive_as_loop")?)
+                Some(parse_bool_key("safety.reject_excessive_as_loop", value)?)
         }
         "max_as_path_loops" => {
             cfg.safety.max_as_path_loops = Some(
@@ -6904,7 +6895,7 @@ fn apply_safety_key(
         }
         "reject_oversized_as_path" => {
             cfg.safety.reject_oversized_as_path =
-                Some(parse_safety_bool(value, "reject_oversized_as_path")?)
+                Some(parse_bool_key("safety.reject_oversized_as_path", value)?)
         }
         "max_as_path_length" => {
             cfg.safety.max_as_path_length =
@@ -6914,17 +6905,17 @@ fn apply_safety_key(
         }
         "reject_martian_prefix" => {
             cfg.safety.reject_martian_prefix =
-                Some(parse_safety_bool(value, "reject_martian_prefix")?)
+                Some(parse_bool_key("safety.reject_martian_prefix", value)?)
         }
         "reject_martian_v4" => {
-            cfg.safety.reject_martian_v4 = Some(parse_safety_bool(value, "reject_martian_v4")?)
+            cfg.safety.reject_martian_v4 = Some(parse_bool_key("safety.reject_martian_v4", value)?)
         }
         "reject_martian_v6" => {
-            cfg.safety.reject_martian_v6 = Some(parse_safety_bool(value, "reject_martian_v6")?)
+            cfg.safety.reject_martian_v6 = Some(parse_bool_key("safety.reject_martian_v6", value)?)
         }
         "reject_oversized_local_pref" => {
             cfg.safety.reject_oversized_local_pref =
-                Some(parse_safety_bool(value, "reject_oversized_local_pref")?)
+                Some(parse_bool_key("safety.reject_oversized_local_pref", value)?)
         }
         "max_local_pref" => {
             cfg.safety.max_local_pref = Some(
@@ -6970,15 +6961,8 @@ fn apply_bgp_ls_key(
     if section != "bgp_ls" {
         return Ok(false);
     }
-    let parse_safety_bool = |v: &str, name: &str| -> Result<bool, String> {
-        if v == "true" || v == "false" {
-            Ok(parse_bool(v))
-        } else {
-            Err(format!("bad {name} '{v}' (true|false)"))
-        }
-    };
     match key {
-        "enabled" => cfg.bgp_ls.enabled = parse_safety_bool(value, "enabled")?,
+        "enabled" => cfg.bgp_ls.enabled = parse_bool_key("bgp_ls.enabled", value)?,
         "as_number" => {
             cfg.bgp_ls.as_number = value
                 .parse()
@@ -7175,7 +7159,13 @@ fn apply_peer_key(peer: &mut PeerSpec, key: &str, value: &str) -> Result<bool, S
             peer.max_prefix_action = Some(parse_max_prefix_action(value)?.name().to_string());
         }
         "max_prefix_threshold" => {
-            peer.max_prefix_threshold = Some(value.parse().map_err(|_| "bad max_prefix_threshold")?)
+            let pct: u8 = value
+                .parse()
+                .map_err(|_| "bad max_prefix_threshold (expected 0..=100)")?;
+            if pct > 100 {
+                return Err("bad max_prefix_threshold (expected 0..=100)".to_string());
+            }
+            peer.max_prefix_threshold = Some(pct);
         }
         "max_prefix_restart_time" => {
             peer.max_prefix_restart_time =
@@ -7612,7 +7602,12 @@ pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
                 i += 2;
             }
             "--max-prefix-threshold" if i + 1 < args.len() => {
-                cfg.max_prefix_threshold = cli_num("--max-prefix-threshold", &args[i + 1])?;
+                let pct: u8 = cli_num("--max-prefix-threshold", &args[i + 1])?;
+                if pct > 100 {
+                    eprintln!("--max-prefix-threshold is a percentage (0..=100), got {pct}");
+                    return Err(ExitCode::from(2));
+                }
+                cfg.max_prefix_threshold = pct;
                 i += 2;
             }
             "--max-prefix-restart-time" if i + 1 < args.len() => {
@@ -7715,12 +7710,24 @@ pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
             }
             // RFC 2328 Appendix B `RxmtInterval` (BIRD `rxmtint`, FRR
             // `retransmit-interval`). Whole seconds; the daemon multiplies
-            // by 1_000 at session-build time. A 0 s value clamps up to
-            // the RFC's minimum of 1 s; a value that does not parse is
-            // a typo and fails the parse like every other flag.
+            // by 1_000 at session-build time. A 0 s value is rejected
+            // (it would busy-spin the retransmit poll loop) and a
+            // value that does not parse is a typo and fails the parse
+            // like every other flag.
             "--ospf-rxmt-interval" | "--ospf-retransmit-interval" if i + 1 < args.len() => {
-                cfg.ospf_rxmt_interval =
-                    cli_num::<u32>("--ospf-rxmt-interval", &args[i + 1])?.max(1);
+                // The DSL rejects 0 ("use a positive whole-seconds
+                // value") because a 0 s interval busy-spins the
+                // retransmit poll loop; the CLI rejects it too instead
+                // of silently clamping to 1 — the same directive must
+                // behave the same in every frontend.
+                let secs = cli_num::<u32>("--ospf-rxmt-interval", &args[i + 1])?;
+                if secs == 0 {
+                    eprintln!(
+                        "--ospf-rxmt-interval 0 is invalid — use a positive whole-seconds value"
+                    );
+                    return Err(ExitCode::from(2));
+                }
+                cfg.ospf_rxmt_interval = secs;
                 i += 2;
             }
             // RFC 3623 graceful restart (restarting + helper sides).

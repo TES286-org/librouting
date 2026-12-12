@@ -245,6 +245,9 @@ command line:
   names the key and the value.
 - `max_prefixes` also rejects `0` — the limit must be at least one
   route; omit the key to run without a limit.
+- `max_prefix_threshold` is a percentage: `0..=100`, where `0` disables
+  the early warning. Anything above 100 is a parse error naming the
+  key.
 - `gtsm` accepts a boolean spelling or a multihop hop count of
   `1..=254`. `0` and `255` are errors (single-hop is the bare boolean
   form).

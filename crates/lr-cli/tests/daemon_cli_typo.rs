@@ -134,3 +134,39 @@ fn cli_value_flag_as_last_argument_needs_a_value() {
         assert!(!out.contains("unknown arg"), "{flag}: {out}");
     }
 }
+
+/// `--ospf-rxmt-interval 0` is rejected exactly like the config-file
+/// spelling. The CLI once clamped it to 1 silently, so the same
+/// directive behaved differently per frontend and a 0 was almost
+/// certainly a typo (it would busy-spin the retransmit poll loop).
+#[test]
+fn cli_ospf_rxmt_interval_zero_fails_like_the_dsl() {
+    for flag in ["--ospf-rxmt-interval", "--ospf-retransmit-interval"] {
+        let (code, out) = run(&[flag, "0"]);
+        assert_eq!(code, 2, "{flag}: {out}");
+        assert!(
+            out.contains("0 is invalid") && out.contains("positive whole-seconds"),
+            "{flag}: {out}"
+        );
+    }
+}
+
+/// `--max-prefix-threshold` is a percentage: the session layer clamps
+/// anything above 100 to 100, so the file surface rejects the value
+/// at the source and the CLI does the same instead of accepting it
+/// and running a different threshold than the one configured.
+#[test]
+fn cli_max_prefix_threshold_above_100_fails() {
+    let (code, out) = run(&["--max-prefix-threshold", "150"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("percentage") && out.contains("150"), "{out}");
+    // 0 stays valid (it disables the early warning): the flag alone
+    // still exits 2 for the missing identity arguments, but the
+    // threshold itself must not be the reason.
+    let (code, out) = run(&["--max-prefix-threshold", "0"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(
+        !out.contains("--max-prefix-threshold is a percentage"),
+        "{out}"
+    );
+}
