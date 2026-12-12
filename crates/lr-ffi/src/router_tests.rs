@@ -502,3 +502,37 @@ fn roa_validate_enabled_reader_round_trips() {
     assert_eq!(lr_router_roa_validate_enabled(std::ptr::null_mut()), 0);
     unsafe { unbox_router(r) };
 }
+
+/// FRR `neighbor X next-hop-self [force]` / BIRD `next hop self` /
+/// `next hop keep`: the per-session policy setter round-trips through
+/// the C ABI. Unknown handles and unknown mode values fail closed
+/// with -2 and a last-error message.
+#[test]
+fn set_next_hop_policy_round_trips() {
+    let r = lr_router_new();
+    let mut h = 0u64;
+    assert_eq!(
+        unsafe { lr_router_add_bgp_session(r, 64512, 64513, 0x0a00_0001, 90, 30, 1, &mut h) },
+        0
+    );
+    assert_eq!(lr_router_set_next_hop_policy(r, h, 0), 0); // Role
+    assert_eq!(lr_router_set_next_hop_policy(r, h, 1), 0); // SelfAddress
+    assert_eq!(lr_router_set_next_hop_policy(r, h, 2), 0); // Force
+    assert_eq!(lr_router_set_next_hop_policy(r, h, 3), 0); // Preserve
+                                                           // Unknown handle: -2, message set.
+    assert_eq!(lr_router_set_next_hop_policy(r, 9999, 1), -2);
+    assert!(last_error().contains("not found"), "got: {}", last_error());
+    // Unknown mode: -2, message names the accepted values.
+    assert_eq!(lr_router_set_next_hop_policy(r, h, 4), -2);
+    assert!(
+        last_error().contains("bad next hop policy"),
+        "got: {}",
+        last_error()
+    );
+    // NULL router: -1.
+    assert_eq!(
+        lr_router_set_next_hop_policy(std::ptr::null_mut(), h, 1),
+        -1
+    );
+    unsafe { unbox_router(r) };
+}

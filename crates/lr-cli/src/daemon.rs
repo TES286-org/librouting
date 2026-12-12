@@ -1440,6 +1440,23 @@ fn run_bgp_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHost>) -
                     spec.label()
                 );
             }
+            // next-hop-self without a source address: the policy asks
+            // the daemon to rewrite the NEXT_HOP to the local address,
+            // but no local address was resolved for the session — the
+            // advertisement keeps the received NEXT_HOP instead. The
+            // preserve policy never rewrites, so it is exempt.
+            if sc_out.next_hop_policy != lr_bgp::NextHopPolicy::Role
+                && sc_out.next_hop_policy != lr_bgp::NextHopPolicy::Preserve
+                && sc_out.local_address.is_none()
+            {
+                log_warn!(
+                    Component::Bgp,
+                    "peer {}: next_hop_self with no local_address; egress will keep \
+                     the received NEXT_HOP (--local-address / local_address; \
+                     local_address_v6 for an IPv6 session)",
+                    spec.label()
+                );
+            }
             match r.add_session(sc_out) {
                 Ok(h) => {
                     // RFC 4271 §6.8 challenger for bidirectional peers.
@@ -3149,6 +3166,22 @@ fn build_session_config(g: &DaemonConfig, p: &PeerSpec, rid: RouterId) -> Sessio
     if let Some(ip) = peer_local_address(g, p) {
         sc = sc.with_local_address(ip);
     }
+    // FRR `neighbor X next-hop-self [force]` / BIRD `next hop self` /
+    // `next hop keep`: resolve the per-peer bits over the router-wide
+    // defaults into the single policy enum the advertise path reads.
+    // `finalize` has already rejected the contradictory combinations.
+    let nh_self = p.next_hop_self.unwrap_or(g.next_hop_self);
+    let nh_force = p.next_hop_self_force.unwrap_or(g.next_hop_self_force);
+    let nh_preserve = p.next_hop_preserve.unwrap_or(g.next_hop_preserve);
+    sc = sc.with_next_hop_policy(if nh_preserve {
+        lr_bgp::NextHopPolicy::Preserve
+    } else if nh_force {
+        lr_bgp::NextHopPolicy::Force
+    } else if nh_self {
+        lr_bgp::NextHopPolicy::SelfAddress
+    } else {
+        lr_bgp::NextHopPolicy::Role
+    });
     // When the IPv6 source differs from the IPv4 one (the common case
     // for dual-stack hosts), prefer it for IPv6 / ENH egress: when the
     // transport is IPv6 it is the right next-hop-self for any family

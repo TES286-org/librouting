@@ -3593,3 +3593,165 @@ mod tcp_auth_secret_tests {
         );
     }
 }
+
+/// FRR `neighbor X next-hop-self [force]` / BIRD `next hop self` /
+/// `next hop keep`: the daemon's `build_session_config` resolves the
+/// per-peer bits over the router-wide `[bgp]` defaults into the
+/// single policy enum the advertise path reads, and `finalize`
+/// fails closed on the contradictory combinations.
+mod next_hop_policy_wiring_tests {
+    use super::*;
+    use crate::daemon_config::{DaemonConfig, PeerSpec};
+    use lr_core::addr::RouterId;
+
+    fn peer_with(extra: PeerSpec) -> PeerSpec {
+        PeerSpec {
+            remote: Some("192.0.2.2".to_string()),
+            peer_as: 64512,
+            ..extra
+        }
+    }
+
+    /// Per-peer keys win over the router-wide defaults; every bit on
+    /// becomes `Force`, `SelfAddress` alone is the plain form.
+    #[test]
+    fn build_session_config_resolves_the_next_hop_policy() {
+        let mut g = DaemonConfig::with_defaults();
+        g.local_as = 64512;
+        // Router-wide default off → Role.
+        let sc = build_session_config(
+            &g,
+            &peer_with(PeerSpec::default()),
+            RouterId::from_v4([10, 0, 0, 1]),
+        );
+        assert_eq!(sc.next_hop_policy, lr_bgp::NextHopPolicy::Role);
+
+        // Per-peer `next_hop_self` → SelfAddress.
+        let p = peer_with(PeerSpec {
+            next_hop_self: Some(true),
+            ..PeerSpec::default()
+        });
+        let sc = build_session_config(&g, &p, RouterId::from_v4([10, 0, 0, 1]));
+        assert_eq!(sc.next_hop_policy, lr_bgp::NextHopPolicy::SelfAddress);
+
+        // Per-peer force (with self) → Force.
+        let p = peer_with(PeerSpec {
+            next_hop_self: Some(true),
+            next_hop_self_force: Some(true),
+            ..PeerSpec::default()
+        });
+        let sc = build_session_config(&g, &p, RouterId::from_v4([10, 0, 0, 1]));
+        assert_eq!(sc.next_hop_policy, lr_bgp::NextHopPolicy::Force);
+
+        // Per-peer preserve → Preserve, even with a router-wide
+        // self default (the peer overrides the global).
+        let mut g2 = DaemonConfig::with_defaults();
+        g2.local_as = 64512;
+        g2.next_hop_self = true;
+        let p = peer_with(PeerSpec {
+            next_hop_preserve: Some(true),
+            ..PeerSpec::default()
+        });
+        let sc = build_session_config(&g2, &p, RouterId::from_v4([10, 0, 0, 1]));
+        assert_eq!(sc.next_hop_policy, lr_bgp::NextHopPolicy::Preserve);
+
+        // Router-wide self alone → SelfAddress for a peer that
+        // sets nothing.
+        let mut g3 = DaemonConfig::with_defaults();
+        g3.local_as = 64512;
+        g3.next_hop_self = true;
+        let sc = build_session_config(
+            &g3,
+            &peer_with(PeerSpec::default()),
+            RouterId::from_v4([10, 0, 0, 1]),
+        );
+        assert_eq!(sc.next_hop_policy, lr_bgp::NextHopPolicy::SelfAddress);
+    }
+
+    /// `finalize` rejects preserve + self on the same peer, force
+    /// without self, and the router-wide equivalents.
+    #[test]
+    fn finalize_rejects_contradictory_next_hop_policies() {
+        let mut g = DaemonConfig::with_defaults();
+        g.local_as = 64512;
+        g.next_hop_self = true;
+        g.next_hop_preserve = true;
+        let err = g.finalize().unwrap_err();
+        assert!(
+            err.contains("next_hop_preserve and next_hop_self contradict"),
+            "got: {err}"
+        );
+
+        let mut g = DaemonConfig::with_defaults();
+        g.local_as = 64512;
+        g.next_hop_self_force = true;
+        let err = g.finalize().unwrap_err();
+        assert!(
+            err.contains("next_hop_self_force without next_hop_self"),
+            "got: {err}"
+        );
+
+        let mut g = DaemonConfig::with_defaults();
+        g.local_as = 64512;
+        g.peers = vec![peer_with(PeerSpec {
+            next_hop_self: Some(true),
+            next_hop_preserve: Some(true),
+            ..PeerSpec::default()
+        })];
+        let err = g.finalize().unwrap_err();
+        assert!(
+            err.contains("peer 192.0.2.2") && err.contains("contradict"),
+            "got: {err}"
+        );
+
+        // A consistent config stays loadable (the router-id gate below
+        // the policy check needs the speaker identity set).
+        let mut g = DaemonConfig::with_defaults();
+        g.local_as = 64512;
+        g.router_id = "10.0.0.1".to_string();
+        g.peers = vec![peer_with(PeerSpec {
+            next_hop_self: Some(true),
+            next_hop_self_force: Some(true),
+            ..PeerSpec::default()
+        })];
+        g.finalize().unwrap();
+    }
+
+    /// The TOML subset and the `.lr` DSL share `apply_config_key`,
+    /// so both parse the new keys with the same schema: a bad value
+    /// is refused instead of silently ignored.
+    #[test]
+    fn peer_next_hop_keys_parse_in_both_dialects() {
+        // TOML subset.
+        let mut cfg = DaemonConfig::default();
+        crate::daemon_config::parse_toml_subset(
+            "[[peer]]\nremote = \"192.0.2.2\"\npeer_as = 64512\nnext_hop_self = true\nnext_hop_self_force = true\n",
+            &mut cfg,
+        )
+        .unwrap();
+        assert_eq!(cfg.peers[0].next_hop_self, Some(true));
+        assert_eq!(cfg.peers[0].next_hop_self_force, Some(true));
+        assert_eq!(cfg.peers[0].next_hop_preserve, None);
+
+        // A typo'd value fails closed.
+        let mut cfg = DaemonConfig::default();
+        let err = crate::daemon_config::parse_toml_subset(
+            "[[peer]]\nremote = \"192.0.2.2\"\nnext_hop_self = maybe\n",
+            &mut cfg,
+        )
+        .unwrap_err();
+        assert!(err.contains("bad next_hop_self"), "got: {err}");
+
+        // Unknown peer key: warned, not fatal (the [[peer]] schema).
+        let mut cfg = DaemonConfig::default();
+        crate::daemon_config::parse_toml_subset(
+            "[[peer]]\nremote = \"192.0.2.2\"\nnext_hop = true\n",
+            &mut cfg,
+        )
+        .unwrap();
+        assert!(cfg
+            .warnings
+            .iter()
+            .any(|w| w.contains("unknown peer key 'next_hop'")));
+    }
+}

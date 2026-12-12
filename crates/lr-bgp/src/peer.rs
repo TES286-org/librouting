@@ -89,6 +89,10 @@ pub struct PeerConfig {
     /// peers ("next-hop-self"). When `None` the received NEXT_HOP is
     /// preserved, which is correct for iBGP and for shared-medium eBGP.
     pub local_address: Option<lr_core::addr::IpAddr>,
+    /// FRR `neighbor X next-hop-self [force]` / BIRD `next hop self` /
+    /// `next hop keep`: the per-session NEXT_HOP egress policy layered
+    /// over the topological role's default. See [`NextHopPolicy`].
+    pub next_hop_policy: NextHopPolicy,
     /// FRR `neighbor X allowas-in N` / BIRD `allow local as`
     ///: the maximum number of times the local AS may appear in
     /// a received UPDATE's AS_PATH before the route is rejected.
@@ -301,6 +305,44 @@ impl PathsLimitAction {
     }
 }
 
+/// FRR `neighbor X next-hop-self [force]` / BIRD `next hop self`: the
+/// per-session NEXT_HOP egress policy, layered on top of the
+/// topological role's RFC 4271 §5.1.3/§10 behaviour.
+///
+/// The role-based default rewrites the NEXT_HOP to the local address
+/// toward an external peer (eBGP and confederation-external) and
+/// preserves it toward an internal one (iBGP and confederation-internal).
+/// `SelfAddress` and `Force` widen the rewrite; `Preserve` narrows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum NextHopPolicy {
+    /// The role-based default: external peers get the local address
+    /// when one is configured (RFC 4271 §5.1.3), internal peers keep
+    /// the received NEXT_HOP (RFC 4271 §10).
+    #[default]
+    Role,
+    /// FRR `neighbor X next-hop-self` / BIRD `next hop self`: every
+    /// advertisement to this session carries the local address as
+    /// NEXT_HOP — except a route learned from an iBGP peer when this
+    /// session is itself internal (FRR's `ibgp_to_ibgp` exception,
+    /// which keeps the originator's next hop intact so reflection and
+    /// recursion keep working).
+    ///
+    /// The classic use is an iBGP neighbor that should receive
+    /// eBGP-learned routes with our own address as next hop, so the
+    /// IGP does not have to carry the eBGP gateway.
+    SelfAddress,
+    /// FRR `neighbor X next-hop-self force`:
+    /// [`NextHopPolicy::SelfAddress`] without the iBGP-learned
+    /// exception — reflected routes are re-pointed at our own address
+    /// too.
+    Force,
+    /// FRR `neighbor X attribute-unchanged next-hop` / BIRD
+    /// `next hop keep`: the received NEXT_HOP survives even toward an
+    /// external peer (the route-server/third-party next-hop posture,
+    /// where the peer is expected to resolve the original gateway).
+    Preserve,
+}
+
 impl PeerConfig {
     pub fn new(local_as: Asn, peer_as: Asn, local_bgp_id: RouterId) -> Self {
         Self {
@@ -330,6 +372,7 @@ impl PeerConfig {
             route_server: RouteServerConfig::default(),
             peer_id: 0,
             local_address: None,
+            next_hop_policy: NextHopPolicy::Role,
             local_as_tolerance: 0,
             soft_reconfig_inbound: false,
             maximum_prefix: None,

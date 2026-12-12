@@ -271,6 +271,30 @@ def test_soft_reconfig_inbound_abi():
         assert n == 0, f"soft_reconfig_inbound no-op on unknown handle: got {n}"
 
 
+def test_next_hop_policy_abi():
+    """FRR `neighbor X next-hop-self [force]` / BIRD `next hop self`
+    / `next hop keep`: the per-session policy is callable from Python
+    and round-trips through the C ABI. Unknown handles and unknown
+    mode values fail closed."""
+    with librouting.Router() as r:
+        h = r.add_bgp_session(local_as=64512, peer_as=64513,
+                              local_bgp_id=0x0a000001)
+        r.set_next_hop_policy(h, librouting.NEXT_HOP_POLICY_ROLE)
+        r.set_next_hop_policy(h, librouting.NEXT_HOP_POLICY_SELF)
+        r.set_next_hop_policy(h, librouting.NEXT_HOP_POLICY_FORCE)
+        r.set_next_hop_policy(h, librouting.NEXT_HOP_POLICY_PRESERVE)
+        try:
+            r.set_next_hop_policy(9999, librouting.NEXT_HOP_POLICY_SELF)
+            assert False, "set_next_hop_policy on unknown session must raise"
+        except librouting.LrError:
+            pass
+        try:
+            r.set_next_hop_policy(h, 4)
+            assert False, "unknown policy mode must raise"
+        except librouting.LrError:
+            pass
+
+
 
 def test_roa_store_lifecycle():
     """The live ROA store (RFC 6482 / RFC 6811 / RFC 8210, ROADMAP-v3
