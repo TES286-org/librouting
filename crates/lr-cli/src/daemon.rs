@@ -4075,9 +4075,12 @@ fn zone_link_local_source(
 }
 
 /// Connect with the appropriate transport security:
-/// - TCP auth (MD5/AO) + GTSM: `connect_auth` creates the socket and
-///   signs the SYN; GTSM's outbound TTL is set on the returned
-///   TcpStream via `set_ttl`. The min-TTL filter is listener-side only.
+/// - TCP auth (MD5/AO) + GTSM: `connect_auth` creates the socket,
+///   signs the SYN and arms the fd's TTL *before* `connect(2)` — the
+///   SYN itself carries the GTSM TTL (RFC 5082 §3.1). A min-TTL
+///   peer discards a default-TTL SYN, so a `set_ttl` applied to the
+///   established stream would leave the session unable to come up.
+///   The min-TTL filter is listener-side only.
 /// - GTSM only: `connect_gtsm` creates the socket with TTL set.
 /// - Neither: plain connect — bound to `local` when configured so the
 ///   peer sees the configured source address.
@@ -4112,13 +4115,19 @@ fn connect_secure(
     // zone of the one is the zone of the other.
     let local = local.map(|l| zone_link_local_source(l, sockaddr));
     if !auth.is_none() {
-        match lr_osroute::tcp_auth::connect_auth(sockaddr, auth, Duration::from_secs(5), local) {
-            Ok(s) => {
-                if !gtsm.is_disabled() {
-                    let _ = s.set_ttl(gtsm.outbound_ttl as u32);
-                }
-                Ok(s)
-            }
+        // RFC 5082 §3.1: the outbound TTL rides the fd arming below,
+        // before connect(2), so the SYN carries it. GTSM's send TTL is
+        // 255 whenever the feature is on (single-hop and multihop
+        // alike — a GTSM transmitter never lowers it).
+        let outbound_ttl = (!gtsm.is_disabled()).then_some(gtsm.outbound_ttl);
+        match lr_osroute::tcp_auth::connect_auth(
+            sockaddr,
+            auth,
+            Duration::from_secs(5),
+            local,
+            outbound_ttl,
+        ) {
+            Ok(s) => Ok(s),
             Err(e) => {
                 if e.is_kernel_unsupported() {
                     Err((format!("session auth not supported by kernel: {e}"), true))
@@ -4138,13 +4147,9 @@ fn connect_secure(
                         auth,
                         Duration::from_secs(5),
                         None,
+                        outbound_ttl,
                     ) {
-                        Ok(s) => {
-                            if !gtsm.is_disabled() {
-                                let _ = s.set_ttl(gtsm.outbound_ttl as u32);
-                            }
-                            Ok(s)
-                        }
+                        Ok(s) => Ok(s),
                         Err(e2) => {
                             if e2.is_kernel_unsupported() {
                                 Err((format!("session auth not supported by kernel: {e2}"), true))
