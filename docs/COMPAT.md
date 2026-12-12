@@ -42,6 +42,8 @@ routes.
 | `neighbor … port N` (both) | the connect port, merged into `remote` |
 | `password` / `neighbor … password 0` | `md5_key`; FRR type-7 passwords are noted, not mapped |
 | `local address` / `update-source` | `local_address`, the next-hop-self source |
+| FRR `neighbor X next-hop-self [force]`, BIRD `next hop self` | per-peer `next_hop_self` (+ `next_hop_self_force` for the `force` qualifier); the `no` forms turn it back off |
+| FRR `neighbor X attribute-unchanged next-hop`, BIRD `next hop keep` / `next hop preserve` | per-peer `next_hop_preserve`; the attribute-unchanged form freezes only when the next-hop qualifier is the sole one, otherwise noted |
 | `hold time` (BIRD) | per-peer `hold_time` |
 | `bfd on` / `off` (BIRD), `neighbor … bfd` (FRR) | per-peer `bfd` |
 | `import none` / `export none` | a generated deny-all route-map |
