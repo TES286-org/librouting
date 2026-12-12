@@ -2417,8 +2417,37 @@ impl BgpPeer {
             MpReachDecoded::Plain(mp) => {
                 let nh = mp_next_hop_to_ip(&mp.next_hop);
                 let link_local_only = matches!(mp.next_hop, crate::path::MpNextHop::V6LinkLocal(_));
+                // RFC 8950 §4: an IPv6 next hop for IPv4 unicast NLRI is
+                // usable only when both speakers advertised the Extended
+                // Next-Hop tuple (1, 1, 2) in OPEN. A peer that never
+                // negotiated it must not have its IPv4 routes resolve over
+                // an IPv6 address — every route the attribute advertises
+                // is withdrawn while the session stays up (the RFC 7606
+                // §2 posture BIRD's "mismatched AF" WITHDRAW takes; the
+                // codec accepts the wire form so inspection surfaces keep
+                // working).
+                let enh_ok = if mp.family == NlriFamily::IPV4_UNICAST
+                    && matches!(
+                        mp.next_hop,
+                        crate::path::MpNextHop::V4OverV6(_)
+                            | crate::path::MpNextHop::V6Global(_)
+                            | crate::path::MpNextHop::V6LinkLocal(_)
+                            | crate::path::MpNextHop::V6GlobalLinkLocal(..)
+                    ) {
+                    self.extended_next_hop_for(1, 1, 2)
+                } else {
+                    true
+                };
+                if !enh_ok {
+                    actions.push(BgpAction::Emit(lr_core::event::Event::Log(format!(
+                        "bgp: peer {}: UPDATE treated as withdraw (RFC 7606): \
+                         IPv6 next hop for IPv4 NLRI without the Extended \
+                         Next-Hop capability (RFC 8950 §4)",
+                        self.cfg.peer_as
+                    ))));
+                }
                 for entry in &mp.nlri {
-                    if link_local_only && !link_local_ok {
+                    if !enh_ok || (link_local_only && !link_local_ok) {
                         actions.push(BgpAction::WithdrawRoute {
                             key: RouteKey::new(entry.prefix, mp.family),
                             path_id: entry.path_id,

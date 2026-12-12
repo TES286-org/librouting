@@ -126,20 +126,85 @@ fn mp_reach_ipv4_over_ipv6_roundtrip() {
     assert_eq!(enc[3], 16, "next-hop length byte");
 }
 
-/// A 32-byte next-hop on AFI=1 is rejected — RFC 5549 only defines a
-/// 16-byte (single IPv6) form for IPv4-over-IPv6. The 32-byte global
-/// + link-local pair is only valid for IPv6 NLRI (RFC 2545).
+/// RFC 8950 §3: a 32-byte next-hop on AFI=1 is the RFC 2545 §3
+/// global + link-local pair, built "as per Section 3 of [RFC2545]".
+/// The GUA + LL form resolves over the global address; the :: + LL
+/// and LL + LL forms forward via the link-local second slot.
 #[test]
-fn mp_reach_ipv4_with_32_byte_next_hop_is_rejected() {
-    let g = [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
-    let l = [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+fn mp_reach_ipv4_with_32_byte_next_hop_decodes_both_slots() {
+    let gua = [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+    let ll1 = [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+    let ll2 = [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2];
+    let unspecified = [0u8; 16];
+
+    let decoded = |g: [u8; 16], l: [u8; 16]| {
+        let mut enc = vec![0x00, 0x01, 0x01, 32];
+        enc.extend_from_slice(&g);
+        enc.extend_from_slice(&l);
+        enc.push(0); // reserved
+        enc.push(24); // prefix length
+        enc.extend_from_slice(&[203, 0, 113]);
+        MpReach::decode(&enc).unwrap().next_hop
+    };
+
+    assert_eq!(decoded(gua, ll1), MpNextHop::V4OverV6(gua));
+    assert_eq!(decoded(unspecified, ll1), MpNextHop::V6LinkLocal(ll1));
+    assert_eq!(decoded(ll1, ll2), MpNextHop::V6LinkLocal(ll2));
+}
+
+/// The wire form a directly-attached extended-next-hop peer sends
+/// for IPv4 NLRI over a link-local transport: the OPEN negotiated
+/// (1, 1, 2), the global slot is the unspecified address (::) and
+/// the link-local slot names the peer (fe80::1573). The decoder
+/// must resolve the route over the link-local address — the session
+/// previously reset with a Malformed Attribute List NOTIFICATION
+/// because no (1, 32) branch existed.
+#[test]
+fn mp_reach_ipv4_with_32_byte_next_hop_unspecified_global_uses_link_local() {
+    let link_local = [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x15, 0x73];
     let mut enc = vec![0x00, 0x01, 0x01, 32];
-    enc.extend_from_slice(&g);
-    enc.extend_from_slice(&l);
+    enc.extend_from_slice(&[0u8; 16]); // global slot: ::
+    enc.extend_from_slice(&link_local);
     enc.push(0); // reserved
-    enc.push(24); // prefix length
+    enc.push(27); // NLRI: 172.22.130.32/27
+    enc.extend_from_slice(&[0xac, 0x16, 0x82, 0x20]);
+    let mp = MpReach::decode(&enc).unwrap();
+    assert_eq!(mp.family, NlriFamily::IPV4_UNICAST);
+    assert_eq!(mp.next_hop, MpNextHop::V6LinkLocal(link_local));
+    assert_eq!(mp.nlri.len(), 1);
+    assert_eq!(mp.nlri[0].prefix.prefix_len, 27);
+}
+
+/// §6 posture shared with the AFI=2 branch: a 32-octet field whose
+/// second slot is not link-local is malformed and the decoder
+/// rejects it so the caller can treat the UPDATE as withdraw.
+#[test]
+fn mp_reach_ipv4_with_32_byte_next_hop_rejects_non_link_local_second() {
+    let gua = [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+    let mut enc = vec![0x00, 0x01, 0x01, 32];
+    enc.extend_from_slice(&gua);
+    enc.extend_from_slice(&gua);
+    enc.push(0);
+    enc.push(24);
     enc.extend_from_slice(&[203, 0, 113]);
     assert!(MpReach::decode(&enc).is_none());
+}
+
+/// RFC 8950 §3 with the draft-ietf-idr-linklocal-capability-06 §3
+/// classification: a 16-octet next hop for IPv4 NLRI is classified
+/// by the address, not the NLRI family — fe80::/10 is
+/// Link-Local-only (the FSM gates it on the transport), a global
+/// IPv6 address is the extended-next-hop form.
+#[test]
+fn mp_reach_ipv4_16_byte_link_local_classifies_ll() {
+    let ll = [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+    let mp = MpReach::new(
+        NlriFamily::IPV4_UNICAST,
+        MpNextHop::V6LinkLocal(ll),
+        vec![Nlri::plain(Prefix::new_v4([203, 0, 113, 0], 24))],
+    );
+    let dec = MpReach::decode(&mp.encode()).unwrap();
+    assert_eq!(dec.next_hop, MpNextHop::V6LinkLocal(ll));
 }
 
 /// RFC 8277 §3: labelled NLRI carries a label stack before the prefix.

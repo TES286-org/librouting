@@ -3137,6 +3137,144 @@ fn link_local_egress_allowed_on_link_local_transport_without_capability() {
 }
 
 // ---------------------------------------------------------------------------
+// RFC 8950 Extended Next-Hop: the IPv4-NLRI inbound forms.
+// ---------------------------------------------------------------------------
+
+/// A pair established with the Extended Next-Hop tuple (1, 1, 2)
+/// negotiated on both sides when `enh` is true, and with plain IPv4
+/// unicast only when it is false.
+fn enh_pair(enh: bool) -> (BgpPeer, BgpPeer) {
+    let mut cfg_a = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    let mut cfg_b = PeerConfig::new(Asn(64513), Asn(64512), RouterId::from_v4([10, 0, 0, 2]));
+    if enh {
+        cfg_a.extended_next_hop = vec![(1, 1, 2)];
+        cfg_b.extended_next_hop = vec![(1, 1, 2)];
+    }
+    let (mut a, mut b) = (BgpPeer::new(cfg_a), BgpPeer::new(cfg_b));
+    establish(&mut a, &mut b);
+    (a, b)
+}
+
+/// An AFI=1, SAFI=1 MP_REACH_NLRI UPDATE whose next-hop field is the
+/// raw `nh` bytes — the caller spells the wire form (16 or 32 octets)
+/// so the decoder path is exercised exactly as a peer's bytes arrive.
+fn enh_v4_update(nh: &[u8]) -> BgpMessage {
+    let mut u = Update::new();
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::Origin,
+        vec![0],
+    ));
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::AsPath,
+        AsPath::from_sequence([Asn(64513)]).encode_4(),
+    ));
+    let mut value = vec![0x00, 0x01, 0x01];
+    value.push(nh.len() as u8);
+    value.extend_from_slice(nh);
+    value.push(0); // reserved
+    value.push(24); // NLRI prefix length
+    value.extend_from_slice(&[203, 0, 113]);
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags::new().set_optional(true),
+        AttrType::MpReachNlri,
+        value,
+    ));
+    BgpMessage::Update(u)
+}
+
+/// RFC 8950 §3: with (1, 1, 2) negotiated, the 32-octet
+/// :: + link-local form for IPv4 NLRI installs the route with the
+/// link-local address as its next hop — the wire form a peer on a
+/// link-local transport sends when it has no global address to name.
+#[test]
+fn enh_v4_32_byte_unspecified_global_uses_the_link_local_slot() {
+    let ll = [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x15, 0x73];
+    let (mut a, _b) = enh_pair(true);
+    assert!(a.extended_next_hop_for(1, 1, 2));
+    // The transport itself is link-local, so the LL-only result is
+    // admissible without the draft-ietf-idr-linklocal-capability
+    // opt-in (RFC 2545 §3 directly-attached session).
+    a.cfg.local_address = Some(IpAddr::V6([
+        0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x78,
+    ]));
+    let mut nh = vec![0u8; 16]; // global slot: ::
+    nh.extend_from_slice(&ll);
+    let actions = a.step(BgpEvent::Message(enh_v4_update(&nh)));
+    let route = actions
+        .iter()
+        .find_map(|ac| match ac {
+            BgpAction::InstallRoute(r) => Some(r),
+            _ => None,
+        })
+        .expect("route installed over the 32-octet form");
+    assert_eq!(route.next_hop, Some(IpAddr::V6(ll)));
+    assert_eq!(route.key.family, NlriFamily::IPV4_UNICAST);
+}
+
+/// The LL-only result of the 32-octet form is gated exactly like the
+/// AFI=2 forms: on a non-link-local transport without the
+/// Link-Local Next Hop capability the route is treated as withdrawn
+/// rather than installed with an unresolvable fe80:: next hop.
+#[test]
+fn enh_v4_32_byte_link_local_only_is_withdrawn_on_a_global_transport() {
+    let ll = [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+    let (mut a, _b) = enh_pair(true);
+    assert!(!a.link_local_next_hop_allowed());
+    let mut nh = vec![0u8; 16];
+    nh.extend_from_slice(&ll);
+    let actions = a.step(BgpEvent::Message(enh_v4_update(&nh)));
+    assert!(!actions
+        .iter()
+        .any(|ac| matches!(ac, BgpAction::InstallRoute(_))));
+    assert!(actions
+        .iter()
+        .any(|ac| matches!(ac, BgpAction::WithdrawRoute { .. })));
+}
+
+/// RFC 8950 §4: an IPv6 next hop for IPv4 NLRI that arrives without
+/// the (1, 1, 2) tuple negotiated is a mismatched address family —
+/// every route the message advertises is withdrawn while the session
+/// stays up, and the operator sees the RFC 7606 reason in the log.
+#[test]
+fn enh_v4_v6_next_hop_without_negotiation_is_treated_as_withdraw() {
+    let gua = [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+    let (mut a, _b) = enh_pair(false);
+    assert!(!a.extended_next_hop_for(1, 1, 2));
+    let actions = a.step(BgpEvent::Message(enh_v4_update(&gua)));
+    assert!(
+        !actions
+            .iter()
+            .any(|ac| matches!(ac, BgpAction::InstallRoute(_))),
+        "an unnegotiated IPv6 next hop must not be installed for IPv4 NLRI"
+    );
+    assert!(actions
+        .iter()
+        .any(|ac| matches!(ac, BgpAction::WithdrawRoute { .. })));
+    assert!(actions
+        .iter()
+        .any(|ac| matches!(ac, BgpAction::Emit(lr_core::event::Event::Log(_)))));
+}
+
+/// With (1, 1, 2) negotiated the 16-octet global form installs the
+/// route with the IPv6 next hop (RFC 8950 §3).
+#[test]
+fn enh_v4_16_byte_global_next_hop_installs_when_negotiated() {
+    let gua = [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+    let (mut a, _b) = enh_pair(true);
+    let actions = a.step(BgpEvent::Message(enh_v4_update(&gua)));
+    let route = actions
+        .iter()
+        .find_map(|ac| match ac {
+            BgpAction::InstallRoute(r) => Some(r),
+            _ => None,
+        })
+        .expect("route installed with the extended next hop");
+    assert_eq!(route.next_hop, Some(IpAddr::V6(gua)));
+}
+
+// ---------------------------------------------------------------------------
 // RFC 8654 Extended Message.
 // ---------------------------------------------------------------------------
 
