@@ -409,10 +409,6 @@ mod imp {
     const SOL_SOCKET: i32 = 1;
     const SO_ERROR: i32 = 4;
     const SOL_TCP: i32 = 6; // IPPROTO_TCP
-    // GTSM's outbound TTL (RFC 5082 §3.1): the same socket options
-    // `gtsm` arms on its own connect path — set on the raw fd *before*
-    // `connect(2)` so the SYN itself carries the TTL a min-TTL peer
-    // demands.
     const SOL_IP: i32 = 0;
     const IP_TTL: i32 = 2;
     const SOL_IPV6: i32 = 41;
@@ -1225,7 +1221,7 @@ mod stub {
                 // this platform has no raw-socket auth path whose SYN
                 // would need it.
                 let ttl = outbound_ttl.map(u32::from);
-                let mut stream = if let Some(local) = local {
+                let stream = if let Some(local) = local {
                     crate::tcp_bind::connect_bound(local, addr, timeout).map_err(|e| {
                         let errno = e.raw_os_error().unwrap_or(0);
                         let context: &'static str = if errno == super::EADDRNOTAVAIL {
