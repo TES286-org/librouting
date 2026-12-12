@@ -712,6 +712,13 @@ pub unsafe extern "C" fn lr_mrt_rib_dump_free(dump: lr_mrt_rib_dump_t) {
 /// Construct a `Bgp4MpMessage` record from raw bytes (subtype
 /// BGP4MP_MESSAGE_AS4). The result is ready for encode via the dump
 /// machinery or as a standalone record.
+///
+/// `af` carries the MRT AFI of the addresses (RFC 6396 §4.4: `1` =
+/// IPv4, `2` = IPv6) and each address buffer must match it — 4 bytes
+/// (or NULL/0, defaulted to the IPv4 zero address) for AFI 1, 16 bytes
+/// for AFI 2. Any other combination returns NULL and sets the
+/// last-error message, because the record's address width is derived
+/// from the AFI on decode and could never round-trip.
 #[no_mangle]
 pub unsafe extern "C" fn lr_mrt_record_bgp4mp_message(
     peer_as: u32,
@@ -727,7 +734,7 @@ pub unsafe extern "C" fn lr_mrt_record_bgp4mp_message(
 ) -> lr_mrt_record_t {
     guarded(
         || unsafe {
-            let common = build_bgp4mp_common(
+            let Some(common) = build_bgp4mp_common(
                 peer_as,
                 local_as,
                 ifindex,
@@ -736,7 +743,9 @@ pub unsafe extern "C" fn lr_mrt_record_bgp4mp_message(
                 peer_addr_len,
                 local_addr,
                 local_addr_len,
-            );
+            ) else {
+                return std::ptr::null_mut();
+            };
             let msg = if message.is_null() || message_len == 0 {
                 Vec::new()
             } else {
@@ -757,6 +766,13 @@ pub unsafe extern "C" fn lr_mrt_record_bgp4mp_message(
 
 /// Construct a `Bgp4MpStateChange` record (subtype
 /// BGP4MP_STATE_CHANGE_AS4). Returns an opaque handle.
+///
+/// `af` carries the MRT AFI of the addresses (RFC 6396 §4.4: `1` =
+/// IPv4, `2` = IPv6) and each address buffer must match it — 4 bytes
+/// (or NULL/0, defaulted to the IPv4 zero address) for AFI 1, 16 bytes
+/// for AFI 2. Any other combination returns NULL and sets the
+/// last-error message, because the record's address width is derived
+/// from the AFI on decode and could never round-trip.
 #[no_mangle]
 pub unsafe extern "C" fn lr_mrt_record_bgp4mp_state_change(
     peer_as: u32,
@@ -772,7 +788,7 @@ pub unsafe extern "C" fn lr_mrt_record_bgp4mp_state_change(
 ) -> lr_mrt_record_t {
     guarded(
         || unsafe {
-            let common = build_bgp4mp_common(
+            let Some(common) = build_bgp4mp_common(
                 peer_as,
                 local_as,
                 ifindex,
@@ -781,7 +797,9 @@ pub unsafe extern "C" fn lr_mrt_record_bgp4mp_state_change(
                 peer_addr_len,
                 local_addr,
                 local_addr_len,
-            );
+            ) else {
+                return std::ptr::null_mut();
+            };
             box_record(MrtRecord::Bgp4MpStateChange(Bgp4MpStateChange {
                 common,
                 old_state,
@@ -806,41 +824,62 @@ unsafe fn build_bgp4mp_common(
     peer_addr_len: usize,
     local_addr: *const u8,
     local_addr_len: usize,
-) -> Bgp4MpCommon {
-    let peer_ip = if peer_addr.is_null() || peer_addr_len == 0 {
-        IpAddr::V4([0; 4])
-    } else if peer_addr_len == 16 {
+) -> Option<Bgp4MpCommon> {
+    // RFC 6396 §4.4: the BGP4MP common header carries an AFI value —
+    // 1 = IPv4, 2 = IPv6 — and the reader derives each address's
+    // width from it, so a record whose declared AFI contradicts its
+    // address buffers can never round-trip. Reject the mismatch here
+    // instead of storing both halves of a contradiction.
+    if af != 1 && af != 2 {
+        set_last_error(format!(
+            "lr_mrt_record_bgp4mp: af {af} is not an AFI value (1 = IPv4, 2 = IPv6, RFC 6396 §4.4)"
+        ));
+        return None;
+    }
+    // Read one address of the family `af` names. `NULL`/length 0
+    // means "no address" and keeps the IPv4 zero default the
+    // constructors have always produced for it (an IPv4 record may
+    // legitimately omit addresses); an IPv6 record cannot — the zero
+    // default would be an IPv4 address inside an AFI-2 record.
+    unsafe fn read_addr(af: u16, addr: *const u8, len: usize, which: &str) -> Option<IpAddr> {
+        if addr.is_null() || len == 0 {
+            if af == 1 {
+                return Some(IpAddr::V4([0; 4]));
+            }
+            set_last_error(format!(
+                "lr_mrt_record_bgp4mp: {which} address is required for af 2 (IPv6)"
+            ));
+            return None;
+        }
+        let (want, name) = if af == 1 { (4, "IPv4") } else { (16, "IPv6") };
+        if len != want {
+            // Lengths that match neither family previously fell
+            // through to the 4-byte read: anything shorter read past
+            // the caller's buffer.
+            set_last_error(format!(
+                "lr_mrt_record_bgp4mp: {which} address length {len} does not match af {af} ({name} wants {want} bytes)"
+            ));
+            return None;
+        }
         let mut buf = [0u8; 16];
-        let src = unsafe { std::slice::from_raw_parts(peer_addr, 16) };
-        buf.copy_from_slice(src);
-        IpAddr::V6(buf)
-    } else {
-        let mut buf = [0u8; 4];
-        let src = unsafe { std::slice::from_raw_parts(peer_addr, 4) };
-        buf.copy_from_slice(src);
-        IpAddr::V4(buf)
-    };
-    let local_ip = if local_addr.is_null() || local_addr_len == 0 {
-        IpAddr::V4([0; 4])
-    } else if local_addr_len == 16 {
-        let mut buf = [0u8; 16];
-        let src = unsafe { std::slice::from_raw_parts(local_addr, 16) };
-        buf.copy_from_slice(src);
-        IpAddr::V6(buf)
-    } else {
-        let mut buf = [0u8; 4];
-        let src = unsafe { std::slice::from_raw_parts(local_addr, 4) };
-        buf.copy_from_slice(src);
-        IpAddr::V4(buf)
-    };
-    Bgp4MpCommon {
+        let src = unsafe { std::slice::from_raw_parts(addr, want) };
+        buf[..want].copy_from_slice(src);
+        Some(if af == 1 {
+            IpAddr::V4([buf[0], buf[1], buf[2], buf[3]])
+        } else {
+            IpAddr::V6(buf)
+        })
+    }
+    let peer_ip = unsafe { read_addr(af, peer_addr, peer_addr_len, "peer") }?;
+    let local_ip = unsafe { read_addr(af, local_addr, local_addr_len, "local") }?;
+    Some(Bgp4MpCommon {
         peer_as: Asn(peer_as),
         local_as: Asn(local_as),
         ifindex,
         af,
         peer_ip,
         local_ip,
-    }
+    })
 }
 
 // ---- PeerIndexTable variant accessor + peer-entry readers ----
@@ -1279,7 +1318,7 @@ mod tests {
                 64513,
                 64512,
                 1,
-                2, // AF_INET
+                1, // AFI 1 = IPv4 (RFC 6396 §4.4)
                 peer_ip.as_ptr(),
                 peer_ip.len(),
                 local_ip.as_ptr(),
@@ -1306,7 +1345,7 @@ mod tests {
                 64513,
                 64512,
                 1,
-                2,
+                1, // AFI 1 = IPv4 (RFC 6396 §4.4)
                 peer_ip.as_ptr(),
                 peer_ip.len(),
                 local_ip.as_ptr(),
@@ -1320,6 +1359,103 @@ mod tests {
             unsafe { lr_mrt_record_type(r) },
             LR_MRT_RECORD_BGP4MP_MESSAGE
         );
+        unsafe { lr_mrt_record_free(r) };
+    }
+
+    #[test]
+    fn ffi_bgp4mp_rejects_family_mismatch_and_short_buffers() {
+        // AFI 2 (IPv6) over 4-byte buffers produced a record that
+        // claimed IPv6 on the wire but carried IPv4 addresses — the
+        // reader derives the address width from the AFI, so such a
+        // record could never round-trip. The constructor rejects it.
+        let v4 = [10u8, 0, 0, 2];
+        let r = unsafe {
+            lr_mrt_record_bgp4mp_state_change(
+                64513,
+                64512,
+                1,
+                2,
+                v4.as_ptr(),
+                v4.len(),
+                v4.as_ptr(),
+                v4.len(),
+                5,
+                6,
+            )
+        };
+        assert!(r.is_null());
+
+        // AFI 1 (IPv4) with a 16-byte buffer is the mirror image.
+        let v6 = [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+        let r = unsafe {
+            lr_mrt_record_bgp4mp_state_change(
+                64513,
+                64512,
+                1,
+                1,
+                v6.as_ptr(),
+                v6.len(),
+                v6.as_ptr(),
+                v6.len(),
+                5,
+                6,
+            )
+        };
+        assert!(r.is_null());
+
+        // A buffer length that matches neither family previously
+        // fell through to the 4-byte read — for a shorter buffer that
+        // read past the caller's allocation.
+        let short = [192u8, 0, 2];
+        let r = unsafe {
+            lr_mrt_record_bgp4mp_message(
+                64513,
+                64512,
+                1,
+                1,
+                short.as_ptr(),
+                short.len(),
+                short.as_ptr(),
+                short.len(),
+                short.as_ptr(),
+                short.len(),
+            )
+        };
+        assert!(r.is_null());
+
+        // AFI 3 is not an AFI value at all.
+        let r = unsafe {
+            lr_mrt_record_bgp4mp_message(
+                64513,
+                64512,
+                1,
+                3,
+                v4.as_ptr(),
+                v4.len(),
+                v4.as_ptr(),
+                v4.len(),
+                v4.as_ptr(),
+                v4.len(),
+            )
+        };
+        assert!(r.is_null());
+
+        // A well-formed IPv6 record still constructs.
+        let r = unsafe {
+            lr_mrt_record_bgp4mp_state_change(
+                64513,
+                64512,
+                1,
+                2,
+                v6.as_ptr(),
+                v6.len(),
+                v6.as_ptr(),
+                v6.len(),
+                5,
+                6,
+            )
+        };
+        assert!(!r.is_null());
         unsafe { lr_mrt_record_free(r) };
     }
 }
