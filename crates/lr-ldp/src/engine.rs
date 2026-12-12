@@ -1398,9 +1398,19 @@ impl LdpEngine {
                             }
                         }
                     } else {
+                        // RFC 5036 §3.5.10.1: without a Label TLV the
+                        // withdraw covers every label for the FEC; with
+                        // one it covers only that label, so a stale
+                        // withdraw must leave a re-advertised binding in
+                        // place.
                         for el in &m.fec.elements {
                             if let crate::tlv::FecElement::Prefix(p) = el {
-                                if self.lib.unlearn(peer, &FecKey::new(*p)).is_some() {
+                                let key = FecKey::new(*p);
+                                let removed = match m.label {
+                                    Some(label) => self.lib.unlearn_if_label(peer, &key, label),
+                                    None => self.lib.unlearn(peer, &key),
+                                };
+                                if removed.is_some() {
                                     prefixes.push(*p);
                                 }
                             }
@@ -2625,6 +2635,70 @@ mod tests {
             }
             other => panic!("expected LabelAbortReceived, got {other:?}"),
         }
+    }
+
+    /// RFC 5036 §3.5.10.1: a Label Withdraw carrying a Label TLV
+    /// withdraws only the named label. A stale withdraw for a label
+    /// that was superseded by a re-advertisement must not remove the
+    /// live binding, and only the matching withdraw is surfaced.
+    #[test]
+    fn labelled_withdraw_only_removes_the_matching_binding() {
+        let mut engine = engine_for_unit_test();
+        let peer = LdpId::new([4, 4, 4, 4], 0);
+        let prefix = Prefix::new_v4([10, 30, 0, 0], 24);
+        let key = FecKey::new(prefix);
+        assert!(engine.lib.learn(peer, key, GenericLabel(100)));
+
+        let withdraw = |label: Option<GenericLabel>| {
+            SessionEvent::LabelWithdrawReceived(LabelWithdrawMsg {
+                message_id: 1,
+                fec: crate::tlv::Fec::prefix(prefix),
+                label,
+                unknown_tlvs: alloc::vec::Vec::new(),
+            })
+        };
+
+        // The peer re-advertised 101; a withdraw for the old 100 is
+        // stale and must leave the binding alone.
+        assert!(engine.lib.learn(peer, key, GenericLabel(101)));
+        engine.absorb_session_events(
+            Instant::from_millis(0),
+            peer,
+            1,
+            alloc::vec::Vec::from([withdraw(Some(GenericLabel(100)))]),
+        );
+        assert_eq!(engine.lib.label_from(peer, &key), Some(GenericLabel(101)));
+        assert!(
+            !engine
+                .take_events()
+                .iter()
+                .any(|e| matches!(e, EngineEvent::MappingWithdrawn { .. })),
+            "a stale labelled withdraw must not surface MappingWithdrawn"
+        );
+
+        // The matching withdraw removes the binding and surfaces it.
+        engine.absorb_session_events(
+            Instant::from_millis(1),
+            peer,
+            1,
+            alloc::vec::Vec::from([withdraw(Some(GenericLabel(101)))]),
+        );
+        assert_eq!(engine.lib.label_from(peer, &key), None);
+        assert!(engine.take_events().iter().any(|e| matches!(
+            e,
+            EngineEvent::MappingWithdrawn { prefixes, .. } if prefixes == &alloc::vec::Vec::from([prefix])
+        )));
+
+        // Without a Label TLV the withdraw covers every label for the
+        // FEC, even one bound after the withdraw was queued.
+        assert!(engine.lib.learn(peer, key, GenericLabel(102)));
+        engine.absorb_session_events(
+            Instant::from_millis(2),
+            peer,
+            1,
+            alloc::vec::Vec::from([withdraw(None)]),
+        );
+        assert_eq!(engine.lib.label_from(peer, &key), None);
     }
 
     /// `take_events_up_to(cap)` must leave the events beyond `cap`
