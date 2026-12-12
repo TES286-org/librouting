@@ -1196,7 +1196,7 @@ fn check_bfd_transition(
         log_info!(
             crate::Component::Bgp,
             "session #{}: bfd state changed to Down while the session is \
-             not Established; the FSM recorded it and will enforce it at \
+             not Established; the FSM recorded it and re-evaluates it at \
              the Established transition",
             slot.handle.0
         );

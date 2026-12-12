@@ -2749,6 +2749,40 @@ fn bfd_admin_down_recorded_in_open_confirm_still_establishes() {
     assert!(!a.bfd_down_teardown());
 }
 
+/// §8.6.2's letter for a probe that never came up: a non-strict
+/// handshake seeded with BFD Down (and no Up behind it) completes —
+/// the draft's event-driven reading, and FRR's (only an Up→Down
+/// transition on an established peer tears the session). The entry
+/// check's `bfd_was_up` gate keeps this case establishing while the
+/// flap case above tears down.
+#[test]
+fn bfd_never_up_does_not_block_a_non_strict_handshake() {
+    let mut cfg_a = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    cfg_a.bfd_enabled = true;
+    cfg_a.hold_time = 90;
+    let mut cfg_b = PeerConfig::new(Asn(64513), Asn(64512), RouterId::from_v4([10, 0, 0, 2]));
+    cfg_b.hold_time = 90;
+    let (mut a, mut b) = (BgpPeer::new(cfg_a), BgpPeer::new(cfg_b));
+    // Seeded Down — the registration shape of a session whose BFD
+    // session never came up.
+    a.set_bfd_state(Some(BfdState::Down));
+    a.step(BgpEvent::ManualStart);
+    a.step(BgpEvent::TransportOpen);
+    b.step(BgpEvent::ManualStart);
+    b.step(BgpEvent::TransportOpen);
+    let a_open = a.drain_outgoing();
+    let b_open = b.drain_outgoing();
+    a.feed_bytes(&b_open).unwrap();
+    b.feed_bytes(&a_open).unwrap();
+    assert_eq!(a.state(), BgpState::OpenConfirm);
+
+    let b_ka = b.drain_outgoing();
+    a.feed_bytes(&b_ka).unwrap();
+    assert_eq!(a.state(), BgpState::Established);
+    assert!(a.is_established());
+    assert!(!a.bfd_down_teardown());
+}
+
 // ---------------------------------------------------------------------------
 // RFC 5291 / RFC 5292 Outbound Route Filtering.
 // ---------------------------------------------------------------------------
