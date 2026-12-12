@@ -14246,6 +14246,13 @@ void lr_mrt_rib_dump_free(lr_mrt_rib_dump_t dump);
  * Construct a `Bgp4MpMessage` record from raw bytes (subtype
  * BGP4MP_MESSAGE_AS4). The result is ready for encode via the dump
  * machinery or as a standalone record.
+ *
+ * `af` carries the MRT AFI of the addresses (RFC 6396 §4.4: `1` =
+ * IPv4, `2` = IPv6) and each address buffer must match it — 4 bytes
+ * (or NULL/0, defaulted to the IPv4 zero address) for AFI 1, 16 bytes
+ * for AFI 2. Any other combination returns NULL and sets the
+ * last-error message, because the record's address width is derived
+ * from the AFI on decode and could never round-trip.
  */
 lr_mrt_record_t lr_mrt_record_bgp4mp_message(uint32_t peer_as,
                                              uint32_t local_as,
@@ -14261,6 +14268,13 @@ lr_mrt_record_t lr_mrt_record_bgp4mp_message(uint32_t peer_as,
 /**
  * Construct a `Bgp4MpStateChange` record (subtype
  * BGP4MP_STATE_CHANGE_AS4). Returns an opaque handle.
+ *
+ * `af` carries the MRT AFI of the addresses (RFC 6396 §4.4: `1` =
+ * IPv4, `2` = IPv6) and each address buffer must match it — 4 bytes
+ * (or NULL/0, defaulted to the IPv4 zero address) for AFI 1, 16 bytes
+ * for AFI 2. Any other combination returns NULL and sets the
+ * last-error message, because the record's address width is derived
+ * from the AFI on decode and could never round-trip.
  */
 lr_mrt_record_t lr_mrt_record_bgp4mp_state_change(uint32_t peer_as,
                                                   uint32_t local_as,
@@ -17093,7 +17107,9 @@ int32_t lr_tcp_ao_key_read(const struct lr_tcp_ao_key_t *key,
 /**
  * Copy the raw key bytes from an MKT into `out_buf`. Writes at most
  * `cap` bytes; returns the total key length (>= 0) — a return value
- * greater than `cap` means the buffer was too small.
+ * greater than `cap` means the buffer was too small. A `key_len`
+ * outside the struct's documented range (`0..=80`) fails with
+ * `LR_ERR_OTHER` instead of reading past the 80-byte key array.
  *
  * # Safety
  * `key` must point to a readable `lr_tcp_ao_key_t`. `out_buf` (when
