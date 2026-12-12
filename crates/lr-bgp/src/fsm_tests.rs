@@ -2608,6 +2608,148 @@ fn first_open_after_a_teardown_without_reset_takes_the_normal_arm() {
 }
 
 // ---------------------------------------------------------------------------
+// BFD without strict-mode: a Down recorded during the handshake must not
+// be consumed silently (draft-ietf-idr-bgp-bfd-strict-mode-19 §8.7.2 —
+// an Established session must not exist while BFD reports Down).
+// ---------------------------------------------------------------------------
+
+/// A non-strict BGP pair: BFD is configured but strict-mode is not,
+/// so the §8.5 OpenSent gate and the §8.6.2 OpenConfirm teardown never
+/// engage. Only `a` receives BFD events.
+fn bfd_non_strict_pair() -> (BgpPeer, BgpPeer) {
+    let mut cfg_a = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    cfg_a.bfd_enabled = true;
+    cfg_a.hold_time = 90;
+    let mut cfg_b = PeerConfig::new(Asn(64513), Asn(64512), RouterId::from_v4([10, 0, 0, 2]));
+    cfg_b.hold_time = 90;
+    let (mut a, mut b) = (BgpPeer::new(cfg_a), BgpPeer::new(cfg_b));
+    a.set_bfd_state(Some(BfdState::Up));
+    a.step(BgpEvent::ManualStart);
+    a.step(BgpEvent::TransportOpen);
+    b.step(BgpEvent::ManualStart);
+    b.step(BgpEvent::TransportOpen);
+    let a_open = a.drain_outgoing();
+    let b_open = b.drain_outgoing();
+    a.feed_bytes(&b_open).unwrap();
+    b.feed_bytes(&a_open).unwrap();
+    assert_eq!(a.state(), BgpState::OpenConfirm);
+    (a, b)
+}
+
+/// §8.7.2 applied at the transition boundary: a Down edge that arrives
+/// in OpenConfirm without the strict-mode negotiation is only recorded
+/// (§8.6.2). The KEEPALIVE that would complete the handshake must
+/// re-evaluate it — the session tears down with Cease / BFD Down
+/// instead of establishing over a dead BFD probe.
+#[test]
+fn bfd_down_recorded_in_open_confirm_enforced_at_established_entry() {
+    let (mut a, mut b) = bfd_non_strict_pair();
+    let _ = a.drain_outgoing();
+
+    // The fast-fail fires mid-handshake: BFD drops, the FSM records it
+    // without acting (no strict-mode was negotiated).
+    a.step(BgpEvent::Bfd(BfdState::Down));
+    assert_eq!(
+        a.state(),
+        BgpState::OpenConfirm,
+        "the non-strict OpenConfirm arm records the edge without acting"
+    );
+    assert!(a.drain_outgoing().is_empty());
+
+    // The peer's KEEPALIVE would complete the handshake. With BFD
+    // still Down the session must not come up.
+    let b_ka = b.drain_outgoing();
+    a.feed_bytes(&b_ka).unwrap();
+    assert_eq!(a.state(), BgpState::Idle);
+    assert!(!a.is_established());
+    assert!(a.bfd_down_teardown());
+    let out = a.drain_outgoing();
+    assert_eq!(out[18], 3, "NOTIFICATION");
+    assert_eq!(out[19], 6, "Cease");
+    assert_eq!(out[20], 10, "BFD Down");
+}
+
+/// A Down recorded in OpenSent — before the OPEN exchange completes —
+/// survives the OPEN processing and is enforced at the same boundary:
+/// the non-strict OPEN path proceeds to OpenConfirm (the §8.5 gate is
+/// strict-mode only) and the Established entry check tears the session
+/// down. Without the entry check the edge would be consumed by the
+/// OpenSent arm and the session would establish with a dead probe.
+#[test]
+fn bfd_down_recorded_in_open_sent_enforced_after_the_open_exchange() {
+    let mut cfg_a = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    cfg_a.bfd_enabled = true;
+    cfg_a.hold_time = 90;
+    let mut cfg_b = PeerConfig::new(Asn(64513), Asn(64512), RouterId::from_v4([10, 0, 0, 2]));
+    cfg_b.hold_time = 90;
+    let (mut a, mut b) = (BgpPeer::new(cfg_a), BgpPeer::new(cfg_b));
+    a.set_bfd_state(Some(BfdState::Up));
+    a.step(BgpEvent::ManualStart);
+    a.step(BgpEvent::TransportOpen);
+    b.step(BgpEvent::ManualStart);
+    b.step(BgpEvent::TransportOpen);
+    assert_eq!(a.state(), BgpState::OpenSent);
+
+    // The fast-fail fires while the OPEN exchange is still in flight.
+    a.step(BgpEvent::Bfd(BfdState::Down));
+    assert_eq!(a.state(), BgpState::OpenSent);
+    let a_open = a.drain_outgoing();
+    let b_open = b.drain_outgoing();
+    a.feed_bytes(&b_open).unwrap();
+    b.feed_bytes(&a_open).unwrap();
+    assert_eq!(a.state(), BgpState::OpenConfirm);
+
+    // The handshake would complete here; BFD is still Down.
+    let b_ka = b.drain_outgoing();
+    let _ = a.drain_outgoing();
+    a.feed_bytes(&b_ka).unwrap();
+    assert_eq!(a.state(), BgpState::Idle);
+    assert!(a.bfd_down_teardown());
+    let out = a.drain_outgoing();
+    assert_eq!(out[18], 3, "NOTIFICATION");
+    assert_eq!(out[19], 6, "Cease");
+    assert_eq!(out[20], 10, "BFD Down");
+}
+
+/// The entry check reads the LATEST recorded state, not the history: a
+/// Down recovered to Up before the KEEPALIVE completes lets the
+/// handshake finish — no teardown, no NOTIFICATION.
+#[test]
+fn bfd_recovery_before_established_entry_lets_the_handshake_finish() {
+    let (mut a, mut b) = bfd_non_strict_pair();
+    let _ = a.drain_outgoing();
+
+    a.step(BgpEvent::Bfd(BfdState::Down));
+    assert_eq!(a.state(), BgpState::OpenConfirm);
+    a.step(BgpEvent::Bfd(BfdState::Up));
+    assert_eq!(a.state(), BgpState::OpenConfirm);
+
+    let b_ka = b.drain_outgoing();
+    a.feed_bytes(&b_ka).unwrap();
+    assert_eq!(a.state(), BgpState::Established);
+    assert!(a.is_established());
+    assert!(a.drain_outgoing().is_empty());
+}
+
+/// §8.7.1 symmetry at the entry boundary: AdminDown is not Down. A
+/// session whose BFD was administratively stopped (the probe is
+/// deliberately off, not failed) establishes normally.
+#[test]
+fn bfd_admin_down_recorded_in_open_confirm_still_establishes() {
+    let (mut a, mut b) = bfd_non_strict_pair();
+    let _ = a.drain_outgoing();
+
+    a.step(BgpEvent::Bfd(BfdState::AdminDown));
+    assert_eq!(a.state(), BgpState::OpenConfirm);
+
+    let b_ka = b.drain_outgoing();
+    a.feed_bytes(&b_ka).unwrap();
+    assert_eq!(a.state(), BgpState::Established);
+    assert!(a.is_established());
+    assert!(!a.bfd_down_teardown());
+}
+
+// ---------------------------------------------------------------------------
 // RFC 5291 / RFC 5292 Outbound Route Filtering.
 // ---------------------------------------------------------------------------
 

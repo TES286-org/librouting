@@ -1472,12 +1472,29 @@ impl BgpPeer {
                 }
             }
             (BgpState::OpenConfirm, BgpEvent::Message(BgpMessage::Keepalive(_))) => {
-                self.established = true;
-                my_actions.push(BgpAction::Emit(lr_core::event::Event::PeerStateChange {
-                    session: self.cfg.peer_id,
-                    peer_state: "Established",
-                }));
-                BgpState::Established
+                // §8.7.2 invariant, applied at the transition
+                // boundary: an Established session must not exist
+                // while BFD reports Down. A Down edge that arrived
+                // during the handshake is only *recorded* by the
+                // §8.3.2/§8.4.2/§8.5/§8.6.2 arms — OpenSent ignores it
+                // outside the strict-mode pending gate and OpenConfirm
+                // ignores it without the strict-mode negotiation — so
+                // without this check the edge is consumed with no
+                // effect and the session sits Established over a dead
+                // BFD probe until the hold timer expires (the
+                // fast-fail contract silently lost). Re-evaluate the
+                // recorded state at the moment it gains meaning.
+                if self.bfd_state == Some(BfdState::Down) {
+                    my_actions.extend(self.bfd_down_close());
+                    BgpState::Idle
+                } else {
+                    self.established = true;
+                    my_actions.push(BgpAction::Emit(lr_core::event::Event::PeerStateChange {
+                        session: self.cfg.peer_id,
+                        peer_state: "Established",
+                    }));
+                    BgpState::Established
+                }
             }
             (BgpState::Established, BgpEvent::Message(BgpMessage::Keepalive(_))) => {
                 // RFC 4271 §4.4: when the negotiated Hold Time is zero,
