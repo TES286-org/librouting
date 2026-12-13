@@ -651,6 +651,7 @@ pub unsafe extern "C" fn lr_bfd_session_start(
 #[no_mangle]
 pub unsafe extern "C" fn lr_bfd_session_admin_down(
     s: lr_bfd_session_t,
+    now_ms: u64,
     out_array: *mut *mut lr_bfd_session_event_t,
     out_count: *mut usize,
 ) -> i32 {
@@ -662,7 +663,7 @@ pub unsafe extern "C" fn lr_bfd_session_admin_down(
             if out_array.is_null() || out_count.is_null() {
                 return LR_ERR_NULL;
             };
-            let events = sess.admin_down();
+            let events = sess.admin_down(Instant(now_ms));
             write_event_array(events, out_array, out_count)
         },
         LR_ERR_PANIC,
@@ -834,7 +835,7 @@ mod tests {
         let mut array2: *mut lr_bfd_session_event_t = std::ptr::null_mut();
         let mut count2: usize = 0;
         assert_eq!(
-            unsafe { lr_bfd_session_admin_down(s, &raw mut array2, &raw mut count2) },
+            unsafe { lr_bfd_session_admin_down(s, 10, &raw mut array2, &raw mut count2) },
             0
         );
         assert!(count2 >= 1);

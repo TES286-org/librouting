@@ -688,11 +688,74 @@ fn simple_password_auth() {
 #[test]
 fn admin_down_discards_packets() {
     let mut s = make_session();
-    let _ = s.admin_down();
+    let _ = s.admin_down(Instant(10));
     assert_eq!(s.state(), State::AdminDown);
     let p = make_packet(State::Down, 0x22222222, 0);
-    assert!(s.feed_bytes(Instant(10), &encode_packet(&p)).is_empty());
+    assert!(s.feed_bytes(Instant(11), &encode_packet(&p)).is_empty());
     assert_eq!(s.remote_discriminator(), 0);
+}
+
+/// RFC 5880 §6.8.16: "BFD Control packets SHOULD be transmitted for
+/// at least a Detection Time after transitioning to AdminDown state
+/// in order to ensure that the remote system is aware of the state
+/// change." The first packet goes out immediately and carries the
+/// AdminDown state, the window re-transmits at the idle cadence for
+/// the budget's span, and the session goes silent once the budget
+/// is spent (§6.8.18 permits indefinite transmission; the bounded
+/// window is the FRR shape).
+#[test]
+fn admin_down_transmits_the_shutdown_window() {
+    let mut s = make_session(); // started, Down
+    let _ = s.drain_outgoing(); // drop the initial packet start() queued
+
+    let evs = s.admin_down(Instant(100));
+    assert!(
+        evs.iter().any(|e| matches!(
+            e,
+            BfdSessionEvent::StateChanged {
+                to: State::AdminDown,
+                ..
+            }
+        )),
+        "the shutdown transition is reported"
+    );
+    // The immediate packet is on the wire carrying AdminDown.
+    let first = s.drain_outgoing();
+    assert!(!first.is_empty(), "the first AdminDown packet is sent");
+    let mut r = lr_core::buf::ReadBuf::new(&first);
+    let pkt = BfdCodec::new().decode(&mut r).unwrap().unwrap();
+    assert_eq!(pkt.state, State::AdminDown);
+
+    // The window re-transmits at the idle cadence until the budget
+    // (at least ADMIN_DOWN_TX_MIN packets: one Detection Time plus
+    // the loss margin) is spent, then goes silent.
+    let mut sent = 0;
+    let mut now = 100u64;
+    loop {
+        now += 1_000;
+        let _ = s.tick(Instant(now));
+        let out = s.drain_outgoing();
+        if out.is_empty() {
+            break;
+        }
+        sent += 1;
+        assert!(sent <= 20, "the AdminDown window must be bounded");
+    }
+    assert!(sent >= 4, "the window spans a Detection Time (sent {sent})");
+    assert!(s.next_deadline().is_none(), "no timer survives the window");
+}
+
+/// A session that was never started has no peer to notify — its
+/// admin_down stays silent (§6.8.16: the window exists so the remote
+/// system learns of the state change; with no session there is no
+/// remote system).
+#[test]
+fn admin_down_on_an_unstarted_session_transmits_nothing() {
+    let mut s = BfdSession::new(cfg_100ms(), 0x11111111);
+    let _ = s.admin_down(Instant(10));
+    assert_eq!(s.state(), State::AdminDown);
+    assert!(s.drain_outgoing().is_empty());
+    assert!(s.next_deadline().is_none());
 }
 
 /// `admin_down` must reset `started` so the documented "discarded
@@ -703,10 +766,17 @@ fn admin_down_discards_packets() {
 fn admin_down_then_start_re_arms_the_session() {
     let mut s = make_session(); // started, Down
     let _ = s.drain_outgoing(); // drop the initial packet start() queued
-    let _ = s.admin_down();
+    let _ = s.admin_down(Instant(10));
     assert_eq!(s.state(), State::AdminDown);
     assert!(!s.started_flag());
-    assert!(s.drain_outgoing().is_empty(), "AdminDown transmits nothing");
+    // The immediate AdminDown packet went out (§6.8.16) but no
+    // further state was learned from the wire: the peer's packets
+    // stay discarded.
+    assert!(!s.drain_outgoing().is_empty());
+    assert!(
+        s.remote_discriminator() == 0,
+        "the shutdown window does not learn the peer"
+    );
 
     let evs = s.start(Instant(100));
     // AdminDown -> Down is a transition, and the session arms its

@@ -5076,6 +5076,13 @@
           "is_struct": false
         },
         {
+          "name": "now_ms",
+          "type": "uint64_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        },
+        {
           "name": "out_array",
           "type": "lr_bfd_session_event_t **",
           "is_const": false,
@@ -42982,7 +42989,7 @@
     },
     {
       "name": "LR_DAMPING_DEFAULT_UPPER_LIMIT",
-      "value": "60000"
+      "value": "12000"
     },
     {
       "name": "LR_DAMPING_DEFAULT_DECAY_INTERVAL_S",
@@ -42990,11 +42997,11 @@
     },
     {
       "name": "LR_DAMPING_DEFAULT_DECAY_FACTOR_ACTIVE",
-      "value": "0.97"
+      "value": "0.977160"
     },
     {
       "name": "LR_DAMPING_DEFAULT_DECAY_FACTOR_WITHDRAWN",
-      "value": "0.5"
+      "value": "0.977160"
     },
     {
       "name": "LR_EVENT_TEXT_MAX",
@@ -51009,6 +51016,13 @@
           {
             "name": "s",
             "type": "lr_bfd_session_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
+          },
+          {
+            "name": "now_ms",
+            "type": "uint64_t",
             "is_const": false,
             "is_ptr": false,
             "is_struct": false

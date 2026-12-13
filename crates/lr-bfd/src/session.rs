@@ -102,6 +102,13 @@ impl Default for BfdConfig {
 /// least one second (RFC 5880 §6.8.3).
 const IDLE_TX_INTERVAL_US: u32 = 1_000_000;
 
+/// Floor on the number of AdminDown Control packets sent after an
+/// administrative shutdown (RFC 5880 §6.8.16). The budget itself covers
+/// a Detection Time; the floor is the loss-tolerance margin FRR uses
+/// (`BFD_ADMIN_DOWN_TX_MIN`) so a few lost packets cannot hide the
+/// transition from the peer.
+const ADMIN_DOWN_TX_MIN: u32 = 5;
+
 /// Session events surfaced by the FSM.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BfdSessionEvent {
@@ -173,6 +180,15 @@ pub struct BfdSession {
     /// True when a TX timer entry is in the queue (the queue cannot
     /// answer "is id X armed" itself).
     tx_armed: bool,
+    /// AdminDown transmit budget: the number of slow-rate Control
+    /// packets still to send after an administrative shutdown (RFC
+    /// 5880 §6.8.16 — "BFD Control packets SHOULD be transmitted for
+    /// at least a Detection Time after transitioning to AdminDown
+    /// state in order to ensure that the remote system is aware of
+    /// the state change"). Seeded on entering AdminDown, decremented
+    /// per transmission, and cleared by `start` so a rapid
+    /// shut/no-shut cannot leak stale state.
+    admindown_tx_left: u32,
     /// Logical time of the last transmission, in ms (§6.8.3: a
     /// reduced interval must apply immediately).
     last_tx_ms: u64,
@@ -220,6 +236,7 @@ impl BfdSession {
             pending_events: Vec::new(),
             timers: TimerQueue::new(),
             tx_armed: false,
+            admindown_tx_left: 0,
             last_tx_ms: 0,
             rng: my_disc.wrapping_mul(2_654_435_761) | 1,
             started: false,
@@ -333,7 +350,17 @@ impl BfdSession {
                     if self.tx_allowed() {
                         self.enqueue_packet(now, false);
                         events.push(BfdSessionEvent::OutboundQueued);
-                        self.arm_tx_timer(now);
+                        if self.state == State::AdminDown {
+                            // §6.8.16: the shutdown window is bounded —
+                            // once the budget is spent the session
+                            // goes silent until `start` re-arms it.
+                            self.admindown_tx_left = self.admindown_tx_left.saturating_sub(1);
+                            if self.admindown_tx_left > 0 {
+                                self.arm_tx_timer(now);
+                            }
+                        } else {
+                            self.arm_tx_timer(now);
+                        }
                     }
                 }
                 _ => {}
@@ -348,6 +375,11 @@ impl BfdSession {
     pub fn start(&mut self, now: Instant) -> Vec<BfdSessionEvent> {
         if !self.started {
             self.started = true;
+            // A leftover AdminDown transmit window from a rapid
+            // shut/no-shut must not keep sending shutdown packets
+            // into the recovered session (§6.8.16 — the window is
+            // owned by the shutdown state).
+            self.admindown_tx_left = 0;
             self.transition(State::Down);
             if self.tx_allowed() {
                 self.enqueue_packet(now, false);
@@ -357,17 +389,52 @@ impl BfdSession {
         core::mem::take(&mut self.pending_events)
     }
 
-    /// Operator-down: force the session to AdminDown (§6.8.16). Timers
-    /// stop; received packets are discarded until `start` again.
-    /// `started` resets so a later `start` actually re-arms the
-    /// session — leaving it set made `start` a no-op and the session
-    /// stayed wedged in AdminDown until it was destroyed and rebuilt.
-    pub fn admin_down(&mut self) -> Vec<BfdSessionEvent> {
+    /// Operator-down: force the session to AdminDown (§6.8.16).
+    /// The detection timer stops and received packets are discarded
+    /// until `start` again. `started` resets so a later `start`
+    /// actually re-arms the session — leaving it set made `start` a
+    /// no-op and the session stayed wedged in AdminDown until it was
+    /// destroyed and rebuilt.
+    ///
+    /// §6.8.16: Control packets carrying the AdminDown state are
+    /// transmitted for at least a Detection Time after the transition
+    /// "in order to ensure that the remote system is aware of the
+    /// state change" — a peer that only learns from a detect-time
+    /// expiry cannot distinguish an administrative shutdown from a
+    /// link failure. The window runs at the §6.8.3 idle floor (one
+    /// second) and covers the larger of the two directions'
+    /// detection times (the peer's, computed from our multiplier
+    /// over what the window packets advertise, and our own), with a
+    /// five-packet loss margin. A session that was never started has
+    /// no peer to notify and sends nothing.
+    pub fn admin_down(&mut self, now: Instant) -> Vec<BfdSessionEvent> {
+        let was_started = self.started;
         self.local_diag = Diagnostic::AdminDown;
         self.transition(State::AdminDown);
         self.timers.cancel_all();
         self.tx_armed = false;
         self.started = false;
+        if was_started {
+            // The peer's detection time for our packets: our detect
+            // multiplier over what the window packets advertise
+            // (§6.8.4) — the idle-floored tx and the peer's required
+            // rx. Our own detection time uses the multiplier the
+            // peer advertises; cover both.
+            let ours = self.cfg.detect_mult.max(1) as u64
+                * self.advertised_tx().max(self.remote_min_rx).max(1) as u64;
+            let detection = ours.max(self.detection_time_us());
+            let cadence = self.tx_interval_us() as u64;
+            let packets = detection.div_ceil(cadence) as u32;
+            self.admindown_tx_left = packets.max(ADMIN_DOWN_TX_MIN);
+            self.enqueue_packet(now, false);
+            self.pending_events.push(BfdSessionEvent::OutboundQueued);
+            self.admindown_tx_left = self.admindown_tx_left.saturating_sub(1);
+            if self.admindown_tx_left > 0 {
+                self.arm_tx_timer(now);
+            }
+        } else {
+            self.admindown_tx_left = 0;
+        }
         core::mem::take(&mut self.pending_events)
     }
 
@@ -507,10 +574,12 @@ impl BfdSession {
 
     /// §6.8.7: no transmission when Passive with no remote
     /// discriminator, when the remote demands silence, or when the
-    /// remote cannot receive.
+    /// remote cannot receive. §6.8.16 is the one AdminDown exception:
+    /// the shutdown transmit window is the only way packets leave
+    /// that state, so it is budget-gated here.
     fn tx_allowed(&self) -> bool {
         if self.state == State::AdminDown {
-            return false;
+            return self.admindown_tx_left > 0;
         }
         if self.cfg.role == SessionRole::Passive && self.remote_disc == 0 {
             return false;
