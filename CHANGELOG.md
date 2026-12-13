@@ -17,6 +17,44 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Changed — the TOML configuration dialect no longer loads (issue
+#101)
+
+The 2.x cutover the deprecation window pointed at: startup, `SIGHUP`
+and API `reload`, and `config check` all refuse a TOML config with a
+one-line error naming the migration command (`lr-daemon config
+to-dsl <file> > <file>.lr`); detection still recognises the dialect
+so the error names it instead of a generic parse failure. The
+`config to-dsl` converter (and `yang render`, which shares its
+reader) still parses the subset — that one-way converter is the
+migration path the error points at. The deprecation-notice machinery
+went with the window: the startup/reload notices, the
+`config-deprecation` status line and the
+`lr_config_dialect_deprecated` metrics gauge no longer exist
+(BREAKING CHANGE for operators loading `.toml` files — convert once
+and point `--config` at the `.lr` result). Two load-path defects
+surfaced by the removal are fixed alongside: a reload without an
+explicit dialect now detects the file's dialect instead of forcing
+TOML (every SIGHUP of a `.lr` config failed once the dialect stopped
+loading), and `config to-dsl` no longer drops a configured
+`bgp_ls.instance_id` on the floor — the round trip keeps the RFC
+9552 §3.2 Instance-ID.
+
+### Changed — the `lr-daemon` root module split along its engine
+seams (issue #101)
+
+`daemon.rs` had grown past eleven thousand lines with the BGP
+engine, the Babel engine, the kernel mirror, the BMP collector, the
+BGP-LS driver and the address-resolution helpers all in one
+namespace. The engines now live in `daemon_bgp.rs`,
+`daemon_babel.rs`, `kernel_mirror.rs`, `bmp_collector.rs`,
+`bgpls_driver.rs` and `resolve.rs` (matching the existing
+`daemon_ospf` / `daemon_ospf3` / `daemon_ldp` / `daemon_bfd` layout);
+the root keeps the shared runtime — engine dispatch, signals, the
+API socket, metrics, shutdown and the reload path. Pure move plus
+visibility; no behaviour change, and every item stays reachable at
+the same crate-root path through re-exports.
+
 ### Fixed — a remapped summary-LSA refresh converges instead of
 churning (issue #101)
 

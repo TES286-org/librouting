@@ -3341,19 +3341,32 @@ fn network_route_map_without_route_maps_block_starts_daemon() {
 }
 
 #[test]
-fn deprecation_notice_keys_on_the_resolved_dialect() {
-    // Only the TOML subset is inside its deprecation window.
-    let notice = deprecation_notice(Some("toml")).expect("toml is deprecated");
-    assert!(notice.contains("to-dsl"), "notice: {notice}");
-    assert!(notice.contains("1.x"), "notice: {notice}");
-    assert!(notice.contains("2.0"), "notice: {notice}");
-    // The migration target and the adoption dialects are quiet.
-    for d in [Some("lr"), Some("bird"), Some("frr"), None, Some("")] {
-        assert!(
-            deprecation_notice(d).is_none(),
-            "unexpected deprecation notice for {d:?}"
-        );
-    }
+fn toml_load_is_refused_with_the_migration_error() {
+    // The TOML subset no longer loads: the daemon-side entry answers
+    // with the one-line removal error naming the converter. The
+    // `config to-dsl` reader (TomlLoad::Convert) is the only path
+    // that still parses the dialect.
+    let mut cfg = DaemonConfig::with_defaults();
+    let err = load_config_file_toml_reject(
+        "[bgp]\nlocal_as = 65000\nrouter_id = \"10.0.0.1\"\n",
+        &mut cfg,
+    )
+    .expect_err("toml load must be refused");
+    assert!(err.contains("no longer loadable"), "err: {err}");
+    assert!(err.contains("config to-dsl"), "err: {err}");
+}
+
+/// `load_config_text` with the daemon-side TOML policy — inline text,
+/// forced TOML, no source path.
+#[cfg(test)]
+fn load_config_file_toml_reject(text: &str, cfg: &mut DaemonConfig) -> Result<(), String> {
+    crate::compat::load_config_text(
+        text,
+        Some(crate::compat::Dialect::Toml),
+        None,
+        cfg,
+        crate::compat::TomlLoad::Reject,
+    )
 }
 
 // ---- RFC 4456 §3 + §10: route-reflector TOML keys ----

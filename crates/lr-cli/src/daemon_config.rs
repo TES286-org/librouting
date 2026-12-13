@@ -7,11 +7,14 @@
 //! `bgp.peer_addr`) are synthesised into one implicit peer so old
 //! configs behave exactly as before.
 //!
-//! The native `.lr` DSL (parsed by `crate::config_dsl`) is the supported
-//! authoring surface; the TOML subset parsed by [`parse_toml_subset`] is
-//! deprecated and stays only for the migration window (see
-//! [`deprecation_notice`]). The compat converter (`crate::translate`)
-//! renders `.lr`, so the TOML parser is independent of it.
+//! The native `.lr` DSL (parsed by `crate::config_dsl`) is the only
+//! loadable authoring surface. The TOML subset parsed by
+//! [`parse_toml_subset`] no longer loads — the load paths answer with
+//! `crate::compat::TOML_LOAD_REMOVAL_ERROR` — and survives only as the
+//! input side of the one-way `config to-dsl` migration converter (and
+//! the YANG renderer, which shares its reader). The compat converter
+//! (`crate::translate`) renders `.lr`, so the TOML parser is
+//! independent of it.
 
 use std::process::ExitCode;
 use std::str::FromStr;
@@ -4452,11 +4455,12 @@ fn unquote_toml_value(value: &str) -> &str {
 /// `[[peer]]` array-of-table sections, `#` comments, and quoted strings.
 /// Sufficient for the daemon's config schema (see `templates/daemon.toml`).
 ///
-/// **Deprecated authoring dialect.** The native `.lr` DSL
-/// (`crate::config_dsl`) is the supported authoring surface; this TOML
-/// subset is in its deprecation window (see [`deprecation_notice`]).
-/// New configurations should be written in `.lr`; existing TOML files
-/// convert with `lr-daemon config to-dsl daemon.toml > daemon.lr`.
+/// **Migration reader only.** The native `.lr` DSL
+/// (`crate::config_dsl`) is the only loadable authoring surface; a TOML
+/// config reaching a load path is refused with
+/// `crate::compat::TOML_LOAD_REMOVAL_ERROR`. This parser exists for the
+/// one-way `lr-daemon config to-dsl daemon.toml > daemon.lr` converter
+/// and the YANG renderer that shares its reader.
 pub(crate) fn parse_toml_subset(text: &str, cfg: &mut DaemonConfig) -> Result<(), String> {
     let mut section = String::new();
     for (lineno, raw) in text.lines().enumerate() {
@@ -7227,37 +7231,6 @@ fn apply_peer_key(peer: &mut PeerSpec, key: &str, value: &str) -> Result<bool, S
     Ok(true)
 }
 
-/// The operator-facing TOML deprecation notice text. One line,
-/// log-friendly, and stating the window: fully supported through the
-/// 1.x series, removed in 2.x, `config to-dsl` is the migration path.
-const TOML_DEPRECATION_NOTICE: &str = "the TOML configuration dialect is deprecated - \
-    migrate to the native .lr dialect (`lr-daemon config to-dsl daemon.toml > daemon.lr`); \
-    TOML stays fully supported through the 1.x series and is planned for removal in 2.0";
-
-/// The deprecation notice for a resolved config dialect, if it is in
-/// its deprecation window. Only the native TOML
-/// subset is: the `.lr` DSL is the migration target, and BIRD / FRR
-/// files are adoption inputs, not an lr authoring dialect.
-///
-/// Surfaces that load a config *for a running daemon* — startup
-/// (`parse_args`), SIGHUP / API `reload`, `config check` — surface
-/// the notice when the resolved dialect is TOML. `config to-dsl`
-/// deliberately stays quiet: it is the migration tool itself, runs
-/// on TOML by design, and its stdout is consumed by scripts.
-///
-/// The notice is deliberately NOT carried in `DaemonConfig::warnings`:
-/// that vector is the parse-warning contract — counted by `config
-/// check`, refused by `to-dsl` and compared by the IR-equality golden
-/// tests — and a dialect-dependent policy notice in it would break
-/// the TOML↔DSL equality property and make the converter refuse its
-/// own input.
-pub(crate) fn deprecation_notice(dialect: Option<&str>) -> Option<&'static str> {
-    match dialect {
-        Some("toml") => Some(TOML_DEPRECATION_NOTICE),
-        _ => None,
-    }
-}
-
 /// Shared configuration-file entry point: daemon
 /// startup ([`parse_args`]), SIGHUP / API `reload` (`daemon.rs`) and
 /// the `lr-daemon config check` validator all load through this one
@@ -7267,18 +7240,27 @@ pub(crate) fn deprecation_notice(dialect: Option<&str>) -> Option<&'static str> 
 /// Reads `path`, resolves the dialect (the `--config-dialect` override
 /// wins, else the content is recognised) and parses into `cfg` through
 /// `crate::compat::load_config_text` — BIRD / FRR files go through the
-/// compat surface and end up in the same TOML parse, so every dialect
-/// lands in the same typed IR. On success the IR carries
-/// `config_path` / `config_dialect`; parse warnings stay in
+/// compat surface and land in the same typed IR. A TOML file answers
+/// with `crate::compat::TOML_LOAD_REMOVAL_ERROR` unless `toml` names
+/// the one-way conversion reader (`config to-dsl` — the only
+/// [`crate::compat::TomlLoad::Convert`] caller). On success the IR
+/// carries `config_path` / `config_dialect`; parse warnings stay in
 /// `cfg.warnings` for the caller to present in its own voice.
 pub(crate) fn load_config_file(
     path: &str,
     forced: Option<crate::compat::Dialect>,
     cfg: &mut DaemonConfig,
+    toml: crate::compat::TomlLoad,
 ) -> Result<(), String> {
     let text =
         std::fs::read_to_string(path).map_err(|e| format!("cannot read config {path}: {e}"))?;
-    crate::compat::load_config_text(&text, forced, Some((path, std::path::Path::new(path))), cfg)?;
+    crate::compat::load_config_text(
+        &text,
+        forced,
+        Some((path, std::path::Path::new(path))),
+        cfg,
+        toml,
+    )?;
     if cfg.config_dialect.is_none() {
         cfg.config_dialect = forced
             .map(|d| d.name().to_string())
@@ -8155,19 +8137,14 @@ pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
             },
             None => None,
         };
-        load_config_file(&path, forced, &mut cfg).map_err(|e| {
-            eprintln!("error: {e}");
-            ExitCode::from(1)
-        })?;
+        load_config_file(&path, forced, &mut cfg, crate::compat::TomlLoad::Reject).map_err(
+            |e| {
+                eprintln!("error: {e}");
+                ExitCode::from(1)
+            },
+        )?;
         for w in &cfg.warnings {
             eprintln!("config warning: {}", w);
-        }
-        // TOML deprecation window: an operator
-        // starting the daemon on the deprecated dialect must see the
-        // window on stderr, in the same voice as the parse warnings
-        // but a distinct `deprecation` class.
-        if let Some(notice) = deprecation_notice(cfg.config_dialect.as_deref()) {
-            eprintln!("config deprecation: {notice}");
         }
     }
     Ok(cfg)

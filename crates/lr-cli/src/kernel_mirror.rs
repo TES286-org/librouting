@@ -1,0 +1,1009 @@
+//! The kernel FIB mirror and the daemon's ticker thread.
+//!
+//! The Loc-RIB → kernel FIB path runs on its own thread
+//! ([`KernelMirrorThread`]) subscribed to the daemon's event bus, so
+//! kernel route I/O (netlink writes, the IP Helper calls) never
+//! happens under the router's writer lock. [`spawn_ticker`] is the
+//! daemon's sole publisher of router events: it drives the router
+//! clock every 50 ms, drains `poll_events` under the write lock, then
+//! logs and publishes every event to the bus after releasing it.
+
+use core::str::FromStr;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant as WallClock};
+
+use lr_core::addr::{IpAddr, Prefix};
+use lr_osroute::OsRouteTable;
+use lr_router::{RouterEvent, RouterInstance};
+
+use super::{log_event, BgplsDriver, Runtime};
+use crate::daemon_config::DaemonConfig;
+use crate::Component;
+
+/// The kernel-mirror thread: the
+/// Loc-RIB → kernel FIB path runs on its own thread subscribed to the
+/// daemon's [`EventBus`], so kernel route I/O (netlink writes, the
+/// IP Helper calls) never happens under the router's writer lock —
+/// before the wiring the ticker applied the mirror inline while
+/// holding `router.write()`, and a slow kernel stalled every session
+/// pump.
+///
+/// The thread drains the bus in receive order; a batch the publisher
+/// published between two `recv`s applies in publish order (the bus is
+/// per-subscriber FIFO). The daemon has one publisher — the ticker
+/// that drains `poll_events` — except the OSPF standalone daemons,
+/// whose main loops also drain and publish; there the two publishers
+/// interleave only between their own batches, so per-key
+/// install-then-withdraw order is preserved within a publisher and
+/// keyed installs are idempotent across publishers (the kernel
+/// replace semantics both BIRD and FRR rely on too).
+///
+/// [`EventBus::close`] is the exit signal: after the daemon's exit
+/// path publishes its last events and closes the bus, the mirror
+/// drains its queue, observes `Disconnected`, and exits —
+/// [`KernelMirrorThread::close_and_join`] then returns, so the
+/// daemon's main thread knows every accepted route event was applied
+/// (the shutdown withdrawals included) before the process exits.
+pub(crate) struct KernelMirrorThread {
+    bus: lr_router::event_bus::EventBus,
+    join: Mutex<Option<thread::JoinHandle<()>>>,
+}
+
+impl KernelMirrorThread {
+    /// Spawn the mirror thread. The subscription happens *before* the
+    /// caller starts publishing (spawn the ticker right after this
+    /// call, before anything that can produce router events) — the
+    /// router accumulates its events in `pending_events` until
+    /// `poll_events` drains them, so a subscriber that exists before
+    /// the first drain misses nothing.
+    fn spawn(
+        bus: lr_router::event_bus::EventBus,
+        install_kernel: bool,
+        kernel_filter: Option<crate::daemon_policy::KernelFilter>,
+        prefsrc: KernelPrefsrc,
+    ) -> Arc<Self> {
+        let rx = bus.subscribe();
+        let thread_bus = bus.clone();
+        let handle = thread::Builder::new()
+            .name("lr-kernel-mirror".into())
+            .spawn(move || {
+                let mut mirror = KernelMirror::new(install_kernel, kernel_filter, prefsrc);
+                let mut last_retry = WallClock::now();
+                loop {
+                    match rx.recv_timeout(Duration::from_millis(50)) {
+                        Ok(ev) => mirror.apply(std::slice::from_ref(&ev)),
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                            if thread_bus.is_closed() {
+                                // Drained and closed: exit. `recv_timeout`
+                                // returns `Disconnected` (not `Timeout`)
+                                // when the queue is empty and the senders
+                                // are gone, so reaching here means the
+                                // queue still held events at the last
+                                // wake — loop once more.
+                                continue;
+                            }
+                            // Deferred installs (next hop not in the FIB
+                            // yet) are retried once a second — a BGP full
+                            // table can race the IGP/Babel underlay.
+                            if last_retry.elapsed() >= Duration::from_secs(1) {
+                                mirror.retry_pending();
+                                last_retry = WallClock::now();
+                            }
+                        }
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                            // Queue drained and every sender dropped
+                            // (`close`): exit.
+                            break;
+                        }
+                    }
+                }
+            })
+            .expect("spawn kernel mirror thread");
+        Arc::new(Self {
+            bus,
+            join: Mutex::new(Some(handle)),
+        })
+    }
+
+    /// Close the bus and wait for the mirror thread to drain its
+    /// queue and exit. Idempotent. The daemon's exit path calls this
+    /// after its last publish; returning means every accepted route
+    /// event has been applied to the kernel.
+    pub(crate) fn close_and_join(&self) {
+        self.bus.close();
+        if let Some(handle) = self.join.lock().unwrap().take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+/// The ticker thread: the daemon's sole publisher of router events.
+/// Drives the router clock every 50 ms, drains `poll_events` under the
+/// write lock, then logs and publishes every event to the
+/// [`EventBus`] *after* releasing it. Keeping event consumption on
+/// one thread preserves Loc-RIB ordering across concurrently pumped
+/// sessions; publishing after the lock keeps the publisher's own
+/// ordering intact while no consumer work (logging, kernel I/O on the
+/// mirror thread) holds the writer lock. During shutdown it keeps
+/// draining until the live session threads have flushed their close
+/// NOTIFICATIONs, so withdrawal events (and their kernel route
+/// deletions) are not lost.
+///
+/// The kernel mirror runs on its own subscribed thread
+/// ([`KernelMirrorThread`]) — see its docs for the ordering and
+/// shutdown contract.
+///
+/// When the BGP-LS slot holds a driver, the ticker additionally polls
+/// each configured OSPF area's `topology_version` once per pass and
+/// runs the BGP-LS projection's incremental republish driver on
+/// change. The driver state (per-area `topology_version` cache and
+/// the last projected NLRI set) lives inside the [`BgplsDriver`]
+/// behind the shared `bgp_ls_slot` — the ticker polls the slot every
+/// pass, so a speaker-identity reload that swaps the driver takes
+/// effect at the next tick without restarting the ticker.
+///
+/// The caller owns the returned join handle and MUST join it at
+/// shutdown before [`Runtime::shutdown_event_bus`] — the handle's
+/// drop detaches the thread (same as before the bus wiring), but a
+/// joined ticker guarantees the final drain (the
+/// `flush_rib_for_shutdown` withdrawals) was published before the bus
+/// closes.
+pub(crate) fn spawn_ticker(
+    rt: &Arc<Runtime>,
+    cfg: &DaemonConfig,
+    live: Arc<AtomicUsize>,
+    bgp_ls_slot: Arc<Mutex<Option<BgplsDriver>>>,
+) -> Result<thread::JoinHandle<()>, String> {
+    // Compile the kernel FIB export policy before the mirror thread
+    // starts: a bad filter name or body fails startup, like every
+    // other filter wiring (BIRD refuses to start the kernel protocol
+    // too). `Runtime::roa_store` is populated by the BGP path and
+    // absent in OSPF/Babel-only daemons; an empty store keeps
+    // `roa.state` deterministic there.
+    let empty_roa;
+    let roa = match rt.roa_store.as_ref() {
+        Some(store) => store,
+        None => {
+            empty_roa = std::sync::Arc::new(lr_bgp::RoaStore::new());
+            &empty_roa
+        }
+    };
+    let kernel_filter = crate::daemon_policy::build_kernel_filter(cfg, roa)?;
+    // Subscribe the mirror before the loop starts polling: the
+    // router holds events in `pending_events` until the first
+    // `poll_events`, so the mirror sees every event from the first
+    // drain on. Stash the handle on the runtime so the daemon's exit
+    // path can close the bus and join the mirror.
+    // The preferred source (BIRD `krt_prefsrc`) the mirror stamps on
+    // mirrored FIB rows: the daemon config's `local_address` /
+    // `local_address_v6` — see [`KernelPrefsrc`].
+    let prefsrc = KernelPrefsrc::from_config(cfg);
+    let _ = rt.kernel_mirror.set(KernelMirrorThread::spawn(
+        rt.event_bus.clone(),
+        cfg.install_kernel,
+        kernel_filter,
+        prefsrc,
+    ));
+    let rt = Arc::clone(rt);
+    Ok(thread::Builder::new()
+        .name("lr-ticker".into())
+        .spawn(move || {
+            let bgp_ls_slot = bgp_ls_slot;
+            let start = WallClock::now();
+            loop {
+                let shutting_down = !rt.running.load(Ordering::Relaxed);
+                if shutting_down && live.load(Ordering::Relaxed) == 0 {
+                    break;
+                }
+                let now_ms = start.elapsed().as_millis() as u64;
+                let events = {
+                    let mut r = rt.router.write().unwrap();
+                    r.tick(lr_core::time::Instant(now_ms));
+                    let events = r.poll_events();
+                    // RFC 7752 BGP-LS projection driver (issue #60
+                    // daemon wiring). After the router's tick has
+                    // applied OSPF LSDB changes (the topology_version
+                    // bump happens inside `tick` for timer-driven
+                    // refresh and inside `feed_input` for network
+                    // input), poll each configured area and republish
+                    // the diff. Skip when no driver is configured (the
+                    // common case: a BGP-only or Babel-only daemon).
+                    // The driver lives behind the shared slot so a
+                    // speaker-identity reload can swap it (a fresh
+                    // driver re-projects every node descriptor with
+                    // the fresh AS); the lock is held for the tick
+                    // call only, never across an iteration boundary.
+                    if let Some(driver) = bgp_ls_slot.lock().unwrap().as_mut() {
+                        driver.tick(&mut r);
+                    }
+                    events
+                };
+                publish_and_log(&rt.event_bus, events);
+                if shutting_down {
+                    // Bounded shutdown cadence: the main thread exits the
+                    // process after its grace period regardless.
+                    thread::sleep(Duration::from_millis(10));
+                } else {
+                    thread::sleep(Duration::from_millis(50));
+                }
+            }
+            // Final drain: the last events queued by closing sessions.
+            {
+                let mut r = rt.router.write().unwrap();
+                // Shutdown withdrawal: everything this daemon installed
+                // into the kernel FIB goes away with it (BIRD's krt does
+                // the same on stop unless `persist` is configured;
+                // babeld removes its routes at exit). Without this a
+                // crashed or restarted daemon left stale babel/static
+                // routes in the table — a silent blackhole after the
+                // next restart re-adds only its own set.
+                r.flush_rib_for_shutdown();
+                let events = r.poll_events();
+                drop(r);
+                publish_and_log(&rt.event_bus, events);
+            }
+            // The bus stays open: the owning daemon mode closes it
+            // (after any final publishes of its own) and joins the
+            // mirror thread — see `Runtime::shutdown_event_bus`.
+        })
+        .expect("spawn ticker thread"))
+}
+
+/// Log one event and hand it to every bus subscriber. Called by the
+/// threads that drain `poll_events` — the ticker (BGP/Babel and the
+/// multi-protocol supervisor) and the OSPF main loops. Logging keeps
+/// its place in the batch order; the publish is a bounded
+/// `try_send` per subscriber, never blocking the publisher.
+pub(crate) fn publish_and_log(bus: &lr_router::event_bus::EventBus, events: Vec<RouterEvent>) {
+    for ev in events {
+        log_event(&ev);
+        bus.publish(ev);
+    }
+}
+
+/// The private `lr-bgp` attribute tag that carries an RFC 8277 label
+/// stack through the Loc-RIB (never transmitted on the wire).
+pub(crate) const LR_MPLS_LABEL_STACK_TAG: u8 = 255; // pinned to AttrType::LrMplsLabelStack by a test
+
+/// Next-hop addresses learned from protocol traffic, mapped to the
+/// outgoing interface index the protocol decided they egress
+/// (the OSPFv3 daemon writes as it hears peers; the Babel transport
+/// writes the peer's addresses and every NextHop TLV the peer
+/// advertises; the kernel mirror reads at install time).
+///
+/// Two next-hop shapes need this registry, and plain `Route`s carry
+/// no ifindex to serve either:
+///
+/// * a **link-local IPv6 gateway** is only routable *through* a
+///   specific interface — Linux netlink refuses RTM_NEWROUTE with a
+///   link-local RTA_GATEWAY and no RTA_OIF (EINVAL), and Windows'
+///   `GetBestRoute2` cannot resolve an unscoped link-local at all;
+/// * a **v4 next hop over v6 transport** (RFC 5549-shaped Babel: AE 1
+///   Updates with a v4 NextHop TLV) is on-link on the *session's*
+///   interface only — the kernel's own longest-prefix resolution can
+///   land it on an unrelated adapter (the rc.4 Windows defect: an
+///   APIPA 169.254.0.0/16 connected route on another NIC captured the
+///   tunnel peer's next hop, every learned route egressed the wrong
+///   adapter and the BGP sessions above them looped). babeld installs
+///   kernel routes through `neigh->ifp` for exactly this reason; the
+///   registry is lr's equivalent.
+pub(crate) static NEXTHOP_OIFS: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::BTreeMap<IpAddr, u32>>,
+> = std::sync::OnceLock::new();
+
+/// Record that `next_hop` egresses `if_index`. Overwrites a stale
+/// mapping (a peer that changed its advertised next hop); inserting
+/// a different interface for an address the protocol never re-announced
+/// is the embedder's contract, not this map's.
+pub(crate) fn register_nexthop_oif(next_hop: IpAddr, if_index: u32) {
+    if if_index == 0 {
+        return; // 0 means "unresolved" — never pin
+    }
+    if let Ok(mut m) = nexthop_oifs().lock() {
+        m.insert(next_hop, if_index);
+    }
+}
+
+/// The egress interface the protocols registered for `next_hop`, if
+/// any. `0` (unresolved) when no protocol has claimed the address —
+/// the mirror then leaves the choice to the kernel.
+pub(crate) fn nexthop_oif(next_hop: &IpAddr) -> u32 {
+    nexthop_oifs()
+        .lock()
+        .ok()
+        .and_then(|m| m.get(next_hop).copied())
+        .filter(|i| *i != 0)
+        .unwrap_or(0)
+}
+
+pub(crate) fn nexthop_oifs() -> &'static std::sync::Mutex<std::collections::BTreeMap<IpAddr, u32>> {
+    NEXTHOP_OIFS.get_or_init(|| std::sync::Mutex::new(std::collections::BTreeMap::new()))
+}
+
+/// Linux loopback is always ifindex 1 inside a network namespace: the
+/// loopback device registers at netns creation before any other device.
+/// The LSP tail (pop, no via) needs that device for local delivery.
+#[cfg(target_os = "linux")]
+pub(crate) const LO_IF_INDEX: u32 = 1;
+
+/// What the kernel dataplane should do for a Loc-RIB best route
+/// (RFC 8277 BGP-LU → Linux MPLS, W3-extra.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum LspDecision {
+    /// LSP **tail**: a locally originated labelled route carries the
+    /// label remote peers use to reach the prefix — install the AF_MPLS
+    /// pop route (in-label → `lo`, local delivery; PHP-style tails
+    /// originate implicit-null instead and never take this branch).
+    PopLocal(lr_mpls::Label),
+    /// LSP **head**: a peer-advertised labelled route — install the
+    /// encap route pushing `stack` toward the BGP next hop, so locally
+    /// generated / forwarded IP traffic enters the LSP.
+    Push(lr_mpls::LabelStack),
+    /// Nothing labelled: plain IP install (or nothing).
+    Plain,
+}
+
+/// Classify a best route for the LSP mirror. Pure — no I/O.
+///
+/// The label stack rides the private `LrMplsLabelStack` attribute the
+/// protocol layer attaches to BGP-LU routes (both originated and
+/// received). An implicit-null top label (3, RFC 3032 §2.1) means
+/// penultimate-hop popping: the head must NOT push, plain forwarding is
+/// correct. Received routes without a resolvable next hop are left
+/// alone — there is nothing to point the encap route at.
+pub(crate) fn lsp_decision(route: &lr_core::rib::Route) -> LspDecision {
+    let Some(attr) = route
+        .attributes
+        .get(lr_core::attr::AttrTag(LR_MPLS_LABEL_STACK_TAG))
+    else {
+        return LspDecision::Plain;
+    };
+    let Ok(stack) = lr_mpls::LabelStack::decode_4octet(&attr.value) else {
+        return LspDecision::Plain;
+    };
+    let Some(top) = stack.labels().first() else {
+        return LspDecision::Plain;
+    };
+    if top.value == lr_mpls::Label::IMPLICIT_NULL.value {
+        return LspDecision::Plain; // PHP: forward unlabeled
+    }
+    if route.origin.proto == 2 {
+        // Locally originated: this node is the LSP tail.
+        return LspDecision::PopLocal(lr_mpls::Label::new_value(top.value));
+    }
+    if route.next_hop.is_some() {
+        return LspDecision::Push(stack);
+    }
+    LspDecision::Plain
+}
+
+/// Mirrors Loc-RIB best routes into the kernel: the plain IP FIB (best
+/// effort, failures retried on the next event) and — when the kernel
+/// has MPLS routing enabled (Linux `mpls_router`) — the RFC 8277 LSP
+/// endpoints for labelled routes: a pop route per locally originated
+/// label (tail) and an encap route per received labelled prefix (head).
+/// Withdrawals reverse both halves.
+pub(crate) struct KernelMirror {
+    pub(crate) ip_table:
+        Option<Box<dyn lr_osroute::OsRouteTable<Error = lr_osroute::OsRouteError>>>,
+    /// Prefixes the kernel itself owns — connected routes (`proto
+    /// kernel` / `RouteProtocolLocal`), scanned once at connect. A
+    /// learned route for the *exact* same prefix would atomically
+    /// REPLACE the connected row (`NLM_F_REPLACE` / the IP Helper's
+    /// delete+recreate), severing the link its own gateway resolves
+    /// over — observed live: a peer re-advertising the link's subnet
+    /// (`169.254.6.0/24 via 169.254.6.2`) replaced the on-link route
+    /// and every later install failed with ENETUNREACH. BIRD and FRR
+    /// keep the connected route because it wins preference 0; lr's
+    /// Loc-RIB has no connected import, so the mirror refuses the
+    /// install instead.
+    pub(crate) connected: std::collections::HashSet<Prefix>,
+    /// Compiled `[kernel] export_filter`, if any. A rejected route is
+    /// never installed — the FIB half of BIRD's `protocol kernel {
+    /// export filter ...; }`. Connected routes bypass it: they are the
+    /// kernel's own rows and are skipped before this check.
+    pub(crate) kernel_filter: Option<crate::daemon_policy::KernelFilter>,
+    /// Preferred source (BIRD `krt_prefsrc`) stamped on the mirrored
+    /// FIB rows — the per-family `local_address` / `local_address_v6`
+    /// pair (see [`KernelPrefsrc`]). The mirror picks the entry by the
+    /// FIB row's family.
+    pub(crate) prefsrc: KernelPrefsrc,
+    /// Plain IP prefixes this mirror actually installed. `RouteWithdrawn`
+    /// carries only the key, and some Loc-RIB entries never reach the
+    /// kernel on purpose (connected prefixes, filtered routes,
+    /// aggregates without a gateway). Deleting unconditionally would
+    /// remove a row this process does not own — including the kernel's
+    /// connected row for a prefix whose Loc-RIB entry was replaced by
+    /// a learned path.
+    pub(crate) installed: std::collections::HashSet<Prefix>,
+    /// Installs whose next hop had no FIB route yet (`ENETUNREACH`) —
+    /// typically a BGP full table arriving before the IGP/Babel underlay
+    /// has converged (or while the underlay is re-converging). The route
+    /// is retried on the mirror thread's idle timer; a withdrawal drops
+    /// the pending entry.
+    pub(crate) pending: HashMap<Prefix, (IpAddr, lr_core::rib::Protocol)>,
+    /// Locally originated in-labels currently installed, keyed by
+    /// prefix — `RouteWithdrawn` carries only the key, so the tail half
+    /// needs this side table to know which label to delete.
+    #[cfg(target_os = "linux")]
+    pub(crate) tails: HashMap<Prefix, lr_mpls::Label>,
+    #[cfg(target_os = "linux")]
+    pub(crate) mpls: Option<lr_osroute::mpls_route::MplsNetlink>,
+}
+
+/// The per-family preferred source (BIRD `krt_prefsrc`) the kernel
+/// mirror stamps on the FIB rows it installs — the Linux `RTA_PREFSRC`
+/// counterpart of the daemon config's `[bgp] local_address` and
+/// `local_address_v6`. BIRD's `protocol kernel` sets
+/// `krt_prefsrc = MAIN_V4` / `MAIN_V6` on every FIB-exported route via
+/// its export filter; lr has no filter DSL for FIB attributes, so the
+/// daemon applies its configured local addresses directly
+/// ([`KernelPrefsrc::from_config`]).
+///
+/// `v4` is used for IPv4 rows (including the RFC 5549 shape — an IPv4
+/// prefix over an IPv6 next hop), `v6` for IPv6 rows; an unset family
+/// installs no preferred source and the kernel picks one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct KernelPrefsrc {
+    pub v4: Option<IpAddr>,
+    pub v6: Option<IpAddr>,
+}
+
+impl KernelPrefsrc {
+    /// Parse the daemon config's `local_address` (v4 rows) and
+    /// `local_address_v6` (v6 rows), dropping a value whose address
+    /// family does not match its slot: the kernel requires the
+    /// preferred source to be same-family as the FIB row, so a v4
+    /// `local_address` is not one for a v6 row. `local_address` falls
+    /// back to a v6 value when `local_address_v6` is unset — the same
+    /// family-matching order [`originate_next_hop`] uses.
+    pub(crate) fn from_config(cfg: &DaemonConfig) -> Self {
+        fn parse(s: Option<&str>, want_v6: bool) -> Option<IpAddr> {
+            let ip = IpAddr::from_str(s?).ok()?;
+            (ip.is_ipv6() == want_v6).then_some(ip)
+        }
+        Self {
+            v4: parse(cfg.local_address.as_deref(), false),
+            v6: parse(cfg.local_address_v6.as_deref(), true)
+                .or_else(|| parse(cfg.local_address.as_deref(), true)),
+        }
+    }
+
+    /// The preferred source of a FIB row of the given prefix.
+    fn for_prefix(&self, prefix: &Prefix) -> Option<IpAddr> {
+        match prefix.addr {
+            IpAddr::V4(_) => self.v4,
+            IpAddr::V6(_) => self.v6,
+        }
+    }
+}
+
+impl KernelMirror {
+    fn new(
+        install_kernel: bool,
+        kernel_filter: Option<crate::daemon_policy::KernelFilter>,
+        prefsrc: KernelPrefsrc,
+    ) -> Self {
+        let mut ip_table = None;
+        let mut connected = std::collections::HashSet::new();
+        #[cfg(target_os = "linux")]
+        let mut mpls = None;
+        if install_kernel {
+            match lr_osroute::SystemRouteTable::connect() {
+                Ok(t) => {
+                    log_info!(
+                        Component::Osroute,
+                        "os route table connected — installing kernel routes"
+                    );
+                    let mut t = t;
+                    // Snapshot the kernel-owned (connected) prefixes the
+                    // mirror must never replace — see `connected`.
+                    match t.list_routes() {
+                        Ok(rows) => {
+                            for row in rows {
+                                if row.protocol == lr_core::rib::Protocol::Connected {
+                                    connected.insert(row.prefix);
+                                }
+                            }
+                        }
+                        Err(e) => log_warn!(
+                            Component::Osroute,
+                            "initial FIB scan failed ({e}); connected-route protection off"
+                        ),
+                    }
+                    ip_table = Some(Box::new(t)
+                        as Box<dyn lr_osroute::OsRouteTable<Error = lr_osroute::OsRouteError>>);
+                }
+                Err(e) => log_warn!(
+                    Component::Osroute,
+                    "os route table unavailable ({e}); kernel install disabled"
+                ),
+            }
+            // Also seed `connected` with the host's own interface
+            // addresses (host-scope /32 for v4, /128 for v6). The
+            // kernel holds these as local-delivery routes that win
+            // over any main-table row, but the FIB scan above does
+            // not always surface them — Linux's `RTM_GETROUTE` with
+            // `RT_TABLE_MAIN` skips the local table (RTN_LOCAL rows
+            // live in table 255). Without this enumeration a static
+            // blackhole for an own address (`route <own-ip>/32
+            // next_hop "blackhole"`) would install a parallel
+            // main-table row that, on Windows, shadows the local
+            // delivery route and drops inbound SYNs to the daemon's
+            // own listener. The skip in `apply` relies on this set
+            // containing the assigned /32s.
+            match lr_osroute::ospf_transport::list_interfaces() {
+                Ok(ifaces) => {
+                    for iface in ifaces {
+                        for v4 in &iface.v4 {
+                            connected.insert(Prefix::new_v4(v4.octets(), 32));
+                        }
+                        for v6 in &iface.v6 {
+                            connected.insert(Prefix::new_v6(v6.octets(), 128));
+                        }
+                    }
+                }
+                Err(e) => log_warn!(
+                    Component::Osroute,
+                    "interface enumeration failed ({e}); own-IP blackhole skip disabled"
+                ),
+            }
+            #[cfg(target_os = "linux")]
+            match lr_osroute::mpls_route::MplsNetlink::connect() {
+                Ok(t) => {
+                    log_info!(
+                        Component::Osroute,
+                        "mpls route table connected — installing BGP-LU LSPs"
+                    );
+                    mpls = Some(t);
+                }
+                Err(e) => log_warn!(
+                    Component::Osroute,
+                    "mpls route table unavailable ({e}); LSP install disabled"
+                ),
+            }
+        }
+        Self {
+            ip_table,
+            connected,
+            kernel_filter,
+            prefsrc,
+            installed: std::collections::HashSet::new(),
+            pending: HashMap::new(),
+            #[cfg(target_os = "linux")]
+            tails: HashMap::new(),
+            #[cfg(target_os = "linux")]
+            mpls,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_ip_table(
+        ip_table: Box<dyn lr_osroute::OsRouteTable<Error = lr_osroute::OsRouteError>>,
+    ) -> Self {
+        Self::with_ip_table_and_filter(ip_table, None)
+    }
+
+    /// Test helper with a mirror that stamps `prefsrc` on installs.
+    #[cfg(test)]
+    pub(crate) fn with_ip_table_and_prefsrc(
+        ip_table: Box<dyn lr_osroute::OsRouteTable<Error = lr_osroute::OsRouteError>>,
+        prefsrc: KernelPrefsrc,
+    ) -> Self {
+        let mut mirror = Self::with_ip_table(ip_table);
+        mirror.prefsrc = prefsrc;
+        mirror
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_ip_table_and_filter(
+        ip_table: Box<dyn lr_osroute::OsRouteTable<Error = lr_osroute::OsRouteError>>,
+        kernel_filter: Option<crate::daemon_policy::KernelFilter>,
+    ) -> Self {
+        Self {
+            ip_table: Some(ip_table),
+            connected: std::collections::HashSet::new(),
+            kernel_filter,
+            prefsrc: KernelPrefsrc::default(),
+            installed: std::collections::HashSet::new(),
+            pending: HashMap::new(),
+            #[cfg(target_os = "linux")]
+            tails: HashMap::new(),
+            #[cfg(target_os = "linux")]
+            mpls: None,
+        }
+    }
+
+    /// Install one plain (non-blackhole, non-LSP) route through the
+    /// resolved underlay gateway. An unresolved next hop — no FIB route
+    /// yet, or `ENETUNREACH` on the add — is parked in
+    /// [`pending`](Self::pending) and retried by
+    /// [`retry_pending`](Self::retry_pending).
+    fn install_plain(&mut self, prefix: Prefix, nh: IpAddr, protocol: lr_core::rib::Protocol) {
+        // The kernel-owned guard: a learned route for a prefix the
+        // kernel holds as *connected* must not replace the on-link row
+        // — see `KernelMirror::connected`.
+        if self.connected.contains(&prefix) {
+            log_info!(
+                Component::Osroute,
+                "mirror: keeping kernel connected route {} over learned route via {}",
+                prefix,
+                nh
+            );
+            return;
+        }
+        // The egress interface the protocol pinned for this next hop
+        // (link-local v6 gateways are interface-scoped by definition;
+        // v4-in-v6 Babel next hops are on-link only on the session's
+        // interface — see NEXTHOP_OIFS). 0 means unresolved: BGP/OSPF
+        // next hops are usually reachable only through an IGP route
+        // (or are a v4 prefix over a v6 gateway, RFC 5549), which the
+        // kernel cannot resolve at add time. Ask the FIB explicitly,
+        // like BIRD's recursive BGP next-hop resolution, and install
+        // through the resolved underlay gateway and interface.
+        let mut nh = nh;
+        let mut oif = nexthop_oif(&nh);
+        // BIRD `krt_prefsrc` (BIRD `protocol kernel`'s export filter
+        // sets `krt_prefsrc = MAIN_V4/MAIN_V6` on every FIB row) — the
+        // daemon stamps its configured local address instead; see
+        // [`KernelPrefsrc`].
+        let prefsrc = self.prefsrc.for_prefix(&prefix);
+        let Some(table) = self.ip_table.as_mut() else {
+            return;
+        };
+        if oif == 0 && table.resolves_nexthops() {
+            match table.resolve_nexthop(nh) {
+                Ok(Some(resolved)) if resolved.if_index != 0 => {
+                    // Program the underlay gateway the kernel itself
+                    // would use; the original protocol next hop is no
+                    // longer needed by the FIB.
+                    if let Some(gw) = resolved.gateway {
+                        nh = gw;
+                    }
+                    oif = resolved.if_index;
+                }
+                Ok(_) => {
+                    // Underlay not converged yet (a BGP full table can
+                    // arrive before the IGP/Babel routes that make its
+                    // next hop reachable). Defer instead of dropping.
+                    log_debug!(
+                        Component::Osroute,
+                        "mirror: deferring {}: no FIB route to next hop {}",
+                        prefix,
+                        nh
+                    );
+                    self.pending.insert(prefix, (nh, protocol));
+                    return;
+                }
+                Err(e) => {
+                    log_debug!(
+                        Component::Osroute,
+                        "mirror: deferring {}: next-hop lookup for {} failed ({})",
+                        prefix,
+                        nh,
+                        e
+                    );
+                    self.pending.insert(prefix, (nh, protocol));
+                    return;
+                }
+            }
+        }
+        match table.add_route_tagged_prefsrc(prefix, nh, oif, protocol, prefsrc) {
+            Ok(()) => {
+                self.installed.insert(prefix);
+                let src = prefsrc
+                    .map(|a| a.to_string())
+                    .unwrap_or_else(|| "(none)".into());
+                log_info!(
+                    Component::Osroute,
+                    "mirror: route installed {} via {} oif {} src {} ({})",
+                    prefix,
+                    nh,
+                    oif,
+                    src,
+                    protocol.bird_name()
+                )
+            }
+            Err(e) => {
+                // EHOSTUNREACH / ENETUNREACH: retry once the underlay
+                // route exists. Any other error is a real configuration
+                // or permission problem and is reported immediately.
+                let text = e.to_string();
+                if text.contains("-113") || text.contains("-101") {
+                    log_debug!(
+                        Component::Osroute,
+                        "mirror: deferring {} via {}: {}",
+                        prefix,
+                        nh,
+                        text
+                    );
+                    self.pending.insert(prefix, (nh, protocol));
+                } else {
+                    log_error!(
+                        Component::Osroute,
+                        "mirror: route install failed for {} via {} oif {}: {}",
+                        prefix,
+                        nh,
+                        oif,
+                        e
+                    );
+                }
+            }
+        }
+    }
+
+    /// Retry the deferred installs. Called on the mirror thread's idle
+    /// tick so a BGP table that raced the IGP underlay converges without
+    /// waiting for the peer to re-advertise every prefix.
+    pub(crate) fn retry_pending(&mut self) {
+        if self.pending.is_empty() {
+            return;
+        }
+        let retries: Vec<(Prefix, IpAddr, lr_core::rib::Protocol)> = self
+            .pending
+            .iter()
+            .map(|(prefix, (nh, protocol))| (*prefix, *nh, *protocol))
+            .collect();
+        for (prefix, nh, protocol) in retries {
+            self.pending.remove(&prefix);
+            self.install_plain(prefix, nh, protocol);
+        }
+    }
+
+    pub(crate) fn apply(&mut self, events: &[RouterEvent]) {
+        for ev in events {
+            match ev {
+                RouterEvent::RouteInstalled(r) => {
+                    // A fresh best path supersedes any deferred install
+                    // for the same prefix (the next hop may have changed).
+                    self.pending.remove(&r.key.prefix);
+                    // Connected routes are the kernel's own: interface
+                    // assignment created them, and they enter the
+                    // Loc-RIB only so `[[redistribute]] source =
+                    // "connected"` and BGP export can see them. The
+                    // mirror must never re-install one: `install_
+                    // connected` carries the interface's own address as
+                    // the next hop, and a gateway route whose next hop
+                    // equals its destination is rejected with EINVAL
+                    // (observed live for every IPv6 link prefix, e.g.
+                    // `fd00:286:11e:19::/64 via fd00:286:11e:19::`).
+                    if r.protocol == lr_core::rib::Protocol::Connected {
+                        continue;
+                    }
+                    // FIB export policy (BIRD `protocol kernel { export
+                    // filter ...; }`). Evaluated before every install
+                    // shape — plain, blackhole and LSP — so a filter
+                    // that rejects static aggregates also keeps their
+                    // blackhole anchors out of the kernel. The route
+                    // stays in the Loc-RIB for BGP/Babel export.
+                    if let Some(filter) = self.kernel_filter.as_ref() {
+                        if !filter.accepts(r) {
+                            log_debug!(
+                                Component::Osroute,
+                                "mirror: {} rejected by kernel export filter '{}'",
+                                r.key.prefix,
+                                filter.name
+                            );
+                            continue;
+                        }
+                    }
+                    // Classify on every platform (pure); the netlink
+                    // half of the mirror exists only on Linux, where
+                    // `mirrored` marks a route whose LSP took over the
+                    // prefix (no plain-IP fallback needed).
+                    #[allow(unused_mut)]
+                    let mut mirrored = false;
+                    match lsp_decision(r) {
+                        #[cfg(target_os = "linux")]
+                        LspDecision::PopLocal(label) => {
+                            if let Some(mpls) = self.mpls.as_mut() {
+                                let lsp = lr_osroute::mpls_route::MplsRoute::pop_local(
+                                    label,
+                                    LO_IF_INDEX,
+                                );
+                                match mpls.add_route(&lsp) {
+                                    Ok(()) => {
+                                        log_info!(
+                                            Component::Osroute,
+                                            "lsp: in-label {} -> pop (local delivery) for {}",
+                                            label.value,
+                                            r.key.prefix
+                                        );
+                                        self.tails.insert(r.key.prefix, label);
+                                        mirrored = true;
+                                    }
+                                    Err(e) => log_error!(
+                                        Component::Osroute,
+                                        "lsp: pop install for {} failed: {}",
+                                        r.key.prefix,
+                                        e
+                                    ),
+                                }
+                            }
+                            // Tail routes carry no next hop, so the
+                            // plain fallback below is a no-op for them.
+                        }
+                        #[cfg(not(target_os = "linux"))]
+                        LspDecision::PopLocal(_) => {
+                            // Tail routes carry no next hop: nothing to
+                            // install off-Linux.
+                        }
+                        #[cfg(target_os = "linux")]
+                        LspDecision::Push(stack) => {
+                            if let (Some(mpls), Some(nh)) = (self.mpls.as_mut(), r.next_hop) {
+                                match mpls.add_encap_route(&r.key.prefix, &stack, nh, 0) {
+                                    Ok(()) => {
+                                        log_info!(
+                                            Component::Osroute,
+                                            "lsp: {} encap mpls [{}] via {}",
+                                            r.key.prefix,
+                                            stack
+                                                .labels()
+                                                .iter()
+                                                .map(|l| l.value.to_string())
+                                                .collect::<Vec<_>>()
+                                                .join(","),
+                                            nh
+                                        );
+                                        mirrored = true;
+                                    }
+                                    Err(e) => log_error!(
+                                        Component::Osroute,
+                                        "lsp: encap install for {} failed ({}); \
+                                         falling back to plain",
+                                        r.key.prefix,
+                                        e
+                                    ),
+                                }
+                            }
+                            // Failed encap: fall through to the plain
+                            // install for reachability.
+                        }
+                        #[cfg(not(target_os = "linux"))]
+                        LspDecision::Push(_) => {
+                            // No netlink mirror off-Linux: the plain-IP
+                            // fallback below keeps the prefix reachable.
+                        }
+                        LspDecision::Plain => {}
+                    }
+                    // Plain IP fallback: for unlabelled routes, and for
+                    // labelled routes when MPLS is unavailable or the
+                    // encap install failed (reachability first, labels
+                    // second — BIRD behaves the same way).
+                    if !mirrored {
+                        // A static route with `next_hop = None` is a
+                        // blackhole (FRR `Null0`, BIRD `blackhole`) —
+                        // the operator wrote `next_hop "blackhole"` or
+                        // omitted `next_hop` entirely (the daemon's
+                        // static-route parser normalises both to None).
+                        // Install via the platform's native discard
+                        // mechanism (RTN_BLACKHOLE / RTF_BLACKHOLE /
+                        // loopback-with-zero-next-hop).
+                        //
+                        // Connected routes and BGP aggregates also
+                        // have `next_hop = None` but a different
+                        // `protocol` — skip them (the kernel already
+                        // has connected routes from interface
+                        // assignment; aggregates have no meaningful
+                        // gateway to install).
+                        let is_blackhole =
+                            r.protocol == lr_core::rib::Protocol::Static && r.next_hop.is_none();
+                        if is_blackhole {
+                            // Skip the kernel blackhole install when the
+                            // prefix is already a connected (local)
+                            // route — i.e. one of the host's own
+                            // interface addresses. The static-route
+                            // idiom `route <own-ip>/32 next_hop
+                            // "blackhole"` exists to keep the /32 in
+                            // the Loc-RIB for BGP export across interface
+                            // flaps; it is *not* a request to discard
+                            // traffic to the host's own IP.
+                            //
+                            // On Windows specifically, installing an
+                            // on-link `RouteProtocolNetMgmt` row whose
+                            // destination equals an assigned interface
+                            // address shadows the kernel's local
+                            // delivery route: inbound SYNs to the
+                            // daemon's own BGP listener die as the
+                            // blackhole's ARP-fail discard, and the
+                            // peer's outbound connection never reaches
+                            // the listener. The kernel's connected row
+                            // already provides local delivery (and the
+                            // metric-10 static preference is preserved
+                            // in the Loc-RIB for BGP export), so a
+                            // parallel kernel blackhole would be both
+                            // redundant and harmful.
+                            if self.connected.contains(&r.key.prefix) {
+                                log_info!(
+                                    Component::Osroute,
+                                    "mirror: skipping blackhole install for {} — \
+                                     kernel connected route covers it (own address)",
+                                    r.key.prefix
+                                );
+                            } else if let Some(table) = self.ip_table.as_mut() {
+                                let prefsrc = self.prefsrc.for_prefix(&r.key.prefix);
+                                match table.add_blackhole_route_prefsrc(r.key.prefix, prefsrc) {
+                                    Ok(()) => {
+                                        self.installed.insert(r.key.prefix);
+                                        log_info!(
+                                            Component::Osroute,
+                                            "mirror: blackhole route installed {} (kernel discard)",
+                                            r.key.prefix
+                                        )
+                                    }
+                                    Err(e) => log_error!(
+                                        Component::Osroute,
+                                        "mirror: blackhole route install failed for {}: {}",
+                                        r.key.prefix,
+                                        e
+                                    ),
+                                }
+                            }
+                        } else if let Some(nh) = r.next_hop {
+                            self.install_plain(r.key.prefix, nh, r.protocol);
+                        }
+                        // else: connected/aggregate route with no
+                        // gateway and no blackhole marker — skip the
+                        // kernel install (the kernel already has the
+                        // connected route from the interface; the
+                        // aggregate has no meaningful next-hop).
+                    }
+                }
+                RouterEvent::RouteWithdrawn(k) => {
+                    // A deferred install for a withdrawn prefix must not
+                    // come back when the underlay recovers.
+                    self.pending.remove(&k.prefix);
+                    // The mirror never installed a connected prefix
+                    // (see the install arm), so a withdrawal for one —
+                    // interface down, or a connected row replaced in
+                    // the Loc-RIB by a learned path — must not delete
+                    // the kernel's own row. Deleting it would tear
+                    // down the link the daemon's sessions resolve
+                    // over until the interface event re-adds it.
+                    if self.connected.contains(&k.prefix) {
+                        continue;
+                    }
+                    #[cfg(target_os = "linux")]
+                    if let Some(label) = self.tails.remove(&k.prefix) {
+                        if let Some(mpls) = self.mpls.as_mut() {
+                            if let Err(e) = mpls.delete_route(label) {
+                                log_error!(
+                                    Component::Osroute,
+                                    "lsp: pop removal for label {} failed: {}",
+                                    label.value,
+                                    e
+                                );
+                            }
+                        }
+                    }
+                    // Only a prefix this mirror installed has a plain
+                    // row to remove. Aggregates and connected routes
+                    // never reach the FIB here, and a route whose
+                    // install failed must not produce a blind delete.
+                    if !self.installed.remove(&k.prefix) {
+                        continue;
+                    }
+                    if let Some(table) = self.ip_table.as_mut() {
+                        match table.delete_route(k.prefix) {
+                            Ok(()) => {
+                                log_info!(Component::Osroute, "mirror: route removed {}", k.prefix)
+                            }
+                            Err(e) => {
+                                log_error!(
+                                    Component::Osroute,
+                                    "mirror: route removal failed for {}: {}",
+                                    k.prefix,
+                                    e
+                                )
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}

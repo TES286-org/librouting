@@ -20,7 +20,7 @@
 use std::process::ExitCode;
 
 use crate::compat::Dialect;
-use crate::daemon_config::{deprecation_notice, load_config_file, DaemonConfig};
+use crate::daemon_config::{load_config_file, DaemonConfig};
 
 pub(super) fn config_check(args: &[String]) -> ExitCode {
     // Dispatch shape: `lr-daemon config <check|to-dsl> [options]
@@ -83,7 +83,7 @@ fn config_check_cmd(args: &[String]) -> ExitCode {
     // validates a config the daemon never sees — the exact "OK" the
     // doc comment above promises can never produce.
     let mut cfg = DaemonConfig::with_defaults();
-    if let Err(e) = load_config_file(path, forced, &mut cfg) {
+    if let Err(e) = load_config_file(path, forced, &mut cfg, crate::compat::TomlLoad::Reject) {
         eprintln!("config check: {path}: {e}");
         return ExitCode::from(1);
     }
@@ -98,17 +98,8 @@ fn config_check_cmd(args: &[String]) -> ExitCode {
     let dialect = cfg
         .config_dialect
         .clone()
-        .unwrap_or_else(|| "toml".to_string());
+        .unwrap_or_else(|| "lr".to_string());
     println!("config check: {path}: OK (dialect {dialect})");
-    // TOML deprecation window: the report names
-    // the dialect, so it also carries the deprecation notice for the
-    // dialects inside their window. The notice is keyed on the
-    // stamped dialect only — an unstamped dialect (an empty file)
-    // gets no notice even though the display above falls back to
-    // "toml".
-    if let Some(notice) = deprecation_notice(cfg.config_dialect.as_deref()) {
-        println!("  deprecation: {notice}");
-    }
     println!("  protocols: {}", cfg.protocol_set().join(","));
     if cfg.explicit_peers {
         println!(
@@ -202,7 +193,7 @@ fn config_to_dsl(args: &[String]) -> ExitCode {
     };
 
     let mut cfg = DaemonConfig::default();
-    if let Err(e) = load_config_file(path, forced, &mut cfg) {
+    if let Err(e) = load_config_file(path, forced, &mut cfg, crate::compat::TomlLoad::Convert) {
         eprintln!("config to-dsl: {path}: {e}");
         return ExitCode::from(1);
     }

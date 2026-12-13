@@ -12,9 +12,11 @@ The commented reference file is
 derived from `crates/lr-cli/src/config_dsl/` (`lexer.rs`, `parser.rs`,
 `emit.rs`). When the two disagree, the code wins.
 
-The TOML dialect is the legacy input. It is deprecated and planned for
-removal; `lr-daemon config to-dsl` converts a TOML file into the DSL.
-`toml` in a `--dialect` list selects that deprecated dialect.
+The TOML dialect is the legacy input. It no longer loads — every load
+path refuses it with a one-line error — and `lr-daemon config to-dsl`
+is the one-way converter that reads it.
+`toml` in a `--dialect` list selects the legacy dialect (the
+converter reads it; the load paths refuse it).
 
 Design ground rules:
 
@@ -337,8 +339,8 @@ daemon builds its policy set: `daemon_policy::build_policy_set` resolves
 route-map → prefix-list / as-path-list / community-list,
 `daemon_policy::bind_peer_policies` resolves peer → route-map,
 `daemon_policy::build_filters` compiles every filter body, and the
-startup wiring in `daemon.rs` resolves peer → filter. All of them fail
-closed. `config check` does not run these steps (see below).
+startup wiring in `daemon_bgp.rs` resolves peer → filter. All of them
+fail closed. `config check` does not run these steps (see below).
 
 ## The `config` subcommands
 
@@ -358,8 +360,7 @@ entry point startup and reload use — and then runs
 
 It then prints the resolved IR: the dialect, the protocol set, the peer
 and template counts, originated and labelled networks, the policy
-counts, the per-protocol counts and every warning. When the resolved
-dialect is `toml` it also prints the deprecation notice.
+counts, the per-protocol counts and every warning.
 
 It resolves every cross-section name reference — route-map entries
 against the declared lists, peers against the declared route-maps and
@@ -411,9 +412,9 @@ equivalent `.lr` program on stdout.
   load bookkeeping and are never emitted.
 
 Exit codes are the same three as `config check`: 0 on success, 1 when
-the load or the conversion fails, 2 for a usage error. `to-dsl` stays
-silent about the TOML deprecation notice, because it is the migration
-tool itself.
+the load or the conversion fails, 2 for a usage error. `to-dsl` is the
+one TOML reader left and keeps its stderr clean for redirection
+scripts.
 
 ## Example
 

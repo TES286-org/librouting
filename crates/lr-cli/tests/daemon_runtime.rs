@@ -330,14 +330,13 @@ fn api_socket_serves_status_sessions_routes_and_shutdown() {
     );
 }
 
-/// a daemon started on a TOML config must surface the
-/// deprecation notice through `status` and `show status` too — the
-/// startup stderr line alone is easy to miss on a daemon under
-/// systemd, so the runtime API carries the same warning an operator
-/// gets from `lrctl status`. The DSL dialect stamps the dialect
-/// without a deprecation line.
+/// a TOML config no longer starts the daemon: the load path answers
+/// with the removal error naming the `config to-dsl` migration
+/// command, and the process exits non-zero without touching the API
+/// socket. The DSL dialect stamps the dialect without a removal
+/// error (see the test below).
 #[test]
-fn status_surfaces_toml_deprecation_notice() {
+fn toml_config_refuses_to_start_and_names_the_migration() {
     let socket =
         std::env::temp_dir().join(format!("lr-daemon-test-deprec-{}.sock", std::process::id()));
     let conf =
@@ -358,40 +357,23 @@ fn status_surfaces_toml_deprecation_notice() {
         ],
         "deprec",
     );
-    d.wait_log("runtime API on", "api socket up");
-    // The startup stderr captures the deprecation notice too — pin it
-    // so a regression that drops the `eprintln!` path fails here.
-    d.wait_log("config deprecation:", "stderr deprecation notice");
-
-    let status = api_ask(&socket, "status");
+    let (ok, log) = d.wait_exit();
     assert!(
-        status.contains("config-dialect toml"),
-        "status should name the TOML dialect: {status}"
+        !ok,
+        "the daemon must refuse to start on the removed dialect; log:\n{log}"
     );
     assert!(
-        status.contains("config-deprecation "),
-        "status should surface the deprecation notice: {status}"
+        log.contains("no longer loadable"),
+        "the refusal must name the removal: {log}"
     );
     assert!(
-        status.contains("to-dsl"),
-        "notice should point at the migration tool: {status}"
-    );
-
-    // `show status` (BIRD-style) carries the same lines — an
-    // operator's muscle memory lands on the same warning whichever
-    // command they reach for.
-    let show = api_ask(&socket, "show status");
-    assert!(
-        show.contains("config-dialect toml"),
-        "show status should name the TOML dialect: {show}"
+        log.contains("config to-dsl"),
+        "the refusal must point at the migration tool: {log}"
     );
     assert!(
-        show.contains("config-deprecation "),
-        "show status should surface the deprecation notice: {show}"
+        !std::path::Path::new(&socket).exists(),
+        "the API socket must not be created by a refused start"
     );
-
-    let _ = api_ask(&socket, "shutdown");
-    let _ = d.wait_exit();
     let _ = std::fs::remove_file(&conf);
 }
 
@@ -467,13 +449,14 @@ fn sigterm_shuts_down_gracefully() {
 fn sighup_reloads_networks_from_config_file() {
     let dir = std::env::temp_dir().join(format!("lr-daemon-test-hup-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let conf = dir.join("daemon.toml");
+    let conf = dir.join("daemon.lr");
     let socket = dir.join("daemon.api");
 
     std::fs::write(
         &conf,
-        "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\
-         listen_addr = \"127.0.0.1:17983\"\n\nnetworks = [\"203.0.113.0/24\"]\n",
+        "networks [\"203.0.113.0/24\"];\n\
+         bgp {\nlocal_as 64512;\npeer_as 64513;\nrouter_id \"10.0.0.1\";\n\
+         listen_addr \"127.0.0.1:17983\";\n}\n",
     )
     .unwrap();
 
@@ -486,23 +469,15 @@ fn sighup_reloads_networks_from_config_file() {
         ],
         "hup",
     );
-    wait_log_all(
-        &d.log,
-        &[
-            "originating 203.0.113.0/24",
-            "listening on",
-            // The deprecated dialect announces its window at startup
-            // — stderr is captured into the log.
-            "config deprecation:",
-        ],
-    );
+    wait_log_all(&d.log, &["originating 203.0.113.0/24", "listening on"]);
 
     // Rewrite the config: drop the old network, add a new one, and send
     // SIGHUP — both changes must be applied without a restart.
     std::fs::write(
         &conf,
-        "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\
-         listen_addr = \"127.0.0.1:17983\"\n\nnetworks = [\"198.51.100.0/24\"]\n",
+        "networks [\"198.51.100.0/24\"];\n\
+         bgp {\nlocal_as 64512;\npeer_as 64513;\nrouter_id \"10.0.0.1\";\n\
+         listen_addr \"127.0.0.1:17983\";\n}\n",
     )
     .unwrap();
     d.signal(SIGHUP);
@@ -512,9 +487,6 @@ fn sighup_reloads_networks_from_config_file() {
             "SIGHUP received",
             "reload: originating 198.51.100.0/24",
             "reload: unoriginating 203.0.113.0/24",
-            // Every reload re-states the deprecation window, through
-            // the same channel as the parse warnings.
-            "reload: config deprecation:",
         ],
     );
     assert!(text.contains("applied per unit"), "log: {text}");
@@ -524,9 +496,9 @@ fn sighup_reloads_networks_from_config_file() {
     assert!(routes.contains("198.51.100.0/24"), "routes: {routes}");
     assert!(!routes.contains("203.0.113.0/24"), "routes: {routes}");
 
-    // A config that cannot be parsed must NOT take the daemon down (the
-    // parser tolerates unknown keys, so use a line without `=`).
-    std::fs::write(&conf, "utter garbage without an equals sign\n").unwrap();
+    // A config that cannot be parsed must NOT take the daemon down
+    // (a bare word with no semicolon fails the DSL parse).
+    std::fs::write(&conf, "utter garbage with no semicolon\n").unwrap();
     d.signal(SIGHUP);
     let text = wait_log_all(&d.log, &["keeping current config"]);
     assert!(text.contains("reload:"), "log: {text}");

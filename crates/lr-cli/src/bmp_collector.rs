@@ -1,0 +1,362 @@
+//! The BMP surface of `lr-daemon`.
+//!
+//! Two directions share this module. `--protocol bmp` runs
+//! [`run_bmp_collector`], the BMP collector mode: the daemon accepts
+//! BMP sessions from routers and keeps an operational view of the
+//! monitored peers. The opposite direction, [`spawn_bmp_sender`],
+//! connects `--bmp-target` to a monitoring station and forwards every
+//! BMP message the router emits (RFC 7854 Route Monitoring and the
+//! Peer Up/Down events).
+
+use std::collections::HashMap;
+use std::io::Read;
+use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
+use std::thread;
+use std::time::{Duration, Instant as WallClock};
+
+use lr_core::addr::RouterId;
+use lr_router::{DefaultRouter, RouterInstance};
+
+use super::{
+    bind_tcp_reuse, dispatch_signals, publish_and_log, resolve, spawn_api, spawn_metrics, Runtime,
+};
+use crate::daemon_config::DaemonConfig;
+use crate::{daemon_logger, signal, Component};
+
+/// BMP collector mode (`--protocol bmp --listen ADDR:PORT`): the
+/// monitoring-station side of RFC 7854 — accept BMP sessions from
+/// routers (BIRD's `protocol bmp`, FRR's bmpbgpd), decode Peer Up/Down
+/// and Route Monitoring, and mirror the observed prefixes into the
+/// Loc-RIB so the runtime API (`routes`, `mrt <path>`) serves them like
+/// any other source. One thread per BMP connection; BGP UPDATEs are
+/// decoded with the `lr-bgp` codec (the 19-byte header included) and
+/// withdrawals retract the corresponding entries.
+///
+/// Scope note: the Loc-RIB keys routes by prefix, so a prefix monitored
+/// through several peers keeps the last-received path — the collector
+/// is an operational view, not a full Adj-RIB-In replay (W5.3's
+/// wire-parity harness will build that).
+pub(crate) fn run_bmp_collector(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
+    let Some(listen) = cfg.listen_addr() else {
+        log_error!(Component::Bmp, "--protocol bmp requires --listen ADDR:PORT");
+        return ExitCode::from(2);
+    };
+    let addr = match resolve(listen) {
+        Some(a) => a,
+        None => {
+            log_error!(Component::Bmp, "invalid --listen address: {}", listen);
+            return ExitCode::from(2);
+        }
+    };
+    let listener = match bind_tcp_reuse(addr) {
+        Ok(l) => l,
+        Err(e) => {
+            log_error!(Component::Bmp, "bind {} failed: {}", addr, e);
+            return ExitCode::from(1);
+        }
+    };
+    log_info!(Component::Bmp, "collector listening on {}", addr);
+    if let Err(sig) = signal::init() {
+        log_error!(
+            Component::Daemon,
+            "cannot install signal handlers (signal {})",
+            sig
+        );
+        return ExitCode::from(1);
+    }
+    let running = Arc::new(AtomicBool::new(true));
+    let router = Arc::new(RwLock::new(DefaultRouter::new()));
+    let runtime = Arc::new(Runtime {
+        event_bus: lr_router::event_bus::EventBus::new(),
+        kernel_mirror: std::sync::OnceLock::new(),
+        reload_gate: Arc::new(Mutex::new(())),
+        reload: Arc::new(|| {
+            // BMP collector reload is not supported (the collector is a
+            // passive listener that accepts BMP sessions from routers;
+            // re-binding the listener would drop live sessions). The
+            // log file is still re-opened so the operator's `logrotate`
+            // postrotate SIGHUP works on the BMP daemon — the
+            // `reopen_log_file` helper re-opens the path the live
+            // `[logging] file` carries without touching the rest of
+            // the configuration.
+            let mut lines = vec!["bmp: configuration reload is not supported".to_string()];
+            match daemon_logger::reopen_log_file() {
+                Ok(()) => lines.push("bmp: log file re-opened (SIGHUP)".to_string()),
+                Err(e) => lines.push(format!("bmp: log file reopen failed: {e}")),
+            }
+            lines
+        }),
+        router: Arc::clone(&router),
+        running: Arc::clone(&running),
+        status_lines: Arc::new(Vec::new),
+        roa_len: None,
+        roa_store: None,
+        peer_health_table: None,
+        filter_metrics: Mutex::new(None),
+        session_labels: Arc::new(Mutex::new(HashMap::new())),
+        engine_reloads: Arc::new(Mutex::new(Vec::new())),
+        protocol_views: Arc::new(crate::proto_views::ProtoViews::new()),
+        // BMP is a passive receiver; the drain posture does not apply
+        // (no Loc-RIB to walk, no sessions to tear down beyond the
+        // listener). `None` keeps the API's `shutdown drain` honest
+        // ("drain not configured") instead of pretending to drain.
+        shutdown: None,
+        speaker_identity: RwLock::new((cfg.local_as, cfg.router_id.clone())),
+    });
+    if let Err(e) = spawn_api(cfg, &runtime) {
+        log_error!(Component::Api, "{e}");
+        return ExitCode::from(1);
+    }
+    if let Err(e) = spawn_metrics(cfg, &runtime) {
+        log_error!(Component::Metrics, "{e}");
+        return ExitCode::from(1);
+    }
+    let _ = rid;
+    // Ticker: drains the events the originate/unoriginate calls emit,
+    // logging and publishing them to the bus. The collector has no
+    // kernel mirror (a passive receiver installs nothing in the
+    // FIB); publishing keeps every daemon mode's event surface the
+    // same shape, and the bus counters the metrics endpoint reports
+    // reflect the collector's event stream.
+    {
+        let rt = Arc::clone(&runtime);
+        thread::Builder::new()
+            .name("lr-ticker".into())
+            .spawn(move || {
+                let start = WallClock::now();
+                loop {
+                    if !rt.running.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let now_ms = start.elapsed().as_millis() as u64;
+                    let events = {
+                        let mut r = rt.router.write().unwrap();
+                        r.tick(lr_core::time::Instant(now_ms));
+                        r.poll_events()
+                    };
+                    publish_and_log(&rt.event_bus, events);
+                    thread::sleep(Duration::from_millis(50));
+                }
+            })
+            .expect("spawn ticker thread");
+    }
+    if let Err(e) = listener.set_nonblocking(true) {
+        log_error!(Component::Bmp, "listener nonblocking: {e}");
+        return ExitCode::from(1);
+    }
+    while running.load(Ordering::Relaxed) {
+        dispatch_signals(&runtime);
+        match listener.accept() {
+            Ok((stream, peer)) => {
+                log_info!(Component::Bmp, "station connected from {}", peer);
+                let router = Arc::clone(&router);
+                let running = Arc::clone(&running);
+                thread::Builder::new()
+                    .name("lr-bmp-station".into())
+                    .spawn(move || serve_bmp_station(stream, &router, &running))
+                    .expect("spawn bmp station thread");
+            }
+            Err(e)
+                if e.kind() == std::io::ErrorKind::WouldBlock
+                    || e.kind() == std::io::ErrorKind::TimedOut =>
+            {
+                thread::sleep(Duration::from_millis(100));
+            }
+            Err(e) => {
+                log_error!(Component::Bmp, "accept: {e}");
+                thread::sleep(Duration::from_millis(100));
+            }
+        }
+    }
+    log_info!(Component::Bmp, "collector shutdown complete");
+    // No kernel mirror runs in collector mode; the close still lets a
+    // bus subscriber (a metrics scraper tailing the counters) see the
+    // stream ended instead of waiting on a live channel forever.
+    runtime.shutdown_event_bus();
+    ExitCode::SUCCESS
+}
+
+/// Serve one connected BMP station until it disconnects or the daemon
+/// stops. Decoded Route Monitoring messages install routes into the
+/// shared router; Peer Up/Down are logged.
+fn serve_bmp_station(
+    mut stream: std::net::TcpStream,
+    router: &Arc<RwLock<DefaultRouter>>,
+    running: &Arc<AtomicBool>,
+) {
+    use lr_bmp::BmpCodec;
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(250)));
+    let mut bmp = BmpCodec::new();
+    let mut bgp = lr_bgp::BgpCodec::new();
+    let mut buf = [0u8; 65535];
+    // Locally originated keys per prefix, so withdrawals can retract.
+    let mut installed: std::collections::BTreeMap<lr_core::addr::Prefix, lr_core::rib::RouteKey> =
+        std::collections::BTreeMap::new();
+    while running.load(Ordering::Relaxed) {
+        let n = match stream.read(&mut buf) {
+            Ok(0) => break, // station disconnected
+            Ok(n) => n,
+            Err(e)
+                if e.kind() == std::io::ErrorKind::WouldBlock
+                    || e.kind() == std::io::ErrorKind::TimedOut =>
+            {
+                continue;
+            }
+            Err(e) => {
+                log_error!(Component::Bmp, "station read: {e}");
+                break;
+            }
+        };
+        // One read can carry several BMP messages: feed the bytes
+        // once, then drain every complete buffered message.
+        bmp.feed(&buf[..n]);
+        loop {
+            let message = match bmp.next_message() {
+                Ok(Some(m)) => m,
+                Ok(None) => break,
+                Err(e) => {
+                    log_error!(Component::Bmp, "decode: {e}");
+                    break;
+                }
+            };
+            handle_bmp_message(&message, &mut bgp, router, &mut installed);
+        }
+    }
+    log_info!(Component::Bmp, "station disconnected");
+}
+
+/// Apply one decoded BMP message.
+fn handle_bmp_message(
+    message: &lr_bmp::BmpMessage,
+    bgp: &mut lr_bgp::BgpCodec,
+    router: &Arc<RwLock<DefaultRouter>>,
+    installed: &mut std::collections::BTreeMap<lr_core::addr::Prefix, lr_core::rib::RouteKey>,
+) {
+    use lr_bmp::BmpMsgType;
+    use lr_core::codec::Decoder;
+    let peer_desc = message
+        .peer
+        .as_ref()
+        .map(|p| format!("peer as={} bgp-id={}", p.peer_as, fmt_bgp_id(p.peer_bgp_id)))
+        .unwrap_or_else(|| "station".to_string());
+    match message.header.msg_type {
+        BmpMsgType::RouteMonitoring => {
+            // Payload: a complete BGP UPDATE (marker included).
+            let mut r = lr_core::buf::ReadBuf::new(&message.payload);
+            let update = match bgp.decode(&mut r) {
+                Ok(Some(lr_bgp::message::BgpMessage::Update(u))) => u,
+                Ok(Some(other)) => {
+                    // KEEPALIVE / OPEN echoes inside monitoring are legal
+                    // but carry no routes.
+                    let _ = other;
+                    return;
+                }
+                Ok(None) => return,
+                Err(e) => {
+                    log_error!(Component::Bmp, "monitored update decode: {e}");
+                    return;
+                }
+            };
+            let mut r = router.write().unwrap();
+            for w in &update.withdrawn {
+                if let Some(key) = installed.remove(&w.prefix) {
+                    r.unoriginate(&key);
+                }
+            }
+            for n in &update.nlri {
+                let next_hop = update.attributes.next_hop().map(|nh| nh.to_ip());
+                let key = r.originate_with_attributes(
+                    n.prefix,
+                    lr_core::nlri::NlriFamily::IPV4_UNICAST,
+                    next_hop,
+                    update.attributes.clone().into(),
+                );
+                installed.insert(n.prefix, key);
+                log_info!(
+                    Component::Bmp,
+                    "route {} via {} ({})",
+                    n.prefix,
+                    next_hop
+                        .map(|nh| nh.to_string())
+                        .unwrap_or_else(|| "(none)".into()),
+                    peer_desc
+                );
+            }
+        }
+        BmpMsgType::PeerUp => {
+            log_info!(Component::Bmp, "peer up ({peer_desc})");
+        }
+        BmpMsgType::PeerDown => {
+            log_info!(Component::Bmp, "peer down ({peer_desc})");
+        }
+        BmpMsgType::Initiation => {
+            log_info!(Component::Bmp, "station initiated ({peer_desc})");
+        }
+        BmpMsgType::Termination => {
+            log_info!(Component::Bmp, "station terminating ({peer_desc})");
+        }
+        _ => {}
+    }
+}
+
+/// Format a BGP identifier as a dotted quad (shared log helper).
+fn fmt_bgp_id(id: u32) -> String {
+    std::net::Ipv4Addr::from(id).to_string()
+}
+
+/// Spawn the BMP sender thread: connects to `target` (host:port) and
+/// forwards every BMP message the router emits. Reconnects with
+/// backoff; messages produced while disconnected are dropped (BMP is
+/// best-effort monitoring).
+pub(crate) fn spawn_bmp_sender(
+    target: &str,
+    router: &Arc<RwLock<DefaultRouter>>,
+) -> Result<(), String> {
+    use std::sync::mpsc;
+    let addr = resolve(target).ok_or_else(|| format!("invalid address: {target}"))?;
+    let (tx, rx) = mpsc::channel::<Vec<u8>>();
+    {
+        let mut r = router.write().unwrap();
+        r.set_bmp_sink(move |bytes| {
+            // Channel send is non-blocking enough for the router lock;
+            // unbounded queueing under a stuck collector is bounded by
+            // dropping when the receiver is gone.
+            let _ = tx.send(bytes.to_vec());
+        });
+    }
+    thread::Builder::new()
+        .name("lr-bmp-sender".into())
+        .spawn(move || {
+            let mut backoff_ms = 500u64;
+            loop {
+                match std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(2)) {
+                    Ok(mut stream) => {
+                        log_info!(Component::Bmp, "bmp station {} connected", addr);
+                        backoff_ms = 500; // a good connect resets the timer
+                        let mut station_alive = true;
+                        while let Ok(bytes) = rx.recv() {
+                            use std::io::Write;
+                            if stream.write_all(&bytes).is_err() {
+                                station_alive = false;
+                                break;
+                            }
+                        }
+                        if !station_alive {
+                            continue; // station dropped — reconnect
+                        }
+                        // recv() only fails when the sink is dropped,
+                        // i.e. the router is gone: exit.
+                        return;
+                    }
+                    Err(_) => {
+                        thread::sleep(Duration::from_millis(backoff_ms));
+                        backoff_ms = (backoff_ms * 2).min(10_000);
+                    }
+                }
+            }
+        })
+        .map_err(|e| format!("spawn bmp sender: {e}"))?;
+    Ok(())
+}

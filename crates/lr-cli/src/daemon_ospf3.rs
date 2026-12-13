@@ -1486,9 +1486,12 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
                             None => Some(crate::compat::Dialect::Toml),
                         };
                         let mut fresh = DaemonConfig::with_defaults();
-                        if let Err(e) =
-                            crate::daemon_config::load_config_file(path, forced, &mut fresh)
-                        {
+                        if let Err(e) = crate::daemon_config::load_config_file(
+                            path,
+                            forced,
+                            &mut fresh,
+                            crate::compat::TomlLoad::Reject,
+                        ) {
                             lines.push(format!("ospf3: {e} (keeping current config)"));
                             return lines;
                         }

@@ -297,7 +297,7 @@ fn reload_ldp_binds_missing_file_keeps_state() {
     current.insert(p([10, 0, 0, 0], 24), lbl(100));
     let current = Arc::new(Mutex::new(current));
     let lines = reload_ldp_binds(
-        Some("/nonexistent/ldp-config-that-does-not-exist.toml"),
+        Some("/nonexistent/ldp-config-that-does-not-exist.lr"),
         None,
         ldp_identity(),
         &pending,
@@ -319,32 +319,20 @@ fn reload_ldp_binds_missing_file_keeps_state() {
 /// the operator can run as a heartbeat.
 #[test]
 fn reload_ldp_binds_same_config_zero_ops() {
-    // Write a TOML config file with one [[ldp.bind]] entry, then
+    // Write a `.lr` config file with one `ldp.bind` entry, then
     // re-parse it through the same path the daemon's reload closure
     // uses.
-    let tmp = std::env::temp_dir().join(format!("lr-ldp-reload-same-{}.toml", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("lr-ldp-reload-same-{}.lr", std::process::id()));
     std::fs::write(
         &tmp,
-        "[ldp]\n\
-         [[ldp.interface]]\n\
-         name = \"lo\"\n\
-\
-         [[ldp.bind]]\n\
-         prefix = \"10.0.0.0/24\"\n\
-         label = 100\n",
+        "ldp {\n    interface lo {\n    }\n    bind \"10.0.0.0/24\" {\n        label 100;\n    }\n}\n",
     )
     .expect("write tmp config");
     let pending = Arc::new(Mutex::new(Vec::<RebindOp>::new()));
     let mut current = BTreeMap::new();
     current.insert(p([10, 0, 0, 0], 24), lbl(100));
     let current = Arc::new(Mutex::new(current));
-    let lines = reload_ldp_binds(
-        tmp.to_str(),
-        Some("toml"),
-        ldp_identity(),
-        &pending,
-        &current,
-    );
+    let lines = reload_ldp_binds(tmp.to_str(), Some("lr"), ldp_identity(), &pending, &current);
     let _ = std::fs::remove_file(&tmp);
     assert!(
         lines
@@ -355,37 +343,23 @@ fn reload_ldp_binds_same_config_zero_ops() {
     assert!(pending.lock().unwrap().is_empty(), "no ops queued");
 }
 
-/// A SIGHUP that adds a new `[[ldp.bind]]` entry to the running
+/// A SIGHUP that adds a new `ldp.bind` entry to the running
 /// config pushes exactly one `Advertise` op onto the queue and
 /// updates `current_binds` to the new target.
 #[test]
 fn reload_ldp_binds_adds_new_bind() {
-    let tmp = std::env::temp_dir().join(format!("lr-ldp-reload-add-{}.toml", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("lr-ldp-reload-add-{}.lr", std::process::id()));
     std::fs::write(
         &tmp,
-        "[ldp]\n\
-         [[ldp.interface]]\n\
-         name = \"lo\"\n\
-\
-         [[ldp.bind]]\n\
-         prefix = \"10.0.0.0/24\"\n\
-         label = 100\n\
-         [[ldp.bind]]\n\
-         prefix = \"10.0.1.0/24\"\n\
-         label = 101\n",
+        "ldp {\n    interface lo {\n    }\n    bind \"10.0.0.0/24\" {\n        label 100;\n    }\n\
+         bind \"10.0.1.0/24\" {\n        label 101;\n    }\n}\n",
     )
     .expect("write tmp config");
     let pending = Arc::new(Mutex::new(Vec::<RebindOp>::new()));
     let mut current = BTreeMap::new();
     current.insert(p([10, 0, 0, 0], 24), lbl(100));
     let current = Arc::new(Mutex::new(current));
-    let lines = reload_ldp_binds(
-        tmp.to_str(),
-        Some("toml"),
-        ldp_identity(),
-        &pending,
-        &current,
-    );
+    let lines = reload_ldp_binds(tmp.to_str(), Some("lr"), ldp_identity(), &pending, &current);
     let _ = std::fs::remove_file(&tmp);
     assert!(
         lines
@@ -408,22 +382,16 @@ fn reload_ldp_binds_adds_new_bind() {
     assert_eq!(live.get(&p([10, 0, 1, 0], 24)), Some(&lbl(101)));
 }
 
-/// A SIGHUP that changes a label for an existing `[[ldp.bind]]` and
+/// A SIGHUP that changes a label for an existing `ldp.bind` and
 /// removes another pushes a withdraw+advertise pair for the
 /// label-changed one and a withdraw for the removed one — withdraws
 /// first, then advertises.
 #[test]
 fn reload_ldp_binds_label_change_and_remove() {
-    let tmp = std::env::temp_dir().join(format!("lr-ldp-reload-mix-{}.toml", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("lr-ldp-reload-mix-{}.lr", std::process::id()));
     std::fs::write(
         &tmp,
-        "[ldp]\n\
-         [[ldp.interface]]\n\
-         name = \"lo\"\n\
-\
-         [[ldp.bind]]\n\
-         prefix = \"10.0.0.0/24\"\n\
-         label = 200\n",
+        "ldp {\n    interface lo {\n    }\n    bind \"10.0.0.0/24\" {\n        label 200;\n    }\n}\n",
     )
     .expect("write tmp config");
     let pending = Arc::new(Mutex::new(Vec::<RebindOp>::new()));
@@ -431,13 +399,7 @@ fn reload_ldp_binds_label_change_and_remove() {
     current.insert(p([10, 0, 0, 0], 24), lbl(100));
     current.insert(p([10, 0, 1, 0], 24), lbl(101));
     let current = Arc::new(Mutex::new(current));
-    let lines = reload_ldp_binds(
-        tmp.to_str(),
-        Some("toml"),
-        ldp_identity(),
-        &pending,
-        &current,
-    );
+    let lines = reload_ldp_binds(tmp.to_str(), Some("lr"), ldp_identity(), &pending, &current);
     let _ = std::fs::remove_file(&tmp);
     assert!(
         lines

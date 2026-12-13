@@ -329,7 +329,13 @@ pub(crate) fn cmd_yang(rest: &[String]) -> ExitCode {
     // The native dialect's `include` directives resolve relative to
     // the config's own path, so the loader gets the real source pair.
     let source = Some((path, std::path::Path::new(path)));
-    if let Err(e) = crate::compat::load_config_text(&text, None, source, &mut cfg) {
+    if let Err(e) = crate::compat::load_config_text(
+        &text,
+        None,
+        source,
+        &mut cfg,
+        crate::compat::TomlLoad::Convert,
+    ) {
         eprintln!("error: {path}: {e}");
         return ExitCode::from(2);
     }

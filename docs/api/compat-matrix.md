@@ -1,8 +1,11 @@
 # Daemon knob compatibility matrix
 
 Read this page when you are configuring a behaviour knob and need to
-know its name on every surface: the native `.lr` DSL, the TOML subset,
-the `lr-daemon` command line, the C ABI and the Go/Python bindings.
+know its name on every surface: the native `.lr` DSL, the `lr-daemon`
+command line, the C ABI and the Go/Python bindings. The TOML column
+names the legacy spelling — the dialect no longer loads, but the
+`config to-dsl` converter reads it, and the key schema it shares with
+the DSL keeps old files convertible.
 
 The Rust API is the column of record — each row names the method on
 `DefaultRouter` (or the config field) that the other columns set.

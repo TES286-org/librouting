@@ -32,8 +32,9 @@ keeps its dialect across reloads. Unmapped constructs and unsupported
 protocol stanzas become `config warning: …` lines at startup (BGP,
 OSPFv2, OSPFv3, Babel and BFD stanzas translate to lr's own stanzas);
 [COMPAT.md](COMPAT.md) has the surface and the `lr:`
-comment directives. A TOML config adds `config deprecation: …` on every
-load and every reload.
+comment directives. A TOML config does not load — see
+[lr-daemon-reference.md](lr-daemon-reference.md#configuration-dialects)
+for the removal error and the one-line migration.
 
 | Signal (Unix) / event (Windows) | Effect |
 | --- | --- |
@@ -289,9 +290,6 @@ lr_info{version="<version>",local_as="64512",peer_as="64513",router_id="10.0.0.1
 # HELP lr_uptime_seconds Daemon uptime in seconds.
 # TYPE lr_uptime_seconds gauge
 lr_uptime_seconds 42
-# HELP lr_config_dialect_deprecated 1 when the daemon is running on a config dialect in its deprecation window (the native TOML subset), 0 otherwise.
-# TYPE lr_config_dialect_deprecated gauge
-lr_config_dialect_deprecated{config_dialect="lr"} 0
 # HELP lr_sessions_total Number of configured sessions, by protocol kind and state.
 # TYPE lr_sessions_total gauge
 lr_sessions_total{kind="bgp",state="Idle"} 1
@@ -323,7 +321,6 @@ lr_filter_eval_duration_seconds_count{direction="import",filter="in"} 7
 | --- | --- | --- |
 | `lr_info` | gauge, always 1 | `version`, `local_as`, `peer_as`, `router_id`, `config_path`, `config_dialect` |
 | `lr_uptime_seconds` | gauge | — |
-| `lr_config_dialect_deprecated` | gauge, 0/1 | `config_dialect` — 1 when the daemon runs on the deprecated TOML subset; alert on `== 1` to track the migration off TOML ahead of the 2.x removal |
 | `lr_sessions_total` | gauge | `kind`, `state` |
 | `lr_established_sessions` | gauge | `kind` |
 | `lr_adj_rib_in_entries` | gauge | `kind` |
@@ -418,9 +415,8 @@ key is a hard error and the daemon exits 2. See
 [lr-daemon-reference.md](lr-daemon-reference.md#unknown-keys-warnings-versus-errors).
 If the warning names a key you meant to use, it is misspelled.
 
-**`config deprecation: the TOML configuration dialect is deprecated …`.**
-The config loaded fine; the TOML spelling is inside its deprecation
-window. Migrate with
+**`error: the TOML configuration dialect is no longer loadable …`.**
+The TOML spelling no longer loads. Migrate once with
 `lr-daemon config to-dsl daemon.toml > daemon.lr` and switch `--config`
 to the `.lr` file. `config to-dsl` refuses a config that produced parse
 warnings, because the emitted file would mean less than the input —

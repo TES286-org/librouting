@@ -553,12 +553,6 @@ mod imp {
                         // surface the deprecation notice for
                         // dialects in their window (the native TOML subset)
                         // so an operator inspecting a running daemon via
-                        // `lrctl status` sees the same warning that startup
-                        // and `config check` print, not a silent running
-                        // state.
-                        if let Some(notice) = crate::daemon_config::deprecation_notice(Some(d)) {
-                            let _ = writeln!(out, "config-deprecation {notice}");
-                        }
                     }
                     let _ = writeln!(out, "uptime-secs {}", deps.started.elapsed().as_secs());
                     let _ = writeln!(out, "sessions {}", sessions);
