@@ -525,7 +525,9 @@ impl Update {
     }
 
     /// The destination prefix of this Update, if AE is known and the
-    /// prefix is fully in-band (`omitted == 0`).
+    /// prefix is fully in-band (`omitted == 0`). RFC 8966 §4.6.9: bits
+    /// beyond Plen are cleared, so two spellings padded differently
+    /// decode to one equal `Prefix`.
     pub fn prefix_value(&self) -> Option<Prefix> {
         if self.omitted != 0 {
             return None; // needs the previous Prefix-flagged Update
@@ -535,13 +537,13 @@ impl Update {
                 let mut addr = [0u8; 4];
                 let n = self.prefix.len().min(4);
                 addr[..n].copy_from_slice(&self.prefix[..n]);
-                Some(Prefix::new_v4(addr, self.prefix_len))
+                Some(Prefix::new_v4(addr, self.prefix_len).normalized())
             }
             2 | 3 => {
                 let mut addr = [0u8; 16];
                 let n = self.prefix.len().min(16);
                 addr[..n].copy_from_slice(&self.prefix[..n]);
-                Some(Prefix::new_v6(addr, self.prefix_len))
+                Some(Prefix::new_v6(addr, self.prefix_len).normalized())
             }
             _ => None,
         }
@@ -551,7 +553,9 @@ impl Update {
     /// omitted-octet compression already applied by
     /// [`PrefixCache::expand`]: `omitted == 0` and the full octets
     /// in-band. AE 4 (IPv4-via-IPv6, RFC 9229 §2.4) decodes like AE 1 —
-    /// an IPv4 destination announced over an IPv6 next hop.
+    /// an IPv4 destination announced over an IPv6 next hop. Bits
+    /// beyond Plen are cleared (RFC 8966 §4.6.9), matching
+    /// [`Update::prefix_value`].
     pub fn expanded_prefix_value(&self) -> Option<Prefix> {
         if self.omitted != 0 {
             return None;
@@ -561,13 +565,13 @@ impl Update {
                 let mut addr = [0u8; 4];
                 let n = self.prefix.len().min(4);
                 addr[..n].copy_from_slice(&self.prefix[..n]);
-                Some(Prefix::new_v4(addr, self.prefix_len))
+                Some(Prefix::new_v4(addr, self.prefix_len).normalized())
             }
             2 | 3 => {
                 let mut addr = [0u8; 16];
                 let n = self.prefix.len().min(16);
                 addr[..n].copy_from_slice(&self.prefix[..n]);
-                Some(Prefix::new_v6(addr, self.prefix_len))
+                Some(Prefix::new_v6(addr, self.prefix_len).normalized())
             }
             _ => None,
         }
