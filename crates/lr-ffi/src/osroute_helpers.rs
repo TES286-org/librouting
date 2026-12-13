@@ -413,6 +413,12 @@ mod non_linux_stubs {
         out_count: *mut usize,
         out_array: *mut *mut lr_osroute_interface_v4_addr_t,
     ) -> i32 {
+        // The Linux path returns LR_ERR_NULL for a NULL interface
+        // name or out-pointer; the stub must not dereference what the
+        // caller declined to provide.
+        if _interface.is_null() || out_count.is_null() || out_array.is_null() {
+            return LR_ERR_NULL;
+        }
         unsafe {
             *out_count = 0;
             *out_array = core::ptr::null_mut();
@@ -433,6 +439,9 @@ mod non_linux_stubs {
         out_count: *mut usize,
         out_array: *mut *mut lr_osroute_interface_v6_addr_t,
     ) -> i32 {
+        if _interface.is_null() || out_count.is_null() || out_array.is_null() {
+            return LR_ERR_NULL;
+        }
         unsafe {
             *out_count = 0;
             *out_array = core::ptr::null_mut();

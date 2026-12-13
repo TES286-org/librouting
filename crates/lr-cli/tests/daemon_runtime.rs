@@ -180,6 +180,35 @@ fn api_ask(socket: &std::path::Path, cmd: &str) -> String {
     String::from_utf8_lossy(&buf).into_owned()
 }
 
+/// Collect reply bytes from an open API connection until either a
+/// reply lands (first WouldBlock after data) or the window elapses
+/// with nothing — the negative case the oversized-line test needs
+/// ("no reply must arrive"). The connection is set non-blocking once
+/// by the caller's first use; this helper keeps it that way.
+fn drain_reply(conn: &mut UnixStream, window: Duration) -> String {
+    conn.set_nonblocking(true).unwrap();
+    let deadline = Instant::now() + window;
+    let mut buf = Vec::new();
+    loop {
+        let mut chunk = [0u8; 4096];
+        match conn.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+            Err(ref e)
+                if e.kind() == std::io::ErrorKind::WouldBlock
+                    || e.kind() == std::io::ErrorKind::TimedOut =>
+            {
+                if !buf.is_empty() || Instant::now() >= deadline {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+            Err(_) => break,
+        }
+    }
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
 /// Read a log file until it contains every needle (bounded wait).
 fn wait_log_all(path: &std::path::Path, needles: &[&str]) -> String {
     let deadline = Instant::now() + Duration::from_secs(15);
@@ -778,6 +807,115 @@ fn api_reload_command_matches_sighup() {
     assert!(routes.contains("198.51.100.0/24"), "routes: {routes}");
     assert!(routes.contains("203.0.113.0/24"), "routes: {routes}");
 
+    d.signal(SIGTERM);
+    let (ok, log) = d.wait_exit();
+    assert!(ok, "log:\n{log}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A command line longer than the 4 KiB cap is rejected, not executed:
+/// `read_line` assembles the whole line before the cap could run, so a
+/// complete oversized line once fell through to the command dispatcher
+/// (as an "unknown command") and its 4 KiB cap only ever fired for a
+/// client that sent partial data and closed the connection — a fast
+/// client could grow the buffer without bound and any trailing lines
+/// in the same write were executed after the error replies.
+#[test]
+fn api_socket_oversized_line_is_rejected_not_executed() {
+    let dir = std::env::temp_dir().join(format!("lr-daemon-test-drain-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let socket = dir.join("daemon.api");
+    let mut d = Daemon::spawn(
+        &[
+            "--local-as",
+            "64512",
+            "--peer-as",
+            "64513",
+            "--router-id",
+            "10.0.0.1",
+            "--listen",
+            "127.0.0.1:17988",
+            "--network",
+            "203.0.113.0/24",
+            "--api-socket",
+            socket.to_str().unwrap(),
+        ],
+        "drain",
+    );
+    d.wait_log("runtime API on", "api socket up");
+
+    let mut conn = UnixStream::connect(&socket).expect("connect to api socket");
+    conn.set_nonblocking(false).unwrap();
+    // One write: a >4 KiB complete line, then a well-formed command.
+    // The oversized line must be rejected with the too-long error, and
+    // the write's tail — a separate, well-formed line — still executes
+    // as its own command. Both replies may land in one read burst, so
+    // collect the window and assert on its contents, not its split.
+    let mut blob = vec![b'A'; 5000];
+    blob.push(b'\n');
+    blob.extend_from_slice(b"help\n");
+    conn.write_all(&blob).unwrap();
+    conn.flush().unwrap();
+
+    let replies = drain_reply(&mut conn, Duration::from_secs(5));
+    assert!(
+        replies.contains("error: command too long"),
+        "the oversized line must be rejected as too long: {replies}"
+    );
+    assert!(
+        !replies.contains("error: unknown command"),
+        "the oversized line must not run as a command: {replies}"
+    );
+    assert!(
+        replies.contains("shutdown"),
+        "a well-formed line after the rejected one still executes: {replies}"
+    );
+
+    drop(conn);
+    d.signal(SIGTERM);
+    let (ok, log) = d.wait_exit();
+    assert!(ok, "log:\n{log}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// An oversized line that arrives without its newline (the client
+/// sends the padding and closes its write side) is also rejected, and
+/// the connection is closed cleanly after the error reply.
+#[test]
+fn api_socket_oversized_partial_line_is_rejected() {
+    let dir = std::env::temp_dir().join(format!("lr-daemon-test-drain2-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let socket = dir.join("daemon.api");
+    let mut d = Daemon::spawn(
+        &[
+            "--local-as",
+            "64512",
+            "--peer-as",
+            "64513",
+            "--router-id",
+            "10.0.0.1",
+            "--listen",
+            "127.0.0.1:17989",
+            "--api-socket",
+            socket.to_str().unwrap(),
+        ],
+        "drain2",
+    );
+    d.wait_log("runtime API on", "api socket up");
+
+    let mut conn = UnixStream::connect(&socket).expect("connect to api socket");
+    conn.set_nonblocking(false).unwrap();
+    conn.write_all(&[b'A'; 5000]).unwrap();
+    conn.flush().unwrap();
+    // Half-close: read_line returns the partial line at EOF.
+    conn.shutdown(std::net::Shutdown::Write).unwrap();
+    let too_long = drain_reply(&mut conn, Duration::from_secs(5));
+    assert!(
+        too_long.contains("error: command too long"),
+        "the EOF-partial oversized line must be rejected: {too_long}"
+    );
+
+    drop(conn);
     d.signal(SIGTERM);
     let (ok, log) = d.wait_exit();
     assert!(ok, "log:\n{log}");

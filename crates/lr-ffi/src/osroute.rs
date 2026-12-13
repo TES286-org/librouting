@@ -931,7 +931,9 @@ pub unsafe extern "C" fn lr_tcp_ao_key_read(
 
 /// Copy the raw key bytes from an MKT into `out_buf`. Writes at most
 /// `cap` bytes; returns the total key length (>= 0) — a return value
-/// greater than `cap` means the buffer was too small.
+/// greater than `cap` means the buffer was too small. A `key_len`
+/// outside the struct's documented range (`0..=80`) fails with
+/// `LR_ERR_OTHER` instead of reading past the 80-byte key array.
 ///
 /// # Safety
 /// `key` must point to a readable `lr_tcp_ao_key_t`. `out_buf` (when
@@ -948,6 +950,17 @@ pub unsafe extern "C" fn lr_tcp_ao_key_copy(
                 return LR_ERR_NULL as i64;
             }
             let k = unsafe { &*key };
+            if k.key_len > LR_TCP_AUTH_MAX_KEY_LEN {
+                // The constructors reject this length; a struct
+                // carrying it is caller corruption. The previous
+                // code copied `key_len` bytes out of the 80-byte
+                // `key_buf` — reading past the array.
+                set_last_error(format!(
+                    "lr_tcp_ao_key_copy: key_len {} exceeds the {}-byte key array",
+                    k.key_len, LR_TCP_AUTH_MAX_KEY_LEN
+                ));
+                return LrError::Other as i64;
+            }
             let n = k.key_len;
             if !out_buf.is_null() && cap > 0 {
                 let to_write = n.min(cap);
@@ -1491,6 +1504,23 @@ mod tests {
     fn ffi_tcp_ao_key_copy_handles_null() {
         let n = unsafe { lr_tcp_ao_key_copy(std::ptr::null(), std::ptr::null_mut(), 0) };
         assert_eq!(n, LR_ERR_NULL as i64);
+    }
+
+    #[test]
+    fn ffi_tcp_ao_key_copy_rejects_oversize_len() {
+        // A caller-built struct whose `key_len` exceeds the 80-byte
+        // key array: the copy must not read past the array. The
+        // constructors reject such a struct, but the accessor reads
+        // whatever the caller hands it.
+        let k = lr_tcp_ao_key_t {
+            send_id: 1,
+            recv_id: 1,
+            key_len: 1000,
+            ..lr_tcp_ao_key_t::default()
+        };
+        let mut buf = [0u8; 1000];
+        let n = unsafe { lr_tcp_ao_key_copy(&raw const k, buf.as_mut_ptr(), 1000) };
+        assert_eq!(n, LrError::Other as i64);
     }
 
     // ---- TcpAuth tests ----
