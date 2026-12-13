@@ -203,6 +203,43 @@ fn confederation_peer_as_is_checked_against_the_member_list() {
     );
 }
 
+/// RFC 4271 §6.2: the Unsupported Version Number NOTIFICATION carries
+/// a 2-octet Data field naming a locally supported version — the
+/// highest one below the peer's bid when the peer bid above every
+/// supported version, the lowest supported one otherwise.
+#[test]
+fn unsupported_version_notification_carries_the_supported_version() {
+    let mut peer = BgpPeer::new(PeerConfig::new(
+        Asn(64512),
+        Asn(64513),
+        RouterId::from_v4([10, 0, 0, 1]),
+    ));
+    peer.step(BgpEvent::ManualStart);
+    peer.step(BgpEvent::TransportOpen);
+    let _ = peer.drain_outgoing(); // local OPEN
+    let mut open = Open::new(Asn(64513), 90, RouterId::from_v4([10, 0, 0, 2]));
+    open.version = 5;
+    peer.step(BgpEvent::Message(BgpMessage::Open(open)));
+    assert_eq!(peer.state(), BgpState::Idle);
+    let wire = peer.drain_outgoing();
+    let msg = crate::codec::BgpCodec::new()
+        .decode_slice(&wire)
+        .unwrap()
+        .unwrap();
+    match msg {
+        BgpMessage::Notification(n) => {
+            assert_eq!(n.error_code, 2);
+            assert_eq!(n.error_subcode, 1);
+            assert_eq!(
+                n.data,
+                vec![0, 4],
+                "the Data field names version 4, the only locally supported version"
+            );
+        }
+        other => panic!("expected a NOTIFICATION, got {other:?}"),
+    }
+}
+
 #[test]
 fn reset_clears_state() {
     let mut p = BgpPeer::new(PeerConfig::new(

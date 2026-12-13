@@ -735,6 +735,58 @@ fn plan_ospf_reload(fresh: &DaemonConfig, coord: &OspfReloadCoord) -> Result<Vec
     Ok(lines)
 }
 
+/// Drop reasons the [`DropWarnGate`] tracks: an authentication
+/// failure and a Hello mismatch.
+pub(super) const DROP_WARN_AUTH: u8 = 0;
+pub(super) const DROP_WARN_HELLO: u8 = 1;
+
+/// One `warn` per (interface, peer, reason) per window.
+const DROP_WARN_WINDOW_MS: u64 = 60_000;
+
+/// Ceiling on remembered (interface, peer, reason) keys. The gate's
+/// key space is attacker-influenceable (a spoofer controls the
+/// Router-Id it sends), so a full gate stops accepting new keys
+/// instead of growing without bound — a key it already knows keeps
+/// its per-window warn.
+const DROP_WARN_GATE_CAP: usize = 1024;
+
+/// Per-(interface, peer) gate that keeps the receive-boundary drop
+/// diagnostics bounded: a misconfigured or malicious peer can drop
+/// packets at line rate (forged OSPF datagrams on 224.0.0.5), so
+/// each drop reason logs at `warn` at most once per peer per
+/// [`DROP_WARN_WINDOW_MS`]; the per-packet view stays on the debug
+/// trace (`LR_OSPF_DEBUG`). Shared with `daemon_ospf3`.
+#[derive(Default)]
+pub(super) struct DropWarnGate {
+    /// (if_index, peer router-id, reason) → the `now_ms` of the last
+    /// warn that fired.
+    last: BTreeMap<(u32, u32, u8), u64>,
+}
+
+impl DropWarnGate {
+    pub(super) fn new() -> Self {
+        Self::default()
+    }
+
+    /// True when this (interface, peer, reason) may log its `warn`
+    /// now — the first drop within a window, then one re-arm per
+    /// elapsed window.
+    pub(super) fn should_warn(&mut self, key: (u32, u32, u8), now_ms: u64) -> bool {
+        match self.last.get(&key).copied() {
+            Some(t) if now_ms.saturating_sub(t) < DROP_WARN_WINDOW_MS => false,
+            Some(_) => {
+                self.last.insert(key, now_ms);
+                true
+            }
+            None if self.last.len() < DROP_WARN_GATE_CAP => {
+                self.last.insert(key, now_ms);
+                true
+            }
+            None => false,
+        }
+    }
+}
+
 /// Daemon-wide state (the router is shared with the ticker/API threads).
 struct OspfDaemon {
     router: Arc<RwLock<DefaultRouter>>,
@@ -864,6 +916,10 @@ struct OspfDaemon {
     /// (issue #101): the closure queues validated plans, the pump
     /// drains them — see [`OspfReloadCoord`].
     reload_coord: Arc<OspfReloadCoord>,
+    /// Receive-boundary drop diagnostics gate: an auth failure or a
+    /// Hello mismatch logs at `warn` once per peer per minute, and
+    /// at debug otherwise — see [`DropWarnGate`].
+    drop_warn_gate: DropWarnGate,
 }
 
 /// One configured prefix SID (RFC 8665 §5): the prefix, its SID index
@@ -1073,6 +1129,7 @@ pub(super) fn run_ospf_daemon(
         router_id: rid,
         auth: build_ospf_auth(cfg),
         reload_coord: Arc::clone(&reload_coord),
+        drop_warn_gate: DropWarnGate::new(),
     };
     // Surface the resolved auth strategy at startup so the operator
     // sees whether the daemon is signing packets and which strategy is
@@ -2402,9 +2459,10 @@ impl OspfDaemon {
     ///
     /// RFC 2328 §D.1: every received packet is auth-verified before
     /// the LSDB sees it — a mismatched au_type or auth_data field
-    /// drops the packet (the daemon logs a single `ospf auth: ...`
-    /// warning per dropped packet so the operator can correlate a
-    /// misconfigured peer with the silent adjacency). NullAuth (the
+    /// drops the packet (the daemon logs the first `ospf auth: ...`
+    /// warning per peer per minute so the operator can correlate a
+    /// misconfigured peer with the silent adjacency without a
+    /// line-rate spoofer flooding the log). NullAuth (the
     /// default) accepts every packet; SimplePassword requires the
     /// peer to send au_type = 1 and the matching 8-byte auth_data;
     /// Crypto (AuType 2, RFC 2328 §D.3 + RFC 5709) requires the
@@ -2431,12 +2489,14 @@ impl OspfDaemon {
                         if let Some(ospf) = strip_ipv4_header(&recv_buf[..n]) {
                             // RFC 2328 §D.1: verify auth before any
                             // further processing. A mismatched credential
-                            // drops the packet — the daemon logs a
-                            // single warning so the operator can spot a
-                            // misconfigured peer (the alternative —
-                            // silently dropping — leaves the operator
-                            // debugging a "session stuck in Init" with
-                            // no signal that the auth failed).
+                            // drops the packet — the daemon logs the
+                            // first drop per peer per minute so the
+                            // operator can spot a misconfigured peer
+                            // (the alternative — silently dropping —
+                            // leaves the operator debugging a "session
+                            // stuck in Init" with no signal that the
+                            // auth failed) while a spoofer at line rate
+                            // cannot flood the log.
                             let Some(authed) = authenticated_ospf_packet(&mut auth, ospf, src)
                             else {
                                 // A truncated OSPF payload (the IP header
@@ -2445,13 +2505,25 @@ impl OspfDaemon {
                                 // header) must not index past the buffer
                                 // on the drop path.
                                 let peer_rid = ospf_router_id(ospf);
-                                log_warn!(
-                                    Component::Ospf,
-                                    "ospf auth: dropping packet from {:08x} on {} \
-                                     (au_type / auth_data mismatch)",
-                                    peer_rid,
-                                    iface.name
-                                );
+                                if self.drop_warn_gate.should_warn(
+                                    (iface.transport.ifindex(), peer_rid, DROP_WARN_AUTH),
+                                    now_ms,
+                                ) {
+                                    log_warn!(
+                                        Component::Ospf,
+                                        "ospf auth: dropping packet from {:08x} on {} \
+                                         (au_type / auth_data mismatch)",
+                                        peer_rid,
+                                        iface.name
+                                    );
+                                } else if ospf_debug_enabled() {
+                                    log_debug!(
+                                        Component::Ospf,
+                                        "dbg-drop auth from {:08x} on {}",
+                                        peer_rid,
+                                        iface.name
+                                    );
+                                }
                                 continue;
                             };
                             if authed.len() >= lr_ospf::packet::OspfHeader::LEN
@@ -2519,7 +2591,10 @@ impl OspfDaemon {
                                         // auth-drop pattern above: a
                                         // mismatched peer is an operator
                                         // problem the log must name, not a
-                                        // silent "stuck in Init".
+                                        // silent "stuck in Init" — and the
+                                        // same per-peer gate keeps a
+                                        // mismatched (or spoofing) peer
+                                        // from flooding it.
                                         if let Some(reason) = hello_segment_mismatch(
                                             iface.hello_interval,
                                             iface.dead_interval,
@@ -2528,16 +2603,33 @@ impl OspfDaemon {
                                             iface.hello_options,
                                             &body,
                                         ) {
-                                            log_warn!(
-                                                Component::Ospf,
-                                                "ospf hello: dropping packet from {} on {} \
-                                                 ({reason}; local hello {}s dead {}s mask {})",
-                                                fmt_rid(hello_rid),
-                                                iface.name,
-                                                iface.hello_interval,
-                                                iface.dead_interval,
-                                                Ipv4Addr::from(iface.primary_mask())
-                                            );
+                                            if self.drop_warn_gate.should_warn(
+                                                (
+                                                    iface.transport.ifindex(),
+                                                    hello_rid,
+                                                    DROP_WARN_HELLO,
+                                                ),
+                                                now_ms,
+                                            ) {
+                                                log_warn!(
+                                                    Component::Ospf,
+                                                    "ospf hello: dropping packet from {} on {} \
+                                                     ({reason}; local hello {}s dead {}s mask {})",
+                                                    fmt_rid(hello_rid),
+                                                    iface.name,
+                                                    iface.hello_interval,
+                                                    iface.dead_interval,
+                                                    Ipv4Addr::from(iface.primary_mask())
+                                                );
+                                            } else if ospf_debug_enabled() {
+                                                log_debug!(
+                                                    Component::Ospf,
+                                                    "dbg-drop hello mismatch from {} on {} \
+                                                     ({reason})",
+                                                    fmt_rid(hello_rid),
+                                                    iface.name
+                                                );
+                                            }
                                             continue;
                                         }
                                         iface.track_hello(

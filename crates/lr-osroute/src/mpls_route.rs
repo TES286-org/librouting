@@ -281,7 +281,17 @@ fn parse_getroute_reply(resp: &[u8], queried: IpAddr) -> Result<NexthopInfo, Mpl
     }
     let nlmsg_type = u16::from_ne_bytes([resp[4], resp[5]]);
     if nlmsg_type == NLMSG_ERROR {
-        // nlmsgerr: <error:i32> — negative errno on failure.
+        // nlmsgerr: <error:i32> — negative errno on failure. The
+        // 20-byte floor covers the nlmsghdr plus the error code — a
+        // shorter reply is malformed, never a slice panic (the
+        // sibling parsers in `linux.rs` / `seg6_route.rs` use the
+        // same guard).
+        if resp.len() < 20 {
+            return Err(MplsRouteError::Syscall(format!(
+                "getroute: short error reply ({})",
+                resp.len()
+            )));
+        }
         let errno = i32::from_ne_bytes([resp[16], resp[17], resp[18], resp[19]]);
         let kind = if errno == 0 { "ack" } else { "error" };
         return Err(MplsRouteError::Syscall(format!(

@@ -701,6 +701,7 @@ fn gr_status_test_daemon_v3(
         reload_coord: Arc::new(super::Ospf3ReloadCoord::new(
             &crate::daemon_config::DaemonConfig::with_defaults(),
         )),
+        drop_warn_gate: crate::daemon_ospf::DropWarnGate::new(),
     }
 }
 

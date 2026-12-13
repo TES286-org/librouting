@@ -1159,7 +1159,13 @@ impl BgpPeer {
 
     fn handle_open_in_opensent(&mut self, open: &Open) -> (BgpState, Vec<BgpAction>) {
         if open.version != 4 {
-            self.enqueue_notification(BgpErrorCode::Open, 1);
+            // RFC 4271 §6.2: Unsupported Version Number carries a
+            // 2-octet Data field naming a locally supported version —
+            // the highest one below the peer's bid, or the lowest
+            // supported one when the peer bid below every supported
+            // version. This speaker supports only version 4, so both
+            // cases answer 4.
+            self.enqueue_notification_with_data(BgpErrorCode::Open, 1, 4u16.to_be_bytes().to_vec());
             return (BgpState::Idle, vec![BgpAction::Close]);
         }
         let mut peer_as = open.my_as;

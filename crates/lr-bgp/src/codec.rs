@@ -316,13 +316,17 @@ fn decode_body(kind: u8, body: &[u8], rx_v4_add_path: bool) -> Result<BgpMessage
         BgpMessageType::Update => Ok(BgpMessage::Update(decode_update(body, rx_v4_add_path)?)),
         BgpMessageType::Notification => Ok(BgpMessage::Notification(decode_notification(body))),
         BgpMessageType::Keepalive => {
-            // RFC 4271 §6.1: a KEEPALIVE with a non-empty body is a
-            // Bad Message Length header error.
+            // RFC 4271 §6.1: a KEEPALIVE whose Length is not 19 is a
+            // Bad Message Length header error, and "the Data field
+            // MUST contain the erroneous Length field" — the declared
+            // length here is the fixed header plus whatever body the
+            // peer sent.
             if !body.is_empty() {
+                let declared = (body.len() + BgpHeader::LEN) as u16;
                 return Err(BgpError::Notification(BgpNotification::new(
                     crate::error::BgpErrorCode::Header as u8,
                     crate::error::BgpHeaderErrorSubcode::BadMessageLength as u8,
-                    vec![],
+                    declared.to_be_bytes().to_vec(),
                 )));
             }
             Ok(BgpMessage::Keepalive(Keepalive))
@@ -614,12 +618,16 @@ fn decode_path_attributes(bytes: &[u8]) -> Result<PathAttributes, BgpError> {
 fn decode_notification(body: &[u8]) -> BgpNotification {
     // RFC 4271 §4.5: a NOTIFICATION body is code(1) + subcode(1) + data.
     // A shorter body is a header error (Bad Message Length) rather than
-    // a valid notification with code 0.
+    // a valid notification with code 0 — and §6.1 puts the declared
+    // message Length in the Data field ("the Length field of a
+    // NOTIFICATION message is less than the minimum length of the
+    // NOTIFICATION message").
     if body.len() < 2 {
+        let declared = (body.len() + BgpHeader::LEN) as u16;
         return BgpNotification {
             error_code: crate::error::BgpErrorCode::Header as u8,
             error_subcode: crate::error::BgpHeaderErrorSubcode::BadMessageLength as u8,
-            data: Vec::new(),
+            data: declared.to_be_bytes().to_vec(),
         };
     }
     let code = body[0];

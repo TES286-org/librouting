@@ -42,6 +42,83 @@ against. The platform documents (`docs/RELEASE-PLAN.md` §2.4/§3.2,
 new coverage, and the stale `macos-14` runner label and two hard job
 counts they carried are corrected in the same pass.
 
+### Fixed — the BMP collector drops root before parsing router feeds
+(issue #101)
+
+Every engine path (BGP, Babel, OSPF, OSPFv3, LDP, multi) honoured
+`--user` / `--group` by dropping privileges after binding its
+privileged sockets — except the BMP collector: `--protocol bmp`
+parsed the flags and then parsed the routers' fully untrusted BMP
+input as root, writing the API socket as root in the same run. The
+collector now drops between the listener bind and the accept loop,
+the same order the other engines run; a failed drop is fatal like
+everywhere else.
+
+### Fixed — the LDP engine adjacency reader rejects NULL out-pointers
+(issue #101)
+
+`lr_ldp_engine_adjacency_at` wrote twelve scalar results through the
+caller's pointers without a NULL check — a Python embedder passing
+`None` for one slot crashed with a write to the null page, where the
+sibling `lr_ldp_discovery_adjacency_at` returns `LR_ERR_NULL`. The
+entry point now validates every scalar out-pointer before the first
+write, so a rejected call never leaves a partially filled adjacency;
+the two address buffers stay optional (a NULL skips that one write).
+
+### Fixed — BGP header-error NOTIFICATIONs carry the RFC-mandated Data
+fields (issue #101)
+
+Three NOTIFICATION constructions sent an empty Data field where the
+RFC requires structured data: a KEEPALIVE with a body and a
+NOTIFICATION shorter than the 21-octet minimum must carry the
+erroneous Length field (RFC 4271 §6.1), and Unsupported Version
+Number must name a locally supported version (RFC 4271 §6.2) — this
+speaker supports only version 4, so both peer directions answer
+`0x0004`. The OPEN length error already carried its Data field; the
+three stragglers now match it.
+
+### Fixed — two netlink getroute parsers reject a truncated
+NLMSG_ERROR (issue #101)
+
+The `lr_osroute` source-check and MPLS resolve paths guarded their
+reply with the 16-byte nlmsghdr floor but read the `nlmsgerr` error
+code at bytes 16..20 — a 16-to-19-byte reply (nothing the kernel
+sends, but a shape a spoofed netlink message can carry past the
+missing sequence check) panicked the parser. Both now use the
+20-byte floor their siblings in `linux.rs` and `seg6_route.rs`
+already had.
+
+### Fixed — the RTR Error-Report length arithmetic cannot wrap
+(issue #101)
+
+The Error-Report decoder compared `rest.len() < enc_len + 4` with
+plain addition: `enc_len` comes from the cache, and on a 32-bit
+target `enc_len = 0xFFFFFFFF` wraps the sum to 3, passes the guard
+and panics on the encapsulated-PDU slice. The guard uses
+`checked_add` now, so the same wire form decodes to the overrun
+error on every target width.
+
+### Fixed — OSPF auth and Hello drop diagnostics log once per peer per
+minute (issue #101)
+
+The OSPFv2 receive boundary logged every dropped packet at `warn` —
+an unauthenticated or Hello-mismatched peer at line rate (forged
+datagrams on 224.0.0.5 need no handshake) filled the log linearly
+with the packet rate and starved the logger. Both OSPF daemons now
+gate the two drop reasons through a per-(interface, peer) window:
+the first drop in a minute logs at `warn`, the rest at debug. The
+v3 daemon's documented "warn reserved for the first drop on a
+session" increment is included, and the gate's key set is capped so
+a spoofer rotating Router-Ids cannot grow it without bound.
+
+### Fixed — the STATUS FQDN capability row names the real string
+budget (issue #101)
+
+The row claimed the two strings are "capped at 255 octets" while the
+implementation and RFC_MAP give them a shared 253-octet budget (the
+two length octets fill the rest of the single-octet Capability
+Length). The wording now matches both.
+
 ### Changed — the TOML configuration dialect no longer loads (issue
 #101)
 

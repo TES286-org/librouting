@@ -13051,13 +13051,17 @@ uintptr_t lr_ldp_engine_adjacency_count(lr_ldp_engine_t e);
  * advertised the Dual-Stack capability) + dual-stack preference (1
  * for IPv6, 0 for IPv4, valid when `dual_stack_present == 1`).
  *
- * Returns 0 on success, `LR_ERR_INVALID_HANDLE` (-2) when the index
- * is out of range.
+ * Returns 0 on success, `LR_ERR_NULL` (-1) when a required
+ * out-pointer is NULL, and `LR_ERR_INVALID_HANDLE` (-2) when the
+ * index is out of range.
  *
  * # Safety
- * All out-pointers must point to writable memory. `transport_addr`
- * must point to at least 16 writable bytes (the FFI writes the
- * first 4 for IPv4, all 16 for IPv6).
+ * All scalar out-pointers must point to writable memory; a NULL one
+ * fails the whole call with `LR_ERR_NULL` before anything is
+ * written. `source_addr` / `transport_addr` are optional — a NULL
+ * buffer skips that one write. When provided, `transport_addr` must
+ * point to at least 16 writable bytes (the FFI writes the first 4
+ * for IPv4, all 16 for IPv6).
  */
 int32_t lr_ldp_engine_adjacency_at(lr_ldp_engine_t e,
                                    uintptr_t index,
