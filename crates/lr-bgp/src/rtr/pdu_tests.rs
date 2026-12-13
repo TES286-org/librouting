@@ -621,6 +621,28 @@ fn rejects_error_report_text_mismatch() {
     );
 }
 
+/// A maximal `enc_len` (0xFFFFFFFF) plus the 4-octet text-length
+/// field must fail the overrun guard on every target width. On a
+/// 32-bit `usize` the unchecked sum wraps to 3, passes the guard and
+/// panics on the `rest[..enc_len]` slice.
+#[test]
+fn rejects_error_report_maximal_enc_len_without_wrap() {
+    let wire = [
+        &[1u8, 10u8][..],
+        &0u16.to_be_bytes(),
+        &u32b(20),
+        &u32b(0xFFFF_FFFF),
+        &[0, 0, 0, 0, 0, 0, 0, 0][..],
+    ]
+    .concat();
+    assert_eq!(
+        decode(&wire),
+        Err(RtrDecodeError::BadErrorReport {
+            reason: "encapsulated PDU length overruns the PDU"
+        })
+    );
+}
+
 #[test]
 fn error_code_classification() {
     assert!(RtrErrorCode::CorruptData.is_fatal());

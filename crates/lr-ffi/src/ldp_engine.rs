@@ -1128,13 +1128,17 @@ pub unsafe extern "C" fn lr_ldp_engine_adjacency_count(e: lr_ldp_engine_t) -> us
 /// advertised the Dual-Stack capability) + dual-stack preference (1
 /// for IPv6, 0 for IPv4, valid when `dual_stack_present == 1`).
 ///
-/// Returns 0 on success, `LR_ERR_INVALID_HANDLE` (-2) when the index
-/// is out of range.
+/// Returns 0 on success, `LR_ERR_NULL` (-1) when a required
+/// out-pointer is NULL, and `LR_ERR_INVALID_HANDLE` (-2) when the
+/// index is out of range.
 ///
 /// # Safety
-/// All out-pointers must point to writable memory. `transport_addr`
-/// must point to at least 16 writable bytes (the FFI writes the
-/// first 4 for IPv4, all 16 for IPv6).
+/// All scalar out-pointers must point to writable memory; a NULL one
+/// fails the whole call with `LR_ERR_NULL` before anything is
+/// written. `source_addr` / `transport_addr` are optional — a NULL
+/// buffer skips that one write. When provided, `transport_addr` must
+/// point to at least 16 writable bytes (the FFI writes the first 4
+/// for IPv4, all 16 for IPv6).
 #[no_mangle]
 pub unsafe extern "C" fn lr_ldp_engine_adjacency_at(
     e: lr_ldp_engine_t,
@@ -1155,6 +1159,27 @@ pub unsafe extern "C" fn lr_ldp_engine_adjacency_at(
 ) -> i32 {
     guarded(
         || unsafe {
+            // The crate's null-checking contract (lib.rs): every
+            // scalar out-pointer is mandatory — check them all before
+            // the first write so a rejected call never leaves a
+            // partially filled adjacency. The two address buffers
+            // stay optional (a NULL skips that one write), matching
+            // the existing per-field behaviour embedders rely on.
+            if out_peer_lsr.is_null()
+                || out_peer_label_space.is_null()
+                || out_kind.is_null()
+                || out_source_is_ipv6.is_null()
+                || out_transport_is_ipv6.is_null()
+                || out_hold_time_secs.is_null()
+                || out_last_seen_ms.is_null()
+                || out_config_seq_present.is_null()
+                || out_config_seq.is_null()
+                || out_dual_stack_present.is_null()
+                || out_dual_stack_prefer_ipv6.is_null()
+            {
+                set_last_error("adjacency_at: a required out-pointer is NULL".into());
+                return LR_ERR_NULL;
+            }
             let Some(engine) = borrow_engine(e) else {
                 return LR_ERR_NULL;
             };
@@ -2107,6 +2132,116 @@ mod tests {
                 &raw mut dspi,
             )
         };
+        assert_eq!(rc, LR_ERR_INVALID_HANDLE);
+        unsafe { lr_ldp_engine_free(e) };
+    }
+
+    /// The crate's null-checking contract: a NULL scalar out-pointer
+    /// fails the whole call with `LR_ERR_NULL` instead of writing to
+    /// the null page, and the rejection happens before any field is
+    /// written (the caller's other slots keep their prior values).
+    #[test]
+    fn engine_adjacency_at_rejects_null_scalar_out_pointers() {
+        let c = unsafe { lr_ldp_engine_config_new(0x01020304, 0, [10u8, 0, 0, 1].as_ptr()) };
+        let e = unsafe { lr_ldp_engine_new(c) };
+        let mut lsr = 0u32;
+        let mut ls = 0u16;
+        let mut kind = 0i32;
+        let mut src_v6 = 0u8;
+        let mut tr_v6 = 0u8;
+        let mut hold = 0u32;
+        let mut last = 0u64;
+        let mut csp = 0u8;
+        let mut cs = 0u32;
+        let mut dsp = 0u8;
+        let mut dspi = 0u8;
+        // One NULL scalar in the middle of the list is enough: the
+        // check runs before `adjacency_to_c`, so nothing is written.
+        let rc = unsafe {
+            lr_ldp_engine_adjacency_at(
+                e,
+                0,
+                &raw mut lsr,
+                &raw mut ls,
+                std::ptr::null_mut(), // out_kind: NULL scalar
+                &raw mut src_v6,
+                std::ptr::null_mut(),
+                &raw mut tr_v6,
+                std::ptr::null_mut(),
+                &raw mut hold,
+                &raw mut last,
+                &raw mut csp,
+                &raw mut cs,
+                &raw mut dsp,
+                &raw mut dspi,
+            )
+        };
+        assert_eq!(rc, LR_ERR_NULL);
+        assert_eq!(lsr, 0, "a rejected call must not write any field");
+        // A NULL engine handle takes the same rejection path.
+        let rc = unsafe {
+            lr_ldp_engine_adjacency_at(
+                std::ptr::null_mut(),
+                0,
+                &raw mut lsr,
+                &raw mut ls,
+                &raw mut kind,
+                &raw mut src_v6,
+                std::ptr::null_mut(),
+                &raw mut tr_v6,
+                std::ptr::null_mut(),
+                &raw mut hold,
+                &raw mut last,
+                &raw mut csp,
+                &raw mut cs,
+                &raw mut dsp,
+                &raw mut dspi,
+            )
+        };
+        assert_eq!(rc, LR_ERR_NULL);
+        unsafe { lr_ldp_engine_free(e) };
+    }
+
+    /// The two address buffers stay optional: a call that provides
+    /// every scalar pointer but NULL buffers still resolves the index
+    /// (an out-of-range index keeps the `LR_ERR_INVALID_HANDLE`
+    /// contract — the buffers were never the reason to fail).
+    #[test]
+    fn engine_adjacency_at_null_buffers_do_not_fail_the_call() {
+        let c = unsafe { lr_ldp_engine_config_new(0x01020304, 0, [10u8, 0, 0, 1].as_ptr()) };
+        let e = unsafe { lr_ldp_engine_new(c) };
+        let mut lsr = 0u32;
+        let mut ls = 0u16;
+        let mut kind = 0i32;
+        let mut src_v6 = 0u8;
+        let mut tr_v6 = 0u8;
+        let mut hold = 0u32;
+        let mut last = 0u64;
+        let mut csp = 0u8;
+        let mut cs = 0u32;
+        let mut dsp = 0u8;
+        let mut dspi = 0u8;
+        let rc = unsafe {
+            lr_ldp_engine_adjacency_at(
+                e,
+                0,
+                &raw mut lsr,
+                &raw mut ls,
+                &raw mut kind,
+                &raw mut src_v6,
+                std::ptr::null_mut(),
+                &raw mut tr_v6,
+                std::ptr::null_mut(),
+                &raw mut hold,
+                &raw mut last,
+                &raw mut csp,
+                &raw mut cs,
+                &raw mut dsp,
+                &raw mut dspi,
+            )
+        };
+        // No adjacency exists on a fresh engine, so this is the
+        // index error — not a NULL rejection.
         assert_eq!(rc, LR_ERR_INVALID_HANDLE);
         unsafe { lr_ldp_engine_free(e) };
     }

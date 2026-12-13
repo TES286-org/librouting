@@ -542,10 +542,17 @@ mod imp {
         let nlmsg_type = u16::from_ne_bytes([resp[4], resp[5]]);
         if nlmsg_type == NLMSG_ERROR {
             // nlmsgerr: <error:i32> at offset 16. Negative errno on
-            // failure, zero on ack. We did not set NLM_F_ACK so zero
-            // should not appear here; treat any non-zero as "no
-            // route" (the common `ENETUNREACH` / `EHOSTUNREACH`
-            // cases), any zero as a malformed reply.
+            // failure, zero on ack. The 20-byte floor covers the
+            // nlmsghdr plus the error code — a shorter reply is
+            // malformed, never a slice panic (the sibling parsers in
+            // `linux.rs` / `seg6_route.rs` use the same guard).
+            if resp.len() < 20 {
+                return KernelResolve::Unavailable;
+            }
+            // We did not set NLM_F_ACK so zero should not appear
+            // here; treat any non-zero as "no route" (the common
+            // `ENETUNREACH` / `EHOSTUNREACH` cases), any zero as a
+            // malformed reply.
             let errno = i32::from_ne_bytes([resp[16], resp[17], resp[18], resp[19]]);
             if errno == 0 {
                 return KernelResolve::Unavailable;
@@ -700,6 +707,45 @@ mod imp {
     }
     unsafe fn libc_close(fd: i32) -> i32 {
         close(fd)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// A truncated NLMSG_ERROR (16-19 bytes) reaches the errno
+        /// read; the parser must report `Unavailable`, not panic on
+        /// the `resp[16..20]` slice. Before the fix the 16-byte
+        /// header guard was the only one.
+        #[test]
+        fn short_error_reply_is_unavailable_not_a_panic() {
+            for len in 16..20 {
+                let mut buf = vec![0u8; len];
+                buf[0..4].copy_from_slice(&(len as u32).to_ne_bytes());
+                buf[4..6].copy_from_slice(&NLMSG_ERROR.to_ne_bytes());
+                assert!(
+                    matches!(
+                        parse_getroute_reply(&buf, IpAddr::V4([10, 0, 0, 9])),
+                        KernelResolve::Unavailable
+                    ),
+                    "a {len}-byte NLMSG_ERROR must be Unavailable, not a panic"
+                );
+            }
+        }
+
+        /// A well-formed NLMSG_ERROR with a negative errno maps to
+        /// `NoRoute` — the pin for the errno arm the guard protects.
+        #[test]
+        fn error_reply_with_errno_maps_to_no_route() {
+            let mut buf = vec![0u8; 20];
+            buf[0..4].copy_from_slice(&20u32.to_ne_bytes());
+            buf[4..6].copy_from_slice(&NLMSG_ERROR.to_ne_bytes());
+            buf[16..20].copy_from_slice(&(-101i32).to_ne_bytes()); // ENETUNREACH
+            assert!(matches!(
+                parse_getroute_reply(&buf, IpAddr::V4([10, 0, 0, 9])),
+                KernelResolve::NoRoute
+            ));
+        }
     }
 }
 

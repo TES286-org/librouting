@@ -758,9 +758,17 @@ pub fn decode(buf: &[u8]) -> Result<Option<(u8, RtrPdu, usize)>, RtrDecodeError>
             };
             let enc_len = u32::from_be_bytes([body[8], body[9], body[10], body[11]]) as usize;
             // 12 = header + enc_len field; then the encapsulated PDU,
-            // then the text length field and text.
+            // then the text length field and text. `checked_add`:
+            // `enc_len` is attacker-controlled and on a 32-bit target
+            // `enc_len + 4` wraps past `usize::MAX`, passes the guard
+            // and panics on the `rest[..enc_len]` slice below.
+            let Some(enc_plus_text_header) = enc_len.checked_add(4) else {
+                return Err(RtrDecodeError::BadErrorReport {
+                    reason: "encapsulated PDU length overruns the PDU",
+                });
+            };
             let rest = &body[12..];
-            if rest.len() < enc_len + 4 {
+            if rest.len() < enc_plus_text_header {
                 return Err(RtrDecodeError::BadErrorReport {
                     reason: "encapsulated PDU length overruns the PDU",
                 });

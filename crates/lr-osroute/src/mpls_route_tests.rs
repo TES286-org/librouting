@@ -400,6 +400,22 @@ fn parse_getroute_reply_error_message_is_an_error() {
     assert!(parse_getroute_reply(&buf, IpAddr::V4([10, 0, 0, 9])).is_err());
 }
 
+/// A truncated NLMSG_ERROR (16-19 bytes) reaches the errno read; the
+/// parser must return an error, not panic on the `resp[16..20]`
+/// slice. Before the fix the 16-byte header guard was the only one.
+#[test]
+fn parse_getroute_reply_short_error_reply_is_an_error_not_a_panic() {
+    for len in 16..20 {
+        let mut buf = vec![0u8; len];
+        buf[0..4].copy_from_slice(&(len as u32).to_ne_bytes());
+        buf[4..6].copy_from_slice(&NLMSG_ERROR.to_ne_bytes());
+        assert!(
+            parse_getroute_reply(&buf, IpAddr::V4([10, 0, 0, 9])).is_err(),
+            "a {len}-byte NLMSG_ERROR must be rejected, not panicking"
+        );
+    }
+}
+
 #[test]
 fn parse_getroute_reply_requires_an_oif() {
     let prefsrc = [192u8, 0, 2, 254];
