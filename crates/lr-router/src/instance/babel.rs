@@ -27,7 +27,18 @@ use lr_core::rib::{Protocol, Route, RouteKey, RouteOrigin};
 #[derive(Debug, Clone)]
 pub(super) struct PeerState {
     pub(super) neighbor: BabelNeighbor,
+    /// The router-id the neighbour last advertised through a Router-Id
+    /// TLV or an Update carrying the Router-Id flag. Kept across
+    /// packets (BIRD keeps it on the neighbour); a packet's own
+    /// Update TLVs still prefer the packet-scoped value the flag or
+    /// TLV established earlier in that same packet (RFC 8966 §4.6.9).
     pub(super) router_id: [u8; 8],
+    /// Whether `router_id` was ever established by a Router-Id TLV or
+    /// an R-flag Update — distinguishes a real zero router-id from the
+    /// `[0; 8]` initial state, so a finite-metric Update with no
+    /// router-id source anywhere is ignored (RFC 8966 §4.6.9: "if
+    /// there is no suitable TLV, then this update is ignored").
+    pub(super) router_id_seen: bool,
     pub(super) next_hop_v4: Option<IpAddr>,
     pub(super) next_hop_v6: Option<IpAddr>,
     /// Set once a Hello or IHU arrived. BIRD ignores Updates from a source
@@ -42,6 +53,7 @@ impl PeerState {
         Self {
             neighbor,
             router_id: [0; 8],
+            router_id_seen: false,
             next_hop_v4: None,
             next_hop_v6: None,
             announced: false,
@@ -88,6 +100,16 @@ pub(super) struct BabelRuntime {
     /// re-advertising our own claims) are ignored — BIRD's
     /// `babel_handle_update` guard.
     pub(super) own_router_id: Option<[u8; 8]>,
+    /// The interface's own addresses — every address bound for Babel on
+    /// the session's interface. An IHU naming a different destination
+    /// address is not for this node (RFC 8966 §4.6.6: "Conceptually, an
+    /// IHU is destined to a single neighbour") and is ignored, the way
+    /// babeld's `interface_ll_address` gate and BIRD's destination
+    /// check reject it. Empty for an embedder that never described the
+    /// interface: the runtime then accepts every IHU, preserving the
+    /// direct-embedding behaviour. Rides
+    /// [`RouterApi::set_babel_local_addresses`].
+    pub(super) locals: Vec<IpAddr>,
     /// A Route Request (RFC 8966 §3.2.6) arrived — the embedder should
     /// trigger an immediate announcement. Set by any request (wildcard
     /// or specific); drained through
@@ -166,6 +188,7 @@ impl BabelRuntime {
             rtt_cost: 0,
             nominal_rxcost: DEFAULT_RXCOST,
             own_router_id: None,
+            locals: Vec::new(),
             route_request: false,
             own_seqno_request: None,
             published: BTreeMap::new(),
@@ -279,7 +302,10 @@ impl BabelRuntime {
             self.peers.insert(peer, state);
         }
         // RFC 8966 §4.5.2 prefix-compression state — one per packet.
+        // The router-id the packet establishes (a Router-Id TLV or an
+        // R-flag Update) is the same packet-scoped state (§4.6.9).
         let mut cache = PrefixCache::default();
+        let mut packet_router_id: Option<[u8; 8]> = None;
         for tlv in &frame.body {
             match tlv.kind {
                 TlvType::Hello => {
@@ -316,6 +342,21 @@ impl BabelRuntime {
                 }
                 TlvType::Ihu => {
                     if let Some(ihu) = Ihu::decode(&tlv.value) {
+                        // RFC 8966 §4.6.6: an IHU names its destination —
+                        // on a shared medium the sender aggregates IHUs for
+                        // several neighbours into one multicast packet, and
+                        // the one addressed to another router must not
+                        // re-point OUR txcost. babeld's gate is
+                        // `AE_WILDCARD || interface_ll_address(...)`; the
+                        // wildcard (AE 0, `address == None`) applies to the
+                        // link as a whole. With no interface description
+                        // (`locals` empty — a direct embedder) every IHU is
+                        // accepted, preserving the embedding surface.
+                        if let Some(addr) = ihu.address {
+                            if !self.locals.is_empty() && !self.locals.contains(&addr) {
+                                continue;
+                            }
+                        }
                         let old_cost = self.link_cost(peer, now_ms);
                         let state = self.peers.get_mut(&peer).expect("peer inserted above");
                         match ihu.timestamp_echo {
@@ -339,10 +380,10 @@ impl BabelRuntime {
                 }
                 TlvType::RouterId => {
                     if let Some(rid) = RouterIdTlv::decode(&tlv.value) {
-                        self.peers
-                            .get_mut(&peer)
-                            .expect("peer inserted above")
-                            .router_id = rid.id;
+                        packet_router_id = Some(rid.id);
+                        let state = self.peers.get_mut(&peer).expect("peer inserted above");
+                        state.router_id = rid.id;
+                        state.router_id_seen = true;
                     }
                 }
                 TlvType::NextHop => {
@@ -359,7 +400,25 @@ impl BabelRuntime {
                 TlvType::Update => {
                     if let Some(u) = Update::decode(&tlv.value) {
                         if let Some(u) = cache.expand(&u) {
-                            self.apply_update(&u, now_ms, peer);
+                            // RFC 8966 §4.6.9, the R (Router-Id) flag:
+                            // the Update establishes a new default
+                            // router-id for itself and the subsequent
+                            // Update TLVs of the same packet — computed
+                            // from the prefix, not carried in-band.
+                            // babeld omits the Router-Id TLV and sets the
+                            // flag exactly here; without this arm a
+                            // [Router-Id TLV from A][R-flag Update from
+                            // B] packet attributed B's routes to A.
+                            if u.flags & Update::FLAG_ROUTER_ID != 0 && u.ae != 0 {
+                                if let Some(rid) = u.router_id_from_prefix() {
+                                    packet_router_id = Some(rid);
+                                    let state =
+                                        self.peers.get_mut(&peer).expect("peer inserted above");
+                                    state.router_id = rid;
+                                    state.router_id_seen = true;
+                                }
+                            }
+                            self.apply_update(&u, now_ms, peer, packet_router_id);
                         }
                     }
                 }
@@ -432,20 +491,36 @@ impl BabelRuntime {
         u: &lr_babel::message::Update,
         now_ms: u64,
         peer: IpAddr,
+        packet_rid: Option<[u8; 8]>,
     ) {
+        // RFC 8966 §4.6.9: with a finite metric the router-id of the
+        // originating node comes from the Update's own R flag (the
+        // packet-scoped `packet_rid`), else from the last Router-Id
+        // TLV or R-flag Update this neighbour sent — whichever comes
+        // last. Retractions do not need a router-id (the seqno,
+        // router-id and next hop of a retraction are unused); a
+        // finite-metric Update with no source at all is ignored.
+        let (stored_rid, router_id_seen, peer_v4_nh, peer_v6_nh, announced) =
+            match self.peers.get(&peer) {
+                Some(state) => (
+                    state.router_id,
+                    state.router_id_seen,
+                    state.next_hop_v4,
+                    state.next_hop_v6,
+                    state.announced,
+                ),
+                None => return,
+            };
+        let peer_rid = packet_rid.or(router_id_seen.then_some(stored_rid));
+        if u.metric != 0xFFFF && peer_rid.is_none() {
+            // "if there is no suitable TLV, then this update is
+            // ignored" — babeld and BIRD both reject here too.
+            return;
+        }
         // A peer re-advertising our own claims back at us: ignore (BIRD's
         // `msg->router_id == p->router_id` guard).
-        let (peer_rid, peer_v4_nh, peer_v6_nh, announced) = match self.peers.get(&peer) {
-            Some(state) => (
-                state.router_id,
-                state.next_hop_v4,
-                state.next_hop_v6,
-                state.announced,
-            ),
-            None => return,
-        };
         if let Some(own) = self.own_router_id {
-            if u.metric != 0xffff && peer_rid == own {
+            if u.metric != 0xffff && peer_rid == Some(own) {
                 return;
             }
         }
@@ -525,7 +600,11 @@ impl BabelRuntime {
         let key = lr_babel::route::RouteKey {
             destination: prefix,
             source,
-            router_id: peer_rid,
+            // The retraction path matches on (destination, source,
+            // neighbour) and never reads the router-id; the install
+            // path always carries an established one (the guard above
+            // rejected Updates without one).
+            router_id: peer_rid.unwrap_or(stored_rid),
         };
         // metric 0xFFFF (infinity) → retraction (RFC 8966 §3.5.5). The
         // route is indexed by (destination, neighbour), so retracting one

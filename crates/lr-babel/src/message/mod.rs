@@ -576,6 +576,41 @@ impl Update {
             _ => None,
         }
     }
+
+    /// The router-id the Router-Id flag (R bit) of this Update
+    /// establishes, RFC 8966 §4.6.9: the first address of the
+    /// advertised prefix, zero-padded to the address-family width.
+    /// An address of 8 or more octets yields its last 8 octets (an
+    /// IPv6 prefix); a shorter address is stored right-aligned with
+    /// zero octets in front (an IPv4 address becomes 4 zero octets
+    /// followed by itself).
+    ///
+    /// Only meaningful on an Update whose `prefix` carries the full
+    /// in-band octets — i.e. one that went through
+    /// [`PrefixCache::expand`]. AE 0 (wildcard retraction) and
+    /// unknown AEs establish nothing and return `None`.
+    pub fn router_id_from_prefix(&self) -> Option<[u8; 8]> {
+        if self.omitted != 0 {
+            return None;
+        }
+        match self.ae {
+            1 | 4 => {
+                let mut rid = [0u8; 8];
+                let n = self.prefix.len().min(4);
+                rid[4..4 + n].copy_from_slice(&self.prefix[..n]);
+                Some(rid)
+            }
+            2 | 3 => {
+                let mut addr = [0u8; 16];
+                let n = self.prefix.len().min(16);
+                addr[..n].copy_from_slice(&self.prefix[..n]);
+                let mut rid = [0u8; 8];
+                rid.copy_from_slice(&addr[8..]);
+                Some(rid)
+            }
+            _ => None,
+        }
+    }
 }
 
 /// Per-packet prefix-compression state (RFC 8966 §4.5.2): the last
