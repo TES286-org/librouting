@@ -3903,6 +3903,28 @@ fn parse_bool_line(key: &str, value: &str, lineno: usize) -> Result<bool, String
     parse_bool_key(key, value).map_err(|e| format!("line {}: {e}", lineno + 1))
 }
 
+/// The largest millisecond value that survives the ms→µs conversion
+/// into the RFC 5880 §4.1 u32-microsecond wire field.
+pub(crate) const BFD_INTERVAL_MS_MAX: u32 = 4_294_967;
+
+/// Reject a BFD timer a u32-microsecond wire field cannot carry.
+/// A `lineno` of 0 means the value came from the command line, whose
+/// diagnostics do not carry a line number.
+fn check_bfd_interval_ms(key: &str, ms: u32, lineno: usize) -> Result<(), String> {
+    if ms > BFD_INTERVAL_MS_MAX {
+        let at = if lineno == 0 {
+            String::new()
+        } else {
+            format!("line {}: ", lineno + 1)
+        };
+        return Err(format!(
+            "{at}bad {key} '{ms}' (0..={BFD_INTERVAL_MS_MAX} milliseconds; \
+             RFC 5880 encodes the interval as a u32-microsecond field)"
+        ));
+    }
+    Ok(())
+}
+
 /// Parse a numeric configuration value, failing closed on a typo: the
 /// silent `unwrap_or(default)` predecessor turned `hold_time = "9O"`
 /// into 90 without a word, and a typo'd `max_prefixes` into *no limit
@@ -4923,10 +4945,18 @@ pub(crate) fn apply_config_key(
             cfg.bfd_multihop = parse_bool_line("bgp.bfd_multihop", value, lineno)?
         }
         "bgp.bfd_min_tx_ms" => {
-            cfg.bfd_min_tx_ms = parse_num_line("bgp.bfd_min_tx_ms", value, lineno)?;
+            let ms: u32 = parse_num_line("bgp.bfd_min_tx_ms", value, lineno)?;
+            // RFC 5880 §4.1 encodes the interval as u32 microseconds,
+            // so a millisecond value above ~4_294_967 cannot reach the
+            // wire. Reject it at the source — the alternative used to
+            // be a silent wrap that scheduled a transmit storm.
+            check_bfd_interval_ms("bgp.bfd_min_tx_ms", ms, lineno)?;
+            cfg.bfd_min_tx_ms = ms;
         }
         "bgp.bfd_min_rx_ms" => {
-            cfg.bfd_min_rx_ms = parse_num_line("bgp.bfd_min_rx_ms", value, lineno)?;
+            let ms: u32 = parse_num_line("bgp.bfd_min_rx_ms", value, lineno)?;
+            check_bfd_interval_ms("bgp.bfd_min_rx_ms", ms, lineno)?;
+            cfg.bfd_min_rx_ms = ms;
         }
         "bgp.bfd_multiplier" => {
             cfg.bfd_multiplier = parse_num_line("bgp.bfd_multiplier", value, lineno)?;
@@ -7623,11 +7653,21 @@ pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
                 i += 1;
             }
             "--bfd-min-tx-ms" if i + 1 < args.len() => {
-                cfg.bfd_min_tx_ms = cli_num("--bfd-min-tx-ms", &args[i + 1])?;
+                let ms: u32 = cli_num("--bfd-min-tx-ms", &args[i + 1])?;
+                check_bfd_interval_ms("--bfd-min-tx-ms", ms, 0).map_err(|e| {
+                    eprintln!("{e}");
+                    ExitCode::from(2)
+                })?;
+                cfg.bfd_min_tx_ms = ms;
                 i += 2;
             }
             "--bfd-min-rx-ms" if i + 1 < args.len() => {
-                cfg.bfd_min_rx_ms = cli_num("--bfd-min-rx-ms", &args[i + 1])?;
+                let ms: u32 = cli_num("--bfd-min-rx-ms", &args[i + 1])?;
+                check_bfd_interval_ms("--bfd-min-rx-ms", ms, 0).map_err(|e| {
+                    eprintln!("{e}");
+                    ExitCode::from(2)
+                })?;
+                cfg.bfd_min_rx_ms = ms;
                 i += 2;
             }
             "--bfd-multiplier" if i + 1 < args.len() => {

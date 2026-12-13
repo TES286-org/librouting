@@ -439,6 +439,26 @@ fn bfd_globals_and_peer_overrides_parse() {
     assert!(cfg.effective_bfd_multihop(&cfg.peers[1]));
 }
 
+/// RFC 5880 §4.1 encodes the BFD intervals as u32 *microseconds*, so a
+/// millisecond value above 4_294_967 cannot reach the wire. The load
+/// rejects it naming the key — the predecessor silently wrapped the
+/// u32 `ms * 1000` and armed a continuous transmit storm for a value
+/// only ~70 minutes large.
+#[test]
+fn bfd_interval_above_the_wire_field_is_rejected() {
+    for key in ["bfd_min_tx_ms", "bfd_min_rx_ms"] {
+        let mut cfg = DaemonConfig::with_defaults();
+        let err = parse_toml_subset(&format!("[bgp]\n{key} = 4294968\n"), &mut cfg).unwrap_err();
+        assert!(
+            err.contains("bad") && err.contains(key) && err.contains("4294967"),
+            "{key}: {err}"
+        );
+        // The largest representable value loads.
+        let mut cfg = DaemonConfig::with_defaults();
+        parse_toml_subset(&format!("[bgp]\n{key} = 4294967\n"), &mut cfg).unwrap();
+    }
+}
+
 #[test]
 fn bfd_defaults_inherit_from_globals() {
     let mut cfg = DaemonConfig::with_defaults();

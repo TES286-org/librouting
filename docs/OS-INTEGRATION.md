@@ -83,7 +83,10 @@ never matches a blackhole row.
 becomes the kernel's `RTPROT_*` value (`RTPROT_BGP`, `RTPROT_OSPF`,
 `RTPROT_BABEL`, `RTPROT_STATIC`), which is what `ip route show` prints as
 the route's origin. Dumps map that field back to `lr_core::rib::Protocol`
-so administrative-distance comparison works.
+so administrative-distance comparison works; the kernel carries one OSPF
+tag for both variants, so an OSPFv3 route read from the kernel reports
+`Ospfv2` (the protocol field is informational — both variants share the
+OSPF admin distance).
 
 ## BSD and macOS — `route(4)` socket (`bsd.rs`)
 

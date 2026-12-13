@@ -135,6 +135,40 @@ rejected line that is still missing its newline is drained up to and
 including that newline, so the tail of the rejected line cannot run as
 the next command.
 
+### Fixed — OSPF routes install with the kernel's OSPF tag (issue
+#101)
+
+The Linux route-protocol constant claimed 10 for OSPF from a
+misread uapi header — 10 is `RTPROT_MRT` (Merit MRT); OSPF is 188,
+in `include/uapi/linux/rtnetlink.h` since 4.20 and the tag FRR's
+ospfd/ospf6d install with. Every OSPF route lr put in the kernel
+was therefore labelled `proto mrt` in `ip route` output, and a dump
+read it back as `Other(10)` — no OSPF attribution and
+administrative-distance 200 instead of the documented round trip.
+The tag is now 188 and the dump parser maps `RTPROT_OSPF` (as
+`Ospfv2` — the kernel tag does not distinguish v2 from v3) and
+`RTPROT_BABEL` (as `Babel`) back into `Protocol`, which
+`OS-INTEGRATION.md` promises. A round-trip test pins every tag
+`rtprot()` emits to its dumped `Protocol`.
+
+### Fixed — two interval products left their u32 range (issue #101)
+
+Both products carried the same failure mode: a legal-looking
+configuration value multiplied past `u32::MAX`, panicking the debug
+build and wrapping the release build. Babel's update interval is
+three times the hello interval (RFC 8966 §A.2); `3 * hello` in u32
+wrapped for any hello above ~1.4e9 ms, collapsing the announce loop
+into a continuous stream — the derivation now multiplies in the u64
+the engine already keeps. BFD's transmit/receive intervals convert
+milliseconds to the RFC 5880 §4.1 u32-*microsecond* wire field;
+`ms * 1000` in u32 wrapped for anything above 4_294_967 ms into a
+~0 interval (a transmit storm). The conversion now saturates at the
+largest interval the wire field can name, and the configuration
+layer rejects a value that large up front — the DSL, the per-key
+line and the `--bfd-min-tx-ms` / `--bfd-min-rx-ms` flags all fail
+the load with a range error naming the key, matching the
+`max_prefix_threshold` posture.
+
 ### Fixed — the nightly VM harness boots the amd64v3 runner image
 (issue #101)
 

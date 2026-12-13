@@ -265,10 +265,11 @@ key name may carry different units in different sections
   (OSPF — hello/dead intervals are seconds per RFC 2328),
   `keepalive_time`, `link_hold_time`, `targeted_hold_time`,
   `decay_interval_s`.
-- **Milliseconds** (`ms` ×1, `s` ×1000): `bfd_min_rx_ms`, `bfd_min_tx_ms`,
-  `gr_reconnect_ms`, `gr_recovery_ms`, `hello_interval_ms`,
-  `update_interval_ms`, and the `hello_interval` / `update_interval`
-  aliases inside `babel interface` blocks.
+- **Milliseconds** (`ms` ×1, `s` ×1000): `bfd_min_rx_ms`, `bfd_min_tx_ms`
+  (both capped at `4294967` — RFC 5880 encodes the intervals as a
+  u32-microsecond field), `gr_reconnect_ms`, `gr_recovery_ms`,
+  `hello_interval_ms`, `update_interval_ms`, and the `hello_interval` /
+  `update_interval` aliases inside `babel interface` blocks.
 - **Microseconds** (`us` ×1, `ms` ×1000): `rtt_min`, `rtt_max` (Babel RTT,
   RFC 8966 §3.4.2).
 - **Scale** (`k` ×1000, `M` ×1_000_000): `max_prefixes`,

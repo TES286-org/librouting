@@ -154,6 +154,18 @@ enum BfdCommand {
     },
 }
 
+/// RFC 5880 §4.1 encodes the transmit/receive intervals as u32
+/// *microseconds*. A millisecond value whose product cannot fit that
+/// field saturates at the largest representable interval — never at
+/// ~0, which is where the previous u32 `ms * 1000` wrapped for
+/// anything above ~4_294_967 ms and turned a typo'd config into a
+/// transmit storm. The config layer rejects values this large with a
+/// range error naming the key; this is the defence in depth for the
+/// non-config callers.
+fn ms_to_us_interval(ms: u32) -> u32 {
+    (u64::from(ms.max(1)) * 1000).min(u64::from(u32::MAX)) as u32
+}
+
 /// Loop-side effects of a command the caller must run: registering a
 /// freshly bound rx socket with mio, or deregistering an emptied one.
 /// The Windows loop ignores both (its poll walks the slot table).
@@ -305,8 +317,8 @@ impl SupervisorState {
         };
         let cfg = BfdConfig {
             detect_mult: self.detect_mult.max(1),
-            desired_min_tx_interval: self.min_tx_ms.max(1) * 1000,
-            required_min_rx_interval: self.min_rx_ms.max(1) * 1000,
+            desired_min_tx_interval: ms_to_us_interval(self.min_tx_ms),
+            required_min_rx_interval: ms_to_us_interval(self.min_rx_ms),
             required_min_echo_interval: 0,
             // RFC 5881 §3: single-hop sessions are Active on both
             // sides; multihop runs fine with one Active side too.
@@ -388,8 +400,8 @@ impl SupervisorState {
         for p in self.peers.iter_mut() {
             let evs = p.session.update_timers(
                 now,
-                min_tx_ms.max(1) * 1000,
-                min_rx_ms.max(1) * 1000,
+                ms_to_us_interval(min_tx_ms),
+                ms_to_us_interval(min_rx_ms),
                 detect_mult,
             );
             apply_events(p, evs);
@@ -1053,6 +1065,24 @@ fn flush_peer(p: &mut BfdPeer) {
 #[cfg(all(test, target_family = "unix"))]
 mod tests {
     use super::*;
+
+    /// RFC 5880 §4.1's u32-microsecond conversion: the usual
+    /// millisecond values multiply through exactly, a zero floor at
+    /// one millisecond, and an unrepresentable value saturates at
+    /// the largest interval the wire field can name — never at ~0,
+    /// where the previous u32 `ms * 1000` wrapped for anything above
+    /// 4_294_967 ms and armed a continuous transmit storm.
+    #[test]
+    fn ms_to_us_interval_multiplies_floors_and_saturates() {
+        assert_eq!(ms_to_us_interval(100), 100_000);
+        assert_eq!(ms_to_us_interval(1), 1_000);
+        assert_eq!(ms_to_us_interval(0), 1_000);
+        assert_eq!(ms_to_us_interval(4_294_967), 4_294_967_000);
+        // The wire field's ceiling: a value beyond it saturates
+        // instead of wrapping.
+        assert_eq!(ms_to_us_interval(u32::MAX), u32::MAX);
+        assert_eq!(ms_to_us_interval(4_294_968), u32::MAX);
+    }
 
     /// `token_to_rx_index` is the demux the event loop runs on every
     /// readable event. The WAKER token (usize::MAX) and the reserved

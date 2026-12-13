@@ -3755,3 +3755,30 @@ mod next_hop_policy_wiring_tests {
             .any(|w| w.contains("unknown peer key 'next_hop'")));
     }
 }
+
+/// The RFC 8966 §A.2 update-interval derivation: three times the
+/// hello interval, in the u64 the engine keeps.
+mod babel_interval_tests {
+    use super::*;
+
+    /// RFC 8966 §A.2 derives the update interval from the hello
+    /// interval when the operator does not spell one: three times the
+    /// hello. The product belongs to the u64 the engine keeps — the
+    /// u32 predecessor panicked in a debug build for a hello above
+    /// 1_431_655_766 ms and wrapped to ~0 ms in a release build,
+    /// collapsing the announce loop into a continuous stream.
+    #[test]
+    fn babel_update_interval_derivation_does_not_wrap() {
+        assert_eq!(babel_update_interval_ms(1_000, None), 3_000);
+        assert_eq!(babel_update_interval_ms(1_000, Some(5_000)), 5_000);
+        // The derivation is pure: the config layer already rejects a
+        // zero hello (RFC 8966 §A.2), so the helper stays arithmetic
+        // only.
+        assert_eq!(babel_update_interval_ms(0, None), 0);
+        // The maximal hello multiplies through instead of wrapping.
+        assert_eq!(
+            babel_update_interval_ms(u32::MAX, None),
+            3 * u64::from(u32::MAX)
+        );
+    }
+}

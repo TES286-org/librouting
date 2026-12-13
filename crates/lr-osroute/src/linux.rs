@@ -105,9 +105,10 @@ const RTPROT_STATIC: u8 = 4;
 // RTPROT_BGP is 186 in uapi/linux/rtnetlink.h (14 is RTPROT_XORP). FRR
 // also uses 186, so routes installed here display as "bgp" in `ip route`.
 const RTPROT_BGP: u8 = 186;
-// uapi/linux/rtnetlink.h: 10 = RTPROT_OSPF (ospfd), 42 = RTPROT_BABEL
-// (babeld — in the kernel headers since 4.12).
-const RTPROT_OSPF: u8 = 10;
+// uapi/linux/rtnetlink.h: 10 is RTPROT_MRT, 188 is RTPROT_OSPF (in the
+// uapi headers since 4.20; FRR also installs with 188), 42 is
+// RTPROT_BABEL (babeld — in the kernel headers since 4.12).
+const RTPROT_OSPF: u8 = 188;
 const RTPROT_BABEL: u8 = 42;
 
 /// Map the library's route origin to the kernel `RTPROT_*` tag — what
@@ -964,6 +965,11 @@ fn parse_route_message(buf: &[u8]) -> Option<KernelRoute> {
         RTPROT_KERNEL => Protocol::Connected,
         RTPROT_STATIC => Protocol::Static,
         RTPROT_BGP => Protocol::Bgp,
+        // The kernel tag does not distinguish OSPFv2 from OSPFv3 — one
+        // value, one OSPF admin distance — so both read back as the v2
+        // variant, the same reduction FRR's zebra makes on a kernel dump.
+        RTPROT_OSPF => Protocol::Ospfv2,
+        RTPROT_BABEL => Protocol::Babel,
         _ => Protocol::Other(rtm_protocol as u16),
     };
     Some(KernelRoute {
@@ -1244,7 +1250,10 @@ mod tests {
         let routes = parse_dump_response(&buf).unwrap();
         assert_eq!(routes.len(), 1);
         assert_eq!(routes[0].next_hop, Some(nh));
-        assert_eq!(routes[0].protocol, Protocol::Other(u16::from(RTPROT_BABEL)));
+        // The tag round-trips as Babel now that the parse side maps it
+        // (before, a babel-tagged row read back as `Other(42)` with
+        // admin distance 200).
+        assert_eq!(routes[0].protocol, Protocol::Babel);
     }
 
     /// `RTM_GETROUTE` for an IPv4 next hop behind an IPv6 underlay
@@ -1330,6 +1339,43 @@ mod tests {
     fn rtprot_bgp_is_186() {
         assert_eq!(RTPROT_BGP, 186);
         assert_ne!(RTPROT_BGP, 14); // 14 = RTPROT_XORP
+    }
+
+    /// RTPROT_OSPF is 188 in uapi/linux/rtnetlink.h — 10 is RTPROT_MRT.
+    /// The original constant used 10 from a misread header, so every
+    /// OSPF install left the building tagged as Merit MRT and
+    /// `ip route` printed `proto mrt` on the operator's FIB.
+    #[test]
+    fn rtprot_ospf_is_188_not_mrt_10() {
+        assert_eq!(RTPROT_OSPF, 188);
+        assert_ne!(RTPROT_OSPF, 10); // 10 = RTPROT_MRT
+    }
+
+    /// Every tag `rtprot()` emits must map back to a Protocol on the
+    /// dump side, or an installed route read from the kernel loses
+    /// its origin (and with it the documented admin-distance
+    /// comparison).
+    #[test]
+    fn protocol_tags_round_trip_through_a_dump() {
+        // (install-side Protocol, emitted tag, expected dump-side
+        // Protocol). OSPFv2 and OSPFv3 share one kernel tag, so the
+        // dump side cannot distinguish them — one tag, one OSPF
+        // admin distance.
+        let cases = [
+            (Protocol::Bgp, RTPROT_BGP, Protocol::Bgp),
+            (Protocol::Ospfv2, RTPROT_OSPF, Protocol::Ospfv2),
+            (Protocol::Ospfv3, RTPROT_OSPF, Protocol::Ospfv2),
+            (Protocol::Babel, RTPROT_BABEL, Protocol::Babel),
+            (Protocol::Static, RTPROT_STATIC, Protocol::Static),
+        ];
+        for (install, tag, read_back) in cases {
+            assert_eq!(rtprot(install), tag, "install side");
+            let mut buf = route_msg(tag);
+            buf.extend_from_slice(&nlmsg(NLMSG_DONE, &[]));
+            let routes = parse_dump_response(&buf).unwrap();
+            assert_eq!(routes.len(), 1, "tag {tag}");
+            assert_eq!(routes[0].protocol, read_back, "tag {tag}");
+        }
     }
 
     #[test]
