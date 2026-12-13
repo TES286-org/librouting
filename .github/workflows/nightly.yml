@@ -207,6 +207,18 @@ jobs:
   # the kernel-gated interop scripts (tcp_ao.sh, mpls_lsp.sh, ldp.sh,
   # ospf.sh, bgp_kernel_install.sh, bgp_transit.sh) inside it as root —
   # the same path restricted environments use.
+  #
+  # The guest userland is copied from the runner, so the guest CPU must
+  # cover the runner's build baseline: the ubuntu-26.04 image builds its
+  # userland for x86-64-v3 (Ubuntu's amd64v3, AVX2 unconditionally), and
+  # QEMU's default qemu64 CPU model has no AVX — the guest died with
+  # SIGILL before the first /init line ("Attempted to kill init!").
+  # run_vm.sh therefore passes `-cpu max` (everything the accelerator
+  # can emulate; AVX2 under TCG needs QEMU 7.2+). pack_cpio.py additionally
+  # dedups identical files into newc hardlink groups — the runner's
+  # single-binary coreutils otherwise pack ~40 copies of one ~11 MiB
+  # multi-call binary into a ~370 MiB initramfs that exceeds the 1 GiB
+  # guest during unpack.
   vm-kernel-gated:
     name: VM harness (kernel-gated interop, QEMU)
     runs-on: ubuntu-latest

@@ -7,9 +7,26 @@ format the Linux kernel expects for an initramfs. Equivalent to
 ordering (sorted, depth-first). Used by tests/vm/build_initramfs.sh to
 build the kernel-gated interop VM image.
 
+Identical regular files share one archive inode and are emitted as
+newc hardlink entries: every entry of a group carries the same
+(devmajor, devminor, ino), the group's size in `nlink`, and the group's
+attributes (mode, uid, gid, mtime of its first member); only the first
+entry carries the data, the rest carry size 0. The kernel's initramfs
+extractor (`maybe_link()` in init/initramfs.c) links the later names to
+the first file instead of writing the data again, so a thousand
+identical files cost one payload. Without this, the guest userland of a
+single-binary-coreutils distro — Ubuntu ships /usr/bin/cat, ls, … as
+hardlinks to one ~11 MiB multi-call binary — packs into ~40 copies and
+a >350 MiB initramfs a 1 GiB guest cannot unpack. Dedup is by content
+(SHA-256), so it also applies when the source tree carries the
+duplicates as separate inodes. The shared-attribute rule matches cpio
+hardlink semantics (the creating entry's attributes stick to the shared
+inode); in this harness every duplicate is an 0755 root:root binary.
+
 Usage: pack_cpio.py <src_root> <out.cpio>
 """
 
+import hashlib
 import os
 import sys
 
@@ -25,18 +42,19 @@ def pad_to(buf: bytes, align: int = 4) -> bytes:
 
 def entry(name: str, mode: int, uid=0, gid=0, nlink=1, mtime=0, data=b"",
           devmajor=0, devminor=0, rdevmajor=0, rdevminor=0,
-          filesize=None, ino=[0]) -> bytes:
+          filesize=None, ino=0) -> bytes:
     """One newc header + name + data, 4-byte aligned throughout.
 
     namesize includes the trailing NUL (the kernel parser relies on it).
+    `ino` and `nlink` encode hardlink groups: entries sharing
+    (devmajor, devminor, ino) are linked, with the data attached once.
     """
-    ino[0] = (ino[0] % 0x3FFFFFFF) + 1
     if filesize is None:
         filesize = len(data)
     names = name.encode()
     hdr = (
         MAGIC
-        + b"%08X" % ino[0]
+        + b"%08X" % ino
         + b"%08X" % mode
         + b"%08X" % uid
         + b"%08X" % gid
@@ -77,8 +95,21 @@ def walk(root: str):
 
 def main() -> None:
     src, outp = sys.argv[1], sys.argv[2]
+    files = list(walk(src))
+
+    # First pass: group regular files by content, count the members of
+    # every group so each entry can carry the group's nlink up front.
+    group_members = {}
+    for _name, st, data in files:
+        if st is None or (st.st_mode & 0o170000) != 0o100000:
+            continue  # dirs and symlinks are never deduplicated
+        key = hashlib.sha256(data).digest()
+        group_members[key] = group_members.get(key, 0) + 1
+
     out = bytearray()
-    for name, st, data in walk(src):
+    ino = 0
+    seen = {}  # content key -> (ino, mode, mtime) of the group
+    for name, st, data in files:
         if st is None:
             out += entry(name, mode=0o040755)
             continue
@@ -86,12 +117,28 @@ def main() -> None:
         ftype = st.st_mode & 0o170000
         if ftype == 0o120000:  # symlink: body is the target path
             target = os.readlink(os.path.join(src, name[2:])).encode()
+            ino = (ino % 0x3FFFFFFF) + 1
             out += entry(name, mode=0o120000 | perm, filesize=len(target),
-                         data=target)
+                         data=target, ino=ino)
         elif ftype == 0o040000:  # directory
             out += entry(name, mode=0o040000 | perm, nlink=2)
         else:  # regular file
-            out += entry(name, mode=0o100000 | perm, data=data)
+            key = hashlib.sha256(data).digest()
+            nlink = group_members[key]
+            if key in seen:
+                # A duplicate: reuse the group's inode and attributes,
+                # carry no data. The extractor hardlinks it to the
+                # group's first file.
+                gino, gmode, gmtime = seen[key]
+                out += entry(name, mode=gmode,
+                             nlink=nlink, mtime=gmtime, data=b"",
+                             filesize=0, ino=gino)
+            else:
+                ino = (ino % 0x3FFFFFFF) + 1
+                seen[key] = (ino, 0o100000 | perm, int(st.st_mtime))
+                out += entry(name, mode=0o100000 | perm,
+                             nlink=nlink, mtime=int(st.st_mtime),
+                             data=data, ino=ino)
     out += entry("TRAILER!!!", mode=0)
     out += NUL * ((512 - len(out) % 512) % 512)
     with open(outp, "wb") as fh:
