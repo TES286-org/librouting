@@ -398,7 +398,8 @@ fn to_ipv6_string(b: &[u8; 16]) -> String {
 }
 
 /// A network prefix: address + prefix length. The host bits may or may not be
-/// zeroed — callers normalize via [`Prefix::network`].
+/// zeroed — callers normalize via [`Prefix::normalized`] (or
+/// [`Prefix::network`] when the bare network address is what they need).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Prefix {
     pub addr: IpAddr,
@@ -479,6 +480,18 @@ impl Prefix {
                 }
                 IpAddr::V6(n)
             }
+        }
+    }
+
+    /// The canonical form: `self` with the address bits past
+    /// `prefix_len` cleared. Two spellings of the same network —
+    /// `10.0.1.0/23` and the non-canonical `10.0.1.1/23` — normalize
+    /// to equal values, so a table keyed on the result cannot hold
+    /// both. Idempotent: an already-canonical prefix maps to itself.
+    pub fn normalized(self) -> Self {
+        Self {
+            addr: self.network(),
+            prefix_len: self.prefix_len,
         }
     }
 
@@ -774,6 +787,47 @@ mod tests {
         let p: Prefix = "192.168.1.5/24".parse().unwrap();
         let n = p.network();
         assert_eq!(n.to_string(), "192.168.1.0");
+    }
+
+    /// `Prefix::normalized` is the key-canonicalizing form: two
+    /// spellings of one network must be equal after normalization, so
+    /// tables keyed on the result cannot hold both spellings.
+    #[test]
+    fn normalized_collapses_host_bit_spellings() {
+        let a = Prefix::new_v4([10, 0, 0, 0], 23);
+        let b = Prefix::new_v4([10, 0, 1, 255], 23);
+        assert_ne!(a, b, "fixtures must be distinct before normalizing");
+        assert_eq!(a.normalized(), b.normalized());
+        assert_eq!(
+            a.normalized(),
+            a,
+            "already-canonical prefix is a fixed point"
+        );
+
+        let v6 = Prefix::new_v6(
+            [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 9],
+            64,
+        )
+        .normalized();
+        assert_eq!(
+            v6,
+            Prefix::new_v6(
+                [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                64
+            )
+        );
+    }
+
+    /// A zero-length prefix covers every address, so every host bit is
+    /// a trailing bit: normalization yields the all-zeroes address.
+    #[test]
+    fn normalized_zero_length_prefix_is_all_zeroes() {
+        let p = Prefix::new_v4([192, 0, 2, 9], 0).normalized();
+        assert_eq!(p, Prefix::new_v4([0, 0, 0, 0], 0));
+        assert_eq!(
+            Prefix::new_v6([0x20, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], 0).normalized(),
+            Prefix::new_v6([0; 16], 0)
+        );
     }
 
     /// Regression for a bug discovered by the `prefix_network_is_contained`
