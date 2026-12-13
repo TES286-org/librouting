@@ -136,6 +136,14 @@ verdict order, and the fail-closed set-error path is unchanged.
 ### Fixed — the peer-health import path no longer deep-clones the
 peer's advertised prefix set on every UPDATE (issue #101)
 
+BREAKING CHANGE (Rust surface, per the pre-2.0 semver debt the
+`api-surface` job tracks; the C ABI is untouched — the `abi-freeze`
+job still passes): `lr_peer_health::SessionState`'s two set fields
+(`stale`, `prefixes`) moved behind `Arc` — `Arc<StaleSet>` and
+`Arc<BTreeSet<Prefix>>`. Reading through the shared methods
+(`PeerHealthTable::prefix_count` / `is_stale`, the session snapshot)
+is source-compatible for callers that never held the bare collections.
+
 The peer-health state machine runs on every UPDATE and every withdraw
 an embedder accounts, and it snapshots the whole session before it
 transitions it. That snapshot was a deep clone of the SessionState —
