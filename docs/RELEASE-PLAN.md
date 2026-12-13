@@ -93,17 +93,26 @@ is a defect.
 
 The CI matrix in `.github/workflows/ci.yml` must cover:
 
-- **Linux** (Ubuntu LTS, 22.04 and the latest LTS in flight) — the full interop
-  suite + kernel-gated tests.
-- **macOS** (Apple Silicon, `macos-14`) — `cargo build --workspace`,
+- **Linux** (x86_64, `ubuntu-latest`) — the full interop suite +
+  kernel-gated tests.
+- **Linux** (ARM64, aarch64) — covered two ways: the `cross` matrix
+  job cross-builds `aarch64-unknown-linux-gnu` on every push, and the
+  `arm-native` job runs `cargo nextest`, doctests and per-arch clippy
+  natively on GitHub's first-party `ubuntu-24.04-arm` runner. Both are
+  release-blocking; the runner label needs no third-party App, so it
+  is always available.
+- **macOS** (Apple Silicon, `macos-latest`) — `cargo build --workspace`,
   `cargo test --workspace`, `cargo clippy -D warnings`. The native job is Apple
   Silicon only. Intel macOS is covered by the `cross-macos-intel` job, which
   cross-compiles `x86_64-apple-darwin` from the Apple Silicon runner (GitHub
   Actions retired the Intel `macos-13` runner pool, and the `lr-osroute` BSD
   backend is shared between Intel and Apple Silicon macOS, so a cross-build
   covers the Intel path).
-- **Windows** (x86_64, MSVC toolchain) — `cargo build --workspace`,
-  `cargo test --workspace`, `cargo clippy -D warnings`.
+- **Windows** (x86_64 MSVC and ARM64 MSVC) — `cargo build --workspace`,
+  `cargo test --workspace`, `cargo clippy -D warnings`: the
+  `cross-platform` matrix entry on `windows-latest` covers x86_64, and
+  the `windows-arm-native` job covers the `windows-11-arm` runner
+  (plus the two lr-vs-lr loopback labs).
 - **RISC-V** (`riscv64gc`, Linux) — covered two ways: the `cross` matrix
   job cross-builds `riscv64gc-unknown-linux-gnu` on every push (always
   available, no third-party runner required), and the `riscv-native`
@@ -129,10 +138,10 @@ The CI matrix in `.github/workflows/ci.yml` must cover:
   matrix; the wire-codec byte-order discipline is mechanically
   verified on real hardware every night.
 
-All five must be green on `main` at the cut commit (the RISC-V native
-job is exempt when the RISE App is not installed; the nightly
-`ibm-pz-native` matrix entries are exempt when no Power-Z runner is
-enabled on the repository).
+Every entry above must be green on `main` at the cut commit (the
+RISC-V native job is exempt when the RISE App is not installed; the
+nightly `ibm-pz-native` matrix entries are exempt when no Power-Z
+runner is enabled on the repository).
 
 ### 2.5. ABI version pinned
 
@@ -192,7 +201,7 @@ One PR performs the cut:
 | 2.1 RFC coverage | The capability tables in [`STATUS.md`](STATUS.md) |
 | 2.2 Cross-vendor interop | The `interop` and `interop-auth` jobs in `.github/workflows/ci.yml` |
 | 2.3 Wire-level parity | `tests/interop/parity.sh`, run by the `interop` job |
-| 2.4 Cross-platform build and test | The `lint`, `unit-tests`, `cross`, `cross-macos-intel`, `cross-platform`, `riscv-native`, `msrv` and `coverage` jobs in ci.yml, plus the nightly `ibm-pz-native` job |
+| 2.4 Cross-platform build and test | The `lint`, `unit-tests`, `cross`, `cross-macos-intel`, `cross-platform`, `riscv-native`, `arm-native`, `windows-arm-native`, `msrv` and `coverage` jobs in ci.yml, plus the nightly `ibm-pz-native` job |
 | 2.5 ABI version pinned | The `abi-freeze` job |
 | 2.6 Documentation set | `tests/lint_docs.sh` and `tests/lint_interop_doc.sh`, run by the `lint` job |
 | 2.7 The cut PR | The `publish-release` job in `.github/workflows/release.yml` |
@@ -243,16 +252,21 @@ git push origin vX.Y.Z
 
 The tag push triggers `.github/workflows/release.yml`:
 
-1. **Build matrix** — Linux x86_64, Linux RISC-V (`riscv64gc`, native
-   build on the RISE Project's `ubuntu-24.04-riscv` runner),
-   macOS Intel, macOS Apple Silicon, Windows x86_64. Each builds the
-   workspace in release mode and stages the platform's shared library,
+1. **Build matrix** — Linux x86_64, Linux ARM64 (aarch64, native
+   build on GitHub's `ubuntu-24.04-arm` runner), Linux RISC-V
+   (`riscv64gc`, native build on the RISE Project's
+   `ubuntu-24.04-riscv` runner), macOS Intel, macOS Apple Silicon,
+   Windows x86_64, Windows ARM64 (native build on GitHub's
+   `windows-11-arm` runner). Each entry builds the workspace in
+   release mode and stages the platform's shared library,
    the static archive (where the toolchain emits one), the C and C++
    headers, and the `lr`, `lr-daemon` and `lrctl` binaries into a
    tarball (or `.zip` on Windows). The RISC-V entry requires the RISE
    RISC-V Runners GitHub App to be installed on the repository; without
    it, the entry fails with "no runner found" and the cut proceeds only
-   after the App is installed or the entry is removed.
+   after the App is installed or the entry is removed. The ARM64
+   entries need no App — GitHub hosts the runners for public
+   repositories.
 2. **SBOM generation** — runs `cargo cyclonedx --describe binaries
    --all-features --spec-version 1.5` and emits one CycloneDX 1.5
    JSON SBOM per shipped binary target (`lr`, `lr-daemon`, `lrctl`,

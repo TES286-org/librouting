@@ -17,6 +17,31 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Added — native ARM64 checks and release artifacts (GitHub-hosted
+ARM runners)
+
+The aarch64-unknown-linux-gnu target was only ever cross-compiled
+(the `cross` matrix job link-checks it on every push), and
+aarch64-pc-windows-msvc had no coverage at all. GitHub hosts
+first-party ARM runners for public repositories, so both targets now
+build and test natively on every push: the `arm-native` job on the
+`ubuntu-24.04-arm` label (per-arch clippy, workspace build, nextest,
+doctests and the two lr-vs-lr loopback labs — the same coverage
+shape as `riscv-native`) and the `windows-arm-native` job on the
+`windows-11-arm` label (the same native-test pair plus the two
+loopback labs via Git Bash). Neither label needs a third-party
+GitHub App, unlike the RISE and Power-Z runners, so both jobs are
+merge gates rather than best-effort signals. cargo-nextest ships
+prebuilt binaries for both targets, so its install step stays a
+download. The release matrix gains the two matching archives,
+`librouting-linux-aarch64.tar.gz` and
+`librouting-windows-aarch64.zip`, built natively on the same runners;
+an ARM64 embedder previously had no prebuilt `lr-ffi` library to link
+against. The platform documents (`docs/RELEASE-PLAN.md` §2.4/§3.2,
+`docs/ROADMAP.md`, `docs/STATUS.md`, `docs/INTEROP.md`) describe the
+new coverage, and the stale `macos-14` runner label and two hard job
+counts they carried are corrected in the same pass.
+
 ### Fixed — the BMP collector drops root before parsing router feeds
 (issue #101)
 
