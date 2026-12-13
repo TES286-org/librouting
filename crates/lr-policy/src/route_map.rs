@@ -39,11 +39,20 @@ impl RouteMap {
     /// that cannot execute it sees the route rejected (and a
     /// `tracing::warn!` line in the daemon's log stream) instead of
     /// slipping past the policy.
+    ///
+    /// A deny verdict is returned before any set action of the same
+    /// entry runs — FRR's route-map semantics: a deny sequence never
+    /// mutates the route, so a consumer that reuses the route after a
+    /// rejection (an Adj-RIB-In snapshot, a BMP export) never observes
+    /// a policy's edits on a route the map refused.
     pub fn evaluate(&self, route: &mut Route, resolver: &dyn MatchResolver) -> Option<bool> {
         for e in &self.entries {
             let all_match = e.matches.iter().all(|m| evaluate_match(m, route, resolver));
             if !all_match {
                 continue;
+            }
+            if e.verdict == Some(false) {
+                return Some(false);
             }
             for s in &e.sets {
                 if let Err(err) = apply_set_checked(s, route) {
@@ -127,6 +136,28 @@ mod tests {
         let mut r = route();
         let v = map.evaluate(&mut r, &DummyResolver);
         assert_eq!(v, Some(false));
+    }
+
+    /// FRR route-map semantics: a deny sequence's verdict is decided
+    /// before its set actions — a rejected route never carries the
+    /// policy's edits. The sets used to run first, so a consumer that
+    /// reused the route after the rejection (an Adj-RIB-In snapshot, a
+    /// BMP export) observed a mutated route the map had refused.
+    #[test]
+    fn deny_sequence_never_applies_its_sets() {
+        let mut map = RouteMap::new();
+        map.push(RouteMapEntry {
+            matches: vec![],
+            sets: vec![SetAction::SetMetric(50), SetAction::SetTag(7)],
+            verdict: Some(false),
+        });
+        let mut r = route();
+        assert_eq!(map.evaluate(&mut r, &DummyResolver), Some(false));
+        assert_eq!(
+            r.preference.metric, 100,
+            "the metric the route arrived with"
+        );
+        assert_eq!(r.tag, None, "no tag edit on a denied route");
     }
 
     #[test]
