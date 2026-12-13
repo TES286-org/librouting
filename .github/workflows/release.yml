@@ -33,6 +33,21 @@ jobs:
             lr_bin: lr
             lrd_bin: lr-daemon
             lrctl_bin: lrctl
+          # Linux ARM64 (aarch64): native build on GitHub's first-party
+          # ARM64 runner (ubuntu-24.04-arm). A native build is preferred
+          # over cross-compiling from x86_64 for release artifacts, the
+          # same reasoning as the RISC-V entry below — the arm-native CI
+          # job proves the native build works end-to-end on every push,
+          # and GitHub hosts the runner label for public repositories
+          # with no App to install, so the entry is always available
+          # (unlike ubuntu-24.04-riscv, which needs the RISE App).
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            archive: librouting-linux-aarch64.tar.gz
+            lib: liblr_ffi.so
+            lr_bin: lr
+            lrd_bin: lr-daemon
+            lrctl_bin: lrctl
           # macOS Intel: cross-compile from macos-14 (Apple Silicon).
           # GitHub Actions retired the macos-13 (Intel) runner pool
           # during 2025; the universal Apple clang on macos-14 targets
@@ -56,6 +71,18 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             archive: librouting-windows-x86_64.zip
+            lib: lr_ffi.dll
+            lr_bin: lr.exe
+            lrd_bin: lr-daemon.exe
+            lrctl_bin: lrctl.exe
+          # Windows ARM64: native build on GitHub's first-party
+          # Windows ARM64 runner (windows-11-arm, VS 2026 ARM64
+          # build tools). The windows-arm-native CI job proves the
+          # native build works on every push; the label needs no
+          # App, so the entry is always available.
+          - os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            archive: librouting-windows-aarch64.zip
             lib: lr_ffi.dll
             lr_bin: lr.exe
             lrd_bin: lr-daemon.exe
@@ -353,8 +380,9 @@ jobs:
           body: |
             ## librouting ${{ github.ref_name }}
 
-            Pre-built `lr-ffi` shared libraries for Linux (x86_64 and
-            RISC-V), macOS (Intel and Apple Silicon) and Windows, the
+            Pre-built `lr-ffi` shared libraries for Linux (x86_64,
+            ARM64 and RISC-V), macOS (Intel and Apple Silicon) and
+            Windows (x86_64 and ARM64), the
             public C and C++ headers (`lr_ffi.h`, `librouting.hpp`),
             the `lr`, `lr-daemon` and `lrctl` CLI binaries, a
             CycloneDX SBOM per binary target, and a cosign keyless
