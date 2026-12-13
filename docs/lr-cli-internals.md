@@ -34,8 +34,14 @@ can run any of them without a parser framework.
 | Module | Responsibility |
 | --- | --- |
 | `main.rs` | `lr` entry point and subcommand dispatch |
-| `daemon.rs` | `lr-daemon` entry point, BGP run path, Babel run path, BMP collector, kernel mirror |
+| `daemon.rs` | `lr-daemon` entry point, engine dispatch, shared runtime (signals, API socket, metrics, shutdown) and the reload path |
+| `daemon_bgp.rs` | BGP run path: connector threads, listener gate, session builders |
+| `daemon_babel.rs` | Babel run path: per-interface sockets, announcement loop, interface retune |
 | `daemon_multi.rs` | Multi-protocol supervisor for `--protocol bgp,ospf,babel` |
+| `bgpls_driver.rs` | BGP-LS projection of the OSPF LSDB and EPE peer sessions |
+| `kernel_mirror.rs` | Loc-RIB to kernel FIB mirror and the ticker thread |
+| `bmp_collector.rs` | BMP collector mode and the `--bmp-target` sender |
+| `resolve.rs` | Address resolution helpers shared by the transports |
 | `daemon_config.rs` | `DaemonConfig` model, argv parser, TOML loader, shared key dispatch, `.lr` DSL loader |
 | `daemon_policy.rs` | Configuration policy tables compiled into an `lr_policy::PolicySet` |
 | `daemon_roa_loader.rs` | Periodic URL fetch and file-change ROA reloading |
@@ -106,8 +112,8 @@ the same six steps:
 
 ## The BGP run path
 
-`run_bgp_daemon` in `daemon.rs` is the most complex run path; the other
-protocols reuse its patterns at smaller scale.
+`run_bgp_daemon` in `daemon_bgp.rs` is the most complex run path; the
+other protocols reuse its patterns at smaller scale.
 
 ### Multi-peer and collision resolution
 
@@ -155,7 +161,7 @@ sender thread; the network I/O never blocks the poll loop.
 
 ### Kernel mirror
 
-`KernelMirror` in `daemon.rs` mirrors Loc-RIB best routes into the
+`KernelMirror` in `kernel_mirror.rs` mirrors Loc-RIB best routes into the
 kernel FIB through `lr_osroute::SystemRouteTable`. The mirror runs on
 its own thread (`KernelMirrorThread`, spawned with the ticker)
 subscribed to the daemon's event bus: the ticker publishes every event

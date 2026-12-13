@@ -1,8 +1,33 @@
 // Re-export the daemon crate root so the nested test modules can write
 // `use super::*;` (referring to `daemon_tests`) and still see every item
 // the daemon binary brings into scope — types like `DefaultRouter`,
-// `SessionConfig`, the log macros, the helper fns, etc.
+// `SessionConfig`, the log macros, the helper fns, etc. The items that
+// live in their own modules since the daemon split (the Babel engine,
+// the BGP session builders, the kernel mirror) join the same namespace
+// here so the tests keep one flat surface.
 use super::*;
+use crate::daemon_babel::BABEL_SOCK_TABLE_DEAD;
+use crate::daemon_babel::{
+    babel_iface_from_spec, babel_iface_manual, babel_router_id_for, babel_router_id_from_config,
+    babel_update_interval_ms, build_babel_announcement, manual_iface_link_state, plan_babel_reload,
+    BabelIfEffective, BabelIfOp, BabelIface, BabelReloadCoord, BabelTransport,
+};
+use crate::daemon_bgp::{
+    diagnose_source_address, match_inbound_peer, peer_local_address, zone_link_local_source,
+};
+use crate::daemon_config::PeerSpec;
+use crate::kernel_mirror::{
+    lsp_decision, nexthop_oif, KernelMirror, KernelPrefsrc, LspDecision, LR_MPLS_LABEL_STACK_TAG,
+};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
+
+use lr_core::addr::{IpAddr, Prefix, RouterId};
+use lr_core::nlri::NlriFamily;
+use lr_osroute::gtsm::Gtsm;
+use lr_osroute::tcp_auth::TcpAuth;
+use lr_router::{DefaultRouter, RouterEvent, RouterInstance, SessionConfig, SessionHandle};
 
 #[cfg(test)]
 mod lsp_tests {

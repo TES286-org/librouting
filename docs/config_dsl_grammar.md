@@ -337,8 +337,8 @@ daemon builds its policy set: `daemon_policy::build_policy_set` resolves
 route-map → prefix-list / as-path-list / community-list,
 `daemon_policy::bind_peer_policies` resolves peer → route-map,
 `daemon_policy::build_filters` compiles every filter body, and the
-startup wiring in `daemon.rs` resolves peer → filter. All of them fail
-closed. `config check` does not run these steps (see below).
+startup wiring in `daemon_bgp.rs` resolves peer → filter. All of them
+fail closed. `config check` does not run these steps (see below).
 
 ## The `config` subcommands
 
