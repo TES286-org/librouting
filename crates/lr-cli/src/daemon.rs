@@ -7876,6 +7876,20 @@ fn babel_iface_manual(
     })
 }
 
+/// RFC 8966 §A.2: an interface without a spelled update interval runs
+/// its periodic Update at three times the hello interval. Both come
+/// in as u32 milliseconds, but the product belongs to the u64 the
+/// engine keeps — the previous `3 * hello` computed in u32 panicked
+/// in debug builds for a hello above ~24 days' worth of milliseconds
+/// (1_431_655_766) and wrapped to ~0 in release, collapsing the
+/// announce loop into a continuous stream.
+fn babel_update_interval_ms(hello_ms: u32, update_ms: Option<u32>) -> u64 {
+    match update_ms {
+        Some(update) => u64::from(update),
+        None => 3 * u64::from(hello_ms),
+    }
+}
+
 /// Build one interface runtime from a `[[babel.interface]]` spec and the
 /// enumerated system interface.
 fn babel_iface_from_spec(
@@ -7886,9 +7900,9 @@ fn babel_iface_from_spec(
 ) -> Result<BabelIface, String> {
     // §A.2 parameters with the babeld/BIRD defaults.
     let hello = u64::from(spec.hello_interval_ms.unwrap_or(1_000));
-    let update = u64::from(
-        spec.update_interval_ms
-            .unwrap_or(3 * hello.min(u32::MAX as u64) as u32),
+    let update = babel_update_interval_ms(
+        spec.hello_interval_ms.unwrap_or(1_000),
+        spec.update_interval_ms,
     );
     let rxcost = spec.rxcost.unwrap_or(96);
     let is_tunnel = spec.kind.as_deref() == Some("tunnel");
@@ -8192,9 +8206,9 @@ impl BabelIfEffective {
             })
             .expect("caller matched the pattern");
         let hello = u64::from(spec.hello_interval_ms.unwrap_or(1_000));
-        let update = u64::from(
-            spec.update_interval_ms
-                .unwrap_or(3 * hello.min(u32::MAX as u64) as u32),
+        let update = babel_update_interval_ms(
+            spec.hello_interval_ms.unwrap_or(1_000),
+            spec.update_interval_ms,
         );
         let is_tunnel = spec.kind.as_deref() == Some("tunnel");
         let rtt_cost = spec.rtt_cost.unwrap_or(if is_tunnel { 96 } else { 0 });
