@@ -1401,31 +1401,43 @@ fn run_spf_v3_mode_with_srv6(
                 // attached routers relax at the network's distance.
                 let direct_net = parents.get(&v_id) == Some(&V3VertexId::Router(root));
                 for &r in &net.routers {
+                    // §16.1 step (2)(b) carried into RFC 5340 §4.8: the
+                    // attached router's own Router-LSA must carry a
+                    // transit link back to this network — the same
+                    // bidirectional gate the v2 calculation runs for
+                    // every attached router (`router_backlinks`). The
+                    // router→network direction already checks that the
+                    // Network-LSA lists the router; a router listed by a
+                    // stale or forged Network-LSA but without its own
+                    // transit link (a DR-change window, a malicious
+                    // router) must not enter the tree through this
+                    // edge.
                     let target = V3VertexId::Router(r);
+                    let Some(backlink) = topo.interface_on_network(r, dr_rid, dr_ifid) else {
+                        continue;
+                    };
                     let next_hop = if direct_net && r != root {
                         // Resolve through the back-link transit entry,
                         // then the Link-LSA (see `interface_on_network`).
-                        topo.interface_on_network(r, dr_rid, dr_ifid)
-                            .and_then(|iface| topo.link_local_of(r, iface))
-                            .map(|ll| V3NextHop {
-                                link_local: IpAddr::V6(ll),
-                                // Our outgoing interface is the Interface
-                                // ID of the ROOT's transit link toward
-                                // this network — recovered from the
-                                // root's own Router-LSA below.
-                                interface_id: topo
-                                    .router_lsas
-                                    .get(&root)
-                                    .and_then(|b| {
-                                        b.links.iter().find_map(|l| {
-                                            (l.link_type == LINK_TYPE_TRANSIT
-                                                && l.neighbor_router_id == dr_rid
-                                                && l.neighbor_interface_id == dr_ifid)
-                                                .then_some(l.interface_id)
-                                        })
+                        topo.link_local_of(r, backlink).map(|ll| V3NextHop {
+                            link_local: IpAddr::V6(ll),
+                            // Our outgoing interface is the Interface
+                            // ID of the ROOT's transit link toward
+                            // this network — recovered from the
+                            // root's own Router-LSA below.
+                            interface_id: topo
+                                .router_lsas
+                                .get(&root)
+                                .and_then(|b| {
+                                    b.links.iter().find_map(|l| {
+                                        (l.link_type == LINK_TYPE_TRANSIT
+                                            && l.neighbor_router_id == dr_rid
+                                            && l.neighbor_interface_id == dr_ifid)
+                                            .then_some(l.interface_id)
                                     })
-                                    .unwrap_or(0),
-                            })
+                                })
+                                .unwrap_or(0),
+                        })
                     } else {
                         result.next_hops.get(&v_id).and_then(|v| v.first().copied())
                     };
