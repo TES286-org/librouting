@@ -102,6 +102,26 @@ the finding against this entry and fix the per-arch path. Done when
 the nightly `ibm-pz-native` matrix has been green for a release
 window without an arch-specific patch landing.
 
+**ARM64 (aarch64) targeted compatibility improvements.** The CI
+matrix covers the ARM64 architecture in two ways: the `cross` matrix
+job cross-builds `aarch64-unknown-linux-gnu` on every push, and the
+`arm-native` and `windows-arm-native` jobs run `cargo nextest`,
+doctests and per-arch clippy natively on GitHub's first-party
+`ubuntu-24.04-arm` and `windows-11-arm` runners (no third-party App —
+unlike the RISE and Power-Z runners, both labels are always
+available, so the jobs are merge gates). The release workflow builds
+the `librouting-linux-aarch64` and `librouting-windows-aarch64`
+archives from the same targets. The workspace is target-OS-aware
+rather than target-arch-aware, so the Linux rtnetlink backend, the
+Windows IP-Helper backend and every protocol codec compile and run on
+aarch64 unchanged. What remains is to act on what the CI surfaces: if
+a kernel-gated test regresses on aarch64, file the finding against
+this entry and fix the per-arch path, and promote the
+`bgp_kernel_install.sh` lab and the `windows_route_table` suite to
+the ARM64 Windows job once `windows-arm-native` has been green on
+`main` for a release window. Done when both native jobs have been
+green for a release window without an arch-specific patch landing.
+
 ## Tooling and supply chain
 
 **IDE integration.** The `.lr` configuration DSL and the filter DSL

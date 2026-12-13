@@ -269,6 +269,13 @@ entire RFC scope. The major ones:
   See [`ROADMAP.md`](ROADMAP.md) §Compatibility, `IBM
   Power (ppc64le) and IBM Z (s390x) targeted compatibility
   improvements`.
+- **ARM64 (aarch64) Linux and Windows CI gate** — pending. The
+  cross-build job is green on `main` for
+  `aarch64-unknown-linux-gnu`; the gate closes when the native
+  `arm-native` (Linux) and `windows-arm-native` (Windows) jobs have
+  been green for a release window without an arch-specific patch
+  landing. See [`ROADMAP.md`](ROADMAP.md) §Compatibility, `ARM64
+  (aarch64) targeted compatibility improvements`.
 
 The deliberately out-of-scope protocols (BGPsec, NBMA, p2mp OSPF,
 OSPFv3 virtual links) are listed in [`RELEASE-PLAN.md`](RELEASE-PLAN.md)

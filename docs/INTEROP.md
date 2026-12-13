@@ -13,7 +13,8 @@ longer exists. The CI `lint` job runs it.
 
 ## Where the labs run
 
-Six per-push CI jobs run lab scripts, plus one nightly job:
+Per-push CI jobs and the nightly IBM Power-Z matrix run lab scripts
+directly:
 
 | Job | Where | Runner | Labs |
 | --- | --- | --- | --- |
@@ -23,15 +24,19 @@ Six per-push CI jobs run lab scripts, plus one nightly job:
 | `macos-interop` | CI | macOS | `two_daemon.sh`, `labeled_unicast.sh`, `bgp_kernel_install.sh` |
 | `windows-bird-interop` | CI | Windows | `bird_wsl.sh` |
 | `riscv-native` | CI | Ubuntu 24.04 on RISC-V (`ubuntu-24.04-riscv`, RISE Project) | `two_daemon.sh`, `labeled_unicast.sh` |
+| `arm-native` | CI | Ubuntu 24.04 on ARM64 (`ubuntu-24.04-arm`, GitHub-hosted) | `two_daemon.sh`, `labeled_unicast.sh` |
+| `windows-arm-native` | CI | Windows 11 on ARM64 (`windows-11-arm`, GitHub-hosted) | `two_daemon.sh`, `labeled_unicast.sh` |
 | `ibm-pz-native` | Nightly | IBM Power-Z App (`ubuntu-26.04-s390x`, `ubuntu-26.04-ppc64le`, `ubuntu-26.04-ppc64le-p10`) | `two_daemon.sh`, `labeled_unicast.sh` |
 
-The `riscv-native` and `ibm-pz-native` jobs run the same two lr-vs-lr
-loopback labs as the Windows and macOS interop jobs — a deliberately
-small subset, because the non-x86_64 hardware is roughly 3-5x slower
-than x86_64 and the full BIRD/FRR suite would add minutes of package
-setup plus the labs' own runtime. The two labs are enough to verify the
-daemon binary actually exchanges BGP routes end-to-end on the target
-architecture, not just that it compiles. The heavier labs (BIRD, FRR,
+The `riscv-native`, `arm-native`, `windows-arm-native` and
+`ibm-pz-native` jobs run the same two lr-vs-lr loopback labs as the
+Windows and macOS interop jobs — a deliberately small subset. The two
+labs verify the daemon binary actually exchanges BGP routes
+end-to-end on the target architecture, not just that it compiles; the
+shared RISC-V and Power-Z hardware (roughly 3-5x slower than x86_64)
+could not carry the full suite, and the first-party ARM64 runners are
+better spent on the native test pass than on repeating what the
+x86_64 `interop` job already runs. The heavier labs (BIRD, FRR,
 kernel-route install, network namespaces) stay on the `interop` job.
 
 The IBM Power-Z architectures run in the nightly workflow rather than
