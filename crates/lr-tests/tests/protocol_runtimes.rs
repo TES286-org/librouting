@@ -422,6 +422,16 @@ fn babel_update_installs_route() {
         .encode()
         .to_vec(),
     ));
+    // RFC 8966 4.6.9: a finite-metric Update needs a router-id
+    // source; the frame carries one as every real speaker does.
+    frame.body.push(Tlv::new(
+        TlvType::RouterId,
+        RouterIdTlv {
+            id: [0, 0, 0, 0, 192, 0, 2, 16],
+        }
+        .encode()
+        .to_vec(),
+    ));
     frame.body.push(Tlv::new(
         TlvType::Update,
         Update {
@@ -459,7 +469,7 @@ fn babel_infinity_metric_retracts() {
         .add_session(SessionConfig::babel(IpAddr::V4([192, 0, 2, 2])))
         .unwrap();
 
-    use lr_babel::message::{Hello, Ihu, NextHop, Update};
+    use lr_babel::message::{Hello, Ihu, NextHop, RouterId as RouterIdTlv, Update};
     use lr_babel::tlv::{Tlv, TlvType};
     let mut frame = lr_babel::BabelFrame::empty();
     frame.body.push(Tlv::new(
@@ -477,6 +487,16 @@ fn babel_infinity_metric_retracts() {
         NextHop {
             ae: 1,
             address: IpAddr::V4([192, 0, 2, 10]),
+        }
+        .encode()
+        .to_vec(),
+    ));
+    // RFC 8966 4.6.9: a finite-metric Update needs a router-id
+    // source; the frame carries one as every real speaker does.
+    frame.body.push(Tlv::new(
+        TlvType::RouterId,
+        RouterIdTlv {
+            id: [0, 0, 0, 0, 192, 0, 2, 16],
         }
         .encode()
         .to_vec(),
@@ -617,7 +637,7 @@ fn cross_protocol_bgp_wins_over_babel() {
         .unwrap();
 
     // Babel route for 203.0.113.0/24.
-    use lr_babel::message::{Hello, Ihu, NextHop, Update};
+    use lr_babel::message::{Hello, Ihu, NextHop, RouterId as RouterIdTlv, Update};
     use lr_babel::tlv::{Tlv, TlvType};
     let mut frame = lr_babel::BabelFrame::empty();
     frame.body.push(Tlv::new(
@@ -635,6 +655,16 @@ fn cross_protocol_bgp_wins_over_babel() {
         NextHop {
             ae: 1,
             address: IpAddr::V4([192, 0, 2, 10]),
+        }
+        .encode()
+        .to_vec(),
+    ));
+    // RFC 8966 4.6.9: a finite-metric Update needs a router-id
+    // source; the frame carries one as every real speaker does.
+    frame.body.push(Tlv::new(
+        TlvType::RouterId,
+        RouterIdTlv {
+            id: [0, 0, 0, 0, 192, 0, 2, 16],
         }
         .encode()
         .to_vec(),
@@ -708,7 +738,7 @@ fn events_carry_route_keys() {
     let h = r
         .add_session(SessionConfig::babel(IpAddr::V4([192, 0, 2, 2])))
         .unwrap();
-    use lr_babel::message::{Hello, Ihu, NextHop, Update};
+    use lr_babel::message::{Hello, Ihu, NextHop, RouterId as RouterIdTlv, Update};
     use lr_babel::tlv::{Tlv, TlvType};
     let mut frame = lr_babel::BabelFrame::empty();
     frame.body.push(Tlv::new(
@@ -726,6 +756,16 @@ fn events_carry_route_keys() {
         NextHop {
             ae: 1,
             address: IpAddr::V4([192, 0, 2, 10]),
+        }
+        .encode()
+        .to_vec(),
+    ));
+    // RFC 8966 4.6.9: a finite-metric Update needs a router-id
+    // source; the frame carries one as every real speaker does.
+    frame.body.push(Tlv::new(
+        TlvType::RouterId,
+        RouterIdTlv {
+            id: [0, 0, 0, 0, 192, 0, 2, 16],
         }
         .encode()
         .to_vec(),

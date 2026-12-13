@@ -175,6 +175,17 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
             iface.rtt_cost,
             iface.rxcost,
         );
+        // Every address this interface bound for Babel (the v6
+        // transport's address and the dual-stack v4 one). An IHU that
+        // names a different destination (RFC 8966 §4.6.6 — a multicast
+        // sender aggregates IHUs for several neighbours into one
+        // packet) is then ignored instead of re-pointing our txcost.
+        let locals: Vec<lr_core::addr::IpAddr> =
+            iface.transports.iter().map(|t| lr_ip(t.local)).collect();
+        router
+            .write()
+            .unwrap()
+            .set_babel_local_addresses(h, &locals);
         if !iface.auth_debug_line.is_empty() {
             log_info!(Component::Daemon, "{}", iface.auth_debug_line);
         }

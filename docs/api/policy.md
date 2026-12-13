@@ -103,10 +103,14 @@ router.hooks_mut().export.push(Box::new(hooks));
 
 Evaluation follows FRR route-map semantics: entries are tried in order,
 the first matching entry applies its `sets` and its verdict, and no match
-means deny. A session with no binding passes through untouched, so a
-peer without a route-map keeps its previous behaviour. `hooks()` consumes
-the set and returns a `PolicyHooks` that implements both `ImportHook` and
-`ExportHook`; it is cheap to clone because it shares one `Arc` internally.
+means deny. A deny verdict is decided before that entry's `sets` run, so
+a denied route leaves the evaluation unmodified — the order FRR's
+sequences run, and the one a route's post-policy consumers (an
+Adj-RIB-In snapshot, a BMP export) depend on. A session with no binding
+passes through untouched, so a peer without a route-map keeps its
+previous behaviour. `hooks()` consumes the set and returns a
+`PolicyHooks` that implements both `ImportHook` and `ExportHook`; it is
+cheap to clone because it shares one `Arc` internally.
 
 Damping is an import hook over a shared table:
 

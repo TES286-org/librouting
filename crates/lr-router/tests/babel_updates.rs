@@ -1188,3 +1188,248 @@ fn padded_announcement_and_canonical_retraction_name_one_route() {
         "the canonical retraction must withdraw the padded announcement"
     );
 }
+
+/// RFC 8966 §4.6.9, the R (Router-Id) flag: an Update whose prefix
+/// carries the flag establishes the packet's router-id from the last
+/// 8 octets of the (zero-padded) prefix — babeld's wire shape for a
+/// /128 whose low half IS the router-id, sent with no Router-Id TLV at
+/// all. Pre-fix the flag was never consulted: such an Update fell back
+/// to the neighbour's stale router-id (or none) instead of the prefix.
+#[test]
+fn r_flag_update_establishes_router_id_from_prefix() {
+    let (mut r, h) = babel_session();
+    let v6_nh = Tlv::new(
+        TlvType::NextHop,
+        NextHop {
+            ae: 2,
+            address: IpAddr::V6([0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2]),
+        }
+        .encode(),
+    );
+    // fd00:286:11e:6:10:20:30:40/128 — the router-id the flag derives
+    // is the address's last 8 octets, 0x10203040's bytes.
+    let full: [u8; 16] = [
+        0xfd, 0x00, 0x02, 0x86, 0x01, 0x1e, 0x00, 0x06, 0x00, 0x10, 0x20, 0x30, 0x40,
+    ]
+    .into_iter()
+    .chain([0u8; 3])
+    .collect::<Vec<u8>>()
+    .try_into()
+    .unwrap();
+    let bytes = frame(vec![
+        v6_nh,
+        // No Router-Id TLV: the flag alone must carry the router-id.
+        update_tlv(2, 128, Update::FLAG_ROUTER_ID, 0, &full, 3, 100),
+    ]);
+    r.feed_input(h, &bytes).unwrap();
+
+    let prefix = Prefix::new_v6(full, 128);
+    let route = rib_route(r.as_ref(), prefix);
+    // The derived router-id rides the route's origin (its v4 half)
+    // and the private babel.router-id attribute.
+    assert_eq!(route.origin.peer, 0x4000_0000);
+    let rid_attr = route
+        .attributes
+        .iter()
+        .find(|a| {
+            a.tag == lr_core::attr::AttrTag::raw(lr_bgp::path::AttrType::LrBabelRouterId.to_u8())
+        })
+        .unwrap();
+    let mut rid = [0u8; 8];
+    rid.copy_from_slice(&rid_attr.value);
+    assert_eq!(
+        rid,
+        [0x00, 0x10, 0x20, 0x30, 0x40, 0, 0, 0],
+        "the router-id comes from the prefix's last 8 octets"
+    );
+}
+
+/// The flag's router-id supersedes a Router-Id TLV earlier in the same
+/// packet — "whichever comes last" (RFC 8966 §4.6.9). babeld omits the
+/// TLV but BIRD sends it, and a proxying neighbour may announce a
+/// forwarded route with the flag set: the [TLV A][R-flag B] packet used
+/// to attribute B's route to A.
+#[test]
+fn r_flag_overrides_the_preceding_router_id_tlv() {
+    let (mut r, h) = babel_session();
+    let v6_nh = Tlv::new(
+        TlvType::NextHop,
+        NextHop {
+            ae: 2,
+            address: IpAddr::V6([0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2]),
+        }
+        .encode(),
+    );
+    let full: [u8; 16] = [
+        0xfd, 0x00, 0x02, 0x86, 0x01, 0x1e, 0x00, 0x06, 0x00, 0x11, 0x22, 0x33, 0x44,
+    ]
+    .into_iter()
+    .chain([0u8; 3])
+    .collect::<Vec<u8>>()
+    .try_into()
+    .unwrap();
+    let bytes = frame(vec![
+        v6_nh,
+        // PEER_ID first, then the flag's own router-id — the flag wins.
+        router_id_tlv(PEER_ID),
+        update_tlv(2, 128, Update::FLAG_ROUTER_ID, 0, &full, 3, 100),
+    ]);
+    r.feed_input(h, &bytes).unwrap();
+
+    let prefix = Prefix::new_v6(full, 128);
+    let route = rib_route(r.as_ref(), prefix);
+    assert_eq!(
+        route.origin.peer, 0x4400_0000,
+        "the R-flag router-id wins over the earlier Router-Id TLV"
+    );
+}
+
+/// RFC 8966 §4.6.9: a finite-metric Update with no router-id source —
+/// no Router-Id TLV and no R flag, ever — is ignored ("if there is no
+/// suitable TLV, then this update is ignored"); babeld and BIRD both
+/// reject the same packet. Pre-fix the zero initial router-id let such
+/// routes install.
+#[test]
+fn finite_metric_update_without_router_id_source_is_ignored() {
+    let (mut r, h) = babel_session();
+    let v6_nh = Tlv::new(
+        TlvType::NextHop,
+        NextHop {
+            ae: 2,
+            address: IpAddr::V6([0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2]),
+        }
+        .encode(),
+    );
+    let bytes = frame(vec![
+        v6_nh.clone(),
+        update_tlv(
+            2,
+            64,
+            0,
+            0,
+            &[0xfd, 0x00, 0x02, 0x86, 0x01, 0x1e, 0x00, 0x06],
+            3,
+            100,
+        ),
+    ]);
+    r.feed_input(h, &bytes).unwrap();
+    assert!(
+        r.rib_snapshot().is_empty(),
+        "an Update with no router-id source must be ignored"
+    );
+    // The same Update WITH a Router-Id TLV installs — the guard is the
+    // missing source, not the Update itself.
+    let bytes = frame(vec![
+        v6_nh.clone(),
+        router_id_tlv(PEER_ID),
+        update_tlv(
+            2,
+            64,
+            0,
+            0,
+            &[0xfd, 0x00, 0x02, 0x86, 0x01, 0x1e, 0x00, 0x06],
+            4,
+            100,
+        ),
+    ]);
+    r.feed_input(h, &bytes).unwrap();
+    assert!(snapshot_has(r.as_ref(), fd00_6(), Protocol::Babel));
+}
+
+/// RFC 8966 §4.6.6: an IHU names the destination node it prices — a
+/// sender aggregates IHUs for several neighbours into one multicast
+/// packet, and only the entry naming OUR address (or the wildcard)
+/// applies here. An IHU addressed to a different router used to
+/// overwrite this node's txcost anyway, so on a shared segment the
+/// last aggregated IHU — addressed to someone else — decided our link
+/// cost.
+#[test]
+fn ihu_addressed_to_another_router_is_ignored() {
+    use lr_babel::message::Ihu;
+
+    let (mut r, h) = babel_session();
+    // What the daemon passes after binding: every address the
+    // interface owns for Babel. The session local is fe80::1.
+    r.set_babel_local_addresses(
+        h,
+        &[IpAddr::V6([
+            0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+        ])],
+    );
+    let v6_nh = Tlv::new(
+        TlvType::NextHop,
+        NextHop {
+            ae: 2,
+            address: IpAddr::V6([0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2]),
+        }
+        .encode(),
+    );
+    // Baseline: one route learned through the wildcard IHU.
+    let bytes = frame(vec![
+        v6_nh.clone(),
+        router_id_tlv(PEER_ID),
+        update_tlv(
+            2,
+            64,
+            0,
+            0,
+            &[0xfd, 0x00, 0x02, 0x86, 0x01, 0x1e, 0x00, 0x06],
+            3,
+            100,
+        ),
+    ]);
+    r.feed_input(h, &bytes).unwrap();
+    assert!(snapshot_has(r.as_ref(), fd00_6(), Protocol::Babel));
+
+    // A multicast-style frame: a fresh Hello, then an IHU addressed
+    // to ANOTHER router on the segment (fe80::2) claiming our link is
+    // dead (rxcost infinity). The gate must ignore it — the route
+    // keeps its cost and stays installed.
+    let foreign = {
+        let mut f = lr_babel::BabelFrame::empty();
+        f.body
+            .push(Tlv::new(TlvType::Hello, Hello::new(2, 100).encode()));
+        f.body.push(Tlv::new(
+            TlvType::Ihu,
+            Ihu {
+                ae: 3,
+                rxcost: 0xFFFF,
+                interval_cs: 300,
+                address: Some(link_local(2)),
+                timestamp_echo: None,
+            }
+            .encode(),
+        ));
+        lr_babel::BabelCodec::new().encode_vec(&f).unwrap()
+    };
+    r.feed_input(h, &foreign).unwrap();
+    assert!(
+        snapshot_has(r.as_ref(), fd00_6(), Protocol::Babel),
+        "an IHU addressed to another router must not price our link"
+    );
+
+    // Control: the same IHU addressed to OUR address applies — the
+    // link cost goes infinite and the route withdraws.
+    let own = {
+        let mut f = lr_babel::BabelFrame::empty();
+        f.body
+            .push(Tlv::new(TlvType::Hello, Hello::new(3, 100).encode()));
+        f.body.push(Tlv::new(
+            TlvType::Ihu,
+            Ihu {
+                ae: 3,
+                rxcost: 0xFFFF,
+                interval_cs: 300,
+                address: Some(link_local(1)),
+                timestamp_echo: None,
+            }
+            .encode(),
+        ));
+        lr_babel::BabelCodec::new().encode_vec(&f).unwrap()
+    };
+    r.feed_input(h, &own).unwrap();
+    assert!(
+        !snapshot_has(r.as_ref(), fd00_6(), Protocol::Babel),
+        "an IHU addressed to us must price our link (the control)"
+    );
+}

@@ -317,6 +317,220 @@ fn v3_transit_network_resolves_members() {
     assert!(route.next_hop.is_empty());
 }
 
+/// RFC 2328 §16.1 step (2)(b) through RFC 5340 §4.8: an attached
+/// router whose own Router-LSA carries no transit link back to the
+/// network must not enter the tree through the network vertex. The
+/// network→router relax used to admit every router the Network-LSA
+/// listed, so a stale or forged Network-LSA placed an unreachable
+/// router in the tree (and its Intra-Area-Prefix-LSA routes landed
+/// on a nonexistent adjacency).
+#[test]
+fn v3_network_edge_requires_attached_router_backlink() {
+    let mut db = Lsdb::new();
+    let (r1, r2, r3) = (0x0a00_0001, 0x0a00_0002, 0x0a00_0003);
+    // r2 is the DR (interface id 9); r1 rides the segment with a
+    // transit link; r3's Router-LSA describes a p2p link elsewhere —
+    // its transit link to the segment is missing.
+    db.install(
+        originate_v3_router_lsa(
+            r1,
+            ROUTER_BIT_V6,
+            0x13,
+            &[crate::lsa::v3::V3RouterLink {
+                link_type: LINK_TYPE_TRANSIT,
+                metric: 10,
+                interface_id: 5,
+                neighbor_interface_id: 9,
+                neighbor_router_id: r2,
+            }],
+            None,
+        )
+        .unwrap(),
+        0,
+    );
+    db.install(
+        originate_v3_router_lsa(
+            r2,
+            ROUTER_BIT_V6,
+            0x13,
+            &[crate::lsa::v3::V3RouterLink {
+                link_type: LINK_TYPE_TRANSIT,
+                metric: 10,
+                interface_id: 9,
+                neighbor_interface_id: 9,
+                neighbor_router_id: r2,
+            }],
+            None,
+        )
+        .unwrap(),
+        0,
+    );
+    db.install(
+        originate_v3_router_lsa(
+            r3,
+            ROUTER_BIT_V6,
+            0x13,
+            &[crate::lsa::v3::V3RouterLink {
+                link_type: LINK_TYPE_POINTTOPOINT,
+                metric: 10,
+                interface_id: 7,
+                neighbor_interface_id: 3,
+                neighbor_router_id: 0x0a00_00ff,
+            }],
+            None,
+        )
+        .unwrap(),
+        0,
+    );
+    // The Network-LSA claims r3 is attached anyway.
+    db.install(
+        originate_v3_network_lsa(r2, 9, 0x13, &[r1, r2, r3], None).unwrap(),
+        0,
+    );
+    db.install(
+        originate_v3_link_lsa(r1, 5, 1, 0x13, fe80(1), vec![], None).unwrap(),
+        0,
+    );
+    db.install(
+        originate_v3_link_lsa(r2, 9, 1, 0x13, fe80(2), vec![], None).unwrap(),
+        0,
+    );
+    // A prefix hung off r3's router vertex — it must stay
+    // unreachable, because r3 never enters the tree.
+    let via_r3 = net64(3);
+    let via_r3_prefix = Prefix::new_v6(via_r3.addr, via_r3.prefix_len);
+    db.install(
+        originate_v3_intra_area_prefix_lsa(
+            r3,
+            1,
+            crate::lsa::v3::LS_TYPE_ROUTER,
+            0,
+            r3,
+            vec![via_r3.clone()],
+            None,
+        )
+        .unwrap(),
+        0,
+    );
+
+    let spf = run_spf_v3(&db, r1);
+    // r2 rides the segment as before.
+    assert_eq!(spf.vertices.get(&V3VertexId::Router(r2)), Some(&10));
+    // r3 is listed in the Network-LSA but has no backlink: it stays
+    // out of the tree, out of the adjacency set and unreachable.
+    assert_eq!(spf.vertices.get(&V3VertexId::Router(r3)), None);
+    assert!(!spf.adjacent_routers.contains(&r3));
+    let route = spf.routes.iter().find(|r| r.prefix == via_r3_prefix);
+    assert!(
+        route.is_none(),
+        "a prefix behind a backlink-less router must not install"
+    );
+}
+
+/// The same gate admits r3 once its Router-LSA carries the transit
+/// link back — the mirror of `v3_transit_network_resolves_members`
+/// with the backlink added, proving the rejection above is the
+/// backlink's absence and not a construction artifact.
+#[test]
+fn v3_network_edge_relaxes_with_attached_router_backlink() {
+    let mut db = Lsdb::new();
+    let (r1, r2, r3) = (0x0a00_0001, 0x0a00_0002, 0x0a00_0003);
+    db.install(
+        originate_v3_router_lsa(
+            r1,
+            ROUTER_BIT_V6,
+            0x13,
+            &[crate::lsa::v3::V3RouterLink {
+                link_type: LINK_TYPE_TRANSIT,
+                metric: 10,
+                interface_id: 5,
+                neighbor_interface_id: 9,
+                neighbor_router_id: r2,
+            }],
+            None,
+        )
+        .unwrap(),
+        0,
+    );
+    db.install(
+        originate_v3_router_lsa(
+            r2,
+            ROUTER_BIT_V6,
+            0x13,
+            &[crate::lsa::v3::V3RouterLink {
+                link_type: LINK_TYPE_TRANSIT,
+                metric: 10,
+                interface_id: 9,
+                neighbor_interface_id: 9,
+                neighbor_router_id: r2,
+            }],
+            None,
+        )
+        .unwrap(),
+        0,
+    );
+    db.install(
+        originate_v3_router_lsa(
+            r3,
+            ROUTER_BIT_V6,
+            0x13,
+            &[crate::lsa::v3::V3RouterLink {
+                link_type: LINK_TYPE_TRANSIT,
+                metric: 10,
+                interface_id: 7,
+                neighbor_interface_id: 9,
+                neighbor_router_id: r2,
+            }],
+            None,
+        )
+        .unwrap(),
+        0,
+    );
+    db.install(
+        originate_v3_network_lsa(r2, 9, 0x13, &[r1, r2, r3], None).unwrap(),
+        0,
+    );
+    db.install(
+        originate_v3_link_lsa(r1, 5, 1, 0x13, fe80(1), vec![], None).unwrap(),
+        0,
+    );
+    db.install(
+        originate_v3_link_lsa(r2, 9, 1, 0x13, fe80(2), vec![], None).unwrap(),
+        0,
+    );
+    db.install(
+        originate_v3_link_lsa(r3, 7, 1, 0x13, fe80(3), vec![], None).unwrap(),
+        0,
+    );
+    let via_r3 = net64(3);
+    let via_r3_prefix = Prefix::new_v6(via_r3.addr, via_r3.prefix_len);
+    db.install(
+        originate_v3_intra_area_prefix_lsa(
+            r3,
+            1,
+            crate::lsa::v3::LS_TYPE_ROUTER,
+            0,
+            r3,
+            vec![via_r3.clone()],
+            None,
+        )
+        .unwrap(),
+        0,
+    );
+
+    let spf = run_spf_v3(&db, r1);
+    assert_eq!(spf.vertices.get(&V3VertexId::Router(r3)), Some(&10));
+    assert!(spf.adjacent_routers.contains(&r3));
+    let route = spf
+        .routes
+        .iter()
+        .find(|r| r.prefix == via_r3_prefix)
+        .unwrap();
+    assert_eq!(route.metric, 10);
+    let nh = route.next_hop.first().unwrap();
+    assert_eq!(nh, &IpAddr::V6(fe80(3)));
+}
+
 /// RFC 5340 §4.8.1 excludes NU prefixes; LA interface addresses
 /// remain reachable through their advertising router (§A.4.1).
 #[test]

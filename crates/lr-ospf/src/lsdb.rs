@@ -143,15 +143,18 @@ impl Lsdb {
                 // §13.1: the newer sequence number is more recent;
                 // with equal sequence numbers the MaxAge instance is
                 // the more recent one (a stored entry never carries
-                // MaxAge — MaxAge instances purge at install).
+                // MaxAge — MaxAge instances purge at install). RFC 1793
+                // §2.2: the DoNotAge bit is masked off before the age
+                // takes part in the comparison (DoNotAge+MaxAge and
+                // MaxAge are equivalent here).
                 (new_seq as i32) > (stored as i32)
-                    || (new_seq == stored && lsa.header.ls_age >= MAX_AGE_SECS)
+                    || (new_seq == stored && lsa.header.age_seconds() >= MAX_AGE_SECS)
             }
         };
         if !more_recent {
             return InstallOutcome::Ignored;
         }
-        if lsa.header.ls_age >= MAX_AGE_SECS {
+        if lsa.header.age_seconds() >= MAX_AGE_SECS {
             // §13 step (5)(d) with a more-recent MaxAge instance: the
             // aged-out LSA is flushed (and its watermark removed so
             // re-origination may restart at the initial sequence
@@ -209,6 +212,10 @@ impl Lsdb {
     /// zero, and checksum cleared for the egress encoder to recompute. The
     /// refreshed instance replaces the installed copy atomically.
     ///
+    /// LSAs carrying the DoNotAge bit are never due: RFC 1793 §2.2 —
+    /// such LSAs "are not aged while they are held in the link state
+    /// database, which means that they do not have to be refreshed".
+    ///
     /// The [`version`](Self::version) counter is **not** bumped: a refresh
     /// rewrites the same LSA body under a new sequence number and reset
     /// age, so derived projections that depend only on the body (the
@@ -219,9 +226,10 @@ impl Lsdb {
             .entries
             .iter()
             .filter(|(_, entry)| {
-                entry.lsa.header.advertising_router == advertising_router
+                !entry.lsa.header.do_not_age()
+                    && entry.lsa.header.advertising_router == advertising_router
                     && now_ms.saturating_sub(entry.installed_ms)
-                        + u64::from(entry.lsa.header.ls_age) * 1_000
+                        + u64::from(entry.lsa.header.age_seconds()) * 1_000
                         >= u64::from(LS_REFRESH_TIME_SECS) * 1_000
             })
             .map(|(key, _)| *key)
@@ -262,6 +270,12 @@ impl Lsdb {
     /// Bumps [`version`](Self::version) once for every LSA actually
     /// removed (the body of the LSDB shrinks, so every projection that
     /// depends on its contents is invalidated).
+    ///
+    /// LSAs carrying the DoNotAge bit are never aged out locally
+    /// (RFC 1793 §2.2: they "are not aged while they are held in the
+    /// link state database"). A DoNotAge LSA still leaves through a
+    /// received MaxAge instance — `DoNotAge+MaxAge` and `MaxAge`
+    /// purge at [`install`](Self::install).
     pub fn age_out(&mut self, now_ms: u64) -> Vec<Lsa> {
         const MAX_AGE: u64 = MAX_AGE_SECS as u64 * 1000;
         let mut removed = Vec::new();
@@ -269,8 +283,10 @@ impl Lsdb {
             .entries
             .iter()
             .filter(|(_, e)| {
-                let age = e.lsa.header.ls_age as u64 * 1000;
-                now_ms.saturating_sub(e.installed_ms) + age >= MAX_AGE
+                !e.lsa.header.do_not_age() && {
+                    let age = u64::from(e.lsa.header.age_seconds()) * 1000;
+                    now_ms.saturating_sub(e.installed_ms) + age >= MAX_AGE
+                }
             })
             .map(|(k, _)| *k)
             .collect();
@@ -466,6 +482,113 @@ mod tests {
         let removed = db.age_out(3_600_000);
         assert_eq!(removed.len(), 1);
         assert!(db.is_empty());
+    }
+
+    /// Regression: RFC 1793 §2.2 — an LSA whose LS age carries the
+    /// DoNotAge bit is not aged while it is held in the link state
+    /// database. It installs like any other instance and survives both
+    /// the aging sweep and the refresh sweep, however much wallclock
+    /// passes: a DoNotAge instance used to read as `ls_age >= MaxAge`
+    /// and was flushed at install (or aged out one tick later), so the
+    /// database could never hold a DoNotAge LSA a flooding-reduction
+    /// peer (RFC 4136) sent.
+    #[test]
+    fn do_not_age_lsa_installs_and_never_ages_out() {
+        let mut db = Lsdb::new();
+        let mut dna = make_lsa(1, 2, 0x80000001);
+        dna.header.ls_age = LsaHeader::DO_NOT_AGE; // DoNotAge+0
+        assert_eq!(db.install(dna.clone(), 0), InstallOutcome::New);
+        // Far past MaxAge in wallclock — the sweep must not touch it.
+        assert!(db.age_out(60 * 60 * 1000 * 8).is_empty());
+        assert_eq!(db.len(), 1);
+        // The refresh sweep must not touch it either (RFC 1793 §2.2:
+        // DoNotAge LSAs "do not have to be refreshed").
+        assert!(db.refresh_due(2, 60 * 60 * 1000 * 8).is_empty());
+        // A newer plain instance still replaces it.
+        assert_eq!(
+            db.install(make_lsa(1, 2, 0x80000002), 8),
+            InstallOutcome::Replaced
+        );
+        let e = db.get(&dna.key()).unwrap();
+        assert!(!e.lsa.header.do_not_age());
+    }
+
+    /// RFC 1793 §2.2: `DoNotAge+MaxAge` is equivalent to `MaxAge` —
+    /// a more-recent instance carrying both flushes the stored entry,
+    /// and an equal-sequence instance wins the §13.1 tiebreak.
+    #[test]
+    fn do_not_age_plus_max_age_instance_purges() {
+        let mut db = Lsdb::new();
+        assert_eq!(
+            db.install(make_lsa(1, 2, 0x80000005), 0),
+            InstallOutcome::New
+        );
+        let mut flush = make_lsa(1, 2, 0x80000006);
+        flush.header.ls_age = LsaHeader::DO_NOT_AGE | MAX_AGE_SECS;
+        assert_eq!(db.install(flush, 5), InstallOutcome::Purged);
+        assert!(db.is_empty());
+        // The equal-sequence tiebreak also recognises DoNotAge+MaxAge
+        // (the ages compare with the bit masked off, §2.2).
+        assert_eq!(
+            db.install(make_lsa(1, 2, 0x80000009), 6),
+            InstallOutcome::New
+        );
+        let mut tiebreak = make_lsa(1, 2, 0x80000009);
+        tiebreak.header.ls_age = LsaHeader::DO_NOT_AGE | MAX_AGE_SECS;
+        assert_eq!(db.install(tiebreak, 7), InstallOutcome::Purged);
+        assert!(db.is_empty());
+    }
+
+    /// RFC 1793 §2.2: "Any LS age field not falling into these two
+    /// ranges should be considered to be equal to MaxAge" — a plain
+    /// age between MaxAge and DoNotAge (3601..0x7fff) is an invalid
+    /// spelling that flushes like MaxAge rather than sitting in the
+    /// database unageable.
+    #[test]
+    fn out_of_range_plain_age_is_treated_as_max_age() {
+        let mut db = Lsdb::new();
+        assert_eq!(
+            db.install(make_lsa(1, 2, 0x80000001), 0),
+            InstallOutcome::New
+        );
+        let mut invalid = make_lsa(1, 2, 0x80000002);
+        invalid.header.ls_age = 4_000;
+        assert_eq!(db.install(invalid, 5), InstallOutcome::Purged);
+        assert!(db.is_empty());
+    }
+
+    /// The header accessors: `age_seconds` masks the DoNotAge bit and
+    /// clamps out-of-range values to MaxAge; `do_not_age` reports the
+    /// bit itself.
+    #[test]
+    fn lsa_header_age_accessors() {
+        let mut h = LsaHeader {
+            ls_age: 0,
+            options: 0,
+            ls_type: 1,
+            link_state_id: 1,
+            advertising_router: 2,
+            ls_sequence_number: 0x8000_0001,
+            ls_checksum: 0,
+            length: LsaHeader::LEN as u16,
+        };
+        assert!(!h.do_not_age());
+        assert_eq!(h.age_seconds(), 0);
+        h.ls_age = 1_800;
+        assert_eq!(h.age_seconds(), 1_800);
+        h.ls_age = LsaHeader::DO_NOT_AGE | 1_800;
+        assert!(h.do_not_age());
+        assert_eq!(h.age_seconds(), 1_800, "the bit is masked off");
+        h.ls_age = MAX_AGE_SECS;
+        assert_eq!(h.age_seconds(), MAX_AGE_SECS);
+        h.ls_age = LsaHeader::DO_NOT_AGE | MAX_AGE_SECS;
+        assert_eq!(h.age_seconds(), MAX_AGE_SECS, "DoNotAge+MaxAge is MaxAge");
+        h.ls_age = 4_000;
+        assert_eq!(
+            h.age_seconds(),
+            MAX_AGE_SECS,
+            "an out-of-range age reads as MaxAge"
+        );
     }
 
     #[test]

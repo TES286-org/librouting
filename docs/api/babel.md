@@ -169,6 +169,22 @@ passing history reports and the IHUs advertise; `set_babel_link_cost_params`
 carries it next to the RTT bounds so an embedder or a reload retunes both
 sides together.
 
+The IHU the cost is built from is destined to one node (RFC 8966
+§4.6.6): an IHU whose Address names another node is ignored — on a
+multicast segment a sender aggregates one IHU per neighbour into a
+single packet, and only the entry naming this node prices this
+node's link. `RouterInstance::set_babel_local_addresses` names the
+addresses that count as this node (the daemon passes every Babel
+transport's local address); an embedder that leaves the set empty
+keeps the accept-every-IHU behaviour, and the AE 0 wildcard IHU
+applies to the link as a whole.
+
+A finite-metric Update needs the originating node's router-id
+(RFC 8966 §4.6.9): the Router-Id TLV, or the Update's own R flag —
+`Update::router_id_from_prefix` computes that router-id from the
+prefix (the form babeld sends instead of the TLV). An Update with no
+source at all is ignored; a retraction needs no router-id.
+
 ## RFCs
 
 - RFC 8967 — MAC authentication: the stateful interface, the
@@ -178,9 +194,11 @@ sides together.
 - RFC 9467 — PC verification updates: the unicast/multicast split
   (§3.1), the optional window (§3.2), §5 incremental deployment.
 - RFC 8966 — §3.5.3 (the sender as next hop), §4.6.4 (NextHop TLVs),
-  §A.2.4 (RTT cost), §3.2.6 (Route Requests), §3.4.2 (the IHU hold time),
-  §3.4.3 (the link-cost MUSTs) and §A.2.1 (k-out-of-j) for the pieces the
-  `lr-router` Babel runtime consumes.
+  §4.6.6 (an IHU's destination address), §4.6.9 (the Router-Id flag and
+  the router-id sources of an Update), §A.2.4 (RTT cost), §3.2.6 (Route
+  Requests), §3.4.2 (the IHU hold time), §3.4.3 (the link-cost MUSTs)
+  and §A.2.1 (k-out-of-j) for the pieces the `lr-router` Babel runtime
+  consumes.
 
 ## See also
 
