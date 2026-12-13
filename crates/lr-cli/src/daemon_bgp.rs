@@ -1309,19 +1309,21 @@ pub(crate) fn run_bgp_daemon(
     // operator may reconfigure the source list); the reload path
     // sends `Repoint` / `Shutdown` commands through the control
     // channels.
-    let roa_loader_handles: Vec<daemon_roa_loader::RoaLoaderHandle> = cfg
-        .roa_sources
-        .iter()
-        .cloned()
-        .map(|spec| {
-            daemon_roa_loader::spawn_roa_loader(
-                spec,
-                std::sync::Arc::clone(&roa_store),
-                std::sync::Arc::clone(&roa_layer_registry),
-                Arc::clone(&running),
-            )
-        })
-        .collect();
+    let mut roa_loader_handles: Vec<daemon_roa_loader::RoaLoaderHandle> = Vec::new();
+    for spec in cfg.roa_sources.iter().cloned() {
+        match daemon_roa_loader::spawn_roa_loader(
+            spec,
+            std::sync::Arc::clone(&roa_store),
+            std::sync::Arc::clone(&roa_layer_registry),
+            Arc::clone(&running),
+        ) {
+            Ok(handle) => roa_loader_handles.push(handle),
+            Err(e) => {
+                log_error!(Component::Rpki, "error: {e}");
+                return ExitCode::from(1);
+            }
+        }
+    }
     if !roa_loader_handles.is_empty() {
         log_info!(
             Component::Rpki,
