@@ -6158,7 +6158,31 @@ impl RouterInstance for DefaultRouter {
                         .map(|a| &a.lsdb)
                         .unwrap_or(&empty_lsdb);
                     let mut r = lr_core::buf::ReadBuf::new(&input);
-                    while let Ok(Some(pkt)) = runtime.codec.decode(&mut r) {
+                    loop {
+                        let pkt = match runtime.codec.decode(&mut r) {
+                            Ok(Some(pkt)) => pkt,
+                            Ok(None) => break,
+                            Err(e) => {
+                                // A frame that fails to decode ends
+                                // the batch: no RFC 2328/5340 framing
+                                // rule resynchronises the stream
+                                // after a broken packet, so the
+                                // remaining bytes stay dropped — but
+                                // the drop is no longer silent. The
+                                // parse failure lands in the
+                                // session's error stats and the
+                                // operator-visible log, the same
+                                // visibility the BGP feed path has
+                                // always had (`feed_bytes` errors
+                                // propagate to the embedder).
+                                ospf_resets.push(SessionErrorKind::ParseError);
+                                self.pending_events.push(RouterEvent::Log(format!(
+                                    "OSPF session {}: malformed packet dropped ({e})",
+                                    h.0
+                                )));
+                                break;
+                            }
+                        };
                         let step = runtime.handle_packet(&pkt, lsdb, self.now_ms);
                         lsas.extend(step.lsas);
                         for p in step.outbound {
@@ -6273,7 +6297,11 @@ impl RouterInstance for DefaultRouter {
                     }
                     Pending::OspfLsas { lsas }
                 }
-                SessionState::Babel { runtime, conn, .. } => {
+                SessionState::Babel {
+                    runtime,
+                    conn,
+                    stats,
+                } => {
                     conn.push_input(bytes);
                     let input = conn.take_input();
                     if input.is_empty() {
@@ -6285,7 +6313,27 @@ impl RouterInstance for DefaultRouter {
                         withdraw_reason: String::new(),
                     };
                     let mut r = lr_core::buf::ReadBuf::new(&input);
-                    while let Ok(Some(frame)) = runtime.codec.decode(&mut r) {
+                    loop {
+                        let frame = match runtime.codec.decode(&mut r) {
+                            Ok(Some(frame)) => frame,
+                            Ok(None) => break,
+                            Err(e) => {
+                                // Same posture as the OSPF decode
+                                // loop above: RFC 8966 §4 has no
+                                // resynchronisation marker after a
+                                // broken frame, so the rest of the
+                                // batch is dropped — recorded in the
+                                // session's error stats and the
+                                // operator log instead of vanishing
+                                // silently.
+                                stats.record_error(SessionErrorKind::ParseError, self.now_ms);
+                                self.pending_events.push(RouterEvent::Log(format!(
+                                    "Babel session {}: malformed frame dropped ({e})",
+                                    h.0
+                                )));
+                                break;
+                            }
+                        };
                         let d = runtime.handle_frame(&frame, now_ms, now_us);
                         delta.installed.extend(d.installed);
                         delta.withdrawn.extend(d.withdrawn);
