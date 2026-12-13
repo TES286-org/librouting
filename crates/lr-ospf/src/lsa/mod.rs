@@ -100,7 +100,9 @@ pub use crate::lsdb::MAX_AGE_SECS;
 /// headers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LsaHeader {
-    /// Age in seconds (top 2 bits are DoNotAge per RFC 4136 — left to caller).
+    /// Age in seconds. The top bit is the DoNotAge bit (RFC 1793
+    /// §2.2); see [`LsaHeader::do_not_age`] and
+    /// [`LsaHeader::age_seconds`] for the accessors that mask it.
     pub ls_age: u16,
     /// OSPFv2 options byte. For OSPFv3 there is no options field in the
     /// LSA header; keep this 0.
@@ -117,6 +119,28 @@ pub struct LsaHeader {
 
 impl LsaHeader {
     pub const LEN: usize = 20;
+
+    /// The DoNotAge bit of the LS age field (RFC 1793 §2.2). An LSA
+    /// whose age carries this bit is not aged while it is held in
+    /// the link state database.
+    pub const DO_NOT_AGE: u16 = 0x8000;
+
+    /// Whether this header's LS age carries the DoNotAge bit
+    /// (RFC 1793 §2.2).
+    pub fn do_not_age(&self) -> bool {
+        self.ls_age & Self::DO_NOT_AGE != 0
+    }
+
+    /// The age in seconds with the DoNotAge bit masked off
+    /// (RFC 1793 §2.2: "Before comparing, the LS age fields must have
+    /// their DoNotAge bits masked off"). Ages that fall outside the
+    /// two legal ranges — plain `0..=MaxAge` and
+    /// `DoNotAge..=DoNotAge+MaxAge` — are read as `MaxAge`, the value
+    /// the RFC assigns them.
+    pub fn age_seconds(&self) -> u16 {
+        let masked = self.ls_age & !Self::DO_NOT_AGE;
+        masked.min(MAX_AGE_SECS)
+    }
 }
 
 /// Common LSA key used by the LSDB. `ls_type` is `u16` so OSPFv3 LSAs

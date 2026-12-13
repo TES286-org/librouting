@@ -285,6 +285,15 @@ pub trait RouterInstance {
     ) {
     }
 
+    /// Tell the Babel runtime every address bound for Babel on session
+    /// `h`'s interface. An IHU whose destination address is not among
+    /// them is not for this node and is ignored (RFC 8966 §4.6.6) —
+    /// babeld's `interface_ll_address` gate. Without the call the
+    /// runtime keeps an empty set and accepts every IHU, preserving
+    /// the direct-embedding behaviour. Default: no-op for implementors
+    /// without a Babel runtime.
+    fn set_babel_local_addresses(&mut self, _h: SessionHandle, _locals: &[lr_core::addr::IpAddr]) {}
+
     /// Tell the Babel runtime the address the peer's datagrams come
     /// from. RFC 8966 §3.5.3: an Update with no preceding NextHop TLV
     /// resolves its next hop to the *sender* — BIRD relies on this and
@@ -6724,6 +6733,12 @@ impl RouterInstance for DefaultRouter {
         }
     }
 
+    fn set_babel_local_addresses(&mut self, h: SessionHandle, locals: &[lr_core::addr::IpAddr]) {
+        if let Some(SessionState::Babel { runtime, .. }) = self.sessions.get_mut(&h.0) {
+            runtime.locals = locals.to_vec();
+        }
+    }
+
     fn set_babel_link_cost_params(
         &mut self,
         h: SessionHandle,
@@ -8360,7 +8375,10 @@ impl DefaultRouter {
             return;
         }
         self.ospf_grace_seen.insert(key, instance);
-        let purged = lsa.header.ls_age >= lr_ospf::lsdb::MAX_AGE_SECS;
+        // RFC 1793 §2.2: the DoNotAge bit is masked off before the age
+        // takes part in the MaxAge test — a grace-LSA whose age carries
+        // the bit is a live instance, not a flush.
+        let purged = lsa.header.age_seconds() >= lr_ospf::lsdb::MAX_AGE_SECS;
         // A MaxAge flush does not carry a meaningful body (and a
         // restart-completing router may zero it) — period/reason fall
         // back to the last seen instance's values.
