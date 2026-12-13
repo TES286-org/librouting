@@ -29,9 +29,30 @@ scripts, then packs it with `pack_cpio.py` and gzips it.
 pipes the serial console into a log file, and waits for the guest's
 `MARKER_ALL` line. It exits 0 only when every script passed inside the guest.
 
+Two properties of the host decide whether the guest boots at all:
+
+- **The guest CPU must cover the host userland's build baseline.** The
+  userland is copied from the host, and distros increasingly build for
+  x86-64-v3 (Ubuntu's `amd64v3` variants carry AVX2 unconditionally). QEMU's
+  default CPU model for TCG, `qemu64`, has no AVX, so such a userland faults
+  on its first AVX instruction — the guest panics with
+  `Attempted to kill init! exitcode=0x00000004` (SIGILL) before the first
+  `/init` echo. The harness therefore passes `-cpu max` by default: every
+  feature the accelerator can emulate (AVX2 needs QEMU 7.2 or newer under
+  TCG; with KVM it degenerates to the host CPU). `LR_VM_CPU` overrides the
+  model for special cases.
+- **Identical files are packed once.** A single-binary-coreutils distro
+  (Ubuntu ships `/usr/bin/cat`, `ls`, … as links to one ~11 MiB multi-call
+  binary) makes the naive copy — one full file per name — a ~400 MiB
+  initramfs a 1 GiB guest cannot unpack
+  (`Initramfs unpacking failed: write error`). `pack_cpio.py` groups regular
+  files by content and emits newc hardlink entries, so the duplicates cost
+  one payload.
+
 ## Requirements
 
-- `qemu-system-x86_64` on the host (`apt install qemu-system-x86`).
+- `qemu-system-x86_64` on the host (`apt install qemu-system-x86`); 7.2 or
+  newer for an AVX2 host userland under TCG.
 - A kernel image and module tree with TCP-AO and MPLS enabled. Extract the
   kernel packages into a directory and point `LR_VM_KERNEL` at it:
 
@@ -55,10 +76,12 @@ LR_VM_KERNEL=/opt/lr-kernel tests/vm/run_vm.sh
 `/tmp/lr-vm-initramfs.cpio.gz`, so leave `LR_VM_OUT` at its default.
 
 - `build_initramfs.sh` takes `LR_VM_KERNEL` (required), `LR_VM_OUT` (default
-  `/tmp`) and `LR_VM_PROFILE` (`debug` or `release`).
-- `run_vm.sh` takes `LR_VM_KERNEL` (required), `LR_VM_QEMU`,
-  `LR_VM_QEMU_EXTRA_ARGS`, `LR_VM_MEM` (default 1024), `LR_VM_SMP` (default
-  2), `LR_VM_LOG` (default `/tmp/lr-vm-run.log`) and `LR_VM_TIMEOUT`
-  (default 1800 seconds).
+  `/tmp`), `LR_VM_PROFILE` (`debug` or `release`) and `LR_VM_KEEP_ROOTFS`
+  (when set, the assembled guest rootfs is moved to this path instead of
+  being deleted, for inspection).
+- `run_vm.sh` takes `LR_VM_KERNEL` (required), `LR_VM_QEMU`, `LR_VM_CPU`
+  (default `max`), `LR_VM_QEMU_EXTRA_ARGS`, `LR_VM_MEM` (default 2048),
+  `LR_VM_SMP` (default 2), `LR_VM_LOG` (default `/tmp/lr-vm-run.log`) and
+  `LR_VM_TIMEOUT` (default 1800 seconds).
 
 Each script prints `MARKER <script> rc=<n>` into the serial log.

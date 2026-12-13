@@ -91,13 +91,11 @@ jobs:
           probe("qemu64")
           probe("max")
           PY
-      - name: Boot the VM with -cpu max (SIGILL hypothesis)
+      - name: Boot the VM with the harness defaults (nightly-equivalent)
         env:
           LR_VM_KERNEL: /
           LR_VM_PROFILE: release
-          LR_VM_TIMEOUT: 1200
-          LR_VM_MEM: 2048
-          LR_VM_QEMU_EXTRA_ARGS: "-cpu max"
+          LR_VM_TIMEOUT: 1500
         run: tests/vm/run_vm.sh
       - name: Serial log on failure
         if: failure()
