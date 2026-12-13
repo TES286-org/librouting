@@ -66,6 +66,15 @@ pub(crate) fn run_bmp_collector(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
         );
         return ExitCode::from(1);
     }
+    // Privileged work is done (the listener is bound): drop root
+    // before the accept loop parses fully untrusted TCP input — the
+    // same order every other engine runs (bind, drop, then the
+    // management sockets). Without this, a `--protocol bmp` daemon
+    // parsed the routers' BMP feeds as root and ignored `--user`.
+    if let Err(e) = super::do_privdrop(cfg) {
+        log_error!(Component::Daemon, "{e}");
+        return ExitCode::from(1);
+    }
     let running = Arc::new(AtomicBool::new(true));
     let router = Arc::new(RwLock::new(DefaultRouter::new()));
     let runtime = Arc::new(Runtime {
