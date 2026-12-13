@@ -318,3 +318,57 @@ fn link_local_thirty_two_byte_next_hop_rejects_non_link_local_second() {
     enc.extend_from_slice(&[0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0]);
     assert!(MpReach::decode(&enc).is_none());
 }
+
+/// RFC 4271 §4.3 (via RFC 4760 §4, the same NLRI framing): the trailing
+/// bits past the prefix length are irrelevant. A peer that pads the
+/// last octet differently must land on the same RIB key — otherwise a
+/// padded announcement and a canonical withdrawal describe two
+/// different routes and the padded one never leaves the table. The
+/// attribute bytes are hand-built: the repo encoder already masks host
+/// bits, so a padded wire form cannot come out of it.
+#[test]
+fn mp_decoders_clear_irrelevant_trailing_bits() {
+    // IPv6 /65: the ninth carried octet holds 1 network bit and 7
+    // padding bits.
+    let nh = [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+    let reach = |nlri_last: u8| {
+        let mut enc = vec![0x00, 0x02, 0x01, 16];
+        enc.extend_from_slice(&nh);
+        enc.push(0); // reserved
+        enc.extend_from_slice(&[65, 0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, nlri_last]);
+        MpReach::decode(&enc).unwrap()
+    };
+    assert_eq!(
+        reach(0xff).nlri,
+        reach(0x81).nlri,
+        "differently padded spellings of one network must decode equal"
+    );
+    assert_eq!(
+        reach(0xff).nlri,
+        vec![Nlri::plain(Prefix::new_v6(
+            [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0x80, 0, 0, 0, 0, 0, 0, 0],
+            65,
+        ))]
+    );
+
+    // The withdrawal decoder holds the same contract: 3-byte family
+    // header, then the NLRI.
+    let unreach = |nlri_last: u8| {
+        let mut enc = vec![0x00, 0x02, 0x01];
+        enc.extend_from_slice(&[65, 0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, nlri_last]);
+        MpUnreach::decode(&enc).unwrap()
+    };
+    assert_eq!(unreach(0xff).nlri, unreach(0x81).nlri);
+
+    // And the plain IPv4 MP family: a /23 whose third octet carries a
+    // host bit.
+    let mut enc = vec![0x00, 0x01, 0x01, 4];
+    enc.extend_from_slice(&[192, 0, 2, 1]); // next hop
+    enc.push(0); // reserved
+    enc.extend_from_slice(&[23, 10, 0, 1]); // padded 10.0.1.1/23
+    let dec = MpReach::decode(&enc).unwrap();
+    assert_eq!(
+        dec.nlri,
+        vec![Nlri::plain(Prefix::new_v4([10, 0, 0, 0], 23))]
+    );
+}

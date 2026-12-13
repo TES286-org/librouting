@@ -8476,3 +8476,101 @@ fn next_hop_self_policy_flips_the_ibgp_egress_next_hop() {
         "D's UPDATE keeps the eBGP gateway (192.0.2.2) as next hop"
     );
 }
+
+/// RFC 4271 §4.3: "the value of the trailing bits is irrelevant". A peer
+/// that pads the last NLRI octet differently still describes the same
+/// network, so the announcement lands on the canonical RIB key — and the
+/// canonical withdrawal removes it. Pre-fix, the padded announcement
+/// and the canonical withdrawal keyed two different routes and the
+/// route never left the table (with a memory byte per refresh).
+#[test]
+fn padded_nlri_announcement_and_canonical_withdrawal_name_one_route() {
+    use lr_bgp::message::{update::Update, BgpMessage};
+    use lr_core::buf::ReadBuf;
+
+    fn take_update(wire: &[u8]) -> (Update, &[u8], &[u8]) {
+        let length = usize::from(u16::from_be_bytes([wire[16], wire[17]]));
+        let (frame, remainder) = wire.split_at(length);
+        let Some(BgpMessage::Update(update)) = lr_bgp::codec::BgpCodec::new()
+            .decode(&mut ReadBuf::new(frame))
+            .unwrap()
+        else {
+            panic!("expected a BGP UPDATE");
+        };
+        (update, frame, remainder)
+    }
+
+    // The session output interleaves protocol housekeeping (EoR
+    // markers, KEEPALIVEs) with the route messages; walk the frames
+    // and pick the UPDATE whose NLRI section carries the route.
+    fn frame_with_nlri(mut wire: &[u8]) -> &[u8] {
+        while !wire.is_empty() {
+            let (update, frame, rest) = take_update(wire);
+            if !update.nlri.is_empty() {
+                return frame;
+            }
+            wire = rest;
+        }
+        panic!("no UPDATE carrying NLRI in the session output");
+    }
+    fn frame_with_withdrawal(mut wire: &[u8]) -> &[u8] {
+        while !wire.is_empty() {
+            let (update, frame, rest) = take_update(wire);
+            if !update.withdrawn.is_empty() {
+                return frame;
+            }
+            wire = rest;
+        }
+        panic!("no UPDATE carrying a withdrawal in the session output");
+    }
+
+    let config = |local, remote, id| {
+        SessionConfig::bgp(Asn(local), Asn(remote), RouterId::from_u32(id)).with_mrai_ms(0)
+    };
+    let mut a = DefaultRouter::new();
+    let mut b = DefaultRouter::new();
+    let ha = a.add_session(config(64512, 64513, 0x0a000001)).unwrap();
+    let hb = b.add_session(config(64513, 64512, 0x0a000002)).unwrap();
+    establish(&mut a, ha, &mut b, hb);
+
+    let route = b.originate(
+        Prefix::new_v4([172, 23, 6, 0], 23),
+        Some(IpAddr::V4([192, 0, 2, 10])),
+    );
+    let advertisement = frame_with_nlri(&b.drain_output(hb)).to_vec();
+
+    // Corrupt the last NLRI octet's padding bit: the frame ends with
+    // the NLRI section, so the final octet is the third prefix octet.
+    // The /23 network 172.23.6.0/23 padded spells its third octet 7.
+    let mut padded = advertisement;
+    let last = padded.len() - 1;
+    assert_eq!(padded[last], 6);
+    padded[last] = 7;
+    a.feed_input(ha, &padded).unwrap();
+
+    let canonical = RouteKey::new(
+        Prefix::new_v4([172, 23, 6, 0], 23),
+        lr_core::nlri::NlriFamily::IPV4_UNICAST,
+    );
+    let spellings = a
+        .rib_snapshot()
+        .into_iter()
+        .filter(|rt| rt.key.prefix.prefix_len == 23)
+        .count();
+    assert_eq!(
+        spellings, 1,
+        "one network, one RIB key — not one per spelling"
+    );
+    assert_eq!(a.rib_snapshot()[0].key, canonical);
+
+    // The withdrawal spells the network canonically and must remove
+    // the route the padded announcement installed.
+    b.unoriginate(&route);
+    let withdrawal = frame_with_withdrawal(&b.drain_output(hb)).to_vec();
+    a.feed_input(ha, &withdrawal).unwrap();
+    assert_eq!(
+        a.rib_len(),
+        0,
+        "the canonical withdrawal must withdraw the padded announcement"
+    );
+}

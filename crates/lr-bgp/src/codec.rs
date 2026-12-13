@@ -509,7 +509,10 @@ fn decode_nlri_set(bytes: &[u8], add_path: bool) -> Result<Vec<Nlri>, String> {
         let mut a = [0u8; 4];
         a[..n].copy_from_slice(&bytes[i..i + n]);
         i += n;
-        out.push(Nlri::new(path_id, Prefix::new_v4(a, pl)));
+        // RFC 4271 §4.3: the trailing bits are irrelevant — clear them
+        // so a padded announcement and the canonical spelling of the
+        // same network share one RIB key (and one withdraw match).
+        out.push(Nlri::new(path_id, Prefix::new_v4(a, pl).normalized()));
     }
     Ok(out)
 }
@@ -938,7 +941,18 @@ fn encode_nlri(entry: &Nlri, add_path: bool, out: &mut WriteBuf<'_>) -> Result<(
             ));
         }
     };
-    out.put_bytes(&bytes[..n]).ok_or(EncodeError::BufferFull)?;
+    // Zero the host bits past the prefix length (RFC 4271 §4.3) — the
+    // same canonical-wire contract the MP encoder holds, so a
+    // caller-built `Prefix` with host bits set cannot leak them onto
+    // the wire and split the receiver's RIB.
+    let mut octets = *bytes;
+    if let Some(last) = octets.get_mut(..n).and_then(|s| s.last_mut()) {
+        let rem = p.prefix_len % 8;
+        if rem != 0 {
+            *last &= 0xffu8 << (8 - rem);
+        }
+    }
+    out.put_bytes(&octets[..n]).ok_or(EncodeError::BufferFull)?;
     Ok(())
 }
 

@@ -276,3 +276,29 @@ fn mp_reach_rejects_non_labelled_family() {
     let enc = encode_mp_reach(family, &nh, &[], false);
     assert!(decode_mp_reach(&enc, false).is_none());
 }
+
+/// RFC 8277 §3 builds the prefix on the RFC 4271 NLRI framing, whose
+/// trailing bits are irrelevant (RFC 4271 §4.3). A peer padding the
+/// last prefix octet differently must still name the same FEC — the
+/// binding's prefix decodes to the canonical network, so a padded
+/// announcement and a canonical withdrawal match one LIB entry.
+#[test]
+fn labelled_decode_clears_irrelevant_trailing_bits() {
+    // /23 prefix: Length = 24 label + 23 prefix bits = 47, 6 octets
+    // total after the length byte (3 label + 3 prefix). The third
+    // prefix octet carries 7 network bits and 1 padding bit, set here.
+    let bytes = vec![47u8, 0x00, 0x06, 0x41, 10, 0, 1];
+    let (dec, consumed) =
+        LabeledNlri::decode(NlriFamily::IPV4_LABELED_UNICAST, &bytes, false).unwrap();
+    assert_eq!(consumed, bytes.len());
+    assert_eq!(dec.prefix, Prefix::new_v4([10, 0, 0, 0], 23));
+
+    // The withdrawal decoder holds the same contract: 24 compatibility
+    // bits + 23 prefix bits = 47; the prefix octets carry the padding
+    // bit, and the Compatibility field is ignored (§2.4).
+    let w = vec![0, 1, 4, 47, 0x80, 0, 0, 10, 0, 1];
+    let (fam, entries) = decode_mp_unreach(&w, false).unwrap();
+    assert_eq!(fam, NlriFamily::IPV4_LABELED_UNICAST);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].prefix, Prefix::new_v4([10, 0, 0, 0], 23));
+}

@@ -226,7 +226,7 @@ impl LabeledNlri {
                     return None;
                 }
                 a[..ip_octet_count].copy_from_slice(&bytes[i..i + ip_octet_count]);
-                Prefix::new_v4(a, ip_bits as u8)
+                Prefix::new_v4(a, ip_bits as u8).normalized()
             }
             2 => {
                 let mut a = [0u8; 16];
@@ -234,7 +234,7 @@ impl LabeledNlri {
                     return None;
                 }
                 a[..ip_octet_count].copy_from_slice(&bytes[i..i + ip_octet_count]);
-                Prefix::new_v6(a, ip_bits as u8)
+                Prefix::new_v6(a, ip_bits as u8).normalized()
             }
             _ => return None,
         };
@@ -453,7 +453,7 @@ fn decode_withdraw_entry(
                 return None;
             }
             a[..ip_octet_count].copy_from_slice(&bytes[i..i + ip_octet_count]);
-            Prefix::new_v4(a, ip_bits as u8)
+            Prefix::new_v4(a, ip_bits as u8).normalized()
         }
         2 => {
             let mut a = [0u8; 16];
@@ -461,7 +461,7 @@ fn decode_withdraw_entry(
                 return None;
             }
             a[..ip_octet_count].copy_from_slice(&bytes[i..i + ip_octet_count]);
-            Prefix::new_v6(a, ip_bits as u8)
+            Prefix::new_v6(a, ip_bits as u8).normalized()
         }
         _ => return None,
     };
