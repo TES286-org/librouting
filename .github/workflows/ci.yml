@@ -71,6 +71,12 @@ jobs:
       - name: Benchmark report, sampler and soft-reload tests
         timeout-minutes: 2
         run: python3 -m unittest discover -s tests/bench
+      # The initramfs packer (tests/vm/pack_cpio.py) — hardlink-group
+      # dedup for the VM harness. Pure python, no QEMU; pins the newc
+      # shape and replays the kernel's extraction.
+      - name: VM initramfs packer tests
+        timeout-minutes: 2
+        run: python3 -m unittest discover -s tests/vm
 
   # ABI freeze gate (docs/RELEASE-PLAN.md §2.8 condition 3): between
   # the current pre-1.0 tag and any later commit on main, the C ABI

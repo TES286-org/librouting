@@ -5,10 +5,18 @@
 # Env:
 #   LR_VM_KERNEL  extracted kernel deb tree (see build_initramfs.sh)
 #   LR_VM_QEMU    qemu binary (default: qemu-system-x86_64)
+#   LR_VM_CPU     guest CPU model (default: max). The guest userland
+#                  comes from the host, so the guest CPU must cover at
+#                  least the host's build baseline: distros shipping
+#                  x86-64-v3 (AVX2) binaries — Ubuntu's amd64v3 — die
+#                  with SIGILL under QEMU's qemu64 default, which has
+#                  no AVX. `max` exposes everything the accelerator can
+#                  emulate (AVX2 needs QEMU >= 7.2 under TCG), and
+#                  self-adapts under KVM.
 #   LR_VM_QEMU_EXTRA_ARGS  extra qemu flags, e.g. -L <data-dir> for
 #                  custom qemu builds whose BIOS/data dir is not
 #                  auto-detected
-#   LR_VM_MEM     guest memory MiB (default 1024)
+#   LR_VM_MEM     guest memory MiB (default 2048)
 #   LR_VM_SMP     guest vCPUs (default 2)
 #   LR_VM_LOG     serial console log (default /tmp/lr-vm-run.log)
 #   LR_VM_TIMEOUT overall timeout seconds (default 1800)
@@ -17,7 +25,8 @@ set -euo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
 LR_VM_KERNEL=${LR_VM_KERNEL:?set LR_VM_KERNEL to the extracted kernel deb tree}
 LR_VM_QEMU=${LR_VM_QEMU:-qemu-system-x86_64}
-LR_VM_MEM=${LR_VM_MEM:-1024}
+LR_VM_CPU=${LR_VM_CPU:-max}
+LR_VM_MEM=${LR_VM_MEM:-2048}
 LR_VM_SMP=${LR_VM_SMP:-2}
 LR_VM_LOG=${LR_VM_LOG:-/tmp/lr-vm-run.log}
 LR_VM_TIMEOUT=${LR_VM_TIMEOUT:-1800}
@@ -52,6 +61,7 @@ rm -f "$LR_VM_LOG"
     -display none -monitor none \
     -serial file:"$LR_VM_LOG" \
     -no-reboot \
+    -cpu "$LR_VM_CPU" \
     -m "$LR_VM_MEM" -smp "$LR_VM_SMP" \
     -kernel "$VMKERNEL" \
     -initrd /tmp/lr-vm-initramfs.cpio.gz \

@@ -135,6 +135,33 @@ rejected line that is still missing its newline is drained up to and
 including that newline, so the tail of the rejected line cannot run as
 the next command.
 
+### Fixed — the nightly VM harness boots the amd64v3 runner image
+(issue #101)
+
+The kernel-gated VM job has failed every night since the GitHub
+`ubuntu-latest` image moved to Ubuntu 26.04. Two independent
+breaks, both reproduced and fixed on the real runner. (1) The guest
+userland is copied from the runner, and the 26.04 image builds its
+userland for x86-64-v3 (Ubuntu's `amd64v3` package variants carry
+AVX2 unconditionally) — QEMU's default `qemu64` CPU model has no
+AVX, so guest PID 1 faulted on a `vpxor` and the kernel panicked
+with `Attempted to kill init! exitcode=0x00000004` before the
+first `/init` line. `run_vm.sh` passes `-cpu max` by default now
+(`LR_VM_CPU` overrides): everything the accelerator can emulate —
+AVX2 under TCG needs QEMU 7.2+, and under KVM `max` degenerates to
+the host CPU. (2) Ubuntu ships coreutils as one ~11 MiB multi-call
+binary, and the harness's per-name copy turned each of ~40 links
+into a full file: a ~370 MiB initramfs the 1 GiB guest could not
+unpack (`Initramfs unpacking failed: write error`; one runner
+variant even hit 529 MiB). `pack_cpio.py` groups regular files by
+content and emits newc hardlink entries — one payload per group,
+zero-size duplicates the kernel's extractor links back together —
+and the packed image is 44 MiB again. Guest memory defaults to
+2048 MiB, the packer gains a unittest suite (wired into the CI lint
+job, replaying the kernel's extraction), `build_initramfs.sh`
+gains `LR_VM_KEEP_ROOTFS` for inspecting the assembled rootfs, and
+`tests/vm/README.md` documents both constraints.
+
 ### Fixed — TCP auth + GTSM arm the SYN's TTL before connect
 (issue #101)
 

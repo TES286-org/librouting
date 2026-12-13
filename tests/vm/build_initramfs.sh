@@ -14,6 +14,8 @@
 #                  linux-modules-extra-* produces.
 #   LR_VM_OUT      where to write the initramfs (default: /tmp)
 #   LR_VM_PROFILE  lr-daemon build profile: debug (default) | release
+#   LR_VM_KEEP_ROOTFS  when set, move the assembled guest rootfs to
+#                  this path instead of deleting it (debugging aid)
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -31,7 +33,12 @@ KMOD="$LR_VM_KERNEL/lib/modules/$KVER"
 echo "== kernel: $VMKERNEL (modules: $KVER) =="
 
 RFS=$(mktemp -d /tmp/lr-vm-rootfs.XXXXXX)
-trap 'rm -rf "$RFS"' EXIT
+LR_VM_KEEP_ROOTFS=${LR_VM_KEEP_ROOTFS:-}
+if [ -n "$LR_VM_KEEP_ROOTFS" ]; then
+    trap 'rm -rf "$LR_VM_KEEP_ROOTFS"; mv "$RFS" "$LR_VM_KEEP_ROOTFS"' EXIT
+else
+    trap 'rm -rf "$RFS"' EXIT
+fi
 
 # --- skeleton: real directories only (no symlinks; some build
 #     sandboxes forbid creating them and they are not needed) ---
