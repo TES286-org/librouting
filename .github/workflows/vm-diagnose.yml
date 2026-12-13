@@ -4,7 +4,9 @@ name: VM harness diagnostics
 # (issue #101). Not a merge gate; removable once the harness is fixed.
 
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - issue-101/vm-harness-baseline
 
 jobs:
   diagnose:
