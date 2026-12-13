@@ -229,8 +229,11 @@ pub(crate) use daemon_bgp::{
 };
 pub(crate) use kernel_mirror::{
     nexthop_oifs, publish_and_log, register_nexthop_oif, spawn_ticker, KernelMirrorThread,
-    LO_IF_INDEX,
 };
+// Linux-only: the const names the loopback ifindex for the AF_MPLS
+// pop routes, and every producer and consumer of it is Linux-gated.
+#[cfg(target_os = "linux")]
+pub(crate) use kernel_mirror::LO_IF_INDEX;
 pub(crate) use resolve::{bind_tcp_reuse, lr_ip, resolve, to_std_ip, transport_ip};
 
 /// Parse the `--router-id` argument, refusing the reserved zero value
