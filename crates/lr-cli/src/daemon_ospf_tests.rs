@@ -1229,6 +1229,7 @@ fn gr_status_test_daemon(
         reload_coord: Arc::new(super::OspfReloadCoord::new(
             &crate::daemon_config::DaemonConfig::with_defaults(),
         )),
+        drop_warn_gate: DropWarnGate::new(),
     }
 }
 
@@ -1909,4 +1910,52 @@ fn build_hello_transmits_the_area_options_byte() {
             other => panic!("expected a Hello, got {other:?}"),
         }
     }
+}
+
+/// The drop-diagnostics gate fires the first drop of a window, stays
+/// quiet for the rest of it, re-arms once the window elapsed, and
+/// keeps reasons and peers independent.
+#[test]
+fn drop_warn_gate_fires_once_per_peer_per_window() {
+    let mut gate = DropWarnGate::new();
+    let key = (2, 0x0a00_0001, DROP_WARN_AUTH);
+    assert!(gate.should_warn(key, 0), "the first drop warns");
+    for t in 1..60_000 {
+        assert!(!gate.should_warn(key, t), "within the window, quiet at {t}");
+    }
+    assert!(gate.should_warn(key, 60_000), "the next window re-arms");
+    // A different reason on the same peer has its own window.
+    assert!(
+        gate.should_warn((2, 0x0a00_0001, DROP_WARN_HELLO), 60_000),
+        "the Hello-mismatch reason is independent of the auth one"
+    );
+    // A different peer has its own window.
+    assert!(
+        gate.should_warn((2, 0x0a00_0002, DROP_WARN_AUTH), 60_001),
+        "another peer's first drop still warns"
+    );
+}
+
+/// A full gate stops accepting new keys instead of growing without
+/// bound — a spoofer controls the Router-Id it sends — while keys it
+/// already knows keep their per-window warn.
+#[test]
+fn drop_warn_gate_caps_its_memory_under_spoofed_ids() {
+    let mut gate = DropWarnGate::new();
+    for i in 0..DROP_WARN_GATE_CAP as u32 {
+        assert!(
+            gate.should_warn((1, i, DROP_WARN_AUTH), 0),
+            "the first {i} keys all fit"
+        );
+    }
+    assert!(
+        !gate.should_warn((1, u32::MAX, DROP_WARN_AUTH), 1),
+        "a new key past the cap is suppressed, not remembered"
+    );
+    // A known key still re-arms after its window.
+    assert!(
+        !gate.should_warn((1, 0, DROP_WARN_AUTH), 1),
+        "still inside the window"
+    );
+    assert!(gate.should_warn((1, 0, DROP_WARN_AUTH), 60_000), "re-arms");
 }

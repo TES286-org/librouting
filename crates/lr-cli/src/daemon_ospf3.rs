@@ -130,7 +130,8 @@ use lr_router::{
 use crate::daemon_config::{area_label, DaemonConfig, OspfIfSpec, OspfSrv6LocatorSpec};
 use crate::daemon_multi::{EngineHost, EngineReport};
 use crate::daemon_ospf::{
-    grace_sequence_base, GRACE_FLOOD_INTERVAL_MS, GRACE_FLOOD_REPEATS, GRACE_PUMP_SLICE_MS,
+    grace_sequence_base, DropWarnGate, DROP_WARN_AUTH, DROP_WARN_HELLO, GRACE_FLOOD_INTERVAL_MS,
+    GRACE_FLOOD_REPEATS, GRACE_PUMP_SLICE_MS,
 };
 
 /// Delay before an adjacency-driven Router-LSA re-origination:
@@ -1010,6 +1011,11 @@ struct Ospf3Daemon {
     /// (issue #101): the closure queues validated plans, the pump
     /// drains them — see [`Ospf3ReloadCoord`].
     reload_coord: Arc<Ospf3ReloadCoord>,
+    /// Receive-boundary drop diagnostics gate: an auth failure or a
+    /// Hello mismatch logs at `warn` once per peer per minute, and
+    /// at debug otherwise — see [`DropWarnGate`] (shared with the
+    /// v2 daemon, which defines it).
+    drop_warn_gate: DropWarnGate,
 }
 
 /// The resolved RFC 9513 origination state: what `reoriginate_area`
@@ -1237,6 +1243,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
         gr_topology: BTreeMap::new(),
         auth: build_ospf_v3_auth(cfg),
         reload_coord: Arc::clone(&reload_coord),
+        drop_warn_gate: DropWarnGate::new(),
     };
     if let Some(s) = &daemon.srv6 {
         log_info!(
@@ -2627,17 +2634,27 @@ impl Ospf3Daemon {
                         // streaming decoder never sees trailer bytes as
                         // the next frame's header — the v2 counterpart
                         // of the strip is
-                        // `authenticated_ospf_packet`. The debug-level
-                        // drop log mirrors the v2 daemon's pattern: a
-                        // misconfigured peer could flood the log, so a
-                        // `warn`-level drop is reserved for the first
-                        // drop on a session (a future increment); the
-                        // `LR_OSPF_DEBUG` trace is the operator's
-                        // per-packet view.
+                        // `authenticated_ospf_packet`. The drop log
+                        // mirrors the v2 daemon's pattern: the `warn`
+                        // fires once per peer per minute (a
+                        // misconfigured peer is an operator problem
+                        // the log must name) while a spoofer at line
+                        // rate cannot flood it; the `LR_OSPF_DEBUG`
+                        // trace is the operator's per-packet view.
                         let Some(authed) =
                             authenticated_ospf_v3_packet(&mut self.auth, ospf, src.octets())
                         else {
-                            if ospf_debug_enabled() {
+                            let peer_rid = u32::from_be_bytes([ospf[4], ospf[5], ospf[6], ospf[7]]);
+                            if self
+                                .drop_warn_gate
+                                .should_warn((iface.interface_id, peer_rid, DROP_WARN_AUTH), now_ms)
+                            {
+                                log_warn!(
+                                    Component::Ospfv3,
+                                    "ospf3 auth: dropping packet from {src} (RFC 7166 verify \
+                                     failed)"
+                                );
+                            } else if ospf_debug_enabled() {
                                 log_debug!(
                                     Component::Ospfv3,
                                     "ospf3 auth drop from {src} (RFC 7166 verify failed)"
@@ -2657,24 +2674,46 @@ impl Ospf3Daemon {
                                     // RFC 5340 Appendix C.3: the
                                     // HelloInterval and RouterDeadInterval
                                     // must match the receiving interface —
-                                    // see `v3_hello_intervals_match`.
+                                    // see `v3_hello_intervals_match`. The
+                                    // warn follows the auth-drop pattern
+                                    // above: once per peer per minute, so
+                                    // a mismatched (or spoofing) peer
+                                    // cannot flood it.
                                     if !v3_hello_intervals_match(
                                         &body,
                                         iface.hello_interval,
                                         iface.dead_interval,
                                     ) {
-                                        log_warn!(
-                                            Component::Ospfv3,
-                                            "ospf3 hello: dropping packet from {} on {} \
-                                             (hello interval {}s != {}s or dead interval \
-                                             {}s != {}s)",
-                                            fmt_rid(hello_rid),
-                                            iface.name,
-                                            body.hello_interval,
-                                            iface.hello_interval,
-                                            body.dead_interval,
-                                            iface.dead_interval.min(u32::from(u16::MAX)),
-                                        );
+                                        if self.drop_warn_gate.should_warn(
+                                            (iface.interface_id, hello_rid, DROP_WARN_HELLO),
+                                            now_ms,
+                                        ) {
+                                            log_warn!(
+                                                Component::Ospfv3,
+                                                "ospf3 hello: dropping packet from {} on {} \
+                                                 (hello interval {}s != {}s or dead interval \
+                                                 {}s != {}s)",
+                                                fmt_rid(hello_rid),
+                                                iface.name,
+                                                body.hello_interval,
+                                                iface.hello_interval,
+                                                body.dead_interval,
+                                                iface.dead_interval.min(u32::from(u16::MAX)),
+                                            );
+                                        } else if ospf_debug_enabled() {
+                                            log_debug!(
+                                                Component::Ospfv3,
+                                                "dbg-drop hello mismatch from {} on {} \
+                                                 (hello interval {}s != {}s or dead interval \
+                                                 {}s != {}s)",
+                                                fmt_rid(hello_rid),
+                                                iface.name,
+                                                body.hello_interval,
+                                                iface.hello_interval,
+                                                body.dead_interval,
+                                                iface.dead_interval.min(u32::from(u16::MAX)),
+                                            );
+                                        }
                                         continue;
                                     }
                                     iface.track_hello(
