@@ -132,7 +132,10 @@ let _ = penalised;
 how a ticker thread reaches the table without taking ownership.
 `DampingTable::on_withdraw` and `on_announce` update the figure of merit
 and return whether the prefix is now suppressed; `decay_all` decays every
-entry and returns the prefixes that left the suppressed state.
+entry and returns the prefixes that left the suppressed state. A withdraw
+for a route the table already holds as unreachable is not a flap —
+RFC 2439 §5 penalizes a route when it is removed or replaced, so the
+duplicate lands as a no-op reporting the current suppression.
 
 ## Configuration
 

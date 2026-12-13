@@ -621,11 +621,16 @@ mod tests {
         let t = default_table();
         let p = v4_prefix([10, 0, 0, 0], 8);
         unsafe {
-            // First withdraw: FoM = 1000 (below suppress_threshold = 2000).
+            // A flap is the reachable → unreachable transition, so
+            // each withdraw is paired with a re-announce (§4.8.3
+            // costs nothing; §5 lands no penalty on the announce).
+            // First flap: FoM = 1000 (below suppress_threshold = 2000).
             assert_eq!(lr_damping_table_on_withdraw(t, &raw const p, 0), 0);
-            // Second withdraw: FoM = 2000 (>= suppress_threshold → suppress).
+            assert_eq!(lr_damping_table_on_announce(t, &raw const p, 0), 0);
+            // Second flap: FoM = 2000 (>= suppress_threshold → suppress).
             assert_eq!(lr_damping_table_on_withdraw(t, &raw const p, 0), 1);
-            // Third withdraw: still suppressed (FoM capped at upper_limit).
+            assert_eq!(lr_damping_table_on_announce(t, &raw const p, 0), 1);
+            // Third flap: still suppressed (FoM capped at upper_limit).
             assert_eq!(lr_damping_table_on_withdraw(t, &raw const p, 0), 1);
             assert_eq!(lr_damping_table_is_suppressed(t, &raw const p), 1);
         }
@@ -637,9 +642,12 @@ mod tests {
         let t = default_table();
         let p = v4_prefix([10, 0, 0, 0], 8);
         unsafe {
-            // Three rapid flaps to suppress.
+            // Three rapid flaps to suppress (each withdraw paired
+            // with its re-announce).
             lr_damping_table_on_withdraw(t, &raw const p, 0);
+            lr_damping_table_on_announce(t, &raw const p, 0);
             lr_damping_table_on_withdraw(t, &raw const p, 0);
+            lr_damping_table_on_announce(t, &raw const p, 0);
             lr_damping_table_on_withdraw(t, &raw const p, 0);
             assert_eq!(lr_damping_table_is_suppressed(t, &raw const p), 1);
 
@@ -771,11 +779,13 @@ mod tests {
         };
         let t = lr_damping_table_new(&raw const cfg);
         assert!(!t.is_null());
-        // Three rapid flaps with additive_incr=500: 500 + 500 = 1000 →
-        // suppress on the second flap (>= 1000).
+        // Two rapid flaps with additive_incr=500 (each withdraw
+        // paired with its re-announce): 500 + 500 = 1000 → suppress
+        // on the second flap (>= 1000).
         let p = v4_prefix([10, 0, 0, 0], 8);
         unsafe {
             assert_eq!(lr_damping_table_on_withdraw(t, &raw const p, 0), 0);
+            assert_eq!(lr_damping_table_on_announce(t, &raw const p, 0), 0);
             assert_eq!(lr_damping_table_on_withdraw(t, &raw const p, 0), 1);
         }
         unsafe { lr_damping_table_free(t) };

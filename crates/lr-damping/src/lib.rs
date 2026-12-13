@@ -234,12 +234,24 @@ impl DampingTable {
     /// Record a withdrawal (the reachable → unreachable transition,
     /// RFC 2439 §4.8.2). Returns `true` if the route should be
     /// suppressed (i.e. dropped from the Loc-RIB) as a result.
+    ///
+    /// A withdraw for a route the table already holds as
+    /// unreachable is not a flap — RFC 2439 §5 applies a penalty
+    /// "when a route is removed or replaced", and a route that was
+    /// already removed has no reachable → unreachable transition to
+    /// penalize (an Adj-RIB-In duplicate withdraw, a re-fed
+    /// session). Such a call is a no-op that reports the current
+    /// suppression, so an embedder cannot over-penalize by re-sending
+    /// the same withdraw.
     pub fn on_withdraw(&mut self, prefix: &Prefix, now_s: u64) -> bool {
         let cfg = self.cfg.clone();
         let entry = self
             .inner
             .entry(*prefix)
             .or_insert_with(|| DampingEntry::new(*prefix, now_s));
+        if !entry.reachable {
+            return entry.suppressed;
+        }
         // §4.8.2: decay with the array for the state that held over
         // the elapsed span (the route was reachable), then increment.
         Self::decay_to_now(entry, &cfg, now_s);
@@ -365,12 +377,41 @@ mod tests {
     #[test]
     fn three_rapid_flaps_suppress() {
         let mut t = DampingTable::new(DampingConfig::default()).unwrap();
-        // Three withdrawals in rapid succession (each adds 1000, threshold 2000).
+        // Three flaps in rapid succession (each adds 1000, threshold 2000).
+        // A flap is the reachable → unreachable transition, so each
+        // withdraw needs a re-announce before it (RFC 2439 §5).
         t.on_withdraw(&p("10.0.0.0/8"), 0);
+        t.on_announce(&p("10.0.0.0/8"), 0);
         t.on_withdraw(&p("10.0.0.0/8"), 0);
+        t.on_announce(&p("10.0.0.0/8"), 0);
         let suppress = t.on_withdraw(&p("10.0.0.0/8"), 0);
         assert!(suppress, "FoM >= 2000 should suppress");
         assert!(t.is_suppressed(&p("10.0.0.0/8")));
+    }
+
+    #[test]
+    fn duplicate_withdraw_is_not_a_flap() {
+        // RFC 2439 §5: a penalty lands "when a route is removed or
+        // replaced" — a withdraw for a route already removed is not
+        // a transition and must not re-penalize (an Adj-RIB-In
+        // duplicate withdraw, a re-fed session).
+        let mut t = DampingTable::new(DampingConfig::default()).unwrap();
+        t.on_withdraw(&p("10.0.0.0/8"), 0);
+        let suppress = t.on_withdraw(&p("10.0.0.0/8"), 0);
+        assert!(!suppress, "the duplicate withdraw does not suppress");
+        let entry = t.entries().next().unwrap().clone();
+        assert!(
+            (entry.figure_of_merit - 1000.0).abs() < f64::EPSILON,
+            "one transition costs one additive_incr, got {}",
+            entry.figure_of_merit
+        );
+        assert_eq!(entry.flap_count, 1, "a duplicate withdraw is not a flap");
+
+        // Once re-announced, the next withdraw is a flap again.
+        t.on_announce(&p("10.0.0.0/8"), 0);
+        assert!(t.on_withdraw(&p("10.0.0.0/8"), 0));
+        let entry = t.entries().next().unwrap().clone();
+        assert_eq!(entry.flap_count, 2);
     }
 
     #[test]
@@ -381,7 +422,9 @@ mod tests {
         // rate (RFC 2439 §4.2: "reduced by half if the route is
         // considered reachable (whether suppressed or not)").
         t.on_withdraw(&p("10.0.0.0/8"), 0);
+        t.on_announce(&p("10.0.0.0/8"), 0);
         t.on_withdraw(&p("10.0.0.0/8"), 0);
+        t.on_announce(&p("10.0.0.0/8"), 0);
         t.on_withdraw(&p("10.0.0.0/8"), 0);
         assert!(t.on_announce(&p("10.0.0.0/8"), 1));
         assert!(t.is_suppressed(&p("10.0.0.0/8")));
@@ -411,7 +454,9 @@ mod tests {
         // Default tuning: three rapid flaps suppress (FoM 3000 >= 2000).
         let mut t = DampingTable::new(DampingConfig::default()).unwrap();
         t.on_withdraw(&p("10.0.0.0/8"), 0);
+        t.on_announce(&p("10.0.0.0/8"), 0);
         t.on_withdraw(&p("10.0.0.0/8"), 0);
+        t.on_announce(&p("10.0.0.0/8"), 0);
         assert!(
             t.on_withdraw(&p("10.0.0.0/8"), 0),
             "defaults: 3rd flap suppresses"
@@ -437,8 +482,11 @@ mod tests {
         assert_eq!(entry.flap_count, 3, "the flap history survives the re-tune");
 
         // The new increment applies: a 4th flap adds 500, not 1000
-        // (FoM was 3000 at t=0; no decay in between).
+        // (FoM was 3000 at t=0; no decay in between). The entry was
+        // left unreachable by the 3rd flap, so the re-announce that
+        // opens the 4th flap costs nothing (§4.8.3).
         let fom_before = entry.figure_of_merit;
+        t.on_announce(&p("10.0.0.0/8"), 0);
         t.on_withdraw(&p("10.0.0.0/8"), 0);
         let after = t.entries().next().unwrap().clone();
         assert!(
@@ -446,6 +494,7 @@ mod tests {
             "the fresh additive_incr governs: {}",
             after.figure_of_merit
         );
+        assert_eq!(after.flap_count, 4);
 
         // A fresh prefix under the fresh tuning: even three more
         // rapid flaps do not reach the raised threshold.
@@ -455,10 +504,12 @@ mod tests {
             !fresh.on_withdraw(&p("192.0.2.0/24"), 0),
             "1st flap: no suppress"
         );
+        assert!(!fresh.on_announce(&p("192.0.2.0/24"), 0));
         assert!(
             !fresh.on_withdraw(&p("192.0.2.0/24"), 0),
             "2nd flap: no suppress"
         );
+        assert!(!fresh.on_announce(&p("192.0.2.0/24"), 0));
         assert!(
             !fresh.on_withdraw(&p("192.0.2.0/24"), 0),
             "3rd flap: no suppress"
@@ -472,7 +523,9 @@ mod tests {
         // re-evaluates against the fresh parameters and reactivates.
         let mut t = DampingTable::new(DampingConfig::default()).unwrap();
         t.on_withdraw(&p("10.0.0.0/8"), 0);
+        t.on_announce(&p("10.0.0.0/8"), 0);
         t.on_withdraw(&p("10.0.0.0/8"), 0);
+        t.on_announce(&p("10.0.0.0/8"), 0);
         assert!(t.on_withdraw(&p("10.0.0.0/8"), 0));
 
         let tuned = DampingConfig {
@@ -540,7 +593,9 @@ mod tests {
         })
         .unwrap();
         t.on_withdraw(&p("198.51.100.0/24"), 0);
+        t.on_announce(&p("198.51.100.0/24"), 0);
         t.on_withdraw(&p("198.51.100.0/24"), 0);
+        t.on_announce(&p("198.51.100.0/24"), 0);
         t.on_withdraw(&p("198.51.100.0/24"), 0);
         assert!(t.is_suppressed(&p("198.51.100.0/24")));
         // Two intervals of decay: 3000 -> 1500 -> 750 -> still >= 750.
@@ -567,7 +622,9 @@ mod tests {
         })
         .unwrap();
         t.on_withdraw(&p("198.51.100.0/24"), 0);
+        t.on_announce(&p("198.51.100.0/24"), 0);
         t.on_withdraw(&p("198.51.100.0/24"), 0);
+        t.on_announce(&p("198.51.100.0/24"), 0);
         t.on_withdraw(&p("198.51.100.0/24"), 0);
         assert!(t.on_announce(&p("198.51.100.0/24"), 0));
         t.decay_all(30); // one interval
@@ -589,7 +646,9 @@ mod tests {
         })
         .unwrap();
         t.on_withdraw(&p("198.51.100.0/24"), 0);
+        t.on_announce(&p("198.51.100.0/24"), 0);
         t.on_withdraw(&p("198.51.100.0/24"), 0);
+        t.on_announce(&p("198.51.100.0/24"), 0);
         t.on_withdraw(&p("198.51.100.0/24"), 0);
         t.decay_all(30);
         let fom = t.entries().next().unwrap().figure_of_merit;
@@ -641,7 +700,10 @@ mod tests {
     fn upper_limit_caps_the_figure_of_merit() {
         let mut t = DampingTable::new(DampingConfig::default()).unwrap();
         for i in 0..20 {
+            // Each iteration is one flap; the 1-second steps sit well
+            // inside the 30-second decay interval, so no decay lands.
             t.on_withdraw(&p("198.51.100.0/24"), i);
+            t.on_announce(&p("198.51.100.0/24"), i);
         }
         let fom = t.entries().next().unwrap().figure_of_merit;
         assert_eq!(fom, DEFAULT_UPPER_LIMIT as f64);
