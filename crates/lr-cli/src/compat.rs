@@ -9,12 +9,12 @@
 //! daemon's regular loader, so compat mode and the converter can
 //! never drift apart — there is exactly one mapping.
 //!
-//! The `.lr` DSL is the supported
-//! authoring dialect and the converter's rendering target. The TOML
-//! subset (see
-//! [`crate::daemon_config::parse_toml_subset`]) remains a deprecated
-//! *authoring* dialect that loads when detected or forced (see
-//! [`crate::daemon_config::deprecation_notice`]). BIRD and FRR files
+//! The `.lr` DSL is the supported authoring dialect and the
+//! converter's rendering target. The TOML subset (see
+//! [`crate::daemon_config::parse_toml_subset`]) is no longer loadable
+//! — every load path answers with [`TOML_LOAD_REMOVAL_ERROR`]; only
+//! the one-way `config to-dsl` migration converter still reads it
+//! ([`TomlLoad::Convert`]). BIRD and FRR files
 //! are adoption inputs: a one-way translation into the typed IR, not
 //! an authoring surface. The four dialects share one
 //! [`DaemonConfig`] IR so the loader and the daemon's downstream
@@ -36,12 +36,12 @@ use crate::daemon_config::DaemonConfig;
 /// The configuration dialects the daemon loader understands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Dialect {
-    /// The deprecated native TOML subset. Fully supported through the
-    /// 1.x series, planned for removal in 2.x; new configurations
-    /// should use [`Dialect::Lr`] instead. The deprecation notice is
-    /// surfaced through startup, reload, `config check`, the runtime
-    /// API `status` / `show status` commands, and the
-    /// `lr_config_dialect_deprecated` metrics gauge.
+    /// The deprecated native TOML subset. It no longer loads: startup,
+    /// reload and `config check` answer with [`TOML_LOAD_REMOVAL_ERROR`]
+    /// and only `config to-dsl` (and the YANG renderer, which shares
+    /// its reader) still parses it — the one-way migration into
+    /// [`Dialect::Lr`]. Detection still recognises it so the error can
+    /// name the dialect and the migration command.
     Toml,
     /// The native `.lr` DSL — the primary
     /// authoring dialect and the migration target for TOML configs.
@@ -280,6 +280,26 @@ pub(super) fn load_native(dialect: Dialect, text: &str) -> Result<(String, Vec<S
     Ok((dsl, warnings))
 }
 
+/// What a load path does with the deprecated TOML dialect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TomlLoad {
+    /// Refuse the file with [`TOML_LOAD_REMOVAL_ERROR`]. Every path
+    /// that runs a daemon on the config — startup, SIGHUP / API
+    /// reload, `config check` — takes this arm.
+    Reject,
+    /// Parse the subset through `parse_toml_subset`. Only the one-way
+    /// `config to-dsl` migration converter (and the YANG renderer
+    /// that shares its reader) takes this arm.
+    Convert,
+}
+
+/// The error every TOML load answers with. One line, naming the
+/// migration command and the manual: `docs/config_dsl_grammar.md`
+/// documents the target dialect.
+pub(crate) const TOML_LOAD_REMOVAL_ERROR: &str = "the TOML configuration dialect is no \
+    longer loadable - convert the file once with `lr-daemon config to-dsl <file> > \
+    <file>.lr` and load the .lr file (see docs/config_dsl_grammar.md)";
+
 /// Load `--config` content in whatever dialect it turns out to be:
 /// explicit override first (`--config-dialect`), else detection, else
 /// fail closed. The native `.lr` DSL is the primary authoring
@@ -289,8 +309,8 @@ pub(super) fn load_native(dialect: Dialect, text: &str) -> Result<(String, Vec<S
 /// converter and the rendered `.lr` DSL feeds
 /// `config_dsl::parse_dsl_text`, so every compat-mode config follows
 /// the same parse path as a native one; the deprecated TOML dialect
-/// (when detected or forced) loads directly through
-/// `parse_toml_subset`.
+/// answers with [`TOML_LOAD_REMOVAL_ERROR`] unless `toml` allows the
+/// one-way conversion reader ([`TomlLoad::Convert`]).
 ///
 /// `source` carries the file's display name and path when the config
 /// was read from disk — the native `.lr` dialect needs the path to
@@ -300,6 +320,7 @@ pub(super) fn load_config_text(
     forced: Option<Dialect>,
     source: Option<(&str, &std::path::Path)>,
     cfg: &mut DaemonConfig,
+    toml: TomlLoad,
 ) -> Result<(), String> {
     let dialect = match forced {
         Some(d) => d,
@@ -313,6 +334,9 @@ pub(super) fn load_config_text(
         return crate::config_dsl::parse_dsl_text(text, source, cfg);
     }
     if dialect == Dialect::Toml {
+        if toml == TomlLoad::Reject {
+            return Err(TOML_LOAD_REMOVAL_ERROR.to_string());
+        }
         crate::daemon_config::parse_toml_subset(text, cfg)?;
         return Ok(());
     }
@@ -435,7 +459,8 @@ protocol bgp uplink {
 # lr: install-kernel
 "#;
         let mut cfg = DaemonConfig::with_defaults();
-        load_config_text(text, Some(Dialect::Bird), None, &mut cfg).expect("compat load");
+        load_config_text(text, Some(Dialect::Bird), None, &mut cfg, TomlLoad::Reject)
+            .expect("compat load");
         cfg.finalize().expect("finalize");
         assert_eq!(cfg.router_id, "10.0.0.1");
         assert_eq!(cfg.local_as, 64512);
@@ -461,7 +486,8 @@ protocol bgp uplink {
                     !\n\
                     # lr: neighbor 192.0.2.2 add-path\n";
         let mut cfg = DaemonConfig::with_defaults();
-        load_config_text(text, Some(Dialect::Frr), None, &mut cfg).expect("compat load");
+        load_config_text(text, Some(Dialect::Frr), None, &mut cfg, TomlLoad::Reject)
+            .expect("compat load");
         cfg.finalize().expect("finalize");
         assert_eq!(cfg.local_as, 64512);
         assert_eq!(cfg.router_id, "10.0.0.2");
@@ -487,7 +513,8 @@ protocol bgp uplink {
                       neighbor 192.0.2.2 remote-as 64513\n\
                      !\n";
         let mut cfg = DaemonConfig::with_defaults();
-        load_config_text(text, Some(Dialect::Frr), None, &mut cfg).expect("compat load");
+        load_config_text(text, Some(Dialect::Frr), None, &mut cfg, TomlLoad::Reject)
+            .expect("compat load");
         cfg.finalize().expect("finalize");
         assert_eq!(cfg.ebgp_policy, "accept-all");
     }
@@ -500,7 +527,8 @@ protocol bgp uplink {
                      # lr: graceful-restart 300\n\
                      ! lr: user nobody\n";
         let mut cfg = DaemonConfig::with_defaults();
-        load_config_text(text, Some(Dialect::Frr), None, &mut cfg).expect("compat load");
+        load_config_text(text, Some(Dialect::Frr), None, &mut cfg, TomlLoad::Reject)
+            .expect("compat load");
         assert_eq!(cfg.api_socket.as_deref(), Some("/tmp/lr-api.sock"));
         assert_eq!(cfg.gr_restart_time, 300);
         assert_eq!(cfg.user.as_deref(), Some("nobody"));
@@ -521,7 +549,8 @@ protocol bgp uplink {
                         neighbor 192.0.2.2 as 64513;\n\
                     }\n";
         let mut cfg = DaemonConfig::with_defaults();
-        load_config_text(text, Some(Dialect::Bird), None, &mut cfg).expect("compat load");
+        load_config_text(text, Some(Dialect::Bird), None, &mut cfg, TomlLoad::Reject)
+            .expect("compat load");
         assert!(cfg
             .warnings
             .iter()
@@ -534,7 +563,8 @@ protocol bgp uplink {
                      neighbor 192.0.2.2 remote-as 64513\n\
                      # lr: warp-drive enabled\n";
         let mut cfg = DaemonConfig::with_defaults();
-        load_config_text(text, Some(Dialect::Frr), None, &mut cfg).expect("compat load");
+        load_config_text(text, Some(Dialect::Frr), None, &mut cfg, TomlLoad::Reject)
+            .expect("compat load");
         // The unknown directive must appear in the warnings.
         assert!(cfg
             .warnings
@@ -548,8 +578,24 @@ protocol bgp uplink {
         // Not valid BIRD/FRR either — forcing toml makes it parse as
         // TOML (which errors on the garbage) rather than fail on
         // detection.
-        let err = load_config_text("plainly not a config", Some(Dialect::Toml), None, &mut cfg);
+        let err = load_config_text(
+            "plainly not a config",
+            Some(Dialect::Toml),
+            None,
+            &mut cfg,
+            TomlLoad::Convert,
+        );
         assert!(err.is_err());
+        // The default policy is refusal: a TOML file never reaches the
+        // parser on a load path.
+        let err = load_config_text(
+            "[bgp]\nlocal_as = 64512\n",
+            Some(Dialect::Toml),
+            None,
+            &mut cfg,
+            TomlLoad::Reject,
+        );
+        assert_eq!(err.err().as_deref(), Some(TOML_LOAD_REMOVAL_ERROR));
     }
 
     #[test]

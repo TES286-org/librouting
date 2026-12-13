@@ -1,10 +1,10 @@
-# lr-daemon configuration (TOML subset).
+# lr-daemon configuration (TOML subset) — migration input.
 #
-# NOTE: the TOML dialect is deprecated — fully supported through the
-# 1.x series, planned for removal in 2.0. The daemon prints a notice
-# on every load of a TOML config. Migrate with:
+# NOTE: the TOML dialect no longer loads. Startup, reload and
+# `config check` refuse it with a one-line error; this file stays as
+# the standing input for the one-way converter:
 #   lr-daemon config to-dsl daemon.toml > daemon.lr
-# `templates/daemon.lr` is the DSL-first twin of this file (same
+# `templates/daemon.lr` is the loadable twin of this file (same
 # active configuration, grammar in docs/config_dsl_grammar.md).
 #
 # Equivalent CLI:

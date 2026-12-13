@@ -1,10 +1,10 @@
 # lr-daemon configuration (native .lr DSL).
 #
-# This is the DSL-first configuration template: the same active
-# configuration as `templates/daemon.toml`, in the dialect the daemon
-# prefers. Grammar reference: docs/config_dsl_grammar.md. The TOML
-# subset stays fully supported (deprecated in 1.x, planned for removal
-# in 2.x); `lr-daemon config to-dsl templates/daemon.toml` converts.
+# This is the configuration template: the same active configuration
+# as `templates/daemon.toml`, in the dialect the daemon loads.
+# Grammar reference: docs/config_dsl_grammar.md. The TOML dialect no
+# longer loads; `lr-daemon config to-dsl templates/daemon.toml`
+# converts a pre-migration file once.
 #
 # Equivalent CLI:
 #   lr-daemon --local-as 64512 --peer-as 64513 --router-id 10.0.0.1 \

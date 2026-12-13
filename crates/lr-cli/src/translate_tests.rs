@@ -393,6 +393,7 @@ fn directives_accept_assignment_form() {
         Some(crate::compat::Dialect::Frr),
         None,
         &mut cfg,
+        crate::compat::TomlLoad::Reject,
     )
     .unwrap();
     assert_eq!(cfg.gr_restart_time, 240);
@@ -3238,6 +3239,7 @@ fn global_max_prefix_threshold_directive_maps() {
         Some(crate::compat::Dialect::Frr),
         None,
         &mut cfg,
+        crate::compat::TomlLoad::Reject,
     )
     .unwrap();
     assert_eq!(cfg.max_prefixes, Some(5000));

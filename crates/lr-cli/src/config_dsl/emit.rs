@@ -510,6 +510,7 @@ pub(crate) fn to_dsl(cfg: &DaemonConfig) -> Result<String, String> {
     if cfg.bgp_ls.enabled
         || cfg.bgp_ls.as_number != 0
         || cfg.bgp_ls.bgp_ls_id != 0
+        || cfg.bgp_ls.bgp_ls_instance_id != 0
         || !cfg.bgp_ls.areas.is_empty()
     {
         e.open(0, "bgp-ls", None);
@@ -519,6 +520,9 @@ pub(crate) fn to_dsl(cfg: &DaemonConfig) -> Result<String, String> {
         }
         if cfg.bgp_ls.bgp_ls_id != 0 {
             e.kv(1, "bgp_ls_id", &cfg.bgp_ls.bgp_ls_id.to_string());
+        }
+        if cfg.bgp_ls.bgp_ls_instance_id != 0 {
+            e.kv(1, "instance_id", &cfg.bgp_ls.bgp_ls_instance_id.to_string());
         }
         if !cfg.bgp_ls.areas.is_empty() {
             let areas: Vec<String> = cfg.bgp_ls.areas.iter().map(|a| a.to_string()).collect();

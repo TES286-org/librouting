@@ -1435,9 +1435,12 @@ pub(super) fn run_ospf_daemon(
                             None => Some(crate::compat::Dialect::Toml),
                         };
                         let mut fresh = DaemonConfig::with_defaults();
-                        if let Err(e) =
-                            crate::daemon_config::load_config_file(path, forced, &mut fresh)
-                        {
+                        if let Err(e) = crate::daemon_config::load_config_file(
+                            path,
+                            forced,
+                            &mut fresh,
+                            crate::compat::TomlLoad::Reject,
+                        ) {
                             lines.push(format!("ospf: {e} (keeping current config)"));
                             return lines;
                         }

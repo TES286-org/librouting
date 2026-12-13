@@ -199,12 +199,11 @@ fn refuses_configs_with_parse_warnings() {
 }
 
 #[test]
-fn to_dsl_stays_silent_about_the_toml_deprecation() {
-    // Phase 4 decision: the deprecation notice fires on
-    // the surfaces that load a config for a *running* daemon —
-    // startup, reload, `config check`. The converter is the
-    // migration tool itself, runs on TOML by design, and its stderr
-    // stays clean for scripts.
+fn to_dsl_reads_toml_and_keeps_stderr_clean() {
+    // The converter is the one TOML reader left (the load paths
+    // refuse the dialect), and its stdout is consumed by redirection
+    // scripts — a deprecation notice or any other chatter on stderr
+    // must never appear on a successful conversion.
     let path = fixture(
         "quiet",
         "[bgp]\nlocal_as = 64512\nrouter_id = \"10.0.0.1\"\n",
@@ -212,8 +211,32 @@ fn to_dsl_stays_silent_about_the_toml_deprecation() {
     );
     let (code, _stdout, stderr) = to_dsl(&["config", "to-dsl", path.to_str().unwrap()]);
     assert_eq!(code, 0);
-    assert!(!stderr.contains("deprecation"), "stderr: {stderr}");
+    assert!(stderr.trim().is_empty(), "stderr: {stderr}");
     let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn bgp_ls_instance_id_survives_the_round_trip() {
+    // `bgp_ls.instance_id` (RFC 9552 §3.2) parses on both frontends;
+    // the emitter used to drop it, so a converted config silently
+    // lost the Instance-ID the operator configured. The round trip
+    // must keep it and the result must check.
+    let path = fixture(
+        "bgpls-iid",
+        "[bgp]\nlocal_as = 64512\nrouter_id = \"10.0.0.1\"\n\
+         [bgp_ls]\nenabled = true\ninstance_id = 7\n",
+        "toml",
+    );
+    let (code, stdout, stderr) = to_dsl(&["config", "to-dsl", path.to_str().unwrap()]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(
+        stdout.contains("instance_id 7;"),
+        "the converted config must carry the Instance-ID: {stdout}"
+    );
+    let lr = fixture("bgpls-iid-converted", &stdout, "lr");
+    let (code, stdout, stderr) = check(&["config", "check", lr.to_str().unwrap()]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stdout.contains("dialect lr"), "{stdout}");
 }
 
 #[test]

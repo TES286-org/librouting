@@ -217,5 +217,5 @@ still need a restart, exactly as with the native configuration. The
   noted rather than mapped.
 - One dialect per file. An FRR file containing BIRD stanzas, or the
   reverse, fails to parse; split it.
-- The deprecated TOML subset has no `include` equivalent either, so a
-  split TOML configuration has to be passed as one file.
+- The TOML subset has no `include` equivalent either; its converter
+  reads one file, so convert each split file on its own.

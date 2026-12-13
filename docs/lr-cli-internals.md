@@ -42,7 +42,7 @@ can run any of them without a parser framework.
 | `kernel_mirror.rs` | Loc-RIB to kernel FIB mirror and the ticker thread |
 | `bmp_collector.rs` | BMP collector mode and the `--bmp-target` sender |
 | `resolve.rs` | Address resolution helpers shared by the transports |
-| `daemon_config.rs` | `DaemonConfig` model, argv parser, TOML loader, shared key dispatch, `.lr` DSL loader |
+| `daemon_config.rs` | `DaemonConfig` model, argv parser, the TOML migration reader, shared key dispatch, `.lr` DSL loader |
 | `daemon_policy.rs` | Configuration policy tables compiled into an `lr_policy::PolicySet` |
 | `daemon_roa_loader.rs` | Periodic URL fetch and file-change ROA reloading |
 | `daemon_ospf.rs` | OSPFv2 run path over raw sockets |
@@ -379,8 +379,8 @@ they run on every desktop OS.
    [`INTEROP.md`](INTEROP.md).
 6. Update [`lr-cli.md`](lr-cli.md), [`STATUS.md`](STATUS.md),
    [`RFC_MAP.md`](RFC_MAP.md), [`ROADMAP.md`](ROADMAP.md) and
-   `templates/daemon.lr`; touch the deprecated TOML twin only when the
-   migration surface changes.
+   `templates/daemon.lr`; touch the TOML twin only when the converter
+   surface changes.
 
 ## Test layers
 

@@ -354,10 +354,9 @@ fn metrics_endpoint_serves_prometheus_exposition() {
     // router_id, config_path and config_dialect. The version string
     // tracks the workspace version in Cargo.toml. The peer_as and
     // config_path labels were added in 1.3.0; the config_dialect
-    // label and the `lr_config_dialect_deprecated` gauge landed in
-    // the issue #101 deprecation-cleanup pass — pin them so a future
-    // rename breaks loudly. A daemon started without a config file
-    // stamps an empty dialect and reads 0 on the deprecation gauge.
+    // label landed in the issue #101 deprecation-cleanup pass — pin
+    // them so a future rename breaks loudly. A daemon started without
+    // a config file stamps an empty dialect.
     assert!(
         body.contains(&format!(
             "lr_info{{version=\"{}\",local_as=\"64512\",peer_as=\"64513\",router_id=\"10.0.0.1\",config_path=\"(none)\",config_dialect=\"\"}} 1",
@@ -365,9 +364,10 @@ fn metrics_endpoint_serves_prometheus_exposition() {
         )),
         "lr_info line missing or wrong; body:\n{body}"
     );
+    // The deprecation gauge left with the TOML dialect it tracked.
     assert!(
-        body.contains("lr_config_dialect_deprecated{config_dialect=\"\"} 0"),
-        "deprecation gauge should read 0 with no dialect stamped; body:\n{body}"
+        !body.contains("lr_config_dialect_deprecated"),
+        "the deprecation gauge is gone with its dialect; body:\n{body}"
     );
 
     // One BGP session, Idle (no peer connecting).

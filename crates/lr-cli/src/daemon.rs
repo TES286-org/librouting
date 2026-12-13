@@ -37,7 +37,7 @@
 //!
 //! Usage:
 //! ```text
-//! lr-daemon --config daemon.toml
+//! lr-daemon --config daemon.lr
 //! lr-daemon --local-as 64512 --peer-as 64513 --router-id 10.0.0.1 \
 //!           --peer 192.0.2.2:179 --network 203.0.113.0/24 [--install-kernel-routes]
 //! ```
@@ -257,15 +257,21 @@ fn print_usage() {
          lr-daemon --local-as AS --peer-as AS --router-id A.B.C.D \
          [--peer ADDR:PORT]... [--listen ADDR:PORT] [--network PREFIX]...\n         \
          [--hold-time SEC]\n         \
-         lr-daemon --config daemon.toml [--install-kernel-routes]\n         \
+         lr-daemon --config daemon.lr [--install-kernel-routes]\n         \
          lr-daemon --config bird.conf|frr.conf (the dialect is\n         \
-         auto-detected; --config-dialect lr|bird|frr|toml forces one)\n         \
+         auto-detected; --config-dialect lr|bird|frr forces one)\n         \
          lr-daemon translate <bird|frr> <config-file>\n\n\
+         lr-daemon config check <config-file>\n\n\
+         lr-daemon config to-dsl <old-daemon.toml> > daemon.lr\n\n\
          lr-daemon yang render <config-file> [--model babel|keychain|all]\n\n\
          SUBCOMMANDS:\n  \
          translate bird|frr FILE  Best-effort conversion of a BIRD 2 or\n  \
-         FRR BGP config into lr daemon TOML (unmappable lines are kept\n  \
+         FRR BGP config into the lr .lr DSL (unmappable lines are kept\n  \
          as `# UNMAPPED:` comments; review before use)\n  \
+         config check FILE     Validate a config without starting the\n  \
+         daemon (check passes exactly when a daemon would accept it)\n  \
+         config to-dsl FILE    Convert an old TOML config into the\n  \
+         .lr DSL (the TOML dialect no longer loads)\n  \
          yang render FILE   Render the Babel subset of a daemon TOML\n  \
          config as XML instance data for the YANG models in yang/\n  \
          (RFC 9647 ietf-babel, RFC 8177 ietf-key-chain; NETCONF-style\n  \
@@ -306,7 +312,7 @@ fn print_usage() {
          --gtsm [N]               RFC 5082 TTL security (bare = 1 hop)\n  \
          --rpki-cache ADDR:PORT   RPKI-RTR cache (RFC 8210, TCP 8282);\n  \
          spawns the RTR client thread and syncs ROAs into the live\n  \
-         table (see also [bgp.rpki] in the TOML config)\n  \
+         table (see also the bgp.rpki block in the config)\n  \
          --rpki-refresh SEC       Initial refresh interval (default 3600;\n  \
          a v1+ cache overrides from End-of-Data)\n  \
          --rpki-retry SEC         Initial retry interval (default 600)\n  \
@@ -419,16 +425,18 @@ fn print_usage() {
                                   customer | rs | rs-client | peer | unset).\n  \
                                   Per-peer override: [[peer]]\n  \
                                   exchange_plane_policy_role.\n  \
-         The TOML config also accepts: [[route-map]] + [[bgp.network_route_map]]\n  \
+         The config also accepts: route-map blocks + bgp network_route_map\n  \
                                   for FRR `network PREFIX route-map NAME`\n  \
                                   (RFC 4271 §9.1.2.1 — apply a route-map at\n  \
                                   origination: set actions rewrite the route\n  \
                                   before it enters the Loc-RIB; deny verdict\n  \
                                   suppresses origination).\n  \
-         Multi-peer configuration uses [[peer]] tables in the TOML config\n  \
-         (see templates/daemon.toml): per-peer remote/address, peer_as,\n  \
+         Multi-peer configuration uses peer blocks in the .lr config\n  \
+         (see templates/daemon.lr): per-peer remote/address, peer_as,\n  \
          auth, GTSM, maximum-prefix, Add-Path and family settings,\n  \
-         inheriting the [bgp] globals when omitted."
+         inheriting the bgp globals when omitted.\n  \
+         The TOML dialect no longer loads; `lr-daemon config to-dsl\n  \
+         daemon.toml > daemon.lr` converts an existing file once."
     );
 }
 
@@ -491,15 +499,6 @@ fn daemon_main() -> ExitCode {
     if let Err(e) = daemon_logger::init_logger(log_cfg) {
         eprintln!("error: {e}");
         return ExitCode::from(2);
-    }
-    // the startup `eprintln!` in `parse_args` covers the
-    // one-shot stderr channel; re-emit through the structured logger
-    // too so an operator's `--log-target config=warn` filter (or a
-    // syslog / file destination) sees the same notice. The structured
-    // record is the channel a fleet collector scrapes, where stderr is
-    // easy to miss on a daemon under systemd.
-    if let Some(notice) = daemon_config::deprecation_notice(cfg.config_dialect.as_deref()) {
-        log_warn!(Component::Config, "config deprecation: {notice}");
     }
     // rc.3: the protocol surface is a set. Fail closed on a typo'd or
     // degenerate value instead of silently running BGP (an all-comma
@@ -1837,8 +1836,11 @@ fn reload_config(
     // the native `.lr` dialect landed in Phase 2 but reload kept
     // reporting "unknown config dialect 'lr'".) `load_config_file` is
     // the shared entry point — startup, reload
-    // and `config check` cannot drift apart. No stamped dialect (an
-    // empty file) keeps the historical TOML-subset fallback shape.
+    // and `config check` cannot drift apart. No dialect argument means
+    // detection, exactly like a startup without `--config-dialect`
+    // (the pre-removal code forced TOML here, which made every
+    // SIGHUP of a `.lr` config fail once the dialect stopped
+    // loading).
     let forced = match dialect {
         Some(name) => match crate::compat::Dialect::from_flag(name) {
             Ok(d) => Some(d),
@@ -1846,9 +1848,11 @@ fn reload_config(
                 return vec![format!("reload: {e} (keeping current config)")];
             }
         },
-        None => Some(crate::compat::Dialect::Toml),
+        None => None,
     };
-    if let Err(e) = daemon_config::load_config_file(path, forced, &mut fresh) {
+    if let Err(e) =
+        daemon_config::load_config_file(path, forced, &mut fresh, crate::compat::TomlLoad::Reject)
+    {
         return vec![format!("reload: {} (keeping current config)", e)];
     }
     // Finalize exactly like startup: the reload path
@@ -1882,13 +1886,6 @@ fn reload_config(
             .map(|w| format!("reload: config warning: {}", w)),
     );
     // TOML deprecation window: the reload reports
-    // the notice through the same channel as its parse warnings, so a
-    // daemon kept running on the deprecated dialect keeps showing the
-    // window on every SIGHUP / API reload.
-    if let Some(notice) = daemon_config::deprecation_notice(fresh.config_dialect.as_deref()) {
-        lines.push(format!("reload: config deprecation: {notice}"));
-    }
-
     // SIGHUP-driven log rotation (issue #92 defects.txt
     // daemon_logger.rs:L272 future-work item): re-finalise the fresh
     // `[logging]` block and re-open the file destination so the

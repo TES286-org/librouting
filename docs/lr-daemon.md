@@ -64,15 +64,13 @@ bgp {
 [`templates/daemon.lr`](../templates/daemon.lr) is the commented
 reference config in the native `.lr` DSL. The `.lr` grammar is
 specified in [config_dsl_grammar.md](config_dsl_grammar.md). The TOML
-subset (`templates/daemon.toml`) is the deprecated twin — supported
-through the 1.x series, planned for removal in 2.x; loading
-one prints a `config deprecation:` notice at startup, on reload,
-through `lrctl status` / `show status`, through the structured log,
-and through the `lr_config_dialect_deprecated` metrics gauge. Migrate
-with `lr-daemon config to-dsl daemon.toml > daemon.lr`. There is no
-`--config-dump`: `lr-daemon config check <file>` prints a summary of
-what a config resolves to without starting the daemon, and
-`lr-daemon config to-dsl <file>` prints the equivalent `.lr` program.
+subset (`templates/daemon.toml`) no longer loads — startup, reload and
+`config check` refuse it with a one-line error naming the converter;
+`lr-daemon config to-dsl daemon.toml > daemon.lr` migrates a file
+once. There is no `--config-dump`: `lr-daemon config check <file>`
+prints a summary of what a config resolves to without starting the
+daemon, and `lr-daemon config to-dsl <file>` prints the equivalent
+`.lr` program.
 
 The default eBGP posture is RFC 8212: an external peer with no import or
 export policy exchanges nothing, and the daemon says so at startup:

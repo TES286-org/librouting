@@ -38,7 +38,8 @@ Exit codes differ per subcommand, which matters in scripts:
 `yang render` is the odd one out: unlike `config check` and
 `config to-dsl` it uses exit 2 for a config it cannot render, and it
 takes no `--dialect` flag — the dialect is auto-detected (`.lr`,
-TOML, BIRD, FRR) through the shared loader.
+BIRD, FRR, or TOML through the converter's reader) through the
+shared loader.
 
 A daemon that stops because a sibling engine died in a protocol
 combination returns that engine's exit code; an engine aborted *by* a
@@ -46,27 +47,28 @@ sibling returns 0 so the supervisor's code wins.
 
 ## Configuration dialects
 
-`--config PATH` loads one file. The native `.lr` DSL is the primary
-authoring dialect; BIRD and FRR files are adoption inputs (a one-way
-translation into the typed IR), and the TOML subset is the deprecated
-authoring dialect. The dialect is recognised from the content;
-`--config-dialect` forces one and accepts `bird`, `frr`, `toml` and
-`lr`. The resolved dialect is stamped into the config and reused by
-`SIGHUP` and the API `reload`, so a compat-mode daemon keeps
+`--config PATH` loads one file. The native `.lr` DSL is the only
+authoring dialect that loads; BIRD and FRR files are adoption inputs
+(a one-way translation into the typed IR). The dialect is recognised
+from the content; `--config-dialect` forces one and accepts `bird`,
+`frr` and `lr`. The resolved dialect is stamped into the config and
+reused by `SIGHUP` and the API `reload`, so a compat-mode daemon keeps
 re-parsing the same way. See [COMPAT.md](COMPAT.md) for the BIRD/FRR
 mapping surface.
 
-The TOML subset is deprecated: loading one prints
-`config deprecation: the TOML configuration dialect is deprecated - …`
-to stderr, the same notice rides every reload and the structured
-`log_warn!(Component::Config, …)` record (so a syslog or file
-destination sees it), the runtime API `status` and `show status`
-commands echo a `config-deprecation` line, and the metrics endpoint
-exposes `lr_config_dialect_deprecated{config_dialect="toml"} 1` so a
-fleet scraper can alert on the migration state. Migrate with
-`lr-daemon config to-dsl daemon.toml > daemon.lr`. The TOML subset
-stays supported through the 1.x series and is planned for
-removal in 2.x.
+The TOML subset no longer loads. Startup, `SIGHUP` / API `reload` and
+`config check` all answer with the same one-line error:
+
+```text
+error: the TOML configuration dialect is no longer loadable -
+convert the file once with `lr-daemon config to-dsl <file> > <file>.lr`
+and load the .lr file (see docs/config_dsl_grammar.md)
+```
+
+The `config to-dsl` converter (and `yang render`, which shares its
+reader) still reads TOML — that is the one-way migration path the
+error names. Detection still recognises TOML so the error can name
+the dialect instead of a generic parse failure.
 
 ## Flags
 
@@ -75,7 +77,7 @@ removal in 2.x.
 | Flag | Config equivalent | Notes |
 | --- | --- | --- |
 | `--config PATH` | — | The file to load |
-| `--config-dialect D` | — | `bird`, `frr`, `toml`, `lr` |
+| `--config-dialect D` | — | `bird`, `frr`, `lr` (forcing `toml` answers with the removal error) |
 | `--protocol PROTO` | `protocol`, `protocols` | Repeatable, comma-separated |
 | `--install-kernel-routes` | `[bgp] install_kernel` | Install best routes into the FIB |
 | `--user NAME` | `user` | Name or uid; drop after binding |
@@ -413,12 +415,12 @@ on either platform.
 A key with no table above it is top-level. Array tables (`[[name]]`)
 accumulate one entry each; single tables (`[name]`) set globals.
 
-Sections are named below with the deprecated TOML spelling; the `.lr`
-DSL is the supported authoring dialect (see
+Sections are named below with the historical TOML spelling; the `.lr`
+DSL is the authoring dialect (see
 [config_dsl_grammar.md](config_dsl_grammar.md) and
 [`templates/daemon.lr`](../templates/daemon.lr)). The TOML spellings
-stay documented for the migration window, because the deprecated
-subset still loads and `config to-dsl` reads it. The `.lr` DSL carries
+stay documented because `config to-dsl` reads them when converting a
+pre-migration file. The `.lr` DSL carries
 the same key set but spells the
 blocks itself, and a few names differ:
 `ospf { area … }`, `ospf { interface … }`, `ospf { prefix-sid … }`,
@@ -456,7 +458,7 @@ warning, not a value.
 | `peer_as` | int | — | Legacy single-peer |
 | `router_id` | string | — | Dotted quad |
 | `peer_addr` | string | — | Legacy single-peer remote |
-| `listen_addr` | string | — | Inbound listener. Repeatable in the DSL and on the CLI; the TOML subset carries one value per file (matching its one-key schema), so a multi-address table needs the DSL |
+| `listen_addr` | string | — | Inbound listener. Repeatable in the DSL and on the CLI; the TOML subset carried one value per file (its one-key schema), so a multi-address table needs the DSL |
 | `local_address` | string | — | next-hop-self source; also the preferred source the kernel mirror stamps on FIB rows (`RTA_PREFSRC`, BIRD `krt_prefsrc`) |
 | `local_address_v6` | string | — | Same for IPv6 rows (see `[kernel]` below) |
 | `networks` | array | — | |
@@ -1289,8 +1291,8 @@ lr-daemon config check daemon.lr
 `config to-dsl` is deterministic: blocks and keys come out in schema
 order, `peer-template` blocks in name order, unset fields omitted. It
 works on the pre-`finalize` IR, so peer templates survive as templates
-instead of being flattened into peers. It is the migration tool, so it
-prints no deprecation notice.
+instead of being flattened into peers. It is the one TOML reader left,
+and it keeps stderr clean for redirection scripts.
 
 It refuses rather than emitting a file that means less than its input,
 and exits 1:

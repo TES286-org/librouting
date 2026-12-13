@@ -418,24 +418,24 @@ fn multi_protocol_unsupported_combinations_fail_closed() {
     );
 }
 
-/// The TOML `protocols = [...]` array selects the same combination as
-/// the comma-separated CLI form.
+/// The `protocols [...]` list selects the same combination as the
+/// comma-separated CLI form.
 #[test]
-fn multi_protocol_toml_array_selects_the_combination() {
+fn multi_protocol_list_selects_the_combination() {
     let tag = std::process::id();
-    let dir = std::env::temp_dir().join(format!("lr-daemon-multi-toml-{tag}", tag = tag));
+    let dir = std::env::temp_dir().join(format!("lr-daemon-multi-list-{tag}", tag = tag));
     std::fs::create_dir_all(&dir).unwrap();
-    let conf = dir.join("multi.toml");
+    let conf = dir.join("multi.lr");
     std::fs::write(
         &conf,
-        "protocols = [\"bgp\", \"babel\"]\n\
-         [bgp]\nlocal_as = 64512\nrouter_id = \"10.0.0.1\"\n\
-         ebgp_policy = \"accept-all\"\nlocal_address = \"127.0.0.1\"\n\
-         networks = [\"203.0.113.0/24\"]\n\
-         [babel]\nport = 18697\n",
+        "protocols [bgp, babel];\n\
+         networks [\"203.0.113.0/24\"];\n\
+         bgp {\nlocal_as 64512;\nrouter_id \"10.0.0.1\";\n\
+         local_address \"127.0.0.1\";\nebgp_policy accept-all;\n}\n\
+         babel {\nport 18697;\n}\n",
     )
     .unwrap();
-    let mut d = Daemon::spawn(&["--config", conf.to_str().unwrap()], "toml");
+    let mut d = Daemon::spawn(&["--config", conf.to_str().unwrap()], "list");
     wait_log_all(
         &d.log,
         &[
@@ -447,7 +447,7 @@ fn multi_protocol_toml_array_selects_the_combination() {
     );
     d.signal(SIGTERM);
     let (ok, text) = d.wait_exit();
-    assert!(ok, "clean shutdown from the TOML-selected combination");
+    assert!(ok, "clean shutdown from the list-selected combination");
     assert!(text.contains("multi-protocol shutdown complete"));
     let _ = std::fs::remove_dir_all(&dir);
 }

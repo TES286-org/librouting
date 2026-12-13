@@ -343,7 +343,12 @@ fn reload_ldp_binds(
     fresh.protocol_explicit = true;
     fresh.router_id = identity.router_id.clone();
     fresh.local_as = identity.local_as;
-    if let Err(e) = crate::daemon_config::load_config_file(path, forced, &mut fresh) {
+    if let Err(e) = crate::daemon_config::load_config_file(
+        path,
+        forced,
+        &mut fresh,
+        crate::compat::TomlLoad::Reject,
+    ) {
         lines.push(format!("ldp: {e} (keeping current config)"));
         return lines;
     }
@@ -361,11 +366,6 @@ fn reload_ldp_binds(
     for w in &fresh.warnings {
         lines.push(format!("ldp: config warning: {w}"));
     }
-    if let Some(notice) = crate::daemon_config::deprecation_notice(fresh.config_dialect.as_deref())
-    {
-        lines.push(format!("ldp: config deprecation: {notice}"));
-    }
-
     let target = match parse_ldp_binds(&fresh) {
         Ok(b) => b,
         Err(e) => {

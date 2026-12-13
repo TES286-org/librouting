@@ -1253,12 +1253,6 @@ fn render_show_status(ctx: &ShowCtx<'_>) -> String {
         let _ = writeln!(out, "config-dialect {}", d);
         // keep `show status` in lock-step with `status` —
         // both surface the deprecation notice for dialects in their
-        // window (the native TOML subset), so an operator's BIRD-style
-        // `show status` muscle memory lands on the same warning the
-        // legacy command prints.
-        if let Some(notice) = crate::daemon_config::deprecation_notice(Some(d)) {
-            let _ = writeln!(out, "config-deprecation {notice}");
-        }
     }
     let _ = writeln!(out, "uptime-secs {}", ctx.started.elapsed().as_secs());
     let _ = writeln!(out, "sessions {} established {}", sessions, established);
@@ -1595,7 +1589,7 @@ mod tests {
     /// stamp themselves without a notice — only the TOML subset is in
     /// its deprecation window.
     #[test]
-    fn show_status_surfaces_toml_deprecation() {
+    fn show_status_stamps_the_dialect() {
         let router = make_router_with_session();
         let rib = router.read().unwrap().rib_handle();
         let info = DaemonInfo {
@@ -1603,8 +1597,8 @@ mod tests {
             local_as: 64512,
             peer_as: 64513,
             router_id: "10.0.0.1".into(),
-            config_path: Some("/etc/lr/daemon.toml".into()),
-            config_dialect: Some("toml".into()),
+            config_path: Some("/etc/lr/daemon.lr".into()),
+            config_dialect: Some("lr".into()),
         };
         let status_lines: Arc<dyn Fn() -> Vec<String> + Send + Sync> = Arc::new(Vec::new);
         let cx = ctx(
@@ -1616,16 +1610,15 @@ mod tests {
         );
         let body = dispatch("show status", &cx).expect("show status matched");
         assert!(
-            body.contains("config-dialect toml"),
+            body.contains("config-dialect lr"),
             "dialect stamped: {body}"
         );
+        // The TOML deprecation window closed when the dialect stopped
+        // loading; a stale `config-deprecation` line would claim a
+        // deprecation that can no longer occur.
         assert!(
-            body.contains("config-deprecation "),
-            "deprecation surfaced: {body}"
-        );
-        assert!(
-            body.contains("to-dsl"),
-            "migration pointer in the notice: {body}"
+            !body.contains("config-deprecation"),
+            "no deprecation line post-removal: {body}"
         );
     }
 

@@ -2024,13 +2024,13 @@ mod damping_reload_toggle_tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex, RwLock};
 
-    /// Write a minimal TOML config with the `[damping] enabled = `
-    /// line set to the supplied bool. The BGP essentials (local_as,
-    /// peer_as, router_id) keep `load_config_file` happy.
+    /// Write a minimal `.lr` config with the `damping` block's
+    /// `enabled` line set to the supplied bool. The BGP essentials
+    /// (local_as, peer_as, router_id) keep `load_config_file` happy.
     fn write_config(path: &std::path::Path, damping_enabled: bool) {
         let contents = format!(
-            "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\
-             [damping]\nenabled = {damping_enabled}\n"
+            "bgp {{\n    local_as 64512;\n    peer_as 64513;\n    router_id \"10.0.0.1\";\n}}\n\
+             damping {{\n    enabled {damping_enabled};\n}}\n"
         );
         std::fs::write(path, contents).expect("write temp config");
     }
@@ -2041,7 +2041,7 @@ mod damping_reload_toggle_tests {
         static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let n = SEQ.fetch_add(1, Ordering::Relaxed);
         std::env::temp_dir().join(format!(
-            "lr-daemon-damping-{tag}-{}-{n}.toml",
+            "lr-daemon-damping-{tag}-{}-{n}.lr",
             std::process::id()
         ))
     }
@@ -2204,9 +2204,9 @@ mod damping_reload_toggle_tests {
         // failure surfaces only in the reload's damping arm.
         std::fs::write(
             &cfg_path,
-            "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\
-             [damping]\nenabled = true\nsuppress_threshold = 2000\nreuse_threshold = 3000\n\
-             [bgp.peer_health]\nrollout = \"observe\"\n",
+            "bgp {\n    local_as 64512;\n    peer_as 64513;\n    router_id \"10.0.0.1\";\n\
+             peer-health {\n        rollout observe;\n    }\n}\n\
+             damping {\n    enabled true;\n    suppress_threshold 2000;\n    reuse_threshold 3000;\n}\n",
         )
         .expect("write temp config");
         let (router, current_networks, damping_state) = setup(false);
@@ -2388,9 +2388,8 @@ mod damping_reload_toggle_tests {
         // decay interval.
         std::fs::write(
             &cfg_path,
-            "[bgp]\nlocal_as = 64512\npeer_as = 64513\nrouter_id = \"10.0.0.1\"\n\
-             [damping]\nenabled = true\nsuppress_threshold = 8000\n\
-             decay_interval_s = 15\n",
+            "bgp {\n    local_as 64512;\n    peer_as 64513;\n    router_id \"10.0.0.1\";\n}\n\
+             damping {\n    enabled true;\n    suppress_threshold 8000;\n    decay_interval_s 15;\n}\n",
         )
         .expect("write temp config");
         let (router, current_networks, damping_state) = setup(true);

@@ -38,7 +38,10 @@ lr-daemon config check templates/daemon.lr   # validate, do not start
 lr-daemon config to-dsl templates/daemon.toml > converted.lr
 ```
 
-The TOML subset stays supported and is deprecated. The notice in
-`crates/lr-cli/src/daemon_config.rs` promises removal in 2.0, and
-`config to-dsl` is the migration path. The grammar is specified in
+The TOML file no longer loads — startup, reload and `config check`
+refuse the dialect with a one-line error naming the converter. It
+stays in the tree as the standing input for `config to-dsl` (and for
+`shipped_templates_match_across_frontends` in
+`crates/lr-cli/src/daemon_config.rs`, which pins the two spellings to
+one IR). The grammar is specified in
 [`docs/config_dsl_grammar.md`](../docs/config_dsl_grammar.md).

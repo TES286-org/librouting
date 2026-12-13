@@ -382,34 +382,33 @@ fn bgp_ls_instance_id_cli_flag_rejects_non_numeric() {
 
 /// `[bgp_ls] instance_id = 7` (TOML) is parsed by `config check`
 /// and shows up in the banner's `bgp-ls:` line as `Instance-ID=7`.
-/// Covers the TOML surface the CLI flag's test above does not —
-/// the operator's other configuration channel.
+/// Covers the config-file surface the CLI flag's test above does
+/// not — the operator's other configuration channel.
 #[test]
-fn bgp_ls_instance_id_toml_key_shows_in_banner() {
+fn bgp_ls_instance_id_config_key_shows_in_banner() {
     let port_b = free_port();
     let cfg_path = std::env::temp_dir().join(format!(
-        "lr-daemon-bgpls-iid-toml-{}-{}.toml",
+        "lr-daemon-bgpls-iid-{}-{}.lr",
         std::process::id(),
         port_b
     ));
     std::fs::write(
         &cfg_path,
-        "\
-[bgp]
-local_as = 64512
-peer_as = 64513
-router_id = \"10.0.0.1\"
-peer_addr = '127.0.0.1:0'
-local_address = '192.0.2.1'
-ebgp_policy = \"accept-all\"
-networks = [\"203.0.113.0/24\"]
-
-[bgp_ls]
-enabled = true
-instance_id = 7
-",
+        "networks [\"203.0.113.0/24\"];\n\
+         bgp {\n\
+         local_as 64512;\n\
+         peer_as 64513;\n\
+         router_id \"10.0.0.1\";\n\
+         peer_addr \"127.0.0.1:0\";\n\
+         local_address \"192.0.2.1\";\n\
+         ebgp_policy accept-all;\n\
+         }\n\
+         bgp-ls {\n\
+         enabled true;\n\
+         instance_id 7;\n\
+         }\n",
     )
-    .expect("write temp TOML");
+    .expect("write temp config");
     let a = Daemon::spawn(
         &[
             "--config",
@@ -417,7 +416,7 @@ instance_id = 7
             "--peer",
             &format!("127.0.0.1:{port_b}"),
         ],
-        "iid-toml-a",
+        "iid-cfg-a",
     );
     let _b = Daemon::spawn(
         &[
@@ -435,7 +434,7 @@ instance_id = 7
             "accept-all",
             "--bgp-ls",
         ],
-        "iid-toml-b",
+        "iid-cfg-b",
     );
     wait_log_all(
         &a.log,

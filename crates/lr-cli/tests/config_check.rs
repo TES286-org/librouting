@@ -7,10 +7,12 @@
 //! `load_config_file` + `finalize` path startup uses, so a passing
 //! check is exactly "a daemon would accept this file".
 //!
-//! Coverage: a valid multi-section TOML (the full resolved report),
-//! the shipped `templates/daemon.toml` golden file, a parse error, a
-//! cross-section reference error that only `finalize` catches, the
-//! BIRD compat dialect, dialect forcing, and the usage-error paths.
+//! Coverage: a valid multi-section `.lr` config (the full resolved
+//! report), the shipped `templates/daemon.toml` golden file through
+//! the `config to-dsl` converter, a parse error, a cross-section
+//! reference error that only `finalize` catches, the BIRD compat
+//! dialect, dialect forcing, the TOML refusal, and the usage-error
+//! paths.
 
 #![cfg(unix)]
 
@@ -35,7 +37,7 @@ fn check(args: &[&str]) -> (i32, String, String) {
 /// Write `text` to a uniquely named temp file; return its path.
 fn fixture(tag: &str, text: &str) -> std::path::PathBuf {
     let path =
-        std::env::temp_dir().join(format!("lr-config-check-{tag}-{}.toml", std::process::id()));
+        std::env::temp_dir().join(format!("lr-config-check-{tag}-{}.lr", std::process::id()));
     std::fs::write(&path, text).expect("write fixture");
     path
 }
@@ -44,24 +46,25 @@ fn fixture(tag: &str, text: &str) -> std::path::PathBuf {
 fn valid_config_reports_resolved_ir() {
     let path = fixture(
         "valid",
-        "[bgp]\n\
-         local_as = 64512\n\
-         peer_as = 64513\n\
-         router_id = \"10.0.0.1\"\n\
-         peer_addr = \"192.0.2.2:179\"\n\
-         networks = [\"203.0.113.0/24\"]\n\n\
-         [[prefix-list]]\n\
-         name = \"customer\"\n\
-         prefix = \"203.0.113.0/24\"\n\n\
-         [[route-map]]\n\
-         name = \"to-customer\"\n\
-         entry = 10\n\
-         match_prefix = \"customer\"\n\
-         permit = true\n",
+        "bgp {\n\
+         local_as 64512;\n\
+         peer_as 64513;\n\
+         router_id \"10.0.0.1\";\n\
+         peer_addr \"192.0.2.2:179\";\n\
+         }\n\
+         networks [\"203.0.113.0/24\"];\n\
+         prefix-list customer {\n\
+         prefix \"203.0.113.0/24\";\n\
+         }\n\
+         route-map to-customer {\n\
+         entry 10;\n\
+         match_prefix customer;\n\
+         permit true;\n\
+         }\n",
     );
     let (code, stdout, stderr) = check(&["config", "check", path.to_str().unwrap()]);
     assert_eq!(code, 0, "stderr: {stderr}");
-    assert!(stdout.contains("OK (dialect toml)"), "stdout: {stdout}");
+    assert!(stdout.contains("OK (dialect lr)"), "stdout: {stdout}");
     assert!(stdout.contains("protocols: bgp"), "stdout: {stdout}");
     // The legacy single peer is synthesised at finalize.
     assert!(
@@ -77,22 +80,54 @@ fn valid_config_reports_resolved_ir() {
         "stdout: {stdout}"
     );
     assert!(stdout.contains("warnings: 0"), "stdout: {stdout}");
-    // The deprecated dialect announces its window in the report
-    //.
-    assert!(stdout.contains("deprecation:"), "stdout: {stdout}");
     let _ = std::fs::remove_file(&path);
 }
 
 #[test]
 fn shipped_template_passes() {
-    // The standing golden file: whatever the template documents must
-    // stay checkable. CWD is the package root under `cargo test`.
+    // The standing golden file: whatever the TOML template documents
+    // must stay convertible, and its conversion must be checkable —
+    // the migration path the removal error points at. The template
+    // itself no longer loads (see `toml_file_is_refused`).
     let template =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/daemon.toml");
-    let (code, stdout, stderr) = check(&["config", "check", template.to_str().unwrap()]);
+    let out = Command::new(BIN)
+        .args(["config", "to-dsl", template.to_str().unwrap()])
+        .stdin(Stdio::null())
+        .output()
+        .expect("run lr-daemon config to-dsl");
+    assert!(
+        out.status.success(),
+        "to-dsl on the shipped template: {}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr),
+    );
+    let dsl_path = std::env::temp_dir().join(format!(
+        "lr-config-check-template-{}.lr",
+        std::process::id()
+    ));
+    std::fs::write(&dsl_path, &out.stdout).expect("write converted template");
+    let (code, stdout, stderr) = check(&["config", "check", dsl_path.to_str().unwrap()]);
     assert_eq!(code, 0, "stderr: {stderr}");
-    assert!(stdout.contains("OK (dialect toml)"), "stdout: {stdout}");
+    assert!(stdout.contains("OK (dialect lr)"), "stdout: {stdout}");
     assert!(stdout.contains("warnings: 0"), "stdout: {stdout}");
+    let _ = std::fs::remove_file(&dsl_path);
+}
+
+#[test]
+fn toml_file_is_refused_with_the_migration_error() {
+    // The TOML dialect no longer loads: `check` (like startup and
+    // reload) answers with the one-line removal error naming the
+    // converter, and nothing parses.
+    let path = fixture("refused-toml", "[bgp]\nlocal_as = 64512\n");
+    let (code, stdout, stderr) = check(&["config", "check", path.to_str().unwrap()]);
+    assert_eq!(code, 1, "stdout: {stdout}");
+    assert!(stderr.contains("no longer loadable"), "stderr: {stderr}");
+    assert!(
+        stderr.contains("config to-dsl"),
+        "the error must name the migration command; stderr: {stderr}"
+    );
+    let _ = std::fs::remove_file(&path);
 }
 
 #[test]
@@ -141,11 +176,15 @@ fn lr_dialect_forcing_still_works_on_filter_only_files() {
 
 #[test]
 fn parse_error_fails_with_position() {
-    let path = fixture("parse-error", "[bgp]\nlocal_as = 64512\nthis is not toml\n");
+    let path = fixture(
+        "parse-error",
+        "bgp {\n    local_as 64512;\n    this is not the dsl\n",
+    );
     let (code, stdout, stderr) = check(&["config", "check", path.to_str().unwrap()]);
     assert_eq!(code, 1, "stdout: {stdout}");
     assert!(stderr.contains("config check:"), "stderr: {stderr}");
-    assert!(stderr.contains("line 3"), "stderr: {stderr}");
+    // The DSL parser reports `path:line:` positions.
+    assert!(stderr.contains(":3:"), "stderr: {stderr}");
     let _ = std::fs::remove_file(&path);
 }
 
@@ -156,13 +195,15 @@ fn cross_section_reference_error_is_caught() {
     // that previously surfaced only at daemon start.
     let path = fixture(
         "cross-section",
-        "[bgp]\n\
-         local_as = 64512\n\
-         peer_as = 64513\n\
-         router_id = \"10.0.0.1\"\n\n\
-         [[peer]]\n\
-         remote = \"192.0.2.2:179\"\n\
-         extends = \"missing-template\"\n",
+        "bgp {\n\
+         local_as 64512;\n\
+         peer_as 64513;\n\
+         router_id \"10.0.0.1\";\n\
+         }\n\
+         peer {\n\
+         remote \"192.0.2.2:179\";\n\
+         extends missing-template;\n\
+         }\n",
     );
     let (code, _stdout, stderr) = check(&["config", "check", path.to_str().unwrap()]);
     assert_eq!(code, 1);
@@ -192,7 +233,8 @@ fn bird_dialect_is_detected_and_reported() {
 #[test]
 fn forced_dialect_overrides_detection() {
     let path = fixture("forced", "router id 10.0.0.1;\nprotocol device {}\n");
-    // BIRD content forced through the TOML parser fails closed…
+    // BIRD content forced through the TOML arm fails closed — the
+    // dialect no longer loads, forced or detected…
     let (code, _stdout, stderr) = check(&[
         "config",
         "check",
@@ -257,8 +299,8 @@ fn typoed_numeric_value_fails_the_check() {
         "typo-numeric",
         "bgp {\n  local_as 64512;\n  peer_as 64513;\n  hold_time \"9O\";\n}\n",
     );
-    // The fixture is a native-dialect file; the .toml suffix in the
-    // temp name must not force the TOML reader.
+    // The fixture is a native-dialect file; detection is
+    // content-based (the file name never selects a reader).
     let (code, stdout, stderr) = check(&[
         "config",
         "check",
@@ -284,13 +326,15 @@ fn typoed_numeric_value_fails_the_check() {
 fn babel_only_file_reports_the_babel_engine_and_needs_no_router_id() {
     let path = fixture(
         "babel-only",
-        "[[babel.interface]]\n\
-         name = \"eth0\"\n\
-         hello_interval_ms = 4000\n",
+        "babel {\n\
+         interface eth0 {\n\
+         hello_interval_ms 4000;\n\
+         }\n\
+         }\n",
     );
     let (code, stdout, stderr) = check(&["config", "check", path.to_str().unwrap()]);
     assert_eq!(code, 0, "stderr: {stderr}");
-    assert!(stdout.contains("OK (dialect toml)"), "stdout: {stdout}");
+    assert!(stdout.contains("OK (dialect lr)"), "stdout: {stdout}");
     assert!(stdout.contains("protocols: babel"), "stdout: {stdout}");
     assert!(stdout.contains("babel: 1 interfaces"), "stdout: {stdout}");
     assert!(
@@ -304,12 +348,15 @@ fn babel_only_file_reports_the_babel_engine_and_needs_no_router_id() {
     // silently re-interpreted.
     let path = fixture(
         "babel-spelled",
-        "protocol = \"bgp\"\n\
-         [bgp]\n\
-         router_id = \"10.0.0.1\"\n\
-         local_as = 64512\n\
-         [[babel.interface]]\n\
-         name = \"eth0\"\n",
+        "protocol bgp;\n\
+         bgp {\n\
+         router_id \"10.0.0.1\";\n\
+         local_as 64512;\n\
+         }\n\
+         babel {\n\
+         interface eth0 {\n\
+         }\n\
+         }\n",
     );
     let (code, stdout, stderr) = check(&["config", "check", path.to_str().unwrap()]);
     assert_eq!(code, 0, "stderr: {stderr}");
@@ -332,13 +379,15 @@ fn policy_name_references_fail_the_check() {
     // A peer naming a filter the file does not declare.
     let path = fixture(
         "policy-filter",
-        "[bgp]\n\
-         local_as = 64512\n\
-         peer_as = 64513\n\
-         router_id = \"10.0.0.1\"\n\n\
-         [[peer]]\n\
-         remote = \"192.0.2.2:179\"\n\
-         import_filter = \"does-not-exist\"\n",
+        "bgp {\n\
+         local_as 64512;\n\
+         peer_as 64513;\n\
+         router_id \"10.0.0.1\";\n\
+         }\n\
+         peer {\n\
+         remote \"192.0.2.2:179\";\n\
+         import_filter does-not-exist;\n\
+         }\n",
     );
     let (code, _stdout, stderr) = check(&["config", "check", path.to_str().unwrap()]);
     assert_eq!(code, 1);
@@ -351,13 +400,15 @@ fn policy_name_references_fail_the_check() {
     // A peer naming a route-map the file does not declare.
     let path = fixture(
         "policy-map",
-        "[bgp]\n\
-         local_as = 64512\n\
-         peer_as = 64513\n\
-         router_id = \"10.0.0.1\"\n\n\
-         [[peer]]\n\
-         remote = \"192.0.2.2:179\"\n\
-         import = \"no-such-map\"\n",
+        "bgp {\n\
+         local_as 64512;\n\
+         peer_as 64513;\n\
+         router_id \"10.0.0.1\";\n\
+         }\n\
+         peer {\n\
+         remote \"192.0.2.2:179\";\n\
+         import no-such-map;\n\
+         }\n",
     );
     let (code, _stdout, stderr) = check(&["config", "check", path.to_str().unwrap()]);
     assert_eq!(code, 1);
@@ -371,15 +422,16 @@ fn policy_name_references_fail_the_check() {
     // declare.
     let path = fixture(
         "policy-list",
-        "[bgp]\n\
-         local_as = 64512\n\
-         peer_as = 64513\n\
-         router_id = \"10.0.0.1\"\n\n\
-         [[route-map]]\n\
-         name = \"broken\"\n\
-         entry = 10\n\
-         match_prefix = \"no-such-list\"\n\
-         permit = true\n",
+        "bgp {\n\
+         local_as 64512;\n\
+         peer_as 64513;\n\
+         router_id \"10.0.0.1\";\n\
+         }\n\
+         route-map broken {\n\
+         entry 10;\n\
+         match_prefix no-such-list;\n\
+         permit true;\n\
+         }\n",
     );
     let (code, _stdout, stderr) = check(&["config", "check", path.to_str().unwrap()]);
     assert_eq!(code, 1);
@@ -393,28 +445,28 @@ fn policy_name_references_fail_the_check() {
     // names present.
     let path = fixture(
         "policy-good",
-        "[bgp]\n\
-         local_as = 64512\n\
-         peer_as = 64513\n\
-         router_id = \"10.0.0.1\"\n\n\
-         [[filter]]\n\
-         name = \"in\"\n\
-         body = \"accept;\"\n\n\
-         [[prefix-list]]\n\
-         name = \"customer\"\n\
-         prefix = \"203.0.113.0/24\"\n\n\
-         [[route-map]]\n\
-         name = \"to-customer\"\n\
-         entry = 10\n\
-         match_prefix = \"customer\"\n\
-         permit = true\n\n\
-         [[peer]]\n\
-         remote = \"192.0.2.2:179\"\n\
-         import = \"to-customer\"\n\
-         import_filter = \"in\"\n",
+        "bgp {\n\
+         local_as 64512;\n\
+         peer_as 64513;\n\
+         router_id \"10.0.0.1\";\n\
+         }\n\
+         peer {\n\
+         remote \"192.0.2.2:179\";\n\
+         import to-customer;\n\
+         import_filter in;\n\
+         }\n\
+         prefix-list customer {\n\
+         prefix \"203.0.113.0/24\";\n\
+         }\n\
+         route-map to-customer {\n\
+         entry 10;\n\
+         match_prefix customer;\n\
+         permit true;\n\
+         }\n\
+         filter in {accept;}\n",
     );
     let (code, stdout, stderr) = check(&["config", "check", path.to_str().unwrap()]);
     assert_eq!(code, 0, "stderr: {stderr}");
-    assert!(stdout.contains("OK (dialect toml)"), "stdout: {stdout}");
+    assert!(stdout.contains("OK (dialect lr)"), "stdout: {stdout}");
     let _ = std::fs::remove_file(&path);
 }

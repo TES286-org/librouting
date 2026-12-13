@@ -102,9 +102,9 @@ fn help_advertises_ospf_auth_flags() {
 /// validation, leaving the operator's first signal at daemon-
 /// startup time rather than at config-check time).
 #[test]
-fn config_check_toml_ospf_auth_simple_no_warning() {
+fn config_check_ospf_auth_simple_no_warning() {
     let path = std::env::temp_dir().join(format!(
-        "lr-ospf-auth-toml-simple-{}-{}.toml",
+        "lr-ospf-auth-simple-{}-{}.lr",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -113,7 +113,7 @@ fn config_check_toml_ospf_auth_simple_no_warning() {
     ));
     std::fs::write(
         &path,
-        "protocol = \"ospf\"\n[ospf.auth]\ntype = \"simple\"\npassword = \"secret12\"\n",
+        "protocol ospf;\nospf_auth {\n    type simple;\n    password secret12;\n}\n",
     )
     .expect("write fixture");
     let out = Command::new(BIN)
@@ -132,7 +132,7 @@ fn config_check_toml_ospf_auth_simple_no_warning() {
         "lr-daemon config check exited non-zero for [ospf.auth] simple; output:\n{combined}"
     );
     assert!(
-        combined.contains("OK (dialect toml)"),
+        combined.contains("OK (dialect lr)"),
         "expected OK in config check output; got:\n{combined}"
     );
     assert!(
@@ -150,9 +150,9 @@ fn config_check_toml_ospf_auth_simple_no_warning() {
 /// and produces zero warnings — the CryptoAuth form is as
 /// well-formed as the SimplePassword form for the parser.
 #[test]
-fn config_check_toml_ospf_auth_crypto_no_warning() {
+fn config_check_ospf_auth_crypto_no_warning() {
     let path = std::env::temp_dir().join(format!(
-        "lr-ospf-auth-toml-crypto-{}-{}.toml",
+        "lr-ospf-auth-crypto-{}-{}.lr",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -161,12 +161,13 @@ fn config_check_toml_ospf_auth_crypto_no_warning() {
     ));
     std::fs::write(
         &path,
-        "protocol = \"ospf\"\n\
-         [ospf.auth]\n\
-         type = \"crypto\"\n\
-         key = \"shared-secret\"\n\
-         key_id = 1\n\
-         algorithm = \"hmac-sha256\"\n",
+        "protocol ospf;\n\
+         ospf_auth {\n\
+         type crypto;\n\
+         key shared-secret;\n\
+         key_id 1;\n\
+         algorithm hmac-sha256;\n\
+         }\n",
     )
     .expect("write fixture");
     let out = Command::new(BIN)
@@ -185,7 +186,7 @@ fn config_check_toml_ospf_auth_crypto_no_warning() {
         "lr-daemon config check exited non-zero for [ospf.auth] crypto; output:\n{combined}"
     );
     assert!(
-        combined.contains("OK (dialect toml)"),
+        combined.contains("OK (dialect lr)"),
         "expected OK in config check output; got:\n{combined}"
     );
     assert!(
@@ -310,18 +311,15 @@ fn config_check_dsl_ospf_auth_crypto_block_parses() {
 #[test]
 fn config_check_rejects_simple_without_password() {
     let path = std::env::temp_dir().join(format!(
-        "lr-ospf-auth-simple-no-password-{}-{}.toml",
+        "lr-ospf-auth-simple-no-password-{}-{}.lr",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_millis()
     ));
-    std::fs::write(
-        &path,
-        "protocol = \"ospf\"\n[ospf.auth]\ntype = \"simple\"\n",
-    )
-    .expect("write fixture");
+    std::fs::write(&path, "protocol ospf;\nospf_auth {\n    type simple;\n}\n")
+        .expect("write fixture");
     let out = Command::new(BIN)
         .args(["config", "check", path.to_str().unwrap()])
         .stdin(Stdio::null())
@@ -349,7 +347,7 @@ fn config_check_rejects_simple_without_password() {
 #[test]
 fn config_check_rejects_crypto_without_key() {
     let path = std::env::temp_dir().join(format!(
-        "lr-ospf-auth-crypto-no-key-{}-{}.toml",
+        "lr-ospf-auth-crypto-no-key-{}-{}.lr",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -358,7 +356,7 @@ fn config_check_rejects_crypto_without_key() {
     ));
     std::fs::write(
         &path,
-        "protocol = \"ospf\"\n[ospf.auth]\ntype = \"crypto\"\nkey_id = 1\n",
+        "protocol ospf;\nospf_auth {\n    type crypto;\n    key_id 1;\n}\n",
     )
     .expect("write fixture");
     let out = Command::new(BIN)
@@ -388,7 +386,7 @@ fn config_check_rejects_crypto_without_key() {
 #[test]
 fn config_check_rejects_crypto_without_key_id() {
     let path = std::env::temp_dir().join(format!(
-        "lr-ospf-auth-crypto-no-key-id-{}-{}.toml",
+        "lr-ospf-auth-crypto-no-key-id-{}-{}.lr",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -397,7 +395,7 @@ fn config_check_rejects_crypto_without_key_id() {
     ));
     std::fs::write(
         &path,
-        "protocol = \"ospf\"\n[ospf.auth]\ntype = \"crypto\"\nkey = \"shared-secret\"\n",
+        "protocol ospf;\nospf_auth {\n    type crypto;\n    key shared-secret;\n}\n",
     )
     .expect("write fixture");
     let out = Command::new(BIN)
@@ -430,18 +428,15 @@ fn config_check_rejects_crypto_without_key_id() {
 #[test]
 fn config_check_rejects_unknown_auth_type() {
     let path = std::env::temp_dir().join(format!(
-        "lr-ospf-auth-unknown-type-{}-{}.toml",
+        "lr-ospf-auth-unknown-type-{}-{}.lr",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_millis()
     ));
-    std::fs::write(
-        &path,
-        "protocol = \"ospf\"\n[ospf.auth]\ntype = \"bogus\"\n",
-    )
-    .expect("write fixture");
+    std::fs::write(&path, "protocol ospf;\nospf_auth {\n    type bogus;\n}\n")
+        .expect("write fixture");
     let out = Command::new(BIN)
         .args(["config", "check", path.to_str().unwrap()])
         .stdin(Stdio::null())
@@ -471,7 +466,7 @@ fn config_check_rejects_unknown_auth_type() {
 #[test]
 fn config_check_rejects_unknown_auth_algorithm() {
     let path = std::env::temp_dir().join(format!(
-        "lr-ospf-auth-unknown-algo-{}-{}.toml",
+        "lr-ospf-auth-unknown-algo-{}-{}.lr",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -480,12 +475,13 @@ fn config_check_rejects_unknown_auth_algorithm() {
     ));
     std::fs::write(
         &path,
-        "protocol = \"ospf\"\n\
-         [ospf.auth]\n\
-         type = \"crypto\"\n\
-         key = \"shared-secret\"\n\
-         key_id = 1\n\
-         algorithm = \"bogus\"\n",
+        "protocol ospf;\n\
+         ospf_auth {\n\
+         type crypto;\n\
+         key shared-secret;\n\
+         key_id 1;\n\
+         algorithm bogus;\n\
+         }\n",
     )
     .expect("write fixture");
     let out = Command::new(BIN)
@@ -527,7 +523,7 @@ fn config_to_dsl_round_trips_ospf_auth_simple() {
     ));
     std::fs::write(
         &path,
-        "protocol = \"ospf\"\n[ospf.auth]\ntype = \"simple\"\npassword = \"secret12\"\n",
+        "protocol ospf;\nospf_auth {\n    type simple;\n    password secret12;\n}\n",
     )
     .expect("write fixture");
     let out = Command::new(BIN)
