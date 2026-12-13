@@ -42,6 +42,115 @@ against. The platform documents (`docs/RELEASE-PLAN.md` §2.4/§3.2,
 new coverage, and the stale `macos-14` runner label and two hard job
 counts they carried are corrected in the same pass.
 
+### Fixed — DoNotAge LSAs stay in the LSDB instead of purging on
+arrival (issue #101)
+
+RFC 1793 §2.2 sets the top bit of an LSA's LS age as the DoNotAge bit:
+an LSA carrying it is not aged while it is held in the link state
+database. The LSDB read the raw `ls_age` against MaxAge, so a DoNotAge
+LSA a flooding-reduction peer (RFC 4136) sent — age `0x8000` or
+`DoNotAge+x` — read as at least MaxAge and was flushed at install (or
+aged out one sweep later): the database could not hold a single
+DoNotAge LSA, and an interop with an RFC 4136 deployment relearned (or
+lost) the peer's LSAs forever. `LsaHeader` gained `do_not_age()` and
+`age_seconds()` (the masked age, clamped for the out-of-range spellings
+§2.2 assigns to MaxAge) and the install comparison, the MaxAge flush,
+the refresh sweep and the aging sweep read the masked age: a DoNotAge
+LSA installs, never ages out locally, never comes due for refresh, and
+still leaves through a received `DoNotAge+MaxAge` or plain `MaxAge`
+instance — the two spellings §2.2 calls equivalent. The Grace-LSA
+handler's `purged` read takes the masked age too, so a live
+grace-LSA cannot be mistaken for a flush. Origination is unchanged:
+a self-originated LSA never carries the bit.
+
+### Fixed — the OSPFv3 SPF requires a backlink on the network edge
+(issue #101)
+
+RFC 2328 §16.1 step (2)(b) — carried into OSPFv3 by RFC 5340 §4.8 —
+admits a link into the shortest-path tree only when the far end's LSA
+has a link back: the v2 calculation gates every router the Network-LSA
+lists through the router's own transit link (the `router_backlinks`
+index), and the router-to-network direction checks the Network-LSA's
+attached list. The v3 network-to-router relax admitted every attached
+router unconditionally, so a router named in a stale or forged
+Network-LSA without its own transit link — a DR-change window, a
+malicious router — entered the tree, and its Intra-Area-Prefix-LSA
+routes landed on a nonexistent adjacency. The v3 network edge now
+requires the router's Router-LSA to carry the transit link back to the
+network (`interface_on_network`, the same lookup the next-hop
+resolution already ran) before it relaxes.
+
+### Fixed — the Babel Router-Id flag (R bit) establishes the
+Update's router-id (issue #101)
+
+RFC 8966 §4.6.9: with a finite metric the originating node's router-id
+comes from the Update's own R flag — computed from the prefix, the
+last 8 octets of a v6 address or 4 zero octets ahead of a v4 one —
+else from the preceding Router-Id TLV, whichever comes last, and an
+Update with no source at all is ignored. The engine never read the
+flag: the router-id came from the last Router-Id TLV the neighbour
+sent (any packet, any age), and babeld — which omits the Router-Id TLV
+and sets the flag exactly when the prefix's low half is its router-id
+— had its routes attributed to the wrong origin whenever a proxying or
+restarted peer mixed the two forms in one packet, skewing feasibility
+distances and seqno requests. `Update::router_id_from_prefix` computes
+the flag's value; the engine keeps a packet-scoped router-id (the
+Router-Id TLV sets it too), prefers it over the neighbour's stored one
+for the Update's key, and a finite-metric Update with no source is
+ignored as the RFC (and babeld and BIRD) require. The seqno request
+handler's own-router-id check runs against the resolved value.
+
+### Fixed — a Babel IHU addressed to another node prices only that
+node (issue #101)
+
+RFC 8966 §4.6.6: an IHU carries its destination's address because a
+sender aggregates IHUs for several neighbours into one multicast
+packet — babeld gates the TLV on `AE_WILDCARD ||
+interface_ll_address(...)`. The engine applied every IHU to the
+sending neighbour regardless of the address, so on a shared segment
+the last aggregated IHU — addressed to someone else — overwrote this
+node's txcost: a neighbour's route metric jumped (or the link read
+dead, withdrawing its routes) on an IHU that was never for this node.
+The runtime now holds the interface's bound addresses
+(`RouterInstance::set_babel_local_addresses`; the daemon passes every
+Babel transport's local address) and ignores an IHU whose address is
+not among them, with the AE 0 wildcard applying to the link as a
+whole. An embedder that never describes the interface keeps the
+accept-everything behaviour.
+
+### Fixed — a route-map deny verdict never applies its set actions
+(issue #101)
+
+FRR's route-map semantics decide the deny verdict before the
+sequence's set actions run — a denied route leaves the map unmodified.
+The route-map evaluated the sets first and looked at the verdict
+after, so a denied route carried the policy's edits on its way out of
+the map: a consumer that reuses the route after the rejection — the
+Adj-RIB-In snapshot, a BMP export, an embedder's route table —
+observed metric, local-pref, community and next-hop rewrites on a
+route the map had refused, and a set that failed halfway left the
+half-applied edits in place. The deny verdict is now returned before
+the entry's sets run; permit and continue entries keep the set-then
+verdict order, and the fail-closed set-error path is unchanged.
+
+### Fixed — the peer-health import path no longer deep-clones the
+peer's advertised prefix set on every UPDATE (issue #101)
+
+The peer-health state machine runs on every UPDATE and every withdraw
+an embedder accounts, and it snapshots the whole session before it
+transitions it. That snapshot was a deep clone of the SessionState —
+including the peer's advertised-prefix set and the stale set, which
+at a full internet table hold hundreds of thousands of prefixes each:
+convergence against a 900k-route peer cloned the set (and re-ran the
+aggregate recompute) per event, turning the import path quadratic in
+the table size. The two sets now live behind `Arc` references the
+snapshot shares — the clone is O(1) in the table size — and every
+mutation goes through `Arc::make_mut`, which copies only when a
+reference is genuinely shared, which the write-back guarantees never
+happens: observability and the escalation's stale-marking behaviour
+are unchanged (a regression pins both, and that the write-back leaves
+the references unshared so later mutations stay copy-free).
+
 ### Fixed — the BMP collector drops root before parsing router feeds
 (issue #101)
 
