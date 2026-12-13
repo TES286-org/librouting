@@ -1043,6 +1043,99 @@ jobs:
           cargo test -p lr-osroute --test windows_route_table --no-run
           cargo test -p lr-osroute --test windows_route_table -- --ignored --nocapture --test-threads=1
 
+  # Native Windows 11 ARM64 build + test. GitHub hosts first-party
+  # Windows ARM64 runners for public repositories (the `windows-11-arm`
+  # label, Windows 11 + Visual Studio 2026 ARM64 build tools, 4 vCPU /
+  # 16 GiB). Before this job the aarch64-pc-windows-msvc target had no
+  # coverage at all: the cross matrix carries x86_64-pc-windows-gnu
+  # (MinGW cross from Linux), and the native windows-latest job is
+  # x86_64 MSVC — neither compiles the aarch64 MSVC ABI.
+  #
+  # The runner image ships rustup with the aarch64 host toolchain and
+  # Git for Windows (Git Bash), so the job needs no extra setup beyond
+  # the Git PATH step every Windows job here repeats — the interop
+  # scripts ride bash/grep/kill from Git's usr/bin. cargo-nextest
+  # ships a prebuilt aarch64-pc-windows-msvc binary, so the install
+  # step is a download, not a from-source build.
+  #
+  # Coverage shape: the same native-test pair as the cross-platform
+  # matrix entries (per-arch clippy, workspace build, nextest,
+  # doctests) plus the two lr-vs-lr loopback labs the arm-native,
+  # riscv-native and ibm-pz-native jobs run — same reasoning:
+  # verify the daemon binary actually exchanges BGP routes
+  # end-to-end on the architecture, not just that it compiles. The
+  # bgp_kernel_install.sh lab (IP-Helper FIB round trip) and the
+  # #[ignore]d windows_route_table suite stay on the x86_64
+  # windows-interop job; promoting them to ARM64 is a follow-up that
+  # should wait until this job has been green on main for a window.
+  windows-arm-native:
+    name: Native Windows 11 ARM64 (windows-11-arm)
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Cache cargo registry + target
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "windows-arm-native"
+      - name: Configure Git PATH (bash + grep + kill)
+        # Same env tweak the other Windows jobs use: the interop
+        # scripts need the POSIX tools Git Bash ships. GITHUB_PATH
+        # appends, so repeating it is safe.
+        run: echo "C:\Program Files\Git\usr\bin" >> $env:GITHUB_PATH
+      - name: Install cargo-nextest
+        # See rust-tests job for rationale. taiki-e/install-action
+        # ships a prebuilt aarch64-pc-windows-msvc binary.
+        timeout-minutes: 5
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - name: cargo clippy
+        # Per-arch clippy: the aarch64 MSVC ABI only compiles on its
+        # own host, so the x86_64 lint job cannot see its cfg-gated
+        # code paths. fmt is NOT re-run — rustfmt is deterministic and
+        # platform-independent.
+        timeout-minutes: 30
+        run: cargo clippy --workspace --all-features --all-targets -- -D warnings
+      - name: cargo build (workspace)
+        # Builds the lr-daemon.exe binary the interop steps below
+        # reuse (resolved by tests/interop/_lr_daemon.sh).
+        timeout-minutes: 30
+        run: cargo build --workspace --all-features
+      - name: cargo nextest (workspace, unit + integration)
+        # The lr-cli daemon tests spawn the daemon binary on loopback
+        # TCP via std::net primitives; the Linux-only kernel-gated
+        # tests are excluded by the compiler, not by the test runner.
+        # --no-fail-fast mirrors arm-native: per-arch signal for every
+        # test, so one timing-sensitive daemon E2E flake must not
+        # cancel the remaining suite.
+        timeout-minutes: 30
+        run: cargo nextest run --workspace --all-features --no-fail-fast
+      - name: cargo test --doc (workspace)
+        # nextest's doctest support is still unstable; the stable
+        # path is cargo test --doc.
+        timeout-minutes: 10
+        run: cargo test --doc --workspace --all-features
+      - name: Two-daemon TCP interop (lr ↔ lr)
+        # Architecture smoke test #1: two lr-daemons on loopback TCP,
+        # BGP OPEN/KEEPALIVE/UPDATE exchange, route install +
+        # withdrawal on session loss. Same script the windows-interop,
+        # macos-interop, arm-native and riscv-native jobs run.
+        timeout-minutes: 10
+        shell: bash
+        run: ./tests/interop/two_daemon.sh
+      - name: RFC 8277 labelled-unicast interop (lr ↔ lr)
+        # Architecture smoke test #2: MP-BGP labelled-unicast (AFI=1,
+        # SAFI=4) route exchange between two lr-daemons. Exercises the
+        # MPLS label-stack path end-to-end. Same script the other
+        # native non-x86_64 jobs run.
+        timeout-minutes: 10
+        shell: bash
+        run: ./tests/interop/labeled_unicast.sh
+
   # macOS lr-vs-lr interop + the BSD route(4) backend end-to-end.
   # This is the macOS half of the "CI reflects real usage" goal:
   # before this job the BSD backend was only ever cross-compiled
