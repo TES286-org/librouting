@@ -1591,7 +1591,7 @@ impl LdpEngine {
     /// (downstream unsolicited, independent control).
     pub fn advertise_mapping(&mut self, prefix: Prefix, label: GenericLabel) {
         // §3.4.1.1: a prefix FEC carries no host bits on the wire (the
-        // encoder drops them, every decoder zero-pads) — normalize so
+        // codec clears the padding in both directions) — normalize so
         // state keyed by this FEC matches what peers send back.
         let prefix = normalize_fec(prefix);
         let key = FecKey::new(prefix);
@@ -2319,13 +2319,12 @@ fn peer_conn_of(sessions: &BTreeMap<LdpId, LdpSessionState>, peer: LdpId) -> u64
 }
 
 /// The wire form of a prefix FEC (§3.4.1.1): host bits beyond the
-/// prefix length do not fit the encoding — normalize locally so state
-/// keyed by the FEC matches what the peers send back.
+/// prefix length are padding, so the codec layer keeps them off the
+/// wire in both directions. Normalize locally so state keyed by the
+/// FEC matches what the peers send back regardless of the spelling an
+/// embedder handed in.
 fn normalize_fec(prefix: Prefix) -> Prefix {
-    Prefix {
-        addr: prefix.network(),
-        prefix_len: prefix.prefix_len,
-    }
+    prefix.normalized()
 }
 
 /// Encode one message into `scratch` and return its wire size
