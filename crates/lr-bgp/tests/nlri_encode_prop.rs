@@ -45,19 +45,32 @@ fn any_prefix() -> impl Strategy<Value = Prefix> {
 }
 
 /// The wire form of a prefix: the leading `ceil(len / 8)` address
-/// octets verbatim, the trailing octets zeroed — what
-/// `decode_ipv4_nlri` reconstructs from §4.3's minimal bytes.
+/// octets with the bits past the prefix length cleared, the trailing
+/// octets zeroed — the canonical form `decode_ipv4_nlri` reconstructs
+/// from RFC 4271 §4.3's minimal bytes ("the value of the trailing
+/// bits is irrelevant"), so a padded spelling and the canonical one
+/// decode equal.
 fn wire_form(p: &Prefix) -> Prefix {
     let n = (p.prefix_len as usize).div_ceil(8);
+    let rem = p.prefix_len % 8;
+    let mask_last = |octets: &mut [u8]| {
+        if rem != 0 {
+            if let Some(last) = octets.get_mut(..n).and_then(|s| s.last_mut()) {
+                *last &= 0xffu8 << (8 - rem);
+            }
+        }
+    };
     match p.addr {
         lr_core::addr::IpAddr::V4(b) => {
             let mut a = [0u8; 4];
             a[..n.min(4)].copy_from_slice(&b[..n.min(4)]);
+            mask_last(&mut a);
             Prefix::new_v4(a, p.prefix_len)
         }
         lr_core::addr::IpAddr::V6(b) => {
             let mut a = [0u8; 16];
             a[..n.min(16)].copy_from_slice(&b[..n.min(16)]);
+            mask_last(&mut a);
             Prefix::new_v6(a, p.prefix_len)
         }
     }

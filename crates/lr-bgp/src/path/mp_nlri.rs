@@ -159,13 +159,13 @@ impl MpReach {
                     let mut bytes = [0u8; 4];
                     bytes[..n].copy_from_slice(&b[i..i + n]);
                     i += n;
-                    Prefix::new_v4(bytes, pl)
+                    Prefix::new_v4(bytes, pl).normalized()
                 }
                 2 => {
                     let mut bytes = [0u8; 16];
                     bytes[..n].copy_from_slice(&b[i..i + n]);
                     i += n;
-                    Prefix::new_v6(bytes, pl)
+                    Prefix::new_v6(bytes, pl).normalized()
                 }
                 _ => return None,
             };
@@ -288,13 +288,13 @@ impl MpUnreach {
                     let mut bytes = [0u8; 4];
                     bytes[..n].copy_from_slice(&b[i..i + n]);
                     i += n;
-                    Prefix::new_v4(bytes, pl)
+                    Prefix::new_v4(bytes, pl).normalized()
                 }
                 2 => {
                     let mut bytes = [0u8; 16];
                     bytes[..n].copy_from_slice(&b[i..i + n]);
                     i += n;
-                    Prefix::new_v6(bytes, pl)
+                    Prefix::new_v6(bytes, pl).normalized()
                 }
                 _ => return None,
             };

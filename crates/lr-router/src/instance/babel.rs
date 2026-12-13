@@ -495,24 +495,27 @@ impl BabelRuntime {
                 return;
             }
             _ => return,
-        };
+        }
+        .normalized();
+        // RFC 8966 §4.6.9 clears the bits beyond Plen, so a padded
+        // spelling and the canonical one are the same route: the RIB
+        // key is built from the canonical form and a later retraction
+        // of the canonical spelling withdraws it.
         let source = if u.src_prefix_len > 0 && !u.src_prefix.is_empty() {
             match u.ae {
                 1 | 4 if u.src_prefix.len() <= 4 => {
                     let mut s = [0u8; 4];
                     s[..u.src_prefix.len()].copy_from_slice(&u.src_prefix);
-                    Some(lr_babel::source::SourcePrefix::new(Prefix::new_v4(
-                        s,
-                        u.src_prefix_len,
-                    )))
+                    Some(lr_babel::source::SourcePrefix::new(
+                        Prefix::new_v4(s, u.src_prefix_len).normalized(),
+                    ))
                 }
                 2 if u.src_prefix.len() <= 16 => {
                     let mut s = [0u8; 16];
                     s[..u.src_prefix.len()].copy_from_slice(&u.src_prefix);
-                    Some(lr_babel::source::SourcePrefix::new(Prefix::new_v6(
-                        s,
-                        u.src_prefix_len,
-                    )))
+                    Some(lr_babel::source::SourcePrefix::new(
+                        Prefix::new_v6(s, u.src_prefix_len).normalized(),
+                    ))
                 }
                 _ => None,
             }

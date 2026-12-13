@@ -140,10 +140,16 @@ impl FecElement {
                 let mut addr = [0u8; 16];
                 addr[..want].copy_from_slice(&buf[base + 4..base + 4 + want]);
                 *off = base + 4 + want;
+                // RFC 5036 §3.4.1: the Prefix is "padded to a byte
+                // boundary" — the padding bits are not part of the FEC.
+                // Clear them so a non-canonical spelling and the
+                // canonical one map to the same FEC key (matching
+                // bindings, withdrawals and re-advertisements) exactly
+                // like the BGP and Babel NLRI decoders.
                 let prefix = if af == 1 {
-                    Prefix::new_v4([addr[0], addr[1], addr[2], addr[3]], prelen)
+                    Prefix::new_v4([addr[0], addr[1], addr[2], addr[3]], prelen).normalized()
                 } else {
-                    Prefix::new_v6(addr, prelen)
+                    Prefix::new_v6(addr, prelen).normalized()
                 };
                 Ok(Self::Prefix(prefix))
             }
@@ -161,9 +167,15 @@ fn prefix_wire_bytes(p: &Prefix) -> usize {
 }
 
 /// Address family number, wire byte count and padded address bytes for
-/// a Prefix FEC element.
+/// a Prefix FEC element. The trailing bits past the prefix length are
+/// cleared (RFC 5036 §3.4.1 pads the Prefix to a byte boundary), so a
+/// caller-built `Prefix` with host bits set goes onto the wire in the
+/// canonical form the receiver keys on.
 fn prefix_wire_fields(p: &Prefix) -> Result<(u16, usize, [u8; 16]), EncodeError> {
-    match p.addr {
+    // Mask the carried octets to the prefix length; the octets past
+    // `n` are host bits and are dropped by the `n`-octet copy below.
+    let canonical = p.normalized();
+    match canonical.addr {
         IpAddr::V4(b) => {
             if p.prefix_len > 32 {
                 return Err(EncodeError::InvalidValue("invalid IPv4 prefix length"));

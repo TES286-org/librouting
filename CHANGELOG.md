@@ -157,6 +157,29 @@ API socket, metrics, shutdown and the reload path. Pure move plus
 visibility; no behaviour change, and every item stays reachable at
 the same crate-root path through re-exports.
 
+### Fixed — padded wire prefixes decode to one canonical RIB key
+(issue #101)
+
+RFC 4271 §4.3 ("the value of the trailing bits is irrelevant"),
+RFC 5036 §3.4.1 ("padded to a byte boundary") and RFC 8966 §4.6.9
+("any bits beyond Plen … are cleared") all say the same thing: the
+bits past a prefix length are padding. The BGP NLRI decoders (legacy
+IPv4 section, MP_REACH/MP_UNREACH for both families, the RFC 8277
+labelled forms), the LDP Prefix FEC decoder and the Babel Update
+decoders all kept those bits, so a peer spelling `10.0.1.1/23`
+where the canonical form is `10.0.1.0/23` landed on a second RIB
+key: the same network held two Adj-RIB-In entries at once, and a
+canonical withdrawal never matched the padded entry — the route
+stayed installed forever, and every refresh re-added it (a memory
+byte per spelling per refresh). Every prefix a wire decoder emits is
+now the canonical network form, so the padded spelling, the canonical
+spelling and the withdrawal all name one route. The matching encoders
+(legacy IPv4 NLRI, LDP Prefix FEC) clear the padding on the way out
+too, so a caller-built `Prefix` with host bits set cannot leak a
+non-canonical key onto the wire; the MP-BGP and labelled encoders
+already held that contract. `lr-core` exposes the shared
+normalization as `Prefix::normalized`.
+
 ### Fixed — a remapped summary-LSA refresh converges instead of
 churning (issue #101)
 

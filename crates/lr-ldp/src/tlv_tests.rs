@@ -145,3 +145,49 @@ fn rfc7552_status_codes() {
     assert!(StatusCode::DUAL_STACK_NONCOMPLIANCE.is_fatal());
     assert_eq!(StatusCode::DUAL_STACK_NONCOMPLIANCE.data(), 0x33);
 }
+
+/// RFC 5036 §3.4.1 pads the Prefix to a byte boundary. A peer that
+/// pads the last octet differently still names the same FEC: the
+/// decoder clears the padding so a padded Label Mapping and a
+/// canonical Label Withdraw or Release address one binding.
+#[test]
+fn fec_element_prefix_decode_clears_padding() {
+    // 10.1.2.[7]/23: ceil(23/8) = 3 octets, the third octet's low bit
+    // is padding, set here.
+    let buf = [0x02, 0x00, 0x01, 23, 10, 1, 2];
+    let mut off = 0;
+    let el = FecElement::decode(&buf, &mut off).unwrap();
+    assert_eq!(off, 7);
+    assert_eq!(el, FecElement::Prefix(Prefix::new_v4([10, 1, 2, 0], 23)));
+
+    // The IPv6 arm holds the same contract: 2001:db8::[..ff]/64 —
+    // byte 8's bits are past the /64 boundary.
+    let mut v6 = vec![0x02, 0x00, 0x02, 64];
+    v6.extend_from_slice(&[0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0xff]);
+    let mut off = 0;
+    let el = FecElement::decode(&v6, &mut off).unwrap();
+    assert_eq!(
+        el,
+        FecElement::Prefix(Prefix::new_v6(
+            [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            64,
+        ))
+    );
+}
+
+/// The encoder emits the canonical octets for a caller-built `Prefix`
+/// whose host bits are set, so both sides of a session key on one
+/// spelling.
+#[test]
+fn fec_element_prefix_encode_clears_host_bits() {
+    use lr_core::buf::WriteBuf;
+
+    // The third octet (3 = 0b11) carries the /23 host bit; the fourth
+    // octet is host territory the wire never carries.
+    let el = FecElement::Prefix(Prefix::new_v4([10, 1, 3, 199], 23));
+    let mut wire = [0u8; 7];
+    let mut out = WriteBuf::new(&mut wire);
+    el.encode(&mut out).unwrap();
+    // type(1) + af(2) + prelen(1) + 3 canonical prefix octets.
+    assert_eq!(&wire, &[0x02, 0x00, 0x01, 23, 10, 1, 2]);
+}

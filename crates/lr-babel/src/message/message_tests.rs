@@ -469,3 +469,62 @@ fn ae3_next_hop_roundtrips_with_implied_fe80_prefix() {
     let babeld_form = [3, 0, 0x20, 0x00, 0x0c, 0x9f, 0xfe, 0x00, 0x00, 0x01];
     assert_eq!(NextHop::decode(&babeld_form).unwrap(), nh);
 }
+
+/// RFC 8966 §4.6.9: "if Plen is not a multiple of 8, then any bits
+/// beyond Plen (i.e., the low-order (8 - Plen MOD 8) bits of the last
+/// octet) are cleared". A speaker padding the last octet differently
+/// still names one route — the decoded prefix is the canonical
+/// network, so the route table keys on one spelling.
+#[test]
+fn update_clears_bits_beyond_plen() {
+    // /23 over 3 in-band octets: 10.1.2.[3]'s low bit is padding.
+    let u = Update {
+        ae: 1,
+        flags: 0,
+        prefix_len: 23,
+        omitted: 0,
+        interval_cs: 500,
+        seqno: 5,
+        metric: 100,
+        prefix: vec![10, 1, 3],
+        src_prefix_len: 0,
+        src_prefix: Vec::new(),
+    };
+    assert_eq!(
+        u.prefix_value(),
+        Some(Prefix::new_v4([10, 1, 2, 0], 23)),
+        "the padded low bit must be cleared"
+    );
+    assert_eq!(
+        u.expanded_prefix_value(),
+        Some(Prefix::new_v4([10, 1, 2, 0], 23))
+    );
+
+    // The IPv6 arm: a /65 whose ninth in-band octet (0xff) carries
+    // 1 network bit and 7 padding bits.
+    let v6 = Update {
+        ae: 2,
+        flags: 0,
+        prefix_len: 65,
+        omitted: 0,
+        interval_cs: 500,
+        seqno: 5,
+        metric: 100,
+        prefix: vec![0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0xff],
+        src_prefix_len: 0,
+        src_prefix: Vec::new(),
+    };
+    assert_eq!(
+        v6.prefix_value(),
+        Some(Prefix::new_v6(
+            [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0x80, 0, 0, 0, 0, 0, 0, 0],
+            65,
+        ))
+    );
+    // Two differently padded spellings decode to one equal prefix.
+    let padded_high = Update {
+        prefix: vec![0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0x81],
+        ..v6.clone()
+    };
+    assert_eq!(padded_high.prefix_value(), v6.prefix_value());
+}

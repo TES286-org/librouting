@@ -1119,3 +1119,72 @@ fn plen_zero_default_route_installs_and_retracts() {
         "the v4 default route is a distinct prefix and must survive the v6 retraction"
     );
 }
+
+/// RFC 8966 §4.6.9: bits beyond Plen are cleared on decode, so a padded
+/// spelling of a network and its canonical spelling are one route. The
+/// RIB key comes from the canonical form — a canonical retraction must
+/// withdraw a route whose announcement was padded, or the route is
+/// stuck forever (and every refresh re-adds a second spelling).
+#[test]
+fn padded_announcement_and_canonical_retraction_name_one_route() {
+    let mut r = DefaultRouter::new();
+    let h = r
+        .add_session(SessionConfig::babel(IpAddr::V4([169, 254, 6, 2])))
+        .unwrap();
+    r.start_session(h).unwrap();
+    r.set_babel_own_router_id(h, OWN_ID);
+
+    let v4_nh = Tlv::new(
+        TlvType::NextHop,
+        NextHop {
+            ae: 1,
+            address: IpAddr::V4([169, 254, 6, 2]),
+        }
+        .encode(),
+    );
+    // 172.23.7/23 — the third octet's low bit is padding; the network
+    // is 172.23.6.0/23.
+    let teach = frame(vec![
+        v4_nh.clone(),
+        router_id_tlv(PEER_ID),
+        update_tlv(1, 23, 0, 0, &[172, 23, 7], 3, 0),
+    ]);
+    r.feed_input(h, &teach).unwrap();
+
+    let canonical = Prefix::new_v4([172, 23, 6, 0], 23);
+    assert!(
+        snapshot_has(&r, canonical, Protocol::Babel),
+        "the padded spelling must install under its canonical network"
+    );
+    let spellings = r
+        .rib_snapshot()
+        .into_iter()
+        .filter(|rt| rt.protocol == Protocol::Babel)
+        .filter(|rt| {
+            rt.key.prefix.prefix_len == 23 && {
+                let octets = match rt.key.prefix.addr {
+                    IpAddr::V4(b) => b,
+                    IpAddr::V6(_) => return false,
+                };
+                octets[..2] == [172, 23]
+            }
+        })
+        .count();
+    assert_eq!(
+        spellings, 1,
+        "one network, one route — not one per spelling"
+    );
+
+    // The retraction spells the network canonically; before the
+    // normalization it named a different key and the route never left.
+    let retract = frame(vec![
+        v4_nh,
+        router_id_tlv(PEER_ID),
+        update_tlv(1, 23, 0, 0, &[172, 23, 6], 4, 0xFFFF),
+    ]);
+    r.feed_input(h, &retract).unwrap();
+    assert!(
+        !snapshot_has(&r, canonical, Protocol::Babel),
+        "the canonical retraction must withdraw the padded announcement"
+    );
+}

@@ -1158,3 +1158,53 @@ fn private_codepoints_decode_as_unknown_attributes() {
         "251 is the exchange-plane wire attribute and stays Other(251)"
     );
 }
+
+/// RFC 4271 §4.3: "the value of the trailing bits is irrelevant". A peer
+/// may pad the last prefix octet arbitrarily; the UPDATE decoder clears
+/// the padding so a padded announcement and a canonical withdrawal
+/// address one route, and the re-encoded form goes back onto the wire
+/// canonical. The wire bytes are hand-built because the encoder itself
+/// now refuses to emit padding.
+#[test]
+fn update_decodes_padded_nlri_to_the_canonical_prefix() {
+    // Body: withdrawn-len(2) + withdrawn + attr-len(2) + attrs + nlri.
+    // Withdrawn and NLRI both carry the padded /23 10.0.1.[1] whose
+    // third octet holds 7 network bits and 1 padding bit; the one
+    // ORIGIN attribute keeps the attribute section well-formed.
+    let padded_prefix: &[u8] = &[23, 10, 0, 1];
+    let attrs: &[u8] = &[0x40, 0x01, 0x01, 0x00]; // ORIGIN IGP
+    let body_len = 2 + padded_prefix.len() + 2 + attrs.len() + padded_prefix.len();
+    let mut bytes = vec![0xFF; 16];
+    bytes.extend_from_slice(&(19 + body_len as u16).to_be_bytes());
+    bytes.push(2); // UPDATE
+    bytes.extend_from_slice(&(padded_prefix.len() as u16).to_be_bytes());
+    bytes.extend_from_slice(padded_prefix);
+    bytes.extend_from_slice(&(attrs.len() as u16).to_be_bytes());
+    bytes.extend_from_slice(attrs);
+    bytes.extend_from_slice(padded_prefix);
+
+    let decoded = BgpCodec::new().decode_slice(&bytes).unwrap().unwrap();
+    let BgpMessage::Update(ref d) = decoded else {
+        panic!("expected UPDATE");
+    };
+    assert_eq!(
+        d.withdrawn,
+        vec![Nlri::plain(Prefix::new_v4([10, 0, 0, 0], 23))],
+        "padded withdrawal must decode to the canonical prefix"
+    );
+    assert_eq!(
+        d.nlri,
+        vec![Nlri::plain(Prefix::new_v4([10, 0, 0, 0], 23))],
+        "padded announcement must decode to the canonical prefix"
+    );
+
+    // The canonical spelling of the same UPDATE re-encodes to exactly
+    // the canonical wire form (the padding bits are gone).
+    // The canonical wire differs from the padded one only in the
+    // padding bit of each prefix's third octet.
+    let mut canonical = bytes.clone();
+    canonical[24] = 0; // withdrawn prefix's third octet
+    canonical[34] = 0; // NLRI prefix's third octet
+    let re = BgpCodec::new().encode_vec(&decoded).unwrap();
+    assert_eq!(re, canonical);
+}
