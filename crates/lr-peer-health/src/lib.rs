@@ -15,9 +15,13 @@ extern crate alloc;
 #[cfg(not(feature = "std"))]
 use alloc::collections::{BTreeMap, BTreeSet};
 #[cfg(not(feature = "std"))]
+use alloc::sync::Arc;
+#[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 #[cfg(feature = "std")]
 use std::collections::{BTreeMap, BTreeSet};
+#[cfg(feature = "std")]
+use std::sync::Arc;
 
 use core::cmp::Ordering;
 
@@ -66,7 +70,7 @@ pub struct SessionState {
     pub last_escalation_ms: u64,
     pub exclusions: Vec<ExclusionWindow>,
     pub counters: SessionCounters,
-    pub stale: StaleSet,
+    pub stale: Arc<StaleSet>,
     pub pending_escalation: Option<PeerHealthTier>,
     /// All prefixes the peer has advertised (issue #99 §Recovery:
     /// "Mark affected prefixes stale"). Populated by
@@ -76,7 +80,15 @@ pub struct SessionState {
     /// ECMP excludes it (`BestPath::multipath_tiered` skips stale
     /// paths). A fresh UPDATE for a prefix re-admits it (clears
     /// the stale marker) — see `PeerHealthImportHook::on_import`.
-    pub prefixes: BTreeSet<Prefix>,
+    ///
+    /// Held behind an [`Arc`] so the per-event state-machine run
+    /// (which snapshots the session it transitions) clones the
+    /// reference instead of the set: at a full internet table the
+    /// set holds hundreds of thousands of prefixes, and the import
+    /// path deep-cloned it on every UPDATE. Mutations go through
+    /// `Arc::make_mut`, which copies only when the reference is
+    /// shared — never, once the transient snapshot writes back.
+    pub prefixes: Arc<BTreeSet<Prefix>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -112,9 +124,9 @@ impl Default for SessionState {
             last_escalation_ms: 0,
             exclusions: Vec::new(),
             counters: SessionCounters::default(),
-            stale: StaleSet::new(),
+            stale: Arc::new(StaleSet::new()),
             pending_escalation: None,
-            prefixes: BTreeSet::new(),
+            prefixes: Arc::new(BTreeSet::new()),
         }
     }
 }
@@ -498,7 +510,7 @@ impl PeerHealthTable {
 
     pub fn mark_stale(&mut self, peer_id: u64, family: NlriFamily, prefix: &Prefix, now_ms: u64) {
         if let Some(s) = self.sessions.get_mut(&(peer_id, family)) {
-            s.stale.mark(prefix, now_ms);
+            Arc::make_mut(&mut s.stale).mark(prefix, now_ms);
         }
     }
 
@@ -509,7 +521,7 @@ impl PeerHealthTable {
     /// every prefix in this set stale so ECMP excludes it.
     pub fn observe_prefix(&mut self, peer_id: u64, family: NlriFamily, prefix: &Prefix) {
         if let Some(s) = self.sessions.get_mut(&(peer_id, family)) {
-            s.prefixes.insert(*prefix);
+            Arc::make_mut(&mut s.prefixes).insert(*prefix);
         }
     }
 
@@ -520,7 +532,7 @@ impl PeerHealthTable {
     /// the RIB).
     pub fn forget_prefix(&mut self, peer_id: u64, family: NlriFamily, prefix: &Prefix) {
         if let Some(s) = self.sessions.get_mut(&(peer_id, family)) {
-            s.prefixes.remove(prefix);
+            Arc::make_mut(&mut s.prefixes).remove(prefix);
         }
     }
 
@@ -536,7 +548,7 @@ impl PeerHealthTable {
 
     pub fn readmit(&mut self, peer_id: u64, family: NlriFamily, prefix: &Prefix) {
         if let Some(s) = self.sessions.get_mut(&(peer_id, family)) {
-            s.stale.clear(prefix);
+            Arc::make_mut(&mut s.stale).clear(prefix);
         }
     }
 
@@ -585,7 +597,7 @@ impl PeerHealthTable {
                 report.tier_changes.push((key.0, key.1, before, after));
             }
             if let Some(s) = self.sessions.get_mut(&key) {
-                let swept = s.stale.sweep(now_ms, self.cfg.max_stale_age_s);
+                let swept = Arc::make_mut(&mut s.stale).sweep(now_ms, self.cfg.max_stale_age_s);
                 report.stale_sweep.readmitted += swept.readmitted;
                 report.stale_sweep.expired += swept.expired;
                 report.stale_sweep.remaining += swept.remaining;
@@ -602,6 +614,12 @@ impl PeerHealthTable {
         if session.is_excluded(now_ms).is_some() {
             return;
         }
+        // The snapshot the state machine transitions: every scalar
+        // field copied, the two prefix sets shared through their
+        // `Arc`s (a clone is O(1) in the table size). The event
+        // path runs this on every UPDATE and every withdraw; with a
+        // full internet table behind the session the deep clone the
+        // sets used to be turned convergence itself quadratic.
         let mut s = session.clone();
         let cfg = self.cfg.clone();
 
@@ -802,8 +820,9 @@ fn apply_transition(
         // modes that apply stale markings (`limited` / `full`);
         // shadow modes never mark stale.
         if cfg.rollout.applies_stale() {
-            for p in &s.prefixes {
-                s.stale.mark(p, now_ms);
+            let stale = Arc::make_mut(&mut s.stale);
+            for p in s.prefixes.iter() {
+                stale.mark(p, now_ms);
             }
         }
     } else {
@@ -1299,5 +1318,92 @@ mod tests {
         let fam = NlriFamily::IPV4_UNICAST;
         let _ = t.account_update(11, fam, 1_000);
         let _ = t.tick(2_000);
+    }
+
+    /// The event path (`account_update` → `run_state_machine`) snapshots
+    /// the session it transitions. With the advertisement and stale sets
+    /// behind `Arc`s the snapshot shares them instead of deep-cloning
+    /// several hundred thousand prefixes per UPDATE at a full internet
+    /// table, and the write-back must leave the references unshared —
+    /// otherwise every later `observe_prefix` / `readmit` pays the copy
+    /// it was meant to avoid (`Arc::make_mut` on a shared reference).
+    #[test]
+    fn event_path_leaves_the_prefix_sets_unshared() {
+        let mut t = PeerHealthTable::new(cfg_test());
+        let fam = NlriFamily::IPV4_UNICAST;
+        for i in 0..10u64 {
+            t.account_update(1, fam, i * 1000);
+        }
+        // Fill the advertisement set through the import-hook surface.
+        for i in 1..=100u32 {
+            let p = Prefix::new_v4([203, 0, 113, i as u8], 24);
+            t.observe_prefix(1, fam, &p);
+        }
+        // The event-driven state machine run (the path the import hook
+        // exercises on every accepted UPDATE).
+        t.account_update(1, fam, 20_000);
+        let (prefixes_len, prefixes_refs, stale_refs) = {
+            let s = t
+                .sessions_iter()
+                .find(|(k, _)| *k == (1, fam))
+                .map(|(_, s)| s)
+                .unwrap();
+            (
+                s.prefixes.len(),
+                Arc::strong_count(&s.prefixes),
+                Arc::strong_count(&s.stale),
+            )
+        };
+        assert_eq!(prefixes_len, 100);
+        assert_eq!(
+            prefixes_refs, 1,
+            "no snapshot may retain the advertisement set"
+        );
+        assert_eq!(stale_refs, 1, "no snapshot may retain the stale set");
+        // Mutations through the public surface still work and stay
+        // unshared after each write.
+        t.forget_prefix(1, fam, &Prefix::new_v4([203, 0, 113, 1], 24));
+        assert_eq!(
+            t.prefix_count(1, fam),
+            99,
+            "forget_prefix still removes through the Arc"
+        );
+        let s = t
+            .sessions_iter()
+            .find(|(k, _)| *k == (1, fam))
+            .map(|(_, s)| s)
+            .unwrap();
+        assert_eq!(Arc::strong_count(&s.prefixes), 1);
+    }
+
+    /// Escalation still marks every advertised prefix stale through the
+    /// shared set: the tier transition runs against the snapshot, but
+    /// the stale markers it writes are the ones the reader observes.
+    /// The session must exist (and hold the prefix) before the burst:
+    /// one training event creates it, `observe_prefix` seeds the set,
+    /// and the burst's escalations mark the seed stale.
+    #[test]
+    fn escalation_marks_the_shared_prefix_set_stale() {
+        let mut t = PeerHealthTable::new(cfg_test());
+        let fam = NlriFamily::IPV4_UNICAST;
+        // One event creates the session (it may already escalate one
+        // tier — the set is empty then, nothing to mark).
+        t.account_update(1, fam, 0);
+        let p = Prefix::new_v4([198, 51, 100, 0], 24);
+        t.observe_prefix(1, fam, &p);
+        // Burst hard enough to escalate further in full mode.
+        let mut now = 10_000u64;
+        for _ in 0..200 {
+            t.account_update(1, fam, now);
+            now += 10;
+        }
+        assert!(t.tier(1, fam) >= PeerHealthTier::L1);
+        assert!(
+            t.is_stale(1, fam, &p),
+            "the advertised prefix is stale on escalation"
+        );
+        // Re-admission through the hook surface clears the marker.
+        t.readmit(1, fam, &p);
+        assert!(!t.is_stale(1, fam, &p));
     }
 }
