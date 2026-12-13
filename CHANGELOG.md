@@ -17,6 +17,97 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — a BFD session entering AdminDown keeps transmitting for a
+Detection Time (issue #101)
+
+BREAKING CHANGE (Rust surface and C ABI, per the pre-2.0 semver debt
+the `api-surface` job tracks): `lr_bfd::session::BfdSession::admin_down`
+takes the current `Instant`, and the C entry point
+`lr_bfd_session_admin_down` takes a `now_ms` parameter before its
+output pointers — the same shape `lr_bfd_session_start` has always
+had. The Python, Go and C++ bindings follow the new signature.
+
+RFC 5880 §6.8.16: "BFD Control packets SHOULD be transmitted for at
+least a Detection Time after transitioning to AdminDown state in
+order to ensure that the remote system is aware of the state change."
+The transition stopped every timer and sent nothing, so the only way
+the peer learned of an administrative shutdown was a detect-time
+expiry — indistinguishable from a link failure. `admin_down` now
+sends the first AdminDown packet immediately and re-transmits at the
+§6.8.3 idle floor (one second) for a budget that covers a Detection
+Time in both directions — the peer's, computed from the local
+multiplier over what the window packets advertise, and the local one
+— with a five-packet loss margin (FRR's `BFD_ADMIN_DOWN_TX_MIN`); the
+session goes silent when the budget is spent and `start` clears the
+window so a rapid shut/no-shut cannot leak stale packets into the
+recovered session. A session that was never started sends nothing.
+Received packets stay discarded until `start`, as before.
+
+### Fixed — a duplicate withdraw is not another flap (RFC 2439 §5)
+(issue #101)
+
+The damping table penalized every `on_withdraw` call, but RFC 2439 §5
+applies a penalty "when a route is removed or replaced" — a withdraw
+for a route the table already held as unreachable has no reachable →
+unreachable transition to penalize. The module's own documentation
+promised "Penalties land only on the reachable → unreachable
+transition"; the router's import-hook notification fires for every
+withdraw, including duplicates a peer re-sends during a session
+re-feed, so an embedder's repeated withdraws over-penalized the prefix
+(each duplicate adding a full `additive_incr`). A withdraw while the
+entry is already unreachable is now a no-op that reports the current
+suppression; the first withdraw of a never-seen route still
+penalizes (the implicit reachable state), and a withdraw after a
+re-announce is a normal flap. The FFI wrapper and the tests that
+drove flaps as back-to-back withdraws now pair each withdraw with
+its re-announce.
+
+### Fixed — a malformed OSPF or Babel packet in a fed batch is
+diagnosed, not swallowed (issue #101)
+
+The BGP feed path has always propagated a parse failure to the
+embedder; the OSPF and Babel decode loops ended on the first decode
+error with no trace — the remainder of the batch was dropped and the
+operator had no way to learn why an adjacency went quiet. Neither RFC
+2328/5340 nor RFC 8966 defines a resynchronization marker after a
+broken frame, so the remaining bytes are still dropped, but the drop
+is now recorded: the session's error stats take
+`SessionErrorKind::ParseError` and a `RouterEvent::Log` line names
+the session and the parse error, the same visibility the BGP path
+has. A regression test pins that a valid frame ahead of the garbage
+in the same batch still installs.
+
+### Fixed — a ROA loader thread that fails to spawn exits with a
+diagnostic instead of aborting (issue #101)
+
+`spawn_roa_loader` panicked when the loader thread could not be
+created — under `panic = abort` (the release profile) a thread-spawn
+failure under RLIMIT_NPROC or memory pressure aborted the daemon
+outright. The function returns `Err` with the source name and the
+spawn error, and the startup path logs it and exits with a failure
+status, the same posture the BMP and safety-configuration failures
+use.
+
+### Fixed — `Attributes::get_u8` reads only an exactly-one-byte value
+(issue #101)
+
+The accessor's contract says `None` when the value "is not exactly 1
+byte long", but the implementation took the first octet of any
+stored length — a malformed multi-byte ORIGIN silently truncated to
+its low octet instead of reading as absent. The read now requires the
+stored value to be exactly one byte, matching `get_u32_be`/`get_u64_be`.
+
+### Fixed — the LDP session address-message FFI rejects an overflowing
+entry count (issue #101)
+
+`lr_ldp_session_send_address_message` multiplied the caller's count
+by the entry width with `checked_mul(...).unwrap_or(0)` — an overflow
+produced an empty slice and the copy loop panicked on the first entry
+(the catch_unwind barrier turned it into a generic `LR_ERR_PANIC`).
+The call now rejects the overflowing count with the typed
+`LR_ERR_OTHER` and a last-error message before any buffer access,
+matching the typed-rejection convention the sibling entry points use.
+
 ### Added — native ARM64 checks and release artifacts (GitHub-hosted
 ARM runners)
 
