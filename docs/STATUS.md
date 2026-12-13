@@ -92,8 +92,10 @@ files of the `lr-cli` binary crate, which is not a library.
 | Interface FSM, DR and BDR election, v2 and v3 | yes | `lr-ospf::interface` |
 | DBD, LSR, LSU and LSAck exchange | yes | `lr-ospf::exchange` |
 | Per-area LSDB and flooding | yes | `lr-ospf::lsdb` |
+| Received DoNotAge LSAs: the LS age's top bit is masked before every install, refresh and aging decision, so an RFC 4136 flooding-reduction peer's LSAs stay in the database unaged (RFC 1793 §2.2) | yes | `lr-ospf::lsdb`, `lr-ospf::lsa::LsaHeader` |
 | Dijkstra SPF for v2 and v3 | yes | `lr-ospf::spf` |
 | OSPFv2 SPF checks transit links in both directions (RFC 2328 §16.1) | yes | `lr-ospf::spf::run_spf` |
+| OSPFv3 SPF checks transit links in both directions (RFC 2328 §16.1 carried through RFC 5340 §4.8) | yes | `lr-ospf::spf::run_spf_v3` |
 | Self-LSA origination: Router-LSA, Network-LSA, refresh | yes | `lr-ospf::origination` |
 | ABR summary-LSAs and ASBR summaries (§12.4.3, §16.2) | yes | `lr-ospf::abr` |
 | AS-external routes and type-5 calculation (§16.4) | yes | `lr-ospf::external` |
@@ -122,6 +124,8 @@ files of the `lr-cli` binary crate, which is not a library.
 | Metric computation and sequence-number handling | yes | `lr-babel::metric` |
 | Source-specific routing (RFC 9079) | yes | `lr-babel::source` |
 | MAC authentication and relaxed counter checks | yes | `lr-babel::auth` |
+| Router-Id sources on Update: the Router-Id TLV, the R flag's prefix-derived router-id, and the no-source rejection of finite-metric Updates (RFC 8966 §4.6.9) | yes | `lr-babel::message::Update::router_id_from_prefix`, `lr-router::instance::babel` |
+| IHU destination gate: an IHU addressed to another node's address is ignored (RFC 8966 §4.6.6) | yes | `lr-router::instance::babel::BabelRuntime`, `lr-router::RouterInstance::set_babel_local_addresses` |
 
 ## LDP — `lr-ldp`
 

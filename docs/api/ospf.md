@@ -33,7 +33,11 @@ adjacency reaches Full. Sequence mismatches restart the negotiation
 (§10.9); duplicates are answered per §10.6; pending DBDs and LS-Requests
 retransmit on RxmtInterval from `tick()`. LSA refresh at 1800 s and
 MaxAge removal at 3600 s are also `tick()` work (§14), so an embedder
-that stops ticking stops aging.
+that stops ticking stops aging. Received LSAs carrying the DoNotAge bit
+in the LS age field (RFC 1793 §2.2) stay in the database unaged —
+never refreshed, never aged out locally — and still leave through a
+received MaxAge instance; the accessors `LsaHeader::do_not_age()` and
+`LsaHeader::age_seconds()` expose the masked reading.
 
 The exchange driver is public for embedders that own their transport:
 `DbExchange::new(router_id, area_id, iface_mtu)`, then
@@ -266,6 +270,9 @@ with `[ospf]` plus `[[ospf.area]]`, `[[ospf.interface]]`,
   the Nt-bit (Appendix B), the default route (§2.7).
 - RFC 5709 and RFC 7166 — OSPFv2 HMAC-SHA and the OSPFv3 auth trailer.
 - RFC 3623 and RFC 5187 — graceful restart for v2 and v3.
+- RFC 1793 and RFC 4136 — the DoNotAge bit in the LS age field and the
+  flooding-reduction deployments that send such LSAs (reception side;
+  origination of DoNotAge LSAs is out of scope).
 - RFC 8665, RFC 7684 and RFC 8661 — segment routing, extended LSAs and
   the mapping-server resolution order.
 

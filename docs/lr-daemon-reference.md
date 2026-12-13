@@ -1153,7 +1153,10 @@ and `no-llgr`.
 
 One table per entry. Entries of one map apply in ascending `entry`, ties
 in file order, matching FRR `route-map NAME permit N` instances. A
-missing `permit` continues to the next entry.
+missing `permit` continues to the next entry. A `permit false` entry
+decides its verdict before its `set` keys run, so a denied route leaves
+the map unmodified — the FRR order, and the one an Adj-RIB-In snapshot
+or a BMP export depends on.
 
 | Key | Type | Notes |
 | --- | --- | --- |
