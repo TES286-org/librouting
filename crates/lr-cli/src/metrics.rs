@@ -352,7 +352,7 @@ pub struct MetricsInfo {
 mod imp {
     use super::*;
     use std::fmt::Write as _;
-    use std::io::{BufRead, BufReader, Write};
+    use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::thread;
     use std::time::Duration;
@@ -492,18 +492,75 @@ mod imp {
         Ok(addr_owned)
     }
 
+    /// Upper bound on the HTTP request line. A connection that drips
+    /// bytes without ever ending its line stops at this cap instead of
+    /// growing the buffer without bound — the same discipline the
+    /// runtime API applies to its command line. Anything a real
+    /// scraper sends (`GET /metrics HTTP/1.0`) fits two orders of
+    /// magnitude under it. Each connection runs on its own thread, so
+    /// without the cap one hostile socket is one unbounded String.
+    const MAX_REQUEST_LINE: usize = 4096;
+
     /// One connection: read the request line, write the response.
     /// The body is always the full `/metrics` exposition; a `GET /`
     /// returns a one-line pointer to `/metrics`, every other path
     /// returns `404 Not Found`. This is the minimum a Prometheus
     /// scrape needs plus a sanity ping for `curl`.
-    fn serve_connection(stream: std::net::TcpStream, state: &ScrapeState) {
+    fn serve_connection(mut stream: std::net::TcpStream, state: &ScrapeState) {
         let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
-        let mut reader = BufReader::new(&stream);
-        let mut request_line = String::new();
-        if reader.read_line(&mut request_line).is_err() {
+        // Bounded raw-byte read of the request line. The bytes must be
+        // counted one by one: `BufReader::read_line` discards an
+        // unterminated partial when the read times out, so a drip-fed
+        // line never trips a cap through it. Raw reads keep every
+        // byte, count it, and stop at the first newline or the cap —
+        // whichever comes first. A stalled connection (no bytes for
+        // ~2.5 s across four timeout rounds) is dropped, and a request
+        // line that reaches the cap without ending is answered with
+        // `431`.
+        let mut buf: Vec<u8> = Vec::with_capacity(512);
+        let mut chunk = [0u8; 1024];
+        let mut idle_rounds = 0u32;
+        let nl = loop {
+            match stream.read(&mut chunk) {
+                Ok(0) => break None, // EOF
+                Ok(n) => {
+                    idle_rounds = 0;
+                    buf.extend_from_slice(&chunk[..n]);
+                    if let Some(pos) = buf.iter().position(|&b| b == b'\n') {
+                        break Some(pos);
+                    }
+                    if buf.len() >= MAX_REQUEST_LINE {
+                        break None; // the cap fired before a newline
+                    }
+                }
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::WouldBlock
+                        || e.kind() == std::io::ErrorKind::TimedOut =>
+                {
+                    idle_rounds += 1;
+                    if idle_rounds > 4 {
+                        return; // nothing new for ~2.5 s
+                    }
+                }
+                Err(_) => return,
+            }
+        };
+        let Some(nl) = nl else {
+            if !buf.is_empty() {
+                // The cap fired (or EOF cut the line short): answer and
+                // close instead of interpreting truncated bytes.
+                let _ = (&stream).write_all(
+                    b"HTTP/1.0 431 Request Line Too Large\r\n\
+                       Content-Type: text/plain\r\n\
+                       Content-Length: 22\r\n\
+                       Connection: close\r\n\r\n\
+                       request line too long\n",
+                );
+                let _ = (&stream).flush();
+            }
             return;
-        }
+        };
+        let request_line = String::from_utf8_lossy(&buf[..nl]).into_owned();
         // Parse the request line: `METHOD PATH HTTP/1.x`. We only
         // care about METHOD (`GET`) and PATH (`/metrics` or `/`); the
         // version is ignored.
@@ -548,27 +605,53 @@ mod imp {
         // buffer resets the connection (TCP sends RST instead of
         // FIN), and a client mid-`read_to_end` sees
         // `ConnectionReset` instead of the response. The request
-        // line is parsed from the first read; the header block that
-        // follows can land after it — the accept reactor hands the
-        // connection over the moment the handshake completes, so
-        // the first read can race the client's write mid-flight.
-        // Read header lines until the blank-line terminator; the
-        // byte cap and the read timeout bound a hostile one.
+        // line's read may already have consumed header bytes past the
+        // first newline (a scrape usually arrives as one write) —
+        // those buffered bytes are drained first, then the socket
+        // supplies the rest. The loop consumes through the
+        // blank-line terminator; the byte cap and the read timeout
+        // bound a hostile one.
         let mut header_bytes = 0usize;
+        let mut idx = nl + 1;
+        let mut line_len = 0usize;
+        let mut drain_idle = 0u32;
         loop {
+            let b = match buf.get(idx) {
+                Some(&b) => {
+                    idx += 1;
+                    b
+                }
+                None => match stream.read(&mut chunk) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        buf.extend_from_slice(&chunk[..n]);
+                        drain_idle = 0;
+                        continue;
+                    }
+                    Err(e)
+                        if e.kind() == std::io::ErrorKind::WouldBlock
+                            || e.kind() == std::io::ErrorKind::TimedOut =>
+                    {
+                        drain_idle += 1;
+                        if drain_idle > 2 {
+                            break; // ~1 s without the terminator
+                        }
+                        continue;
+                    }
+                    Err(_) => break,
+                },
+            };
+            header_bytes += 1;
             if header_bytes > 64 * 1024 {
                 break;
             }
-            let mut header = String::new();
-            match reader.read_line(&mut header) {
-                Ok(0) => break,
-                Ok(n) => {
-                    header_bytes += n;
-                    if header.trim_end_matches(['\r', '\n']).is_empty() {
-                        break;
-                    }
+            if b == b'\n' {
+                if line_len == 0 {
+                    break; // the blank-line terminator
                 }
-                Err(_) => break,
+                line_len = 0;
+            } else if b != b'\r' {
+                line_len += 1;
             }
         }
     }
