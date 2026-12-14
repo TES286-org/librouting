@@ -66,10 +66,14 @@ users, any local account could drive them.
 
 The bind now refuses a live endpoint (a connect that answers means
 a running daemon) and never unlinks a non-socket path; only a
-stale socket is replaced. The bind runs under a tightened umask so
-the socket is owner-only from its first instant, and the chmod is
-checked — a management endpoint whose mode cannot be enforced is
-unlinked again and the startup fails. Every accepted connection
+stale socket is replaced. The socket is bound under a per-process
+staging name in the same directory, its mode is chmod'ed to 0600
+with the result checked, and it is published onto the configured
+path with an atomic rename — the configured path never exists with
+a mode looser than 0600. (A umask dance would reach the same mode
+without a staging name, but the umask is process-global: in a
+threaded process a directory another thread creates inside the
+window inherits the tightened mask and loses its execute bit.) Every accepted connection
 passes a kernel-supplied peer-credential gate (`SO_PEERCRED` on
 Linux, `LOCAL_PEERCRED` on macOS and FreeBSD) against the socket
 file's owner uid, so the gate stays mode-independent and a daemon

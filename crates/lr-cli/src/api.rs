@@ -21,9 +21,9 @@
 //! One command per line; the connection stays open until `quit` or EOF.
 //! A live daemon serving the configured path is refused rather than
 //! clobbered, a path that is not a socket file is never unlinked, a
-//! stale socket from an unclean shutdown is replaced, and the bound
-//! socket is owner-only (0600 at the bind itself, plus a
-//! kernel-supplied peer-credential gate on top of the file mode).
+//! stale socket from an unclean shutdown is replaced, and the configured
+//! path is published owner-only (0600, staged then renamed into place,
+//! plus a kernel-supplied peer-credential gate on top of the file mode).
 //!
 //! The server thread never holds the router lock while blocking on I/O:
 //! it locks only for the duration of a single command.
@@ -154,47 +154,79 @@ mod imp {
 
     extern "C" {
         fn chmod(path: *const std::ffi::c_char, mode: u32) -> i32;
-        fn umask(mask: u32) -> u32;
         fn geteuid() -> u32;
     }
 
-    /// Run `f` with the process umask tightened to `mask`, restoring
-    /// the previous mask when it returns. The umask is process-global
-    /// and the kernel offers no thread-local override, so the window
-    /// is kept to the one syscall that must inherit it — the `bind`
-    /// that creates the API socket with owner-only permissions from
-    /// its first instant. A file another thread creates inside the
-    /// window inherits the tighter mask: a stricter permission, never
-    /// a looser one.
-    fn with_umask<T>(mask: u32, f: impl FnOnce() -> T) -> T {
-        let previous = unsafe { umask(mask) };
-        let out = f();
-        unsafe { umask(previous) };
-        out
-    }
+    /// The staging-name counter: each bind in the same process takes
+    /// its own staging name, so two binds in one directory never
+    /// collide (the test harness drives several in parallel).
+    static STAGING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-    /// Bind the API socket so it is owner-only from the first moment
-    /// it answers `connect`: the umask at the `bind` syscall, then a
-    /// checked `chmod 0600` as the belt-and-braces pass. The socket
-    /// is unlinked again when the mode cannot be enforced — a
-    /// management endpoint whose permissions are unknown is not one
-    /// to serve on.
+    /// Bind the API socket so the configured path never exists with a
+    /// mode looser than 0600: bind on a per-process staging name in
+    /// the same directory, `chmod 0600` the staging socket with the
+    /// result checked, then publish it onto the configured path with
+    /// an atomic `rename`. The staging name exists with the default
+    /// umask for a few instructions — a socket an attacker cannot
+    /// name is not the exposure the mode gate exists to close, and
+    /// the peer-credential gate covers any connection queued against
+    /// it in the window anyway (the accept loop starts after the
+    /// rename, and the first thing it does is check the credential).
+    ///
+    /// The umask dance (tighten, bind, restore) would avoid the
+    /// staging name entirely, but the umask is process-global with no
+    /// thread-local override: in a threaded process a directory
+    /// another thread creates inside the window inherits the tightened
+    /// mask and loses its execute bit — unusable for its own creator
+    /// (the coverage harness runs every test as a thread of one
+    /// process and hit exactly that). The staging bind pays the same
+    /// guarantee without touching anything shared.
     fn bind_owner_only(path: &str) -> Result<UnixListener, String> {
-        let listener = with_umask(0o177, || UnixListener::bind(path))
-            .map_err(|e| format!("bind {path}: {e}"))?;
+        let staging = {
+            let n = STAGING.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let name = format!("{path}.{}.{}.staging", std::process::id(), n);
+            if name.len() >= std::ffi::c_char::MAX as usize {
+                // A path at the length limit cannot grow a suffix
+                // (the staging name would be another node entirely,
+                // or truncate into a different path). Refuse rather
+                // than bind somewhere the daemon will not clean up.
+                return Err(format!("api socket {path}: too long to stage a safe bind"));
+            }
+            // A leftover staging name from an earlier run of this pid:
+            // a stale socket is removable, anything else is not ours
+            // to unlink.
+            if let Ok(md) = std::fs::metadata(&name) {
+                if !md.file_type().is_socket() {
+                    return Err(format!(
+                        "api socket staging {name}: exists and is not a socket file"
+                    ));
+                }
+                std::fs::remove_file(&name)
+                    .map_err(|e| format!("stale api socket staging {name}: {e}"))?;
+            }
+            name
+        };
+        let listener = match UnixListener::bind(&staging) {
+            Ok(l) => l,
+            Err(e) => return Err(format!("bind {staging}: {e}")),
+        };
         let mode = {
-            let Ok(c) = std::ffi::CString::new(path) else {
-                let _ = std::fs::remove_file(path);
-                return Err(format!("api socket {path}: not a valid path"));
+            let Ok(c) = std::ffi::CString::new(staging.as_str()) else {
+                let _ = std::fs::remove_file(&staging);
+                return Err(format!("api socket {staging}: not a valid path"));
             };
             unsafe { chmod(c.as_ptr(), 0o600) }
         };
         if mode != 0 {
-            let _ = std::fs::remove_file(path);
+            let _ = std::fs::remove_file(&staging);
             return Err(format!(
-                "chmod 0600 {path}: {}",
+                "chmod 0600 {staging}: {}",
                 std::io::Error::last_os_error()
             ));
+        }
+        if let Err(e) = std::fs::rename(&staging, path) {
+            let _ = std::fs::remove_file(&staging);
+            return Err(format!("publish {staging} -> {path}: {e}"));
         }
         Ok(listener)
     }
@@ -1675,10 +1707,11 @@ mod imp {
         }
 
         /// A stale socket (an unclean shutdown's leftover, a connect
-        /// away from proof) is replaced, and the replacement is
-        /// owner-only from the bind itself — the mode is 0600 the
-        /// moment the socket exists, with no bind-to-chmod window for
-        /// another local user to connect inside.
+        /// away from proof) is replaced, and the published socket is
+        /// owner-only — the configured path exists only after the
+        /// staged socket's mode is already 0600, with no
+        /// bind-to-chmod window for another local user to connect
+        /// inside at that path.
         #[test]
         fn api_socket_replacement_is_owner_only_from_the_bind() {
             use std::os::unix::fs::PermissionsExt as _;
@@ -1707,8 +1740,16 @@ mod imp {
             assert_eq!(
                 md.permissions().mode() & 0o777,
                 0o600,
-                "owner-only from the bind itself"
+                "the published socket is owner-only"
             );
+            // The staged bind renamed into place — nothing named
+            // `*.staging` survives beside the published socket.
+            let leftovers = std::fs::read_dir(&dir)
+                .unwrap()
+                .filter_map(|e| e.ok())
+                .filter(|e| e.file_name().to_string_lossy().contains(".staging"))
+                .count();
+            assert_eq!(leftovers, 0, "no staging name leaks into the directory");
 
             // The owner still gets served through the full accept
             // path — the mode gate and the peer-credential gate both
