@@ -115,6 +115,10 @@ pub struct ApiContext {
 
 #[cfg(unix)]
 mod imp {
+    // Only the `exchange-plane` feature's annotation writes to the
+    // accumulated `String` body — a plain build would reject the
+    // import as unused under `-D warnings`.
+    #[cfg(feature = "exchange-plane")]
     use std::fmt::Write as _;
     use std::io::{BufRead, BufReader, BufWriter, Write};
     use std::os::unix::net::{UnixListener, UnixStream};
@@ -583,6 +587,9 @@ mod imp {
                     let mut body = String::with_capacity(rows.len() * 160);
                     for row in &rows {
                         crate::show::write_session_summary_line(&mut body, row, false);
+                        // Only the `exchange-plane` feature's annotation
+                        // reads the summary here.
+                        #[cfg(feature = "exchange-plane")]
                         let s = &row.summary;
                         // Exchange plane (feature `exchange-plane`):
                         // per-session record stats — how many prefixes
