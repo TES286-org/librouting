@@ -931,6 +931,17 @@ fn register_session(
     // session thread ran before its first pump iteration.
     let out = {
         let mut r = router.write().unwrap();
+        // The transport's actual remote address — the ground truth for
+        // the session's peer address — read off the connected socket,
+        // the same place an accept loop or a dial site would learn it.
+        // It feeds the BMP per-peer header (RFC 7854 §3.3) and the
+        // best-path comparator's step-8 stamping, including sessions
+        // with no configured peer address.
+        let transport_peer = mio_stream.peer_addr().ok().map(|sa| match sa.ip() {
+            std::net::IpAddr::V4(v4) => lr_core::addr::IpAddr::V4(v4.octets()),
+            std::net::IpAddr::V6(v6) => lr_core::addr::IpAddr::V6(v6.octets()),
+        });
+        r.set_session_peer_address(handle, transport_peer);
         // Seed the BFD liveness before the FSM emits its OPEN: the
         // strict-mode gate must see the current state when the peer's
         // OPEN arrives (draft-ietf-idr-bgp-bfd-strict-mode-19 §8.5).

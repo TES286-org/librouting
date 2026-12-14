@@ -102,6 +102,17 @@ wait_log "$OUT/a.log" "station 127.0.0.1:$PORT connected"
 wait_log "$OUT/collector.log" "station connected"
 wait_log "$OUT/collector.log" "peer up"
 
+echo "== verifying the per-peer header carries the peer's address =="
+# RFC 7854 §3.3: the per-peer header's Peer Address is the monitored
+# peer's transport address (B connects from 127.0.0.1), spelled in the
+# low 4 bytes with a zero V flag.
+wait_log "$OUT/collector.log" "addr=127.0.0.1"
+grep -qF "peer as=64513 bgp-id=10.0.0.2 addr=127.0.0.1" "$OUT/collector.log" || {
+    echo "FAIL: the per-peer header must carry the peer's transport address"
+    cat "$OUT/collector.log"
+    exit 1
+}
+
 echo "== waiting for the monitored route in the collector =="
 wait_log "$OUT/collector.log" "route 203.0.113.0/24"
 

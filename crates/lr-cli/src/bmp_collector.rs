@@ -248,7 +248,28 @@ fn handle_bmp_message(
     let peer_desc = message
         .peer
         .as_ref()
-        .map(|p| format!("peer as={} bgp-id={}", p.peer_as, fmt_bgp_id(p.peer_bgp_id)))
+        .map(|p| {
+            // The per-peer header's address: the V flag names the
+            // family — 16 bytes of IPv6, or the low 4 bytes of IPv4
+            // (RFC 7854 §3.3). Surfacing it makes the monitoring
+            // attributable to a transport endpoint, which the AS and
+            // BGP-ID alone are not.
+            let addr = if p.peer_flags.is_ipv6() {
+                let mut b = [0u8; 16];
+                b.copy_from_slice(&p.peer_address);
+                std::net::IpAddr::V6(std::net::Ipv6Addr::from(b))
+            } else {
+                let mut b = [0u8; 4];
+                b.copy_from_slice(&p.peer_address[12..16]);
+                std::net::IpAddr::V4(std::net::Ipv4Addr::from(b))
+            };
+            format!(
+                "peer as={} bgp-id={} addr={}",
+                p.peer_as,
+                fmt_bgp_id(p.peer_bgp_id),
+                addr
+            )
+        })
         .unwrap_or_else(|| "station".to_string());
     match message.header.msg_type {
         BmpMsgType::RouteMonitoring => {

@@ -249,7 +249,13 @@ max-prefix, are in [`../examples/`](../examples/).
 - **BMP** (RFC 7854). `set_bmp_sink` receives an encoded message when a
   session reaches Established, when it goes down, and when a route
   enters the Loc-RIB; `lr_bmp::BmpCodec` (`feed` plus `next_message`)
-  decodes the collector side and drains several messages per read.
+  decodes the collector side and drains several messages per read. The
+  per-peer header carries the session's transport peer address (the
+  connected socket's remote address, which `set_session_peer_address`
+  records before the session starts — RFC 7854 §3.3's V flag marks an
+  IPv6 session, whose header then carries the full 16-byte address; an
+  IPv4 session carries the address in the field's low 4 bytes, and a
+  session with no address known falls back to the BGP Identifier).
 - **MRT** (RFC 6396). `lr_mrt::parse_file` returns `Vec<MrtRecord>` and
   `MrtRecord::Rib(RibTable)` carries `prefix` and `entries`; with the
   default `bgp` feature `lr_mrt::walk_attributes(&entry)` decodes the

@@ -115,6 +115,22 @@ pub trait RouterInstance {
     /// and tears the session down. The default no-op keeps embedders
     /// without BFD source-compatible.
     fn set_bfd_state(&mut self, _h: SessionHandle, _state: Option<lr_bgp::BfdState>) {}
+    /// Record the transport's remote address for a BGP session — the
+    /// ground truth behind [`SessionConfig::peer_address`]'s configured
+    /// expectation, learned from the connected socket itself. Call once
+    /// the transport is connected, before [`Self::start_session`]:
+    /// the value feeds the BMP per-peer header's Peer Address (RFC
+    /// 7854 §3.3) and the best-path comparator's step-8 peer-source
+    /// stamping (RFC 4271 §9.1.2.2 (h)) — including sessions whose
+    /// configured peer address is unknown (an accept-any listener, a
+    /// hostname remote resolved at dial time). The default no-op
+    /// keeps embedders without transport metadata source-compatible.
+    fn set_session_peer_address(
+        &mut self,
+        _h: SessionHandle,
+        _addr: Option<lr_core::addr::IpAddr>,
+    ) {
+    }
     fn feed_input(&mut self, h: SessionHandle, bytes: &[u8]) -> Result<(), String>;
     /// Feed one received datagram together with the transport's clocks:
     /// `now_ms` — wall-clock milliseconds since the transport started,
@@ -1312,25 +1328,36 @@ impl DefaultRouter {
     /// sessions or sessions that haven't completed OPEN.
     fn bmp_peer_header(&self, session: u64) -> Option<lr_bmp::PeerHeader> {
         let state = self.sessions.get(&session)?;
-        let SessionState::Bgp { peer, .. } = state else {
+        let SessionState::Bgp {
+            peer, peer_address, ..
+        } = state
+        else {
             return None;
         };
-        let cfg = peer.config();
         let peer_bgp_id = peer.peer_bgp_id()?;
         let peer_as = peer.peer_as()?;
-        let mut addr = [0u8; 16];
-        let flags = match cfg.local_address {
-            Some(lr_core::addr::IpAddr::V6(_)) => {
-                // We don't store the peer's address; use the local
-                // address family as a proxy. In practice the embedder
-                // knows the peer address.
-                lr_bmp::PeerFlags::ipv4() // conservative default
+        // RFC 7854 §3.3: the V flag names the peer address family,
+        // and an IPv6 session carries the peer's real 16-byte address
+        // (a collector keys its per-peer state on exactly this
+        // field). An IPv4 session carries the address in the field's
+        // low-order 4 bytes.
+        let (flags, addr) = match peer_address {
+            Some(lr_core::addr::IpAddr::V6(bytes)) => (lr_bmp::PeerFlags::ipv6(), *bytes),
+            v4 => {
+                let mut addr = [0u8; 16];
+                // An IPv4 session's address; a session whose
+                // transport address was never configured falls back
+                // to the BGP-ID spelling the header has always
+                // carried (an embedder that never set the peer
+                // address still gets a stable, distinguishable key).
+                let low = match v4 {
+                    Some(lr_core::addr::IpAddr::V4(b)) => *b,
+                    _ => peer_bgp_id.to_v4_bytes(),
+                };
+                addr[12..16].copy_from_slice(&low);
+                (lr_bmp::PeerFlags::ipv4(), addr)
             }
-            _ => lr_bmp::PeerFlags::ipv4(),
         };
-        // Place the BGP ID in the last 4 bytes (IPv4 convention).
-        let id_bytes = peer_bgp_id.to_v4_bytes();
-        addr[12..16].copy_from_slice(&id_bytes);
         Some(lr_bmp::PeerHeader {
             peer_type: lr_bmp::PeerType::Global,
             peer_flags: flags,
@@ -5992,6 +6019,17 @@ impl RouterInstance for DefaultRouter {
         self.collision_lost.remove(&h.0);
         self.administrative_close.remove(&h.0);
         Ok(())
+    }
+
+    fn set_session_peer_address(&mut self, h: SessionHandle, addr: Option<lr_core::addr::IpAddr>) {
+        // The transport's remote address is the ground truth the
+        // configured `SessionConfig::peer_address` only predicts — an
+        // accept-any listener has no configured prediction at all, and
+        // a hostname remote resolves only at dial time. Overwrite the
+        // prediction with reality; non-BGP sessions never carry one.
+        if let Some(SessionState::Bgp { peer_address, .. }) = self.sessions.get_mut(&h.0) {
+            *peer_address = addr;
+        }
     }
 
     fn set_bfd_state(&mut self, h: SessionHandle, state: Option<lr_bgp::BfdState>) {
