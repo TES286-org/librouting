@@ -927,6 +927,16 @@ fn register_session(
     // against whichever connected link-local route the kernel picks,
     // which may be a different interface entirely.
     pin_peer_link_local_egress(&mio_stream);
+    // Snapshot the BFD liveness exactly once, before the router lock:
+    // the same snapshot must feed the router's seed and the slot's
+    // sweep baseline. Two independent reads race a transition that
+    // lands between them — the router would be seeded the old state
+    // while the baseline records the new one, and every later sweep
+    // would compare against a state the router never received, so
+    // the transition is never delivered and an Established session
+    // survives a dead probe until the hold timer expires (issue
+    // #192's silent fast-fail loss).
+    let bfd_now = bfd.as_ref().map(bfd_state_of);
     // start_session, then the initial drain — the same order the old
     // session thread ran before its first pump iteration.
     let out = {
@@ -945,7 +955,7 @@ fn register_session(
         // Seed the BFD liveness before the FSM emits its OPEN: the
         // strict-mode gate must see the current state when the peer's
         // OPEN arrives (draft-ietf-idr-bgp-bfd-strict-mode-19 §8.5).
-        r.set_bfd_state(handle, bfd.as_ref().map(bfd_state_of));
+        r.set_bfd_state(handle, bfd_now);
         if let Err(e) = r.start_session(handle) {
             // The old path: run_peer_session's `?` returned the error
             // before any pump work — no close call ran at all (the
@@ -971,15 +981,15 @@ fn register_session(
         stream: mio_stream,
         handle,
         bfd,
-        bfd_state_seen: None,
+        // The baseline is the same snapshot the router was seeded
+        // with above, so only a *transition* reaches the router
+        // later — the first sweep must not replay the state the
+        // OPEN already saw, and the router must never miss one.
+        bfd_state_seen: bfd_now,
         pending_out: Vec::new(),
         pending_off: 0,
         on_end: Some(on_end),
     };
-    // BFD baseline: seed the last-seen state so only a *transition*
-    // reaches the router later (the first check must not replay the
-    // state the OPEN already saw).
-    slot.bfd_state_seen = slot.bfd.as_ref().map(bfd_state_of);
     slot.enqueue(&out);
     match slot.flush() {
         Ok(_) => {}
@@ -1968,6 +1978,123 @@ mod tests {
             rx.try_recv().unwrap(),
             SessionEnd::ClosedByRouter,
             "no BFD latch: the generic close reason stands"
+        );
+    }
+
+    /// Read one BGP message off a raw stream: the 19-byte header
+    /// (RFC 4271 §4.1 — the 16-byte marker, the 2-byte length, the
+    /// 1-byte type) then the body the length names. Registration
+    /// flushes the FSM's OPEN to the peer socket, so the handshake
+    /// test below needs the framed bytes back.
+    fn read_bg_message(stream: &mut StdTcpStream, buf: &mut Vec<u8>) {
+        use std::io::Read;
+        stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut header = [0u8; 19];
+        stream.read_exact(&mut header).unwrap();
+        let len = u16::from_be_bytes([header[16], header[17]]) as usize;
+        assert!(len >= 19, "a BGP message is at least its own header");
+        let mut body = vec![0u8; len - 19];
+        stream.read_exact(&mut body).unwrap();
+        buf.extend_from_slice(&header);
+        buf.extend_from_slice(&body);
+    }
+
+    /// Issue #192's silent fast-fail loss started at registration:
+    /// the router's BFD seed and the slot's sweep baseline were two
+    /// independent reads of the shared liveness flags, so a transition
+    /// landing between them left the baseline ahead of what the
+    /// router had been told — every later sweep compared against a
+    /// state the router never received, and the transition was never
+    /// delivered. This pins the whole pipeline through the real
+    /// registration path: one snapshot seeds both the router and the
+    /// baseline, a session established over a live probe, and the
+    /// first Down transition after registration reaches the FSM and
+    /// ends the slot with the BFD close reason — once, never twice.
+    #[test]
+    fn registration_snapshot_feeds_the_bfd_seed_and_the_sweep_baseline() {
+        let router = Arc::new(RwLock::new(DefaultRouter::new()));
+        let mut peer_router = DefaultRouter::new();
+
+        // The probe is Up before the session registers (and has been
+        // Up at least once — `bfd_was_up` feeds the OpenConfirm entry
+        // check).
+        let flags = BfdFlags {
+            up: Arc::new(AtomicBool::new(true)),
+            admin_down: Arc::new(AtomicBool::new(false)),
+            ever_up: Arc::new(AtomicBool::new(true)),
+        };
+        let handle = bgp_session(&mut router.write().unwrap());
+        let (mut client, server) = loopback_pair();
+        server.set_nonblocking(true).unwrap();
+        let (tx, _rx) = mpsc::channel::<SessionEnd>();
+        let mut slots: Vec<Option<Slot>> = Vec::new();
+        let mut free = Vec::new();
+        let poll = Poll::new().unwrap();
+        let registry = poll.registry();
+        let mut read_buf = [0u8; READ_BUF];
+        register_session(
+            &mut slots,
+            &mut free,
+            registry,
+            &router,
+            SessionParts {
+                stream: MioTcpStream::from_std(server),
+                handle,
+                bfd: Some(flags.clone()),
+                on_end: Box::new(move |end| {
+                    tx.send(end).unwrap();
+                }),
+            },
+            &mut read_buf,
+            0,
+        );
+        // The baseline the sweep compares against is the same
+        // snapshot the router was seeded with: Up, not a second read.
+        assert_eq!(
+            slots[0].as_ref().unwrap().bfd_state_seen,
+            Some(BfdState::Up)
+        );
+
+        // The handshake, over the real registration path: the OPEN
+        // was drained from the router and flushed to the peer socket.
+        let mut open_a = Vec::new();
+        read_bg_message(&mut client, &mut open_a);
+        let peer_handle = peer_router
+            .add_session(SessionConfig::bgp(
+                Asn(64513),
+                Asn(64512),
+                RouterId::from_v4([10, 0, 0, 2]),
+            ))
+            .unwrap();
+        peer_router.start_session(peer_handle).unwrap();
+        peer_router.feed_input(peer_handle, &open_a).unwrap();
+        let open_b = peer_router.drain_output(peer_handle);
+        router.write().unwrap().feed_input(handle, &open_b).unwrap();
+        let ka_a = router.write().unwrap().drain_output(handle);
+        peer_router.feed_input(peer_handle, &ka_a).unwrap();
+        let ka_b = peer_router.drain_output(peer_handle);
+        router.write().unwrap().feed_input(handle, &ka_b).unwrap();
+        assert_eq!(
+            router.read().unwrap().session_peer_state(handle),
+            Some("Established")
+        );
+
+        // The probe dies. The first sweep pass must deliver the
+        // transition: the FSM latches the fast-fail teardown, the
+        // slot ends with the BFD close reason, and a second pass has
+        // nothing left to deliver.
+        flags.up.store(false, Ordering::Relaxed);
+        let mut slot = slots[0].take().unwrap();
+        let end = check_bfd_transition(&mut slot, &router);
+        assert_eq!(end, Some(SessionEnd::BfdDown));
+        assert_eq!(
+            router.read().unwrap().session_peer_state(handle),
+            Some("Idle")
+        );
+        assert_eq!(
+            check_bfd_transition(&mut slot, &router),
+            None,
+            "the baseline advanced with the delivery"
         );
     }
 }
