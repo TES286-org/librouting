@@ -443,9 +443,7 @@ pub enum CapabilityDecodeError {
     Header { remaining: usize },
     /// A capability's declared value length overruns the parameter's
     /// value field.
-    #[error(
-        "capability {code} value overruns the optional parameter value ({value_len} octets)"
-    )]
+    #[error("capability {code} value overruns the optional parameter value ({value_len} octets)")]
     Value {
         code: CapabilityCode,
         value_len: usize,

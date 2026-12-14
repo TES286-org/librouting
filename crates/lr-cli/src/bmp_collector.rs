@@ -165,23 +165,19 @@ pub(crate) fn run_bmp_collector(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
     let accept = thread::Builder::new()
         .name("lr-bmp-accept".into())
         .spawn(move || {
-            crate::accept_reactor::tcp_accept_loop(
-                listener,
-                &accept_running,
-                move |stream| {
-                    let peer = stream
-                        .peer_addr()
-                        .map(|a| a.to_string())
-                        .unwrap_or_else(|_| "unknown".to_string());
-                    log_info!(Component::Bmp, "station connected from {peer}");
-                    let router = Arc::clone(&accept_router);
-                    let running = Arc::clone(&conn_running);
-                    thread::Builder::new()
-                        .name("lr-bmp-station".into())
-                        .spawn(move || serve_bmp_station(stream, &router, &running))
-                        .expect("spawn bmp station thread");
-                },
-            );
+            crate::accept_reactor::tcp_accept_loop(listener, &accept_running, move |stream| {
+                let peer = stream
+                    .peer_addr()
+                    .map(|a| a.to_string())
+                    .unwrap_or_else(|_| "unknown".to_string());
+                log_info!(Component::Bmp, "station connected from {peer}");
+                let router = Arc::clone(&accept_router);
+                let running = Arc::clone(&conn_running);
+                thread::Builder::new()
+                    .name("lr-bmp-station".into())
+                    .spawn(move || serve_bmp_station(stream, &router, &running))
+                    .expect("spawn bmp station thread");
+            });
         })
         .expect("spawn bmp accept thread");
     while running.load(Ordering::Relaxed) {

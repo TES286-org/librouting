@@ -1988,7 +1988,9 @@ mod tests {
     /// test below needs the framed bytes back.
     fn read_bg_message(stream: &mut StdTcpStream, buf: &mut Vec<u8>) {
         use std::io::Read;
-        stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
         let mut header = [0u8; 19];
         stream.read_exact(&mut header).unwrap();
         let len = u16::from_be_bytes([header[16], header[17]]) as usize;

@@ -2592,8 +2592,8 @@ fn bfd_strict_mode_not_advertised_without_bfd() {
     let opt_len = open[28] as usize;
     let params = &open[29..29 + opt_len];
     assert_eq!(params[0], 2, "capability parameter");
-    let caps = crate::capabilities::Capability::decode_set(&params[2..2 + params[1] as usize])
-        .unwrap();
+    let caps =
+        crate::capabilities::Capability::decode_set(&params[2..2 + params[1] as usize]).unwrap();
     assert!(
         !caps
             .iter()
