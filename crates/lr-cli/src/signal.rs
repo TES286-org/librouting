@@ -29,21 +29,42 @@
 
 #[cfg(unix)]
 mod imp {
-    use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
     pub const SIGHUP: i32 = 1;
     pub const SIGINT: i32 = 2;
     pub const SIGTERM: i32 = 15;
 
-    /// Last signal delivered (0 = none). Written only from the handler.
-    static PENDING: AtomicI32 = AtomicI32::new(0);
+    /// Delivered-but-unconsumed signals, as a bit per signal number
+    /// (`1 << sig`). Written only from the handler with `fetch_or`, so
+    /// two signals arriving inside one poll window coexist instead of
+    /// the second overwriting the first — a single-slot store let a
+    /// stray SIGHUP erase a pending SIGTERM, and the daemon reloaded
+    /// where the operator asked it to stop.
+    static PENDING: AtomicU32 = AtomicU32::new(0);
 
     /// Multi-protocol supervision flag (see [`set_supervised`]).
     static SUPERVISED: AtomicBool = AtomicBool::new(false);
 
     extern "C" fn on_signal(sig: i32) {
-        // Async-signal-safe: one relaxed store, no allocation, no locks.
-        PENDING.store(sig, Ordering::Relaxed);
+        // Async-signal-safe: one relaxed read-modify-write, no
+        // allocation, no locks.
+        PENDING.fetch_or(1 << sig, Ordering::Relaxed);
+    }
+
+    /// The highest-priority signal whose bit is set: shutdown beats
+    /// reload, and SIGTERM beats SIGINT only for the log line — both
+    /// clear the running flag.
+    fn highest_pending(bits: u32) -> Option<i32> {
+        if bits & (1 << SIGTERM) != 0 {
+            Some(SIGTERM)
+        } else if bits & (1 << SIGINT) != 0 {
+            Some(SIGINT)
+        } else if bits & (1 << SIGHUP) != 0 {
+            Some(SIGHUP)
+        } else {
+            None
+        }
     }
 
     extern "C" {
@@ -67,14 +88,14 @@ mod imp {
         Ok(())
     }
 
-    /// Consume the pending signal, if any. The first caller after
-    /// delivery wins; later callers see `None` until another arrives.
+    /// Consume the pending signals. When several arrived inside one
+    /// poll window, the highest-priority one wins and the rest are
+    /// coalesced away: a shutdown outranks a reload, and after the
+    /// dispatcher clears the running flag the reload has nothing left
+    /// to act on. The first caller after delivery wins; later callers
+    /// see `None` until another signal arrives.
     pub fn take_pending() -> Option<i32> {
-        let sig = PENDING.swap(0, Ordering::Relaxed);
-        match sig {
-            0 => None,
-            s => Some(s),
-        }
+        highest_pending(PENDING.swap(0, Ordering::Relaxed))
     }
 
     /// Whether a signal is pending, without consuming it — for a
@@ -124,6 +145,24 @@ mod imp {
         }
 
         #[test]
+        fn a_reload_cannot_overwrite_a_pending_shutdown() {
+            // The single-slot store this module replaced let a SIGHUP
+            // arriving after a SIGTERM erase it: the daemon reloaded
+            // instead of stopping. The bit set keeps both, and the
+            // shutdown wins the dispatch.
+            on_signal(SIGTERM);
+            on_signal(SIGHUP);
+            assert_eq!(take_pending(), Some(SIGTERM), "SIGTERM must outrank SIGHUP");
+            assert!(take_pending().is_none(), "the coalesced reload is dropped");
+
+            // Repeated reloads coalesce to one — same as the old store.
+            on_signal(SIGHUP);
+            on_signal(SIGHUP);
+            assert_eq!(take_pending(), Some(SIGHUP));
+            assert!(take_pending().is_none());
+        }
+
+        #[test]
         fn install_succeeds_and_survives_reinstall() {
             init().expect("signal handlers install");
             init().expect("idempotent reinstall");
@@ -133,15 +172,18 @@ mod imp {
 
 #[cfg(windows)]
 mod imp {
-    use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
     use std::time::{Duration, Instant};
 
     pub const SIGHUP: i32 = 1;
     pub const SIGINT: i32 = 2;
     pub const SIGTERM: i32 = 15;
 
-    /// Last console control event mapped to a signal (0 = none).
-    static PENDING: AtomicI32 = AtomicI32::new(0);
+    /// Console control events mapped to signals, as a bit per signal
+    /// number (`1 << sig`) — the same coalescing set the Unix side
+    /// uses, so a CTRL_CLOSE (SIGTERM) is never erased by a later
+    /// event.
+    static PENDING: AtomicU32 = AtomicU32::new(0);
 
     /// Set by the daemon right before it returns from `main`. The
     /// console-control handler for CTRL_CLOSE / CTRL_LOGOFF /
@@ -169,13 +211,13 @@ mod imp {
     extern "system" fn on_console_ctrl(ctrl: u32) -> i32 {
         let graceful = match ctrl {
             CTRL_C_EVENT | CTRL_BREAK_EVENT => {
-                PENDING.store(SIGINT, Ordering::Relaxed);
+                PENDING.fetch_or(1 << SIGINT, Ordering::Relaxed);
                 // Console stays alive: return immediately and let the
                 // daemon's poll loops notice the shutdown flag.
                 return 1;
             }
             CTRL_CLOSE_EVENT | CTRL_LOGOFF_EVENT | CTRL_SHUTDOWN_EVENT => {
-                PENDING.store(SIGTERM, Ordering::Relaxed);
+                PENDING.fetch_or(1 << SIGTERM, Ordering::Relaxed);
                 true
             }
             _ => return 0,
@@ -203,13 +245,18 @@ mod imp {
         Ok(())
     }
 
-    /// Consume the pending signal, if any. Same single-consumer swap
-    /// contract as the Unix implementation.
+    /// Consume the pending signals. Same single-consumer swap and
+    /// shutdown-first priority contract as the Unix implementation.
     pub fn take_pending() -> Option<i32> {
-        let sig = PENDING.swap(0, Ordering::Relaxed);
-        match sig {
-            0 => None,
-            s => Some(s),
+        let bits = PENDING.swap(0, Ordering::Relaxed);
+        if bits & (1 << SIGTERM) != 0 {
+            Some(SIGTERM)
+        } else if bits & (1 << SIGINT) != 0 {
+            Some(SIGINT)
+        } else if bits & (1 << SIGHUP) != 0 {
+            Some(SIGHUP)
+        } else {
+            None
         }
     }
 
