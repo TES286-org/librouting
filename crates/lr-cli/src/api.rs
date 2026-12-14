@@ -261,16 +261,18 @@ mod imp {
             ) -> i32;
         }
 
-        /// Linux `struct ucred` — the `SO_PEERCRED` out-param. The
-        /// constants are the generic Linux socket UAPI values (same
-        /// on every architecture the workspace cross-builds).
+        /// Linux `struct ucred` — the `SO_PEERCRED` out-param
+        /// (`include/uapi/linux/socket.h`; `pid` is `__u32`). The
+        /// constants are the generic Linux socket UAPI values, the
+        /// same on every architecture the workspace cross-builds
+        /// (x86_64, aarch64, riscv64, s390x, powerpc64le).
         #[cfg(target_os = "linux")]
         pub(crate) mod imp {
             use super::*;
 
             #[repr(C)]
             struct Ucred {
-                pid: i32,
+                pid: u32,
                 uid: u32,
                 gid: u32,
             }
@@ -298,31 +300,29 @@ mod imp {
             }
         }
 
-        /// The `xucred` form the BSD lineage fills for
-        /// `LOCAL_PEERCRED` (macOS, FreeBSD and kin). `SOL_LOCAL` is
-        /// the level zero on both, and the struct's leading
-        /// `cr_version`/`cr_uid`/`cr_gid` prefix is what the option
-        /// defines — the trailing group array is padding for this
-        /// read and kept so the layout matches exactly.
+        /// The `xucred` form macOS and FreeBSD fill for
+        /// `LOCAL_PEERCRED` at level `SOL_LOCAL` (both define the
+        /// level as 0 and the option as 0x001 — Apple's
+        /// `bsd/sys/un.h` in xnu, FreeBSD's `sys/ucred.h` — and both
+        /// lay the struct out as `cr_version`, `cr_uid`, `cr_ngroups`
+        /// and the group array). Only `cr_uid` at offset four is
+        /// read; the rest of the struct exists so the buffer length
+        /// passed to the kernel matches the real object.
         #[cfg(any(
             target_os = "macos",
             target_os = "ios",
             target_os = "tvos",
             target_os = "watchos",
             target_os = "visionos",
-            target_os = "freebsd",
-            target_os = "openbsd",
-            target_os = "netbsd",
-            target_os = "dragonfly"
+            target_os = "freebsd"
         ))]
-        mod imp {
+        pub(crate) mod imp {
             use super::*;
 
             #[repr(C)]
             struct Xucred {
                 cr_version: u32,
                 cr_uid: u32,
-                cr_gid: u32,
                 cr_ngroups: u16,
                 cr_groups: [u32; 16],
             }
@@ -334,7 +334,6 @@ mod imp {
                 let mut cred = Xucred {
                     cr_version: 0,
                     cr_uid: 0,
-                    cr_gid: 0,
                     cr_ngroups: 0,
                     cr_groups: [0; 16],
                 };
@@ -359,16 +358,14 @@ mod imp {
             target_os = "tvos",
             target_os = "watchos",
             target_os = "visionos",
-            target_os = "freebsd",
-            target_os = "openbsd",
-            target_os = "netbsd",
-            target_os = "dragonfly"
+            target_os = "freebsd"
         )))]
-        mod imp {
+        pub(crate) mod imp {
             use super::*;
 
-            /// No credential option on this platform: the file mode
-            /// is the only gate the kernel offers here.
+            /// No credential option this implementation can name on
+            /// this platform: the file mode is the only gate the
+            /// kernel offers here.
             pub(crate) fn of(_stream: &UnixStream) -> Option<u32> {
                 None
             }
