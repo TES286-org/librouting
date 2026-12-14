@@ -79,8 +79,8 @@ use lr_router::{DefaultRouter, RouterInstance};
 use super::wire_exchange_plane;
 use super::{
     build_inbound_gate, build_peer_gtsm, build_peer_tcp_auth, build_session_config,
-    dial_local_address, expected_peer_ip, resolve, spawn_connector, PeerEntry, PeerRegistry,
-    Runtime,
+    dial_local_address, expected_peer_ip, resolve, spawn_connector,
+    strict_inbound as strict_inbound_rule, PeerEntry, PeerRegistry, Runtime,
 };
 use crate::bgp_reactor;
 use crate::bind_tcp_reuse;
@@ -472,10 +472,14 @@ pub(super) struct BgpReloadContext {
     /// failed replacement restores). An empty table means no
     /// listener at all.
     pub(super) listeners: Mutex<Vec<ArmedListener>>,
-    pub(super) strict_inbound: bool,
     /// The daemon-wide configuration as last applied (the diff base
     /// for policy-change detection). Updated by the daemon-level
-    /// reload after every successful pass.
+    /// reload after every successful pass. The listener gate's
+    /// source-matching strictness is derived from this live copy at
+    /// every attach, so a reload that reshapes the peer set (a
+    /// bare-listen daemon gaining a peer with an address, a
+    /// single-peer daemon dropping to the address-less form) re-arms
+    /// the fresh listener with the fresh strictness.
     pub(super) current_config: Arc<Mutex<DaemonConfig>>,
     /// RFC 4271 §6.8 collision-group allocator for sessions a reload
     /// (re)creates. A collision group must be unique per peer: two
@@ -1782,9 +1786,17 @@ impl BgpReloadContext {
         armed_auth: TcpAuth,
         armed_gtsm: Gtsm,
     ) -> Result<(), String> {
+        // Derived from the live configuration rather than a startup
+        // snapshot, so a reload that swaps the listener serves the
+        // strictness the current peer set implies (see the field doc
+        // on `current_config`).
+        let strict = {
+            let cfg = self.current_config.lock().unwrap();
+            strict_inbound_rule(&cfg)
+        };
         let gate = build_inbound_gate(
             Arc::clone(&self.registry),
-            self.strict_inbound,
+            strict,
             Arc::clone(&self.live_sessions),
         );
         let id = self.reactor.attach_listener(l, gate)?;

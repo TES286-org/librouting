@@ -3535,6 +3535,79 @@ mod inbound_peer_match_tests {
     }
 }
 
+/// `strict_inbound`: whether the listener's inbound gate matches
+/// connections by source address or keeps the historical accept-any
+/// posture. The gate is strict for every configuration that names
+/// who may connect; only a listener with no known peer address at
+/// all stays accept-any.
+#[cfg(test)]
+mod strict_inbound_tests {
+    use crate::daemon_bgp::strict_inbound;
+    use crate::daemon_config::{DaemonConfig, PeerSpec};
+
+    fn config(peers: Vec<PeerSpec>, explicit: bool) -> DaemonConfig {
+        let mut cfg = DaemonConfig::with_defaults();
+        cfg.peers = peers;
+        cfg.explicit_peers = explicit;
+        cfg
+    }
+
+    fn peer(remote: Option<&str>, address: Option<&str>) -> PeerSpec {
+        PeerSpec {
+            remote: remote.map(str::to_string),
+            address: address.map(str::to_string),
+            ..PeerSpec::default()
+        }
+    }
+
+    /// The forms that were always strict stay strict: an explicit
+    /// `[[peer]]` table and any multi-peer configuration.
+    #[test]
+    fn explicit_and_multi_peer_forms_are_strict() {
+        assert!(strict_inbound(&config(
+            vec![peer(Some("peer.example:179"), None)],
+            true
+        )));
+        assert!(strict_inbound(&config(
+            vec![
+                peer(Some("peer.example:179"), None),
+                peer(None, Some("192.0.2.9"))
+            ],
+            false
+        )));
+    }
+
+    /// A legacy single peer whose transport address is a known IP
+    /// literal is strict: the listener has no reason to accept a
+    /// connection from any other source, and the accepted connection
+    /// would be bound to the peer's session before the OPEN's AS and
+    /// router-id checks run.
+    #[test]
+    fn legacy_single_known_address_peer_is_strict() {
+        assert!(strict_inbound(&config(
+            vec![peer(Some("192.0.2.7:179"), None)],
+            false
+        )));
+        assert!(strict_inbound(&config(
+            vec![peer(None, Some("fe80::1"))],
+            false
+        )));
+    }
+
+    /// The accept-any posture remains only where no address is known:
+    /// a hostname remote cannot be matched without resolving it, and
+    /// the bare `--listen` form (no peer address at all) asked for a
+    /// listener without naming who may connect.
+    #[test]
+    fn hostname_and_bare_listen_stay_accept_any() {
+        assert!(!strict_inbound(&config(
+            vec![peer(Some("peer.example:179"), None)],
+            false
+        )));
+        assert!(!strict_inbound(&config(Vec::new(), false)));
+    }
+}
+
 /// `zone_link_local_source`: the connect path's source-bind zone
 /// derivation for link-local sessions. A zone-less link-local source
 /// and a scoped link-local peer yield the source with the peer's

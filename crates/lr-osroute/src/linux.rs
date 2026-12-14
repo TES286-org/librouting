@@ -250,26 +250,53 @@ impl RtNetlink {
     /// Send a raw netlink message and read a single response datagram.
     /// Suited to ACK-style requests (add/delete), where the kernel answers
     /// with exactly one `NLMSG_ERROR` message.
+    ///
+    /// Only the datagram whose first message carries the request's
+    /// `nlmsg_seq` and this socket's port ID is returned: the kernel
+    /// echoes both on every reply (it fills `nlmsg_pid` with the
+    /// requester's port ID and `nlmsg_seq` with the request's), the
+    /// same correlation iproute2 and libnl apply. A datagram from any
+    /// other source — a local process that discovered the port ID
+    /// through `/proc/net/netlink` or netlink_diag and unicast a
+    /// forged ACK or dump entry — is skipped, up to
+    /// [`CORRELATION_SKIP_LIMIT`] of them, and the failure is a typed
+    /// error rather than a silently accepted forgery.
     fn sendmsg_and_recv(&self, buf: &[u8]) -> Result<Vec<u8>, OsRouteError> {
+        let seq = request_seq(buf).ok_or_else(|| {
+            OsRouteError("rtnetlink: request shorter than an nlmsghdr".to_string())
+        })?;
         self.sendmsg(buf)?;
         // Read response. Allocate a generous buffer.
-        let mut out = vec![0u8; 8192];
-        let n = unsafe {
-            libc_recv(
-                self.fd,
-                out.as_mut_ptr() as *mut core::ffi::c_void,
-                out.len(),
-                0,
-            )
-        };
-        if n < 0 {
-            return Err(OsRouteError(format!(
-                "recv: {}",
-                std::io::Error::last_os_error()
-            )));
+        let mut skipped = 0usize;
+        loop {
+            let mut out = vec![0u8; 8192];
+            let n = unsafe {
+                libc_recv(
+                    self.fd,
+                    out.as_mut_ptr() as *mut core::ffi::c_void,
+                    out.len(),
+                    0,
+                )
+            };
+            if n < 0 {
+                return Err(OsRouteError(format!(
+                    "recv: {}",
+                    std::io::Error::last_os_error()
+                )));
+            }
+            out.truncate(n as usize);
+            if reply_is_correlated(&out, self.pid, seq) {
+                return Ok(out);
+            }
+            skipped += 1;
+            if skipped >= CORRELATION_SKIP_LIMIT {
+                return Err(OsRouteError(
+                    "rtnetlink: no reply carried the request's sequence \
+                     number and port ID"
+                        .to_string(),
+                ));
+            }
         }
-        out.truncate(n as usize);
-        Ok(out)
     }
 
     /// Send a raw netlink message and read the *full* multi-datagram
@@ -278,8 +305,18 @@ impl RtNetlink {
     /// delivered as several datagrams; reading only the first truncates the
     /// FIB for any table larger than one datagram (~8 KB).
     fn sendmsg_and_recv_dump(&self, buf: &[u8]) -> Result<Vec<u8>, OsRouteError> {
+        let seq = request_seq(buf).ok_or_else(|| {
+            OsRouteError("rtnetlink: request shorter than an nlmsghdr".to_string())
+        })?;
         self.sendmsg(buf)?;
         let mut out = Vec::with_capacity(8192);
+        // Datagrams that fail the seq/pid correlation are dropped, not
+        // accumulated — a forged NLMSG_DONE or RTM_NEWROUTE entry must
+        // not terminate or poison the dump. A source that keeps
+        // sending them (or a kernel that never finishes the dump)
+        // exhausts the budget and the dump fails loudly instead of
+        // returning a silently truncated table.
+        let mut skipped = 0usize;
         loop {
             // Poll first so a kernel that never sends NLMSG_DONE (or a
             // wedged peer) cannot hang the caller indefinitely.
@@ -327,7 +364,20 @@ impl RtNetlink {
                     "recv: zero-length netlink datagram".to_string(),
                 ));
             }
-            out.extend_from_slice(&chunk[..n as usize]);
+            chunk.truncate(n as usize);
+            if !reply_is_correlated(&chunk, self.pid, seq) {
+                skipped += 1;
+                if skipped >= CORRELATION_SKIP_LIMIT {
+                    return Err(OsRouteError(
+                        "rtnetlink dump: repeated datagrams carried \
+                         neither the request's sequence number nor this \
+                         socket's port ID"
+                            .to_string(),
+                    ));
+                }
+                continue;
+            }
+            out.extend_from_slice(&chunk);
             if dump_contains_done(&out) {
                 return Ok(out);
             }
@@ -660,6 +710,41 @@ impl OsRouteTable for RtNetlink {
         let resp = self.sendmsg_and_recv_dump(&buf)?;
         parse_dump_response(&resp)
     }
+}
+
+/// Upper bound on uncorrelated datagrams read while looking for a
+/// reply: enough to ride out stray traffic on a busy socket, small
+/// enough that a source flooding forgeries fails fast. Matches the
+/// BSD backend's reply-skip budget.
+pub(crate) const CORRELATION_SKIP_LIMIT: usize = 8;
+
+/// The `nlmsg_seq` carried by a request buffer's `nlmsghdr`, or
+/// `None` when the buffer is shorter than a header (a programming
+/// error on the caller's side — every request is built by
+/// `build_request`).
+pub(crate) fn request_seq(buf: &[u8]) -> Option<u32> {
+    if buf.len() < 16 {
+        return None;
+    }
+    Some(u32::from_ne_bytes([buf[8], buf[9], buf[10], buf[11]]))
+}
+
+/// Whether the first message of `resp` is the kernel's reply to the
+/// request that carried `seq` on the socket bound to `pid`: the header
+/// must echo both. The kernel fills `nlmsg_pid` with the requester's
+/// port ID and `nlmsg_seq` with the request's on every unicast reply
+/// (`netlink_ack` and the dump path both derive them from the request
+/// skb), which is exactly the pair iproute2's `__rtnl_recv` consumers
+/// and libnl's `nl_recv` match before accepting a datagram. A
+/// datagram from any other source — or one for a different, stale
+/// request — fails this check and is dropped by the callers.
+pub(crate) fn reply_is_correlated(resp: &[u8], pid: u32, seq: u32) -> bool {
+    if resp.len() < 16 {
+        return false;
+    }
+    let m_seq = u32::from_ne_bytes([resp[8], resp[9], resp[10], resp[11]]);
+    let m_pid = u32::from_ne_bytes([resp[12], resp[13], resp[14], resp[15]]);
+    m_seq == seq && m_pid == pid
 }
 
 /// True when `buf` contains a complete `NLMSG_DONE` message. Walks the
@@ -1502,5 +1587,40 @@ mod tests {
         let ack = nlmsg(NLMSG_ERROR, &(-17i32).to_ne_bytes()); // EEXIST
         let e = check_ack(&ack).unwrap_err();
         assert!(e.0.contains("error"), "{}", e.0);
+    }
+
+    /// A reply whose header echoes the request's seq and this
+    /// socket's pid correlates; any other combination — a wrong
+    /// sequence (a stale or foreign reply), a wrong port ID (a
+    /// datagram from another socket or a local forger) or a short
+    /// buffer — must not.
+    #[test]
+    fn reply_correlation_matches_only_the_request() {
+        let req = nlmsg(RTM_GETROUTE, &[]);
+        let seq = 7u32;
+        let pid = 12345u32;
+
+        // The request's seq is read out of the header the builder
+        // stamped; a short buffer reports `None` (the caller errors).
+        assert_eq!(request_seq(&req), Some(0));
+        assert_eq!(request_seq(&[0u8; 10]), None);
+
+        let mut reply = nlmsg(NLMSG_ERROR, &0i32.to_ne_bytes());
+        reply[8..12].copy_from_slice(&seq.to_ne_bytes());
+        reply[12..16].copy_from_slice(&pid.to_ne_bytes());
+        assert!(reply_is_correlated(&reply, pid, seq));
+
+        let mut wrong_seq = reply.clone();
+        wrong_seq[8..12].copy_from_slice(&(seq + 1).to_ne_bytes());
+        assert!(!reply_is_correlated(&wrong_seq, pid, seq));
+
+        let mut wrong_pid = reply.clone();
+        wrong_pid[12..16].copy_from_slice(&(pid + 1).to_ne_bytes());
+        assert!(!reply_is_correlated(&wrong_pid, pid, seq));
+
+        // A buffer shorter than a header correlates with nothing —
+        // `recv` can return a datagram as short as one malformed
+        // message.
+        assert!(!reply_is_correlated(&[0u8; 12], pid, seq));
     }
 }

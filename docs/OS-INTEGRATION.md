@@ -58,6 +58,18 @@ attributes, and a dump is `RTM_GETROUTE` with `NLM_F_DUMP`. The backend
 declares the five C entry points it needs (`socket`, `bind`, `sendmsg`,
 `recv`, `close`) instead of taking a dependency on a netlink crate.
 
+Every request carries a fresh `nlmsg_seq` and the socket's kernel-
+assigned port ID, and a reply is accepted only when its header echoes
+both — the correlation `iproute2` and `libnl` apply before they trust a
+datagram. A datagram that fails the pair (a stale reply, or a unicast
+forgery from a local process that discovered the port ID through
+`/proc/net/netlink`) is dropped, and a source that keeps sending them
+exhausts a bounded budget and fails the request with a diagnostic
+instead of installing a route the kernel never confirmed or poisoning
+the FIB mirror with rows the kernel never sent. The same correlation
+guards the source-resolution query (`source_check.rs`) and the MPLS
+(`mpls_route.rs`) and SRv6 (`seg6_route.rs`) netlink sockets.
+
 Adds carry `NLM_F_CREATE | NLM_F_REPLACE`, so a missing route is created
 and an existing best route for the prefix is replaced atomically. When
 `if_index` is zero the backend omits `RTA_OIF` (the kernel rejects a
@@ -106,10 +118,20 @@ offsets, each against that system's `sys/net/route.h`:
 | NetBSD | 120 | 4 | 24 | `__align64` members |
 | macOS | 92 | 5 | 30 | classic 4.4BSD layout |
 
-Sockaddrs inside a message are padded to a multiple of `sizeof(long)`,
-so `sockaddr_in` stays 16 bytes and `sockaddr_in6` grows from 28 to 32.
-Replies are matched on `rtm_seq`, which skips unrelated asynchronous
-route-change notifications, and `SO_RCVTIMEO` bounds every read.
+Sockaddrs inside a message are padded to the system's routing-socket
+alignment: `sizeof(long)` on FreeBSD, NetBSD and OpenBSD (`SA_SIZE` /
+`ROUNDUP`, 8 bytes on every supported 64-bit build — `sockaddr_in`
+stays 16 bytes and `sockaddr_in6` grows from 28 to 32), but 4 bytes on
+macOS, where xnu advances sockaddrs with `ROUNDUP32`
+(`bsd/net/rtsock.c`) in both the write path and the read path — a
+`sockaddr_in6` there stays its natural 28 bytes. The same stride
+pads the sockaddrs the backend builds and walks the ones the kernel
+sent. Dump entries are packed at exactly their `rtm_msglen` (each
+`SYSCTL_OUT` appends one entry, alignment already inside its length),
+which on macOS makes a v6 entry 4 mod 8 — the walker steps by the
+exact length, never by the alignment. Replies are matched on
+`rtm_seq`, which skips unrelated asynchronous route-change
+notifications, and `SO_RCVTIMEO` bounds every read.
 
 Installs carry `RTF_STATIC` so an operator can tell a librouting route
 from a kernel, RA or DHCP one; the blackhole form carries

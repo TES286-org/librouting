@@ -407,6 +407,10 @@ mod imp {
         // `CloseGuard` closes the fd on drop so every early return
         // below stays leak-free even on parse failure.
         let _guard = CloseGuard(fd);
+        // The kernel-assigned port ID the reply must echo back —
+        // without it a forged datagram from a local process would be
+        // indistinguishable from the kernel's answer.
+        let pid = socket_port_id(fd).unwrap_or(u32::MAX);
         let req = match build_getroute_request(peer) {
             Some(req) => req,
             None => return KernelResolve::Unavailable,
@@ -414,7 +418,8 @@ mod imp {
         if send_request(fd, &req).is_err() {
             return KernelResolve::Unavailable;
         }
-        let reply = match recv_reply(fd) {
+        let seq = crate::linux::request_seq(&req).unwrap_or(0);
+        let reply = match recv_reply(fd, pid, seq) {
             Some(reply) => reply,
             None => return KernelResolve::Unavailable,
         };
@@ -470,8 +475,11 @@ mod imp {
         buf[0..4].copy_from_slice(&(total_len as u32).to_ne_bytes());
         buf[4..6].copy_from_slice(&RTM_GETROUTE.to_ne_bytes());
         buf[6..8].copy_from_slice(&NLM_F_REQUEST.to_ne_bytes());
-        // seq + pid: zero is fine for a one-shot RTM_GETROUTE; the
-        // kernel does not echo them back when no `NLM_F_ACK` is set.
+        // A real sequence number: the kernel echoes it on the reply
+        // message, and `recv_reply` correlates on it (the port ID the
+        // reply must carry is the kernel-assigned socket address, read
+        // separately through `getsockname`).
+        buf[8..12].copy_from_slice(&1u32.to_ne_bytes());
         buf[16] = family;
         buf[17] = dst_len;
         buf[28..28 + attrs.len()].copy_from_slice(&attrs);
@@ -507,19 +515,53 @@ mod imp {
         Ok(())
     }
 
-    /// Receive the kernel's reply. A single `recv` is enough for a
-    /// one-shot `RTM_GETROUTE`: the kernel's answer fits in 8 KiB
-    /// (the largest route the kernel would return carries a handful
-    /// of attributes — `RTA_PREFSRC`, `RTA_OIF`, optionally
-    /// `RTA_GATEWAY` / `RTA_MULTIPATH`).
-    fn recv_reply(fd: i32) -> Option<Vec<u8>> {
-        let mut out = vec![0u8; 8192];
-        let n = unsafe { libc_recv(fd, out.as_mut_ptr() as *mut core::ffi::c_void, out.len(), 0) };
-        if n <= 0 {
+    /// Receive the kernel's reply: the first datagram whose first
+    /// message echoes the request's sequence number and this
+    /// socket's port ID (the correlation `linux::RtNetlink` and
+    /// iproute2 apply — see `linux::reply_is_correlated`). A single
+    /// correlated read is the expected shape for a one-shot
+    /// `RTM_GETROUTE` (the kernel's answer fits in 8 KiB — the
+    /// largest route the kernel would return carries a handful of
+    /// attributes, `RTA_PREFSRC`, `RTA_OIF`, optionally
+    /// `RTA_GATEWAY` / `RTA_MULTIPATH`); uncorrelated datagrams are
+    /// skipped up to the shared budget, and exhaustion reports
+    /// `None` (the diagnostic falls back to `Ok`).
+    fn recv_reply(fd: i32, pid: u32, seq: u32) -> Option<Vec<u8>> {
+        let mut skipped = 0usize;
+        loop {
+            let mut out = vec![0u8; 8192];
+            let n =
+                unsafe { libc_recv(fd, out.as_mut_ptr() as *mut core::ffi::c_void, out.len(), 0) };
+            if n <= 0 {
+                return None;
+            }
+            out.truncate(n as usize);
+            if crate::linux::reply_is_correlated(&out, pid, seq) {
+                return Some(out);
+            }
+            skipped += 1;
+            if skipped >= crate::linux::CORRELATION_SKIP_LIMIT {
+                return None;
+            }
+        }
+    }
+
+    /// The kernel-assigned netlink port ID of the socket — the
+    /// `nl_pid` a correlated kernel reply carries in its header.
+    fn socket_port_id(fd: i32) -> Option<u32> {
+        let mut local = libc_sockaddr_nl {
+            nl_family: 0,
+            nl_pad: 0,
+            nl_pid: 0,
+            nl_groups: 0,
+        };
+        let mut len = core::mem::size_of::<libc_sockaddr_nl>() as u32;
+        let rc =
+            unsafe { libc_getsockname(fd, (&raw mut local) as *mut core::ffi::c_void, &mut len) };
+        if rc < 0 {
             return None;
         }
-        out.truncate(n as usize);
-        Some(out)
+        Some(local.nl_pid)
     }
 
     /// Parse the netlink reply to a `RTM_GETROUTE`. The kernel
@@ -691,6 +733,7 @@ mod imp {
         fn sendmsg(fd: i32, msg: *const libc_msghdr, flags: i32) -> isize;
         fn recv(fd: i32, buf: *mut core::ffi::c_void, len: usize, flags: i32) -> isize;
         fn close(fd: i32) -> i32;
+        fn getsockname(fd: i32, addr: *mut core::ffi::c_void, len: *mut u32) -> i32;
     }
 
     unsafe fn libc_socket(d: i32, t: i32, p: i32) -> i32 {
@@ -707,6 +750,9 @@ mod imp {
     }
     unsafe fn libc_close(fd: i32) -> i32 {
         close(fd)
+    }
+    unsafe fn libc_getsockname(fd: i32, addr: *mut core::ffi::c_void, len: *mut u32) -> i32 {
+        getsockname(fd, addr, len)
     }
 
     #[cfg(test)]

@@ -17,6 +17,91 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — a single known-address peer's listener accepts any source
+(issue #101)
+
+The BGP inbound gate was strict (source-address peer matching) only for
+explicit `[[peer]]` tables and multi-peer configurations; the legacy
+single-peer form kept a historical accept-any: any local or remote
+address that could reach port 179 was bound to the peer's session
+handle before the OPEN's AS and router-id checks ran, so an arbitrary
+source could reset a live session or hold the challenger slot without
+ever speaking valid BGP — and an inbound from the legitimate peer
+accepted earlier could be torn down by any later connection. The gate
+is now strict for every configuration that names who may connect: a
+single legacy `--peer <ip>` (or `[[peer]] address`) is matched by
+source address like the explicit forms. The accept-any posture
+remains only where no address is known at all — the bare `--listen`
+form, where the operator asked for a listener without naming who may
+connect, and a hostname `remote`, which cannot be source-matched
+without resolving the name. The strictness is derived from the live
+configuration at every listener (re)arm, so a reload that reshapes
+the peer set re-derives it; the legacy listen-precedence rule (a
+single peer with `--listen` does not dial out) is unchanged and now
+documented as independent of the gate's strictness.
+
+### Fixed — rtnetlink replies correlate to their request (issue #101)
+
+Every rtnetlink request carried a fresh `nlmsg_seq` and the socket's
+kernel-assigned port ID, but the receive paths accepted the first
+datagram from anyone: a local process that discovered the port ID
+through `/proc/net/netlink` (or netlink_diag) could unicast a forged
+`NLMSG_ERROR{0}` ACK — making a route install that the kernel never
+confirmed report success — or inject forged `RTM_NEWROUTE` rows and a
+forged `NLMSG_DONE` into a dump, poisoning the daemon's FIB mirror.
+The kernel echoes both fields on every unicast reply (`netlink_ack`
+and the dump path derive them from the request skb), which is exactly
+the pair iproute2's and libnl's receive paths match before trusting a
+datagram; every backend socket now applies the same correlation —
+`linux.rs`, the source-resolution query in `source_check.rs`, and
+the MPLS (`mpls_route.rs`) and SRv6 (`seg6_route.rs`) sockets. A
+datagram that fails the pair is dropped, and a source that keeps
+sending them exhausts a bounded budget (the same eight the BSD
+backend's `rtm_seq` skip loop uses) and fails the request with a
+diagnostic. The one-shot source query also stopped sending a
+zero-filled `nlmsg_seq` header — a real sequence number is stamped
+and correlated like every other request.
+
+### Fixed — the macOS routing socket walks 4-byte strides (issue #101)
+
+The BSD backend advanced every sockaddr with a `sizeof(long)`
+round-up — 8 bytes on 64-bit FreeBSD, NetBSD and OpenBSD, which is
+what their kernels do (`SA_SIZE`/`ROUNDUP` in their `route.h`) — but
+xnu advances sockaddrs with `ROUNDUP32` (4 bytes, `bsd/net/rtsock.c`)
+in both the write path and the read path. On macOS every v6 route
+mis-carried its gateway and netmask: the 28-byte `sockaddr_in6`
+stepped 4 bytes too far, so `RTM_ADD` installed the wrong gateway or
+failed, and the `NET_RT_DUMP` parse collapsed (a v6 entry is 4 mod
+8, and the entry walker additionally rounded the step, drifting 4
+bytes per entry). The stride is now per-system — the built sockaddrs
+are padded to the platform's own alignment, and dump entries are
+walked at exactly their `rtm_msglen`, the length the kernels pack
+them at (`SYSCTL_OUT` appends one entry per call, alignment already
+inside it). The three 8-byte BSDs are byte-for-byte unchanged.
+
+### Fixed — the BMP per-peer header carries the session's transport
+address (issue #101)
+
+RFC 7854 §3.3's Peer Address is the monitored peer's transport
+address, but the header spelled the BGP Identifier in the field's low
+4 bytes for every session and cleared the V flag — a collector keyed
+its per-peer state on a value that was never the peer's address, and
+an IPv6 session advertised an IPv4-mapped BGP-ID that could collide
+with a real IPv4 peer. The header now carries the session's actual
+transport peer address — `RouterInstance::set_session_peer_address`
+(additive, default no-op) records the connected socket's remote
+address before the session starts, which the daemon's BGP reactor
+does for every accepted and dialed transport; an IPv6 session sets
+the V flag and carries the full 16-byte address, an IPv4 session
+carries the address in the low 4 bytes, and a session with no
+address known (an embedder that never set one) keeps the stable
+BGP-Identifier fallback. The same ground truth feeds the best-path
+comparator's step-8 peer-source stamping, which previously saw only
+the configured expectation — hostname peers resolved at dial time and
+accept-any listeners were stamped as "no peer address". The BMP
+collector's `peer up`/route log lines name the address, and the
+end-to-end collector test pins it.
+
 ### Fixed — a BFD session entering AdminDown keeps transmitting for a
 Detection Time (issue #101)
 

@@ -828,6 +828,9 @@ impl Seg6Netlink {
         if let Ok(mut slot) = self.last_req.try_borrow_mut() {
             *slot = Some(buf.to_vec());
         }
+        let seq = crate::linux::request_seq(buf).ok_or_else(|| {
+            Seg6RouteError::Syscall("netlink: request shorter than an nlmsghdr".to_string())
+        })?;
         let dest = libc_sockaddr_nl {
             nl_family: AF_NETLINK as u16,
             nl_pad: 0,
@@ -854,26 +857,44 @@ impl Seg6Netlink {
                 std::io::Error::last_os_error()
             )));
         }
-        let mut out = vec![0u8; 8192];
-        let n = unsafe {
-            libc_recv(
-                self.fd,
-                out.as_mut_ptr() as *mut core::ffi::c_void,
-                out.len(),
-                0,
-            )
-        };
-        if n < 0 {
-            return Err(Seg6RouteError::Syscall(format!(
-                "recv: {}",
-                std::io::Error::last_os_error()
-            )));
+        // Only the datagram whose first message echoes the request's
+        // `nlmsg_seq` and this socket's port ID is accepted — the
+        // same correlation `linux::RtNetlink` applies (see
+        // `linux::reply_is_correlated`). Uncorrelated datagrams are
+        // skipped, up to the shared budget.
+        let mut skipped = 0usize;
+        loop {
+            let mut out = vec![0u8; 8192];
+            let n = unsafe {
+                libc_recv(
+                    self.fd,
+                    out.as_mut_ptr() as *mut core::ffi::c_void,
+                    out.len(),
+                    0,
+                )
+            };
+            if n < 0 {
+                return Err(Seg6RouteError::Syscall(format!(
+                    "recv: {}",
+                    std::io::Error::last_os_error()
+                )));
+            }
+            out.truncate(n as usize);
+            if crate::linux::reply_is_correlated(&out, self.pid, seq) {
+                if let Ok(mut slot) = self.last_resp.try_borrow_mut() {
+                    *slot = Some(out.clone());
+                }
+                return Ok(out);
+            }
+            skipped += 1;
+            if skipped >= crate::linux::CORRELATION_SKIP_LIMIT {
+                return Err(Seg6RouteError::Syscall(
+                    "netlink: no reply carried the request's sequence \
+                     number and port ID"
+                        .to_string(),
+                ));
+            }
         }
-        out.truncate(n as usize);
-        if let Ok(mut slot) = self.last_resp.try_borrow_mut() {
-            *slot = Some(out.clone());
-        }
-        Ok(out)
     }
 
     /// Install a `seg6` encap route (the LSP head-end: push an SRH on

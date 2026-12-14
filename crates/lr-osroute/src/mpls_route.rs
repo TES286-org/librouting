@@ -483,6 +483,9 @@ impl MplsNetlink {
         self.seq.fetch_add(1, Ordering::SeqCst)
     }
     fn sendmsg_and_recv(&self, buf: &[u8]) -> Result<Vec<u8>, MplsRouteError> {
+        let seq = crate::linux::request_seq(buf).ok_or_else(|| {
+            MplsRouteError::Syscall("netlink: request shorter than an nlmsghdr".to_string())
+        })?;
         let dest = libc_sockaddr_nl {
             nl_family: AF_NETLINK as u16,
             nl_pad: 0,
@@ -509,23 +512,41 @@ impl MplsNetlink {
                 std::io::Error::last_os_error()
             )));
         }
-        let mut out = vec![0u8; 8192];
-        let n = unsafe {
-            libc_recv(
-                self.fd,
-                out.as_mut_ptr() as *mut core::ffi::c_void,
-                out.len(),
-                0,
-            )
-        };
-        if n < 0 {
-            return Err(MplsRouteError::Syscall(format!(
-                "recv: {}",
-                std::io::Error::last_os_error()
-            )));
+        // Only the datagram whose first message echoes the request's
+        // `nlmsg_seq` and this socket's port ID is accepted — the
+        // same correlation `linux::RtNetlink` applies (see
+        // `linux::reply_is_correlated`). Uncorrelated datagrams are
+        // skipped, up to the shared budget.
+        let mut skipped = 0usize;
+        loop {
+            let mut out = vec![0u8; 8192];
+            let n = unsafe {
+                libc_recv(
+                    self.fd,
+                    out.as_mut_ptr() as *mut core::ffi::c_void,
+                    out.len(),
+                    0,
+                )
+            };
+            if n < 0 {
+                return Err(MplsRouteError::Syscall(format!(
+                    "recv: {}",
+                    std::io::Error::last_os_error()
+                )));
+            }
+            out.truncate(n as usize);
+            if crate::linux::reply_is_correlated(&out, self.pid, seq) {
+                return Ok(out);
+            }
+            skipped += 1;
+            if skipped >= crate::linux::CORRELATION_SKIP_LIMIT {
+                return Err(MplsRouteError::Syscall(
+                    "netlink: no reply carried the request's sequence \
+                     number and port ID"
+                        .to_string(),
+                ));
+            }
         }
-        out.truncate(n as usize);
-        Ok(out)
     }
 
     /// Build the rtnetlink request body for an MPLS route operation.
