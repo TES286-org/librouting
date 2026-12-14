@@ -394,7 +394,10 @@ fn mp_reach_without_the_reserved_octet_is_a_truncated_frame() {
         MpReach::decode_ex(&enc, true).is_none(),
         "the Add-Path decoder refuses"
     );
-    assert!(MpReach::decode_header(&enc).is_none(), "the header reader refuses");
+    assert!(
+        MpReach::decode_header(&enc).is_none(),
+        "the header reader refuses"
+    );
 
     // The same value with the Reserved octet appended is well-formed
     // and carries zero NLRI entries.

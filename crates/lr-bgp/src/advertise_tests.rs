@@ -1414,7 +1414,10 @@ fn ebgp_egress_strips_aigp() {
         let mut route = aigp_route(origin);
         peer.strip_non_transitive_egress(&mut route);
         let attrs: PathAttributes = route.attributes.clone().into();
-        assert!(!attrs.has_aigp(), "the strip removes the AIGP (origin {origin})");
+        assert!(
+            !attrs.has_aigp(),
+            "the strip removes the AIGP (origin {origin})"
+        );
         assert!(peer.advertise(&route));
         let update = decode_first_update(&peer.drain_outgoing());
         assert!(
