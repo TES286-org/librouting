@@ -2929,6 +2929,7 @@ fn advertise_with_local_as_loop(
     _b_session: SessionHandle,
     local_as: u32,
     count: usize,
+    first_as: u32,
 ) {
     use lr_bgp::codec::BgpCodec;
     use lr_bgp::message::update::{Nlri, Update};
@@ -2938,11 +2939,11 @@ fn advertise_with_local_as_loop(
         PathAttributes,
     };
 
-    // Build the AS_PATH: a single AS_SEQUENCE segment starting
-    // with the peer's AS (so `enforce_first_as` would admit it)
-    // followed by `count` copies of the local AS.
-    let peer_as = 64513u32; // b's local AS
-    let mut ases = vec![lr_core::addr::Asn(peer_as)];
+    // Build the AS_PATH: a single AS_SEQUENCE segment starting with
+    // `first_as` followed by `count` copies of the local AS. Callers
+    // pass the peer's AS (so `enforce_first_as` admits the shape);
+    // the forged-first-AS tests pass a foreign AS.
+    let mut ases = vec![lr_core::addr::Asn(first_as)];
     for _ in 0..count {
         ases.push(lr_core::addr::Asn(local_as));
     }
@@ -2989,7 +2990,7 @@ fn allow_local_as_zero_rejects_local_as_in_path() {
     // and the route is dropped (RFC 4271 §9.1.2).
     let (mut a, a_session, mut b, b_session) = ebgp_pair();
     establish(&mut a, a_session, &mut b, b_session);
-    advertise_with_local_as_loop(&mut a, a_session, &mut b, b_session, 64512, 1);
+    advertise_with_local_as_loop(&mut a, a_session, &mut b, b_session, 64512, 1, 64513);
     assert_eq!(a.rib_len(), 0, "local AS in AS_PATH is rejected by default");
     assert!(
         logs_contain(&mut a, "safety: rejected"),
@@ -3004,7 +3005,7 @@ fn allow_local_as_one_admits_single_occurrence() {
     let (mut a, a_session, mut b, b_session) = ebgp_pair();
     a.set_session_local_as_tolerance(a_session, 1).unwrap();
     establish(&mut a, a_session, &mut b, b_session);
-    advertise_with_local_as_loop(&mut a, a_session, &mut b, b_session, 64512, 1);
+    advertise_with_local_as_loop(&mut a, a_session, &mut b, b_session, 64512, 1, 64513);
     assert_eq!(
         a.rib_len(),
         1,
@@ -3019,7 +3020,7 @@ fn allow_local_as_one_rejects_two_occurrences() {
     let (mut a, a_session, mut b, b_session) = ebgp_pair();
     a.set_session_local_as_tolerance(a_session, 1).unwrap();
     establish(&mut a, a_session, &mut b, b_session);
-    advertise_with_local_as_loop(&mut a, a_session, &mut b, b_session, 64512, 2);
+    advertise_with_local_as_loop(&mut a, a_session, &mut b, b_session, 64512, 2, 64513);
     assert_eq!(
         a.rib_len(),
         0,
@@ -3035,11 +3036,35 @@ fn allow_local_as_any_admits_arbitrary_count() {
     a.set_session_local_as_tolerance(a_session, u32::MAX)
         .unwrap();
     establish(&mut a, a_session, &mut b, b_session);
-    advertise_with_local_as_loop(&mut a, a_session, &mut b, b_session, 64512, 5);
+    advertise_with_local_as_loop(&mut a, a_session, &mut b, b_session, 64512, 5, 64513);
     assert_eq!(
         a.rib_len(),
         1,
         "any number of local AS admitted under allowas-any"
+    );
+}
+
+#[test]
+fn allowas_in_does_not_bypass_enforce_first_as() {
+    // The tolerance relaxes the AS_PATH loop check only. A route
+    // whose path carries the local AS once (admitted under
+    // tolerance=1) but whose FIRST AS is not the peer's is still a
+    // forged UPDATE, and `bgp enforce-first-as` must still reject it
+    // — the old code returned early on the tolerance branch and
+    // never reached the gate.
+    let (mut a, a_session, mut b, b_session) = ebgp_pair();
+    a.set_enforce_first_as(true);
+    a.set_session_local_as_tolerance(a_session, 1).unwrap();
+    establish(&mut a, a_session, &mut b, b_session);
+    advertise_with_local_as_loop(&mut a, a_session, &mut b, b_session, 64512, 1, 64520);
+    assert_eq!(
+        a.rib_len(),
+        0,
+        "a tolerance-configured peer must not admit a forged first AS"
+    );
+    assert!(
+        logs_contain(&mut a, "enforce-first-as"),
+        "the rejection is surfaced as a log event"
     );
 }
 
