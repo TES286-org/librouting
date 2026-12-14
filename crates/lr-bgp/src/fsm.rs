@@ -354,6 +354,24 @@ pub mod timer_ids {
 /// the FSM transitions to OpenConfirm.
 const OPEN_SENT_HOLD_MS: u64 = 4 * 60 * 1000;
 
+/// RFC 4271 §4.5 Error Subcode for the Finite State Machine Error
+/// (Error Code 5): the subcode names the state the FSM was in when
+/// the unexpected message arrived — 1 OpenSent, 2 OpenConfirm,
+/// 3 Established. FRR's `bgp_fsm_error_subcode` maps the same way
+/// (`BGP_NOTIFY_FSM_ERR_SUBCODE_OPENSENT/OPENCONFIRM/ESTABLISHED`).
+/// Subcode 0 (Unspecific) stays for the states the RFC leaves
+/// unnamed — an unsolicited message can only arrive once a session
+/// is being negotiated, so in practice every site below names a
+/// state.
+fn fsm_error_subcode(state: BgpState) -> u8 {
+    match state {
+        BgpState::OpenSent => 1,
+        BgpState::OpenConfirm => 2,
+        BgpState::Established => 3,
+        _ => 0,
+    }
+}
+
 impl BgpPeer {
     pub fn new(cfg: PeerConfig) -> Self {
         let codec = BgpCodec::new().with_asn4(cfg.asn4);
@@ -914,6 +932,7 @@ impl BgpPeer {
             self.out_buf.extend_from_slice(&bytes);
             self.msg_stats.open_sent += 1;
         }
+        true
     }
 
     fn enqueue_keepalive(&mut self) {
@@ -1529,7 +1548,10 @@ impl BgpPeer {
                 // window — on a message the peer had no cause to
                 // retransmit.
                 if self.bfd_pending {
-                    self.enqueue_notification(BgpErrorCode::FsmError, 0);
+                    self.enqueue_notification(
+                        BgpErrorCode::FsmError,
+                        fsm_error_subcode(self.state),
+                    );
                     self.established = false;
                     my_actions.push(BgpAction::Close);
                     BgpState::Idle
@@ -1850,12 +1872,12 @@ impl BgpPeer {
             // only messages valid in these states are OPEN (OpenSent),
             // KEEPALIVE (OpenConfirm) and NOTIFICATION (handled by the
             // arm above). An UPDATE arriving before Established is a
-            // Finite State Machine Error (Error Code 5, Subcode 0):
-            // the peer is misbehaving — the session tears down so the
-            // embedder can re-establish cleanly.
+            // Finite State Machine Error (Error Code 5, subcode naming
+            // the state — RFC 4271 §4.5): the peer is misbehaving — the
+            // session tears down so the embedder can re-establish cleanly.
             (BgpState::OpenSent, BgpEvent::Message(BgpMessage::Update(_)))
             | (BgpState::OpenConfirm, BgpEvent::Message(BgpMessage::Update(_))) => {
-                self.enqueue_notification(BgpErrorCode::FsmError, 0);
+                self.enqueue_notification(BgpErrorCode::FsmError, fsm_error_subcode(self.state));
                 self.established = false;
                 my_actions.push(BgpAction::Close);
                 BgpState::Idle
@@ -1867,7 +1889,7 @@ impl BgpPeer {
             // OpenConfirm; this arm covers the post-OpenSent case.
             (BgpState::OpenConfirm, BgpEvent::Message(BgpMessage::Open(_)))
             | (BgpState::Established, BgpEvent::Message(BgpMessage::Open(_))) => {
-                self.enqueue_notification(BgpErrorCode::FsmError, 0);
+                self.enqueue_notification(BgpErrorCode::FsmError, fsm_error_subcode(self.state));
                 self.established = false;
                 my_actions.push(BgpAction::Close);
                 BgpState::Idle
@@ -1877,7 +1899,8 @@ impl BgpPeer {
             // and NOTIFICATION. A KEEPALIVE in OpenSent (a peer that
             // skipped the OPEN exchange) or a ROUTE-REFRESH in either
             // state is a Finite State Machine Error (Error Code 5,
-            // Subcode 0). ROUTE-REFRESH is RFC 2918 §2: "a BGP
+            // subcode naming the state — RFC 4271 §4.5).
+            // ROUTE-REFRESH is RFC 2918 §2: "a BGP
             // speaker MUST NOT send a ROUTE-REFRESH message before the
             // BGP connection is in the Established state"; a peer that
             // ignores that rule tears the session down so the embedder
@@ -1901,7 +1924,10 @@ impl BgpPeer {
                 if self.bfd_pending {
                     BgpState::OpenSent
                 } else {
-                    self.enqueue_notification(BgpErrorCode::FsmError, 0);
+                    self.enqueue_notification(
+                        BgpErrorCode::FsmError,
+                        fsm_error_subcode(self.state),
+                    );
                     self.established = false;
                     my_actions.push(BgpAction::Close);
                     BgpState::Idle
@@ -1909,7 +1935,7 @@ impl BgpPeer {
             }
             (BgpState::OpenSent, BgpEvent::Message(BgpMessage::RouteRefresh(_)))
             | (BgpState::OpenConfirm, BgpEvent::Message(BgpMessage::RouteRefresh(_))) => {
-                self.enqueue_notification(BgpErrorCode::FsmError, 0);
+                self.enqueue_notification(BgpErrorCode::FsmError, fsm_error_subcode(self.state));
                 self.established = false;
                 my_actions.push(BgpAction::Close);
                 BgpState::Idle
