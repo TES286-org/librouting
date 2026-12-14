@@ -696,15 +696,48 @@ jobs:
     name: Native RISC-V (ubuntu-24.04-riscv)
     runs-on: ubuntu-24.04-riscv
     timeout-minutes: 60
+    env:
+      # The RISE pods expose a small, crowded root filesystem and the
+      # free space varies run to run; a full-debuginfo target dir has
+      # hit ENOSPC mid-build on one pod while the next pod passed.
+      # Line tables keep backtraces informative (file:line) at a
+      # fraction of the artifact size. Every other job keeps the
+      # workspace's full dev-profile debuginfo.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v7
+      - name: Free disk space (RISE pod image)
+        # The pod image ships language toolchains, SDKs and a Docker
+        # daemon this job never touches, and the pod is ephemeral
+        # (one job per pod), so reclaiming them affects nothing but
+        # this run. Every removal is a no-op when its target is
+        # absent; `df` before and after records what was reclaimed.
+        timeout-minutes: 5
+        run: |
+          df -h / || true
+          sudo rm -rf /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+                       /opt/hostedtoolcache/CodeQL || true
+          sudo docker system prune -af --volumes >/dev/null 2>&1 || true
+          sudo apt-get clean || true
+          sudo rm -rf /var/lib/apt/lists/* || true
+          sudo journalctl --vacuum-size=1M >/dev/null 2>&1 || true
+          # Keep only the toolchain rust-toolchain.toml pins (stable);
+          # drop any other preinstalled one (no-op without rustup).
+          for t in $(rustup toolchain list 2>/dev/null \
+                     | awk '{print $1}' | grep -v '^stable' || true); do
+            rustup toolchain uninstall "$t" || true
+          done
+          df -h / || true
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - name: Cache cargo registry + target
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: "riscv-native"
+          # v2: fresh lineage for the line-tables-only profile —
+          # restoring the full-debuginfo artifacts would only leave
+          # cargo stale entries to rebuild and re-cache.
+          shared-key: "riscv-native-v2"
       - name: Install cargo-nextest
         # Same rationale as the unit-tests job: nextest isolates each
         # test in its own process so a hung test is killed within the
