@@ -58,6 +58,18 @@ attributes, and a dump is `RTM_GETROUTE` with `NLM_F_DUMP`. The backend
 declares the five C entry points it needs (`socket`, `bind`, `sendmsg`,
 `recv`, `close`) instead of taking a dependency on a netlink crate.
 
+Every request carries a fresh `nlmsg_seq` and the socket's kernel-
+assigned port ID, and a reply is accepted only when its header echoes
+both — the correlation `iproute2` and `libnl` apply before they trust a
+datagram. A datagram that fails the pair (a stale reply, or a unicast
+forgery from a local process that discovered the port ID through
+`/proc/net/netlink`) is dropped, and a source that keeps sending them
+exhausts a bounded budget and fails the request with a diagnostic
+instead of installing a route the kernel never confirmed or poisoning
+the FIB mirror with rows the kernel never sent. The same correlation
+guards the source-resolution query (`source_check.rs`) and the MPLS
+(`mpls_route.rs`) and SRv6 (`seg6_route.rs`) netlink sockets.
+
 Adds carry `NLM_F_CREATE | NLM_F_REPLACE`, so a missing route is created
 and an existing best route for the prefix is replaced atomically. When
 `if_index` is zero the backend omits `RTA_OIF` (the kernel rejects a
