@@ -142,14 +142,37 @@ struct Timeval {
     tv_usec: isize,
 }
 
-/// Round a sockaddr length up to the routing-socket alignment
-/// (`sizeof(long)` = 8 on all supported 64-bit BSDs).
-const fn roundup(a: usize) -> usize {
+/// Round `a` up to `align` (a power of two), with `align` itself as
+/// the floor for a zero length — the shape the base systems' macros
+/// share.
+const fn roundup_to(a: usize, align: usize) -> usize {
     if a > 0 {
-        (a + 7) & !7
+        (a + align - 1) & !(align - 1)
     } else {
-        8
+        align
     }
+}
+
+/// Round a sockaddr length up to the routing-socket alignment.
+///
+/// The base systems disagree on the stride: FreeBSD, NetBSD and
+/// OpenBSD advance sockaddrs with `_ALIGN` — `sizeof(long)`, 8 bytes
+/// on every supported 64-bit BSD (FreeBSD's `SA_SIZE` in
+/// sys/net/route.h, the others' `ROUNDUP`); xnu advances with
+/// `ROUNDUP32` (bsd/net/rtsock.c, 4 bytes) in **both** directions —
+/// the write path (`rt_msg2`) and the read path (`rt_xaddrs`). A
+/// message built or walked with the wrong stride desynchronises every
+/// sockaddr past the first: on macOS a v6 route's gateway and netmask
+/// land 4 bytes off (sockaddr_in6 is 28 bytes — an 8-byte stride
+/// skips 4 too many), so v6 routes install with the wrong gateway or
+/// fail to install at all.
+#[cfg(target_os = "macos")]
+const fn roundup(a: usize) -> usize {
+    roundup_to(a, 4)
+}
+#[cfg(not(target_os = "macos"))]
+const fn roundup(a: usize) -> usize {
+    roundup_to(a, 8)
 }
 
 /// PF_ROUTE socket backed implementation of [`OsRouteTable`].
@@ -492,7 +515,11 @@ fn prefix_len_max(addr: &IpAddr) -> u8 {
     }
 }
 
-/// Encode an address as a padded routing-socket sockaddr.
+/// Encode an address as a padded routing-socket sockaddr. The buffer
+/// is padded to the platform's routing-socket stride ([`roundup`]):
+/// the kernel walks the addresses in a message with that same
+/// stride, so a shorter buffer desynchronises the next sockaddr and
+/// a longer one pads into `sa_zero` bytes the kernel skips anyway.
 fn sockaddr_v4_or_v6(addr: &IpAddr) -> Vec<u8> {
     match addr {
         IpAddr::V4(b) => {
@@ -503,7 +530,9 @@ fn sockaddr_v4_or_v6(addr: &IpAddr) -> Vec<u8> {
             s
         }
         IpAddr::V6(b) => {
-            let mut s = vec![0u8; 32]; // sockaddr_in6 (28) padded to 32
+            // sockaddr_in6 is 28 bytes: 32 on the 8-byte BSDs, the
+            // natural 28 on macOS (xnu's 4-byte stride).
+            let mut s = vec![0u8; roundup(28)];
             s[0] = 28; // sin6_len
             s[1] = layout::AF_INET6;
             s[8..24].copy_from_slice(b);
@@ -527,7 +556,10 @@ fn sockaddr_netmask(prefix_len: u8, addr: &IpAddr) -> Vec<u8> {
             s
         }
         IpAddr::V6(_) => {
-            let mut s = vec![0u8; 32];
+            // The same platform stride as `sockaddr_v4_or_v6`'s v6 arm
+            // — the mask's declared `sin6_len` is the natural 28, the
+            // buffer carries the platform's padding.
+            let mut s = vec![0u8; roundup(28)];
             s[0] = 28;
             s[1] = layout::AF_INET6;
             let bits = prefix_len.min(128) as usize;
@@ -540,14 +572,16 @@ fn sockaddr_netmask(prefix_len: u8, addr: &IpAddr) -> Vec<u8> {
 }
 
 /// Walk one sockaddr out of a message at `cursor`; returns `(family, copied
-/// address bytes block, advanced cursor)`.
+/// address bytes block, advanced cursor)`. The stride is the
+/// platform's routing-socket alignment ([`roundup`]) — the same one
+/// the kernel used to place the sockaddrs in the message.
 fn next_sockaddr(buf: &[u8], cursor: &mut usize) -> Option<(u8, usize)> {
     if *cursor + 2 > buf.len() {
         return None;
     }
     let sa_len = buf[*cursor] as usize;
     let family = buf[*cursor + 1];
-    let step = roundup(sa_len).max(4);
+    let step = roundup(sa_len);
     let start = *cursor;
     *cursor += step;
     Some((family, start))
@@ -579,7 +613,13 @@ fn parse_route_dump(buf: &[u8]) -> Result<Vec<KernelRoute>, OsRouteError> {
             break;
         }
         let msg = &buf[off..off + msg_len];
-        off += roundup(msg_len);
+        // The kernel packs dump entries at exactly `rtm_msglen`
+        // (`SYSCTL_OUT` appends one entry per call with no inter-entry
+        // padding — the alignment padding is already inside each
+        // entry's length, since `rt_msg2`/`rtsock_msg_buffer` align
+        // the total). Stepping by the platform alignment instead
+        // drifts on macOS, where a v6 entry's length is 4 mod 8.
+        off += msg_len;
         if msg[3] != RTM_GET {
             continue; // only route entries carry RTM_GET in a dump
         }
@@ -743,7 +783,9 @@ mod tests {
         let s = sockaddr_v4_or_v6(&IpAddr::V6([
             0x20, 0x01, 0xd, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
         ]));
-        assert_eq!(s.len(), 32); // 28 bytes padded to alignment
+        // 28 bytes padded to the platform stride: 32 on the 8-byte
+        // BSDs, the natural 28 on macOS (xnu's 4-byte stride).
+        assert_eq!(s.len(), roundup(28));
         assert_eq!(s[0], 28);
         assert_eq!(s[1], layout::AF_INET6);
         assert_eq!(s[8], 0x20);
@@ -761,10 +803,30 @@ mod tests {
 
     #[test]
     fn roundup_alignments() {
-        assert_eq!(roundup(16), 16);
-        assert_eq!(roundup(28), 32);
-        assert_eq!(roundup(8), 8);
-        assert_eq!(roundup(0), 8);
+        // Both strides share the floor-for-zero shape.
+        assert_eq!(roundup_to(16, 4), 16);
+        assert_eq!(roundup_to(16, 8), 16);
+        assert_eq!(roundup_to(28, 4), 28);
+        assert_eq!(roundup_to(28, 8), 32);
+        assert_eq!(roundup_to(0, 4), 4);
+        assert_eq!(roundup_to(0, 8), 8);
+        // The platform's own stride: 8 on FreeBSD/NetBSD/OpenBSD
+        // (FreeBSD `SA_SIZE` in sys/net/route.h rounds to
+        // `sizeof(long)`), 4 on macOS (xnu's `ROUNDUP32` in
+        // bsd/net/rtsock.c).
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(roundup(28), 28);
+            assert_eq!(roundup(0), 4);
+            assert_eq!(roundup(16), 16);
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            assert_eq!(roundup(28), 32);
+            assert_eq!(roundup(0), 8);
+            assert_eq!(roundup(16), 16);
+            assert_eq!(roundup(8), 8);
+        }
     }
 
     /// Reply matching used by `roundtrip_raw`: the echo must carry both the
@@ -802,5 +864,62 @@ mod tests {
         assert_eq!(routes.len(), 1);
         assert_eq!(routes[0].prefix.to_string(), "10.2.0.0/16");
         assert_eq!(routes[0].next_hop, Some(IpAddr::V4([192, 0, 2, 1])));
+    }
+
+    /// A `NET_RT_DUMP` buffer walks entries at exactly `rtm_msglen`:
+    /// a v6 entry with unpadded 28-byte sockaddrs is 4 mod 8 on
+    /// macOS (xnu packs entries at their `SYSCTL_OUT` length, each
+    /// sockaddr `ROUNDUP32`-aligned), so stepping by an 8-byte
+    /// roundup drifts 4 bytes per entry and the second entry is
+    /// misparsed. Two such entries must both come back intact.
+    /// The synthetic shape is macOS's wire form (the 92-byte header
+    /// plus two natural 28-byte sockaddrs); the 8-byte BSDs never
+    /// emit it, so the pin is macOS-only.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn dump_parser_steps_entries_at_their_exact_length() {
+        /// One v6 RTM_GET entry: header + dst + gw, both sockaddrs
+        /// the natural 28 bytes (the macOS wire shape).
+        fn v6_entry(prefix: u128) -> Vec<u8> {
+            let mut buf = vec![0u8; layout::HDR];
+            let sockaddr = |bytes: [u8; 16]| {
+                let mut s = vec![0u8; 28];
+                s[0] = 28;
+                s[1] = layout::AF_INET6;
+                s[8..24].copy_from_slice(&bytes);
+                s
+            };
+            let dst = sockaddr(prefix.to_be_bytes());
+            let gw = sockaddr([0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+            let total = layout::HDR + dst.len() + gw.len();
+            buf[0..2].copy_from_slice(&(total as u16).to_ne_bytes());
+            buf[2] = layout::RTM_VERSION;
+            buf[3] = RTM_GET;
+            let addrs = RTA_DST | RTA_GATEWAY;
+            buf[layout::OFF_ADDRS..layout::OFF_ADDRS + 4].copy_from_slice(&addrs.to_ne_bytes());
+            buf.extend_from_slice(&dst);
+            buf.extend_from_slice(&gw);
+            buf
+        }
+        let mut buf = v6_entry(0x2001_0db8_0000_0000_0000_0000_0000_0001);
+        buf.extend_from_slice(&v6_entry(0x2001_0db8_0000_0000_0000_0000_0000_0002));
+        // The first entry's length must be 4 mod 8 for the test to
+        // pin the stride (92-byte macOS header + 2 × 28).
+        assert_eq!(
+            (layout::HDR + 2 * 28) % 8,
+            4,
+            "the synthetic entry must exercise the non-8-aligned stride"
+        );
+
+        let routes = parse_route_dump(&buf).unwrap();
+        assert_eq!(routes.len(), 2, "both entries must parse");
+        assert_eq!(routes[0].prefix.to_string(), "2001:db8::1/0");
+        assert_eq!(
+            routes[0].next_hop,
+            Some(IpAddr::V6([
+                0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1
+            ]))
+        );
+        assert_eq!(routes[1].prefix.to_string(), "2001:db8::2/0");
     }
 }

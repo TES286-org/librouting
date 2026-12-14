@@ -118,10 +118,20 @@ offsets, each against that system's `sys/net/route.h`:
 | NetBSD | 120 | 4 | 24 | `__align64` members |
 | macOS | 92 | 5 | 30 | classic 4.4BSD layout |
 
-Sockaddrs inside a message are padded to a multiple of `sizeof(long)`,
-so `sockaddr_in` stays 16 bytes and `sockaddr_in6` grows from 28 to 32.
-Replies are matched on `rtm_seq`, which skips unrelated asynchronous
-route-change notifications, and `SO_RCVTIMEO` bounds every read.
+Sockaddrs inside a message are padded to the system's routing-socket
+alignment: `sizeof(long)` on FreeBSD, NetBSD and OpenBSD (`SA_SIZE` /
+`ROUNDUP`, 8 bytes on every supported 64-bit build — `sockaddr_in`
+stays 16 bytes and `sockaddr_in6` grows from 28 to 32), but 4 bytes on
+macOS, where xnu advances sockaddrs with `ROUNDUP32`
+(`bsd/net/rtsock.c`) in both the write path and the read path — a
+`sockaddr_in6` there stays its natural 28 bytes. The same stride
+pads the sockaddrs the backend builds and walks the ones the kernel
+sent. Dump entries are packed at exactly their `rtm_msglen` (each
+`SYSCTL_OUT` appends one entry, alignment already inside its length),
+which on macOS makes a v6 entry 4 mod 8 — the walker steps by the
+exact length, never by the alignment. Replies are matched on
+`rtm_seq`, which skips unrelated asynchronous route-change
+notifications, and `SO_RCVTIMEO` bounds every read.
 
 Installs carry `RTF_STATIC` so an operator can tell a librouting route
 from a kernel, RA or DHCP one; the blackhole form carries
