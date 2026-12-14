@@ -319,6 +319,71 @@ fn unmatched_inbound_connection_is_rejected() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The legacy single-peer form is gated by source address too once the
+/// peer's address is a known IP literal: a daemon configured with one
+/// `--peer <ip>` plus `--listen` must refuse a connection from any
+/// other source — pre-fix the historical accept-any bound the
+/// arbitrary connection to the peer's session (resetting a live one)
+/// before the OPEN's AS and router-id checks could run.
+#[test]
+fn legacy_single_peer_rejects_unmatched_source() {
+    let dir = std::env::temp_dir().join(format!("lr-daemon-legacy-reject-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // 18602: this test's own port (see the allocation note on the
+    // explicit-mode test above).
+    let port_a = 18602u16;
+
+    // Legacy flags only — no [[peer]] table: the single peer's remote
+    // names 127.0.0.99 as the expected source, and the connector below
+    // dials from 127.0.0.1.
+    let a = Daemon::spawn(
+        &[
+            "--local-as",
+            "64512",
+            "--peer-as",
+            "64513",
+            "--router-id",
+            "10.0.0.1",
+            "--peer",
+            &format!("127.0.0.99:{port_a}"),
+            "--listen",
+            &format!("127.0.0.1:{port_a}"),
+        ],
+        "legacy-reject-a",
+    );
+    wait_log_all(&a.log, &["listening on"]);
+
+    let b = Daemon::spawn(
+        &[
+            "--local-as",
+            "64513",
+            "--peer-as",
+            "64512",
+            "--router-id",
+            "10.0.0.2",
+            "--peer",
+            &format!("127.0.0.1:{port_a}"),
+        ],
+        "legacy-reject-b",
+    );
+
+    // A logs the rejection; neither side ever reaches Established.
+    wait_log_all(&a.log, &["rejected: no configured peer matches"]);
+    thread::sleep(Duration::from_secs(1));
+    let a_text = std::fs::read_to_string(&a.log).unwrap_or_default();
+    let b_text = std::fs::read_to_string(&b.log).unwrap_or_default();
+    assert!(
+        !a_text.contains("Established"),
+        "A must not establish with an unmatched source; log:\n{a_text}"
+    );
+    assert!(
+        !b_text.contains("Established"),
+        "B must not establish when rejected; log:\n{b_text}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Per-peer settings must actually reach the session: peer B inherits
 /// the global hold time (90) while peer C overrides it (30). Both
 /// sessions establish against real listeners, so the negotiated hold

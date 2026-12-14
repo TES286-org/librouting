@@ -1469,13 +1469,15 @@ pub(crate) fn run_bgp_daemon(
     }
 
     // ---- Listeners (inbound), if configured. ----
-    // Legacy mode (no [[peer]] tables, a single peer): every listener
-    // accepts any connection on session #1, and `--listen` wins over
-    // `--peer` exactly as the historical daemon did. Explicit mode:
-    // inbound connections are matched to peers by source address.
+    // Legacy mode (no [[peer]] tables, a single peer): the gate is
+    // strict once the single peer's address is known (see
+    // [`strict_inbound`]) — only the bare `--listen` form without a
+    // peer address keeps the historical accept-any, and `--listen`
+    // wins over `--peer` exactly as the historical daemon did.
+    // Explicit mode: inbound connections are matched to peers by
+    // source address.
     // Each `listen_addr` entry gets its own bound, armed socket — one
     // speaker can serve several addresses at once.
-    let strict_inbound = cfg.explicit_peers || cfg.peers.len() > 1;
     let mut listeners: Vec<(std::net::TcpListener, String)> = Vec::new();
     // The serving listeners' armed identity — recorded once here and
     // handed to the reload context below, so the reload's diff and
@@ -1628,7 +1630,7 @@ pub(crate) fn run_bgp_daemon(
     // multi-protocol mode) the supervisor's daemon-wide reload both
     // reach it through the engine registry.
     {
-        let strict_inbound = cfg.explicit_peers || cfg.peers.len() > 1;
+        let strict_gate = strict_inbound(cfg);
         // Attach the startup listeners first: the attach confirms
         // each registration (the reactor's own acknowledgement) and
         // returns the slot id the armed identity records, so the
@@ -1637,7 +1639,7 @@ pub(crate) fn run_bgp_daemon(
         for (i, (listener, _addr)) in listeners.into_iter().enumerate() {
             let gate = build_inbound_gate(
                 Arc::clone(&registry),
-                strict_inbound,
+                strict_gate,
                 Arc::clone(&live_sessions),
             );
             match reactor.attach_listener(listener, gate) {
@@ -1665,7 +1667,6 @@ pub(crate) fn run_bgp_daemon(
                 session_labels: Arc::clone(&session_labels_arc),
                 live_sessions: Arc::clone(&live_sessions),
                 listeners: Mutex::new(armed_listeners),
-                strict_inbound,
                 current_config: Arc::new(Mutex::new(cfg.clone())),
                 // Startup handed out collision groups `1..=N`; the
                 // reload allocator continues from there and never
@@ -1719,7 +1720,11 @@ pub(crate) fn run_bgp_daemon(
     // ---- Outbound connectors: one thread per remote peer. ----
     // Legacy listen precedence: with a single peer and --listen, the
     // historical daemon ignored --peer entirely (listen mode wins).
-    let legacy_listen_only = !strict_inbound && has_listeners;
+    // This is the config-shape rule (explicit peers and multi-peer
+    // sets always dial), independent of the inbound gate's strictness
+    // above — a single known-address peer is strict at the gate while
+    // its connector still stays suppressed in listen mode.
+    let legacy_listen_only = !(cfg.explicit_peers || cfg.peers.len() > 1) && has_listeners;
     if !legacy_listen_only {
         // Source-address compatibility diagnostic: ask the kernel what
         // source IP it would use to reach each outbound peer, and warn
@@ -2458,7 +2463,7 @@ pub(crate) fn build_peer_gtsm(g: &DaemonConfig, p: &PeerSpec) -> Gtsm {
 /// sessions would never see its inbound accepted — the listener would
 /// be armed with no key, and the kernel would drop the SYN.
 fn listener_auth(g: &DaemonConfig, entries: &[PeerEntry]) -> Result<TcpAuth, String> {
-    let strict = g.explicit_peers || g.peers.len() > 1;
+    let strict = strict_inbound(g);
     let inbound: Vec<&PeerEntry> = if strict {
         entries
             .iter()
@@ -2488,7 +2493,7 @@ fn listener_auth(g: &DaemonConfig, entries: &[PeerEntry]) -> Result<TcpAuth, Str
 /// The GTSM filter for the shared listener (same rules as
 /// [`listener_auth`]).
 fn listener_gtsm(g: &DaemonConfig, entries: &[PeerEntry]) -> Gtsm {
-    let strict = g.explicit_peers || g.peers.len() > 1;
+    let strict = strict_inbound(g);
     let inbound: Vec<&PeerEntry> = if strict {
         entries
             .iter()
@@ -2835,6 +2840,32 @@ pub(crate) fn expected_peer_ip(spec: &PeerSpec) -> Option<IpAddr> {
         .as_deref()
         .or(spec.remote.as_deref())
         .and_then(transport_ip)
+}
+
+/// Whether the listeners' inbound gate matches connections by source
+/// address (fail closed) rather than accepting any connection onto
+/// the first peer's session (the historical listen-any form).
+///
+/// Explicit `[[peer]]` tables and multi-peer configurations have
+/// always been strict. The legacy single-peer form is strict too once
+/// the peer's transport address is a known IP literal: a daemon
+/// configured with one `--peer <ip>` has no reason to accept a
+/// connection from any other source — the accepted connection would
+/// be bound to that peer's session before the OPEN's AS and
+/// router-id are checked, so an arbitrary source could reset the
+/// peer's live session (or hold the challenger slot) without ever
+/// speaking valid BGP. A hostname `remote` cannot be matched without
+/// resolving it, so it keeps the accept-any posture (the session's
+/// OPEN checks still apply). The only fully accept-any form left is
+/// the bare `--listen` with no peer address at all, where the
+/// operator asked for a listener without naming who may connect.
+pub(crate) fn strict_inbound(cfg: &DaemonConfig) -> bool {
+    if cfg.explicit_peers || cfg.peers.len() > 1 {
+        return true;
+    }
+    cfg.peers
+        .first()
+        .is_some_and(|spec| expected_peer_ip(spec).is_some())
 }
 
 /// Ask the kernel what source IP it would use to reach `entry`'s peer,

@@ -225,7 +225,7 @@ pub(crate) use daemon_bgp::wire_exchange_plane;
 pub(crate) use daemon_bgp::{
     build_inbound_gate, build_peer_gtsm, build_peer_tcp_auth, build_session_config,
     dial_local_address, expected_peer_ip, peer_effective_families, run_bgp_daemon, spawn_connector,
-    PeerEntry, PeerRegistry,
+    strict_inbound, PeerEntry, PeerRegistry,
 };
 pub(crate) use kernel_mirror::{
     nexthop_oifs, publish_and_log, register_nexthop_oif, spawn_ticker, KernelMirrorThread,

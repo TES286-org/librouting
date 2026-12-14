@@ -543,6 +543,16 @@ difference: an unknown key inside `[[peer]]` is a warning, inside a
 template it is a hard error. A peer with `remote` dials out; one with
 `address` accepts inbound connections from that source IP.
 
+Every listener matches accepted connections to peers by source
+address: a connection whose source matches no configured peer is
+refused. A peer with `remote` (and no `address`) is matched by the
+remote's host part, so the same peer claims both directions. The only
+accept-any listener is the legacy bare `--listen` form configured with
+no peer address at all — a listener the operator asked for without
+naming who may connect. A legacy single `--peer <hostname>` cannot be
+source-matched without resolving the name, so it keeps the accept-any
+posture there as well (the session's OPEN checks still apply).
+
 | Key | Type | Default | Notes |
 | --- | --- | --- | --- |
 | `name` | string | remote/address | Log and metrics label |
