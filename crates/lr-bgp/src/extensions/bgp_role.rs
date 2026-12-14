@@ -294,4 +294,27 @@ mod tests {
             Err(crate::error::BgpOpenErrorSubcode::RoleMismatch as u8)
         );
     }
+
+    /// RFC 9234 §3 defines five role values (0-4). An advertised
+    /// octet outside the table is not a role — masking it to the low
+    /// 4 bits would have aliased `0x10` onto Provider (a strictly
+    /// complementary pair!) and accepted the session; the pairing
+    /// must reject it with the Role Mismatch instead.
+    #[test]
+    fn validate_rejects_a_role_value_outside_the_table() {
+        let c = cfg(Some((OtcRole::Customer, false)));
+        let bogus = Capability::new(CapabilityCode::BgpRole, vec![0x10]);
+        assert_eq!(
+            validate(&c, &[bogus]),
+            Err(crate::error::BgpOpenErrorSubcode::RoleMismatch as u8)
+        );
+        // The same value as the pairing's local side: still a mismatch
+        // — the value is not a role at all.
+        let c = cfg(Some((OtcRole::Provider, false)));
+        let bogus = Capability::new(CapabilityCode::BgpRole, vec![0x10]);
+        assert_eq!(
+            validate(&c, &[bogus]),
+            Err(crate::error::BgpOpenErrorSubcode::RoleMismatch as u8)
+        );
+    }
 }

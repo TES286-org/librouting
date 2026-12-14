@@ -176,20 +176,27 @@ impl Capability {
     /// role capability and reject the session with the Role Mismatch
     /// NOTIFICATION when it is absent. It is carried in
     /// [`crate::peer::PeerConfig::bgp_role`] alongside the role and
-    /// never encoded here.
+    /// never encoded here. The role octet is stored verbatim —
+    /// RFC 9234 §4.1 defines no mask, and a value with high bits set
+    /// is not a role this speaker may claim on the wire.
     pub fn bgp_role(role: u8) -> Self {
-        Self::new(CapabilityCode::BgpRole, vec![role & 0x0f])
+        Self::new(CapabilityCode::BgpRole, vec![role])
     }
 
     /// Decode the RFC 9234 BGP Role capability into its one-octet
-    /// role value. Returns `None` when the value is not exactly one
-    /// octet — RFC 9234 §4.1 fixes the length at 1, and accepting a
-    /// longer value would make the role ambiguous.
+    /// role value, verbatim. Returns `None` when the value is not
+    /// exactly one octet — RFC 9234 §4.1 fixes the length at 1, and
+    /// accepting a longer value would make the role ambiguous. The
+    /// octet is not masked: the RFC 9234 role table has no spare high
+    /// bits to discard, so a value outside the table stays outside
+    /// it and the §4.2 role pairing rejects the session (masking
+    /// would alias `0x10` onto Provider and smuggle a bogus role past
+    /// the Role Mismatch check).
     pub fn as_bgp_role(&self) -> Option<u8> {
         if self.code != CapabilityCode::BgpRole || self.value.len() != 1 {
             return None;
         }
-        Some(self.value[0] & 0x0f)
+        Some(self.value[0])
     }
 
     /// draft-walton-bgp-hostname-capability-02 FQDN capability (code
@@ -500,12 +507,20 @@ mod tests {
         assert!(cap.as_bgp_role().is_none());
     }
 
-    /// The role octet is masked to its low 4 bits so a peer that
-    /// ships extra high bits does not corrupt the role value.
+    /// The role octet is decoded verbatim: RFC 9234 §4.1 has no mask,
+    /// so a value with high bits set is not a role from the §3 table.
+    /// It is not aliased onto a real role (masking `0x13` to Customer
+    /// would smuggle a bogus role past the §4.2 Role Mismatch check);
+    /// `OtcRole::from_bgp_role_value` rejects it, and the role
+    /// pairing in `extensions::bgp_role::validate` fails the session.
     #[test]
-    fn bgp_role_masks_high_bits() {
+    fn bgp_role_high_bit_values_stay_outside_the_role_table() {
         let cap = Capability::new(CapabilityCode::BgpRole, vec![0x13]);
-        assert_eq!(cap.as_bgp_role(), Some(3));
+        assert_eq!(cap.as_bgp_role(), Some(0x13));
+        assert!(crate::role::OtcRole::from_bgp_role_value(0x13).is_none());
+        let cap = Capability::new(CapabilityCode::BgpRole, vec![0x10]);
+        assert_eq!(cap.as_bgp_role(), Some(0x10));
+        assert!(crate::role::OtcRole::from_bgp_role_value(0x10).is_none());
     }
 
     #[test]
