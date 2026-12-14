@@ -151,34 +151,44 @@ pub(crate) fn run_bmp_collector(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
             })
             .expect("spawn ticker thread");
     }
-    if let Err(e) = listener.set_nonblocking(true) {
-        log_error!(Component::Bmp, "listener nonblocking: {e}");
-        return ExitCode::from(1);
-    }
+    // The accept loop: the same mio-driven reactor the metrics
+    // endpoint runs (`accept_reactor::tcp_accept_loop`) — a readable
+    // event drains the accept queue, the shutdown waker ends the
+    // loop. It runs on its own thread because this main thread keeps
+    // the signal dispatch cadence every engine loop owns
+    // (`dispatch_signals`), which a reactor loop cannot host.
+    let accept_running = Arc::clone(&running);
+    let accept_router = Arc::clone(&router);
+    // The per-connection half of `running`, moved into the handler
+    // (the accept loop itself keeps the original by reference).
+    let conn_running = Arc::clone(&running);
+    let accept = thread::Builder::new()
+        .name("lr-bmp-accept".into())
+        .spawn(move || {
+            crate::accept_reactor::tcp_accept_loop(
+                listener,
+                &accept_running,
+                move |stream| {
+                    let peer = stream
+                        .peer_addr()
+                        .map(|a| a.to_string())
+                        .unwrap_or_else(|_| "unknown".to_string());
+                    log_info!(Component::Bmp, "station connected from {peer}");
+                    let router = Arc::clone(&accept_router);
+                    let running = Arc::clone(&conn_running);
+                    thread::Builder::new()
+                        .name("lr-bmp-station".into())
+                        .spawn(move || serve_bmp_station(stream, &router, &running))
+                        .expect("spawn bmp station thread");
+                },
+            );
+        })
+        .expect("spawn bmp accept thread");
     while running.load(Ordering::Relaxed) {
         dispatch_signals(&runtime);
-        match listener.accept() {
-            Ok((stream, peer)) => {
-                log_info!(Component::Bmp, "station connected from {}", peer);
-                let router = Arc::clone(&router);
-                let running = Arc::clone(&running);
-                thread::Builder::new()
-                    .name("lr-bmp-station".into())
-                    .spawn(move || serve_bmp_station(stream, &router, &running))
-                    .expect("spawn bmp station thread");
-            }
-            Err(e)
-                if e.kind() == std::io::ErrorKind::WouldBlock
-                    || e.kind() == std::io::ErrorKind::TimedOut =>
-            {
-                thread::sleep(Duration::from_millis(100));
-            }
-            Err(e) => {
-                log_error!(Component::Bmp, "accept: {e}");
-                thread::sleep(Duration::from_millis(100));
-            }
-        }
+        thread::sleep(Duration::from_millis(100));
     }
+    let _ = accept.join();
     log_info!(Component::Bmp, "collector shutdown complete");
     // No kernel mirror runs in collector mode; the close still lets a
     // bus subscriber (a metrics scraper tailing the counters) see the

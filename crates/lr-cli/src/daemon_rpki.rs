@@ -44,6 +44,15 @@ use crate::Component;
 /// timers must run even when the cache goes quiet.
 const READ_TIMEOUT_MS: u64 = 500;
 
+/// Connected-socket write timeout: a cache that stops reading while
+/// its receive buffer fills would otherwise park `write_all`
+/// indefinitely — the client thread stalls past every backoff and
+/// the status surface keeps reporting a session that no longer
+/// exchanges PDUs. Five seconds is an order of magnitude past the
+/// round trip of any cache worth reaching, and a fraction of the
+/// reconnect backoff that follows the drop.
+const WRITE_TIMEOUT_MS: u64 = 5_000;
+
 /// Idle sleep between poll passes when the socket is quiet. Small
 /// enough that a Serial Notify (or a shutdown) is noticed promptly,
 /// long enough that an idle thread does not spin.
@@ -486,6 +495,7 @@ impl RpkiLoop {
             Ok(stream) => {
                 log_info!(Component::Rpki, " connected to {}", self.cache);
                 let _ = stream.set_read_timeout(Some(Duration::from_millis(READ_TIMEOUT_MS)));
+                let _ = stream.set_write_timeout(Some(Duration::from_millis(WRITE_TIMEOUT_MS)));
                 let _ = stream.set_nodelay(true);
                 self.stream = Some(stream);
                 self.buf.clear();
