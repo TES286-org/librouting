@@ -33,6 +33,30 @@ GENERATED = ROOT / "bindings" / "lr-python" / "src" / "librouting" / "generated.
 GEN_BEGIN = "/* GENERATED ADDITIONS - do not edit by hand."
 GEN_END = "   Re-run: python3 scripts/gen_python.py */"
 
+# Functions whose first handle parameter is consumed (freed or moved)
+# by the C call — the same table gen_cpp.py carries (see the ownership
+# prose next to each declaration in include/lr_ffi.h). The generated
+# wrapper must detach `self._ptr` right after the call: the RAII
+# `close()` / `__del__` would otherwise free the C-side handle a
+# second time.
+CONSUMED_FIRST_HANDLE = frozenset({
+    "lr_ldp_engine_new",
+    "lr_mpls_label_stack_into_vec",
+    "lr_mpls_label_with_tc",
+    "lr_mpls_label_with_ttl",
+    "lr_ospf_lsa_new",
+    "lr_roa_table_builder_build",
+    "lr_safety_net_with_local_addr",
+})
+
+# Functions whose NON-first handle parameter the C call consumes on
+# success (the error paths leave the handle with the caller). The
+# generated wrapper accepts either a wrapper object (its `_ptr` is
+# used and detached on success) or a raw pointer.
+CONSUMED_LATER_PARAMS: dict[str, set[str]] = {
+    "lr_bfd_session_set_keyed_auth": {"auth"},
+}
+
 
 def existing_python_cdef() -> str:
     text = FFI.read_text(encoding="utf-8")
@@ -200,6 +224,10 @@ def render_method(f: dict, class_handle: str | None) -> str:
         py_params.append("self")
     skip_first = bool(class_handle)
     call_args: list[str] = []
+    consumed_later = CONSUMED_LATER_PARAMS.get(name, set())
+    consumed_prelude: list[str] = []
+    consumed_detach: list[str] = []
+    consumed_doc = ""
     for i, p in enumerate(f["params"]):
         if "raw" in p:
             continue
@@ -210,11 +238,25 @@ def render_method(f: dict, class_handle: str | None) -> str:
         if pname in py_keywords:
             pname = pname + "_"
         py_params.append(pname)
-        call_args.append(pname)
+        if pname in consumed_later:
+            # Consumed argument handle: pass the wrapper's pointer (a
+            # raw pointer passes through) and detach the wrapper once
+            # the call succeeds, so a later close()/__del__ cannot
+            # free the C-side handle a second time.
+            call_args.append(f"_{pname}_ptr")
+            consumed_prelude.append(f"    _{pname}_ptr = getattr({pname}, \"_ptr\", {pname})")
+            consumed_detach.append(f"    if hasattr({pname}, \"_ptr\"):")
+            consumed_detach.append(f"        {pname}._ptr = ffi.NULL")
+            consumed_doc = (f" The ``{pname}`` handle is consumed on success —"
+                           f" a wrapper object passed here is detached, do not"
+                           f" close or reuse it.")
+        else:
+            call_args.append(pname)
 
     body_lines: list[str] = []
     ret = f["return_type"]
     call_expr = f"_lib.{name}({', '.join(call_args)})"
+    detach_self = name in CONSUMED_FIRST_HANDLE and class_handle is not None
     is_handle_ret = (
         ret.endswith("_t") and not ret.startswith("uint") and
         not ret.startswith("int") and not ret.startswith("char") and
@@ -228,6 +270,8 @@ def render_method(f: dict, class_handle: str | None) -> str:
     elif is_handle_ret:
         cls = to_camel(ret)
         body_lines.append(f"    p = {call_expr}")
+        if detach_self:
+            body_lines.append(f"    self._ptr = ffi.NULL  # the C ABI consumed this handle")
         body_lines.append(f"    if not p:")
         body_lines.append(f"        raise LrError(last_error())")
         body_lines.append(f"    return {cls}.__wrap__(p)")
@@ -235,8 +279,12 @@ def render_method(f: dict, class_handle: str | None) -> str:
                   "uint16_t", "uint32_t", "uint64_t", "uintptr_t"}:
         if ret == "int32_t":
             body_lines.append(f"    rc = {call_expr}")
+            if detach_self:
+                body_lines.append(f"    self._ptr = ffi.NULL  # the C ABI consumed this handle")
             body_lines.append(f"    if rc < 0:")
             body_lines.append(f"        raise LrError(last_error())")
+            if consumed_detach:
+                body_lines.extend(consumed_detach)
             body_lines.append(f"    return rc")
         else:
             body_lines.append(f"    return {call_expr}")
@@ -254,9 +302,12 @@ def render_method(f: dict, class_handle: str | None) -> str:
         sig = f"def {method_name}({', '.join(py_params)}):"
         body_indent = "    "
 
+    if consumed_prelude:
+        body_lines = consumed_prelude + body_lines
     body_lines = [body_indent + line[4:] if line.startswith("    ") else (body_indent + line if line.strip() else line)
                   for line in body_lines]
-    doc = f"{body_indent}\"\"\"Low-level wrapper for ``{name}``. See ``include/lr_ffi.h``.\"\"\""
+    doc = (f"{body_indent}\"\"\"Low-level wrapper for ``{name}``. See "
+           f"``include/lr_ffi.h``.{consumed_doc}\"\"\"")
     return sig + "\n" + doc + "\n" + "\n".join(body_lines)
 
 

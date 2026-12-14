@@ -471,3 +471,53 @@ func TestBfdKeyedAuthEndToEndSignAndVerifyMd5(t *testing.T) {
 		t.Fatal("RcvAuthSeqKnown should be true after verify")
 	}
 }
+
+// SetKeyedAuth consumes the auth handle: the wrapper must be Closed
+// after a successful call (the C side took the box), and a later
+// Free() — the runtime finalizer's exact path — must be a no-op
+// rather than a second `lr_bfd_keyed_auth_free` on the same pointer.
+func TestBfdSessionSetKeyedAuthConsumesTheHandle(t *testing.T) {
+	cfg, err := NewBfdConfig(3, 1000000, 1000000, 0, 0)
+	if err != nil {
+		t.Fatalf("NewBfdConfig: %v", err)
+	}
+	defer cfg.Free()
+	s, err := NewBfdSessionNew(cfg, 42)
+	if err != nil {
+		t.Fatalf("NewBfdSessionNew: %v", err)
+	}
+	defer s.Free()
+
+	auth, err := NewBfdKeyedAuth(BFDAuthAlgoKeyedMd5, 7, []byte("0123456789abcdef"))
+	if err != nil {
+		t.Fatalf("NewBfdKeyedAuth: %v", err)
+	}
+	if _, err := s.SetKeyedAuth(auth); err != nil {
+		t.Fatalf("SetKeyedAuth: %v", err)
+	}
+	present, err := s.KeyedAuthPresent()
+	if err != nil {
+		t.Fatalf("KeyedAuthPresent: %v", err)
+	}
+	if present != 1 {
+		t.Fatal("KeyedAuthPresent should report the installed auth")
+	}
+	if auth.ptr != nil {
+		t.Fatal("SetKeyedAuth must detach the auth handle (the C ABI consumed it)")
+	}
+	// The finalizer path: safe on a detached handle.
+	auth.Free()
+	auth.Free()
+
+	// Clearing with nil must work without a nil-pointer dereference.
+	if _, err := s.SetKeyedAuth(nil); err != nil {
+		t.Fatalf("SetKeyedAuth(nil): %v", err)
+	}
+	present, err = s.KeyedAuthPresent()
+	if err != nil {
+		t.Fatalf("KeyedAuthPresent after clear: %v", err)
+	}
+	if present != 0 {
+		t.Fatal("KeyedAuthPresent should report cleared auth")
+	}
+}

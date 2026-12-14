@@ -322,6 +322,19 @@ pub unsafe extern "C" fn lr_bfd_keyed_auth_free(a: lr_bfd_keyed_auth_t) {
 
 // ---- BfdSession auth integration ----
 
+/// Install (or replace) the keyed-auth state on a BFD session. The
+/// `auth` handle is *consumed* — the boxed `BfdKeyedAuth` is moved
+/// into the session, so the caller must NOT call
+/// `lr_bfd_keyed_auth_free` on the same handle afterwards (the same
+/// ownership rule as `lr_bfd_packet_set_auth`). Pass `NULL` to clear
+/// the session's auth. Returns 0 on success, `LR_ERR_NULL` (-1) on a
+/// NULL session (in which case the `auth` handle is NOT consumed and
+/// still belongs to the caller), `LR_ERR_PANIC` (-4) on a panic.
+///
+/// # Safety
+/// `s` must be a valid `lr_bfd_session_t` handle. `auth` (when
+/// non-NULL) must have been produced by `lr_bfd_keyed_auth_new` and
+/// not double-freed.
 #[no_mangle]
 pub unsafe extern "C" fn lr_bfd_session_set_keyed_auth(
     s: crate::bfd_session::lr_bfd_session_t,

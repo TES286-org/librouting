@@ -115,6 +115,16 @@ pub unsafe extern "C" fn lr_ospf_retransmit_contains(
     )
 }
 
+/// Record an LSA as flooded at `now_ms` (RFC 2328 §13.5 step 5). The
+/// `lsa` handle is *consumed* — the boxed LSA is moved into the list,
+/// so the caller must NOT call `lr_ospf_lsa_free` on the same handle
+/// afterwards. Returns 0 on success, `LR_ERR_NULL` (-1) on a NULL
+/// list or LSA handle.
+///
+/// # Safety
+/// `r` must be a valid `lr_ospf_retransmit_t` handle. `lsa` (when
+/// non-NULL) must have been produced by an `lr_ospf_lsa_*`
+/// constructor and not double-freed.
 #[no_mangle]
 pub unsafe extern "C" fn lr_ospf_retransmit_record_flood(
     r: lr_ospf_retransmit_t,

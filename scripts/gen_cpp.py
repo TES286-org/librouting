@@ -203,6 +203,14 @@ CONSUMED_FIRST_HANDLE = frozenset({
     "lr_safety_net_with_local_addr",
 })
 
+# Functions whose NON-first handle parameter the C call consumes on
+# success. The generated wrapper passes the raw pointer (matching the
+# C ABI), so the consumption contract must be visible at the call
+# site — the same prose the C header carries next to the declaration.
+CONSUMED_LATER_PARAMS: dict[str, set[str]] = {
+    "lr_bfd_session_set_keyed_auth": {"auth"},
+}
+
 
 def render_method(f: dict, handle: str, abi: dict) -> str:
     name = f["name"]
@@ -258,7 +266,13 @@ def render_method(f: dict, handle: str, abi: dict) -> str:
         sig = sig.replace(f"inline {ret} {rest}", f"inline {ret_handle} {rest}", 1)
     else:
         body = f"    return {name}({', '.join(args)});"
-    return f"{sig} {{\n{body}\n}}\n"
+    consumed_note = ""
+    consumed_later = CONSUMED_LATER_PARAMS.get(name)
+    if consumed_later:
+        names = ", ".join(f"`{p}`" for p in sorted(consumed_later))
+        consumed_note = (f"// {name}: the {names} handle is consumed by the C ABI\n"
+                         f"// on success — do not free it after this call.\n")
+    return f"{consumed_note}{sig} {{\n{body}\n}}\n"
 
 
 def render_constructor(f: dict, handle: str) -> str:

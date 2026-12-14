@@ -46,6 +46,36 @@ _EXCHANGE_PLANE_PREFIXES = (
     "lr_route_lrxp_",
 )
 
+# Functions whose first handle parameter is consumed (freed or moved)
+# by the C call — the same table gen_cpp.py carries (see the ownership
+# prose next to each declaration in include/lr_ffi.h). A generated
+# wrapper must detach the Go-side handle (`ptr = nil`) right after the
+# call: the runtime finalizer would otherwise free the C-side handle a
+# second time. The detach is unconditional because every entry point
+# here moves the box before it can fail.
+CONSUMED_FIRST_HANDLE = frozenset({
+    "lr_ldp_engine_new",
+    "lr_mpls_label_stack_into_vec",
+    "lr_mpls_label_with_tc",
+    "lr_mpls_label_with_ttl",
+    "lr_ospf_lsa_new",
+    "lr_roa_table_builder_build",
+    "lr_safety_net_with_local_addr",
+})
+
+# Functions whose NON-first handle parameter the C call consumes on
+# success (the error paths leave the handle with the caller). The
+# generated wrapper passes a nil-safe local and detaches the argument
+# pointer only after the success check.
+CONSUMED_LATER_PARAMS: dict[str, set[str]] = {
+    "lr_bfd_session_set_keyed_auth": {"auth"},
+}
+
+
+def _raw_local(param_name: str) -> str:
+    """The local variable holding a consumed handle's raw pointer."""
+    return "raw" + "".join(p[:1].upper() + p[1:] for p in param_name.split("_") if p)
+
 
 def existing_go_symbols() -> set[str]:
     """Set of ``lr_*`` C ABI entry points already called by hand-written
@@ -385,10 +415,33 @@ def render_return_types(ret: str) -> list[str]:
     return [to_go_type(ret), "error"]
 
 
-def render_method_body(name: str, ret: str, call_args: list[str]) -> str:
+def render_method_body(name: str, ret: str, call_args: list[str],
+                       detach_after_call: str = "",
+                       detach_on_success: str = "") -> str:
+    """Render the body of a generated wrapper.
+
+    ``detach_after_call`` is emitted immediately after the C call —
+    for a consumed *receiver* handle whose box the C side moves
+    before it can fail (``CONSUMED_FIRST_HANDLE``). 
+    ``detach_on_success`` is emitted past the error check — for a
+    consumed *argument* handle the error paths leave with the caller
+    (``CONSUMED_LATER_PARAMS``). Both are Go statements (with
+    leading tab, trailing newline).
+    """
     call = f"C.{name}({', '.join(call_args)})"
+    def _after_call(body: str) -> str:
+        if not detach_after_call:
+            return body
+        # Insert after the line that assigns the call result (or
+        # after the bare call for void).
+        lines = body.split("\n")
+        for idx, line in enumerate(lines):
+            if call in line:
+                lines.insert(idx + 1, detach_after_call.rstrip("\n"))
+                break
+        return "\n".join(lines)
     if ret == "void":
-        return f"\t{call}"
+        return _after_call(f"\t{call}" + (f"\n{detach_on_success}" if detach_on_success else ""))
     if ret == "int32_t":
         if "compare" in name:
             # Ordering comparison (-1 = first operand preferred, 0 =
@@ -396,34 +449,38 @@ def render_method_body(name: str, ret: str, call_args: list[str]) -> str:
             # only values below -1 are error codes. The hand-written
             # BestPathCompare / RouteSelector.Compare wrappers use the
             # same rc < -1 guard.
-            return (f"\trc := {call}\n"
+            return _after_call(f"\trc := {call}\n"
                     f"\tif rc < -1 {{\n"
                     f"\t\treturn 0, fmt.Errorf(\"{name}: %s\", LastError())\n"
                     f"\t}}\n"
-                    f"\treturn int32(rc), nil")
-        return (f"\trc := {call}\n"
+                    + detach_on_success
+                    + f"\treturn int32(rc), nil")
+        return _after_call(f"\trc := {call}\n"
                 f"\tif rc < 0 {{\n"
                 f"\t\treturn 0, fmt.Errorf(\"{name}: %s\", LastError())\n"
                 f"\t}}\n"
-                f"\treturn int32(rc), nil")
+                + detach_on_success
+                + f"\treturn int32(rc), nil")
     if ret == "bool":
-        return f"\treturn bool({call})"
+        return _after_call(f"\treturn bool({call})")
     if ret.startswith("lr_") and ret in HANDLE_SET:
         struct_name = to_handle_struct_name(ret)
         # Check whether the hand-written struct uses a `handle` field
         # instead of `ptr` (e.g. BgpMessage uses `handle`). For
         # generated types we use `ptr`.
         if struct_name in HANDWRITTEN_HANDLE_FIELD:
-            return (f"\tp := {call}\n"
+            return _after_call(f"\tp := {call}\n"
                     f"\tif p == nil {{\n"
                     f"\t\treturn nil, fmt.Errorf(\"{name}: %s\", LastError())\n"
                     f"\t}}\n"
-                    f"\treturn &{struct_name}{{handle: p}}, nil")
-        return (f"\tp := {call}\n"
+                    + detach_on_success
+                    + f"\treturn &{struct_name}{{handle: p}}, nil")
+        return _after_call(f"\tp := {call}\n"
                 f"\tif p == nil {{\n"
                 f"\t\treturn nil, fmt.Errorf(\"{name}: %s\", LastError())\n"
                 f"\t}}\n"
-                f"\twrapped := &{struct_name}{{ptr: p}}\n"
+                + detach_on_success
+                + f"\twrapped := &{struct_name}{{ptr: p}}\n"
                 f"\truntime.SetFinalizer(wrapped, (*{struct_name}).destroy)\n"
                 f"\treturn wrapped, nil")
     if ret.startswith("struct ") and ret.endswith("_t"):
@@ -469,9 +526,29 @@ def render_method(f: dict, handle: str) -> str:
         return ""
     params = []
     call_args = []
+    prelude: list[str] = []
+    detach_lines: list[str] = []
+    consumed = CONSUMED_LATER_PARAMS.get(name, set())
     for i, p in enumerate(f["params"]):
         if i == 0 and p.get("type", "") == handle and not p["is_ptr"]:
             call_args.append("x.ptr")
+            continue
+        pname = sanitize_ident(p.get("name") or f"a{i}")
+        if pname in consumed and p.get("type", "").startswith("lr_") and not p["is_ptr"]:
+            # Consumed argument handle: pass a nil-safe local and
+            # detach the pointer once the call succeeds. The param's
+            # Go type stays the wrapper pointer (nil = clear).
+            c_type = p["type"]
+            local = _raw_local(pname)
+            prelude.append(f"\tvar {local} C.{c_type}")
+            prelude.append(f"\tif {pname} != nil {{")
+            prelude.append(f"\t\t{local} = {pname}.ptr")
+            prelude.append(f"\t}}")
+            detach_lines.append(f"\tif {pname} != nil {{")
+            detach_lines.append(f"\t\t{pname}.ptr = nil // The C ABI consumed the handle.")
+            detach_lines.append(f"\t}}")
+            call_args.append(local)
+            params.append(render_param(p, i))
             continue
         params.append(render_param(p, i))
         call_args.append(render_call_arg(p, i, handle))
@@ -479,8 +556,16 @@ def render_method(f: dict, handle: str) -> str:
     returns = render_return_types(ret)
     sig_returns = " (" + ", ".join(returns) + ")" if returns else ""
     sig = f"func (x *{struct_name}) {method_name}({', '.join(params)}){sig_returns} {{"
-    body = render_method_body(name, ret, call_args)
-    return sig + "\n" + body + "\n}\n"
+    detach_after_call = "\tx.ptr = nil\n" if name in CONSUMED_FIRST_HANDLE else ""
+    detach_on_success = ("\n".join(detach_lines) + "\n") if detach_lines else ""
+    body = render_method_body(name, ret, call_args,
+                             detach_after_call=detach_after_call,
+                             detach_on_success=detach_on_success)
+    doc = ""
+    if detach_after_call or detach_lines:
+        doc = (f"// {method_name}: the C ABI consumes the passed handle(s) —\n"
+               f"// do not Free them or reuse them after this call.\n")
+    return doc + sig + "\n" + ("\n".join(prelude) + "\n" if prelude else "") + body + "\n}\n"
 
 
 def render_constructor(f: dict, handle: str, free_standing: bool = False) -> str:
@@ -512,18 +597,31 @@ def render_constructor(f: dict, handle: str, free_standing: bool = False) -> str
         factory_name = "New" + to_camel_method(rest)
     params = []
     call_args = []
+    consumed_first = name in CONSUMED_FIRST_HANDLE
     for i, p in enumerate(f["params"]):
         params.append(render_param(p, i))
         call_args.append(render_call_arg(p, i, None))
     sig = f"func {factory_name}({', '.join(params)}) (*{struct_name}, error) {{"
+    detach = ""
+    doc = ""
+    if consumed_first and f["params"]:
+        # The factory's first handle parameter is moved into the
+        # returned object (for example `lr_ldp_engine_new` takes the
+        # config handle). Detach it right after the call — the box is
+        # gone on the C side either way.
+        pname = sanitize_ident(f["params"][0].get("name") or "a0")
+        detach = f"\t{pname}.ptr = nil // The C ABI consumed the handle.\n"
+        doc = (f"// {factory_name}: the C ABI consumes the {pname} handle —\n"
+               f"// do not Free it or reuse it after this call.\n")
     body = (f"\tp := C.{name}({', '.join(call_args)})\n"
+            f"{detach}"
             f"\tif p == nil {{\n"
             f"\t\treturn nil, fmt.Errorf(\"{name}: %s\", LastError())\n"
             f"\t}}\n"
             f"\tx := &{struct_name}{{ptr: p}}\n"
             f"\truntime.SetFinalizer(x, (*{struct_name}).destroy)\n"
             f"\treturn x, nil")
-    return sig + "\n" + body + "\n}\n"
+    return doc + sig + "\n" + body + "\n}\n"
 
 
 def render_struct_and_free(handle: str, info: dict, methods: list[dict]) -> str:
