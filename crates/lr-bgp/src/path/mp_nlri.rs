@@ -78,7 +78,11 @@ impl MpReach {
             safi: b[2],
         };
         let nh_len = b[3] as usize;
-        if b.len() < 4 + nh_len {
+        // RFC 4760 §3: the Reserved octet after the next hop is part of
+        // the fixed layout (FRR's BGP_MP_REACH_MIN_SIZE 5 counts it),
+        // so an attribute value that ends with the next hop is a
+        // truncated frame even when only the header is wanted.
+        if b.len() < 4 + nh_len + 1 {
             return None;
         }
         let next_hop = decode_next_hop(&b[4..4 + nh_len], family)?;
@@ -112,14 +116,18 @@ impl MpReach {
         let nh_bytes = &b[4..4 + nh_len];
         let next_hop = decode_next_hop(nh_bytes, family)?;
         let mut i = 4 + nh_len;
+        // RFC 4760 §3: the Reserved octet that follows the next hop is
+        // a mandatory field ("MUST be set to 0, and SHOULD be ignored
+        // upon receipt") — an attribute value ending with the next
+        // hop is a truncated frame. FRR refuses it (its 5-octet
+        // BGP_MP_REACH_MIN_SIZE and the "sent SNPA which couldn't be
+        // read" check), and the FSM's pre-decode framing gate already
+        // resets the session; the codec now refuses it too, so the
+        // typed-view and MRT readers agree with the session path.
+        // The octet's *value* is ignored, per the SHOULD.
         if i >= b.len() {
-            return Some(Self {
-                family,
-                next_hop,
-                nlri: vec![],
-            });
+            return None;
         }
-        // 1 reserved byte (RFC 4760 §3) — skip
         i += 1;
         let mut nlri = Vec::new();
         while i < b.len() {
