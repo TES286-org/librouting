@@ -2577,8 +2577,11 @@ func NewLdpDiscoveryNew(cfg *LdpDiscoveryConfig) (*LdpDiscovery, error) {
 	return x, nil
 }
 
+// NewLdpEngineNew: the C ABI consumes the c handle —
+// do not Free it or reuse it after this call.
 func NewLdpEngineNew(c *LdpEngineConfig) (*LdpEngine, error) {
 	p := C.lr_ldp_engine_new(c.ptr)
+	c.ptr = nil // The C ABI consumed the handle.
 	if p == nil {
 		return nil, fmt.Errorf("lr_ldp_engine_new: %s", LastError())
 	}
@@ -2865,10 +2868,19 @@ func (x *BfdSessionEvent) ArrayFree(array *C.lr_bfd_session_event_t, count uintp
 	C.lr_bfd_session_event_array_free(array, C.uintptr_t(count))
 }
 
+// SetKeyedAuth: the C ABI consumes the passed handle(s) —
+// do not Free them or reuse them after this call.
 func (x *BfdSession) SetKeyedAuth(auth *BfdKeyedAuth) (int32, error) {
-	rc := C.lr_bfd_session_set_keyed_auth(x.ptr, auth.ptr)
+	var rawAuth C.lr_bfd_keyed_auth_t
+	if auth != nil {
+		rawAuth = auth.ptr
+	}
+	rc := C.lr_bfd_session_set_keyed_auth(x.ptr, rawAuth)
 	if rc < 0 {
 		return 0, fmt.Errorf("lr_bfd_session_set_keyed_auth: %s", LastError())
+	}
+	if auth != nil {
+		auth.ptr = nil // The C ABI consumed the handle.
 	}
 	return int32(rc), nil
 }
@@ -4563,8 +4575,11 @@ func (x *LdpEngineConfig) AddReservedLabel(label uint32) (int32, error) {
 	return int32(rc), nil
 }
 
+// LdpEngineNew: the C ABI consumes the passed handle(s) —
+// do not Free them or reuse them after this call.
 func (x *LdpEngineConfig) LdpEngineNew() (*LdpEngine, error) {
 	p := C.lr_ldp_engine_new(x.ptr)
+	x.ptr = nil
 	if p == nil {
 		return nil, fmt.Errorf("lr_ldp_engine_new: %s", LastError())
 	}
@@ -5018,8 +5033,11 @@ func (x *MplsLabelStack) FromVec(labels *C.lr_mpls_label_t, count uintptr) (*Mpl
 	return wrapped, nil
 }
 
+// IntoVec: the C ABI consumes the passed handle(s) —
+// do not Free them or reuse them after this call.
 func (x *MplsLabelStack) IntoVec(out *C.lr_bytes_t) (int32, error) {
 	rc := C.lr_mpls_label_stack_into_vec(x.ptr, out)
+	x.ptr = nil
 	if rc < 0 {
 		return 0, fmt.Errorf("lr_mpls_label_stack_into_vec: %s", LastError())
 	}
@@ -6507,8 +6525,11 @@ func (x *RoaTableBuilder) AddEntry(entry C.lr_roa_entry_t) (int32, error) {
 	return int32(rc), nil
 }
 
+// Build: the C ABI consumes the passed handle(s) —
+// do not Free them or reuse them after this call.
 func (x *RoaTableBuilder) Build() (*RoaTable, error) {
 	p := C.lr_roa_table_builder_build(x.ptr)
+	x.ptr = nil
 	if p == nil {
 		return nil, fmt.Errorf("lr_roa_table_builder_build: %s", LastError())
 	}
@@ -6955,8 +6976,11 @@ func (x *RtrPdu) TypeFromU8(ty uint8, out *C.uint8_t) (int32, error) {
 	return int32(rc), nil
 }
 
+// WithLocalAddr: the C ABI consumes the passed handle(s) —
+// do not Free them or reuse them after this call.
 func (x *SafetyNet) WithLocalAddr(addr_v4 *C.uint8_t, addr_v6 *C.uint8_t) (*SafetyNet, error) {
 	p := C.lr_safety_net_with_local_addr(x.ptr, addr_v4, addr_v6)
+	x.ptr = nil
 	if p == nil {
 		return nil, fmt.Errorf("lr_safety_net_with_local_addr: %s", LastError())
 	}

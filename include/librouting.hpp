@@ -11999,6 +11999,8 @@ inline std::int32_t state_change_fields(BfdSessionEventHandle const& h, std::uin
     return rc;
 }
 
+// lr_bfd_session_set_keyed_auth: the `auth` handle is consumed by the C ABI
+// on success — do not free it after this call.
 inline std::int32_t set_keyed_auth(BfdSessionHandle const& h, lr_bfd_keyed_auth_t auth) {
     std::int32_t rc = lr_bfd_session_set_keyed_auth(h.get(), auth);
     if (rc < 0) throw Error(std::string("lr_bfd_session_set_keyed_auth failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));

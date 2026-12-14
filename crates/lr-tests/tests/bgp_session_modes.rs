@@ -641,7 +641,7 @@ fn enh_not_advertised_when_disabled() {
         .iter()
         .filter_map(|p| {
             if p.param_type == lr_bgp::message::open::OpenParam::PARAM_TYPE_CAPABILITY {
-                Some(lr_bgp::capabilities::Capability::decode_set(&p.value))
+                lr_bgp::capabilities::Capability::decode_set(&p.value).ok()
             } else {
                 None
             }
@@ -681,7 +681,7 @@ fn enh_advertised_when_configured() {
         .iter()
         .filter_map(|p| {
             if p.param_type == lr_bgp::message::open::OpenParam::PARAM_TYPE_CAPABILITY {
-                Some(Capability::decode_set(&p.value))
+                Capability::decode_set(&p.value).ok()
             } else {
                 None
             }

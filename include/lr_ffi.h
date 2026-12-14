@@ -6782,6 +6782,21 @@ int32_t lr_bfd_keyed_auth_verify_inbound(lr_bfd_keyed_auth_t a,
 
 void lr_bfd_keyed_auth_free(lr_bfd_keyed_auth_t a);
 
+/**
+ * Install (or replace) the keyed-auth state on a BFD session. The
+ * `auth` handle is *consumed* — the boxed `BfdKeyedAuth` is moved
+ * into the session, so the caller must NOT call
+ * `lr_bfd_keyed_auth_free` on the same handle afterwards (the same
+ * ownership rule as `lr_bfd_packet_set_auth`). Pass `NULL` to clear
+ * the session's auth. Returns 0 on success, `LR_ERR_NULL` (-1) on a
+ * NULL session (in which case the `auth` handle is NOT consumed and
+ * still belongs to the caller), `LR_ERR_PANIC` (-4) on a panic.
+ *
+ * # Safety
+ * `s` must be a valid `lr_bfd_session_t` handle. `auth` (when
+ * non-NULL) must have been produced by `lr_bfd_keyed_auth_new` and
+ * not double-freed.
+ */
 int32_t lr_bfd_session_set_keyed_auth(lr_bfd_session_t s, lr_bfd_keyed_auth_t auth);
 
 uint8_t lr_bfd_session_keyed_auth_present(lr_bfd_session_t s);
@@ -10021,9 +10036,11 @@ int32_t lr_bgp_cap_encode_set(const lr_bgp_capability_t *caps,
  * Free the array with [`lr_bgp_cap_array_free`] (which frees each
  * capability handle inside, then the array itself).
  *
- * Returns 0 on success, `LR_ERR_NULL` (-1) on null pointers, or
- * `LR_ERR_PANIC` (-4) on a panic. A truncated trailing capability is
- * silently dropped (matching the Rust `decode_set` behavior).
+ * Returns 0 on success, `LR_ERR_NULL` (-1) on null pointers,
+ * `LR_ERR_CODEC` (-5) when the capability chain is malformed (a
+ * capability header or value overruns the buffer — the same input
+ * the FSM rejects the session for), or `LR_ERR_PANIC` (-4) on a
+ * panic.
  *
  * # Safety
  * `data` must point to `len` readable bytes. `out_caps` and
@@ -16596,6 +16613,18 @@ uint8_t lr_ospf_retransmit_contains(lr_ospf_retransmit_t r,
                                     uint32_t ls_id,
                                     uint32_t adv_router);
 
+/**
+ * Record an LSA as flooded at `now_ms` (RFC 2328 §13.5 step 5). The
+ * `lsa` handle is *consumed* — the boxed LSA is moved into the list,
+ * so the caller must NOT call `lr_ospf_lsa_free` on the same handle
+ * afterwards. Returns 0 on success, `LR_ERR_NULL` (-1) on a NULL
+ * list or LSA handle.
+ *
+ * # Safety
+ * `r` must be a valid `lr_ospf_retransmit_t` handle. `lsa` (when
+ * non-NULL) must have been produced by an `lr_ospf_lsa_*`
+ * constructor and not double-freed.
+ */
 int32_t lr_ospf_retransmit_record_flood(lr_ospf_retransmit_t r,
                                         lr_ospf_lsa_box_t lsa,
                                         uint64_t now_ms);

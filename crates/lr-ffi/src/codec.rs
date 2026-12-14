@@ -682,16 +682,22 @@ pub unsafe extern "C" fn lr_bgp_message_open_my_as(
             // RFC 6793 §7: when AS_TRANS (23456) is announced in the
             // 16-bit field, the real 4-byte AS lives in the
             // Four-Octet-AS capability (param type 2, cap code 65).
-            // `decode_set` parses the capability value as 4 BE bytes.
+            // `decode_set` parses the capability value as 4 BE bytes;
+            // a malformed chain leaves the 2-byte field in place —
+            // the accessor reports what the OPEN says, it does not
+            // gate the session (the FSM rejects such an OPEN before
+            // an embedder could ask for its peer AS).
             let mut asn = o.my_as.as_u32();
             if o.uses_as_trans() {
                 for p in &o.params {
                     if p.param_type != lr_bgp::message::OpenParam::PARAM_TYPE_CAPABILITY {
                         continue;
                     }
-                    for cap in lr_bgp::capabilities::Capability::decode_set(&p.value) {
-                        if let Some(real) = cap.as_four_octet() {
-                            asn = real;
+                    if let Ok(caps) = lr_bgp::capabilities::Capability::decode_set(&p.value) {
+                        for cap in caps {
+                            if let Some(real) = cap.as_four_octet() {
+                                asn = real;
+                            }
                         }
                     }
                 }

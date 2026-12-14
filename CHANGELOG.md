@@ -48,6 +48,75 @@ report a silent `ok re-evaluated=0` for a handle that does not exist.
 `./daemon.lr` or `/etc/lr-daemon/daemon.lr`, then the compiled
 default — a config-driven install needs no flag on either end.
 
+### Fixed — BGP session registration reads the BFD liveness once
+(issues #101, #192)
+
+Registration seeded the router's BFD state and the reactor's sweep
+baseline with two independent reads of the shared liveness flags. A
+transition landing between the reads seeded the router one state while
+the baseline recorded the other, so every later sweep compared against
+a state the router never received — the transition was never
+delivered, and an Established session survived a dead probe until the
+hold timer expired (the fast-fail loss #192 tracks; every reconnect
+re-rolled the window, and the BFD bring-up flip lands exactly where a
+slow runner re-registers after a first-dial failure). Registration
+now snapshots the liveness once and feeds the same value to the router
+and the baseline.
+
+### Fixed — a malformed OPEN capability chain refuses the session
+(issue #101)
+
+`Capability::decode_set` stopped at the first capability whose
+declared length overran the optional parameter's value, silently
+dropping that capability and every one behind it — a corrupt
+Four-Octet-AS length downgraded the session to 2-byte AS_PATH
+instead of refusing the peer (RFC 6793 §4.2.2), and one bad length
+could hide any later capability. Both references reject the same
+input (FRR `bgp_capability_parse`, BIRD `bgp_read_capabilities`
+answer an Open Message Error NOTIFICATION with subcode 0): the
+decoder now returns a `CapabilityDecodeError` for a truncated header
+or an overrun value, the FSM sends the code-2/subcode-0 NOTIFICATION
+and closes, and `lr_bgp_cap_decode_set` surfaces `LR_ERR_CODEC`
+instead of dropping the tail.
+
+### Fixed — consumed FFI handles detach instead of double-freeing
+(issue #101)
+
+`lr_bfd_session_set_keyed_auth` moves the caller's
+`lr_bfd_keyed_auth_t` box into the session, and several factory and
+clone entry points (`lr_ldp_engine_new`, `lr_safety_net_with_local_addr`,
+`lr_roa_table_builder_build`, `lr_mpls_label_stack_into_vec`, the
+`with_ttl`/`with_tc` clones) move their first handle — but two of
+them carried no ownership prose, and the generated Go and Python
+wrappers left the caller's pointer armed: the runtime finalizer (Go)
+or the RAII `close()`/`__del__` (Python) then freed the C-side
+handle a second time, a heap-corruption class bug that only fired at
+collection time. The undocumented consumers are documented (the
+header regenerates from those docs), and the Go, Python and C++
+generators carry the same consumed-handle tables the C++ generator
+already had for receiver consumption: a consumed argument passes
+through a nil-safe local and detaches after the success check, a
+consumed receiver or factory input detaches right after the call.
+The regenerated wrappers now report themselves closed after such a
+call and the finalizer path is a no-op.
+
+### Fixed — the LDP dial, the BMP accept loop and the RTR write no
+longer block (issue #101)
+
+Three daemon surfaces still ran the blocking shapes the async-I/O
+conversion retired elsewhere, and each stalled real work: the LDP
+engine dialled a peer's transport address with a blocking 5 s connect
+on the engine loop itself, so every other peer's Hellos and
+keepalives waited out the dial (the active open now runs on a helper
+thread and the loop adopts completed sockets from a channel); the BMP
+collector accepted stations with the poll-and-sleep loop the accept
+reactor retired for the API and metrics listeners (the collector now
+runs the same mio-driven accept loop on its own thread, with the main
+thread keeping the signal-dispatch cadence); and the RPKI-RTR client
+set a read timeout but no write timeout, so a cache that stopped
+reading parked `write_all` indefinitely on the client thread (the
+write side now carries its own 5 s bound).
+
 ### Fixed — a pending shutdown signal cannot be overwritten by a
 reload (issue #101)
 

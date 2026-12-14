@@ -1172,7 +1172,27 @@ impl BgpPeer {
         let mut caps: Vec<Capability> = Vec::new();
         for p in &open.params {
             if p.param_type == crate::message::open::OpenParam::PARAM_TYPE_CAPABILITY {
-                caps.extend(Capability::decode_set(&p.value));
+                // A capability chain whose declared lengths overrun the
+                // parameter's value is a malformed OPEN (RFC 4271 §6.2)
+                // — both references reject the session on it (FRR
+                // `bgp_capability_parse` answers an Open Message Error
+                // NOTIFICATION; BIRD `bgp_read_capabilities` treats a
+                // bad capability as a protocol error). Tolerating it
+                // truncated the chain at the corrupt TLV, silently
+                // hiding that capability and every one behind it — a
+                // corrupt Four-Octet-AS length downgraded the session
+                // to 2-byte AS_PATH (RFC 6793 §4.2.2).
+                match Capability::decode_set(&p.value) {
+                    Ok(decoded) => caps.extend(decoded),
+                    Err(_) => {
+                        // Subcode 0 (unspecific): no registered
+                        // subcode names a malformed capability chain;
+                        // FRR sends the same shape for it
+                        // (`BGP_NOTIFY_OPEN_MALFORMED_ATTR`).
+                        self.enqueue_notification(BgpErrorCode::Open, 0);
+                        return (BgpState::Idle, vec![BgpAction::Close]);
+                    }
+                }
             } else {
                 // RFC 4271 §6.2: an Optional Parameter this speaker does
                 // not recognize is an error, not something to drop on the

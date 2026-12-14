@@ -44,6 +44,7 @@ fn open_capabilities(open: &[u8]) -> Vec<lr_bgp::capabilities::Capability> {
     let params = &open[29..29 + opt_len];
     assert_eq!(params[0], 2, "capability parameter");
     lr_bgp::capabilities::Capability::decode_set(&params[2..2 + params[1] as usize])
+        .expect("the FSM's own OPEN carries a well-formed chain")
 }
 
 /// Both sides advertise strict-mode but BFD is Down: the handshake

@@ -259,7 +259,12 @@ LDP (RFC 5036) uses two transports, and one loop drives both:
 2. **Sessions.** When a Hello adjacency comes up, the loop dials the
    active role or accepts the passive one, and hands the connection to
    `lr_ldp::LdpEngine`, which runs the session FSM, the label binding
-   advertisements and the FEC-to-label mapping.
+   advertisements and the FEC-to-label mapping. The active dial (the
+   §2.5.2 transport-address open) runs on a `lr-ldp-dial` helper
+   thread — its 5 s connect timeout must not stall the loop, which
+   serves every peer's Hellos and keepalives on the same 100 ms pass;
+   the loop adopts the completed socket from a channel on its next
+   pass and dials a given peer at most once at a time.
 
 The engine hands the loop each session's outbound PDUs as bytes. The
 loop appends them to that session's queue (`Conn` in
@@ -278,10 +283,14 @@ On Linux the daemon installs the resulting MPLS LSPs through the same
 ## The BMP collector run path
 
 `--protocol bmp` flips the daemon into BMP collector mode. It accepts
-TCP connections on `--listen`, parses the RFC 7854 header, common
-preamble and per-message body, and stores the resulting `BmpMessage`s.
-It is the reverse of the BGP run path's BMP sender, and `lr-bmp` covers
-both sides.
+TCP connections on `--listen` through the same mio-driven accept
+reactor the metrics endpoint runs (`accept_reactor::tcp_accept_loop`
+on a `lr-bmp-accept` thread; the main thread keeps the signal-dispatch
+cadence), parses the RFC 7854 header, common preamble and
+per-message body, and stores the resulting `BmpMessage`s. Each
+station is served by its own `lr-bmp-station` thread with a
+bounded read timeout. It is the reverse of the BGP run path's BMP
+sender, and `lr-bmp` covers both sides.
 
 ## The parity harness
 

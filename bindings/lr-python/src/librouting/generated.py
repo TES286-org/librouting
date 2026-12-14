@@ -1010,10 +1010,13 @@ class BfdSession:
         return self._ptr
 
     def set_keyed_auth(self, auth):
-        """Low-level wrapper for ``lr_bfd_session_set_keyed_auth``. See ``include/lr_ffi.h``."""
-        rc = _lib.lr_bfd_session_set_keyed_auth(self._ptr, auth)
+        """Low-level wrapper for ``lr_bfd_session_set_keyed_auth``. See ``include/lr_ffi.h``. The ``auth`` handle is consumed on success — a wrapper object passed here is detached, do not close or reuse it."""
+        _auth_ptr = getattr(auth, "_ptr", auth)
+        rc = _lib.lr_bfd_session_set_keyed_auth(self._ptr, _auth_ptr)
         if rc < 0:
             raise LrError(last_error())
+        if hasattr(auth, "_ptr"):
+            auth._ptr = ffi.NULL
         return rc
 
     def keyed_auth_present(self):
@@ -3566,6 +3569,7 @@ class MplsLabelStack:
     def into_vec(self, out):
         """Low-level wrapper for ``lr_mpls_label_stack_into_vec``. See ``include/lr_ffi.h``."""
         rc = _lib.lr_mpls_label_stack_into_vec(self._ptr, out)
+        self._ptr = ffi.NULL  # the C ABI consumed this handle
         if rc < 0:
             raise LrError(last_error())
         return rc
@@ -3682,6 +3686,7 @@ class MplsLabel:
     def with_tc(self, tc):
         """Low-level wrapper for ``lr_mpls_label_with_tc``. See ``include/lr_ffi.h``."""
         p = _lib.lr_mpls_label_with_tc(self._ptr, tc)
+        self._ptr = ffi.NULL  # the C ABI consumed this handle
         if not p:
             raise LrError(last_error())
         return MplsLabel.__wrap__(p)
@@ -3689,6 +3694,7 @@ class MplsLabel:
     def with_ttl(self, ttl):
         """Low-level wrapper for ``lr_mpls_label_with_ttl``. See ``include/lr_ffi.h``."""
         p = _lib.lr_mpls_label_with_ttl(self._ptr, ttl)
+        self._ptr = ffi.NULL  # the C ABI consumed this handle
         if not p:
             raise LrError(last_error())
         return MplsLabel.__wrap__(p)
@@ -5699,6 +5705,7 @@ class RoaTableBuilder:
     def build(self):
         """Low-level wrapper for ``lr_roa_table_builder_build``. See ``include/lr_ffi.h``."""
         p = _lib.lr_roa_table_builder_build(self._ptr)
+        self._ptr = ffi.NULL  # the C ABI consumed this handle
         if not p:
             raise LrError(last_error())
         return RoaTable.__wrap__(p)
@@ -5958,6 +5965,7 @@ class SafetyNet:
     def with_local_addr(self, addr_v4, addr_v6):
         """Low-level wrapper for ``lr_safety_net_with_local_addr``. See ``include/lr_ffi.h``."""
         p = _lib.lr_safety_net_with_local_addr(self._ptr, addr_v4, addr_v6)
+        self._ptr = ffi.NULL  # the C ABI consumed this handle
         if not p:
             raise LrError(last_error())
         return SafetyNet.__wrap__(p)

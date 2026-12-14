@@ -76,10 +76,11 @@
 use crate::Component;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream, UdpSocket};
+use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::process::ExitCode;
 use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
@@ -603,6 +604,22 @@ struct LdpDaemon {
     /// expired — the session and adjacency hold timers fire on the
     /// same silence, and the backstop must not race them.
     peers_dataplane: HashMap<LdpId, IpAddr>,
+    /// Peers with an active-open dial (RFC 5036 §2.5.2) still in
+    /// flight. The blocking `TcpStream::connect_timeout` runs on a
+    /// helper thread so the engine loop keeps serving Hellos,
+    /// keepalives and inbound sessions while a dial waits out its
+    /// 5 s connect timeout — a synchronous dial stalled every LDP
+    /// session on the speaker, not just the one it targeted. A
+    /// second `EstablishTransport` for a peer already dialing is
+    /// ignored: the in-flight dial's result drives the next state
+    /// either way (a connected session, or `on_connect_failed` and
+    /// the next Hello retries).
+    dialing: BTreeSet<LdpId>,
+    /// Completed dials, handed back by the helper threads and
+    /// drained once per pump iteration.
+    dial_results: mpsc::Receiver<(LdpId, SocketAddr, std::io::Result<TcpStream>)>,
+    /// The dial-result sender the helper threads hold.
+    dial_tx: mpsc::Sender<(LdpId, SocketAddr, std::io::Result<TcpStream>)>,
 }
 
 /// Entry point from `daemon.rs`.
@@ -1067,6 +1084,9 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
         None
     };
 
+    // The dial channel: helper threads hand completed active opens
+    // back to the engine loop (drained once per pump iteration).
+    let (dial_tx, dial_results) = mpsc::channel();
     let mut daemon = LdpDaemon {
         engine,
         udp_tx,
@@ -1083,6 +1103,9 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
         peer_ports,
         counters,
         port,
+        dialing: BTreeSet::new(),
+        dial_results,
+        dial_tx,
         #[cfg(target_os = "linux")]
         mpls,
         #[cfg(target_os = "linux")]
@@ -1264,6 +1287,7 @@ impl LdpDaemon {
         // new binds, not the stale ones, and a withdrawal that fires
         // against an old label matches the engine's current state.
         self.drain_rebinds();
+        self.drain_dials(now);
         self.pump_udp(now);
         self.pump_tcp(now);
         self.pump_link_hellos(now_ms);
@@ -1645,7 +1669,7 @@ impl LdpDaemon {
                     transport_addr,
                 } => {
                     self.peers_transport.insert(peer_id, transport_addr);
-                    self.connect_peer(now, peer_id, transport_addr);
+                    self.spawn_dial(peer_id, transport_addr);
                 }
                 EngineEvent::SessionUp {
                     peer_id, params, ..
@@ -1921,61 +1945,94 @@ impl LdpDaemon {
     }
 
     /// Active role: open the TCP session transport to the peer's
-    /// advertised transport address (§2.5.2). Failures return the peer
-    /// to the engine so the next Hello retries.
-    fn connect_peer(&mut self, now: Instant, peer_id: LdpId, transport_addr: IpAddr) {
+    /// advertised transport address (§2.5.2). The blocking connect
+    /// runs on a helper thread (`lr-ldp-dial`) — the 5 s connect
+    /// timeout must not stall the engine loop, which serves every
+    /// other peer's Hellos and keepalives on the same 100 ms pass. A
+    /// duplicate request for a peer already dialing is ignored (the
+    /// in-flight dial drives the next state either way); a failed
+    /// dial returns the peer to the engine so the next Hello
+    /// retries.
+    fn spawn_dial(&mut self, peer_id: LdpId, transport_addr: IpAddr) {
+        if !self.dialing.insert(peer_id) {
+            return;
+        }
         let std_addr = crate::to_std_ip(transport_addr);
         let port = self
             .peer_ports
             .get(&transport_addr)
             .copied()
             .unwrap_or(self.port);
-        match TcpStream::connect_timeout(
-            &std::net::SocketAddr::from((std_addr, port)),
-            Duration::from_secs(5),
-        ) {
-            Ok(stream) => {
-                let _ = stream.set_nonblocking(true);
-                // RFC 7552 §9: an active IPv6 session connect sends
-                // with the GTSM hop limit (the SYN must pass the
-                // peer's receive-side check, and FRR's listener is
-                // min-hop-count 255 by default over IPv6).
-                if matches!(transport_addr, IpAddr::V6(_)) {
-                    let sock = Socket::from(stream);
-                    set_v6_session_hops(&sock);
-                    let s = TcpStream::from(sock);
-                    let _ = s.set_nonblocking(true);
-                    let conn = self.next_conn;
-                    self.next_conn += 1;
-                    self.conns.insert(conn, Conn::new(s));
-                    self.engine.on_connected(now, conn, peer_id);
-                    log_info!(
-                        Component::Ldp,
-                        "connected to {} for peer {}",
-                        std_addr,
-                        peer_id
-                    );
-                    return;
-                }
-                let conn = self.next_conn;
-                self.next_conn += 1;
-                self.conns.insert(conn, Conn::new(stream));
-                self.engine.on_connected(now, conn, peer_id);
-                log_info!(
-                    Component::Ldp,
-                    "connected to {} for peer {}",
-                    std_addr,
-                    peer_id
-                );
-            }
-            Err(e) => {
+        let addr = std::net::SocketAddr::from((std_addr, port));
+        let tx = self.dial_tx.clone();
+        std::thread::Builder::new()
+            .name("lr-ldp-dial".to_string())
+            .spawn(move || {
+                let result = TcpStream::connect_timeout(&addr, Duration::from_secs(5));
+                // A send failure means the engine loop (and the
+                // daemon) is gone; dropping the socket closes the
+                // fresh connection, which is the only correct end.
+                let _ = tx.send((peer_id, addr, result));
+            })
+            .map(|_| ())
+            .unwrap_or_else(|e| {
+                // The dial never left the ground: restore the peer's
+                // retry state instead of leaving it stuck in the
+                // dialing set until shutdown.
                 log_error!(
                     Component::Ldp,
-                    "connect to {} failed: {} (will retry)",
-                    std_addr,
-                    e
+                    "dial thread to {addr} for peer {peer_id} could not start: {e}"
                 );
+                self.dialing.remove(&peer_id);
                 self.engine.on_connect_failed(peer_id);
+            });
+    }
+
+    /// Adopt a dial the helper thread completed: hand the stream to
+    /// the engine exactly as the synchronous path did.
+    fn finish_dial(&mut self, now: Instant, peer_id: LdpId, addr: SocketAddr, stream: TcpStream) {
+        let _ = stream.set_nonblocking(true);
+        // RFC 7552 §9: an active IPv6 session connect sends with the
+        // GTSM hop limit (the SYN must pass the peer's receive-side
+        // check, and FRR's listener is min-hop-count 255 by default
+        // over IPv6).
+        let stream = if addr.is_ipv6() {
+            let sock = Socket::from(stream);
+            set_v6_session_hops(&sock);
+            TcpStream::from(sock)
+        } else {
+            stream
+        };
+        let _ = stream.set_nonblocking(true);
+        let conn = self.next_conn;
+        self.next_conn += 1;
+        self.conns.insert(conn, Conn::new(stream));
+        self.engine.on_connected(now, conn, peer_id);
+        log_info!(
+            Component::Ldp,
+            "connected to {} for peer {}",
+            addr.ip(),
+            peer_id
+        );
+    }
+
+    /// Drain the dial-result channel: one completed active open per
+    /// iteration (success adopts the stream, failure returns the
+    /// peer to the engine for the next Hello's retry).
+    fn drain_dials(&mut self, now: Instant) {
+        while let Ok((peer_id, addr, result)) = self.dial_results.try_recv() {
+            self.dialing.remove(&peer_id);
+            match result {
+                Ok(stream) => self.finish_dial(now, peer_id, addr, stream),
+                Err(e) => {
+                    log_error!(
+                        Component::Ldp,
+                        "connect to {} failed: {} (will retry)",
+                        addr.ip(),
+                        e
+                    );
+                    self.engine.on_connect_failed(peer_id);
+                }
             }
         }
     }

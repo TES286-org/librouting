@@ -251,3 +251,70 @@ def test_every_no_constructor_class_is_importable():
     inst = cls.__wrap__(ffi.NULL)
     assert inst.ptr == ffi.NULL
     inst.__del__()  # safe on NULL
+
+
+
+
+# ---- consumed-handle detachment ----
+#
+# lr_bfd_session_set_keyed_auth moves the BfdKeyedAuth box into the
+# session (the wrapper passed as the argument must detach) and
+# lr_safety_net_with_local_addr moves the SafetyNet into a fresh box
+# (the receiver must detach). Without the detach, the RAII
+# close()/__del__ path frees the C-side handle a second time.
+
+def test_bfd_session_set_keyed_auth_detaches_the_auth_wrapper():
+    import librouting
+    from librouting._ffi import get_lib
+
+    lib = get_lib()
+    cfg_ptr = lib.lr_bfd_config_new(3, 1_000_000, 1_000_000, 0, 0)
+    assert cfg_ptr
+    try:
+        sess_ptr = lib.lr_bfd_session_new(cfg_ptr, 42)
+        assert sess_ptr
+        session = gen.BfdSession.__wrap__(sess_ptr)
+        try:
+            # The natural usage: a hand-written BfdKeyedAuth wrapper
+            # handed to the generated session method.
+            auth = librouting.BfdKeyedAuth.new(
+                librouting.AUTH_ALGO_KEYED_MD5, 7, b"0123456789abcdef"
+            )
+            rc = session.set_keyed_auth(auth)
+            assert rc == 0
+            assert session.keyed_auth_present() == 1
+            assert auth._ptr == ffi.NULL, (
+                "the wrapper must detach its pointer — the C ABI "
+                "consumed the handle"
+            )
+            # The close()/__del__ path: a no-op on a detached handle.
+            auth.close()
+            auth.close()
+            # A raw NULL pointer still clears the auth.
+            rc = session.set_keyed_auth(ffi.NULL)
+            assert rc == 0
+            assert session.keyed_auth_present() == 0
+        finally:
+            session.free()
+    finally:
+        lib.lr_bfd_config_free(cfg_ptr)
+
+
+def test_safety_net_with_local_addr_detaches_the_receiver():
+    sn = gen.SafetyNet.new(64512)
+    try:
+        addr = ffi.new("uint8_t[]", bytes([192, 0, 2, 1]))
+        fresh = sn.with_local_addr(addr, ffi.NULL)
+        try:
+            assert fresh.ptr != ffi.NULL
+        finally:
+            fresh.free()
+        assert sn._ptr == ffi.NULL, (
+            "the receiver must detach its pointer — the C ABI "
+            "consumed the handle"
+        )
+        # The close()/__del__ path: a no-op on a detached handle.
+        sn.free()
+        sn.free()
+    finally:
+        sn.free()
