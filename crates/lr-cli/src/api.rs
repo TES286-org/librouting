@@ -162,73 +162,111 @@ mod imp {
     /// collide (the test harness drives several in parallel).
     static STAGING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
+    /// `sockaddr_un::sun_path` capacity: 108 octets on Linux, 104 on
+    /// the BSD lineage (xnu's `bsd/sys/un.h`, FreeBSD's `sys/un.h`).
+    /// `bind` itself refuses a path at or past the limit ("path must
+    /// be shorter than SUN_LEN"), so the staging decision reads the
+    /// same bound up front.
+    #[cfg(unix)]
+    const SUN_PATH_LEN: usize = if cfg!(target_os = "linux") { 108 } else { 104 };
+
     /// Bind the API socket so the configured path never exists with a
-    /// mode looser than 0600: bind on a per-process staging name in
-    /// the same directory, `chmod 0600` the staging socket with the
-    /// result checked, then publish it onto the configured path with
-    /// an atomic `rename`. The staging name exists with the default
-    /// umask for a few instructions — a socket an attacker cannot
-    /// name is not the exposure the mode gate exists to close, and
-    /// the peer-credential gate covers any connection queued against
-    /// it in the window anyway (the accept loop starts after the
-    /// rename, and the first thing it does is check the credential).
+    /// mode looser than 0600: bind on a staging name in the same
+    /// directory, `chmod 0600` the staging socket with the result
+    /// checked, then publish it onto the configured path with an
+    /// atomic `rename`. The staging name exists with the default umask
+    /// for a few instructions — a socket an attacker cannot name is
+    /// not the exposure the mode gate exists to close, and the
+    /// peer-credential gate covers any connection queued against it
+    /// in the window anyway (the accept loop starts after the rename,
+    /// and the first thing it does is check the credential).
     ///
     /// The umask dance (tighten, bind, restore) would avoid the
     /// staging name entirely, but the umask is process-global with no
     /// thread-local override: in a threaded process a directory
-    /// another thread creates inside the window inherits the tightened
-    /// mask and loses its execute bit — unusable for its own creator
-    /// (the coverage harness runs every test as a thread of one
-    /// process and hit exactly that). The staging bind pays the same
-    /// guarantee without touching anything shared.
+    /// another thread creates inside the window inherits the
+    /// tightened mask and loses its execute bit — unusable for its
+    /// own creator (the coverage harness runs every test as a thread
+    /// of one process and hit exactly that). The staging bind pays
+    /// the same guarantee without touching anything shared.
+    ///
+    /// The staging name is a short fixed basename in the configured
+    /// path's directory, never the configured path plus a suffix: the
+    /// configured path can sit near the `sun_path` limit itself, and
+    /// a suffix would push the staging name past it (the macOS leg
+    /// refused exactly that). When even the short staging name does
+    /// not fit — a directory so deep only the configured basename
+    /// could — the bind falls back to the configured path directly
+    /// with the checked chmod, and the residual bind-to-chmod window
+    /// is the price of a path that long.
     fn bind_owner_only(path: &str) -> Result<UnixListener, String> {
         let staging = {
             let n = STAGING.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let name = format!("{path}.{}.{}.staging", std::process::id(), n);
-            if name.len() >= std::ffi::c_char::MAX as usize {
-                // A path at the length limit cannot grow a suffix
-                // (the staging name would be another node entirely,
-                // or truncate into a different path). Refuse rather
-                // than bind somewhere the daemon will not clean up.
-                return Err(format!("api socket {path}: too long to stage a safe bind"));
-            }
+            let basename = format!(".lr-api.{}.{}.staging", std::process::id(), n);
+            std::path::Path::new(path)
+                .parent()
+                .unwrap_or_else(|| std::path::Path::new(""))
+                .join(basename)
+                .to_string_lossy()
+                .into_owned()
+        };
+        if staging.len() < SUN_PATH_LEN {
             // A leftover staging name from an earlier run of this pid:
             // a stale socket is removable, anything else is not ours
             // to unlink.
-            if let Ok(md) = std::fs::metadata(&name) {
+            if let Ok(md) = std::fs::metadata(&staging) {
                 if !md.file_type().is_socket() {
                     return Err(format!(
-                        "api socket staging {name}: exists and is not a socket file"
+                        "api socket staging {staging}: exists and is not a socket file"
                     ));
                 }
-                std::fs::remove_file(&name)
-                    .map_err(|e| format!("stale api socket staging {name}: {e}"))?;
+                std::fs::remove_file(&staging)
+                    .map_err(|e| format!("stale api socket staging {staging}: {e}"))?;
             }
-            name
-        };
-        let listener = match UnixListener::bind(&staging) {
-            Ok(l) => l,
-            Err(e) => return Err(format!("bind {staging}: {e}")),
-        };
-        let mode = {
-            let Ok(c) = std::ffi::CString::new(staging.as_str()) else {
-                let _ = std::fs::remove_file(&staging);
-                return Err(format!("api socket {staging}: not a valid path"));
+            let listener = match UnixListener::bind(&staging) {
+                Ok(l) => l,
+                Err(e) => return Err(format!("bind {staging}: {e}")),
             };
-            unsafe { chmod(c.as_ptr(), 0o600) }
-        };
-        if mode != 0 {
-            let _ = std::fs::remove_file(&staging);
-            return Err(format!(
-                "chmod 0600 {staging}: {}",
-                std::io::Error::last_os_error()
-            ));
+            let mode = {
+                let Ok(c) = std::ffi::CString::new(staging.as_str()) else {
+                    let _ = std::fs::remove_file(&staging);
+                    return Err(format!("api socket {staging}: not a valid path"));
+                };
+                unsafe { chmod(c.as_ptr(), 0o600) }
+            };
+            if mode != 0 {
+                let _ = std::fs::remove_file(&staging);
+                return Err(format!(
+                    "chmod 0600 {staging}: {}",
+                    std::io::Error::last_os_error()
+                ));
+            }
+            if let Err(e) = std::fs::rename(&staging, path) {
+                let _ = std::fs::remove_file(&staging);
+                return Err(format!("publish {staging} -> {path}: {e}"));
+            }
+            Ok(listener)
+        } else {
+            // The directory cannot host the staging name; bind at the
+            // configured path directly and let the checked chmod be
+            // the whole story.
+            let listener = UnixListener::bind(path).map_err(|e| format!("bind {path}: {e}"))?;
+            let mode = {
+                let Ok(c) = std::ffi::CString::new(path) else {
+                    let _ = std::fs::remove_file(path);
+                    return Err(format!("api socket {path}: not a valid path"));
+                };
+                unsafe { chmod(c.as_ptr(), 0o600) }
+            };
+            if mode != 0 {
+                let _ = std::fs::remove_file(path);
+                return Err(format!(
+                    "chmod 0600 {path}: {}",
+                    std::io::Error::last_os_error()
+                ));
+            }
+            Ok(listener)
         }
-        if let Err(e) = std::fs::rename(&staging, path) {
-            let _ = std::fs::remove_file(&staging);
-            return Err(format!("publish {staging} -> {path}: {e}"));
-        }
-        Ok(listener)
     }
 
     /// Bind the API socket at `path`, refusing the unsafe shortcuts
@@ -1763,6 +1801,85 @@ mod imp {
             assert!(body.contains("version test"), "served: {body}");
 
             let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        /// A configured path near the `sun_path` limit still binds:
+        /// the staging name is a short fixed basename in the same
+        /// directory, not the configured path plus a suffix — a
+        /// suffix would push the staging name past the limit and the
+        /// bind would refuse ("path must be shorter than SUN_LEN"),
+        /// which is exactly what the macOS leg of the first revision
+        /// hit.
+        #[test]
+        fn api_socket_binds_at_a_path_near_the_sun_path_limit() {
+            use std::os::unix::fs::PermissionsExt as _;
+            let dir = std::env::temp_dir().join(format!("lr-api-test-deep-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            // A socket name that puts the configured path a couple of
+            // octets under the limit: no room for any suffix.
+            let room = SUN_PATH_LEN - 2 - dir.to_string_lossy().len();
+            assert!(room > 8, "the temp dir leaves room for the test");
+            let name: String = "a".repeat(room);
+            let path = dir.join(&name);
+            let path_str = path.to_str().unwrap().to_string();
+
+            let (listener, owner) = bind_api_socket(&path_str).expect("the deep path binds");
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600,
+                "the deep path is published owner-only"
+            );
+            let conn = UnixStream::connect(&path_str).expect("the owner connects");
+            assert!(owner_peer(&conn, owner));
+
+            drop(conn);
+            drop(listener);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        /// A directory so deep that even the short staging name does
+        /// not fit falls back to binding the configured path directly
+        /// with the checked chmod — the daemon starts on a
+        /// sun_path-length path instead of refusing.
+        #[test]
+        fn api_socket_falls_back_to_a_direct_bind_in_a_too_deep_directory() {
+            use std::os::unix::fs::PermissionsExt as _;
+            let base =
+                std::env::temp_dir().join(format!("lr-api-test-deeper-{}", std::process::id()));
+            // Build a directory path deep enough that dir + the short
+            // staging basename crosses the limit, while dir + a short
+            // socket name stays under it.
+            let mut dir = base.clone();
+            let mut guard = 0;
+            // The staging basename is roughly 25 octets; deepen until
+            // it no longer fits, then confirm a short socket name in
+            // that directory still does.
+            while dir.to_string_lossy().len() + 25 < SUN_PATH_LEN {
+                dir = dir.join("dddddddddd");
+                guard += 1;
+                assert!(guard < 64, "the loop terminates");
+            }
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join("s.sock");
+            let path_str = path.to_str().unwrap().to_string();
+            assert!(path_str.len() < SUN_PATH_LEN, "the configured path fits");
+            assert!(
+                dir.to_string_lossy().len() + 25 >= SUN_PATH_LEN,
+                "the staging name is the thing that does not fit"
+            );
+
+            let (listener, owner) = bind_api_socket(&path_str).expect("the deep path binds");
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600,
+                "the fallback chmod is checked"
+            );
+            let conn = UnixStream::connect(&path_str).expect("the owner connects");
+            assert!(owner_peer(&conn, owner));
+
+            drop(conn);
+            drop(listener);
+            let _ = std::fs::remove_dir_all(&base);
         }
 
         /// The peer-credential gate compares the kernel-supplied peer
