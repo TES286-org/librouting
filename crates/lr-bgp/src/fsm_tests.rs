@@ -4537,3 +4537,46 @@ fn otc_without_a_role_passes_through() {
     let pa = crate::path::PathAttributes::from(installed.attributes.clone());
     assert_eq!(pa.otc(), Some(crate::role::otc::Otc(64513)));
 }
+
+/// RFC 5492 §3 bounds every capability's value at what its one-octet
+/// length field can name. The OPEN builder encodes the advertised set
+/// through `try_encode_set` and refuses the session when a capability
+/// cannot be carried: sending the OPEN without it would bring the
+/// session up silently missing the feature the operator configured.
+/// The one in-configuration shape that overflows is an ORF set with
+/// more types than a single value can carry (4 header octets + 2 per
+/// type — 127 types cross the 255-octet ceiling).
+#[test]
+fn open_refuses_a_session_whose_capability_cannot_be_carried() {
+    let types: Vec<(u8, u8)> = (0..127u16).map(|i| (i as u8, 3)).collect();
+    let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    cfg.default_ipv4_unicast = true;
+    cfg.orf = vec![(1, 1, types)];
+    let mut a = BgpPeer::new(cfg);
+    a.step(BgpEvent::ManualStart);
+    let actions = a.step(BgpEvent::TransportOpen);
+    assert_eq!(
+        a.state(),
+        BgpState::Idle,
+        "the session refuses to enter OpenSent"
+    );
+    assert!(
+        actions.iter().any(|a2| matches!(a2, BgpAction::Close)),
+        "Close action emitted"
+    );
+    let out = a.drain_outgoing();
+    assert_eq!(out[18], 3, "NOTIFICATION");
+    assert_eq!(out[19], BgpErrorCode::Cease as u8, "code 6 — Cease");
+    assert_eq!(
+        out[20],
+        BgpCeaseSubcode::OtherConfigurationChange as u8,
+        "subcode 6 — other configuration change"
+    );
+    // The Data field names the capability that cannot be carried.
+    let data = String::from_utf8_lossy(&out[21..]).into_owned();
+    assert!(
+        data.starts_with("capability 3 exceeds"),
+        "names the ORF capability: {data}"
+    );
+    assert!(a.msg_stats.open_sent == 0, "no OPEN was sent");
+}

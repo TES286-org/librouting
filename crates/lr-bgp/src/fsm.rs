@@ -825,7 +825,17 @@ impl BgpPeer {
         }
     }
 
-    fn enqueue_open(&mut self) {
+    /// Build and queue the OPEN this session's configuration
+    /// advertises. Returns `false` when the capability set cannot
+    /// be carried on the wire — a capability whose value exceeds the
+    /// one-octet length of RFC 5492 §3. In that case nothing is sent:
+    /// an OPEN silently missing the capability would bring the
+    /// session up without the feature the operator configured (the
+    /// negotiation would simply never include it), so the failure is
+    /// loud instead — a Cease NOTIFICATION with the diagnostic in
+    /// the Data field, and the caller closes without ever entering
+    /// OpenSent.
+    fn enqueue_open(&mut self) -> bool {
         let mut caps: Vec<Capability> = Vec::new();
         // RFC 4893 / RFC 6793 4-byte AS capability: the local knob
         // (`cfg.asn4`) gates advertisement. The capability value is
@@ -922,7 +932,27 @@ impl BgpPeer {
         if let Some(xp) = self.exchange_plane_for_open() {
             caps.push(xp.capability());
         }
-        let param_value = Capability::encode_set(&caps);
+        let param_value = match Capability::try_encode_set(&caps) {
+            Ok(v) => v,
+            Err(e) => {
+                // A local configuration fault, not a peer fault: the
+                // session refuses to come up rather than negotiate
+                // without the capability (FRR answers its own
+                // oversized-capability the same way — the session
+                // cannot start). The Data field carries the diagnostic
+                // so the operator sees which capability overflowed.
+                self.enqueue_notification_with_data(
+                    BgpErrorCode::Cease,
+                    BgpCeaseSubcode::OtherConfigurationChange as u8,
+                    format!(
+                        "capability {} exceeds the RFC 5492 one-octet length",
+                        e.code.to_u8()
+                    )
+                    .into_bytes(),
+                );
+                return false;
+            }
+        };
         let mut open = Open::new(self.cfg.local_as, self.cfg.hold_time, self.cfg.local_bgp_id);
         open.params.push(crate::message::open::OpenParam {
             param_type: crate::message::open::OpenParam::PARAM_TYPE_CAPABILITY,
@@ -1511,20 +1541,30 @@ impl BgpPeer {
             }
             (BgpState::Connect, BgpEvent::TransportOpen)
             | (BgpState::Active, BgpEvent::TransportOpen) => {
-                self.enqueue_open();
-                // RFC 4271 §8.2.1.5: on entering OpenSent the local
-                // system "sets the HoldTimer to a large value" per
-                // §10.2 (suggested 4 minutes). A peer that never
-                // replies with OPEN cannot strand the session in
-                // OpenSent forever; the HoldTimer firing drives
-                // (OpenSent, TimerHoldExpired) to a HoldTimerExpired
-                // NOTIFICATION (added below). The negotiated value
-                // re-arms HOLD once OPEN arrives.
-                my_actions.push(BgpAction::SetTimer(
-                    timer_ids::HOLD,
-                    TimerSpec::once(OPEN_SENT_HOLD_MS),
-                ));
-                BgpState::OpenSent
+                if !self.enqueue_open() {
+                    // The capability set cannot be carried: the Cease
+                    // with the diagnostic is already queued; close the
+                    // transport and stay out of OpenSent — the session
+                    // never comes up without the capability the
+                    // operator configured.
+                    self.established = false;
+                    my_actions.push(BgpAction::Close);
+                    BgpState::Idle
+                } else {
+                    // RFC 4271 §8.2.1.5: on entering OpenSent the local
+                    // system "sets the HoldTimer to a large value" per
+                    // §10.2 (suggested 4 minutes). A peer that never
+                    // replies with OPEN cannot strand the session in
+                    // OpenSent forever; the HoldTimer firing drives
+                    // (OpenSent, TimerHoldExpired) to a HoldTimerExpired
+                    // NOTIFICATION (added below). The negotiated value
+                    // re-arms HOLD once OPEN arrives.
+                    my_actions.push(BgpAction::SetTimer(
+                        timer_ids::HOLD,
+                        TimerSpec::once(OPEN_SENT_HOLD_MS),
+                    ));
+                    BgpState::OpenSent
+                }
             }
             (BgpState::Connect, BgpEvent::TimerConnectRetry) => BgpState::Active,
             (BgpState::OpenSent, BgpEvent::Message(BgpMessage::Open(_))) => {
