@@ -446,12 +446,17 @@ impl RoaLayerRegistry {
 /// command arrives. The handle stays alive across SIGHUP reloads
 /// (the operator may reconfigure the source list); a `Repoint`
 /// command re-points the source.
+///
+/// A thread-spawn failure (RLIMIT_NPROC, memory pressure) is
+/// reported as `Err` so the caller exits with a diagnostic — the
+/// daemon's release profile aborts on panic, which would turn a
+/// recoverable startup condition into a bare abort.
 pub(crate) fn spawn_roa_loader(
     spec: RoaSourceSpec,
     store: Arc<RoaStore>,
     registry: Arc<Mutex<RoaLayerRegistry>>,
     running: Arc<AtomicBool>,
-) -> RoaLoaderHandle {
+) -> Result<RoaLoaderHandle, String> {
     let key = spec
         .key()
         .unwrap_or_else(|| SourceKey::File(PathBuf::new()));
@@ -499,10 +504,12 @@ pub(crate) fn spawn_roa_loader(
             };
             state.run();
         });
-    if let Err(e) = spawned {
-        panic!("roa-source: cannot spawn loader thread: {e}");
+    match spawned {
+        Ok(_joined) => Ok(handle),
+        Err(e) => Err(format!(
+            "roa-source '{source_str}': cannot spawn loader thread: {e}"
+        )),
     }
-    handle
 }
 
 /// The per-thread state machine.

@@ -91,11 +91,13 @@ impl Attributes {
     /// the filter DSL's `bgp.origin` fast path.
     /// Returns `None` when the tag is absent or the value is not
     /// exactly 1 byte long (the BGP wire format for ORIGIN is always
-    /// 1 byte per RFC 4271 §4.2.1).
+    /// 1 byte per RFC 4271 §4.2.1 — a longer value is malformed and
+    /// read as absent rather than silently truncating to its first
+    /// octet).
     pub fn get_u8(&self, tag: AttrTag) -> Option<u8> {
         let a = self.inner.get(&tag.0)?;
-        let b = a.value.first().copied()?;
-        Some(b)
+        let b: [u8; 1] = a.value.as_slice().try_into().ok()?;
+        Some(b[0])
     }
 
     pub fn remove(&mut self, tag: AttrTag) -> Option<Attribute> {
@@ -112,5 +114,33 @@ impl Attributes {
 
     pub fn len(&self) -> usize {
         self.inner.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn get_u8_reads_only_an_exactly_one_byte_value() {
+        let mut attrs = Attributes::new();
+        attrs.insert(Attribute {
+            tag: AttrTag(11),
+            flags: 0x40,
+            value: vec![2],
+        });
+        assert_eq!(attrs.get_u8(AttrTag(11)), Some(2));
+
+        // A malformed longer value is absent, not silently
+        // truncated to its first octet.
+        attrs.insert(Attribute {
+            tag: AttrTag(12),
+            flags: 0x40,
+            value: vec![1, 2],
+        });
+        assert_eq!(attrs.get_u8(AttrTag(12)), None);
+
+        // An absent tag stays absent.
+        assert_eq!(attrs.get_u8(AttrTag(13)), None);
     }
 }

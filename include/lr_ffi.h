@@ -7190,6 +7190,7 @@ int32_t lr_bfd_session_start(lr_bfd_session_t s,
                              uintptr_t *out_count);
 
 int32_t lr_bfd_session_admin_down(lr_bfd_session_t s,
+                                  uint64_t now_ms,
                                   lr_bfd_session_event_t **out_array,
                                   uintptr_t *out_count);
 

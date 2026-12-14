@@ -2285,7 +2285,9 @@ mod damping_reload_toggle_tests {
             {
                 let mut table = controller.table.lock().unwrap();
                 table.on_withdraw(&prefix, 0);
+                table.on_announce(&prefix, 0);
                 table.on_withdraw(&prefix, 0);
+                table.on_announce(&prefix, 0);
                 assert!(table.on_withdraw(&prefix, 0), "third flap suppresses");
             }
             controller
@@ -2403,7 +2405,9 @@ mod damping_reload_toggle_tests {
             let mut table = controller.table.lock().unwrap();
             let prefix = "203.0.113.0/24".parse().unwrap();
             table.on_withdraw(&prefix, 0);
+            table.on_announce(&prefix, 0);
             table.on_withdraw(&prefix, 0);
+            table.on_announce(&prefix, 0);
             table.on_withdraw(&prefix, 0);
         }
 
@@ -2541,30 +2545,40 @@ mod damping_reload_toggle_tests {
         let prefix = lr_core::addr::Prefix::new_v4([203, 0, 113, 0], 24);
         let key = lr_core::rib::RouteKey::new(prefix, lr_core::nlri::NlriFamily::IPV4_UNICAST);
 
-        // Suppress the prefix through three withdraws run through
-        // the router's hook chain — the chain dispatches
-        // `run_import_withdraw` to every ImportHook, including the
-        // damping hook, which adds `additive_incr` (= 1000) per
-        // withdraw. After three withdraws the FoM is 3000 ≥ the
-        // 2000 suppress threshold, so the prefix is suppressed.
+        // Suppress the prefix through three flaps run through the
+        // router's hook chain — a flap is the reachable →
+        // unreachable transition (RFC 2439 §5), so each withdraw is
+        // paired with the re-announce import pass that runs the
+        // §4.8.3 bookkeeping. After three flaps the FoM is 3000 ≥
+        // the 2000 suppress threshold, so the prefix is suppressed.
         {
             let mut r = router.write().unwrap();
             let origin = lr_core::rib::RouteOrigin { proto: 0, peer: 1 };
-            r.hooks_mut()
-                .run_import_withdraw_with_origin(origin, &key, 0);
-            r.hooks_mut()
-                .run_import_withdraw_with_origin(origin, &key, 0);
-            r.hooks_mut()
-                .run_import_withdraw_with_origin(origin, &key, 0);
+            for _ in 0..3 {
+                r.hooks_mut()
+                    .run_import_withdraw_with_origin(origin, &key, 0);
+                let mut announce = lr_core::rib::Route {
+                    key: key.clone(),
+                    origin: lr_core::rib::RouteOrigin { proto: 0, peer: 1 },
+                    protocol: lr_core::rib::Protocol::Bgp,
+                    preference: lr_core::rib::Preference::new(20, 100),
+                    next_hop: Some("192.0.2.254".parse().unwrap()),
+                    attributes: Default::default(),
+                    age_ms: 0,
+                    path_id: 0,
+                    tag: None,
+                };
+                let _ = r.hooks_mut().run_import(&mut announce);
+            }
         }
         // Sanity: the FoM table records the prefix and marks it
-        // suppressed (the hook chain dispatched the withdraws).
+        // suppressed (the hook chain dispatched the flaps).
         {
             let state = damping_state.lock().unwrap();
             let controller = state.as_ref().expect("controller still present");
             assert!(
                 controller.table.lock().unwrap().is_suppressed(&prefix),
-                "prefix must be suppressed after three withdraws"
+                "prefix must be suppressed after three flaps"
             );
         }
 
@@ -3311,10 +3325,13 @@ mod damping_reuse_reimport_tests {
         let route = held_route(1);
         let key = route.key.clone();
         let origin = RouteOrigin { proto: 0, peer: 1 };
-        // Two withdraw flaps cross the suppress threshold
+        // Two flaps — each withdraw paired with the re-announce
+        // import pass — cross the suppress threshold
         // (2 x 1000 >= 2000) with no decay interval elapsing in
         // between.
         hook.on_withdraw_with_origin(origin, &key, 0);
+        let mut r_announce = held_route(1);
+        let _ = hook.on_import(&mut r_announce);
         hook.on_withdraw_with_origin(origin, &key, 0);
         assert!(
             table.lock().unwrap().is_suppressed(&key.prefix),

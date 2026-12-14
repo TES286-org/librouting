@@ -280,7 +280,8 @@ fn loader_thread_loads_bird_file_at_startup() {
         program: None,
         program_file: None,
     };
-    let handle = spawn_roa_loader(spec, store.clone(), registry, running.clone());
+    let handle =
+        spawn_roa_loader(spec, store.clone(), registry, running.clone()).expect("spawn loader");
     // Wait for the initial load to land.
     for _ in 0..50 {
         if store.len() == 2 {
@@ -323,7 +324,8 @@ fn loader_thread_reloads_when_file_changes() {
         program: None,
         program_file: None,
     };
-    let handle = spawn_roa_loader(spec, store.clone(), registry, running.clone());
+    let handle =
+        spawn_roa_loader(spec, store.clone(), registry, running.clone()).expect("spawn loader");
     // Wait for the initial load.
     for _ in 0..50 {
         if store.len() == 1 {
@@ -367,7 +369,8 @@ fn loader_thread_preserves_previous_snapshot_on_bad_file() {
         program: None,
         program_file: None,
     };
-    let handle = spawn_roa_loader(spec, store.clone(), registry, running.clone());
+    let handle =
+        spawn_roa_loader(spec, store.clone(), registry, running.clone()).expect("spawn loader");
     for _ in 0..50 {
         if store.len() == 1 {
             break;
@@ -420,7 +423,8 @@ fn loader_thread_supports_jq_format() {
         program: Some(r#".roas[] | "roa \(.prefix) max \(.maxLength) as \(.asn);""#.to_string()),
         program_file: None,
     };
-    let handle = spawn_roa_loader(spec, store.clone(), registry, running.clone());
+    let handle =
+        spawn_roa_loader(spec, store.clone(), registry, running.clone()).expect("spawn loader");
     for _ in 0..100 {
         if store.len() == 1 {
             break;
@@ -466,7 +470,8 @@ fn loader_thread_supports_awk_format() {
         ),
         program_file: None,
     };
-    let handle = spawn_roa_loader(spec, store.clone(), registry, running.clone());
+    let handle =
+        spawn_roa_loader(spec, store.clone(), registry, running.clone()).expect("spawn loader");
     for _ in 0..100 {
         if store.len() == 1 {
             break;
@@ -504,7 +509,8 @@ fn loader_thread_status_line_reports_state() {
         program: None,
         program_file: None,
     };
-    let handle = spawn_roa_loader(spec, store.clone(), registry, running.clone());
+    let handle =
+        spawn_roa_loader(spec, store.clone(), registry, running.clone()).expect("spawn loader");
     for _ in 0..50 {
         if store.len() == 1 {
             break;
@@ -537,7 +543,8 @@ fn loader_thread_repoint_changes_path() {
         program: None,
         program_file: None,
     };
-    let handle = spawn_roa_loader(spec_a, store.clone(), registry, running.clone());
+    let handle =
+        spawn_roa_loader(spec_a, store.clone(), registry, running.clone()).expect("spawn loader");
     for _ in 0..50 {
         if store.len() == 1 {
             break;
@@ -622,7 +629,8 @@ fn loader_thread_fetches_url() {
         program: Some(r#".roas[] | "roa \(.prefix) max \(.maxLength) as \(.asn);""#.to_string()),
         program_file: None,
     };
-    let handle = spawn_roa_loader(spec, store.clone(), registry, running.clone());
+    let handle =
+        spawn_roa_loader(spec, store.clone(), registry, running.clone()).expect("spawn loader");
     for _ in 0..100 {
         if store.len() == 1 {
             break;
@@ -675,7 +683,8 @@ fn loader_thread_url_fetch_failure_keeps_previous_snapshot() {
         program: Some(r#".roas[] | "roa \(.prefix) max \(.maxLength) as \(.asn);""#.to_string()),
         program_file: None,
     };
-    let handle = spawn_roa_loader(spec, store.clone(), registry, running.clone());
+    let handle =
+        spawn_roa_loader(spec, store.clone(), registry, running.clone()).expect("spawn loader");
     for _ in 0..100 {
         if store.len() == 1 {
             break;
@@ -922,7 +931,8 @@ fn loader_thread_url_fetch_accepts_body_above_old_16_mib_limit() {
         program: None,
         program_file: None,
     };
-    let handle = spawn_roa_loader(spec, store.clone(), registry, running.clone());
+    let handle =
+        spawn_roa_loader(spec, store.clone(), registry, running.clone()).expect("spawn loader");
     // Wait for the initial load. The 17 MiB body parses fast (BIRD
     // parser is a single linear scan); the bottleneck is the HTTP
     // transfer. Wait up to 30 s.

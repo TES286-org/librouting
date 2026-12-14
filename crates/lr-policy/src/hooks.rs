@@ -1506,13 +1506,19 @@ mod tests {
             "203.0.113.0/24".parse().unwrap(),
             lr_core::nlri::NlriFamily::IPV4_UNICAST,
         );
-        // Simulate three withdraws — each adds 1000 to FoM. The
-        // router dispatches withdraws through the per-origin variant
-        //; the damping hook's default delegation routes
-        // them to its 2-parameter `on_withdraw` override.
+        // Simulate three flaps — each withdraw is a reachable →
+        // unreachable transition, so each needs the re-announce
+        // (an import pass) before it. The router dispatches
+        // withdraws through the per-origin variant; the damping
+        // hook's default delegation routes them to its 2-parameter
+        // `on_withdraw` override, and the import pass runs the
+        // §4.8.3 announce bookkeeping.
         let origin = RouteOrigin { proto: 0, peer: 1 };
         hook.on_withdraw_with_origin(origin, &key, 0);
+        let mut r = route_at([203, 0, 113, 0], 24, 1, 1_000);
+        let _ = hook.on_import(&mut r);
         hook.on_withdraw_with_origin(origin, &key, 0);
+        let _ = hook.on_import(&mut r);
         hook.on_withdraw_with_origin(origin, &key, 0);
         // The third withdraw crosses the threshold — the prefix
         // is now suppressed.
@@ -1539,12 +1545,17 @@ mod tests {
             "203.0.113.0/24".parse().unwrap(),
             lr_core::nlri::NlriFamily::IPV4_UNICAST,
         );
-        // Three withdraws through the chain. The per-origin variant
-        // dispatches to `on_withdraw_with_origin`, whose default
-        // impl delegates to the damping hook's 2-param `on_withdraw`.
+        // Three flaps through the chain — each withdraw paired
+        // with the re-announce import pass between them. The
+        // per-origin variant dispatches to `on_withdraw_with_origin`,
+        // whose default impl delegates to the damping hook's 2-param
+        // `on_withdraw`.
         let origin = RouteOrigin { proto: 0, peer: 1 };
         chain.run_import_withdraw_with_origin(origin, &key, 0);
+        let mut r = route_at([203, 0, 113, 0], 24, 1, 1_000);
+        let _ = chain.run_import(&mut r);
         chain.run_import_withdraw_with_origin(origin, &key, 0);
+        let _ = chain.run_import(&mut r);
         chain.run_import_withdraw_with_origin(origin, &key, 0);
         assert!(table.lock().unwrap().is_suppressed(&key.prefix));
     }
@@ -1608,8 +1619,14 @@ mod tests {
             lr_core::nlri::NlriFamily::IPV4_UNICAST,
         );
         let origin = RouteOrigin { proto: 0, peer: 1 };
+        // Three flaps — each withdraw paired with the re-announce
+        // import pass (a flap is the reachable → unreachable
+        // transition, RFC 2439 §5).
         hook.on_withdraw_with_origin(origin, &key, 0);
+        let mut r = route_at([203, 0, 113, 0], 24, 1, 1_000);
+        let _ = hook.on_import(&mut r);
         hook.on_withdraw_with_origin(origin, &key, 0);
+        let _ = hook.on_import(&mut r);
         hook.on_withdraw_with_origin(origin, &key, 0);
         assert!(table.lock().unwrap().is_suppressed(&key.prefix));
 
@@ -1626,6 +1643,12 @@ mod tests {
         // did not move (the prefix is still suppressed at the same
         // figure-of-merit; `on_withdraw` would otherwise add another
         // `additive_incr`).
+        // The disabled hook's import pass-through does not run the
+        // §4.8.3 announce bookkeeping, so restore reachability on the
+        // shared table directly — the withdraw below is then a real
+        // transition that would bump the FoM if the (disabled) hook
+        // forwarded it.
+        let _ = table.lock().unwrap().on_announce(&key.prefix, 0);
         let fom_before = table
             .lock()
             .unwrap()
@@ -1692,8 +1715,13 @@ mod tests {
             lr_core::nlri::NlriFamily::IPV4_UNICAST,
         );
         let origin = RouteOrigin { proto: 0, peer: 1 };
+        // Three flaps, each withdraw paired with the re-announce
+        // import pass.
         hook.on_withdraw_with_origin(origin, &key, 0);
+        let mut r = route_at([203, 0, 113, 0], 24, 1, 1_000);
+        let _ = hook.on_import(&mut r);
         hook.on_withdraw_with_origin(origin, &key, 0);
+        let _ = hook.on_import(&mut r);
         hook.on_withdraw_with_origin(origin, &key, 0);
         assert!(table.lock().unwrap().is_suppressed(&key.prefix));
         let mut r = route_at([203, 0, 113, 0], 24, 1, 1_000);
@@ -1718,8 +1746,13 @@ mod tests {
             lr_core::nlri::NlriFamily::IPV4_UNICAST,
         );
         let origin = RouteOrigin { proto: 0, peer: 1 };
+        // Three flaps, each withdraw paired with the re-announce
+        // import pass.
         hook.on_withdraw_with_origin(origin, &key, 0);
+        let mut r = route_at([203, 0, 113, 0], 24, 1, 1_000);
+        let _ = hook.on_import(&mut r);
         hook.on_withdraw_with_origin(origin, &key, 0);
+        let _ = hook.on_import(&mut r);
         hook.on_withdraw_with_origin(origin, &key, 0);
         let mut r = route_at([203, 0, 113, 0], 24, 1, 1_000);
         assert!(matches!(hook.on_import(&mut r), HookVerdict::Drop));
@@ -1746,8 +1779,13 @@ mod tests {
         );
         for peer in [1u64, 2] {
             let origin = RouteOrigin { proto: 0, peer };
+            // Three flaps, each withdraw paired with the re-announce
+            // import pass.
             hook.on_withdraw_with_origin(origin, &key, 0);
+            let mut r = route_at([203, 0, 113, 0], 24, peer, 1_000);
+            let _ = hook.on_import(&mut r);
             hook.on_withdraw_with_origin(origin, &key, 0);
+            let _ = hook.on_import(&mut r);
             hook.on_withdraw_with_origin(origin, &key, 0);
             let mut r = route_at([203, 0, 113, 0], 24, peer, 1_000);
             assert!(matches!(hook.on_import(&mut r), HookVerdict::Drop));
@@ -1776,8 +1814,12 @@ mod tests {
             lr_core::nlri::NlriFamily::IPV4_UNICAST,
         );
         let origin = RouteOrigin { proto: 0, peer: 1 };
+        // Three flaps, each withdraw paired with the re-announce
+        // import pass.
         for _ in 0..3 {
             hook.on_withdraw_with_origin(origin, &key, 0);
+            let mut r = route_at([203, 0, 113, 0], 24, 1, 1_000);
+            let _ = hook.on_import(&mut r);
         }
         let mut r = route_at([203, 0, 113, 0], 24, 1, 1_000);
         assert!(matches!(hook.on_import(&mut r), HookVerdict::Drop));

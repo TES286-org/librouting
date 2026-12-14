@@ -2973,8 +2973,8 @@ func (x *BfdSession) Start(now_ms uint64, out_array **C.lr_bfd_session_event_t, 
 	return int32(rc), nil
 }
 
-func (x *BfdSession) AdminDown(out_array **C.lr_bfd_session_event_t, out_count *C.uintptr_t) (int32, error) {
-	rc := C.lr_bfd_session_admin_down(x.ptr, out_array, out_count)
+func (x *BfdSession) AdminDown(now_ms uint64, out_array **C.lr_bfd_session_event_t, out_count *C.uintptr_t) (int32, error) {
+	rc := C.lr_bfd_session_admin_down(x.ptr, C.uint64_t(now_ms), out_array, out_count)
 	if rc < 0 {
 		return 0, fmt.Errorf("lr_bfd_session_admin_down: %s", LastError())
 	}

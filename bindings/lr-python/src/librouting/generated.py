@@ -1099,9 +1099,9 @@ class BfdSession:
             raise LrError(last_error())
         return rc
 
-    def admin_down(self, out_array, out_count):
+    def admin_down(self, now_ms, out_array, out_count):
         """Low-level wrapper for ``lr_bfd_session_admin_down``. See ``include/lr_ffi.h``."""
-        rc = _lib.lr_bfd_session_admin_down(self._ptr, out_array, out_count)
+        rc = _lib.lr_bfd_session_admin_down(self._ptr, now_ms, out_array, out_count)
         if rc < 0:
             raise LrError(last_error())
         return rc

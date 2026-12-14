@@ -43,6 +43,13 @@ there. `close_session` and `shutdown_session` end a session gracefully;
 `remove_session` drops it. `requeue_events` puts events back if a consumer
 must stop early — the daemon uses it when a downstream channel is full.
 
+A BGP feed error propagates out of `feed_input`. The OSPF and Babel
+paths cannot resynchronize after a broken frame — neither RFC 2328/5340
+nor RFC 8966 defines a restart marker — so a decode failure drops the
+rest of that batch and returns `Ok(())`: the session's error stats take
+`SessionErrorKind::ParseError` and `poll_events` yields a `Log` event
+naming the session and the parse error.
+
 Cross-protocol redistribution (BIRD `pipe`, FRR `redistribute`) bridges
 routes from a source protocol into a target one:
 

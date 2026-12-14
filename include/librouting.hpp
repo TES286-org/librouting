@@ -12083,8 +12083,8 @@ inline std::int32_t start(BfdSessionHandle const& h, std::uint64_t now_ms, lr_bf
     return rc;
 }
 
-inline std::int32_t admin_down(BfdSessionHandle const& h, lr_bfd_session_event_t ** out_array, std::uintptr_t* out_count) {
-    std::int32_t rc = lr_bfd_session_admin_down(h.get(), out_array, out_count);
+inline std::int32_t admin_down(BfdSessionHandle const& h, std::uint64_t now_ms, lr_bfd_session_event_t ** out_array, std::uintptr_t* out_count) {
+    std::int32_t rc = lr_bfd_session_admin_down(h.get(), now_ms, out_array, out_count);
     if (rc < 0) throw Error(std::string("lr_bfd_session_admin_down failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
     return rc;
 }

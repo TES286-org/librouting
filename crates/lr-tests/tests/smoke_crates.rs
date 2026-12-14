@@ -144,24 +144,28 @@ mod damping {
         let mut table = DampingTable::new(DampingConfig::default()).unwrap();
         let prefix = Prefix::new_v4([203, 0, 113, 0], 24);
 
-        // First withdraw: FoM = DEFAULT_ADDITIVE_INCR = 1000. Below
-        // DEFAULT_SUPPRESS_THRESHOLD (2000) — not suppressed.
+        // First flap: FoM = DEFAULT_ADDITIVE_INCR = 1000. Below
+        // DEFAULT_SUPPRESS_THRESHOLD (2000) — not suppressed. A flap
+        // is the reachable → unreachable transition, so each withdraw
+        // below is paired with a re-announce (RFC 2439 §5).
         let suppressed_1 = table.on_withdraw(&prefix, 0);
         assert!(
             !suppressed_1,
             "a single flap must not suppress the route yet"
         );
         assert!(!table.is_suppressed(&prefix));
+        table.on_announce(&prefix, 0);
 
-        // Second withdraw: FoM = 2000, hits the suppress threshold.
+        // Second flap: FoM = 2000, hits the suppress threshold.
         let suppressed_2 = table.on_withdraw(&prefix, 1);
         assert!(
             suppressed_2,
             "FoM == suppress_threshold (>=) must trigger suppression"
         );
         assert!(table.is_suppressed(&prefix));
+        table.on_announce(&prefix, 1);
 
-        // Third withdraw: FoM = 3000 (capped at UPPER_LIMIT = 60000).
+        // Third flap: FoM = 3000 (capped at UPPER_LIMIT = 60000).
         // Suppression persists.
         let suppressed_3 = table.on_withdraw(&prefix, 2);
         assert!(suppressed_3, "suppression persists past the trigger");
@@ -178,10 +182,12 @@ mod damping {
         let mut table = DampingTable::new(DampingConfig::default()).unwrap();
         let prefix = Prefix::new_v4([198, 51, 100, 0], 24);
 
-        // Drive FoM up to 6000, then re-announce: the entry is
-        // reachable (and suppressed) from here on.
+        // Drive FoM up to 6000 (six flaps, each paired with a
+        // re-announce), then re-announce: the entry is reachable
+        // (and suppressed) from here on.
         for i in 0..6 {
             table.on_withdraw(&prefix, i);
+            table.on_announce(&prefix, i);
         }
         assert!(table.is_suppressed(&prefix));
         assert!(table.on_announce(&prefix, 6));
@@ -223,6 +229,7 @@ mod damping {
         let prefix = Prefix::new_v4([203, 0, 113, 0], 24);
         for i in 0..3 {
             table.on_withdraw(&prefix, i);
+            table.on_announce(&prefix, i);
         }
         assert!(table.is_suppressed(&prefix));
         table.forget(&prefix);

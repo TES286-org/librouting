@@ -35,7 +35,7 @@ use lr_ldp::message::{LdpCodec, LdpPdu};
 use lr_ldp::pdu::{AdvertisementMode, LdpId, LDP_VERSION};
 use lr_ldp::session::{LdpSession, SessionConfig, SessionRole, SessionState};
 
-use crate::error::{LrError, LR_ERR_PANIC};
+use crate::error::{set_last_error, LrError, LR_ERR_PANIC};
 use crate::guarded;
 use crate::handle::lr_bytes_t;
 
@@ -612,7 +612,15 @@ pub unsafe extern "C" fn lr_ldp_session_send_address_message(
                 return LR_ERR_NULL;
             }
             let entry_len = if is_ipv6 != 0 { 16 } else { 4 };
-            let total = count.checked_mul(entry_len).unwrap_or(0);
+            // A count whose byte length overflows `usize` cannot name
+            // a readable buffer — reject with the typed error rather
+            // than letting the slice arithmetic below panic (the
+            // catch_unwind barrier would surface it as a generic
+            // LR_ERR_PANIC instead of a typed rejection).
+            let Some(total) = count.checked_mul(entry_len) else {
+                set_last_error("address count overflows the address buffer length".into());
+                return LrError::Other as i32;
+            };
             let slice = if total == 0 {
                 &[][..]
             } else {
@@ -904,5 +912,21 @@ mod tests {
     fn ffi_ldp_session_transport_closed_null_handle_returns_lr_err_null() {
         let rc = unsafe { lr_ldp_session_transport_closed(std::ptr::null_mut()) };
         assert_eq!(rc, LR_ERR_NULL);
+    }
+
+    #[test]
+    fn ffi_ldp_session_address_message_rejects_overflowing_count() {
+        // A count whose byte length overflows usize cannot name a
+        // readable buffer — the typed rejection predates the
+        // catch_unwind barrier turning the slice panic into a
+        // generic LR_ERR_PANIC.
+        let s = lr_ldp_session_new(0x0a000001, 0, 0x0a000002, 0, 0, 0);
+        assert!(!s.is_null());
+        // A real (readable) buffer with an impossible count: the
+        // overflow check fires before the buffer is ever read.
+        let buf = [0u8; 4];
+        let rc = unsafe { lr_ldp_session_send_address_message(s, buf.as_ptr(), usize::MAX, 0) };
+        assert_eq!(rc, LrError::Other as i32);
+        unsafe { lr_ldp_session_free(s) };
     }
 }

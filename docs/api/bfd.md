@@ -96,6 +96,19 @@ from the RFC 5881 §4 range.
 our discriminator arrives. Single-hop BFD requires both sides to be
 Active.
 
+## Administrative shutdown
+
+`admin_down(now)` takes the session to AdminDown (§6.8.16) and keeps
+transmitting Control packets carrying the AdminDown state for a
+Detection Time — the peer learns the shutdown from the packet instead
+of from a detect-time expiry, which it could not tell apart from a
+link failure. The window runs at the one-second idle floor with a
+five-packet margin; `start(now)` ends it. A session that was never
+started sends nothing. The Rust entry point is
+`BfdSession::admin_down(now: Instant)`; over the C ABI the matching
+`lr_bfd_session_admin_down(s, now_ms, ...)` takes the same
+millisecond clock the other session entry points use.
+
 ## Authentication
 
 `BfdConfig::auth_key` installs RFC 5880 §4.2 Simple Password auth: the

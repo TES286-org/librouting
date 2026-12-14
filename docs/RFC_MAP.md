@@ -99,7 +99,7 @@ scope.
 
 | RFC | crate::module | what it implements |
 | --- | --- | --- |
-| 5880 | `lr-bfd::packet`, `lr-bfd::session`, `lr-bfd::auth`, `lr-bfd::keyed_auth` | packet codec, session FSM, Simple Password auth (§4.2 / §6.7.2), Keyed MD5 / Keyed SHA1 / Meticulous Keyed MD5 / Meticulous Keyed SHA1 auth (§4.3 / §4.4 / §6.7.3 / §6.7.4) with anti-replay |
+| 5880 | `lr-bfd::packet`, `lr-bfd::session`, `lr-bfd::auth`, `lr-bfd::keyed_auth` | packet codec, session FSM, Simple Password auth (§4.2 / §6.7.2), Keyed MD5 / Keyed SHA1 / Meticulous Keyed MD5 / Meticulous Keyed SHA1 auth (§4.3 / §4.4 / §6.7.3 / §6.7.4) with anti-replay, the AdminDown transmit window (§6.8.16 — the shutdown keeps announcing itself for a Detection Time so the peer distinguishes it from a link failure) |
 | 5881 | `lr-osroute::bfd_transport` | single-hop sockets and the TTL receive check |
 | 5883 | `lr-osroute::bfd_transport` | multihop sessions on UDP 4784 |
 
