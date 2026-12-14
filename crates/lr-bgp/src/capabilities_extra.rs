@@ -432,7 +432,7 @@ mod tests {
         assert_eq!(cap.code.to_u8(), 3);
         assert_eq!(cap.value, vec![0, 1, 0, 1, 1, 64, 3]);
         let v = Capability::encode_set(&[cap]);
-        let dec = Capability::decode_set(&v);
+        let dec = Capability::decode_set(&v).unwrap();
         assert_eq!(dec.len(), 1);
         assert_eq!(dec[0].as_orf(), Some(vec![(1, 1, vec![(64, 3)])]));
     }
@@ -441,7 +441,7 @@ mod tests {
     fn orf_roundtrip_multiple_families_and_types() {
         let cap = Capability::orf(&[(1, 1, vec![(64, 1), (65, 2)]), (2, 1, vec![(64, 3)])]);
         let v = Capability::encode_set(&[cap]);
-        let dec = Capability::decode_set(&v);
+        let dec = Capability::decode_set(&v).unwrap();
         assert_eq!(dec.len(), 1);
         assert_eq!(
             dec[0].as_orf(),
@@ -519,7 +519,7 @@ mod tests {
         expected.extend_from_slice(b"example.net");
         assert_eq!(cap.value, expected);
         let v = Capability::encode_set(&[cap]);
-        let dec = Capability::decode_set(&v);
+        let dec = Capability::decode_set(&v).unwrap();
         assert_eq!(dec.len(), 1);
         assert_eq!(
             dec[0].as_fqdn(),
@@ -539,7 +539,7 @@ mod tests {
         let cap = Capability::fqdn("rr-hk01", "");
         assert_eq!(cap.value.len(), 1 + 7 + 1);
         let v = Capability::encode_set(&[cap]);
-        let dec = Capability::decode_set(&v);
+        let dec = Capability::decode_set(&v).unwrap();
         assert_eq!(
             dec[0].as_fqdn(),
             Some(("rr-hk01".to_string(), String::new()))
@@ -557,7 +557,7 @@ mod tests {
         assert_eq!(cap.value.len(), 255);
         let wire = Capability::try_encode_set(std::slice::from_ref(&cap)).unwrap();
         assert_eq!(wire[1], 255);
-        let decoded = Capability::decode_set(&wire);
+        let decoded = Capability::decode_set(&wire).unwrap();
         assert_eq!(decoded.len(), 1);
         let (h, d) = decoded[0].as_fqdn().unwrap();
         assert_eq!(h, "h".repeat(253));
@@ -665,7 +665,7 @@ mod tests {
         // length byte.
         assert_eq!(cap.value, b"lr/2.0");
         let v = Capability::encode_set(&[cap]);
-        let dec = Capability::decode_set(&v);
+        let dec = Capability::decode_set(&v).unwrap();
         assert_eq!(dec.len(), 1);
         assert_eq!(dec[0].as_software_version(), Some("lr/2.0".to_string()));
     }
@@ -675,7 +675,7 @@ mod tests {
         let cap = Capability::software_version_with("lr/2.0", SoftwareVersionEncoding::Draft11);
         assert_eq!(cap.value, b"\x06lr/2.0");
         let v = Capability::encode_set(&[cap]);
-        let dec = Capability::decode_set(&v);
+        let dec = Capability::decode_set(&v).unwrap();
         assert_eq!(dec.len(), 1);
         assert_eq!(dec[0].as_software_version(), Some("lr/2.0".to_string()));
     }
@@ -803,7 +803,7 @@ mod tests {
         assert_eq!(cap.code.to_u8(), 76);
         assert_eq!(cap.value, vec![0, 1, 1, 0, 16]);
         let v = Capability::encode_set(&[cap]);
-        let dec = Capability::decode_set(&v);
+        let dec = Capability::decode_set(&v).unwrap();
         assert_eq!(dec.len(), 1);
         assert_eq!(dec[0].as_paths_limit(), Some(vec![(1, 1, 16)]));
     }
@@ -813,7 +813,7 @@ mod tests {
         let cap = Capability::paths_limit(&[(1, 1, 16), (2, 1, 32)]);
         assert_eq!(cap.value.len(), 10);
         let v = Capability::encode_set(&[cap]);
-        let dec = Capability::decode_set(&v);
+        let dec = Capability::decode_set(&v).unwrap();
         assert_eq!(dec[0].as_paths_limit(), Some(vec![(1, 1, 16), (2, 1, 32)]));
     }
 
@@ -849,7 +849,7 @@ mod tests {
             Capability::link_local_next_hop(),
         ];
         let wire = Capability::encode_set(&caps);
-        let decoded = Capability::decode_set(&wire);
+        let decoded = Capability::decode_set(&wire).unwrap();
         assert_eq!(decoded.len(), caps.len());
         assert_eq!(decoded[0].as_orf(), Some(vec![(1, 1, vec![(64, 3)])]));
         assert!(decoded[1].is_extended_message());

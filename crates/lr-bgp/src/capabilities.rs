@@ -401,21 +401,64 @@ impl Capability {
         Ok(out)
     }
 
-    /// Decode the value field of an OPEN optional parameter of type 2.
-    pub fn decode_set(value: &[u8]) -> Vec<Capability> {
+    /// Decode the value field of an OPEN optional parameter of type 2
+    /// (RFC 5492 §3). The chain must be internally consistent: a
+    /// capability header or value that overruns the parameter's value
+    /// is a malformed OPEN (RFC 4271 §6.2), not a cue to stop
+    /// parsing. FRR's `bgp_capability_parse` rejects the session on
+    /// the same input; the old lenient decode dropped the truncated
+    /// capability and every capability behind it, so one corrupt
+    /// length could hide the Four-Octet-AS capability and silently
+    /// downgrade the session to 2-byte AS_PATH (RFC 6793 §4.2.2).
+    pub fn decode_set(value: &[u8]) -> Result<Vec<Capability>, CapabilityDecodeError> {
         let mut out = Vec::new();
         let mut i = 0;
-        while i + 1 < value.len() {
+        while i < value.len() {
+            if i + 2 > value.len() {
+                return Err(CapabilityDecodeError::header(value.len() - i));
+            }
             let code = CapabilityCode::from_u8(value[i]);
             let len = value[i + 1] as usize;
             i += 2;
             if i + len > value.len() {
-                break;
+                return Err(CapabilityDecodeError::value(code, value.len()));
             }
             out.push(Capability::new(code, value[i..i + len].to_vec()));
             i += len;
         }
-        out
+        Ok(out)
+    }
+}
+
+/// A malformed capability chain inside an OPEN optional parameter: a
+/// capability header or a capability value overruns the parameter's
+/// value field.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum CapabilityDecodeError {
+    /// The chain ends inside a capability header (fewer than two
+    /// octets left for `code` and `length`).
+    #[error(
+        "capability header overruns the optional parameter value: {remaining} trailing octet(s)"
+    )]
+    Header { remaining: usize },
+    /// A capability's declared value length overruns the parameter's
+    /// value field.
+    #[error(
+        "capability {code} value overruns the optional parameter value ({value_len} octets)"
+    )]
+    Value {
+        code: CapabilityCode,
+        value_len: usize,
+    },
+}
+
+impl CapabilityDecodeError {
+    fn header(remaining: usize) -> Self {
+        Self::Header { remaining }
+    }
+
+    fn value(code: CapabilityCode, value_len: usize) -> Self {
+        Self::Value { code, value_len }
     }
 }
 
@@ -432,7 +475,7 @@ mod tests {
         let oversized = Capability::new(CapabilityCode::Other(200), vec![0xab; 256]);
         let ok2 = Capability::extended_message();
         let wire = Capability::encode_set(&[ok1.clone(), oversized.clone(), ok2.clone()]);
-        let decoded = Capability::decode_set(&wire);
+        let decoded = Capability::decode_set(&wire).unwrap();
         assert_eq!(decoded, vec![ok1.clone(), ok2.clone()]);
 
         let err = Capability::try_encode_set(&[ok1, oversized.clone(), ok2]).unwrap_err();
@@ -441,20 +484,68 @@ mod tests {
         assert!(err.to_string().contains("256"));
     }
 
+    /// A capability chain that is internally inconsistent is a
+    /// malformed OPEN (RFC 4271 §6.2), not a cue to stop parsing:
+    /// FRR's `bgp_capability_parse` and BIRD's `bgp_read_capabilities`
+    /// both answer an Open Message Error NOTIFICATION for a truncated
+    /// header or an overrun value. The decoder must reject, never
+    /// truncate — the old lenient decode hid the truncated capability
+    /// and every capability behind it (a corrupt Four-Octet-AS length
+    /// silently downgraded the session to 2-byte AS_PATH, RFC 6793
+    /// §4.2.2).
+    #[test]
+    fn decode_set_rejects_a_malformed_chain() {
+        // A value length that overruns the chain: the Four-Octet-AS
+        // header promises 4 octets but only 3 remain.
+        let wire = [0x41, 0x04, 0x00, 0x01, 0x11];
+        let err = Capability::decode_set(&wire).unwrap_err();
+        assert_eq!(
+            err,
+            CapabilityDecodeError::Value {
+                code: CapabilityCode::FourOctetAs,
+                value_len: 5,
+            }
+        );
+        assert!(err.to_string().contains("65"));
+
+        // A chain that ends inside a capability header: a dangling
+        // code octet with no length octet behind it.
+        let wire = [0x41, 0x00, 0x02];
+        assert_eq!(
+            Capability::decode_set(&wire).unwrap_err(),
+            CapabilityDecodeError::Header { remaining: 1 }
+        );
+
+        // A corrupt length must not hide the capabilities behind it:
+        // the same chain, with a valid length, decodes both. The old
+        // `break` returned only the first.
+        let good = [
+            0x41, 0x04, 0x00, 0x01, 0x11, 0x70, // AS4: 70000
+            0x02, 0x00, // Route Refresh
+        ];
+        let caps = Capability::decode_set(&good).unwrap();
+        assert_eq!(caps.len(), 2);
+        assert_eq!(caps[0].as_four_octet(), Some(70000));
+        assert_eq!(caps[1].code, CapabilityCode::RouteRefresh);
+
+        // An empty chain carries no capabilities and is well-formed.
+        assert_eq!(Capability::decode_set(&[]).unwrap(), Vec::new());
+    }
+
     #[test]
     fn encode_set_accepts_the_255_octet_boundary() {
         let cap = Capability::new(CapabilityCode::Other(201), vec![7; 255]);
         let wire = Capability::try_encode_set(std::slice::from_ref(&cap)).unwrap();
         assert_eq!(wire.len(), 257); // code + length + value
         assert_eq!(wire[1], 255);
-        assert_eq!(Capability::decode_set(&wire), vec![cap]);
+        assert_eq!(Capability::decode_set(&wire).unwrap(), vec![cap]);
     }
 
     #[test]
     fn four_octet_as_roundtrip() {
         let cap = Capability::four_octet_as(70000);
         let v = Capability::encode_set(&[cap]);
-        let dec = Capability::decode_set(&v);
+        let dec = Capability::decode_set(&v).unwrap();
         assert_eq!(dec.len(), 1);
         assert_eq!(dec[0].as_four_octet(), Some(70000));
     }
@@ -463,7 +554,7 @@ mod tests {
     fn multiprotocol_roundtrip() {
         let cap = Capability::multiprotocol(2, 1);
         let v = Capability::encode_set(&[cap]);
-        let dec = Capability::decode_set(&v);
+        let dec = Capability::decode_set(&v).unwrap();
         assert_eq!(dec.len(), 1);
         assert_eq!(dec[0].as_multiprotocol(), Some((2, 1)));
     }
@@ -477,7 +568,7 @@ mod tests {
         assert_eq!(CapabilityCode::from_u8(5), CapabilityCode::ExtendedNextHop);
         assert_eq!(cap.value.len(), 6);
         let v = Capability::encode_set(&[cap]);
-        let dec = Capability::decode_set(&v);
+        let dec = Capability::decode_set(&v).unwrap();
         assert_eq!(dec.len(), 1);
         assert_eq!(dec[0].as_extended_next_hop(), Some(vec![(1, 1, 2)]));
     }
@@ -506,7 +597,7 @@ mod tests {
         let cap = Capability::extended_next_hop(&[(1, 1, 2), (1, 1, 25), (1, 128, 2)]);
         assert_eq!(cap.value.len(), 18);
         let v = Capability::encode_set(&[cap]);
-        let dec = Capability::decode_set(&v);
+        let dec = Capability::decode_set(&v).unwrap();
         assert_eq!(
             dec[0].as_extended_next_hop(),
             Some(vec![(1, 1, 2), (1, 1, 25), (1, 128, 2)])
@@ -543,7 +634,7 @@ mod tests {
         // RFC 9494 §3.1: capability code 71, 7-byte tuples.
         let cap = Capability::long_lived_gr(&[(1, 1, true, 3600), (2, 1, false, 0xffffff)]);
         let v = Capability::encode_set(&[cap]);
-        let dec = Capability::decode_set(&v);
+        let dec = Capability::decode_set(&v).unwrap();
         assert_eq!(dec.len(), 1);
         assert_eq!(dec[0].code, CapabilityCode::LongLivedGracefulRestart);
         assert_eq!(dec[0].value.len(), 14);
@@ -577,7 +668,7 @@ mod tests {
     fn graceful_restart_lists_address_families() {
         let cap = Capability::graceful_restart(0, 120, &[(1, 1, true), (2, 1, false)]);
         let v = Capability::encode_set(&[cap]);
-        let dec = Capability::decode_set(&v);
+        let dec = Capability::decode_set(&v).unwrap();
         assert_eq!(dec.len(), 1);
         assert_eq!(dec[0].value.len(), 10); // 2 + 2 * 4
         assert_eq!(dec[0].as_graceful_restart(), Some((0, 120)));

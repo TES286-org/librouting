@@ -366,6 +366,29 @@ fn open_with_unknown_optional_parameter_is_refused() {
 }
 
 #[test]
+fn open_with_a_malformed_capability_chain_is_refused() {
+    // A capability chain whose declared lengths overrun the
+    // parameter's value is a malformed OPEN (RFC 4271 §6.2). FRR's
+    // `bgp_capability_parse` and BIRD's `bgp_read_capabilities` both
+    // answer an Open Message Error with subcode 0 for the shape; the
+    // old lenient decode instead stopped at the corrupt TLV and hid
+    // that capability and every one behind it — a corrupt
+    // Four-Octet-AS length downgraded the session to 2-byte AS_PATH
+    // (RFC 6793 §4.2.2) instead of refusing the peer.
+    let cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    // The Four-Octet-AS header promises 4 value octets but only 3
+    // remain, with a Route Refresh capability behind it that must
+    // not be silently negotiated either.
+    let params = vec![crate::message::open::OpenParam {
+        param_type: crate::message::open::OpenParam::PARAM_TYPE_CAPABILITY,
+        value: vec![0x41, 0x04, 0x00, 0x01, 0x11, 0x02, 0x00],
+    }];
+    let (state, out) = receive_open(cfg, Asn(64513), RouterId::from_v4([10, 0, 0, 2]), params);
+    assert_eq!(state, BgpState::Idle);
+    assert_eq!(notification_code_subcode(&out), Some((2, 0)));
+}
+
+#[test]
 fn role_mismatch_raises_open_error_11() {
     use crate::role::OtcRole;
     let (state, out) = role_handshake((OtcRole::Provider, false), Some(0)); // Provider/Provider
@@ -2569,7 +2592,8 @@ fn bfd_strict_mode_not_advertised_without_bfd() {
     let opt_len = open[28] as usize;
     let params = &open[29..29 + opt_len];
     assert_eq!(params[0], 2, "capability parameter");
-    let caps = crate::capabilities::Capability::decode_set(&params[2..2 + params[1] as usize]);
+    let caps = crate::capabilities::Capability::decode_set(&params[2..2 + params[1] as usize])
+        .unwrap();
     assert!(
         !caps
             .iter()

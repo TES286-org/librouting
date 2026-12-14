@@ -222,7 +222,8 @@ fn rfc6793_open_with_four_byte_as_capability() {
             assert_eq!(o.params.len(), 1, "one capability param");
             let p = &o.params[0];
             assert_eq!(p.param_type, OpenParam::PARAM_TYPE_CAPABILITY);
-            let caps = Capability::decode_set(&p.value);
+            let caps = Capability::decode_set(&p.value)
+                .expect("the RFC 6793 §4 sample chain is well-formed");
             let as4 = caps
                 .iter()
                 .find_map(Capability::as_four_octet)

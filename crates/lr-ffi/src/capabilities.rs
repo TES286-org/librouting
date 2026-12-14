@@ -832,9 +832,11 @@ pub unsafe extern "C" fn lr_bgp_cap_encode_set(
 /// Free the array with [`lr_bgp_cap_array_free`] (which frees each
 /// capability handle inside, then the array itself).
 ///
-/// Returns 0 on success, `LR_ERR_NULL` (-1) on null pointers, or
-/// `LR_ERR_PANIC` (-4) on a panic. A truncated trailing capability is
-/// silently dropped (matching the Rust `decode_set` behavior).
+/// Returns 0 on success, `LR_ERR_NULL` (-1) on null pointers,
+/// `LR_ERR_CODEC` (-5) when the capability chain is malformed (a
+/// capability header or value overruns the buffer — the same input
+/// the FSM rejects the session for), or `LR_ERR_PANIC` (-4) on a
+/// panic.
 ///
 /// # Safety
 /// `data` must point to `len` readable bytes. `out_caps` and
@@ -854,7 +856,13 @@ pub unsafe extern "C" fn lr_bgp_cap_decode_set(
                 return LrError::Null as i32;
             }
             let slice = unsafe { core::slice::from_raw_parts(data, len) };
-            let decoded = Capability::decode_set(slice);
+            let decoded = match Capability::decode_set(slice) {
+                Ok(decoded) => decoded,
+                Err(e) => {
+                    set_last_error(format!("{e}"));
+                    return LrError::Codec as i32;
+                }
+            };
             let count = decoded.len();
             let handles: Vec<lr_bgp_capability_t> =
                 decoded.into_iter().map(box_capability).collect();
@@ -862,9 +870,6 @@ pub unsafe extern "C" fn lr_bgp_cap_decode_set(
                 *out_caps = box_cap_array(handles);
                 *out_count = count;
             }
-            // Silence unused-set_last_error import warning if the path
-            // above never errored.
-            let _ = set_last_error;
             0
         },
         PANIC,

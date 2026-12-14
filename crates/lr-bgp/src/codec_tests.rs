@@ -117,7 +117,7 @@ fn open_roundtrip() {
             assert_eq!(o.hold_time, 90);
             assert_eq!(o.bgp_id, RouterId::from_v4([10, 0, 0, 1]));
             assert_eq!(o.params.len(), 1);
-            let caps = Capability::decode_set(&o.params[0].value);
+            let caps = Capability::decode_set(&o.params[0].value).unwrap();
             assert_eq!(caps.len(), 2);
             assert_eq!(caps[0].as_four_octet(), Some(70000));
             assert_eq!(caps[1].as_multiprotocol(), Some((2, 1)));

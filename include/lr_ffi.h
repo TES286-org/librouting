@@ -10021,9 +10021,11 @@ int32_t lr_bgp_cap_encode_set(const lr_bgp_capability_t *caps,
  * Free the array with [`lr_bgp_cap_array_free`] (which frees each
  * capability handle inside, then the array itself).
  *
- * Returns 0 on success, `LR_ERR_NULL` (-1) on null pointers, or
- * `LR_ERR_PANIC` (-4) on a panic. A truncated trailing capability is
- * silently dropped (matching the Rust `decode_set` behavior).
+ * Returns 0 on success, `LR_ERR_NULL` (-1) on null pointers,
+ * `LR_ERR_CODEC` (-5) when the capability chain is malformed (a
+ * capability header or value overruns the buffer — the same input
+ * the FSM rejects the session for), or `LR_ERR_PANIC` (-4) on a
+ * panic.
  *
  * # Safety
  * `data` must point to `len` readable bytes. `out_caps` and
