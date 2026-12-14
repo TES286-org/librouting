@@ -19,8 +19,11 @@
 //! ```
 //!
 //! One command per line; the connection stays open until `quit` or EOF.
-//! A stale socket file (left over from an unclean shutdown) is unlinked
-//! before binding, and the socket is restricted to its owner (0600).
+//! A live daemon serving the configured path is refused rather than
+//! clobbered, a path that is not a socket file is never unlinked, a
+//! stale socket from an unclean shutdown is replaced, and the bound
+//! socket is owner-only (0600 at the bind itself, plus a
+//! kernel-supplied peer-credential gate on top of the file mode).
 //!
 //! The server thread never holds the router lock while blocking on I/O:
 //! it locks only for the duration of a single command.
@@ -146,26 +149,254 @@ mod imp {
     #[cfg(test)]
     use std::io::Read as _;
 
+    use std::os::unix::fs::FileTypeExt as _;
+    use std::os::unix::fs::MetadataExt as _;
+
     extern "C" {
         fn chmod(path: *const std::ffi::c_char, mode: u32) -> i32;
+        fn umask(mask: u32) -> u32;
+        fn geteuid() -> u32;
     }
 
-    fn chmod_0600(path: &str) {
-        if let Ok(c) = std::ffi::CString::new(path) {
-            // Best effort: management access is also guarded by the
-            // socket directory's permissions.
-            unsafe { chmod(c.as_ptr(), 0o600) };
+    /// Run `f` with the process umask tightened to `mask`, restoring
+    /// the previous mask when it returns. The umask is process-global
+    /// and the kernel offers no thread-local override, so the window
+    /// is kept to the one syscall that must inherit it — the `bind`
+    /// that creates the API socket with owner-only permissions from
+    /// its first instant. A file another thread creates inside the
+    /// window inherits the tighter mask: a stricter permission, never
+    /// a looser one.
+    fn with_umask<T>(mask: u32, f: impl FnOnce() -> T) -> T {
+        let previous = unsafe { umask(mask) };
+        let out = f();
+        unsafe { umask(previous) };
+        out
+    }
+
+    /// Bind the API socket so it is owner-only from the first moment
+    /// it answers `connect`: the umask at the `bind` syscall, then a
+    /// checked `chmod 0600` as the belt-and-braces pass. The socket
+    /// is unlinked again when the mode cannot be enforced — a
+    /// management endpoint whose permissions are unknown is not one
+    /// to serve on.
+    fn bind_owner_only(path: &str) -> Result<UnixListener, String> {
+        let listener = with_umask(0o177, || UnixListener::bind(path))
+            .map_err(|e| format!("bind {path}: {e}"))?;
+        let mode = {
+            let Ok(c) = std::ffi::CString::new(path) else {
+                let _ = std::fs::remove_file(path);
+                return Err(format!("api socket {path}: not a valid path"));
+            };
+            unsafe { chmod(c.as_ptr(), 0o600) }
+        };
+        if mode != 0 {
+            let _ = std::fs::remove_file(path);
+            return Err(format!(
+                "chmod 0600 {path}: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        Ok(listener)
+    }
+
+    /// Bind the API socket at `path`, refusing the unsafe shortcuts
+    /// the blind-unlink form took:
+    ///
+    /// * A live daemon serving the path (a `connect` answers) is not
+    ///   clobbered — the operator gets an error naming the live
+    ///   socket, not a second daemon on the same endpoint.
+    /// * A path that exists but is not a socket file is never
+    ///   unlinked — the daemon does not clobber a regular file or a
+    ///   directory that happens to sit at the configured path.
+    /// * A stale socket from an unclean shutdown (a `connect` is
+    ///   refused) is unlinked, then the socket is bound owner-only
+    ///   (see [`bind_owner_only`]).
+    ///
+    /// Returns the listener and the file owner's uid — the
+    /// credential the peer gate compares against, so a daemon that
+    /// bound its sockets as root and dropped privileges still serves
+    /// the pre-drop owner.
+    fn bind_api_socket(path: &str) -> Result<(UnixListener, u32), String> {
+        match std::fs::metadata(path) {
+            Ok(md) => {
+                if !md.file_type().is_socket() {
+                    return Err(format!(
+                        "api socket {path}: exists and is not a socket file"
+                    ));
+                }
+                if UnixStream::connect(path).is_ok() {
+                    return Err(format!("api socket {path} is served by a running daemon"));
+                }
+                std::fs::remove_file(path).map_err(|e| format!("stale api socket {path}: {e}"))?;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("api socket {path}: {e}")),
+        }
+        let listener = bind_owner_only(path)?;
+        let owner = std::fs::metadata(path)
+            .map(|m| m.uid())
+            .unwrap_or_else(|_| unsafe { geteuid() });
+        Ok((listener, owner))
+    }
+
+    /// The kernel-supplied effective uid of a connected Unix stream
+    /// socket's peer: `SO_PEERCRED` on Linux, `LOCAL_PEERCRED` on the
+    /// BSD lineage. `std`'s `UnixStream::peer_cred` is the same
+    /// feature behind a decade of unstable gates, so the raw
+    /// `getsockopt` is the stable path to the same answer. `None`
+    /// means the platform or the socket offered no credential — the
+    /// caller falls back to the file-mode gate alone.
+    mod peer_uid {
+        use std::ffi::c_void;
+        use std::os::fd::AsRawFd;
+        use std::os::unix::net::UnixStream;
+
+        extern "C" {
+            fn getsockopt(
+                fd: i32,
+                level: i32,
+                optname: i32,
+                optval: *mut c_void,
+                optlen: *mut u32,
+            ) -> i32;
+        }
+
+        /// Linux `struct ucred` — the `SO_PEERCRED` out-param. The
+        /// constants are the generic Linux socket UAPI values (same
+        /// on every architecture the workspace cross-builds).
+        #[cfg(target_os = "linux")]
+        pub(crate) mod imp {
+            use super::*;
+
+            #[repr(C)]
+            struct Ucred {
+                pid: i32,
+                uid: u32,
+                gid: u32,
+            }
+
+            const SOL_SOCKET: i32 = 1;
+            const SO_PEERCRED: i32 = 17;
+
+            pub(crate) fn of(stream: &UnixStream) -> Option<u32> {
+                let mut cred = Ucred {
+                    pid: 0,
+                    uid: 0,
+                    gid: 0,
+                };
+                let mut len = size_of::<Ucred>() as u32;
+                let rc = unsafe {
+                    getsockopt(
+                        stream.as_raw_fd(),
+                        SOL_SOCKET,
+                        SO_PEERCRED,
+                        &mut cred as *mut Ucred as *mut c_void,
+                        &mut len,
+                    )
+                };
+                (rc == 0).then_some(cred.uid)
+            }
+        }
+
+        /// The `xucred` form the BSD lineage fills for
+        /// `LOCAL_PEERCRED` (macOS, FreeBSD and kin). `SOL_LOCAL` is
+        /// the level zero on both, and the struct's leading
+        /// `cr_version`/`cr_uid`/`cr_gid` prefix is what the option
+        /// defines — the trailing group array is padding for this
+        /// read and kept so the layout matches exactly.
+        #[cfg(any(
+            target_os = "macos",
+            target_os = "ios",
+            target_os = "tvos",
+            target_os = "watchos",
+            target_os = "visionos",
+            target_os = "freebsd",
+            target_os = "openbsd",
+            target_os = "netbsd",
+            target_os = "dragonfly"
+        ))]
+        mod imp {
+            use super::*;
+
+            #[repr(C)]
+            struct Xucred {
+                cr_version: u32,
+                cr_uid: u32,
+                cr_gid: u32,
+                cr_ngroups: u16,
+                cr_groups: [u32; 16],
+            }
+
+            const SOL_LOCAL: i32 = 0;
+            const LOCAL_PEERCRED: i32 = 1;
+
+            pub(crate) fn of(stream: &UnixStream) -> Option<u32> {
+                let mut cred = Xucred {
+                    cr_version: 0,
+                    cr_uid: 0,
+                    cr_gid: 0,
+                    cr_ngroups: 0,
+                    cr_groups: [0; 16],
+                };
+                let mut len = size_of::<Xucred>() as u32;
+                let rc = unsafe {
+                    getsockopt(
+                        stream.as_raw_fd(),
+                        SOL_LOCAL,
+                        LOCAL_PEERCRED,
+                        &mut cred as *mut Xucred as *mut c_void,
+                        &mut len,
+                    )
+                };
+                (rc == 0).then_some(cred.cr_uid)
+            }
+        }
+
+        #[cfg(not(any(
+            target_os = "linux",
+            target_os = "macos",
+            target_os = "ios",
+            target_os = "tvos",
+            target_os = "watchos",
+            target_os = "visionos",
+            target_os = "freebsd",
+            target_os = "openbsd",
+            target_os = "netbsd",
+            target_os = "dragonfly"
+        )))]
+        mod imp {
+            use super::*;
+
+            /// No credential option on this platform: the file mode
+            /// is the only gate the kernel offers here.
+            pub(crate) fn of(_stream: &UnixStream) -> Option<u32> {
+                None
+            }
+        }
+
+        use std::mem::size_of;
+    }
+
+    /// A connection is authorized when its kernel-supplied peer
+    /// credential shows the socket file's owner uid. The 0600 mode
+    /// already keeps every other user off the path; the credential
+    /// gate stays mode-independent so a loosened mode (an operator
+    /// `chmod` sharing the file with a group) cannot re-open the
+    /// management surface — the API's commands include `shutdown`,
+    /// `reload` and `mrt <path>`, a file write as the daemon user.
+    /// Where the kernel offers no credential the mode gate stands
+    /// alone.
+    fn owner_peer(stream: &UnixStream, owner: u32) -> bool {
+        match peer_uid::imp::of(stream) {
+            Some(uid) => uid == owner,
+            None => true,
         }
     }
 
     /// Bind the API socket and spawn the serving thread. Returns the
     /// canonical path on success.
     pub fn spawn(path: &str, ctx: ApiContext) -> Result<String, String> {
-        // A socket file from an unclean shutdown would make bind fail
-        // with EADDRINUSE; stale sockets are never clients.
-        let _ = std::fs::remove_file(path);
-        let listener = UnixListener::bind(path).map_err(|e| format!("bind {path}: {e}"))?;
-        chmod_0600(path);
+        let (listener, owner_uid) = bind_api_socket(path)?;
         listener
             .set_nonblocking(true)
             .map_err(|e| format!("nonblocking {path}: {e}"))?;
@@ -188,7 +419,18 @@ mod imp {
         thread::Builder::new()
             .name("lr-api".into())
             .spawn(move || {
-                crate::accept_reactor::unix_accept_loop(listener, &running, |stream| {
+                crate::accept_reactor::unix_accept_loop(listener, &running, |mut stream| {
+                    // The owner-uid credential gate: the runtime API
+                    // drives `shutdown`, `reload` and `mrt <path>`,
+                    // so the socket answers its file owner only —
+                    // the mode (0600 from the bind) is the first
+                    // gate, the kernel-supplied peer credential the
+                    // mode-independent second one.
+                    if !owner_peer(&stream, owner_uid) {
+                        let _ = stream
+                            .write_all(b"error: api socket is restricted to the socket owner\n");
+                        return;
+                    }
                     // Serve each connection on its own thread so a slow or
                     // idle client cannot hold the management socket hostage.
                     let info = Arc::clone(&info);
@@ -1363,6 +1605,155 @@ mod imp {
             assert!(!body.contains("max-length"), "no per-entry lines: {body}");
 
             let _ = ask(&mut conn, "shutdown");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        /// A live daemon serving the configured path is refused, not
+        /// clobbered: the bind gate probes the existing socket with a
+        /// connect, and the operator gets an error naming the live
+        /// endpoint instead of a second daemon tearing the first
+        /// daemon's listener out from under it.
+        #[test]
+        fn api_socket_bind_refuses_a_live_daemons_endpoint() {
+            let dir =
+                std::env::temp_dir().join(format!("lr-api-test-live-gate-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join("daemon.api");
+            let path_str = path.to_str().unwrap().to_string();
+
+            // A live daemon: a listener answering connects at the
+            // configured path.
+            let live = UnixListener::bind(&path).expect("first daemon binds");
+
+            let router = Arc::new(RwLock::new(DefaultRouter::new()));
+            let running = Arc::new(AtomicBool::new(true));
+            let err = spawn(
+                &path_str,
+                test_ctx(Arc::clone(&router), Arc::clone(&running)),
+            )
+            .expect_err("the second daemon refuses to start");
+            assert!(
+                err.contains("served by a running daemon"),
+                "names the live endpoint: {err}"
+            );
+
+            // The first daemon's listener survived the refusal — its
+            // socket file is still bound and still answers.
+            assert!(UnixStream::connect(&path_str).is_ok());
+            drop(live);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        /// A path that is not a socket file is never unlinked: the
+        /// daemon does not clobber a regular file (or a directory)
+        /// that happens to sit at the configured path.
+        #[test]
+        fn api_socket_bind_never_clobbers_a_non_socket_path() {
+            let dir =
+                std::env::temp_dir().join(format!("lr-api-test-file-gate-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join("daemon.api");
+            let path_str = path.to_str().unwrap().to_string();
+            std::fs::write(&path, b"operator data").expect("seed file");
+
+            let router = Arc::new(RwLock::new(DefaultRouter::new()));
+            let running = Arc::new(AtomicBool::new(true));
+            let err = spawn(
+                &path_str,
+                test_ctx(Arc::clone(&router), Arc::clone(&running)),
+            )
+            .expect_err("the daemon refuses to start over a file");
+            assert!(
+                err.contains("exists and is not a socket file"),
+                "names the non-socket path: {err}"
+            );
+
+            // The file survived untouched.
+            assert_eq!(
+                std::fs::read(&path).unwrap(),
+                b"operator data",
+                "the regular file is not clobbered"
+            );
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        /// A stale socket (an unclean shutdown's leftover, a connect
+        /// away from proof) is replaced, and the replacement is
+        /// owner-only from the bind itself — the mode is 0600 the
+        /// moment the socket exists, with no bind-to-chmod window for
+        /// another local user to connect inside.
+        #[test]
+        fn api_socket_replacement_is_owner_only_from_the_bind() {
+            use std::os::unix::fs::PermissionsExt as _;
+
+            let dir =
+                std::env::temp_dir().join(format!("lr-api-test-stale-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join("daemon.api");
+            let path_str = path.to_str().unwrap().to_string();
+
+            // A stale socket: bound, then dropped with no serving
+            // thread — a connect is refused, which is what an
+            // unclean shutdown leaves behind.
+            drop(UnixListener::bind(&path).expect("the stale socket binds"));
+
+            let router = Arc::new(RwLock::new(DefaultRouter::new()));
+            let running = Arc::new(AtomicBool::new(true));
+            spawn(
+                &path_str,
+                test_ctx(Arc::clone(&router), Arc::clone(&running)),
+            )
+            .expect("the stale socket is replaced");
+
+            let md = std::fs::metadata(&path).expect("the replacement socket exists");
+            assert!(md.file_type().is_socket(), "still a socket file");
+            assert_eq!(
+                md.permissions().mode() & 0o777,
+                0o600,
+                "owner-only from the bind itself"
+            );
+
+            // The owner still gets served through the full accept
+            // path — the mode gate and the peer-credential gate both
+            // pass for the socket's own uid.
+            let mut conn = UnixStream::connect(&path_str).expect("the owner connects");
+            conn.write_all(b"status\n").unwrap();
+            conn.flush().unwrap();
+            conn.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut body = String::new();
+            conn.read_to_string(&mut body).unwrap_or_default();
+            assert!(body.contains("version test"), "served: {body}");
+
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        /// The peer-credential gate compares the kernel-supplied peer
+        /// uid against the socket file's owner: the same uid passes,
+        /// any other uid is refused — the mode-independent second
+        /// gate on the management surface.
+        #[test]
+        fn api_socket_peer_gate_matches_the_socket_owner() {
+            let dir =
+                std::env::temp_dir().join(format!("lr-api-test-peer-gate-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join("daemon.api");
+            let path_str = path.to_str().unwrap().to_string();
+
+            let (listener, owner) = bind_api_socket(&path_str).expect("the socket binds");
+            // The freshly bound socket's owner is this process.
+            assert_eq!(owner, unsafe { geteuid() });
+
+            // A queued connection's peer credential carries the
+            // connecting uid — the gate's allowed side.
+            let conn = UnixStream::connect(&path_str).expect("the owner connects");
+            assert!(owner_peer(&conn, owner), "the owner passes the gate");
+            assert!(
+                !owner_peer(&conn, owner.wrapping_add(1)),
+                "any other uid is refused"
+            );
+
+            drop(conn);
+            drop(listener);
             let _ = std::fs::remove_dir_all(&dir);
         }
     }
