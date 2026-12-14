@@ -2224,7 +2224,7 @@ mod tests {
 
     #[test]
     fn show_session_resolves_the_configured_name() {
-        let (router, rib, info, status_lines, idents, outbound, inbound) = bidirectional_fixture();
+        let (router, rib, info, status_lines, idents, _outbound, inbound) = bidirectional_fixture();
         let cx = owned_ident_ctx(&router, &rib, &info, &status_lines, &idents);
 
         let body = dispatch("show session transit-a", &cx).expect("show session matched");
@@ -2257,7 +2257,6 @@ mod tests {
                 pair: third.0,
             },
         );
-        let _ = outbound;
         let body = dispatch("show session transit-a", &cx).expect("show session matched");
         assert!(
             body.contains("ambiguous session name"),
