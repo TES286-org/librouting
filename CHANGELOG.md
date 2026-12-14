@@ -48,6 +48,53 @@ report a silent `ok re-evaluated=0` for a handle that does not exist.
 `./daemon.lr` or `/etc/lr-daemon/daemon.lr`, then the compiled
 default — a config-driven install needs no flag on either end.
 
+### Fixed — the eBGP egress strips the AIGP attribute (issue #101)
+
+RFC 7311 §3.3 defaults AIGP_SESSION to disabled on every eBGP session
+outside the local administrative domain, and the attribute MUST NOT be
+sent where the session is disabled. There is no per-session AIGP knob
+in the peer config, so the default is the whole policy — FRR strips the
+same way unless the operator sets `neighbor X aigp`. The egress strip
+now drops the AIGP attribute toward a plain eBGP peer whether the route
+is peer-learned or locally originated; iBGP sessions and eBGP sessions
+between confederation members keep it (§3.3 defaults both to enabled,
+so the metric keeps accumulating inside the administrative domain).
+
+### Fixed — the BGP Role capability octet is verbatim (issue #101)
+
+RFC 9234 §4.1 fixes the capability value at one octet and defines no
+mask over it: the §3 role table is the whole value space. The decoder
+masked the octet to its low 4 bits, which aliased a value like `0x13`
+onto Customer — a strictly valid pairing partner — and smuggled the
+bogus role past the §4.2 Role Mismatch check instead of failing the
+session. The octet is now stored and decoded verbatim; a value outside
+the five role values (0-4) rejects the session with the Role Mismatch
+NOTIFICATION.
+
+### Fixed — MP_REACH_NLRI requires its Reserved octet (issue #101)
+
+RFC 4760 §3 places a mandatory Reserved octet after the Variable
+Length Next Hop field. Both MP_REACH readers — the typed `MpReach` view
+and the labeled-unicast decode — accepted an attribute value that ended
+with the next hop and returned an empty NLRI list, treating a truncated
+frame as a well-formed no-op. Both readers now refuse the truncated
+shape, matching FRR's framing of the same input (its
+`BGP_MP_REACH_MIN_SIZE` of 5 and its SNPA-read refusal); the octet's
+value is still ignored upon receipt, per the SHOULD.
+
+### Fixed — OSPFv3 per-interface dead_interval joins the 16-bit gate
+(issue #101)
+
+RFC 5340 §A.3.2 halves the Hello packet's RouterDeadInterval field to
+16 bits. The config gate rejected an oversized global dead_interval for
+a v3 daemon but let a per-interface override through: the session
+builder inherits the override, arms the local dead timer at the
+configured value, and announces the truncated low 16 bits in the wire
+Hello — the two sides of one adjacency then disagree about liveness.
+The gate now checks every per-interface dead_interval alongside the
+global default, so a v3 daemon refuses to start with an interface
+override that cannot be announced.
+
 ### Fixed — BGP session registration reads the BFD liveness once
 (issues #101, #192)
 

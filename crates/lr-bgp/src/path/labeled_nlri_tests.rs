@@ -302,3 +302,19 @@ fn labelled_decode_clears_irrelevant_trailing_bits() {
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].prefix, Prefix::new_v4([10, 0, 0, 0], 23));
 }
+
+/// RFC 4760 §3: the Reserved octet after the next hop is mandatory, so
+/// a labelled-family MP_REACH value that ends with the next hop is a
+/// truncated frame — the labelled decoder refuses it instead of
+/// accepting zero bindings (see `MpReach::decode_ex` for the plain
+/// families; FRR refuses the same input).
+#[test]
+fn labelled_mp_reach_without_the_reserved_octet_is_a_truncated_frame() {
+    let family = NlriFamily::IPV4_LABELED_UNICAST;
+    let nh = MpNextHop::V4([192, 0, 2, 1]);
+    let full = encode_mp_reach(family, &nh, &[], false);
+    assert!(decode_mp_reach(&full, false).is_some());
+    // Drop the Reserved octet: the value ends with the next hop.
+    let truncated = &full[..full.len() - 1];
+    assert!(decode_mp_reach(truncated, false).is_none());
+}

@@ -3187,12 +3187,30 @@ impl DaemonConfig {
             return Ok(());
         }
         // RFC 5340 §A.3.2: the v3 Hello dead interval is a 16-bit field
-        // (half the v2 width), so RouterDeadInterval must fit it.
-        if self.ospf_version == "v3" && self.ospf_dead_interval > 65535 {
-            return Err(format!(
-                "OSPFv3 dead_interval {} exceeds the 16-bit Hello field (max 65535)",
-                self.ospf_dead_interval
-            ));
+        // (half the v2 width), so RouterDeadInterval must fit it. The
+        // per-interface override is checked alongside the global
+        // default — the v3 session builder inherits either one, and a
+        // 70000 s override would arm the local dead timer at 70000 s
+        // while the wire Hello announced the truncated 4464 s, leaving
+        // the two sides of one adjacency disagreeing about liveness.
+        if self.ospf_version == "v3" {
+            if self.ospf_dead_interval > 65535 {
+                return Err(format!(
+                    "OSPFv3 dead_interval {} exceeds the 16-bit Hello field (max 65535)",
+                    self.ospf_dead_interval
+                ));
+            }
+            for spec in &self.ospf_interfaces {
+                if let Some(v) = spec.dead_interval {
+                    if v > 65535 {
+                        return Err(format!(
+                            "OSPFv3 interface {}: dead_interval {v} exceeds the 16-bit \
+                             Hello field (max 65535)",
+                            spec.label()
+                        ));
+                    }
+                }
+            }
         }
         // OSPFv3 daemon: the v2-scoped extensions (SR-MPLS, Adj-SIDs)
         // are not wired — fail closed instead of silently ignoring

@@ -372,3 +372,38 @@ fn mp_decoders_clear_irrelevant_trailing_bits() {
         vec![Nlri::plain(Prefix::new_v4([10, 0, 0, 0], 23))]
     );
 }
+
+/// RFC 4760 §3: the Reserved octet after the next hop is part of the
+/// fixed layout — an attribute value that ends with the next hop is a
+/// truncated frame. The decoder refuses it (FRR's
+/// `bgp_mp_reach_parse` fails the same input on its 5-octet minimum
+/// length) instead of accepting an empty NLRI, and the header-only
+/// reader refuses it too. A well-formed value with the Reserved
+/// octet and nothing else still decodes, with zero NLRI entries.
+#[test]
+fn mp_reach_without_the_reserved_octet_is_a_truncated_frame() {
+    let truncated = |nh: &[u8]| {
+        let mut enc = vec![0x00, 0x02, 0x01, nh.len() as u8];
+        enc.extend_from_slice(nh);
+        enc
+    };
+    let gua = [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+    let enc = truncated(&gua);
+    assert!(MpReach::decode(&enc).is_none(), "the plain decoder refuses");
+    assert!(
+        MpReach::decode_ex(&enc, true).is_none(),
+        "the Add-Path decoder refuses"
+    );
+    assert!(
+        MpReach::decode_header(&enc).is_none(),
+        "the header reader refuses"
+    );
+
+    // The same value with the Reserved octet appended is well-formed
+    // and carries zero NLRI entries.
+    let mut full = enc.clone();
+    full.push(0);
+    assert!(MpReach::decode(&full).is_some());
+    let dec = MpReach::decode(&full).unwrap();
+    assert!(dec.nlri.is_empty());
+}

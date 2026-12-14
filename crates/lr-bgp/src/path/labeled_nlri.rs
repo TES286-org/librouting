@@ -366,8 +366,12 @@ pub fn decode_mp_reach(
     }
     let next_hop = decode_next_hop(&b[4..4 + nh_len], family)?;
     let mut i = 4 + nh_len;
+    // RFC 4760 §3: the Reserved octet is a mandatory field — a value
+    // that ends with the next hop is a truncated frame (see
+    // `MpReach::decode_ex`); FRR refuses the same input. The octet's
+    // value is ignored on receipt.
     if i >= b.len() {
-        return Some((family, next_hop, Vec::new()));
+        return None;
     }
     i += 1; // reserved
     let entries = decode_list(family, &b[i..], add_path)?;
