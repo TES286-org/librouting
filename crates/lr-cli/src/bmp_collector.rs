@@ -104,7 +104,7 @@ pub(crate) fn run_bmp_collector(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
         roa_store: None,
         peer_health_table: None,
         filter_metrics: Mutex::new(None),
-        session_labels: Arc::new(Mutex::new(HashMap::new())),
+        session_idents: Arc::new(Mutex::new(HashMap::new())),
         engine_reloads: Arc::new(Mutex::new(Vec::new())),
         protocol_views: Arc::new(crate::proto_views::ProtoViews::new()),
         // BMP is a passive receiver; the drain posture does not apply

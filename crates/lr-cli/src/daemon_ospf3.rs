@@ -1525,7 +1525,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
                 roa_store: None,
                 peer_health_table: None,
                 filter_metrics: Mutex::new(None),
-                session_labels: Arc::new(Mutex::new(HashMap::new())),
+                session_idents: Arc::new(Mutex::new(HashMap::new())),
                 engine_reloads: Arc::new(Mutex::new(Vec::new())),
                 protocol_views: Arc::clone(&daemon.views),
                 shutdown,

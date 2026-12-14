@@ -458,7 +458,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
             roa_store: None,
             peer_health_table: None,
             filter_metrics: Mutex::new(None),
-            session_labels: Arc::new(Mutex::new(HashMap::new())),
+            session_idents: Arc::new(Mutex::new(HashMap::new())),
             engine_reloads: Arc::new(Mutex::new(Vec::new())),
             protocol_views: Arc::new(crate::proto_views::ProtoViews::new()),
             shutdown: build_shutdown(cfg, &router),

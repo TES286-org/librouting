@@ -18,12 +18,18 @@
 //! ```text
 //! show status               daemon summary (extended: per-protocol
 //!                           session counts, route counts, memory)
-//! show sessions             one line per session (same shape as
-//!                           the legacy `sessions` command, plus the
-//!                           new `transitions=` / `uptime-ms=` /
-//!                           `last-error=` fields)
-//! show sessions detail      multi-line per-session block (BIRD style)
-//! show session <handle>     deep dive for one session
+//! show sessions             one line per neighbour — a bidirectional
+//!                           peer's two directions merge into the row of
+//!                           the live one (RFC 4271 §6.8), carrying the
+//!                           `name=` / `direction=` fields plus the
+//!                           `transitions=` / `uptime-ms=` /
+//!                           `last-error=` fields
+//! show sessions directions  one line per session direction (the
+//!                           challenger slot is visible again)
+//! show sessions [directions] detail   multi-line per-session block
+//!                           (BIRD style)
+//! show session <name>       deep dive — the configured peer name or
+//!                           the numeric session handle
 //! show routes count         Loc-RIB grouped by protocol
 //! show memory               process RSS / virtual size
 //! ```
@@ -47,6 +53,210 @@ use lr_router::{
 use crate::api::DaemonInfo;
 use crate::proto_views::{BabelViews, OspfHeardView, OspfIfaceView, OspfViews};
 
+/// Which side of a bidirectional peer pair one session belongs to.
+///
+/// A peer that both dials out and accepts inbound connections carries
+/// two router sessions while RFC 4271 §6.8 resolves the collision:
+/// the outbound one the connector owns, and the challenger slot the
+/// accept loop binds an accepted transport to. The default session
+/// views merge the two into one neighbour row; the `directions`
+/// variant splits them apart again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SessionDirection {
+    /// The session that dials out.
+    Outbound,
+    /// The RFC 4271 §6.8 challenger slot an accepted connection binds
+    /// to, or the single session of an inbound-only peer.
+    Inbound,
+}
+
+impl SessionDirection {
+    /// The `direction=` wire value.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Outbound => "out",
+            Self::Inbound => "in",
+        }
+    }
+}
+
+/// Operational identity of one router session: the configured peer
+/// name plus the session's direction within its pair. The name is
+/// the operator's stable handle on the neighbour — it survives
+/// reconnects and reloads (the numeric session handle does not) and
+/// doubles as the BIRD `show protocols <name>` selector.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionIdent {
+    /// The configured peer name — explicit `name`, else `remote`,
+    /// else the expected inbound `address` (`PeerSpec::label`).
+    pub name: String,
+    /// Which side of the pair this session is.
+    pub direction: SessionDirection,
+    /// Handle of the pair's outbound session — the merge key for the
+    /// neighbour views. Equal to the session's own handle for
+    /// outbound sessions and single-direction peers.
+    pub pair: u64,
+}
+
+impl SessionIdent {
+    /// The metrics `peer=` label: the configured name, with a
+    /// bidirectional peer's challenger slot disambiguated — the exact
+    /// string the metrics exposition has always carried.
+    pub fn metrics_label(&self, handle: u64) -> String {
+        if self.direction == SessionDirection::Inbound && self.pair != handle {
+            format!("{} (inbound)", self.name)
+        } else {
+            self.name.clone()
+        }
+    }
+}
+
+/// Session handle → operational identity, shared by the runtime API,
+/// the `show` family and the metrics endpoint.
+pub type SessionIdents = Arc<std::sync::Mutex<std::collections::HashMap<u64, SessionIdent>>>;
+
+/// One rendered session row — one neighbour in the merged views, one
+/// session direction in the `directions` view.
+#[derive(Debug, Clone)]
+pub struct SessionRow {
+    /// The session whose state the row reports: the live (established)
+    /// direction of the pair when the views merge, every direction
+    /// when they split.
+    pub summary: SessionSummary,
+    /// The neighbour's stable name.
+    pub name: String,
+    /// Which side of the pair the reported session is. `None` for
+    /// sessions without pairing data (OSPF and Babel engine
+    /// sessions, whose handles never appear in the ident map).
+    pub direction: Option<SessionDirection>,
+}
+
+/// Group the session snapshots into rendered rows.
+///
+/// With `directions = false`, a bidirectional peer's two sessions
+/// merge into one row: the row reports the live direction — the
+/// established one when exactly one is up (RFC 4271 §6.8 keeps one
+/// transport), the outbound one otherwise. The loser's permanent
+/// `Idle` / `Active` line disappears from the default view, so a
+/// hundred-peer box shows a hundred rows, not two hundred with a
+/// hundred that never come up.
+///
+/// With `directions = true`, every session keeps its own row, named
+/// by the neighbour it belongs to and tagged with `direction=`.
+///
+/// Sessions without an ident (OSPF, Babel) pass through one row each
+/// under a `kind<handle>` fallback name.
+pub fn session_rows(
+    summaries: &[SessionSummary],
+    idents: &std::collections::HashMap<u64, SessionIdent>,
+    directions: bool,
+) -> Vec<SessionRow> {
+    // Pair groups, keyed by the outbound handle (BTreeMap: rows come
+    // out in a deterministic order even before the final sort).
+    let mut by_pair: std::collections::BTreeMap<u64, Vec<&SessionSummary>> =
+        std::collections::BTreeMap::new();
+    let mut standalone: Vec<SessionRow> = Vec::new();
+    for s in summaries {
+        match idents.get(&s.handle.0) {
+            Some(ident) => by_pair.entry(ident.pair).or_default().push(s),
+            None => standalone.push(SessionRow {
+                summary: s.clone(),
+                name: format!("{}{}", s.kind, s.handle.0),
+                direction: None,
+            }),
+        }
+    }
+
+    let mut rows = standalone;
+    for (_, group) in by_pair {
+        if directions {
+            // Outbound first, then the challenger — reading order for
+            // a pair.
+            let mut group = group;
+            group.sort_by_key(|s| {
+                idents
+                    .get(&s.handle.0)
+                    .map(|i| i.direction)
+                    .unwrap_or(SessionDirection::Outbound)
+            });
+            for s in group {
+                let ident = idents.get(&s.handle.0).expect("grouped by ident");
+                rows.push(SessionRow {
+                    summary: s.clone(),
+                    name: ident.name.clone(),
+                    direction: Some(ident.direction),
+                });
+            }
+            continue;
+        }
+        // Merged: pick the live session — the established direction;
+        // on a tie (both up mid-collision, or both down) prefer the
+        // outbound one, which the connector keeps dialing.
+        let live = group
+            .iter()
+            .max_by_key(|s| {
+                let outbound = idents
+                    .get(&s.handle.0)
+                    .map(|i| i.direction == SessionDirection::Outbound)
+                    .unwrap_or(false);
+                (s.established, outbound)
+            })
+            .expect("a pair group has at least one member");
+        let ident = idents.get(&live.handle.0).expect("grouped by ident");
+        rows.push(SessionRow {
+            summary: (*live).clone(),
+            name: ident.name.clone(),
+            direction: Some(ident.direction),
+        });
+    }
+
+    // Rows read by name first, handle second — the operator's eye and
+    // a name sort agree, and the sort is stable for scripts.
+    rows.sort_by(|a, b| {
+        a.name
+            .cmp(&b.name)
+            .then(a.summary.handle.0.cmp(&b.summary.handle.0))
+    });
+    rows
+}
+
+/// Resolve an operator-supplied session target — the configured peer
+/// name or the numeric session handle — to the handle the write-side
+/// commands (`session <id> <op>`, `show session <id>`) act on.
+///
+/// A name resolves through the merged neighbour view: one match
+/// resolves to the live direction's handle, several matches name the
+/// candidates and refuse, none matches as no such session. A numeric
+/// target must name a live session (either direction).
+pub fn resolve_session_target(
+    summaries: &[SessionSummary],
+    idents: &std::collections::HashMap<u64, SessionIdent>,
+    target: &str,
+) -> Result<u64, String> {
+    if let Ok(handle) = target.parse::<u64>() {
+        if summaries.iter().any(|s| s.handle.0 == handle) {
+            return Ok(handle);
+        }
+        return Err(format!("no session with handle {handle}"));
+    }
+    let matches: Vec<SessionRow> = session_rows(summaries, idents, false)
+        .into_iter()
+        .filter(|r| r.name == target)
+        .collect();
+    match matches.len() {
+        0 => Err(format!("no session with handle or name '{target}'")),
+        1 => Ok(matches[0].summary.handle.0),
+        _ => Err(format!(
+            "ambiguous session name '{target}' (matches {})",
+            matches
+                .iter()
+                .map(|r| format!("#{}", r.summary.handle.0))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+    }
+}
+
 /// Identity of a Babel route in the per-interface cache: the session,
 /// destination, optional source-specific prefix, origin router-id and
 /// advertising neighbour. Used to mark the best path in `show babel
@@ -63,8 +273,9 @@ pub struct ShowCtx<'a> {
     /// the per-family shard locks instead of the router's `RwLock`.
     pub rib: &'a Arc<lr_rib::LocRib>,
     pub status_lines: &'a Arc<dyn Fn() -> Vec<String> + Send + Sync>,
-    /// Session handle → configured peer label (`show protocols`).
-    pub session_labels: &'a Arc<std::sync::Mutex<std::collections::HashMap<u64, String>>>,
+    /// Session handle → configured peer identity (`show protocols`,
+    /// the session views, the metrics `peer=` label).
+    pub session_idents: &'a SessionIdents,
     /// Daemon-published OSPF/Babel interface snapshots.
     pub protocol_views: &'a Arc<crate::proto_views::ProtoViews>,
     pub started: std::time::Instant,
@@ -79,8 +290,13 @@ pub fn dispatch(rest: &str, ctx: &ShowCtx<'_>) -> Option<String> {
     let sub = rest.strip_prefix("show ")?.trim();
     let body = match sub {
         "" | "status" => render_show_status(ctx),
-        "sessions" => render_show_sessions(ctx, false),
-        "sessions detail" => render_show_sessions(ctx, true),
+        // `show sessions` merges a bidirectional peer's two directions
+        // into the live one's row; `directions` splits every pair
+        // apart again. `detail` appends the per-session block.
+        "sessions" => render_show_sessions(ctx, false, false),
+        "sessions detail" => render_show_sessions(ctx, false, true),
+        "sessions directions" => render_show_sessions(ctx, true, false),
+        "sessions directions detail" => render_show_sessions(ctx, true, true),
         "memory" => render_show_memory(ctx),
         "routes count" => render_show_routes_count(ctx),
         _ if sub == "route" || sub.starts_with("route ") => {
@@ -96,11 +312,11 @@ pub fn dispatch(rest: &str, ctx: &ShowCtx<'_>) -> Option<String> {
             render_show_babel(ctx, sub["babel".len()..].trim())
         }
         _ if sub.starts_with("session ") => {
-            let handle_str = sub["session ".len()..].trim();
-            match handle_str.parse::<u64>() {
-                Ok(handle) => render_show_session(ctx, handle),
-                Err(_) => format!("error: invalid session handle '{handle_str}'"),
+            let target = sub["session ".len()..].trim();
+            if target.is_empty() {
+                return Some("error: usage: show session <name | handle>\n".into());
             }
+            render_show_session(ctx, target)
         }
         other => format!("error: unknown show sub-command '{other}'"),
     };
@@ -205,32 +421,43 @@ fn render_show_protocols(ctx: &ShowCtx<'_>, args: &str) -> String {
     }
 
     let mut rows = Vec::new();
-    let labels = ctx.session_labels.lock().unwrap();
     {
+        // The BGP rows come from the merged neighbour view: a
+        // bidirectional peer is one protocol named by its configured
+        // name, reporting the live direction — BIRD's `show protocols`
+        // shape, not one row per TCP direction.
+        let idents = ctx.session_idents.lock().unwrap();
         let router = ctx.router.read().unwrap();
-        for s in router.session_summaries() {
-            if s.kind != "bgp" {
+        let summaries = router.session_summaries();
+        for row in session_rows(&summaries, &idents, false) {
+            if row.summary.kind != "bgp" {
                 continue;
             }
-            let name = labels
-                .get(&s.handle.0)
-                .cloned()
-                .unwrap_or_else(|| format!("bgp{}", s.handle.0));
+            let s = row.summary;
+            let name = row.name;
+            let info = format!(
+                "peer-id={},hold-time={},adj-rib-in={},updates-rx={},updates-tx={}",
+                s.peer_bgp_id
+                    .map(|id| id.to_string())
+                    .unwrap_or_else(|| "-".into()),
+                s.negotiated_hold_time,
+                s.adj_rib_in_len,
+                s.updates_received,
+                s.updates_sent,
+            );
+            // `direction=` records which side of the pair the reported
+            // state belongs to (BIRD has no analogue; the collision
+            // loser is invisible there).
+            let info = match row.direction {
+                Some(d) => format!("{info},direction={}", d.as_str()),
+                None => info,
+            };
             rows.push(Row {
                 name,
                 proto: s.kind,
                 state: s.state.to_string(),
                 since_ms: Some(s.stats.established_at_ms),
-                info: format!(
-                    "peer-id={},hold-time={},adj-rib-in={},updates-rx={},updates-tx={}",
-                    s.peer_bgp_id
-                        .map(|id| id.to_string())
-                        .unwrap_or_else(|| "-".into()),
-                    s.negotiated_hold_time,
-                    s.adj_rib_in_len,
-                    s.updates_received,
-                    s.updates_sent,
-                ),
+                info,
             });
         }
 
@@ -296,8 +523,6 @@ fn render_show_protocols(ctx: &ShowCtx<'_>, args: &str) -> String {
             });
         }
     }
-    drop(labels);
-
     rows.sort_by(|a, b| a.name.cmp(&b.name));
     if let Some(name) = filter {
         if !rows.iter().any(|r| r.name == name) {
@@ -1272,60 +1497,106 @@ fn render_show_status(ctx: &ShowCtx<'_>) -> String {
     out
 }
 
-/// `show sessions [detail]` — one-line summary per session, plus an
-/// optional multi-line deep dive when `detail` is set. The one-line
-/// shape extends the legacy `sessions` command with the new
-/// `transitions=` / `uptime-ms=` / `last-error=` / `last-error-at-ms=`
-/// fields.
-fn render_show_sessions(ctx: &ShowCtx<'_>, detail: bool) -> String {
-    let summaries = ctx.router.read().unwrap().session_summaries();
-    let mut out = String::with_capacity(summaries.len() * 128);
-    for s in &summaries {
-        let _ = writeln!(
+/// `show sessions [directions] [detail]` — one line per neighbour
+/// (or per direction), plus an optional multi-line deep dive per row
+/// when `detail` is set. The one-line shape extends the legacy
+/// `sessions` command with the `name=` / `direction=` identity fields
+/// and the `transitions=` / `uptime-ms=` / `last-error=` /
+/// `last-error-at-ms=` fields.
+fn render_show_sessions(ctx: &ShowCtx<'_>, directions: bool, detail: bool) -> String {
+    let (summaries, idents) = {
+        let idents = ctx.session_idents.lock().unwrap();
+        let router = ctx.router.read().unwrap();
+        (router.session_summaries(), idents.clone())
+    };
+    let rows = session_rows(&summaries, &idents, directions);
+    let mut out = String::with_capacity(rows.len() * 160);
+    for row in &rows {
+        write_session_summary_line(&mut out, row, true);
+        if detail {
+            render_session_detail(&mut out, &row.summary);
+        }
+    }
+    out
+}
+
+/// One `#<handle> name=… direction=… …` line — the shared wire shape
+/// of the legacy `sessions` command and the `show sessions` family.
+/// `extended` adds the `transitions=` / `uptime-ms=` / `last-error=`
+/// / `last-keepalive-rx-ms=` fields the `show` views carry.
+pub fn write_session_summary_line(out: &mut String, row: &SessionRow, extended: bool) {
+    let s = &row.summary;
+    let _ = write!(
+        out,
+        "#{handle} name={name} ",
+        handle = s.handle.0,
+        name = row.name,
+    );
+    if let Some(direction) = row.direction {
+        let _ = write!(out, "direction={d} ", d = direction.as_str());
+    }
+    let _ = write!(
+        out,
+        "kind={kind} local-as={la} peer-as={pa} \
+         state={state} established={est} peer-id={id} \
+         hold-time={hold} adj-rib-in={ar} \
+         updates-rx={urx} updates-tx={utx}",
+        kind = s.kind,
+        la = s.local_as.0,
+        pa = s.peer_as.0,
+        state = s.state,
+        est = s.established,
+        id = s
+            .peer_bgp_id
+            .map(|i| i.to_string())
+            .unwrap_or_else(|| "-".into()),
+        hold = s.negotiated_hold_time,
+        ar = s.adj_rib_in_len,
+        urx = s.updates_received,
+        utx = s.updates_sent,
+    );
+    if extended {
+        let _ = write!(
             out,
-            "#{handle} kind={kind} local-as={la} peer-as={pa} \
-             state={state} established={est} peer-id={id} \
-             hold-time={hold} adj-rib-in={ar} \
-             updates-rx={urx} updates-tx={utx} \
-             transitions={tr} uptime-ms={up} \
+            " transitions={tr} uptime-ms={up} \
              last-error={err} last-error-at-ms={err_at} \
              last-keepalive-rx-ms={ka_rx}",
-            handle = s.handle.0,
-            kind = s.kind,
-            la = s.local_as.0,
-            pa = s.peer_as.0,
-            state = s.state,
-            est = s.established,
-            id = s
-                .peer_bgp_id
-                .map(|i| i.to_string())
-                .unwrap_or_else(|| "-".into()),
-            hold = s.negotiated_hold_time,
-            ar = s.adj_rib_in_len,
-            urx = s.updates_received,
-            utx = s.updates_sent,
             tr = s.stats.state_transitions,
             up = s.uptime_ms,
             err = s.stats.last_error.as_str(),
             err_at = s.stats.last_error_at_ms,
             ka_rx = s.stats.last_keepalive_received_ms,
         );
-        if detail {
-            render_session_detail(&mut out, s);
-        }
     }
-    out
+    out.push('\n');
 }
 
-/// `show session <handle>` — deep dive for one session. Returns an
-/// error line when the handle does not match a configured session.
-fn render_show_session(ctx: &ShowCtx<'_>, handle: u64) -> String {
-    let summaries = ctx.router.read().unwrap().session_summaries();
+/// `show session <name | handle>` — deep dive for one session. A name
+/// resolves through the merged neighbour view to the live direction;
+/// a handle must name a live session. Returns an error line when the
+/// target does not match a configured session.
+fn render_show_session(ctx: &ShowCtx<'_>, target: &str) -> String {
+    let (summaries, idents) = {
+        let idents = ctx.session_idents.lock().unwrap();
+        let router = ctx.router.read().unwrap();
+        (router.session_summaries(), idents.clone())
+    };
+    let handle = match resolve_session_target(&summaries, &idents, target) {
+        Ok(h) => h,
+        Err(msg) => return format!("error: {msg}"),
+    };
     let Some(s) = summaries.iter().find(|s| s.handle.0 == handle) else {
         return format!("error: no session with handle {handle}");
     };
+    let rows = session_rows(&summaries, &idents, false);
+    let name = rows
+        .iter()
+        .find(|r| r.summary.handle.0 == handle)
+        .map(|r| r.name.clone())
+        .unwrap_or_else(|| format!("{}{}", s.kind, s.handle.0));
     let mut out = String::with_capacity(384);
     let _ = writeln!(out, "handle {}", s.handle.0);
+    let _ = writeln!(out, "name {name}");
     let _ = writeln!(out, "kind {}", s.kind);
     let _ = writeln!(out, "local-as {}", s.local_as.0);
     let _ = writeln!(out, "peer-as {}", s.peer_as.0);
@@ -1481,9 +1752,7 @@ mod tests {
         status_lines: &'a Arc<dyn Fn() -> Vec<String> + Send + Sync>,
         started: std::time::Instant,
     ) -> ShowCtx<'a> {
-        static LABELS: std::sync::OnceLock<
-            Arc<std::sync::Mutex<std::collections::HashMap<u64, String>>>,
-        > = std::sync::OnceLock::new();
+        static IDENTS: std::sync::OnceLock<SessionIdents> = std::sync::OnceLock::new();
         static VIEWS: std::sync::OnceLock<Arc<crate::proto_views::ProtoViews>> =
             std::sync::OnceLock::new();
         ShowCtx {
@@ -1491,7 +1760,7 @@ mod tests {
             router,
             rib,
             status_lines,
-            session_labels: LABELS
+            session_idents: IDENTS
                 .get_or_init(|| Arc::new(std::sync::Mutex::new(Default::default()))),
             protocol_views: VIEWS.get_or_init(|| Arc::new(crate::proto_views::ProtoViews::new())),
             started,
@@ -1766,6 +2035,236 @@ mod tests {
         assert!(body.contains("last-keepalive-rx-ms="), "body: {body}");
     }
 
+    /// One OPEN + KEEPALIVE exchange between `a[h]` and `b[hb]`,
+    /// leaving `a[h]` Established — the same wire-level dance the
+    /// `lr-router` instance tests use, minus the assertions.
+    fn establish_bgp_pair(
+        a: &mut DefaultRouter,
+        h: lr_router::SessionHandle,
+        b: &mut DefaultRouter,
+        hb: lr_router::SessionHandle,
+    ) {
+        use lr_router::RouterInstance as _;
+        a.start_session(h).unwrap();
+        b.start_session(hb).unwrap();
+        let a_open = a.drain_output(h);
+        let b_open = b.drain_output(hb);
+        a.feed_input(h, &b_open).unwrap();
+        b.feed_input(hb, &a_open).unwrap();
+        let a_keepalive = a.drain_output(h);
+        let b_keepalive = b.drain_output(hb);
+        a.feed_input(h, &b_keepalive).unwrap();
+        b.feed_input(hb, &a_keepalive).unwrap();
+    }
+
+    /// A `ShowCtx` whose ident map the test owns. The shared `ctx`
+    /// helper's OnceLock map does not fit pairing tests, which need
+    /// per-test identity.
+    fn owned_ident_ctx<'a>(
+        router: &'a Arc<RwLock<DefaultRouter>>,
+        rib: &'a Arc<lr_rib::LocRib>,
+        info: &'a DaemonInfo,
+        status_lines: &'a Arc<dyn Fn() -> Vec<String> + Send + Sync>,
+        idents: &'a SessionIdents,
+    ) -> ShowCtx<'a> {
+        static VIEWS: std::sync::OnceLock<Arc<crate::proto_views::ProtoViews>> =
+            std::sync::OnceLock::new();
+        ShowCtx {
+            info,
+            router,
+            rib,
+            status_lines,
+            session_idents: idents,
+            protocol_views: VIEWS.get_or_init(|| Arc::new(crate::proto_views::ProtoViews::new())),
+            started: std::time::Instant::now(),
+        }
+    }
+
+    /// Build the bidirectional-pair fixture: router `a` carries the
+    /// outbound session (`outbound`, never started — it lost the
+    /// RFC 4271 §6.8 collision and the connector is holding off) and
+    /// the challenger slot (`inbound`, Established against `b`).
+    /// Both carry the configured name `transit-a` under the outbound
+    /// handle's pair key.
+    #[allow(clippy::type_complexity)]
+    fn bidirectional_fixture() -> (
+        Arc<RwLock<DefaultRouter>>,
+        Arc<lr_rib::LocRib>,
+        DaemonInfo,
+        Arc<dyn Fn() -> Vec<String> + Send + Sync>,
+        SessionIdents,
+        lr_router::SessionHandle,
+        lr_router::SessionHandle,
+    ) {
+        use crate::show::{SessionDirection, SessionIdent};
+
+        let router = Arc::new(RwLock::new(DefaultRouter::new()));
+        let peer = Arc::new(RwLock::new(DefaultRouter::new()));
+        let outbound = router
+            .write()
+            .unwrap()
+            .add_session(SessionConfig::bgp(
+                Asn(64512),
+                Asn(64513),
+                lr_core::addr::RouterId::from_v4([10, 0, 0, 1]),
+            ))
+            .unwrap();
+        let inbound = router
+            .write()
+            .unwrap()
+            .add_session(SessionConfig::bgp(
+                Asn(64512),
+                Asn(64513),
+                lr_core::addr::RouterId::from_v4([10, 0, 0, 1]),
+            ))
+            .unwrap();
+        let peer_session = peer
+            .write()
+            .unwrap()
+            .add_session(SessionConfig::bgp(
+                Asn(64513),
+                Asn(64512),
+                lr_core::addr::RouterId::from_v4([10, 0, 0, 2]),
+            ))
+            .unwrap();
+        establish_bgp_pair(
+            &mut router.write().unwrap(),
+            inbound,
+            &mut peer.write().unwrap(),
+            peer_session,
+        );
+        let idents: SessionIdents = Arc::new(std::sync::Mutex::new(
+            [
+                (
+                    outbound.0,
+                    SessionIdent {
+                        name: "transit-a".into(),
+                        direction: SessionDirection::Outbound,
+                        pair: outbound.0,
+                    },
+                ),
+                (
+                    inbound.0,
+                    SessionIdent {
+                        name: "transit-a".into(),
+                        direction: SessionDirection::Inbound,
+                        pair: outbound.0,
+                    },
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        ));
+        let rib = router.read().unwrap().rib_handle();
+        let info = DaemonInfo {
+            version: "test".into(),
+            local_as: 64512,
+            peer_as: 64513,
+            router_id: "10.0.0.1".into(),
+            config_path: None,
+            config_dialect: None,
+        };
+        (
+            router,
+            rib,
+            info,
+            Arc::new(Vec::new),
+            idents,
+            outbound,
+            inbound,
+        )
+    }
+
+    #[test]
+    fn show_sessions_merges_a_bidirectional_pair_into_one_row() {
+        let (router, rib, info, status_lines, idents, _outbound, _inbound) =
+            bidirectional_fixture();
+        let cx = owned_ident_ctx(&router, &rib, &info, &status_lines, &idents);
+
+        let body = dispatch("show sessions", &cx).expect("show sessions matched");
+        assert_eq!(
+            body.lines().count(),
+            1,
+            "the pair renders as one neighbour row; body:\n{body}"
+        );
+        assert!(
+            body.contains("name=transit-a"),
+            "the row carries the configured name; body: {body}"
+        );
+        assert!(
+            body.contains("state=Established"),
+            "the row reports the live direction; body: {body}"
+        );
+        assert!(
+            body.contains("direction=in"),
+            "the row names the live side; body: {body}"
+        );
+        assert!(
+            !body.contains("state=Idle"),
+            "the collision loser's state is not a second row; body: {body}"
+        );
+
+        // The `directions` view splits the pair apart again.
+        let body =
+            dispatch("show sessions directions", &cx).expect("show sessions directions matched");
+        assert_eq!(
+            body.lines().count(),
+            2,
+            "one row per direction; body:\n{body}"
+        );
+        assert!(
+            body.contains("direction=out"),
+            "the outbound row is present; body: {body}"
+        );
+        assert!(
+            body.contains("state=Idle"),
+            "the outbound direction's real state is visible again; body: {body}"
+        );
+    }
+
+    #[test]
+    fn show_session_resolves_the_configured_name() {
+        let (router, rib, info, status_lines, idents, outbound, inbound) = bidirectional_fixture();
+        let cx = owned_ident_ctx(&router, &rib, &info, &status_lines, &idents);
+
+        let body = dispatch("show session transit-a", &cx).expect("show session matched");
+        assert!(
+            body.contains(&format!("handle {}", inbound.0)),
+            "the name resolves to the live direction's handle; body: {body}"
+        );
+        assert!(
+            body.contains("name transit-a"),
+            "the deep dive carries the name; body: {body}"
+        );
+
+        // An ambiguous name (two neighbours sharing it) refuses and
+        // names the candidates rather than guessing. The third session
+        // forms its own pair under the same configured name.
+        let third = router
+            .write()
+            .unwrap()
+            .add_session(SessionConfig::bgp(
+                Asn(64512),
+                Asn(64514),
+                lr_core::addr::RouterId::from_v4([10, 0, 0, 1]),
+            ))
+            .unwrap();
+        idents.lock().unwrap().insert(
+            third.0,
+            crate::show::SessionIdent {
+                name: "transit-a".into(),
+                direction: crate::show::SessionDirection::Outbound,
+                pair: third.0,
+            },
+        );
+        let _ = outbound;
+        let body = dispatch("show session transit-a", &cx).expect("show session matched");
+        assert!(
+            body.contains("ambiguous session name"),
+            "a name matching two neighbours is refused; body: {body}"
+        );
+    }
+
     #[test]
     fn show_sessions_detail_appends_stats_block() {
         let router = make_router_with_session();
@@ -1951,8 +2450,8 @@ mod tests {
         );
         let body = dispatch("show session not-a-number", &cx).expect("show session matched");
         assert!(
-            body.contains("error: invalid session handle"),
-            "body: {body}"
+            body.contains("error: no session with handle or name 'not-a-number'"),
+            "an unknown session name reports the resolver error; body: {body}"
         );
     }
 
@@ -2135,13 +2634,13 @@ mod tests {
                 }],
             }],
         });
-        let labels = Arc::new(std::sync::Mutex::new(Default::default()));
+        let idents: SessionIdents = Arc::new(std::sync::Mutex::new(Default::default()));
         let cx = ShowCtx {
             info: &info,
             router: &router,
             rib: &rib,
             status_lines: &status_lines,
-            session_labels: &labels,
+            session_idents: &idents,
             protocol_views: &views,
             started: std::time::Instant::now(),
         };
@@ -2199,13 +2698,13 @@ mod tests {
                 next_hop_v6: None,
             }],
         });
-        let labels = Arc::new(std::sync::Mutex::new(Default::default()));
+        let idents: SessionIdents = Arc::new(std::sync::Mutex::new(Default::default()));
         let cx = ShowCtx {
             info: &info,
             router: &router,
             rib: &rib,
             status_lines: &status_lines,
-            session_labels: &labels,
+            session_idents: &idents,
             protocol_views: &views,
             started: std::time::Instant::now(),
         };

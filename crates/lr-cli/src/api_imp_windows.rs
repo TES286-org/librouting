@@ -231,7 +231,7 @@ pub fn spawn(path: &str, ctx: ApiContext) -> Result<String, String> {
     let shutdown = ctx.shutdown;
     let roa_store = ctx.roa_store;
     let peer_health_table = ctx.peer_health_table;
-    let session_labels = ctx.session_labels;
+    let session_idents = ctx.session_idents;
     let protocol_views = ctx.protocol_views;
     let started = std::time::Instant::now();
 
@@ -261,7 +261,7 @@ pub fn spawn(path: &str, ctx: ApiContext) -> Result<String, String> {
                 let shutdown = shutdown.clone();
                 let roa_store = roa_store.clone();
                 let peer_health_table = peer_health_table.clone();
-                let session_labels = Arc::clone(&session_labels);
+                let session_idents = Arc::clone(&session_idents);
                 let protocol_views = Arc::clone(&protocol_views);
                 thread::Builder::new()
                     .name("lr-api-conn".into())
@@ -287,7 +287,7 @@ pub fn spawn(path: &str, ctx: ApiContext) -> Result<String, String> {
                             shutdown: shutdown.as_ref(),
                             roa_store: roa_store.as_ref(),
                             peer_health_table: peer_health_table.as_ref(),
-                            session_labels: &session_labels,
+                            session_idents: &session_idents,
                             protocol_views: &protocol_views,
                             started,
                         };
@@ -471,7 +471,7 @@ struct ConnDeps<'a> {
     /// `None` when peer-health flap suppression is off.
     peer_health_table: Option<&'a Arc<std::sync::Mutex<lr_peer_health::PeerHealthTable>>>,
     /// Session handle → configured peer label (`show protocols`).
-    session_labels: &'a Arc<std::sync::Mutex<std::collections::HashMap<u64, String>>>,
+    session_idents: &'a crate::show::SessionIdents,
     /// Daemon-published OSPF/Babel snapshots.
     protocol_views: &'a Arc<crate::proto_views::ProtoViews>,
     started: std::time::Instant,
@@ -646,7 +646,7 @@ fn serve_connection(stream: NamedPipeStream, deps: &ConnDeps<'_>) {
                 router: deps.router,
                 rib: deps.rib,
                 status_lines: deps.status_lines,
-                session_labels: deps.session_labels,
+                session_idents: deps.session_idents,
                 protocol_views: deps.protocol_views,
                 started: deps.started,
             };

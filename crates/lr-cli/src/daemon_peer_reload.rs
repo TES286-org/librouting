@@ -462,7 +462,7 @@ pub(super) struct BgpReloadContext {
     pub(super) bfd: Arc<Mutex<daemon_bfd::BfdSupervisor>>,
     pub(super) policy: SharedPolicyState,
     pub(super) gs_exempt: Arc<RwLock<BTreeSet<u64>>>,
-    pub(super) session_labels: Arc<Mutex<HashMap<u64, String>>>,
+    pub(super) session_idents: crate::show::SessionIdents,
     pub(super) live_sessions: Arc<AtomicUsize>,
     /// The serving listeners' armed identities: one entry per serving
     /// address, each recording the address, the session-auth key set,
@@ -1382,21 +1382,42 @@ impl BgpReloadContext {
             *self.gs_exempt.write().unwrap() = exempt;
         }
 
-        // Observability: session labels follow the handles.
+        // Observability: session identity follows the handles — the
+        // configured name, the direction inside the pair, and the pair
+        // key (the outbound handle) that the neighbour views merge on.
         {
             let registry = self.registry.read().unwrap();
-            let labels: HashMap<u64, String> = registry
+            let idents: HashMap<u64, crate::show::SessionIdent> = registry
                 .iter()
                 .flat_map(|e| {
-                    let base = e.spec.label().to_string();
-                    let mut pairs = vec![(e.handle.0, base.clone())];
+                    use crate::show::{SessionDirection, SessionIdent};
+                    let inbound_only = !e.spec.is_outbound();
+                    let mut pairs = vec![(
+                        e.handle.0,
+                        SessionIdent {
+                            name: e.spec.label().to_string(),
+                            direction: if inbound_only {
+                                SessionDirection::Inbound
+                            } else {
+                                SessionDirection::Outbound
+                            },
+                            pair: e.handle.0,
+                        },
+                    )];
                     if let Some(h2) = e.handle_in {
-                        pairs.push((h2.0, format!("{base} (inbound)")));
+                        pairs.push((
+                            h2.0,
+                            SessionIdent {
+                                name: e.spec.label().to_string(),
+                                direction: SessionDirection::Inbound,
+                                pair: e.handle.0,
+                            },
+                        ));
                     }
                     pairs
                 })
                 .collect();
-            *self.session_labels.lock().unwrap() = labels;
+            *self.session_idents.lock().unwrap() = idents;
         }
 
         // Listener table swap (added addresses, re-armed identities,

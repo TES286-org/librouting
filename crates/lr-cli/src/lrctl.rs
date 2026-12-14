@@ -43,6 +43,106 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Default API socket path shown in `templates/daemon.lr`.
 const DEFAULT_SOCKET: &str = "/run/lr-daemon.api";
 
+/// Candidate daemon configurations whose top-level `api_socket`
+/// names the management socket: `daemon.lr` in the working directory
+/// first (the operator running next to their config), then the
+/// conventional mount point of a container or systemd install (see
+/// `docker/README.md`). Windows keeps the local file only.
+#[cfg(unix)]
+const DEFAULT_CONFIG_SEARCH: &[&str] = &["daemon.lr", "/etc/lr-daemon/daemon.lr"];
+#[cfg(windows)]
+const DEFAULT_CONFIG_SEARCH: &[&str] = &["daemon.lr"];
+
+/// Resolve the API socket when `--socket` was not given.
+///
+/// Precedence: the `LRCTL_SOCKET` environment variable (a one-shot
+/// override for scripts and sidecars), then the first top-level
+/// `api_socket` value found in [`DEFAULT_CONFIG_SEARCH`] (the daemon
+/// opens its management socket exactly where its config says, so a
+/// config-driven install needs no flag here either), then the
+/// compiled [`DEFAULT_SOCKET`].
+fn resolve_default_socket() -> String {
+    if let Ok(env) = std::env::var("LRCTL_SOCKET") {
+        let env = env.trim();
+        if !env.is_empty() {
+            return env.to_string();
+        }
+    }
+    for cfg in DEFAULT_CONFIG_SEARCH {
+        if let Ok(text) = std::fs::read_to_string(cfg) {
+            if let Some(socket) = scan_api_socket(&text) {
+                return socket;
+            }
+        }
+    }
+    DEFAULT_SOCKET.to_string()
+}
+
+/// Extract a top-level `api_socket "<path>";` value from an lr DSL
+/// config body. Top level means outside every `block { … }` — a peer
+/// named `api_socket` must not shadow the key. Braces are counted
+/// outside comments and quoted strings only; a BIRD or FRR dialect
+/// file has no such key and yields nothing.
+fn scan_api_socket(text: &str) -> Option<String> {
+    let mut depth = 0usize;
+    for raw in text.lines() {
+        // Strip comments and quoted string bodies (a value may carry
+        // `#` or braces); braces outside them adjust the depth.
+        let mut code = String::with_capacity(raw.len());
+        let mut in_str = false;
+        let mut escaped = false;
+        for ch in raw.chars() {
+            if in_str {
+                code.push(ch);
+                if escaped {
+                    escaped = false;
+                } else if ch == '\\' {
+                    escaped = true;
+                } else if ch == '"' {
+                    in_str = false;
+                }
+                continue;
+            }
+            match ch {
+                '#' => break, // comment runs to end of line
+                '"' => {
+                    in_str = true;
+                    code.push(ch);
+                }
+                '{' => {
+                    depth += 1;
+                    code.push(ch);
+                }
+                '}' => {
+                    depth = depth.saturating_sub(1);
+                    code.push(ch);
+                }
+                _ => code.push(ch),
+            }
+        }
+        // The line is top level when its braces have not opened a
+        // block yet (a header line opens one, but its own key is the
+        // block name — `api_socket` never appears there).
+        if depth != 0 {
+            continue;
+        }
+        let line = code.trim();
+        let mut tokens = line.split_whitespace();
+        if tokens.next() != Some("api_socket") {
+            continue;
+        }
+        // Accept both `api_socket "path";` and `api_socket = "path";`.
+        let value = tokens.next().unwrap_or("").trim_end_matches(';');
+        let value = value.strip_prefix('=').unwrap_or(value).trim();
+        if let Some(path) = value.strip_prefix('"').and_then(|v| v.strip_suffix('"')) {
+            if !path.is_empty() {
+                return Some(path.to_string());
+            }
+        }
+    }
+    None
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
@@ -54,7 +154,7 @@ fn main() -> ExitCode {
     // `lrctl status --socket /tmp/x` both work. The first occurrence
     // wins (matches the daemon's flag parsing).
     let (socket, cmd_args) = extract_socket_flag(&args[1..]);
-    let socket = socket.unwrap_or_else(|| DEFAULT_SOCKET.to_string());
+    let socket = socket.unwrap_or_else(resolve_default_socket);
     // Pull the `--json` / `--json=FORMAT` flag (or its short
     // equivalent `-j`) out of the arg list. Like `--socket`, it
     // may appear anywhere in the args after the command. The flag
@@ -104,14 +204,22 @@ fn main() -> ExitCode {
             r
         }),
         "sessions" => {
-            // `sessions` and `sessions list` both map to the daemon's
-            // `sessions` command — the daemon has no list/detail
-            // distinction today.
-            if !rest.is_empty() && rest != ["list"] {
-                eprintln!("usage: lrctl sessions [list]");
-                return ExitCode::from(2);
-            }
-            proxy_with_output(&socket, "sessions", output, parse_sessions_body, {
+            // `sessions` / `sessions list` render one row per
+            // neighbour — the daemon merges a bidirectional peer's
+            // two directions into the live one's row. `sessions
+            // directions` splits every pair apart again (the RFC
+            // 4271 §6.8 challenger slot is visible once more).
+            let wire = match rest {
+                [] => "sessions",
+                [a] if a == "list" => "sessions",
+                [a] if a == "directions" => "sessions directions",
+                [a, b] if a == "list" && b == "directions" => "sessions directions",
+                _ => {
+                    eprintln!("usage: lrctl sessions [list | directions]");
+                    return ExitCode::from(2);
+                }
+            };
+            proxy_with_output(&socket, wire, output, parse_sessions_body, {
                 fn r(body: &str, color: bool) -> String {
                     lrctl_pretty::render_sessions(body, color)
                 }
@@ -234,9 +342,13 @@ fn print_usage() {
     println!("    lrctl [--socket PATH] [--format FORMAT] [--color MODE] [--json[=pretty]] <command> [args]");
     println!();
     println!("The default socket is {DEFAULT_SOCKET} (see templates/daemon.lr).");
+    println!("Without --socket the path resolves from LRCTL_SOCKET, then the");
+    println!("api_socket key of ./daemon.lr or /etc/lr-daemon/daemon.lr.");
     println!();
     println!("GLOBAL FLAGS:");
-    println!("    --socket PATH       API socket path (default: {DEFAULT_SOCKET})");
+    println!("    --socket PATH       API socket path (default: LRCTL_SOCKET, then the");
+    println!("                        api_socket of ./daemon.lr or /etc/lr-daemon/daemon.lr,");
+    println!("                        then {DEFAULT_SOCKET})");
     println!("    --format FORMAT     Output format: plain | pretty | json | json:pretty");
     println!("                        (default: pretty when stdout is a TTY, plain otherwise)");
     println!("    --color MODE        Colour output (pretty only): auto | always | never");
@@ -247,16 +359,21 @@ fn print_usage() {
     println!();
     println!("DAEMON COMMANDS (proxy the runtime API):");
     println!("    status              Daemon summary (version, identity, uptime, counters)");
-    println!("    sessions [list]     One line per configured session");
-    println!("    neighbor [handle]   BIRD-style alias for sessions / show session");
+    println!("    sessions [list]     One line per neighbour (a bidirectional peer's");
+    println!("                        two directions merge into the live one's row)");
+    println!("    sessions directions One line per session direction (the challenger");
+    println!("                        slot is visible again)");
+    println!("    neighbor [name]     BIRD-style alias for sessions / show session");
     println!("    ping                Round-trip the API socket (health check)");
     println!("    metrics [--metrics-addr ADDR]  Scrape the daemon's /metrics HTTP endpoint");
     println!("    routes show [prefix]  Loc-RIB dump, optionally filtered by prefix");
     println!("    routes count        Loc-RIB grouped by protocol (alias for show routes count)");
     println!("    routes dump <path>  Write the Loc-RIB as an MRT dump (RFC 6396)");
     println!("    show status         Extended summary (per-protocol session counts, memory)");
-    println!("    show sessions [detail]  Per-session stats (transitions, uptime, last error)");
-    println!("    show session <handle>  Deep dive for one session");
+    println!("    show sessions [directions] [detail]  Per-neighbour stats (name, direction,");
+    println!("                                          transitions, uptime, last error)");
+    println!("    show session <name>   Deep dive for one session (configured peer name");
+    println!("                         or the numeric session handle)");
     println!("    show routes [prefix]  Alias for routes show");
     println!("    show routes count   Loc-RIB grouped by protocol");
     println!("    show memory         Process RSS and virtual size");
@@ -264,9 +381,9 @@ fn print_usage() {
     println!("    roa list            ROA table dump (BIRD `show roa` parity)");
     println!("    roa count          ROA table summary line only");
     println!(
-        "    session <handle> soft-in     Re-evaluate import policy (FRR `clear ip bgp * soft in`)"
+        "    session <name> soft-in       Re-evaluate import policy (FRR `clear ip bgp * soft in`)"
     );
-    println!("    session <handle> refresh-in [family]  RFC 2918 route-refresh request");
+    println!("    session <name> refresh-in [family]  RFC 2918 route-refresh request");
     println!("    reload              Re-apply configuration (SIGHUP equivalent)");
     println!("    shutdown            Graceful shutdown (immediate)");
     println!("    shutdown drain      Issue #53: rate-limited drain (stop accepting");
@@ -499,12 +616,12 @@ fn show(socket: &str, rest: &[String], output: Output) -> ExitCode {
             r
         }),
         "sessions" => {
-            // `show sessions detail` and `show sessions` map to
-            // distinct daemon commands (the daemon's renderer chooses
-            // the per-session block shape based on the trailing
-            // keyword). `list` is rejected to keep the surface
-            // unambiguous — `sessions list` belongs to the legacy
-            // `lrctl sessions` command.
+            // `show sessions`, `show sessions directions` and their
+            // `detail` forms map to distinct daemon commands (the
+            // daemon's renderer chooses the per-session block shape
+            // based on the trailing keywords). `list` is rejected to
+            // keep the surface unambiguous — `sessions list` belongs
+            // to the legacy `lrctl sessions` command.
             if rest.len() == 1 {
                 proxy_with_output(socket, "show sessions", output, parse_sessions_body, {
                     fn r(body: &str, color: bool) -> String {
@@ -512,6 +629,39 @@ fn show(socket: &str, rest: &[String], output: Output) -> ExitCode {
                     }
                     r
                 })
+            } else if rest.len() == 2 && rest[1] == "directions" {
+                proxy_with_output(
+                    socket,
+                    "show sessions directions",
+                    output,
+                    parse_sessions_body,
+                    {
+                        fn r(body: &str, color: bool) -> String {
+                            lrctl_pretty::render_sessions(body, color)
+                        }
+                        r
+                    },
+                )
+            } else if rest.len() == 3 && rest[1] == "directions" && rest[2] == "detail" {
+                // The directions view under Pretty renders the grouped
+                // per-direction rows; the plain and JSON paths proxy the
+                // daemon's per-direction lines verbatim (the JSON view
+                // of `sessions directions` is one object per session).
+                match output.format {
+                    Format::Pretty => match proxy_raw(socket, "show sessions directions detail") {
+                        Ok(body) => {
+                            let rendered =
+                                lrctl_pretty::render_sessions_detail(&body, output.color);
+                            print!("{rendered}");
+                            if !rendered.ends_with('\n') {
+                                println!();
+                            }
+                            ExitCode::SUCCESS
+                        }
+                        Err(code) => code,
+                    },
+                    _ => proxy(socket, "show sessions directions detail"),
+                }
             } else if rest.len() == 2 && rest[1] == "detail" {
                 // `show sessions detail` carries the multi-line
                 // per-session block. The pretty renderer regroups the
@@ -535,39 +685,39 @@ fn show(socket: &str, rest: &[String], output: Output) -> ExitCode {
                     _ => proxy(socket, "show sessions detail"),
                 }
             } else {
-                eprintln!("usage: lrctl show sessions [detail]");
+                eprintln!("usage: lrctl show sessions [directions] [detail]");
                 ExitCode::from(2)
             }
         }
         "session" => {
             if rest.len() != 2 {
-                eprintln!("usage: lrctl show session <handle>");
+                eprintln!("usage: lrctl show session <name | handle>");
                 return ExitCode::from(2);
             }
-            // The daemon validates the handle and reports
-            // `error: no session with handle <N>` for unknown ones,
-            // so the client does not duplicate the lookup — it just
-            // forwards the (syntax-validated) numeric token.
-            match rest[1].parse::<u64>() {
-                Ok(h) => match output.format {
-                    Format::Pretty => match proxy_raw(socket, &format!("show session {h}")) {
-                        Ok(body) => {
-                            let rendered = lrctl_pretty::render_show_session(&body, output.color);
-                            print!("{rendered}");
-                            if !rendered.ends_with('\n') {
-                                println!();
-                            }
-                            ExitCode::SUCCESS
+            // The target is the configured peer name or the numeric
+            // handle; the daemon's resolver validates it and reports
+            // `error: no session with handle or name '<t>'` for
+            // unknown ones, so the client does not duplicate the
+            // lookup — it forwards the single token.
+            let target = &rest[1];
+            if target.is_empty() || target.contains(char::is_whitespace) {
+                eprintln!("error: invalid session target '{target}'");
+                eprintln!("usage: lrctl show session <name | handle>");
+                return ExitCode::from(2);
+            }
+            match output.format {
+                Format::Pretty => match proxy_raw(socket, &format!("show session {target}")) {
+                    Ok(body) => {
+                        let rendered = lrctl_pretty::render_show_session(&body, output.color);
+                        print!("{rendered}");
+                        if !rendered.ends_with('\n') {
+                            println!();
                         }
-                        Err(code) => code,
-                    },
-                    _ => proxy(socket, &format!("show session {h}")),
+                        ExitCode::SUCCESS
+                    }
+                    Err(code) => code,
                 },
-                Err(_) => {
-                    eprintln!("error: invalid session handle '{}'", rest[1]);
-                    eprintln!("usage: lrctl show session <handle>");
-                    ExitCode::from(2)
-                }
+                _ => proxy(socket, &format!("show session {target}")),
             }
         }
         "routes" => match &rest[1..] {
@@ -637,12 +787,12 @@ fn show(socket: &str, rest: &[String], output: Output) -> ExitCode {
     }
 }
 
-/// `lrctl neighbor [handle]` — BIRD-style alias. With no argument,
+/// `lrctl neighbor [target]` — BIRD-style alias. With no argument,
 /// maps to `sessions` (the daemon's `sessions` wire keyword). With a
-/// numeric handle, maps to `show session <handle>` for the deep
-/// dive. The output format is honoured for the no-argument form (the
-/// handle form falls back to the raw `show session` body under JSON —
-/// see `show`'s doc comment for why).
+/// configured peer name or a numeric handle, maps to `show session
+/// <target>` for the deep dive. The output format is honoured for
+/// the no-argument form (the target form falls back to the raw `show
+/// session` body under JSON — see `show`'s doc comment for why).
 fn neighbor(socket: &str, rest: &[String], output: Output) -> ExitCode {
     if rest.is_empty() {
         return proxy_with_output(socket, "sessions", output, parse_sessions_body, {
@@ -652,27 +802,27 @@ fn neighbor(socket: &str, rest: &[String], output: Output) -> ExitCode {
             r
         });
     }
-    // `neighbor <handle>` — alias for `show session <handle>`.
-    match rest[0].parse::<u64>() {
-        Ok(h) => match output.format {
-            Format::Pretty => match proxy_raw(socket, &format!("show session {h}")) {
-                Ok(body) => {
-                    let rendered = lrctl_pretty::render_show_session(&body, output.color);
-                    print!("{rendered}");
-                    if !rendered.ends_with('\n') {
-                        println!();
-                    }
-                    ExitCode::SUCCESS
+    // `neighbor <target>` — alias for `show session <target>`. The
+    // daemon resolves the name (or validates the handle).
+    let target = &rest[0];
+    if target.is_empty() || target.contains(char::is_whitespace) {
+        eprintln!("error: invalid session target '{target}'");
+        eprintln!("usage: lrctl neighbor [name | handle]");
+        return ExitCode::from(2);
+    }
+    match output.format {
+        Format::Pretty => match proxy_raw(socket, &format!("show session {target}")) {
+            Ok(body) => {
+                let rendered = lrctl_pretty::render_show_session(&body, output.color);
+                print!("{rendered}");
+                if !rendered.ends_with('\n') {
+                    println!();
                 }
-                Err(code) => code,
-            },
-            _ => proxy(socket, &format!("show session {h}")),
+                ExitCode::SUCCESS
+            }
+            Err(code) => code,
         },
-        Err(_) => {
-            eprintln!("error: invalid session handle '{}'", rest[0]);
-            eprintln!("usage: lrctl neighbor [handle]");
-            ExitCode::from(2)
-        }
+        _ => proxy(socket, &format!("show session {target}")),
     }
 }
 
@@ -846,36 +996,38 @@ fn metrics(_socket: &str, rest: &[String]) -> ExitCode {
 /// works on a stock install without consulting the daemon's config.
 const DEFAULT_METRICS_ADDR: &str = "127.0.0.1:9119";
 
-/// `lrctl session <handle> <op> [args]` — write-side fine-grained
+/// `lrctl session <target> <op> [args]` — write-side fine-grained
 /// operations on one session (issue #52 follow-up: "the lrctl
 /// controller must support fine-grained operations on the running
 /// daemon"). Both sub-commands are thin proxies to the daemon's
-/// `session <handle> <op>` runtime API command; the client validates
+/// `session <target> <op>` runtime API command; the client validates
 /// the argument shape locally so a typo is loud rather than
-/// round-tripped.
+/// round-tripped. The target is the configured peer name — the daemon
+/// resolves it to the pair's live direction, BIRD `clear protocols
+/// <name>` style — or the numeric session handle.
 ///
-/// - `session <handle> soft-in` — re-evaluate the import policy
+/// - `session <target> soft-in` — re-evaluate the import policy
 ///   against the pre-policy Adj-RIB-In (FRR `clear ip bgp * soft in`).
-/// - `session <handle> refresh-in [family]` — send an RFC 2918
+/// - `session <target> refresh-in [family]` — send an RFC 2918
 ///   ROUTE-REFRESH request to the peer for the given family
 ///   (default `ipv4-unicast`).
 fn session(socket: &str, rest: &[String]) -> ExitCode {
     if rest.is_empty() {
-        eprintln!("usage: lrctl session <handle> <soft-in | refresh-in [family]>");
+        eprintln!("usage: lrctl session <name | handle> <soft-in | refresh-in [family]>");
         return ExitCode::from(2);
     }
-    // `rest[0]` is the handle; `rest[1]` is the op; `rest[2..]` is
-    // op-specific. Validate the handle is numeric so the daemon
-    // does not bounce it back with the same error.
-    let handle_str = &rest[0];
-    if handle_str.parse::<u64>().is_err() {
-        eprintln!("error: invalid session handle '{handle_str}'");
-        eprintln!("usage: lrctl session <handle> <soft-in | refresh-in [family]>");
+    // `rest[0]` is the target; `rest[1]` is the op; `rest[2..]` is
+    // op-specific. A single-token target passes through untouched so
+    // the daemon's resolver decides — it holds the session table, so
+    // an unknown name or handle is its error to report.
+    let target = &rest[0];
+    if target.is_empty() {
+        eprintln!("usage: lrctl session <name | handle> <soft-in | refresh-in [family]>");
         return ExitCode::from(2);
     }
     if rest.len() < 2 {
         eprintln!(
-            "error: session {handle_str} requires an op (try 'soft-in' or 'refresh-in [family]')"
+            "error: session {target} requires an op (try 'soft-in' or 'refresh-in [family]')"
         );
         return ExitCode::from(2);
     }
@@ -884,10 +1036,10 @@ fn session(socket: &str, rest: &[String]) -> ExitCode {
         "soft-in" => {
             // No extra args expected.
             if rest.len() != 2 {
-                eprintln!("usage: lrctl session {handle_str} soft-in");
+                eprintln!("usage: lrctl session {target} soft-in");
                 return ExitCode::from(2);
             }
-            proxy(socket, &format!("session {handle_str} soft-in"))
+            proxy(socket, &format!("session {target} soft-in"))
         }
         "refresh-in" => {
             // Optional family argument (default ipv4-unicast).
@@ -896,14 +1048,14 @@ fn session(socket: &str, rest: &[String]) -> ExitCode {
             } else if rest.len() == 3 {
                 rest[2].as_str()
             } else {
-                eprintln!("usage: lrctl session {handle_str} refresh-in [family]");
+                eprintln!("usage: lrctl session {target} refresh-in [family]");
                 return ExitCode::from(2);
             };
-            proxy(socket, &format!("session {handle_str} refresh-in {family}"))
+            proxy(socket, &format!("session {target} refresh-in {family}"))
         }
         other => {
             eprintln!("error: unknown session op '{other}'");
-            eprintln!("usage: lrctl session <handle> <soft-in | refresh-in [family]>");
+            eprintln!("usage: lrctl session <name | handle> <soft-in | refresh-in [family]>");
             ExitCode::from(2)
         }
     }
@@ -2073,5 +2225,65 @@ mod key_value_lines_tests {
     #[test]
     fn empty_body_is_an_empty_array() {
         assert_eq!(parse_key_value_lines("").to_json(), "[]");
+    }
+}
+
+#[cfg(test)]
+mod socket_discovery_tests {
+    use super::{scan_api_socket, DEFAULT_CONFIG_SEARCH};
+
+    #[test]
+    fn top_level_api_socket_is_found() {
+        let text = "local_as 64512;\napi_socket \"/run/custom.api\";\nbgp {\n  local_as 1;\n}\n";
+        assert_eq!(
+            scan_api_socket(text).as_deref(),
+            Some("/run/custom.api"),
+            "the top-level key wins"
+        );
+    }
+
+    #[test]
+    fn a_key_inside_a_block_is_ignored() {
+        let text = "bgp {\n  api_socket \"/inside.api\";\n}\n";
+        assert!(
+            scan_api_socket(text).is_none(),
+            "a block-scoped key is not the daemon socket"
+        );
+    }
+
+    #[test]
+    fn comments_and_string_hashes_do_not_confuse_the_scan() {
+        // `#` inside a quoted value is not a comment; a commented
+        // `api_socket` line is not a key.
+        let text =
+            "desc \"a # not a comment\";\n# api_socket \"/nope.api\";\napi_socket \"/real.api\";\n";
+        assert_eq!(scan_api_socket(text).as_deref(), Some("/real.api"));
+    }
+
+    #[test]
+    fn closed_blocks_return_to_top_level() {
+        let text = "bgp {\n  local_as 1;\n}\napi_socket \"/after.api\";\n";
+        assert_eq!(scan_api_socket(text).as_deref(), Some("/after.api"));
+    }
+
+    #[test]
+    fn bird_and_frr_dialects_yield_nothing() {
+        assert!(
+            scan_api_socket("router bgp 64512;\n neighbor 10.0.0.1 remote-as 64513;\n").is_none()
+        );
+    }
+
+    #[test]
+    fn every_search_path_is_relative_or_absolute() {
+        // The list must stay deterministic and readable: no env
+        // expansion, no user-tilde (neither is available to a
+        // non-interactive CLI run and both would make the resolution
+        // depend on the caller).
+        for path in DEFAULT_CONFIG_SEARCH {
+            assert!(
+                path.starts_with('/') || !path.contains(std::path::MAIN_SEPARATOR),
+                "unexpected search path {path:?}"
+            );
+        }
     }
 }

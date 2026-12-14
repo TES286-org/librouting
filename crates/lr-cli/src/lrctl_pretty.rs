@@ -796,8 +796,13 @@ fn render_sessions_table(rows: &[SessionLine], color: bool) -> String {
     // Column order: a stable, human-eye-pleasing order. Each column
     // is included iff at least one session line carries it. The
     // handle column is always present (it is the row's first token,
-    // stored separately from the `key=value` fields).
+    // stored separately from the `key=value` fields). NAME and
+    // DIRECTION lead — the configured neighbour name is the stable
+    // identity the row is read by; the numeric handle is the
+    // machine pointer behind it.
     let preferred: &[&str] = &[
+        "name",
+        "direction",
         "kind",
         "local-as",
         "peer-as",
@@ -850,16 +855,33 @@ fn render_sessions_table(rows: &[SessionLine], color: bool) -> String {
         );
     }
     let _ = writeln!(out);
-    // Data rows.
+    // Data rows. In the `directions` view the two rows of one
+    // neighbour arrive adjacently (`out` then `in`); the second row
+    // keeps its data but its NAME cell becomes a dim continuation
+    // marker, so the pair reads as one neighbour with two directions
+    // instead of two near-identical rows.
+    let mut prev_name: Option<String> = None;
     for r in rows {
         let handle_str = format!("#{}", r.handle);
         let _ = write!(out, "{}", pad_right(&handle_str, widths[0]));
         for (i, name) in present.iter().enumerate() {
             let raw = r.get(name).unwrap_or("-");
-            let value = render_field(name, raw, color);
+            let value = if name == &"name" && prev_name.as_deref() == Some(raw) {
+                // A direction row of the neighbour above: draw the
+                // tree continuation, not the name again.
+                let marker = if r.get("direction").is_some_and(|d| d == "in") {
+                    "└ in"
+                } else {
+                    "└"
+                };
+                paint(color, ansi::DIM, marker)
+            } else {
+                render_field(name, raw, color)
+            };
             let _ = write!(out, "  {}", pad_right(&value, widths[i + 1]));
         }
         let _ = writeln!(out);
+        prev_name = r.get("name").map(str::to_string);
     }
     out
 }
@@ -1294,6 +1316,20 @@ fn render_field(name: &str, value: &str, color: bool) -> String {
     if name == "kind" {
         return paint(color, ansi::CYAN, value);
     }
+    if name == "name" {
+        // The row's identity: the configured neighbour name.
+        return paint(color, ansi::BOLD, value);
+    }
+    if name == "direction" {
+        // The side of the pair this row's state belongs to; the
+        // inbound challenger that lost the RFC 4271 §6.8 collision
+        // reads as a dim `out`, the live side stands out.
+        return match value {
+            "in" => paint(color, ansi::CYAN, "in"),
+            "out" => paint(color, ansi::GREY, "out"),
+            _ => value.to_string(),
+        };
+    }
     value.to_string()
 }
 
@@ -1452,6 +1488,41 @@ mod tests {
         assert!(out.contains("#1"), "out: {out}");
         assert!(out.contains("bgp"), "out: {out}");
         assert!(out.contains("Idle"), "out: {out}");
+    }
+
+    /// The merged neighbour view carries the identity fields: NAME
+    /// and DIRECTION columns lead the table.
+    #[test]
+    fn sessions_pretty_renders_name_and_direction_columns() {
+        let body = "#2 name=transit-a direction=in kind=bgp local-as=64512 peer-as=64513 state=Established established=true peer-id=- hold-time=0 adj-rib-in=0 updates-rx=0 updates-tx=0\n";
+        let out = render_sessions(body, false);
+        assert!(out.contains("NAME"), "out: {out}");
+        assert!(out.contains("DIRECTION"), "out: {out}");
+        assert!(out.contains("transit-a"), "out: {out}");
+        assert!(out.contains("#2"), "out: {out}");
+        assert!(out.contains("Established"), "out: {out}");
+    }
+
+    /// The `directions` view groups one neighbour's two rows: the
+    /// second row of a pair keeps its data but its NAME cell becomes
+    /// a dim continuation marker, so the pair reads as one
+    /// neighbour with two directions.
+    #[test]
+    fn sessions_pretty_directions_rows_group_under_the_neighbour() {
+        let body = "#1 name=transit-a direction=out kind=bgp state=Idle established=false\n#2 name=transit-a direction=in kind=bgp state=Established established=true\n";
+        let out = render_sessions(body, false);
+        assert!(
+            out.contains("transit-a"),
+            "the first row prints the name: {out}"
+        );
+        assert!(
+            out.contains("└ in"),
+            "the sibling row continues the group: {out}"
+        );
+        // The name prints once: the marker line carries `└ in` in the
+        // NAME column, not `transit-a`.
+        let name_uses = out.matches("transit-a").count();
+        assert_eq!(name_uses, 1, "one neighbour, one printed name: {out}");
     }
 
     /// A coloured `sessions` body paints the Established state green

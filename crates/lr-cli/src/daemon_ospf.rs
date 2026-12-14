@@ -1524,7 +1524,7 @@ pub(super) fn run_ospf_daemon(
                 roa_store: None,
                 peer_health_table: None,
                 filter_metrics: Mutex::new(None),
-                session_labels: Arc::new(Mutex::new(HashMap::new())),
+                session_idents: Arc::new(Mutex::new(HashMap::new())),
                 engine_reloads: Arc::new(Mutex::new(Vec::new())),
                 protocol_views: Arc::clone(&daemon.views),
                 shutdown,

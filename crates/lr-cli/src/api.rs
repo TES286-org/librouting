@@ -11,7 +11,7 @@
 //! local-as 64512
 //! ...
 //! sessions
-//! #1 kind=bgp local-as=64512 peer-as=64513 state=Established ...
+//! #1 name=upstream-a direction=in kind=bgp local-as=64512 peer-as=64513 state=Established ...
 //! routes
 //! 203.0.113.0/24 via 192.0.2.1 proto=Bgp metric=0
 //! shutdown
@@ -104,15 +104,18 @@ pub struct ApiContext {
     /// pre-reload identity. `None` for daemon modes without a
     /// reloadable identity (they serve the startup snapshot).
     pub identity: Option<Arc<dyn Fn() -> (u32, String) + Send + Sync>>,
-    /// Session handle → configured peer label, used by `show protocols`
-    /// to name BGP sessions the way the operator configured them.
-    pub session_labels: Arc<std::sync::Mutex<std::collections::HashMap<u64, String>>>,
+    /// Session handle → configured peer identity, used by the session
+    /// views (`sessions`, `show sessions`, `show protocols`) to name
+    /// sessions the way the operator configured them and to merge a
+    /// bidirectional peer's two directions into one neighbour row.
+    pub session_idents: crate::show::SessionIdents,
     /// Protocol snapshots published by the OSPF and Babel engines.
     pub protocol_views: Arc<crate::proto_views::ProtoViews>,
 }
 
 #[cfg(unix)]
 mod imp {
+    use std::fmt::Write as _;
     use std::io::{BufRead, BufReader, BufWriter, Write};
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -174,7 +177,7 @@ mod imp {
         let shutdown = ctx.shutdown;
         let roa_store = ctx.roa_store;
         let peer_health_table = ctx.peer_health_table;
-        let session_labels = ctx.session_labels;
+        let session_idents = ctx.session_idents;
         let protocol_views = ctx.protocol_views;
         let started = std::time::Instant::now();
 
@@ -194,7 +197,7 @@ mod imp {
                     let shutdown = shutdown.clone();
                     let roa_store = roa_store.clone();
                     let peer_health_table = peer_health_table.clone();
-                    let session_labels = Arc::clone(&session_labels);
+                    let session_idents = Arc::clone(&session_idents);
                     let protocol_views = Arc::clone(&protocol_views);
                     let path_owned = path_owned.clone();
                     thread::Builder::new()
@@ -222,7 +225,7 @@ mod imp {
                                 shutdown: shutdown.as_ref(),
                                 roa_store: roa_store.as_ref(),
                                 peer_health_table: peer_health_table.as_ref(),
-                                session_labels: &session_labels,
+                                session_idents: &session_idents,
                                 protocol_views: &protocol_views,
                                 started,
                                 socket_path: Some(&path_owned),
@@ -263,8 +266,9 @@ mod imp {
         /// Peer-health table for `show peer-health`.
         /// `None` when peer-health flap suppression is off.
         peer_health_table: Option<&'a Arc<std::sync::Mutex<lr_peer_health::PeerHealthTable>>>,
-        /// Session handle → configured peer label (`show protocols`).
-        session_labels: &'a Arc<std::sync::Mutex<std::collections::HashMap<u64, String>>>,
+        /// Session handle → configured peer identity (the session
+        /// views, `show protocols`, name-based session targets).
+        session_idents: &'a crate::show::SessionIdents,
         /// Daemon-published OSPF/Babel snapshots.
         protocol_views: &'a Arc<crate::proto_views::ProtoViews>,
         started: std::time::Instant,
@@ -474,7 +478,7 @@ mod imp {
                     router: deps.router,
                     rib: deps.rib,
                     status_lines: deps.status_lines,
-                    session_labels: deps.session_labels,
+                    session_idents: deps.session_idents,
                     protocol_views: deps.protocol_views,
                     started: deps.started,
                 };
@@ -507,12 +511,13 @@ mod imp {
                         out,
                         "commands:\n  \
                          status    daemon summary (version, identity, uptime, counters)\n  \
-                         sessions  one line per configured session\n  \
+                         sessions  one line per neighbour (bidirectional peers merge)\n  \
+                         sessions directions  one line per session direction\n  \
                          routes    Loc-RIB dump (one route per line)\n  \
                          mrt PATH  write the Loc-RIB as an MRT dump (RFC 6396)\n  \
                          show status            extended summary (per-protocol counts, memory)\n  \
-                         show sessions [detail] per-session stats (transitions, uptime, last error)\n  \
-                         show session <handle>  deep dive for one session\n  \
+                         show sessions [directions] [detail] per-neighbour stats (name, direction, transitions, uptime, last error)\n  \
+                         show session <name>    deep dive for one session (name or numeric handle)\n  \
                          show routes count     Loc-RIB grouped by protocol\n  \
                          show route [prefix] [all] [protocol <name>]  BIRD-style Loc-RIB view\n  \
                          show protocols [name]  BGP sessions and OSPF/Babel engines\n  \
@@ -522,8 +527,8 @@ mod imp {
                          show roa              ROA table dump (BIRD `show roa` parity)\n  \
                          show roa count        ROA table summary line only\n  \
                          show peer-health      per-session peer-health state (rollout tier, flap counters)\n  \
-                         session <handle> soft-in     re-evaluate import policy (FRR `clear ip bgp * soft in`)\n  \
-                         session <handle> refresh-in [family]  RFC 2918 route-refresh request\n  \
+                         session <name> soft-in     re-evaluate import policy (FRR `clear ip bgp * soft in`)\n  \
+                         session <name> refresh-in [family]  RFC 2918 route-refresh request\n  \
                          reload    re-apply configuration (SIGHUP equivalent)\n  \
                          shutdown           graceful shutdown (immediate)\n  \
                          shutdown drain     issue #53 graceful drain (rate-limited)\n  \
@@ -561,30 +566,24 @@ mod imp {
                         let _ = writeln!(out, "{line}");
                     }
                 }
-                "sessions" => {
-                    let summaries = deps.router.read().unwrap().session_summaries();
-                    for s in summaries {
-                        let _ = writeln!(
-                            out,
-                            "#{handle} kind={kind} local-as={la} peer-as={pa} \
-                             state={state} established={est} peer-id={id} \
-                             hold-time={hold} adj-rib-in={ar} \
-                             updates-rx={urx} updates-tx={utx}",
-                            handle = s.handle.0,
-                            kind = s.kind,
-                            la = s.local_as.0,
-                            pa = s.peer_as.0,
-                            state = s.state,
-                            est = s.established,
-                            id = s
-                                .peer_bgp_id
-                                .map(|i| i.to_string())
-                                .unwrap_or_else(|| "-".into()),
-                            hold = s.negotiated_hold_time,
-                            ar = s.adj_rib_in_len,
-                            urx = s.updates_received,
-                            utx = s.updates_sent,
-                        );
+                "sessions" | "sessions directions" => {
+                    // The neighbour view: a bidirectional peer's two
+                    // directions merge into the live one's row (the
+                    // collision loser's permanent Idle/Active line was
+                    // operational noise — one peer, two rows, one
+                    // always red). `sessions directions` splits every
+                    // pair apart again for the deep-dive case.
+                    let directions = cmd == "sessions directions";
+                    let (summaries, idents) = {
+                        let idents = deps.session_idents.lock().unwrap();
+                        let router = deps.router.read().unwrap();
+                        (router.session_summaries(), idents.clone())
+                    };
+                    let rows = crate::show::session_rows(&summaries, &idents, directions);
+                    let mut body = String::with_capacity(rows.len() * 160);
+                    for row in &rows {
+                        crate::show::write_session_summary_line(&mut body, row, false);
+                        let s = &row.summary;
                         // Exchange plane (feature `exchange-plane`):
                         // per-session record stats — how many prefixes
                         // carry a verified record set from this peer and
@@ -599,13 +598,14 @@ mod imp {
                             let partial = r.exchange_plane_partial_transit(h);
                             if records > 0 || partial > 0 {
                                 let _ = writeln!(
-                                    out,
+                                    body,
                                     "  exchange-plane: records={} partial-transit={}",
                                     records, partial
                                 );
                             }
                         }
                     }
+                    let _ = out.write_all(body.as_bytes());
                 }
                 "routes" => {
                     // Hold the lock only for the dump: rib_paths_snapshot()
@@ -783,14 +783,24 @@ mod imp {
     /// Returns the reply string (already newline-terminated). The
     /// caller writes it verbatim and flushes.
     fn handle_session_op(rest: &str, deps: &ConnDeps<'_>) -> String {
-        // Parse `<handle> <op> [args...]`. The handle is a u64; the
-        // op is the next token; the rest is op-specific.
+        // Parse `<name | handle> <op> [args...]`. The target is the
+        // configured peer name (resolved to the pair's live direction,
+        // BIRD `clear protocols <name>` style) or the numeric handle.
+        // The op is the next token; the rest is op-specific.
         let mut tokens = rest.split_whitespace();
-        let Some(handle_str) = tokens.next() else {
-            return "error: session requires <handle> <op>\n".to_string();
+        let Some(target) = tokens.next() else {
+            return "error: session requires <name | handle> <op>\n".to_string();
         };
-        let Ok(handle) = handle_str.parse::<u64>() else {
-            return format!("error: invalid session handle '{handle_str}'\n");
+        let handle = {
+            let (summaries, idents) = {
+                let idents = deps.session_idents.lock().unwrap();
+                let router = deps.router.read().unwrap();
+                (router.session_summaries(), idents.clone())
+            };
+            match crate::show::resolve_session_target(&summaries, &idents, target) {
+                Ok(h) => h,
+                Err(msg) => return format!("error: {msg}\n"),
+            }
         };
         let Some(op) = tokens.next() else {
             return format!(
@@ -869,7 +879,7 @@ mod imp {
                 roa_store: None,
                 peer_health_table: None,
                 identity: None,
-                session_labels: Arc::new(std::sync::Mutex::new(Default::default())),
+                session_idents: Default::default(),
                 protocol_views: Arc::new(crate::proto_views::ProtoViews::new()),
             }
         }
@@ -945,6 +955,18 @@ mod imp {
             let sessions = ask(&mut probe, "sessions");
             assert!(sessions.contains("kind=bgp"), "sessions: {sessions}");
             assert!(sessions.contains("state=Idle"));
+            // The identity fields ride every session line, even for a
+            // session the ident map does not cover (the fallback name
+            // below is `bgp<handle>`).
+            assert!(
+                sessions.contains("name=bgp1"),
+                "the fallback name is present: {sessions}"
+            );
+            let sessions_directions = ask(&mut probe, "sessions directions");
+            assert!(
+                sessions_directions.contains("name=bgp1"),
+                "sessions directions: {sessions_directions}"
+            );
 
             let routes = ask(&mut probe, "routes");
             assert!(routes.contains("203.0.113.0/24"), "routes: {routes}");
@@ -1080,22 +1102,22 @@ mod imp {
                 "session 1 refresh-in bogus: {session_refresh_in_bad}"
             );
 
-            // Unknown session handle — `soft_reconfig_inbound`
-            // returns `Ok(0)` for a non-existent session (it just
-            // finds no routes to re-evaluate), so the reply is the
-            // success shape with `re-evaluated=0`. This is the same
-            // behavior FRR's `clear ip bgp <nonexistent> soft in`
-            // exhibits — a no-op rather than an error.
+            // Unknown session handle. The write-side ops resolve
+            // their target first, so a typo'd handle is loud — the
+            // same error `show session 999` reports — instead of the
+            // no-op success a bare `soft_reconfig_inbound(999)` used
+            // to return (`Ok(0)`, silently masking the typo).
             let session_unknown_soft_in = ask(&mut probe, "session 999 soft-in");
             assert!(
-                session_unknown_soft_in.contains("session 999 soft-in ok re-evaluated=0"),
+                session_unknown_soft_in.contains("error: no session with handle 999"),
                 "session 999 soft-in: {session_unknown_soft_in}"
             );
 
-            // Non-numeric handle — client-side parse error.
+            // A non-numeric, non-configured target — the resolver
+            // reports it as a name with no matching session.
             let session_bad_handle = ask(&mut probe, "session not-a-number soft-in");
             assert!(
-                session_bad_handle.contains("error: invalid session handle 'not-a-number'"),
+                session_bad_handle.contains("error: no session with handle or name 'not-a-number'"),
                 "session bad handle: {session_bad_handle}"
             );
 
@@ -1130,11 +1152,11 @@ mod imp {
             let help = ask(&mut probe, "help");
             assert!(help.contains("shutdown"));
             assert!(help.contains("show status"));
-            assert!(help.contains("show session <handle>"));
+            assert!(help.contains("show session <name>"));
             assert!(help.contains("show routes count"));
             assert!(help.contains("show roa"));
-            assert!(help.contains("session <handle> soft-in"));
-            assert!(help.contains("session <handle> refresh-in"));
+            assert!(help.contains("session <name> soft-in"));
+            assert!(help.contains("session <name> refresh-in"));
 
             // Shutdown flips the daemon's running flag.
             let shutting = ask(&mut probe, "shutdown");

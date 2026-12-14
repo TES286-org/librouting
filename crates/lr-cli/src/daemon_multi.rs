@@ -368,7 +368,7 @@ pub(crate) fn run_multi_daemon(cfg: &DaemonConfig, rid: RouterId, set: &[String]
         roa_store: Some(Arc::clone(&roa_store)),
         peer_health_table: None,
         filter_metrics: Mutex::new(None),
-        session_labels: Arc::new(Mutex::new(HashMap::new())),
+        session_idents: Arc::new(Mutex::new(HashMap::new())),
         engine_reloads: Arc::clone(&runtime_engine_reloads),
         protocol_views: Arc::new(crate::proto_views::ProtoViews::new()),
         shutdown: crate::build_shutdown(cfg, &router),
