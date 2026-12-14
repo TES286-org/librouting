@@ -177,13 +177,13 @@ rib-entries 2
 ```
 
 `config-dialect lr` is the native `.lr` DSL — the primary authoring
-dialect. A daemon started on a TOML config stamps `config-dialect
-toml` and an extra `config-deprecation` line pointing at the
-migration tool, because the TOML subset is in its deprecation window
-(supported through the 1.x series, planned for removal in 2.x).
-The same notice rides the startup stderr, the structured `log_warn!`
-record, every reload, and the `lr_config_dialect_deprecated` metrics
-gauge.
+dialect. The TOML subset no longer loads: startup, `SIGHUP` / API
+`reload` and `config check` all refuse a TOML file with the
+one-line error naming the migration command
+(`lr-daemon config to-dsl <file> > <file>.lr`) — see
+[`lr-daemon-reference.md`](../lr-daemon-reference.md) for the exact
+message and [`config_dsl_grammar.md`](../config_dsl_grammar.md) for
+the dialect it converts to.
 
 ## Step 5 — add import policy with the filter DSL
 
@@ -376,12 +376,16 @@ route to (TEST-NET addresses are fine for a lab; the daemon does not
 require the address to be assigned to a real interface, but BGP's
 NEXT_HOP validity check rejects loopback).
 
-`SIGHUP` did not apply the new filter. Reload only re-applies a
-subset of the config — networks, static routes, ROAs, RPKI cache
-address, logging. Filter bodies are compiled at startup and bound to
-peers; a new filter body or a new peer-→-filter binding needs a
-restart. The reload log says `reload: note: AS, router-id, peer and
-auth changes require a restart`.
+A changed filter did not take effect on a session. Policy reloads
+in place: the fresh filter bodies are recompiled and swapped
+without a session bounce — a peer with `soft_reconfig_inbound`
+re-imports from its pre-policy snapshot, every other peer gets an
+RFC 2918 ROUTE-REFRESH, and the egress side re-derives every
+Adj-RIB-Out (FRR `clear soft out` semantics). The reload report
+names any session that could do neither, so start there. A parse or
+validation failure keeps the running configuration unchanged
+(`reload: <error> (keeping current config)`), and a typo'd filter
+name in a peer's `import` field is reported the same way.
 
 `lrctl` says `Connection refused`. The daemon either never started
 (check `*.out`) or has already exited. The API socket file is

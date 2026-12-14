@@ -2,9 +2,11 @@
 
 A route reflector is an iBGP speaker that re-advertises routes learned
 from one client to its other clients, so the cluster does not need a
-full iBGP mesh. librouting has no daemon knob for it; this page shows the
-`PeerConfig` fields an embedder sets. Read it if you are wiring iBGP
-into your own event loop.
+full iBGP mesh. The daemon configures it per peer — `route_reflector_client`
+marks a client, and the `[bgp] route_reflector_cluster_id` key carries the
+cluster id (see [`lr-daemon-reference.md`](../lr-daemon-reference.md)) —
+while this page shows the `PeerConfig` fields an embedder sets. Read it
+if you are wiring iBGP into your own event loop.
 
 ## Topology
 
