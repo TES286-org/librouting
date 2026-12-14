@@ -1385,6 +1385,68 @@ fn locally_originated_med_survives_the_egress_strip() {
     assert!(!attrs.has_cluster_list());
 }
 
+/// A route carrying an AIGP attribute (RFC 7311 §3 — optional
+/// non-transitive, the accumulated IGP metric) alongside the MED set.
+fn aigp_route(origin: u32) -> Route {
+    let mut route = non_transitive_route(origin);
+    let mut attrs: PathAttributes = route.attributes.clone().into();
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_optional(true),
+        AttrType::Aigp,
+        crate::path::Aigp::from_metric(1_000).encode().to_vec(),
+    ));
+    route.attributes = attrs.into();
+    route
+}
+
+/// RFC 7311 §3.3: the AIGP attribute MUST NOT be sent on an eBGP
+/// session — AIGP_SESSION defaults to disabled on every plain eBGP
+/// session and there is no per-session knob to re-enable it (FRR's
+/// `AIGP_TRANSMIT_ALLOWED` without `neighbor X aigp` strips the same
+/// way). The egress strip drops it toward the eBGP peer whether the
+/// route is peer-learned or locally originated, and the UPDATE that
+/// reaches the wire carries none of it.
+#[test]
+fn ebgp_egress_strips_aigp() {
+    let cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    let mut peer = established_peer(cfg);
+    for origin in [0, 2] {
+        let mut route = aigp_route(origin);
+        peer.strip_non_transitive_egress(&mut route);
+        let attrs: PathAttributes = route.attributes.clone().into();
+        assert!(!attrs.has_aigp(), "the strip removes the AIGP (origin {origin})");
+        assert!(peer.advertise(&route));
+        let update = decode_first_update(&peer.drain_outgoing());
+        assert!(
+            !update.attributes.has_aigp(),
+            "AIGP must not cross to eBGP (origin {origin})"
+        );
+    }
+}
+
+/// The same attribute rides the iBGP and confederation egress
+/// untouched: RFC 7311 §3.3 defaults AIGP_SESSION to enabled on iBGP
+/// sessions and on eBGP sessions between members of the same
+/// confederation, so the metric keeps accumulating inside the
+/// administrative domain.
+#[test]
+fn internal_and_confederation_egress_keep_aigp() {
+    let cfg = PeerConfig::new(Asn(64512), Asn(64512), RouterId::from_v4([10, 0, 0, 1]));
+    let peer = established_peer(cfg);
+    let mut route = aigp_route(0);
+    peer.strip_non_transitive_egress(&mut route);
+    let attrs: PathAttributes = route.attributes.clone().into();
+    assert!(attrs.has_aigp());
+
+    let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    cfg.confederation = Some(ConfederationConfig::new(vec![64512, 64513, 64514]));
+    let peer = established_peer(cfg);
+    let mut route = aigp_route(0);
+    peer.strip_non_transitive_egress(&mut route);
+    let attrs: PathAttributes = route.attributes.clone().into();
+    assert!(attrs.has_aigp());
+}
+
 /// A route carrying a mixed EXTENDED_COMMUNITIES set: one transitive
 /// two-octet-AS route target, one non-transitive route target and one
 /// transitive route origin (RFC 4360 §2 bit 7 carries the

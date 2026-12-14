@@ -647,6 +647,14 @@ impl BgpPeer {
     ///   for every eBGP peer including locally originated routes.
     ///   When the filtered set comes back empty the attribute is
     ///   removed.
+    /// * AIGP toward a plain eBGP peer (RFC 7311 §3.3: AIGP_SESSION
+    ///   defaults to disabled on every eBGP session outside the
+    ///   local administrative domain, and the attribute MUST NOT be
+    ///   sent where it is disabled). There is no per-session AIGP
+    ///   knob, so the default is the whole policy — FRR strips the
+    ///   same way unless the operator sets `neighbor X aigp`. iBGP
+    ///   and confederation sessions keep the attribute (§3.3
+    ///   defaults those to enabled).
     ///
     /// A route-server client keeps its MED (RFC 7947 §2.5 transparent
     /// exchange, as BIRD's `bgp_update_attrs` keeps it); a
@@ -663,6 +671,16 @@ impl BgpPeer {
     /// it at the equivalent position.
     pub fn strip_non_transitive_egress(&self, route: &mut Route) {
         let topo = self.cfg.compute_topology();
+        // RFC 7311 §3.3: the AIGP attribute MUST NOT be sent on an
+        // eBGP session where AIGP_SESSION is disabled, and every
+        // plain eBGP session defaults to disabled (FRR's
+        // `AIGP_TRANSMIT_ALLOWED` without `neighbor X aigp`). The
+        // confederation roles default to enabled and keep it.
+        if topo.role == PeerRole::Ebgp {
+            route
+                .attributes
+                .remove(lr_core::attr::AttrTag(AttrType::Aigp.to_u8()));
+        }
         if matches!(topo.role, PeerRole::Ebgp) && !topo.rs_client && route.origin.proto != 2 {
             route
                 .attributes
