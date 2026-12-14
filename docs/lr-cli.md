@@ -156,9 +156,38 @@ for the BGP replay and reference-router comparison.
 reply. `filter compile` runs client-side through `lr-policy`.
 
 Use `--socket PATH`, `-s PATH` or `--socket=PATH` to select the runtime
-API endpoint. The flag can appear anywhere in the command. On Unix,
-the default is `/run/lr-daemon.api`. On Windows, `lrctl` maps that path
-to `\\.\pipe\lr-daemon.api` and accepts explicit pipe names.
+API endpoint. The flag can appear anywhere in the command.
+
+Without `--socket`, the endpoint resolves in this order:
+
+1. `LRCTL_SOCKET` — a one-shot override for scripts and sidecars.
+2. The top-level `api_socket` key of the first readable config in
+   `./daemon.lr`, then `/etc/lr-daemon/daemon.lr` (Windows keeps the
+   local file only). The daemon opens its management socket exactly
+   where its config says, so a config-driven install needs no flag on
+   either end.
+3. `/run/lr-daemon.api` (Windows: the same path mapped to the named
+   pipe), matching `templates/daemon.lr`. Explicit pipe names are
+   accepted as `--socket` values on Windows.
+
+### Session targets
+
+Every command that names a session — `show session`, `session
+<target> <op>`, `neighbor <target>` — accepts the configured peer name
+(the `name` key, else `remote`, else the expected inbound `address`) or
+the numeric session handle. The name is the stable identifier: it
+survives reconnects and reloads, while the handle changes on every
+re-registration. A name matching two neighbours refuses and names the
+candidates; an unknown target reports the resolver error.
+
+The `sessions` rows are one per neighbour. A peer that both dials out
+and accepts inbound connections carries two sessions for as long as
+RFC 4271 §6.8 takes to resolve the collision — and the losing direction
+stays registered afterwards, permanently `Idle` / `Active`. The
+default row merges the two directions into the live one's state and
+tags it `direction=in|out`; `sessions directions` /
+`show sessions directions` split every pair for the deep-dive case.
+The `pretty` table groups the split rows under the neighbour name.
 
 ### Output format
 
@@ -187,16 +216,18 @@ The three formats:
 | Command | Daemon command | Effect |
 | --- | --- | --- |
 | `lrctl status` | `status` | Daemon summary |
-| `lrctl sessions [list]` | `sessions` | One line per session |
-| `lrctl session <h> <sub>` | `session <h> <sub>` | Per-session control: `soft-in`, `refresh-in`, etc. |
+| `lrctl sessions [list]` | `sessions` | One line per neighbour (a bidirectional peer's directions merge) |
+| `lrctl sessions directions` | `sessions directions` | One line per session direction |
+| `lrctl session <name> <sub>` | `session <name> <sub>` | Per-session control: `soft-in`, `refresh-in`, etc.; the target is the configured peer name or the numeric handle |
 | `lrctl routes show [prefix]` | `routes` | Loc-RIB dump |
 | `lrctl routes count` | `show routes count` | Loc-RIB size only (cheaper than `routes show` on a full table) |
 | `lrctl routes dump <path>` | `mrt <path>` | Write the Loc-RIB as MRT |
 | `lrctl reload` | `reload` | Re-apply the configuration |
 | `lrctl show status` | `show status` | Daemon status (alias of `status`) |
+| `lrctl show sessions [directions] [detail]` | `show sessions …` | Per-neighbour stats: name, direction, transitions, uptime, last error |
 | `lrctl show memory` | `show memory` | Uptime, RSS and virtual size |
 | `lrctl show route [prefix] [all] [protocol <name>]` | `show route …` | Loc-RIB in BIRD's `show route` shape |
-| `lrctl show protocols [name]` | `show protocols …` | One line per BGP session and per OSPF/Babel engine |
+| `lrctl show protocols [name]` | `show protocols …` | One line per BGP neighbour and per OSPF/Babel engine |
 | `lrctl show ospf [name]` | `show ospf …` | OSPF summary, neighbours, interfaces, topology, state, LSDB |
 | `lrctl show babel [name]` | `show babel …` | Babel summary, interfaces, neighbours, entries, routes |
 | `lrctl show routes [prefix]` | `routes` | Alias for `routes show [prefix]` |

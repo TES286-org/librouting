@@ -540,19 +540,41 @@ fn lrctl_help_lists_subcommands() {
         "filter compile",
         // BIRD-style `show` family.
         "show status",
-        "show sessions [detail]",
-        "show session <handle>",
+        "show sessions [directions] [detail]",
+        "show session <name>",
         "show routes count",
         "show memory",
         // follow-up: write-side `session` ops.
-        "session <handle> soft-in",
-        "session <handle> refresh-in",
+        "session <name> soft-in",
+        "session <name> refresh-in",
+        "sessions directions",
     ] {
         assert!(
             stdout.contains(needle),
             "help should mention {needle}: {stdout}"
         );
     }
+}
+
+/// Without `--socket`, `LRCTL_SOCKET` names the API socket — the
+/// scripted-install override that keeps a long-running daemon's path
+/// out of every invocation.
+#[test]
+fn lrctl_socket_resolves_from_the_environment() {
+    let (socket, d) = spawn_show_daemon("env-socket", "18138");
+    let mut cmd = Command::new(LRCTL);
+    cmd.args(["status"])
+        .env("LRCTL_SOCKET", socket.to_str().unwrap());
+    let out = cmd.output().expect("run lrctl with LRCTL_SOCKET");
+    assert!(out.status.success(), "exit: {out:?}");
+    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(
+        stdout.contains("version "),
+        "status should reach the daemon through LRCTL_SOCKET: {stdout}"
+    );
+
+    lrctl(&["--socket", socket.to_str().unwrap(), "shutdown"]);
+    let _ = d.wait_exit();
 }
 
 /// `lrctl` with no args prints usage and exits non-zero.
@@ -755,7 +777,7 @@ fn lrctl_show_sessions_extends_legacy_output() {
     ]);
     assert!(!ok, "show sessions list should fail");
     assert!(
-        stderr.contains("usage: lrctl show sessions [detail]"),
+        stderr.contains("usage: lrctl show sessions [directions] [detail]"),
         "show sessions list stderr: {stderr}"
     );
 
@@ -800,18 +822,66 @@ fn lrctl_show_session_handle_renders_deep_dive() {
         "show session 999 stdout: {stdout}"
     );
 
-    // Non-numeric handle: client-side rejection, exit 2.
-    let (ok, _stdout, stderr) = lrctl(&[
+    // The session is addressable by its name too — the spawned
+    // daemon's legacy `--listen` peer carries the `(unnamed)` label,
+    // and the name resolves through the same path a configured peer
+    // name does.
+    let (ok, stdout, stderr) = lrctl(&[
         "--socket",
         socket.to_str().unwrap(),
         "show",
         "session",
-        "not-a-number",
+        "(unnamed)",
     ]);
-    assert!(!ok, "non-numeric handle should fail");
+    assert!(ok, "lrctl show session (unnamed) failed: stderr={stderr}");
     assert!(
-        stderr.contains("invalid session handle"),
-        "non-numeric stderr: {stderr}"
+        stdout.contains("handle 1"),
+        "show session (unnamed) stdout should resolve to handle 1: {stdout}"
+    );
+
+    // An unknown name reaches the daemon's resolver, which reports
+    // the miss in the reply body.
+    let (ok, stdout, _stderr) = lrctl(&[
+        "--socket",
+        socket.to_str().unwrap(),
+        "show",
+        "session",
+        "not-a-name",
+    ]);
+    assert!(!ok, "unknown session name should fail");
+    assert!(
+        stdout.contains("error: no session with handle or name 'not-a-name'"),
+        "unknown session name stdout: {stdout}"
+    );
+
+    lrctl(&["--socket", socket.to_str().unwrap(), "shutdown"]);
+    let _ = d.wait_exit();
+}
+
+/// `show sessions directions` — the per-direction split of the
+/// neighbour view. The spawned daemon runs a single outbound-only
+/// session, so the split shows the same one row, tagged with its
+/// direction.
+#[test]
+fn lrctl_show_sessions_directions_tags_rows() {
+    let (socket, d) = spawn_show_daemon("directions", "18137");
+    let (ok, stdout, stderr) = lrctl(&[
+        "--socket",
+        socket.to_str().unwrap(),
+        "show",
+        "sessions",
+        "directions",
+    ]);
+    assert!(ok, "lrctl show sessions directions failed: stderr={stderr}");
+    // The spawned daemon's single peer is inbound-only (a listener
+    // without a peer address), so the split tags it `in`.
+    assert!(
+        stdout.contains("direction=in"),
+        "directions stdout should tag the row's side: {stdout}"
+    );
+    assert!(
+        stdout.contains("name=(unnamed)"),
+        "directions stdout should carry the name: {stdout}"
     );
 
     lrctl(&["--socket", socket.to_str().unwrap(), "shutdown"]);
@@ -966,9 +1036,12 @@ fn lrctl_neighbor_lists_sessions() {
     assert!(ok, "lrctl neighbor should exit 0: stderr={stderr}");
     // The alias must produce the same shape as `lrctl sessions`:
     // one line per session, starting with `#1`.
+    // The spawned daemon is the legacy `--listen` shape: one
+    // inbound-only peer with no name/remote/address, so the row
+    // carries the `(unnamed)` label and its direction.
     assert!(
-        stdout.contains("#1 kind=bgp"),
-        "neighbor stdout should list session #1: {stdout}"
+        stdout.contains("#1 name=(unnamed) direction=in kind=bgp"),
+        "neighbor stdout should list session #1 with its name: {stdout}"
     );
     assert!(
         stdout.contains("local-as=64512"),
@@ -992,18 +1065,21 @@ fn lrctl_neighbor_lists_sessions() {
 }
 
 #[test]
-fn lrctl_neighbor_rejects_non_numeric_handle() {
+fn lrctl_neighbor_unknown_name_reports_the_resolver_error() {
     let (socket, d) = spawn_show_daemon("neighbor-bad", "18113");
-    let (ok, _stdout, stderr) = lrctl(&[
+    // A session target that is neither a configured name nor a live
+    // handle reaches the daemon's resolver, which reports the miss in
+    // the reply body — the proxy surfaces that as a non-zero exit.
+    let (ok, stdout, _stderr) = lrctl(&[
         "--socket",
         socket.to_str().unwrap(),
         "neighbor",
-        "not-a-number",
+        "not-a-name",
     ]);
-    assert!(!ok, "lrctl neighbor <non-numeric> should exit non-zero");
+    assert!(!ok, "lrctl neighbor <unknown name> should exit non-zero");
     assert!(
-        stderr.contains("error: invalid session handle"),
-        "neighbor non-numeric stderr: {stderr}"
+        stdout.contains("error: no session with handle or name 'not-a-name'"),
+        "neighbor unknown-name stdout: {stdout}"
     );
 
     lrctl(&["--socket", socket.to_str().unwrap(), "shutdown"]);
@@ -1548,21 +1624,19 @@ fn lrctl_session_unknown_op_exits_nonzero() {
 #[test]
 fn lrctl_session_non_numeric_handle_exits_nonzero() {
     let (socket, d) = spawn_show_daemon("bad-handle", "18136");
-    // Non-numeric handle — client-side rejection, exit 2.
-    let (ok, _stdout, stderr) = lrctl(&[
+    // An unknown name target reaches the daemon's resolver, which
+    // reports the miss in the reply body (the proxy exits non-zero).
+    let (ok, stdout, _stderr) = lrctl(&[
         "--socket",
         socket.to_str().unwrap(),
         "session",
-        "not-a-number",
+        "not-a-name",
         "soft-in",
     ]);
+    assert!(!ok, "lrctl session not-a-name soft-in should exit non-zero");
     assert!(
-        !ok,
-        "lrctl session not-a-number soft-in should exit non-zero"
-    );
-    assert!(
-        stderr.contains("error: invalid session handle 'not-a-number'"),
-        "non-numeric handle stderr: {stderr}"
+        stdout.contains("error: no session with handle or name 'not-a-name'"),
+        "unknown session name stdout: {stdout}"
     );
 
     lrctl(&["--socket", socket.to_str().unwrap(), "shutdown"]);

@@ -1,5 +1,6 @@
 use super::*;
 use lr_router::RouterInstance;
+use std::io::{Read, Write};
 use std::time::Duration;
 
 /// Every bucket line is cumulative and monotone, the `+Inf`
@@ -568,4 +569,79 @@ fn scrape_reports_event_bus_counters_and_they_track_publishes() {
     );
 
     running.store(false, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The request line is bounded: a connection that writes past the cap
+/// without ever ending its line gets a `431` and a closed socket, not
+/// a server-side String that grows with the client's patience. The
+/// single oversized write exercises the assembled-length check (the
+/// `read_line` call returns the whole line in one `Ok`).
+#[test]
+fn a_request_line_past_the_cap_is_refused() {
+    let port = free_port();
+    let addr = format!("127.0.0.1:{port}");
+    let router = Arc::new(RwLock::new(DefaultRouter::new()));
+    let running = Arc::new(AtomicBool::new(true));
+    spawn(&addr, test_ctx(router, running)).expect("metrics server spawns");
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let resp = loop {
+        let mut conn = std::net::TcpStream::connect(&addr).expect("connect to metrics endpoint");
+        conn.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        // `GET ` + 8 KiB of path bytes, no newline.
+        let mut probe = b"GET /".to_vec();
+        probe.extend(std::iter::repeat_n(b'a', 8 * 1024));
+        conn.write_all(&probe).unwrap();
+        conn.flush().unwrap();
+        let mut buf = Vec::new();
+        let _ = conn.read_to_end(&mut buf);
+        let resp = String::from_utf8_lossy(&buf).into_owned();
+        if resp.starts_with("HTTP/1.0 431") || std::time::Instant::now() >= deadline {
+            break resp;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert!(
+        resp.starts_with("HTTP/1.0 431"),
+        "an unterminated oversized request line must be refused with 431; response:\n{resp}"
+    );
+}
+
+/// A request line that arrives in segments is still served: the read
+/// loop keeps reading while the line is moving, so a 300 ms gap
+/// between the first and second segment — far under the 500 ms read
+/// timeout, but more than one `read_line` call — yields a normal
+/// 200 scrape. The old single-shot `read_line` dropped the connection
+/// on that shape.
+#[test]
+fn a_segmented_request_line_still_scrapes() {
+    let port = free_port();
+    let addr = format!("127.0.0.1:{port}");
+    let router = Arc::new(RwLock::new(DefaultRouter::new()));
+    let running = Arc::new(AtomicBool::new(true));
+    spawn(&addr, test_ctx(router, running)).expect("metrics server spawns");
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let resp = loop {
+        let mut conn = std::net::TcpStream::connect(&addr).expect("connect to metrics endpoint");
+        conn.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        conn.set_write_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        conn.write_all(b"GET /met").unwrap();
+        conn.flush().unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        conn.write_all(b"rics HTTP/1.0\r\n\r\n").unwrap();
+        conn.flush().unwrap();
+        let mut buf = Vec::new();
+        let _ = conn.read_to_end(&mut buf);
+        let resp = String::from_utf8_lossy(&buf).into_owned();
+        if resp.starts_with("HTTP/1.0 200") || std::time::Instant::now() >= deadline {
+            break resp;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert!(
+        resp.starts_with("HTTP/1.0 200"),
+        "a request line split across writes must still scrape; response:\n{resp}"
+    );
 }

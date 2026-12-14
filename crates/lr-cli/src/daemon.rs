@@ -169,10 +169,6 @@ use core::str::FromStr;
 use lr_core::addr::{IpAddr, Prefix, RouterId};
 use lr_core::nlri::NlriFamily;
 use lr_router::{DefaultRouter, MetricPolicy, RedistributionPipe, RouterEvent};
-// Ungated: HashMap serves both the kernel-routing-table helpers
-// (Linux-only code) and the D12.4 session-label map, which every
-// platform's daemon constructs (the metrics Runtime field).
-use std::collections::HashMap;
 
 mod accept_reactor;
 mod api;
@@ -1436,7 +1432,7 @@ struct Runtime {
     /// `lr_bgp_updates_total`. Filled once by the BGP engine
     /// (standalone or embedded) after its sessions exist; other
     /// engines leave it empty (they emit no BGP series).
-    session_labels: Arc<Mutex<HashMap<u64, String>>>,
+    session_idents: crate::show::SessionIdents,
     /// Protocol snapshots published by the OSPF and Babel engines for
     /// the BIRD-style `show ospf` / `show babel` / `show protocols`
     /// commands. The engines hold the same `Arc`; the runtime API
@@ -1616,7 +1612,7 @@ fn spawn_api(cfg: &DaemonConfig, rt: &Arc<Runtime>) -> Result<(), String> {
         shutdown: rt.shutdown.clone(),
         roa_store: rt.roa_store.clone(),
         peer_health_table: rt.peer_health_table.clone(),
-        session_labels: Arc::clone(&rt.session_labels),
+        session_idents: Arc::clone(&rt.session_idents),
         protocol_views: Arc::clone(&rt.protocol_views),
     };
     api::spawn(path, ctx)
@@ -1706,13 +1702,13 @@ fn spawn_metrics(cfg: &DaemonConfig, rt: &Arc<Runtime>) -> Result<(), String> {
         }),
         filter_metrics: rt.filter_metrics.lock().unwrap().clone(),
         session_label: Box::new({
-            let labels = Arc::clone(&rt.session_labels);
+            let idents = Arc::clone(&rt.session_idents);
             move |h| {
-                labels
+                idents
                     .lock()
                     .unwrap()
                     .get(&h)
-                    .cloned()
+                    .map(|i| i.metrics_label(h))
                     .unwrap_or_else(|| "?".to_string())
             }
         }),

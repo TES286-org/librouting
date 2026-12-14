@@ -3011,59 +3011,21 @@ impl DefaultRouter {
             return false;
         }
         if let Some(net) = &self.safety {
-            if let Err(v) = net.check(route, is_ebgp) {
-                // FRR `neighbor X allowas-in N` / BIRD `allow local as`
-                //: a per-peer tolerance of `N > 0` admits a route
-                // whose AS_PATH contains the local AS up to N times,
-                // overriding the safety net's strict AS_PATH loop check
-                // (RFC 4271 §9.1.2). iBGP is exempt — FRR/BIRD scope
-                // the relaxation to eBGP sessions.
-                if let SafetyViolation::AsLoop { .. } = &v {
-                    if is_ebgp {
-                        let tolerance = self
-                            .sessions
-                            .get(&route.origin.peer)
-                            .and_then(|s| match s {
-                                SessionState::Bgp { peer, .. } => {
-                                    Some(peer.config().local_as_tolerance)
-                                }
-                                _ => None,
-                            })
-                            .unwrap_or(0);
-                        if tolerance > 0 {
-                            let count = self.count_local_as(route);
-                            if count <= tolerance {
-                                // Admitted under the per-peer tolerance.
-                                return true;
-                            } else {
-                                self.pending_events.push(RouterEvent::Log(format!(
-                                    "safety: rejected {}: AS_PATH contains local AS {} times \
-                                     (peer tolerance {}, is_ebgp={})",
-                                    route.key.prefix, count, tolerance, is_ebgp
-                                )));
-                                return false;
-                            }
-                        } else {
-                            self.pending_events.push(RouterEvent::Log(format!(
-                                "safety: rejected {}: {}",
-                                route.key.prefix, v
-                            )));
-                            return false;
-                        }
-                    } else {
-                        self.pending_events.push(RouterEvent::Log(format!(
-                            "safety: rejected {}: {}",
-                            route.key.prefix, v
-                        )));
-                        return false;
-                    }
-                } else {
-                    self.pending_events.push(RouterEvent::Log(format!(
-                        "safety: rejected {}: {}",
-                        route.key.prefix, v
-                    )));
+            // The borrow of `self.safety` ends with `check` — the
+            // tolerance verdict below borrows `self` mutably (it logs
+            // into `pending_events`).
+            let violation = net.check(route, is_ebgp).err();
+            if let Some(v) = violation {
+                if !self.allowas_in_admits(route, &v, is_ebgp) {
                     return false;
                 }
+                // Admitted under the per-peer tolerance: the remaining
+                // admission gates below still run. The tolerance
+                // relaxes the AS_PATH loop check only — a peer whose
+                // path carries the local AS but does not start with
+                // its own AS is still a forged UPDATE, and
+                // `enforce-first-as` (FRR `bgp enforce-first-as`) must
+                // still catch it.
             }
         }
         // FRR `bgp enforce-first-as`: for an external BGP peer, the
@@ -3080,6 +3042,63 @@ impl DefaultRouter {
             }
         }
         true
+    }
+
+    /// FRR `neighbor X allowas-in N` / BIRD `allow local as`: a
+    /// per-peer tolerance of `N > 0` admits a route whose AS_PATH
+    /// contains the local AS up to N times, overriding the safety
+    /// net's strict AS_PATH loop check (RFC 4271 §9.1.2). iBGP is
+    /// exempt — FRR/BIRD scope the relaxation to eBGP sessions.
+    ///
+    /// The return value is the verdict on the *loop check alone*.
+    /// `true` means the caller keeps walking the remaining admission
+    /// gates, not that the route is in — an early `true` here used to
+    /// skip `enforce-first-as`, letting a path that the peer never
+    /// started with its own AS through on a tolerance-configured peer.
+    fn allowas_in_admits(
+        &mut self,
+        route: &Route,
+        violation: &SafetyViolation,
+        is_ebgp: bool,
+    ) -> bool {
+        let reject = |me: &mut Self, reason: String| {
+            me.pending_events.push(RouterEvent::Log(reason));
+            false
+        };
+        if !matches!(violation, SafetyViolation::AsLoop { .. }) || !is_ebgp {
+            return reject(
+                self,
+                format!("safety: rejected {}: {}", route.key.prefix, violation),
+            );
+        }
+        let tolerance = self
+            .sessions
+            .get(&route.origin.peer)
+            .and_then(|s| match s {
+                SessionState::Bgp { peer, .. } => Some(peer.config().local_as_tolerance),
+                _ => None,
+            })
+            .unwrap_or(0);
+        if tolerance == 0 {
+            return reject(
+                self,
+                format!("safety: rejected {}: {}", route.key.prefix, violation),
+            );
+        }
+        let count = self.count_local_as(route);
+        if count <= tolerance {
+            // Admitted under the per-peer tolerance.
+            true
+        } else {
+            reject(
+                self,
+                format!(
+                    "safety: rejected {}: AS_PATH contains local AS {} times \
+                     (peer tolerance {}, is_ebgp={})",
+                    route.key.prefix, count, tolerance, is_ebgp
+                ),
+            )
+        }
     }
 
     /// Check the negotiated per-prefix receive cap for new path IDs

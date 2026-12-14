@@ -657,9 +657,10 @@ jobs:
   # free ephemeral RISC-V GitHub Actions runners (issue #65,
   # https://riscv-runners.riseproject.dev/). The `ubuntu-24.04-riscv`
   # label is routed to a Scaleway EM-RV1 node by the RISE RISC-V
-  # Runners GitHub App — install the App on the org/repo or the job
-  # silently skips (GitHub marks it "no runner found" after the
-  # timeout, never blocks merge).
+  # Runners GitHub App — uninstall the App and the job sits queued
+  # until GitHub cancels it 24 hours later: it never blocks a merge,
+  # but the run shows no conclusion until then (the same caveat
+  # nightly-native.yml records for the Power-Z labels).
   #
   # The workspace is target-OS-aware (lr-osroute selects its Linux
   # rtnetlink backend under target_os = "linux"), not target-arch-

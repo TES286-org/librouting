@@ -487,17 +487,39 @@ pub(crate) fn run_bgp_daemon(
         .metrics_addr
         .as_ref()
         .map(|_| Arc::new(metrics::FilterMetricsRegistry::new()));
-    // Handle → configured peer label (name / remote / address,
-    // whichever the operator wrote). Bidirectional peers carry two
-    // sessions per neighbor (RFC 4271 §6.8 collision resolution);
-    // the inbound challenger gets an explicit "(inbound)" suffix so
-    // the metrics `peer=` label stays readable while the `session=`
-    // label keeps the series unique.
-    let mut session_label_map: HashMap<u64, String> = HashMap::new();
+    // Handle → configured peer identity. Bidirectional peers carry
+    // two sessions per neighbour (RFC 4271 §6.8 collision resolution):
+    // the outbound session the connector owns, and the challenger
+    // slot an accepted connection binds to. Both directions share the
+    // configured name and a pair key (the outbound handle), so the
+    // session views merge them into one neighbour row while the
+    // metrics `peer=` label keeps the challenger disambiguated
+    // (`<name> (inbound)`) and `session=` keeps the series unique.
+    let mut session_ident_map: HashMap<u64, crate::show::SessionIdent> = HashMap::new();
     for e in registry.read().unwrap().iter() {
-        session_label_map.insert(e.handle.0, e.spec.label().to_string());
+        use crate::show::{SessionDirection, SessionIdent};
+        let inbound_only = !e.spec.is_outbound();
+        session_ident_map.insert(
+            e.handle.0,
+            SessionIdent {
+                name: e.spec.label().to_string(),
+                direction: if inbound_only {
+                    SessionDirection::Inbound
+                } else {
+                    SessionDirection::Outbound
+                },
+                pair: e.handle.0,
+            },
+        );
         if let Some(h2) = e.handle_in {
-            session_label_map.insert(h2.0, format!("{} (inbound)", e.spec.label()));
+            session_ident_map.insert(
+                h2.0,
+                SessionIdent {
+                    name: e.spec.label().to_string(),
+                    direction: SessionDirection::Inbound,
+                    pair: e.handle.0,
+                },
+            );
         }
     }
 
@@ -1264,7 +1286,7 @@ pub(crate) fn run_bgp_daemon(
     // The session-label map moves into whichever Runtime this engine
     // uses; the Arc is created here so the reload context can share
     // it.
-    let session_labels_arc = Arc::new(Mutex::new(session_label_map));
+    let session_idents_arc = Arc::new(Mutex::new(session_ident_map));
 
     // Engine-level reload closures. The BGP engine registers its
     // peer-set reload below (after the reload context exists); the
@@ -1344,7 +1366,7 @@ pub(crate) fn run_bgp_daemon(
             // after every engine is up, so the registry and labels are
             // in place by the first scrape.
             *h.runtime.filter_metrics.lock().unwrap() = filter_registry.clone();
-            *h.runtime.session_labels.lock().unwrap() = session_labels_arc.lock().unwrap().clone();
+            *h.runtime.session_idents.lock().unwrap() = session_idents_arc.lock().unwrap().clone();
             Arc::clone(&h.runtime)
         }
         None => {
@@ -1423,7 +1445,7 @@ pub(crate) fn run_bgp_daemon(
                 roa_store: Some(Arc::clone(&roa_store)),
                 peer_health_table,
                 filter_metrics: Mutex::new(filter_registry.clone()),
-                session_labels: Arc::clone(&session_labels_arc),
+                session_idents: Arc::clone(&session_idents_arc),
                 engine_reloads: Arc::new(Mutex::new(Vec::new())),
                 protocol_views: Arc::new(crate::proto_views::ProtoViews::new()),
                 shutdown,
@@ -1664,7 +1686,7 @@ pub(crate) fn run_bgp_daemon(
                 bfd: Arc::clone(&bfd_supervisor),
                 policy: Arc::clone(&live_policy),
                 gs_exempt: Arc::clone(&gs_exempt_sessions),
-                session_labels: Arc::clone(&session_labels_arc),
+                session_idents: Arc::clone(&session_idents_arc),
                 live_sessions: Arc::clone(&live_sessions),
                 listeners: Mutex::new(armed_listeners),
                 current_config: Arc::new(Mutex::new(cfg.clone())),
