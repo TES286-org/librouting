@@ -17,6 +17,76 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Added — sessions are neighbours with names (issue #101)
+
+The `sessions` views reported one line per router session, and a
+peer that both dials out and accepts inbound connections carries two
+sessions for exactly as long as RFC 4271 §6.8 takes to resolve the
+collision — then keeps the losing direction registered forever. The
+default output therefore showed two rows per neighbour with one
+permanently Idle/Active, so a hundred-peer box looked like it had a
+hundred down peers. The rows now merge: `sessions` / `show sessions`
+render one row per neighbour, reporting the live direction's state
+and tagging it with `name=` (the configured peer name — explicit
+`name`, else `remote`, else the expected inbound `address`) and
+`direction=in|out`. `sessions directions` / `show sessions
+directions` split every pair apart for the deep-dive case, and the
+`lrctl` pretty table groups the split rows under the neighbour name.
+
+Every session-addressing command — `show session`, `session <target>
+<op>`, `neighbor <target>` — accepts the configured name or the
+numeric handle, BIRD `show protocols <name>` style: the name is the
+stable identifier across reconnects and reloads (the handle changes
+on every re-registration), resolves to the pair's live direction, and
+a name matching two neighbours refuses and names its candidates.
+`show protocols` prints one row per neighbour under the stable name.
+An unknown target is the resolver's error — the write ops no longer
+report a silent `ok re-evaluated=0` for a handle that does not exist.
+
+`lrctl` also resolves its API socket without `--socket`:
+`LRCTL_SOCKET`, then the top-level `api_socket` key of
+`./daemon.lr` or `/etc/lr-daemon/daemon.lr`, then the compiled
+default — a config-driven install needs no flag on either end.
+
+### Fixed — a pending shutdown signal cannot be overwritten by a
+reload (issue #101)
+
+The daemon's signal slot was a single atomic store: a SIGHUP landing
+between a SIGTERM delivery and the dispatcher's next 100–200 ms poll
+replaced the pending value, and the daemon reloaded where the
+operator asked it to stop. The pending state is now a bit per signal
+(a `fetch_or` set), and `take_pending` drains it with shutdown
+first — SIGTERM, then SIGINT, then SIGHUP — so a queued shutdown
+coalesces the reload away. The Windows console-control path carries
+the same set-and-priority shape.
+
+### Fixed — the metrics scrape request line is bounded (issue #101)
+
+The `/metrics` connection thread read its request line with a single
+unbounded `read_line`: the header block that followed was capped at
+64 KiB, but the request line grew with whatever the client sent — one
+connection is one thread and one String, and a socket that dripped
+bytes without ever ending its line grew it without bound. The read
+is now raw bytes with a 4096-byte cap; a line that reaches the cap
+without ending is answered with `431` and closed. A request line
+that arrives in segments now survives the 500 ms read timeout between
+its parts (the old single-shot read dropped the connection), and the
+header drain consumes the bytes the first read already carried past
+the newline instead of racing them.
+
+### Fixed — allowas-in relaxes the AS loop check only (issue #101)
+
+The per-peer AS loop tolerance (FRR `neighbor X allowas-in N`, BIRD
+`allow local as`) returned straight out of the import admission on
+the admitting branch, so a route the tolerance admitted never reached
+the `enforce-first-as` gate that follows: a tolerance-configured peer
+could hand in an UPDATE whose first AS was not its own — the forged
+path check FRR's `bgp enforce-first-as` performs — and the route
+entered Adj-RIB-In. The tolerance branch now yields to the remaining
+admission gates; a path carrying the local AS within the tolerance
+but not starting with the peer's own AS is rejected like the forged
+UPDATE it is.
+
 ### Fixed — a single known-address peer's listener accepts any source
 (issue #101)
 

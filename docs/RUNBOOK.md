@@ -103,12 +103,13 @@ daemon: runtime API on /run/lr-daemon.api
 | Command | Reply |
 | --- | --- |
 | `status` | Key/value lines (below) |
-| `sessions` | One line per session |
+| `sessions` | One line per neighbour (a bidirectional peer's directions merge) |
+| `sessions directions` | One line per session direction |
 | `routes` | One line per Loc-RIB path |
 | `mrt PATH` | `mrt-dump <path> records=<n>` |
 | `show status` | Extended summary (per-protocol session counts, memory) |
-| `show sessions [detail]` | Per-session stats (transitions, uptime, last error) |
-| `show session <handle>` | Deep dive for one session |
+| `show sessions [directions] [detail]` | Per-neighbour stats (name, direction, transitions, uptime, last error) |
+| `show session <name>` | Deep dive for one session (name or numeric handle) |
 | `show routes count` | Loc-RIB grouped by protocol |
 | `show route [prefix] [all] [protocol <name>]` | Best path per prefix (all paths with `all`) |
 | `show protocols [name]` | BGP sessions plus OSPF/Babel engines |
@@ -118,8 +119,8 @@ daemon: runtime API on /run/lr-daemon.api
 | `show roa` | ROA table dump (BIRD `show roa` parity) |
 | `show roa count` | ROA table size |
 | `show peer-health` | Per-session peer-health state (rollout tier, flap counters) |
-| `session <handle> soft-in` | `session <handle> soft-in ok re-evaluated=<n>` |
-| `session <handle> refresh-in [family]` | `session <handle> refresh-in ok family=<f>` |
+| `session <name> soft-in` | `session <name> soft-in ok re-evaluated=<n>` |
+| `session <name> refresh-in [family]` | `session <name> refresh-in ok family=<f>` |
 | `reload` | The reload lines above |
 | `shutdown` | `shutting down` |
 | `help` | The command list |
@@ -138,7 +139,7 @@ uptime-secs 42
 sessions 1
 rib-entries 1
 > sessions
-#1 kind=bgp local-as=64512 peer-as=64513 state=Established established=true peer-id=10.0.0.2 hold-time=90 adj-rib-in=1 updates-rx=2 updates-tx=2
+#1 name=transit-a direction=in kind=bgp local-as=64512 peer-as=64513 state=Established established=true peer-id=10.0.0.2 hold-time=90 adj-rib-in=1 updates-rx=2 updates-tx=2
 > routes
 203.0.113.0/24 via 192.0.2.1 proto=Bgp metric=0 path-id=0
 > mrt /tmp/rib.mrt
@@ -155,12 +156,34 @@ shutting down
 and `rib-entries`, then any protocol-specific lines the running engines
 registered.
 
-`sessions` uses one fixed shape per session:
-`#<handle> kind=<kind> local-as=<as> peer-as=<as> state=<state>
-established=<bool> peer-id=<id> hold-time=<n> adj-rib-in=<n>
-updates-rx=<n> updates-tx=<n>`. A session without a peer identifier
-prints `peer-id=-`. With the `exchange-plane` feature enabled, a session
-carrying records gets one extra indented line.
+`sessions` renders one row per neighbour: a peer that both dials out
+and accepts inbound connections carries two sessions for as long as
+RFC 4271 §6.8 takes to resolve the collision, and the losing direction
+stays registered forever after — the merged row reports the live
+direction only, so the permanent `Idle` / `Active` of the loser is not
+mistaken for a down peer. `sessions directions` splits every pair
+apart, one row per direction, for the deep-dive case.
+
+Every row uses one fixed shape:
+`#<handle> name=<name> direction=<out|in> kind=<kind> local-as=<as>
+peer-as=<as> state=<state> established=<bool> peer-id=<id>
+hold-time=<n> adj-rib-in=<n> updates-rx=<n> updates-tx=<n>`. `<handle>`
+is the live session's numeric handle — the target the `session <target>`
+write ops and `show session <target>` act on; `<name>` is the
+configured peer name (explicit `name`, else `remote`, else the expected
+inbound `address`) and is the stable identifier across reconnects and
+reloads — BIRD's `show protocols <name>` selector. Sessions the daemon
+did not pair (OSPF, Babel, or a peer added outside the registry) carry
+a `kind<handle>` fallback name and no `direction` field. A session
+without a peer identifier prints `peer-id=-`. With the
+`exchange-plane` feature enabled, a session carrying records gets one
+extra indented line.
+
+Every command that takes a session accepts the name or the numeric
+handle: `show session transit-a`, `session transit-a soft-in`. A name
+matching two neighbours refuses with `error: ambiguous session name
+'<name>' (matches #a, #b)`; an unknown target answers
+`error: no session with handle or name '<target>'`.
 
 `routes` prints `<prefix> via <next-hop> proto=<Protocol> metric=<n>
 path-id=<n>`, using `(none)` when the route has no next hop. A labelled
@@ -176,14 +199,17 @@ file and answers `mrt-dump <path> records=<n>`; a write failure answers
 The `show …` family is the BIRD-style operational surface:
 `show status` extends the legacy `status` reply with per-protocol
 session breakdown (`kind=<proto> total=<n> established=<n>`) and a
-`memory rss-bytes=… vsize-bytes=…` line. `show sessions [detail]`
-extends each session line with `transitions=`, `uptime-ms=`,
+`memory rss-bytes=… vsize-bytes=…` line. `show sessions
+[directions] [detail]` renders the same neighbour rows `sessions`
+does and extends each row with `transitions=`, `uptime-ms=`,
 `last-error=` and `last-error-at-ms=`; `uptime-ms` is the age since
-the most recent establishment and grows with the daemon's clock, and
-the optional `detail` keyword
-appends a multi-line block per session, mirroring BIRD `show protocols
-all` (the establishment timestamp itself appears there as
-`established-at-ms=`). `show session <handle>` is the single-session deep dive;
+the most recent establishment and grows with the daemon's clock, the
+`directions` keyword splits the pairs before the extension applies,
+and the optional `detail` keyword appends a multi-line block per row,
+mirroring BIRD `show protocols all` (the establishment timestamp
+itself appears there as `established-at-ms=`). `show session <name>`
+(resolving the name or the numeric handle, as every session command
+does) is the single-session deep dive;
 `show routes count` groups the Loc-RIB by `Route::protocol` (BIRD
 `show route count` / FRR `show ip route summary` parity); `show memory`
 prints `uptime-secs`, `rss-bytes` and `vsize-bytes`. `show route

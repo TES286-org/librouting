@@ -58,10 +58,19 @@ The `version` field carries the workspace version from
 
 ### `lrctl --json sessions`
 
+One object per neighbour: the daemon merges a bidirectional peer's two
+directions into the live one's row, so the object carries the live
+session's `handle` (the target the write-side commands act on), the
+configured `name` and the live side's `direction`. `lrctl --json
+sessions directions` returns one object per session direction instead
+— same shape, one object per direction.
+
 ```json
 [
   {
     "handle": "1",
+    "name": "transit-a",
+    "direction": "in",
     "kind": "bgp",
     "local_as": 64512,
     "peer_as": 64513,
@@ -75,6 +84,12 @@ The `version` field carries the workspace version from
   }
 ]
 ```
+
+`name` is the configured peer name — explicit `name`, else `remote`,
+else the expected inbound `address` — and `direction` is `"out"` or
+`"in"` (the RFC 4271 §6.8 side whose state the row reports). Sessions
+the daemon did not pair (OSPF, Babel) carry a `kind<handle>` fallback
+name and no `direction` field.
 
 ### `lrctl --json show status`
 

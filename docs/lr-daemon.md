@@ -396,23 +396,31 @@ and on thread exit. `lrctl` speaks the same line protocol over the
 Windows named pipe: `\\.\pipe\<name>` is a full transport, not a
 fallback, so the same commands drive a daemon on either platform.
 
-The command surface is small: `status`, `sessions`, `routes`,
-`mrt PATH`, `reload`, `shutdown`, `help` and `quit`. The `show …` family
+The command surface is small: `status`, `sessions`,
+`sessions directions`, `routes`, `mrt PATH`, `reload`, `shutdown`,
+`help` and `quit`. The `sessions` rows are one per neighbour, named by
+the configured peer name: a peer that both dials out and accepts
+inbound connections carries two sessions (RFC 4271 §6.8 collision
+resolution) and the merged row reports the live one —
+`sessions directions` is the per-direction split. The `show …` family
 mirrors the BIRD console: `show status` (extended summary with per-protocol
-session counts and memory), `show sessions [detail]` (per-session stats —
-transitions, uptime, last error), `show session <handle>` (deep dive for
-one session), `show routes count` (Loc-RIB grouped by protocol),
+session counts and memory), `show sessions [directions] [detail]`
+(per-neighbour stats — name, direction, transitions, uptime, last
+error), `show session <name>` (deep dive for one session, addressed by
+the configured name or the numeric handle), `show routes count` (Loc-RIB
+grouped by protocol),
 `show memory` (process RSS and virtual size), `show roa` (ROA table
 dump, BIRD `show roa` parity), `show roa count` (the `show roa` summary
 line alone), `show peer-health` (per-session peer-health state),
 `show route [prefix] [all] [protocol <name>]` (BIRD `show route`
-shape), `show protocols [name]` (BGP sessions plus the OSPF/Babel
-engines), `show ospf [name]` with `neighbors`, `interface`,
+shape), `show protocols [name]` (one row per BGP neighbour plus the
+OSPF/Babel engines), `show ospf [name]` with `neighbors`, `interface`,
 `topology`, `state` and `lsadb` subcommands, and `show babel [name]`
 with `interfaces`, `neighbors`, `entries` and `routes`. The
-`session <handle> <op>` family is the write-side complement:
-`session <handle> soft-in` re-evaluates the import policy (FRR
-`clear ip bgp * soft in`) and `session <handle> refresh-in [family]`
+`session <target> <op>` family is the write-side complement, taking
+the configured name or the numeric handle like every session command:
+`session <target> soft-in` re-evaluates the import policy (FRR
+`clear ip bgp * soft in`) and `session <target> refresh-in [family]`
 sends an RFC 2918 route-refresh request. [RUNBOOK.md](RUNBOOK.md)
 documents each command's exact reply string.
 
