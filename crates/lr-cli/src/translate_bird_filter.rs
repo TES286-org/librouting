@@ -586,16 +586,44 @@ fn tokenize(text: &str) -> Vec<Token> {
             c if c.is_ascii_whitespace() => i += 1,
             _ => {
                 let start = i;
-                let two = &text[i..(i + 2).min(text.len())];
-                let len = match two {
-                    "&&" | "||" | "!=" | "!~" | "==" | "<=" | ">=" | "->" | "++" | ":=" | ".." => 2,
-                    _ => 1,
+                // Two-byte operators are ASCII: a multi-byte UTF-8
+                // character's lead byte never begins one. Match on the
+                // raw bytes and only slice a two-byte token when `i`
+                // and `i + 2` are both char boundaries — slicing at
+                // `i + 2` past a multi-byte character can land
+                // mid-character and panic.
+                let two_byte_operator = i + 2 <= bytes.len()
+                    && text.is_char_boundary(i + 2)
+                    && matches!(
+                        &bytes[i..i + 2],
+                        b"&&"
+                            | b"||"
+                            | b"!="
+                            | b"!~"
+                            | b"=="
+                            | b"<="
+                            | b">="
+                            | b"->"
+                            | b"++"
+                            | b":="
+                            | b".."
+                    );
+                let end = if two_byte_operator {
+                    i + 2
+                } else {
+                    // Advance one whole character: a lone ASCII byte
+                    // falls through here as one byte, and a multi-byte
+                    // character consumes all of its bytes so the Sym
+                    // token's `text[start..end]` slice stays valid. The
+                    // untranslatable character rides along verbatim and
+                    // the fail-closed pass below reports it.
+                    i + text[i..].chars().next().map_or(1, char::len_utf8)
                 };
-                i += len;
+                i = end;
                 toks.push(Token {
-                    tok: Tok::Sym(text[start..i].to_string()),
+                    tok: Tok::Sym(text[start..end].to_string()),
                     start,
-                    end: i,
+                    end,
                 });
             }
         }

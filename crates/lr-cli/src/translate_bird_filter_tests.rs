@@ -770,3 +770,34 @@ fn case_and_not_match_together_compile() {
     assert!(f.body.contains("default => { reject; }"));
     assert!(f.body.contains("net !~ 10.0.0.0/8"));
 }
+
+/// A BIRD config pasted from a word processor can carry smart quotes,
+/// em-dashes or CJK text outside the `#` comment strip. The tokenizer
+/// used to slice a two-byte operator probe at `text[i..i+2]`, which
+/// panics when `i` starts a multi-byte UTF-8 character — a non-ASCII
+/// body crashed the daemon at startup instead of failing closed. Each
+/// body below must survive tokenization (any Err outcome is fine; a
+/// panic is not).
+#[test]
+fn non_ascii_input_never_panics_the_tokenizer() {
+    let c = ctx(&[], 0);
+    for body in [
+        "if net ~ [10.0.0.0/8{16,24}] then accept; — done",
+        "if 1 = 1 && “quoted” then accept;",
+        "if bgp.next_hop = 192.0.2.1… then accept;",
+        "中文过滤器;",
+        "if 1 = 1 then accept; && 中",
+    ] {
+        let _ = translate_body(body, &c);
+    }
+}
+
+/// The operator table must still match when the bytes around it are
+/// non-ASCII: the two-byte probe is a byte comparison, and a multi-
+/// byte character consumes all of its bytes before the scan resumes.
+#[test]
+fn two_byte_operators_tokenize_around_non_ascii() {
+    let c = ctx(&[], 0);
+    let out = body_ok("if 1 = 1 && 中 <= 2 || 1 != 2 then accept;", &c);
+    assert_eq!(out, "if 1 == 1 && 中 <= 2 || 1 != 2 then accept;");
+}
