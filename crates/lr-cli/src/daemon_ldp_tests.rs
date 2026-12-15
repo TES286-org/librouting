@@ -668,3 +668,41 @@ fn mirror_teardown_covers_swaps_heads_and_tails() {
     assert_eq!(h, vec![p([198, 51, 100, 0], 24)]);
     assert_eq!(t, vec![p([203, 0, 113, 0], 24)]);
 }
+
+/// RFC 7552 §5.1: "LDP Link Hello packets MUST have their IPv6 Hop
+/// Limit set to 255" — the GTSM posture of RFC 5082 §3, and the same
+/// rule the receive path enforces on incoming link Hellos (a
+/// link-local source with a hop limit other than 255 is dropped). A
+/// transmit socket that defaulted to 1 therefore made lr's own IPv6
+/// link discovery unable to interoperate with itself, and with every
+/// RFC 7552 receiver (FRR ldpd included).
+#[test]
+fn ldp_v6_multicast_hop_limit_is_255() {
+    use lr_osroute::ospf_transport::InterfaceV6Addr;
+    let iface = LdpInterface {
+        name: "test0".to_string(),
+        addrs: Vec::new(),
+        last_hello_ms: 0,
+        // ifindex 0 skips the multicast membership join: the socket
+        // options under test do not depend on a real interface.
+        ifindex: 0,
+        v6_addrs: vec![InterfaceV6Addr {
+            addr: std::net::Ipv6Addr::LOCALHOST,
+            prefix_len: 128,
+            scope_id: 0,
+        }],
+        last_v6_hello_ms: 0,
+    };
+    let (tx, rx) = bind_ldp_udp_v6(0, std::slice::from_ref(&iface)).expect("v6 bind runs");
+    let Some(tx) = tx else {
+        // No IPv6 on this host — the RFC 7552 transmit surface cannot
+        // be exercised here.
+        return;
+    };
+    assert_eq!(
+        tx.multicast_hops_v6().expect("the hop limit is readable"),
+        255,
+        "RFC 7552 §5.1: a link Hello leaves with hop limit 255"
+    );
+    drop(rx);
+}
