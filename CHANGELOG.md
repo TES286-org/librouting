@@ -48,6 +48,79 @@ report a silent `ok re-evaluated=0` for a handle that does not exist.
 `./daemon.lr` or `/etc/lr-daemon/daemon.lr`, then the compiled
 default — a config-driven install needs no flag on either end.
 
+### Fixed — a Babel session decodes one packet per datagram (issue
+#101)
+
+RFC 8966 §4: "A Babel packet MUST be sent as the body of a UDP
+datagram" — one datagram carries exactly one packet. The Babel
+session kept a streaming decoder across the datagrams it was fed, so
+a datagram whose header declared more body than it carried (a
+four-octet forged header claims 65535) parked its bytes and every
+later datagram appended behind them: the session silently decoded
+nothing until the neighbour died, with no log line, and the sender
+needed no authentication to do it. A datagram that is not one
+well-formed packet is now malformed and dropped — recorded in the
+session's error stats and the log — and its bytes never outlive it.
+The bytes a well-formed packet leaves behind it are that packet's
+trailer (§4.2, where MAC TLVs live), which an implementation MAY
+silently ignore; the streaming `Decoder` implementation stays for
+embedders that own a byte stream and now bounds the declared body
+length at what a UDP datagram can carry, so a split feed cannot park
+bytes behind a header no datagram can ever complete.
+
+### Fixed — the refresh and dump export paths apply the full export
+gates (issue #101)
+
+A ROUTE-REFRESH (RFC 2918), an ORF IMMEDIATE (RFC 5291 §6) and a
+soft reconfiguration rebuilt their re-advertisement snapshot from the
+whole Loc-RIB with only the split-horizon and ORF filters. Three
+gates the initial dump and the steady-state export apply were
+missing. A Loc-RIB entry whose best path is a Static/Connected/OSPF/
+Babel route was re-advertised to the BGP peer carrying none of
+BGP's mandatory attributes, so a compliant peer answered the refresh
+with the RFC 4271 §4.3 "Missing mandatory ORIGIN attribute"
+NOTIFICATION — one refresh reset the session it was meant to update.
+The suppressed more-specifics of a `summary_only` aggregate (RFC
+4271 §9.2.2.2 c) leaked on every refresh, and — a gap of the initial
+dump's own — to every session established after the aggregate was
+registered. And the refresh's withdraw-then-readvertise cycle
+dropped a redistribution pipe's copy (the BGP aggregate a static
+blackhole backs) from the peer forever, because the snapshot had no
+copy to re-add. The refreshed snapshot now passes the same gates as
+the initial dump and the steady-state export: only BGP routes
+re-enter advertisements, redistributed copies ride along,
+`summary_only` suppression holds on both surfaces, and the peer's
+ORF still applies.
+
+### Fixed — IPv6 LDP link Hellos leave with hop limit 255 (issue
+#101)
+
+RFC 7552 §5.1: "LDP Link Hello packets MUST have their IPv6 Hop
+Limit set to 255" — the GTSM posture of RFC 5082 §3, the same rule
+the receive path already enforces on incoming link Hellos. The
+transmit socket set the multicast hop limit to 1, so lr's own IPv6
+link discovery dropped its own Hellos at any RFC 7552 receiver — lr
+included; the interop test never noticed because its session reached
+the peer through IPv4 discovery with an IPv6 transport (RFC 7552
+§6.1.1), which bypasses the link-Hello path. The 255 default is set
+once at socket bind; targeted Hellos keep the host unicast default,
+which §5.2 leaves unconstrained.
+
+### Fixed — the BIRD filter tokenizer never slices past a character
+boundary (issue #101)
+
+The tokenizer probed for two-byte operators with a two-byte slice
+taken at i+2. A BIRD config pasted from a word processor carries
+multi-byte UTF-8 outside the `#` comment strip (smart quotes,
+em-dashes, CJK), and i+2 past the first byte of such a character
+lands mid-character: the slice panicked, and with it
+`lr-daemon --config <bird.conf>` at startup. The probe now matches
+the raw bytes and only slices at a verified char boundary; an
+untranslatable character advances one whole character, rides along
+verbatim, and the fail-closed pass (the emitted body is validated by
+the lr filter compiler) reports it instead of emitting a broken
+filter.
+
 ### Fixed — the reactor's final flush leaves the reactor thread
 (issue #101)
 
