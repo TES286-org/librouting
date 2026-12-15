@@ -48,6 +48,58 @@ report a silent `ok re-evaluated=0` for a handle that does not exist.
 `./daemon.lr` or `/etc/lr-daemon/daemon.lr`, then the compiled
 default — a config-driven install needs no flag on either end.
 
+### Fixed — borrowed FFI returns stop freeing the owner's handle
+(issue #101)
+
+`lr_policy_chain`, `lr_best_path_select`, `lr_babel_frame_array_at`
+and the element accessors of the BGP-LS and OSPF external-route
+vectors return pointers the C side still owns — the ownership prose
+next to each declaration in `include/lr_ffi.h` says so ("NOT owned
+— do not free it", "a pointer into `routes`, NOT a fresh
+allocation"). The generated Go and Python wrappers adopted these
+returns like owning constructors: the runtime finalizer (Go) or the
+RAII `__del__` (Python) then freed a handle the owner still held,
+and the owner's own free released it a second time whenever the GC
+ran between the two — the same failure class the consumed-handle
+tables closed for the other direction. Three generated Python
+wrappers could not even run: they referenced hand-written classes
+(`Route` from the policy module, `BabelFrame` from babel,
+`BgpMessage` from the codec module) that the generated module
+never imported.
+
+The generators carry a borrowed-returns table now — the mirror image
+of the consumed-handle tables. The generated Go wrapper for a
+borrowed return attaches no finalizer and its doc comment names the
+owner; the generated Python class tracks ownership (`__wrap__`
+adopts, `__wrap_borrowed__` does not, `free()` is a no-op on a
+borrowed wrapper), so `__del__` leaves the owner's handle alone.
+The generated Python module imports the hand-written classes its
+wrappers hand back, and those classes carry the two classmethods
+(the owning `BabelFrame` already tracked not-owned instances). The
+Go binding grows the idiomatic `BestPathSelect(routes []*Route,
+cfg)` the raw-array generated form never was — embedders no longer
+build the `C.lr_route_t` slice by hand — and it returns the
+borrowed winner without a finalizer. `scripts/gen_go_test.py` and
+`scripts/gen_python_test.py` pin the rendering rules and that every
+table entry names a real ABI symbol; behavior tests in both
+bindings drive a Policy re-borrow, a best-path selection and a
+packed-frame read through a GC cycle and read through the borrowed
+wrappers afterwards.
+
+### Fixed — a ROA entry past the family width is refused, not
+truncated (issue #101)
+
+`lr_router_add_roa_entry` accepted any `prefix_len` and the store's
+trie lookup truncated it to the family width — a v4 entry with
+`prefix_len` 200 landed as a /32 ROA, authorizing a different
+prefix than the caller asked for, with a success return and no
+signal. The documented range in `include/lr_ffi.h` (0..=32 for v4,
+0..=128 for v6) is enforced at the boundary now through the same
+`checked_prefix` the `lr_roa_store_replace_static` entry point
+already used: an out-of-range length fails with the entry point's
+malformed-argument return (-3) and leaves the store untouched; the
+family-edge lengths still land.
+
 ### Fixed — a Babel session decodes one packet per datagram (issue
 #101)
 
