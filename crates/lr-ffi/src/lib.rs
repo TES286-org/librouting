@@ -10,7 +10,13 @@
 //! and the entry point returns its documented error value — `LR_ERR_PANIC`
 //! (-4, [`LrError::Panic`]) for integer returns, NULL for pointer returns
 //! (e.g. `lr_router_new`), 0 for usize/u32 returns and `()` for void
-//! returns. Returned Rust memory is owned by the caller and must be freed
+//! returns. The catch-and-return path is the unwind contract: `cargo test`
+//! and debug builds run it. The workspace's `[profile.release]` sets
+//! `panic = "abort"`, so a release-built library panics straight to
+//! process termination — no unwind crosses the C ABI there either, and
+//! `LR_ERR_PANIC` never surfaces from a release artifact (see
+//! `docs/ffi_design.md` §2, "What the barrier does not catch").
+//! Returned Rust memory is owned by the caller and must be freed
 //! via the matching `lr_*_free` / `lr_*_destroy` functions.
 //!
 //! All `extern "C"` entry points are inherently unsafe; we guard against the

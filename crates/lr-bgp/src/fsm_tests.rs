@@ -2638,7 +2638,9 @@ fn duplicate_open_while_bfd_pending_is_an_fsm_error() {
     let out = a.drain_outgoing();
     assert_eq!(out[18], 3, "NOTIFICATION");
     assert_eq!(out[19], BgpErrorCode::FsmError as u8, "code 5");
-    assert_eq!(out[20], 0, "subcode 0");
+    // RFC 4271 §4.5 subcode 1: the duplicate OPEN arrived while the
+    // FSM was in OpenSent.
+    assert_eq!(out[20], 1, "subcode 1 — unexpected message in OpenSent");
 
     // The session restarts clean: reset() clears the accepted-OPEN
     // marker, so the next incarnation's first OPEN is the normal arm
@@ -3742,12 +3744,14 @@ fn leave_bfd_pending_sends_keepalive_unconditionally_on_zero_hold_time() {
 
 /// RFC 4271 §8.2.2/§8.2.3/§8.2.4: an unsolicited OPEN or UPDATE
 /// before Established is a Finite State Machine Error (Error Code 5,
-/// Subcode 0). Without these arms the catch-all `(s,_) => s` silently
-/// tolerated the violation — a misbehaving peer could send UPDATE in
-/// OpenSent or a duplicate OPEN in Established without consequence.
+/// subcode naming the state the message arrived in — §4.5's 1/2/3 for
+/// OpenSent/OpenConfirm/Established). Without these arms the
+/// catch-all `(s,_) => s` silently tolerated the violation — a
+/// misbehaving peer could send UPDATE in OpenSent or a duplicate OPEN
+/// in Established without consequence.
 #[test]
 fn unsolicited_messages_trigger_fsm_error() {
-    fn assert_fsm_error(p: &mut BgpPeer, msg: BgpMessage, label: &str) {
+    fn assert_fsm_error(p: &mut BgpPeer, msg: BgpMessage, subcode: u8, label: &str) {
         let _ = p.drain_outgoing();
         let actions = p.step(BgpEvent::Message(msg));
         assert_eq!(p.state(), BgpState::Idle, "{label}: FSM goes Idle");
@@ -3758,7 +3762,7 @@ fn unsolicited_messages_trigger_fsm_error() {
         let out = p.drain_outgoing();
         assert_eq!(out[18], 3, "{label}: NOTIFICATION");
         assert_eq!(out[19], BgpErrorCode::FsmError as u8, "{label}: code 5");
-        assert_eq!(out[20], 0, "{label}: subcode 0");
+        assert_eq!(out[20], subcode, "{label}: the state-naming subcode");
     }
 
     // OpenSent + UPDATE.
@@ -3773,6 +3777,7 @@ fn unsolicited_messages_trigger_fsm_error() {
     assert_fsm_error(
         &mut a,
         BgpMessage::Update(crate::message::update::Update::new()),
+        1,
         "OpenSent + UPDATE",
     );
 
@@ -3799,6 +3804,7 @@ fn unsolicited_messages_trigger_fsm_error() {
     assert_fsm_error(
         &mut a,
         BgpMessage::Update(crate::message::update::Update::new()),
+        2,
         "OpenConfirm + UPDATE",
     );
 
@@ -3830,6 +3836,7 @@ fn unsolicited_messages_trigger_fsm_error() {
             90,
             RouterId::from_v4([10, 0, 0, 2]),
         )),
+        2,
         "OpenConfirm + OPEN",
     );
 
@@ -3853,6 +3860,7 @@ fn unsolicited_messages_trigger_fsm_error() {
             90,
             RouterId::from_v4([10, 0, 0, 2]),
         )),
+        3,
         "Established + OPEN",
     );
 }
@@ -3862,16 +3870,16 @@ fn unsolicited_messages_trigger_fsm_error() {
 /// RFC 2918 §2 forbids ROUTE-REFRESH before Established. A KEEPALIVE
 /// arriving in OpenSent (a peer that skipped the OPEN exchange) or a
 /// ROUTE-REFRESH arriving in OpenSent or OpenConfirm is a Finite
-/// State Machine Error (Error Code 5, Subcode 0). Without the new
-/// arms the catch-all `(s, _) => s` silently swallowed the
-/// misbehaviour — the four-minute OpenSent HoldTimer or the
-/// negotiated hold time was the only signal.
+/// State Machine Error (Error Code 5, subcode naming the state per
+/// §4.5). Without the new arms the catch-all `(s, _) => s` silently
+/// swallowed the misbehaviour — the four-minute OpenSent HoldTimer or
+/// the negotiated hold time was the only signal.
 #[test]
 fn misplaced_keepalive_and_route_refresh_trigger_fsm_error() {
     use crate::message::route_refresh::RouteRefresh;
     use lr_core::nlri::NlriFamily;
 
-    fn assert_fsm_error(p: &mut BgpPeer, msg: BgpMessage, label: &str) {
+    fn assert_fsm_error(p: &mut BgpPeer, msg: BgpMessage, subcode: u8, label: &str) {
         let _ = p.drain_outgoing();
         let actions = p.step(BgpEvent::Message(msg));
         assert_eq!(p.state(), BgpState::Idle, "{label}: FSM goes Idle");
@@ -3882,7 +3890,7 @@ fn misplaced_keepalive_and_route_refresh_trigger_fsm_error() {
         let out = p.drain_outgoing();
         assert_eq!(out[18], 3, "{label}: NOTIFICATION");
         assert_eq!(out[19], BgpErrorCode::FsmError as u8, "{label}: code 5");
-        assert_eq!(out[20], 0, "{label}: subcode 0");
+        assert_eq!(out[20], subcode, "{label}: the state-naming subcode");
     }
 
     // OpenSent + KEEPALIVE: a peer that skipped the OPEN exchange.
@@ -3897,6 +3905,7 @@ fn misplaced_keepalive_and_route_refresh_trigger_fsm_error() {
     assert_fsm_error(
         &mut a,
         BgpMessage::Keepalive(crate::message::Keepalive),
+        1,
         "OpenSent + KEEPALIVE",
     );
 
@@ -3912,6 +3921,7 @@ fn misplaced_keepalive_and_route_refresh_trigger_fsm_error() {
     assert_fsm_error(
         &mut a,
         BgpMessage::RouteRefresh(RouteRefresh::new(NlriFamily::IPV4_UNICAST)),
+        1,
         "OpenSent + ROUTE-REFRESH",
     );
 
@@ -3938,6 +3948,7 @@ fn misplaced_keepalive_and_route_refresh_trigger_fsm_error() {
     assert_fsm_error(
         &mut a,
         BgpMessage::RouteRefresh(RouteRefresh::new(NlriFamily::IPV4_UNICAST)),
+        2,
         "OpenConfirm + ROUTE-REFRESH",
     );
 }
@@ -4525,4 +4536,47 @@ fn otc_without_a_role_passes_through() {
         .expect("no role means no OTC policy");
     let pa = crate::path::PathAttributes::from(installed.attributes.clone());
     assert_eq!(pa.otc(), Some(crate::role::otc::Otc(64513)));
+}
+
+/// RFC 5492 §3 bounds every capability's value at what its one-octet
+/// length field can name. The OPEN builder encodes the advertised set
+/// through `try_encode_set` and refuses the session when a capability
+/// cannot be carried: sending the OPEN without it would bring the
+/// session up silently missing the feature the operator configured.
+/// The one in-configuration shape that overflows is an ORF set with
+/// more types than a single value can carry (4 header octets + 2 per
+/// type — 127 types cross the 255-octet ceiling).
+#[test]
+fn open_refuses_a_session_whose_capability_cannot_be_carried() {
+    let types: Vec<(u8, u8)> = (0..127u16).map(|i| (i as u8, 3)).collect();
+    let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    cfg.default_ipv4_unicast = true;
+    cfg.orf = vec![(1, 1, types)];
+    let mut a = BgpPeer::new(cfg);
+    a.step(BgpEvent::ManualStart);
+    let actions = a.step(BgpEvent::TransportOpen);
+    assert_eq!(
+        a.state(),
+        BgpState::Idle,
+        "the session refuses to enter OpenSent"
+    );
+    assert!(
+        actions.iter().any(|a2| matches!(a2, BgpAction::Close)),
+        "Close action emitted"
+    );
+    let out = a.drain_outgoing();
+    assert_eq!(out[18], 3, "NOTIFICATION");
+    assert_eq!(out[19], BgpErrorCode::Cease as u8, "code 6 — Cease");
+    assert_eq!(
+        out[20],
+        BgpCeaseSubcode::OtherConfigurationChange as u8,
+        "subcode 6 — other configuration change"
+    );
+    // The Data field names the capability that cannot be carried.
+    let data = String::from_utf8_lossy(&out[21..]).into_owned();
+    assert!(
+        data.starts_with("capability 3 exceeds"),
+        "names the ORF capability: {data}"
+    );
+    assert!(a.msg_stats.open_sent == 0, "no OPEN was sent");
 }

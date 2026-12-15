@@ -128,10 +128,21 @@ mod imp {
     mod tests {
         use super::*;
 
-        // Single test: the static PENDING is shared, so separate tests
-        // would race under the parallel harness.
+        // The static PENDING is shared, and the harness may run the
+        // tests as threads of one process (libtest today, tarpaulin's
+        // coverage run always): one test's take_pending would consume
+        // another test's freshly delivered bits mid-assert — the
+        // coverage run hit exactly that and reported "SIGTERM must
+        // outrank SIGHUP: left None". Serialise the three.
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+        fn serialise() -> std::sync::MutexGuard<'static, ()> {
+            LOCK.lock().unwrap_or_else(|e| e.into_inner())
+        }
+
         #[test]
         fn pending_signal_roundtrip() {
+            let _guard = serialise();
             // Idle when nothing was delivered (or already consumed).
             let stolen = take_pending();
             assert!(stolen.is_none() || matches!(stolen, Some(SIGHUP | SIGINT | SIGTERM)));
@@ -146,6 +157,7 @@ mod imp {
 
         #[test]
         fn a_reload_cannot_overwrite_a_pending_shutdown() {
+            let _guard = serialise();
             // The single-slot store this module replaced let a SIGHUP
             // arriving after a SIGTERM erase it: the daemon reloaded
             // instead of stopping. The bit set keeps both, and the
@@ -164,6 +176,7 @@ mod imp {
 
         #[test]
         fn install_succeeds_and_survives_reinstall() {
+            let _guard = serialise();
             init().expect("signal handlers install");
             init().expect("idempotent reinstall");
         }

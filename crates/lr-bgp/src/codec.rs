@@ -355,12 +355,16 @@ fn open_header_length_error(body_len: usize) -> BgpError {
 /// An OPEN whose optional-parameters region is internally inconsistent
 /// (a declared extent running past the message, or a parameter header
 /// or value overrunning the region) is an OPEN Message Error
-/// (RFC 4271 §6.2); subcode 8 is an unregistered diagnostic value
-/// lr uses for the shape — the session dies either way.
+/// (RFC 4271 §6.2). No subcode is registered for the shape, so the
+/// NOTIFICATION carries subcode 0 (Unspecific) per §4.5's "if no
+/// Error Subcode is defined, then a value of zero (Unspecific) MUST
+/// be used" — the same value FRR's `BGP_NOTIFY_OPEN_MALFORMED_ATTR`
+/// sends. Subcode 8 is deprecated by RFC 9234's registry cleanup and
+/// is never sent.
 fn bad_open_length() -> BgpError {
     BgpError::Notification(BgpNotification::new(
         crate::error::BgpErrorCode::Open as u8,
-        crate::error::BgpOpenErrorSubcode::BadOpenLength as u8,
+        0,
         vec![],
     ))
 }

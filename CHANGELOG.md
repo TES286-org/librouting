@@ -63,6 +63,89 @@ per-peer row pointed GTSM at `lr-bgp::peer` (it lives in
 SRv6 kernel mirror is Linux-only (`seg6` / `seg6local`); and
 `bgp_roles_otc.md` never mentioned the daemon's `bgp_role` keys an
 operator configuring roles actually needs.
+
+### Fixed — the FSM Error NOTIFICATION names its state (issue #101)
+
+RFC 4271 §4.5 defines three Finite State Machine Error subcodes — 1
+for an unexpected message in OpenSent, 2 in OpenConfirm, 3 in
+Established — and FRR's `bgp_fsm_error_subcode` picks one from the
+session state the same way. Every FSM Error this crate sent carried
+subcode 0, so an operator reading the peer's log or a capture saw
+"Finite State Machine Error, unspecific" for a KEEPALIVE-in-OpenSent
+and an UPDATE-in-OpenConfirm alike. The five sites now send the
+state-naming subcode; the debugging value lands exactly where the
+RFC reserved it.
+
+### Fixed — the OPEN capability set is refused, not silently thinned
+(issue #101)
+
+RFC 5492 §3 bounds each capability's value at what its one-octet
+length can name. The session's OPEN builder encoded through the
+omitting form: a capability whose value crossed 255 octets silently
+vanished, and the session came up without the feature the operator
+configured — the negotiation never mentioned it, and nothing in the
+logs said the capability was dropped. The builder now encodes through
+the reporting form and refuses the session instead: a Cease
+(subcode 6, other configuration change) with the overflowing
+capability's code in the Data field, and the transport closes without
+entering OpenSent. The one in-configuration shape that crosses the
+ceiling today is an ORF set with more than 125 types for one family.
+
+### Fixed — the bad-OPEN-length NOTIFICATION stops sending a
+deprecated subcode (issue #101)
+
+The NOTIFICATION for an OPEN whose optional-parameters region is
+internally inconsistent carried subcode 8 — a draft-era value the
+RFC 9234 registry cleanup deprecated, never registered for the shape.
+No subcode is defined for it, so RFC 4271 §4.5's rule applies — a
+value of zero (Unspecific), the same value FRR's
+`BGP_NOTIFY_OPEN_MALFORMED_ATTR` sends. The codec now sends 0; the
+decode side still names a received 8 (a tolerant passthrough, not an
+endorsement).
+
+### Fixed — the runtime API socket is owner-only from the bind on
+(issue #101)
+
+The Unix management socket took three shortcuts. The bind path
+unlinked whatever sat at the configured path — a second daemon
+replaced a live daemon's endpoint (stealing its socket
+mid-session), and a regular file that happened to sit at the path
+was clobbered. The socket was created with the default umask and
+only then chmod'ed to 0600, with the chmod's result ignored —
+between the two syscalls it answered connects as 0777&~umask, and a
+failed chmod left it that way forever. And a connection was
+authorized by reachability alone, while the commands behind the
+socket include `shutdown`, `reload` and `mrt <path>` (a file write
+as the daemon user) — on a host where the path is reachable across
+users, any local account could drive them.
+
+The bind now refuses a live endpoint (a connect that answers means
+a running daemon) and never unlinks a non-socket path; only a
+stale socket is replaced. The socket is bound under a per-process
+staging name in the same directory, its mode is chmod'ed to 0600
+with the result checked, and it is published onto the configured
+path with an atomic rename — the configured path never exists with
+a mode looser than 0600. (A umask dance would reach the same mode
+without a staging name, but the umask is process-global: in a
+threaded process a directory another thread creates inside the
+window inherits the tightened mask and loses its execute bit.) Every accepted connection
+passes a kernel-supplied peer-credential gate (`SO_PEERCRED` on
+Linux, `LOCAL_PEERCRED` on macOS and FreeBSD) against the socket
+file's owner uid, so the gate stays mode-independent and a daemon
+that bound its sockets as root before dropping privileges still
+serves the pre-drop owner.
+
+### Fixed — the FFI panic contract names both profiles (issue #101)
+
+The crate-level Safety prose and the `LR_ERR_PANIC` doc described
+only the catch_unwind path ("when one is caught... returns -4"). A
+release-built library never runs that path — the workspace's
+`[profile.release]` sets `panic = "abort"`, so a panic terminates
+the host process and `-4` never surfaces from a release artifact.
+`docs/ffi_design.md` §2 already carried the abort caveat; the two
+Rust-side contract statements now do too, so an embedder reading
+either one knows which behaviour their build has. The profile itself
+is unchanged: abort keeps the release binary off the unwind tables.
 ### Fixed — the eBGP egress strips the AIGP attribute (issue #101)
 
 RFC 7311 §3.3 defaults AIGP_SESSION to disabled on every eBGP session

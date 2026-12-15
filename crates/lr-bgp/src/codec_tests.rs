@@ -309,7 +309,10 @@ fn short_notification_is_a_bad_message_length_error_with_data() {
 }
 
 /// A declared extended parameter region that runs past the message is
-/// a Bad OPEN Length error, not a silent truncation.
+/// an OPEN Message Error with the Unspecific subcode, not a silent
+/// truncation: no subcode is registered for the shape (RFC 4271
+/// §4.5's zero-when-undefined rule), and subcode 8 is deprecated by
+/// the RFC 9234 registry cleanup.
 #[test]
 fn open_rejects_truncated_extended_parameters() {
     let body = [
@@ -326,10 +329,7 @@ fn open_rejects_truncated_extended_parameters() {
     match err {
         BgpError::Notification(n) => {
             assert_eq!(n.error_code, crate::error::BgpErrorCode::Open as u8);
-            assert_eq!(
-                n.error_subcode,
-                crate::error::BgpOpenErrorSubcode::BadOpenLength as u8
-            );
+            assert_eq!(n.error_subcode, 0, "Unspecific — no registered subcode");
         }
         other => panic!("expected a NOTIFICATION, got {other:?}"),
     }
