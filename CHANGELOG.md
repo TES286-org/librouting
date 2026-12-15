@@ -48,6 +48,82 @@ report a silent `ok re-evaluated=0` for a handle that does not exist.
 `./daemon.lr` or `/etc/lr-daemon/daemon.lr`, then the compiled
 default — a config-driven install needs no flag on either end.
 
+### Fixed — OSPFv2 inter-area and external routes carry a resolved
+next hop (issue #101)
+
+The v2 OSPF route computation dropped the first hop the SPF tree
+produced: `OspfTableEntry::inter` hardcoded `next_hop: None`, the
+external constructor did the same, and the kernel mirror skips a
+gateway-less route — so every OSPFv2 inter-area prefix and every
+type-5/7 external without a forwarding address stayed Loc-RIB-only
+and never reached the FIB, a silent blackhole in any multi-area
+deployment (RFC 2328 §16.2/§16.4; BIRD's `ospf_install` and FRR's
+`ospf_route_add` resolve the next hop before installing).
+
+- `summary_routes` already produced the border router's ECMP
+  next-hop set; the inter-area entry now takes the first hop of it,
+  the shape the intra-area constructor always had.
+- `ExternalRoute` (v2) gained `next_hop`: toward the ASBR for an
+  intra-area leg, toward the type-4 border router for an inter-area
+  leg, and for a forwarding address the covering route's gateway
+  with the FA itself as the connected fallback — the resolution
+  FRR's `ospf_ase_calculate_new_route` plus
+  `ospf_ase_complete_direct_routes` perform (§16.4 (b)/(c)). The
+  v2 type-7 path mirrors it (RFC 3101 §2.5).
+- The install-time FA override in the route computation is
+  v3-only now (an OSPFv3 FA is a global address that needs no
+  gateway resolution).
+- The across-area merge applies RFC 2328 §16.4.1: among fully
+  equal external candidates the larger area ID wins. Without it an
+  ABR kept the backbone's self-referential type-4 leg (no first
+  hop to itself) over its own intra-area leg to the ASBR.
+- `lr_ospf_external_route_next_hop` exposes the field through the
+  FFI (additive; the header, Go, Python and C++ bindings are
+  regenerated). Pre-2.0 additive Rust-surface note: the
+  `ExternalRoute` struct grew a field.
+
+### Fixed — LS-Request and LS-Ack packets page by the interface MTU
+(issue #101)
+
+The DBD pages and the LSU answers were always MTU-bounded, but the
+Loading-phase packets were not: `take_ls_request` packed the entire
+request queue into one LS-Request and `on_ls_update` acknowledged a
+whole batch with one LS-Ack. RFC 5340 §A.1 forbids IPv6
+fragmentation for OSPFv3, so an oversized LSR is silently dropped
+on the wire and the adjacency never leaves Loading on a large
+LSDB; v2 survives only through IP fragmentation and breaks
+outright past the 16-bit packet length. FRR's `ospf_make_ls_req`
+and BIRD's `ospf_send_lsreq` page by the same bound.
+
+- An LS-Request now carries one MTU-bounded page of the request
+  queue head; the retransmit arm rebuilds from the live head
+  (answered entries have left the queue) instead of replaying a
+  remembered body.
+- The next page goes out the moment the in-flight one is fully
+  answered — the FRR `ospf_check_nbr_loading` zero-delay event
+  and BIRD's `lsrqi == SHEAD` rule — instead of one page per
+  RxmtInterval.
+- A batch of LS-Acknowledgments larger than one page leaves as
+  several acks, never one that RFC 5340 §A.1 would drop whole
+  (leaving the sender retransmitting forever).
+
+### Fixed — a withdrawn BGP-LU route deletes its kernel encap route
+(issue #101)
+
+The kernel mirror's LSP head half had no bookkeeping: a
+Push-classified route (RFC 8277 BGP-LU) that installed through
+`add_encap_route` recorded nothing, and the withdrawal arm
+consulted only the tail map and the plain `installed` set — so a
+withdrawn labelled prefix took neither path and its MPLS encap
+route stayed in the kernel forever, forwarding traffic into a
+dead LSP while the Loc-RIB no longer held the route. The mirror
+keeps a heads set beside tails: an encap install records the
+prefix, every plain/blackhole/pop success retires a stale head
+marker the same way (the requests carry `NLM_F_REPLACE`), and the
+withdrawal arm spends a `delete_encap_route` for a recorded head.
+The `mpls_lsp.sh` interop lab gains the withdrawal phase that
+closes its install-only blind spot.
+
 ### Fixed — borrowed FFI returns stop freeing the owner's handle
 (issue #101)
 

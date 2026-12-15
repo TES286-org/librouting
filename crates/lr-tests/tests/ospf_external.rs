@@ -27,8 +27,8 @@ const X_BB_IF: u32 = 0x0a00_0001; // ABR-X on the X–Y backbone link
 const Y_BB_IF: u32 = 0x0a00_0002; // BR-Y on the X–Y backbone link
 const X_A1_IF: u32 = 0x0a01_0101; // ABR-X on the X–Z area-1 link
 const Z_A1_IF: u32 = 0x0a01_0102; // ASBR-Z on the X–Z area-1 link
-// A stub network behind ASBR-Z in area 1 — the prefix ABR-X summarizes
-// into the backbone so BR-Y sees an inter-area route.
+                                  // A stub network behind ASBR-Z in area 1 — the prefix ABR-X summarizes
+                                  // into the backbone so BR-Y sees an inter-area route.
 const Z_STUB_NET: u32 = 0x0a09_0900;
 const Z_STUB_MASK: u32 = 0xffff_ff00;
 
@@ -121,13 +121,13 @@ impl Topology {
         // sees every LSA of its area.
         let x_bb = router_lsa(X, vec![(Y, X_BB_IF, P2P, 3)]);
         let x_a1 = router_lsa(X, vec![(Z, X_A1_IF, P2P, 5)]);
-        let y_lsa = router_lsa(Y, vec![(X, Y_BB_IF, P2P, 3), (0x0a1e_1e00, 0xffff_ff00, STUB, 2)]);
+        let y_lsa = router_lsa(
+            Y,
+            vec![(X, Y_BB_IF, P2P, 3), (0x0a1e_1e00, 0xffff_ff00, STUB, 2)],
+        );
         let z_lsa = router_lsa(
             Z,
-            vec![
-                (X, Z_A1_IF, P2P, 5),
-                (Z_STUB_NET, Z_STUB_MASK, STUB, 10),
-            ],
+            vec![(X, Z_A1_IF, P2P, 5), (Z_STUB_NET, Z_STUB_MASK, STUB, 10)],
         );
 
         br_y.feed_input(y_bb, &lsu(Y, 0, vec![y_lsa.clone()]))
@@ -362,8 +362,7 @@ fn ospf_inter_area_route_carries_the_border_router_next_hop() {
         .expect("inter-area route reached BR-Y through the summary");
     assert_eq!(route.protocol, Protocol::Ospfv2);
     assert_eq!(
-        route.preference.metric,
-        18,
+        route.preference.metric, 18,
         "3 (Y to X) + 15 (summary: 5 to Z + 10 to the stub)"
     );
     assert_eq!(

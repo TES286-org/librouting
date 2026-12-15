@@ -552,10 +552,7 @@ impl DbExchange {
         if self.phase == Phase::ExStart {
             // Not yet exchanging: still ack (harmless) and hand the
             // LSAs over — early flooding data is legal to process.
-            self.push_paged_acks(
-                lsas.iter().map(|l| l.header).collect(),
-                &mut step,
-            );
+            self.push_paged_acks(lsas.iter().map(|l| l.header).collect(), &mut step);
             return step;
         }
         let mut satisfied = false;
@@ -568,10 +565,7 @@ impl DbExchange {
             });
             satisfied |= self.lsr_queue.len() != before;
         }
-        self.push_paged_acks(
-            lsas.iter().map(|l| l.header).collect(),
-            &mut step,
-        );
+        self.push_paged_acks(lsas.iter().map(|l| l.header).collect(), &mut step);
         if satisfied && self.lsr_queue.is_empty() && self.phase == Phase::Loading {
             self.phase = Phase::Full;
             step.actions
@@ -845,30 +839,22 @@ impl DbExchange {
 
     /// How many LS-Request entries one MTU-bounded page carries.
     fn lsr_entries_per_page(&self) -> usize {
-        ((self.iface_mtu as usize)
-            .saturating_sub(self.dd_overhead)
-            / LS_REQUEST_ENTRY_LEN)
-            .max(1)
+        ((self.iface_mtu as usize).saturating_sub(self.dd_overhead) / LS_REQUEST_ENTRY_LEN).max(1)
     }
 
     /// How many LSA headers one MTU-bounded LS-Ack packet carries —
     /// the same conservative budget the LSR and LSU pages use.
     fn ls_ack_headers_per_page(&self) -> usize {
-        ((self.iface_mtu as usize)
-            .saturating_sub(self.dd_overhead)
-            / LSA_HEADER_LEN)
-            .max(1)
+        ((self.iface_mtu as usize).saturating_sub(self.dd_overhead) / LSA_HEADER_LEN).max(1)
     }
 
     /// Whether the request queue still holds `e` (an entry of a page
     /// previously sent). Satisfied entries leave the queue through
     /// `on_ls_update`'s retain.
     fn queue_still_requests(&self, e: &LsRequestEntry) -> bool {
-        self.lsr_queue.iter().any(|q| {
-            q.ls_type == e.ls_type
-                && q.ls_id == e.ls_id
-                && q.adv_router == e.adv_router
-        })
+        self.lsr_queue
+            .iter()
+            .any(|q| q.ls_type == e.ls_type && q.ls_id == e.ls_id && q.adv_router == e.adv_router)
     }
 
     /// Push one MTU-bounded LS-Ack per page of `headers` (§13.7).
@@ -883,7 +869,8 @@ impl DbExchange {
         let mut page: Vec<LsaHeader> = Vec::with_capacity(per_page);
         for h in headers {
             if page.len() == per_page {
-                step.outbound.push(self.ls_ack_packet(std::mem::take(&mut page)));
+                step.outbound
+                    .push(self.ls_ack_packet(std::mem::take(&mut page)));
                 page.reserve(per_page.saturating_sub(page.len()));
             }
             page.push(h);

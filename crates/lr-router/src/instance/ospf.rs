@@ -418,11 +418,7 @@ impl OspfTableEntry {
     /// the intra-area constructor takes). `None` when the LSDB's Link
     /// Data resolved no gateway; the Loc-RIB then installs the prefix
     /// blackhole-style.
-    pub(super) fn inter(
-        metric: u64,
-        border_router: Option<u32>,
-        next_hop: Option<IpAddr>,
-    ) -> Self {
+    pub(super) fn inter(metric: u64, border_router: Option<u32>, next_hop: Option<IpAddr>) -> Self {
         Self {
             metric,
             kind: OspfKind::Inter {

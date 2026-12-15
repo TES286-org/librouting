@@ -406,7 +406,8 @@ pub fn external_routes(lsdb: &Lsdb, spf_result: &SpfResult) -> Vec<ExternalRoute
                 (None, Some(leg)) => (
                     leg.cost,
                     leg.border_router,
-                    leg.border_router.and_then(|br| router_next_hop(spf_result, br)),
+                    leg.border_router
+                        .and_then(|br| router_next_hop(spf_result, br)),
                 ),
                 // ASBR unreachable through OSPF.
                 _ => continue,

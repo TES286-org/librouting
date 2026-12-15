@@ -142,11 +142,7 @@ impl DefaultRouter {
                 // that originated the winning summary-LSA — the
                 // §16.1 tree's first hop for that border router (the
                 // ECMP set's first element).
-                OspfTableEntry::inter(
-                    r.metric,
-                    r.border_router,
-                    r.next_hop.first().copied(),
-                )
+                OspfTableEntry::inter(r.metric, r.border_router, r.next_hop.first().copied())
                     // RFC 2328 §A.4.3 — the summary-LSA's
                     // advertising router IS the ABR that
                     // originated it, the same value as the
@@ -520,7 +516,9 @@ impl DefaultRouter {
                 for (prefix, entry) in table {
                     let better = match global.get(&prefix) {
                         None => true,
-                        Some((prev, prev_area, _)) => entry.beats_across_areas(*area_id, prev, *prev_area),
+                        Some((prev, prev_area, _)) => {
+                            entry.beats_across_areas(*area_id, prev, *prev_area)
+                        }
                     };
                     if better {
                         global.insert(prefix, (entry, *area_id, Protocol::Ospfv3));

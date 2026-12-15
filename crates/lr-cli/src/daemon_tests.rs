@@ -1228,14 +1228,8 @@ mod kernel_mirror_tests {
         mirror.installed.insert(plain_prefix);
 
         mirror.apply(&[
-            RouterEvent::RouteWithdrawn(RouteKey::new(
-                encap_prefix,
-                NlriFamily::IPV4_UNICAST,
-            )),
-            RouterEvent::RouteWithdrawn(RouteKey::new(
-                plain_prefix,
-                NlriFamily::IPV4_UNICAST,
-            )),
+            RouterEvent::RouteWithdrawn(RouteKey::new(encap_prefix, NlriFamily::IPV4_UNICAST)),
+            RouterEvent::RouteWithdrawn(RouteKey::new(plain_prefix, NlriFamily::IPV4_UNICAST)),
         ]);
 
         assert!(
@@ -1305,7 +1299,6 @@ mod kernel_mirror_tests {
             "the withdrawal after the shape transition spends the plain delete"
         );
     }
-
 }
 
 #[cfg(test)]
@@ -3996,5 +3989,4 @@ mod babel_interval_tests {
             3 * u64::from(u32::MAX)
         );
     }
-
 }

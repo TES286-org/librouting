@@ -1440,15 +1440,15 @@ fn ls_request_retransmission_rebuilds_from_the_live_head() {
     assert_eq!(body.entries.len(), LSR_PAGE);
     let answered: Vec<LsRequestEntry> = first.entries.into_iter().take(10).collect();
     assert!(
-        !body
-            .entries
+        !body.entries.iter().any(|e| answered
             .iter()
-            .any(|e| answered.iter().any(|a| a.ls_id == e.ls_id && a.ls_type == e.ls_type
-                && a.adv_router == e.adv_router)),
+            .any(|a| a.ls_id == e.ls_id && a.ls_type == e.ls_type && a.adv_router == e.adv_router)),
         "the retransmission drops the answered entries"
     );
     assert!(
-        body.entries.iter().any(|e| e.ls_id == answered.len() as u32),
+        body.entries
+            .iter()
+            .any(|e| e.ls_id == answered.len() as u32),
         "the page continues with the first unanswered entry"
     );
 }
@@ -1475,10 +1475,7 @@ fn ls_update_ack_pages_by_mtu() {
     assert_eq!(acks.len(), 3, "200 headers page as 72 + 72 + 56");
     assert_eq!(body_ack(acks[0]).lsa_headers.len(), LSACK_PAGE);
     assert_eq!(body_ack(acks[1]).lsa_headers.len(), LSACK_PAGE);
-    assert_eq!(
-        body_ack(acks[2]).lsa_headers.len(),
-        total - 2 * LSACK_PAGE
-    );
+    assert_eq!(body_ack(acks[2]).lsa_headers.len(), total - 2 * LSACK_PAGE);
     // Every header is acknowledged exactly once across the pages.
     let mut seen: Vec<u32> = acks
         .iter()
