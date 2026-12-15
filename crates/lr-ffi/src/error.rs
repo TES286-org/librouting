@@ -34,12 +34,17 @@ pub enum LrError {
 
 pub type lr_error_t = i32;
 
-/// Error code returned by every entry point when its body panics and the
-/// `catch_unwind` barrier in `lib.rs` (`guard`/`guarded`) catches it — the
-/// crate-level "Safety" docs promise `LR_ERR_PANIC`. Equal to
+/// Error code the unwind panic path returns: the entry point's body
+/// panicked and the `catch_unwind` barrier in `lib.rs`
+/// (`guard`/`guarded`) caught it — the crate-level "Safety" docs
+/// promise `LR_ERR_PANIC` there. This is the dev / `cargo test`
+/// contract: the workspace's `[profile.release]` compiles with
+/// `panic = "abort"`, so a release-built library terminates the
+/// process on a panic instead of unwinding to the barrier, and this
+/// code never surfaces from a release artifact. Equal to
 /// `LrError::Panic` (-4). Pointer-returning entry points return NULL
-/// instead; the thread-local last-error string is always set to "panic
-/// caught in FFI" alongside.
+/// instead; the thread-local last-error string is always set to
+/// "panic caught in FFI" alongside.
 pub const LR_ERR_PANIC: i32 = LrError::Panic as i32;
 
 thread_local! {
