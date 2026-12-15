@@ -4241,7 +4241,11 @@ impl DefaultRouter {
     /// This intentionally re-runs export hooks rather than replaying cached
     /// bytes so a policy update is reflected immediately. Entries no longer
     /// permitted by policy are withdrawn before the refreshed advertisements.
-    /// Returns the number of routes the pass re-advertised.
+    /// The refreshed snapshot passes the same gates as the initial dump and
+    /// the steady-state export: the protocol-direct exclusion (only BGP
+    /// routes re-enter advertisements; redistributed copies ride along),
+    /// `summary_only` suppression and the peer's ORF. Returns the number of
+    /// routes the pass re-advertised.
     fn reannounce_to_session(
         &mut self,
         session: u64,
@@ -4271,17 +4275,29 @@ impl DefaultRouter {
                 _ => (false, None),
             })
             .unwrap_or((false, None));
-        let snapshot: Vec<Vec<Route>> = self
+        let mut snapshot: Vec<Vec<Route>> = self
             .loc_rib
             .iter_sets()
             .into_iter()
-            .filter(|(key, _)| key.family == family)
+            .filter(|(key, _)| {
+                key.family == family && !self.summary_only_suppresses(key)
+            })
             .map(|(_key, set)| {
                 if add_path_tx {
                     let limit = paths_limit.map(usize::from).unwrap_or(usize::MAX);
                     set.iter()
                         .filter(|r| {
-                            r.origin.peer != session
+                            // The same gates the initial dump and the
+                            // steady-state `export_work_for` apply:
+                            // split horizon (RFC 4271 §9.1.3), the
+                            // protocol-direct exclusion (rc.3 — OSPF and
+                            // Babel contributions never enter BGP
+                            // advertisements; they lack BGP's mandatory
+                            // attributes and must cross through a
+                            // redistribution pipe), and the peer's ORF
+                            // (RFC 5291 §6).
+                            r.protocol == Protocol::Bgp
+                                && r.origin.peer != session
                                 && self.orf_permits(session, family, &r.key.prefix)
                         })
                         .take(limit)
@@ -4299,7 +4315,9 @@ impl DefaultRouter {
                 } else {
                     set.first()
                         .filter(|r| {
-                            r.origin.peer != session
+                            // Same gates as the Add-Path branch.
+                            r.protocol == Protocol::Bgp
+                                && r.origin.peer != session
                                 && self.orf_permits(session, family, &r.key.prefix)
                         })
                         .cloned()
@@ -4308,6 +4326,29 @@ impl DefaultRouter {
                 }
             })
             .collect();
+        // Redistribution copies kept outside Loc-RIB (see
+        // `export_work_for`) belong in the refresh snapshot for the
+        // same reason they belong in the initial dump: the refresh
+        // withdraws every prior advertisement before re-advertising
+        // the snapshot, so a pipe-installed copy that is missing here
+        // is withdrawn and never re-added — the aggregate a static
+        // blackhole backs would vanish from the peer on every
+        // ROUTE-REFRESH.
+        for copy in self.redistributed_bgp.values() {
+            if copy.key.family != family
+                || self.summary_only_suppresses(&copy.key)
+                || copy.origin.peer == session
+                || !self.orf_permits(session, family, &copy.key.prefix)
+                || snapshot
+                    .iter()
+                    .any(|set| set.iter().any(|r| Self::same_export_path(r, copy)))
+            {
+                continue;
+            }
+            let mut c = copy.clone();
+            c.path_id = 0;
+            snapshot.push(vec![c]);
+        }
         let hooks = std::mem::take(&mut self.hooks);
         let mut advertised = Vec::new();
         // RFC 8212 §3: an external session with no explicit export
@@ -4572,6 +4613,16 @@ impl DefaultRouter {
                     if key.family != *family {
                         continue;
                     }
+                    // RFC 4271 §9.2.2.2 c (`summary-only`): a
+                    // more-specific route inside a registered
+                    // `summary_only` aggregate stays out of the dump
+                    // — the steady-state export suppresses it, so the
+                    // initial dump must agree or every new session
+                    // learns the more-specifics its whole lifetime
+                    // suppressed.
+                    if self.summary_only_suppresses(&key) {
+                        continue;
+                    }
                     for (slot, route) in set.iter().enumerate() {
                         // Split horizon (RFC 4271 §9.1.3 Phase 3): a
                         // route retained from this very session (e.g.
@@ -4605,11 +4656,12 @@ impl DefaultRouter {
             } else {
                 for route in self.loc_rib.iter_best() {
                     // Same gates as the Add-Path branch: family + split
-                    // horizon, the protocol-direct exclusion, and the
-                    // peer's ORF.
+                    // horizon, the protocol-direct exclusion, summary-only
+                    // suppression, and the peer's ORF.
                     if route.key.family != *family
                         || route.origin.peer == h
                         || route.protocol != Protocol::Bgp
+                        || self.summary_only_suppresses(&route.key)
                         || !self.orf_permits(h, *family, &route.key.prefix)
                     {
                         continue;
@@ -4629,6 +4681,7 @@ impl DefaultRouter {
             }
             for copy in self.redistributed_bgp.values() {
                 if copy.key.family != family
+                    || self.summary_only_suppresses(&copy.key)
                     || copy.origin.peer == h
                     || !self.orf_permits(h, family, &copy.key.prefix)
                     || snapshot.iter().any(|r| Self::same_export_path(r, copy))

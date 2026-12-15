@@ -1768,6 +1768,266 @@ fn route_refresh_reannounces_current_family() {
     assert_eq!(b.rib_len(), 1);
 }
 
+/// Decode every UPDATE in a drained output batch into its announced
+/// and withdrawn prefixes (both the legacy IPv4 NLRI list and the
+/// MP_REACH / MP_UNREACH attributes).
+fn decode_update_prefixes(bytes: &[u8]) -> (Vec<Prefix>, Vec<Prefix>) {
+    use lr_bgp::path::{AttrType, MpReach, MpUnreach};
+    let mut announced = Vec::new();
+    let mut withdrawn = Vec::new();
+    let mut codec = lr_bgp::codec::BgpCodec::new();
+    let mut reader = lr_core::buf::ReadBuf::new(bytes);
+    while let Some(msg) = codec.decode(&mut reader).unwrap() {
+        if let lr_bgp::message::BgpMessage::Update(update) = msg {
+            for n in &update.nlri {
+                announced.push(n.prefix);
+            }
+            for w in &update.withdrawn {
+                withdrawn.push(w.prefix);
+            }
+            for attr in update.attributes.iter() {
+                match attr.attr_type {
+                    AttrType::MpReachNlri => {
+                        if let Some(mp) = MpReach::decode(&attr.value) {
+                            announced.extend(mp.nlri.iter().map(|n| n.prefix));
+                        }
+                    }
+                    AttrType::MpUnreachNlri => {
+                        if let Some(mp) = MpUnreach::decode(&attr.value) {
+                            withdrawn.extend(mp.nlri.iter().map(|n| n.prefix));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    (announced, withdrawn)
+}
+
+/// A Loc-RIB entry that is not a BGP route (a static route here) must
+/// not re-enter advertisements on a ROUTE-REFRESH: the refresh path
+/// rebuilds its snapshot from the whole Loc-RIB, and a protocol-direct
+/// contribution carries none of BGP's mandatory attributes — a peer
+/// that received it would answer RFC 4271 §4.3's "Missing mandatory
+/// ORIGIN attribute" NOTIFICATION and the refresh would reset the
+/// session it was meant to update. The steady-state export and the
+/// initial dump already apply this gate; the refresh must agree.
+#[test]
+fn route_refresh_does_not_reannounce_non_bgp_routes() {
+    let (mut a, a_session, mut b, b_session) = ebgp_pair();
+    establish(&mut a, a_session, &mut b, b_session);
+    let _dump = a.drain_output(a_session);
+
+    let static_prefix = Prefix::new_v4([198, 51, 100, 0], 24);
+    a.install_static(
+        static_prefix,
+        NlriFamily::IPV4_UNICAST,
+        Some(IpAddr::V4([192, 0, 2, 1])),
+        0,
+        None,
+    );
+    // Steady state: the protocol gate keeps the static route off the
+    // wire (the initial dump and export_selection apply it already).
+    assert!(a.drain_output(a_session).is_empty());
+
+    assert!(b.request_route_refresh(b_session, NlriFamily::IPV4_UNICAST));
+    let request = b.drain_output(b_session);
+    a.feed_input(a_session, &request).unwrap();
+    let refreshed = a.drain_output(a_session);
+    let (announced, withdrawn) = decode_update_prefixes(&refreshed);
+    assert!(
+        !announced.contains(&static_prefix),
+        "the refresh must not advertise a static route: {announced:?}"
+    );
+    assert!(
+        !withdrawn.contains(&static_prefix),
+        "the refresh must not withdraw a route never advertised: {withdrawn:?}"
+    );
+
+    // The refreshed batch stays loadable: the peer keeps its session
+    // and its RIB.
+    b.feed_input(b_session, &refreshed).unwrap();
+    assert!(
+        !b.rib_snapshot().iter().any(|r| r.key.prefix == static_prefix),
+        "the peer must not learn the static route from the refresh"
+    );
+    let summary = b
+        .session_summaries()
+        .into_iter()
+        .find(|s| s.handle == b_session)
+        .unwrap();
+    assert_eq!(summary.state, "Established");
+}
+
+/// A plain eBGP pair whose speaker side pins a local address, so the
+/// NEXT_HOP synthesis for locally originated routes (the aggregate an
+/// `add_aggregate` originates carries no next hop of its own) has a
+/// source to use.
+fn ebgp_pair_local_address()
+-> (DefaultRouter, SessionHandle, DefaultRouter, SessionHandle) {
+    let mut a = DefaultRouter::new();
+    let mut b = DefaultRouter::new();
+    let a_session = a
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]))
+                .with_mrai_ms(0)
+                .with_graceful_restart(0)
+                .with_local_address(IpAddr::V4([192, 0, 2, 1])),
+        )
+        .unwrap();
+    let b_session = b
+        .add_session(
+            SessionConfig::bgp(Asn(64513), Asn(64512), RouterId::from_v4([10, 0, 0, 2]))
+                .with_mrai_ms(0)
+                .with_graceful_restart(0)
+                .with_local_address(IpAddr::V4([192, 0, 2, 2])),
+        )
+        .unwrap();
+    (a, a_session, b, b_session)
+}
+
+/// `summary_only` (RFC 4271 §9.2.2.2 c) suppresses the more-specifics
+/// of a registered aggregate from every export surface. The steady
+/// state applied it; the refresh rebuilt its snapshot from the whole
+/// Loc-RIB without the gate, so every ROUTE-REFRESH re-leaked the
+/// suppressed more-specifics the aggregate was configured to hide.
+#[test]
+fn route_refresh_respects_summary_only() {
+    let (mut a, a_session, mut b, b_session) = ebgp_pair_local_address();
+    establish(&mut a, a_session, &mut b, b_session);
+
+    let aggregate = Prefix::new_v4([203, 0, 113, 0], 24);
+    let specific = Prefix::new_v4([203, 0, 113, 128], 25);
+    a.originate(specific, Some(IpAddr::V4([192, 0, 2, 1])));
+    let initial = a.drain_output(a_session);
+    b.feed_input(b_session, &initial).unwrap();
+    assert!(
+        b.rib_snapshot().iter().any(|r| r.key.prefix == specific),
+        "the more-specific is advertised before the aggregate exists"
+    );
+
+    a.add_aggregate_with_options(
+        aggregate,
+        crate::instance::AggregateOptions {
+            summary_only: true,
+            as_set: false,
+        },
+    );
+    // Turning summary-only on withdraws the more-specific from the
+    // Adj-RIB-Out (the steady-state export path).
+    let suppressed = a.drain_output(a_session);
+    let (_, withdrawn) = decode_update_prefixes(&suppressed);
+    assert!(
+        withdrawn.contains(&specific),
+        "summary-only withdraws the more-specific: {withdrawn:?}"
+    );
+    b.feed_input(b_session, &suppressed).unwrap();
+
+    assert!(b.request_route_refresh(b_session, NlriFamily::IPV4_UNICAST));
+    let request = b.drain_output(b_session);
+    a.feed_input(a_session, &request).unwrap();
+    let refreshed = a.drain_output(a_session);
+    let (announced, _) = decode_update_prefixes(&refreshed);
+    assert!(
+        announced.contains(&aggregate),
+        "the refresh re-advertises the aggregate: {announced:?}"
+    );
+    assert!(
+        !announced.contains(&specific),
+        "the refresh must keep the suppressed more-specific hidden: {announced:?}"
+    );
+
+    b.feed_input(b_session, &refreshed).unwrap();
+    let rib = b.rib_snapshot();
+    assert!(rib.iter().any(|r| r.key.prefix == aggregate));
+    assert!(
+        !rib.iter().any(|r| r.key.prefix == specific),
+        "the peer ends with the aggregate only"
+    );
+}
+
+/// The initial dump must apply the same `summary_only` gate: a session
+/// established after the aggregate was registered learns the aggregate
+/// and none of its suppressed more-specifics.
+#[test]
+fn initial_dump_respects_summary_only() {
+    let (mut a, a_session, mut b, b_session) = ebgp_pair_local_address();
+    let aggregate = Prefix::new_v4([203, 0, 113, 0], 24);
+    let specific = Prefix::new_v4([203, 0, 113, 128], 25);
+    a.originate(specific, Some(IpAddr::V4([192, 0, 2, 1])));
+    a.add_aggregate_with_options(
+        aggregate,
+        crate::instance::AggregateOptions {
+            summary_only: true,
+            as_set: false,
+        },
+    );
+
+    establish(&mut a, a_session, &mut b, b_session);
+    let dump = a.drain_output(a_session);
+    let (announced, _) = decode_update_prefixes(&dump);
+    assert!(
+        announced.contains(&aggregate),
+        "the dump advertises the aggregate: {announced:?}"
+    );
+    assert!(
+        !announced.contains(&specific),
+        "the dump must hide the suppressed more-specific: {announced:?}"
+    );
+
+    b.feed_input(b_session, &dump).unwrap();
+    let rib = b.rib_snapshot();
+    assert!(rib.iter().any(|r| r.key.prefix == aggregate));
+    assert!(!rib.iter().any(|r| r.key.prefix == specific));
+}
+
+/// A redistribution pipe's copy (the BGP aggregate a static blackhole
+/// backs — the copy lives in `redistributed_bgp`, not Loc-RIB's best
+/// set) survives a ROUTE-REFRESH: the refresh withdraws every prior
+/// advertisement before re-advertising its snapshot, so a snapshot
+/// without the pipe's copy withdrew the aggregate from the peer and
+/// never re-added it.
+#[test]
+fn route_refresh_keeps_redistributed_copies() {
+    let (mut a, a_session, mut b, b_session) = ebgp_pair();
+    a.add_redistribution_pipe(RedistributionPipe::new(Protocol::Static, Protocol::Bgp));
+    let prefix = Prefix::new_v4([203, 0, 113, 0], 24);
+    let key = a.install_static(
+        prefix,
+        NlriFamily::IPV4_UNICAST,
+        Some(IpAddr::V4([192, 0, 2, 1])),
+        0,
+        None,
+    );
+    a.reselect(&key);
+    assert!(a.redistributed_bgp.contains_key(&key));
+
+    establish(&mut a, a_session, &mut b, b_session);
+    let dump = a.drain_output(a_session);
+    b.feed_input(b_session, &dump).unwrap();
+    assert!(
+        b.rib_snapshot().iter().any(|r| r.key.prefix == prefix),
+        "the initial dump advertises the redistributed aggregate"
+    );
+
+    assert!(b.request_route_refresh(b_session, NlriFamily::IPV4_UNICAST));
+    let request = b.drain_output(b_session);
+    a.feed_input(a_session, &request).unwrap();
+    let refreshed = a.drain_output(a_session);
+    let (announced, _) = decode_update_prefixes(&refreshed);
+    assert!(
+        announced.contains(&prefix),
+        "the refresh re-advertises the redistributed aggregate: {announced:?}"
+    );
+
+    b.feed_input(b_session, &refreshed).unwrap();
+    assert!(
+        b.rib_snapshot().iter().any(|r| r.key.prefix == prefix),
+        "the peer keeps the aggregate across the refresh"
+    );
+}
+
 // ===== RFC 4724 + RFC 9494 retention tests =====
 
 fn establish(

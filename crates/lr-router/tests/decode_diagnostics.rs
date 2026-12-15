@@ -18,35 +18,37 @@ fn babel_malformed_frame_is_diagnosed_not_swallowed() {
         .unwrap();
     r.start_session(h).unwrap();
 
-    // One well-formed frame (a Hello TLV) followed by four bytes of
-    // garbage — a wrong magic number, the RFC 8966 §4.2 malformed
-    // header. The valid frame must still be processed, and the
-    // garbage must surface as a diagnostic rather than vanishing.
+    // A datagram whose header carries a wrong magic number — the
+    // RFC 8966 §4.2 malformed header. The datagram must surface as a
+    // diagnostic rather than vanishing. (A Babel session decodes one
+    // packet per datagram, RFC 8966 §4: bytes a well-formed packet
+    // leaves behind it are that packet's trailer, which §4.2 allows
+    // to be ignored — so a malformed *frame* can only be diagnosed
+    // when it is the datagram's own header or body.)
+    let bad = [43, 2, 0, 0];
+    r.feed_input(h, &bad).unwrap();
+    let events = r.poll_events();
+    let diagnosed = events.iter().any(|e| {
+        matches!(
+            e,
+            RouterEvent::Log(m) if m.contains("malformed packet dropped"),
+        )
+    });
+    assert!(
+        diagnosed,
+        "a malformed Babel datagram must produce a diagnostic log"
+    );
+
+    // The session survives the malformed datagram: the next
+    // well-formed packet is still processed, and the codec holds no
+    // bytes of the dropped one (the error cleared them; RFC 8966
+    // §4.2's "MUST be silently ignored" posture applies to the wire,
+    // not the operator surface).
     let mut frame = lr_babel::BabelFrame::empty();
     frame.body.push(Tlv::new(
         TlvType::Hello,
         Hello::new(1, 100).encode().to_vec(),
     ));
-    let mut bytes = lr_babel::BabelCodec::new().encode_vec(&frame).unwrap();
-    bytes.extend_from_slice(&[43, 2, 0, 0]);
-
-    r.feed_input(h, &bytes).unwrap();
-    let events = r.poll_events();
-    let diagnosed = events.iter().any(|e| {
-        matches!(
-            e,
-            RouterEvent::Log(m) if m.contains("malformed frame dropped"),
-        )
-    });
-    assert!(
-        diagnosed,
-        "a malformed Babel frame in a batch must produce a diagnostic log"
-    );
-
-    // The session survives the malformed frame: the next well-formed
-    // frame is still processed (the codec cleared its carryover on
-    // the error, RFC 8966 §4.2's "MUST be silently ignored" posture
-    // applies to the wire, not the operator surface).
     r.feed_input(h, &lr_babel::BabelCodec::new().encode_vec(&frame).unwrap())
         .unwrap();
     let events = r.poll_events();
@@ -54,7 +56,7 @@ fn babel_malformed_frame_is_diagnosed_not_swallowed() {
         !events
             .iter()
             .any(|e| matches!(e, RouterEvent::Log(m) if m.contains("malformed"))),
-        "a clean frame after the malformed one is not re-diagnosed"
+        "a clean packet after the malformed one is not re-diagnosed"
     );
 }
 
