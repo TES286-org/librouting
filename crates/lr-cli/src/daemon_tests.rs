@@ -1205,6 +1205,107 @@ mod kernel_mirror_tests {
         assert_eq!(nexthop_oif(&nh), 10);
         nexthop_oifs().lock().unwrap().remove(&nh);
     }
+    /// An LSP head (a prefix this mirror installed through
+    /// `add_encap_route`) withdraws through the encap arm: the plain
+    /// row was never installed for it, so the withdrawal must not
+    /// spend the plain delete either — it records nothing in the
+    /// mock table and clears the head marker. A prefix the mirror
+    /// installed plainly still withdraws through the plain delete.
+    /// The kernel call itself needs a live MPLS socket, so the test
+    /// pins the arm dispatch and the bookkeeping (the
+    /// `tests/interop/mpls_lsp.sh` phase-2c lab pins the live delete
+    /// against the real netlink).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn lsp_head_withdrawal_takes_the_encap_arm() {
+        let operations = Arc::new(Mutex::new(Vec::new()));
+        let mut mirror = KernelMirror::with_ip_table(Box::new(RecordingTable {
+            operations: Arc::clone(&operations),
+        }));
+        let encap_prefix: Prefix = "203.0.113.0/24".parse().unwrap();
+        let plain_prefix: Prefix = "198.51.100.0/24".parse().unwrap();
+        mirror.heads.insert(encap_prefix);
+        mirror.installed.insert(plain_prefix);
+
+        mirror.apply(&[
+            RouterEvent::RouteWithdrawn(RouteKey::new(
+                encap_prefix,
+                NlriFamily::IPV4_UNICAST,
+            )),
+            RouterEvent::RouteWithdrawn(RouteKey::new(
+                plain_prefix,
+                NlriFamily::IPV4_UNICAST,
+            )),
+        ]);
+
+        assert!(
+            !mirror.heads.contains(&encap_prefix),
+            "the withdrawal consumed the head marker"
+        );
+        assert!(!mirror.installed.contains(&plain_prefix));
+        let ops = operations.lock().unwrap();
+        let plain_deletes: Vec<Prefix> = ops
+            .iter()
+            .filter_map(|op| match op {
+                Operation::Delete(p) => Some(*p),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            plain_deletes,
+            vec![plain_prefix],
+            "the encap-shape prefix owes no plain delete"
+        );
+    }
+
+    /// A plain or blackhole install over a prefix that previously held
+    /// an LSP head clears the stale encap marker: the kernel row the
+    /// plain install replaced was the encap route (NLM_F_REPLACE), so
+    /// a later withdrawal must spend the plain delete, not an encap
+    /// one.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn plain_install_transitions_away_from_the_lsp_head_marker() {
+        let operations = Arc::new(Mutex::new(Vec::new()));
+        let mut mirror = KernelMirror::with_ip_table(Box::new(RecordingTable {
+            operations: Arc::clone(&operations),
+        }));
+        let prefix: Prefix = "203.0.113.0/24".parse().unwrap();
+        mirror.heads.insert(prefix);
+
+        let r = Route {
+            key: RouteKey::new(prefix, NlriFamily::IPV4_UNICAST),
+            origin: RouteOrigin { proto: 2, peer: 1 },
+            protocol: Protocol::Bgp,
+            preference: Preference::new(Protocol::Bgp.default_admin_distance(), 10),
+            next_hop: Some(IpAddr::V4([192, 0, 2, 9])),
+            attributes: Attributes::new(),
+            age_ms: 0,
+            path_id: 0,
+            tag: None,
+        };
+        // No MPLS socket is attached, so the Push classification falls
+        // through to the plain install — the same replace semantics the
+        // kernel applies when both shapes exist.
+        mirror.apply(&[RouterEvent::RouteInstalled(r)]);
+
+        assert!(
+            !mirror.heads.contains(&prefix),
+            "the plain install retired the encap marker"
+        );
+        assert!(mirror.installed.contains(&prefix));
+        mirror.apply(&[RouterEvent::RouteWithdrawn(RouteKey::new(
+            prefix,
+            NlriFamily::IPV4_UNICAST,
+        ))]);
+        let ops = operations.lock().unwrap();
+        assert!(
+            ops.iter()
+                .any(|op| matches!(op, Operation::Delete(p) if *p == prefix)),
+            "the withdrawal after the shape transition spends the plain delete"
+        );
+    }
+
 }
 
 #[cfg(test)]
@@ -3895,4 +3996,5 @@ mod babel_interval_tests {
             3 * u64::from(u32::MAX)
         );
     }
+
 }
