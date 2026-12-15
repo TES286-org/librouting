@@ -1334,6 +1334,15 @@ fn sweep(
 /// keeping the single-session bound the write timeout already
 /// guarantees. The completion callback runs last, off the router
 /// lock, on whichever thread did the flush.
+///
+/// Returns the drainer's join handle when the flush was offloaded:
+/// the reactor drops the handle (the thread runs detached — the
+/// event loop must move on, and the daemon's shutdown grace waits on
+/// the completion callbacks the drainer fires), while tests join it
+/// so no thread outlives the test that spawned it — the coverage
+/// leg runs the binaries under a tracer, and a thread blocked in
+/// its final flush at process exit keeps the traced process from
+/// reporting a clean exit. `None` for the inline paths.
 fn teardown(
     slots: &mut [Option<Slot>],
     free: &mut Vec<usize>,
@@ -1341,10 +1350,8 @@ fn teardown(
     router: &Arc<RwLock<DefaultRouter>>,
     index: usize,
     reason: SessionEnd,
-) {
-    let Some(mut slot) = slots[index].take() else {
-        return;
-    };
+) -> Option<thread::JoinHandle<()>> {
+    let mut slot = slots[index].take()?;
     free.push(index);
 
     // Final router pass: classify the close, drain the last bytes.
@@ -1402,7 +1409,7 @@ fn teardown(
         if let Some(on_end) = slot.on_end.take() {
             on_end(reason);
         }
-        return;
+        return None;
     }
 
     // A parked queue is the one part of the teardown that can block.
@@ -1416,7 +1423,7 @@ fn teardown(
     // spawn leaves the caller holding the slot for the fallback.
     let (drain_tx, drain_rx) = mpsc::channel::<Slot>();
     let drainer_reason = reason.clone();
-    let spawned = thread::Builder::new()
+    let drainer = thread::Builder::new()
         .name("lr-bgp-final-flush".into())
         .spawn(move || {
             let Ok(slot) = drain_rx.recv() else {
@@ -1427,25 +1434,32 @@ fn teardown(
                 return;
             };
             final_flush(slot, drainer_reason);
-        })
-        .is_ok();
-    if !spawned {
-        // No thread could be created: degrade to the inline bounded
-        // flush rather than dropping the queue. This is the same
-        // single-session stall the write timeout has always bounded —
-        // just paid inline instead of off-thread, and logged so the
-        // degradation is observable.
-        log_warn!(
-            crate::Component::Bgp,
-            "session #{}: final-flush thread could not be spawned; \
-             flushing {} queued byte(s) inline",
-            slot.handle.0,
-            slot.pending_out.len() - slot.pending_off
-        );
-        final_flush(slot, reason);
-        return;
+        });
+    match drainer {
+        Ok(handle) => {
+            // The thread exists; hand it the slot. The send cannot
+            // fail — the receiver lives inside the thread.
+            let _ = drain_tx.send(slot);
+            Some(handle)
+        }
+        Err(_) => {
+            // No thread could be created: degrade to the inline
+            // bounded flush rather than dropping the queue. This is
+            // the same single-session stall the write timeout has
+            // always bounded — just paid inline instead of
+            // off-thread, and logged so the degradation is
+            // observable.
+            log_warn!(
+                crate::Component::Bgp,
+                "session #{}: final-flush thread could not be spawned; \
+                 flushing {} queued byte(s) inline",
+                slot.handle.0,
+                slot.pending_out.len() - slot.pending_off
+            );
+            final_flush(slot, reason);
+            None
+        }
     }
-    let _ = drain_tx.send(slot);
 }
 
 /// The blocking final flush one closing session owes its peer:
@@ -1982,7 +1996,7 @@ mod tests {
         let mut free = Vec::new();
         let poll = Poll::new().unwrap();
         let registry = poll.registry();
-        teardown(
+        let inline = teardown(
             &mut slots,
             &mut free,
             registry,
@@ -1995,6 +2009,10 @@ mod tests {
             rx.try_recv().unwrap(),
             SessionEnd::BfdDown,
             "the completion carries the BFD close reason, not the generic Idle"
+        );
+        assert!(
+            inline.is_none(),
+            "a session whose queue drained closes inline — no drainer"
         );
     }
 
@@ -2036,20 +2054,24 @@ mod tests {
         let mut free = Vec::new();
         let poll = Poll::new().unwrap();
         let registry = poll.registry();
-        teardown(
+        let drainer = teardown(
             &mut slots,
             &mut free,
             registry,
             &router,
             0,
             SessionEnd::ClosedByRouter,
-        );
+        )
+        .expect("the queued OPEN sends the flush to the drainer");
         assert_eq!(
             rx.recv_timeout(Duration::from_secs(5))
                 .expect("the drainer fires the completion"),
             SessionEnd::ClosedByRouter,
             "no BFD latch: the generic close reason stands"
         );
+        drainer
+            .join()
+            .expect("the drainer finishes and does not outlive the test");
     }
 
     /// A slot whose queue is parked (the peer stopped reading
@@ -2097,14 +2119,15 @@ mod tests {
         let poll = Poll::new().unwrap();
         let registry = poll.registry();
         let started = Instant::now();
-        teardown(
+        let drainer = teardown(
             &mut slots,
             &mut free,
             registry,
             &router,
             0,
             SessionEnd::ClosedByRouter,
-        );
+        )
+        .expect("a parked queue offloads its flush to a drainer");
         let teardown_took = started.elapsed();
         assert!(slots[0].is_none(), "the slot left the table");
         assert!(
@@ -2122,11 +2145,20 @@ mod tests {
             "the completion fires from the drainer thread, not from \
              the teardown call"
         );
-        // The bounded flush times out, the socket closes and the
-        // completion delivers the reason.
+        // Join before reading the channel: the join waits out the
+        // write timeout and guarantees the drainer is gone before
+        // this test ends. No thread may outlive the test that spawned
+        // it — the coverage leg runs the binary under a tracer, and a
+        // thread blocked mid-flush at process exit keeps the traced
+        // binary from reporting a clean exit.
+        drainer
+            .join()
+            .expect("the drainer finishes its bounded flush and exits");
+        // The bounded flush timed out, the socket closed and the
+        // completion delivered the reason.
         let end = rx
-            .recv_timeout(FINAL_FLUSH_WRITE_TIMEOUT + Duration::from_secs(5))
-            .expect("the drainer completes and fires the callback");
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the drainer completed and fired the callback");
         assert_eq!(end, SessionEnd::ClosedByRouter);
         // Keep the non-reading peer alive until the drainer is done,
         // so the write truly parks instead of failing fast on a
@@ -2199,7 +2231,10 @@ mod tests {
             &router,
             0,
             SessionEnd::ClosedByRouter,
-        );
+        )
+        .expect("a parked queue offloads its flush to a drainer")
+        .join()
+        .expect("the drainer delivers the queue and exits");
         assert!(slots[0].is_none(), "the slot left the table");
         let end = rx
             .recv_timeout(Duration::from_secs(5))
