@@ -81,6 +81,13 @@ reverts the controller to `Running` with the gate clear, returns
 `false` to the caller, and logs the reason — the daemon keeps
 forwarding and a later attempt can succeed.
 
+The `shutdown drain` reply gains the matching arm: the old two-arm
+reply would have said `drain already in progress (state=running)` for
+the reverted controller, sending an operator to wait on a drain that
+never began. It now answers `drain failed to start (state=running);
+the drain worker could not be spawned — see the daemon log and
+retry`, in both the Unix and the Windows transport.
+
 ### Fixed — event-bus drops reach the daemon log (issue #101)
 
 The event bus drops an event when a subscriber's queue is full and
