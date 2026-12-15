@@ -354,6 +354,24 @@ pub mod timer_ids {
 /// the FSM transitions to OpenConfirm.
 const OPEN_SENT_HOLD_MS: u64 = 4 * 60 * 1000;
 
+/// RFC 4271 §4.5 Error Subcode for the Finite State Machine Error
+/// (Error Code 5): the subcode names the state the FSM was in when
+/// the unexpected message arrived — 1 OpenSent, 2 OpenConfirm,
+/// 3 Established. FRR's `bgp_fsm_error_subcode` maps the same way
+/// (`BGP_NOTIFY_FSM_ERR_SUBCODE_OPENSENT/OPENCONFIRM/ESTABLISHED`).
+/// Subcode 0 (Unspecific) stays for the states the RFC leaves
+/// unnamed — an unsolicited message can only arrive once a session
+/// is being negotiated, so in practice every site below names a
+/// state.
+fn fsm_error_subcode(state: BgpState) -> u8 {
+    match state {
+        BgpState::OpenSent => 1,
+        BgpState::OpenConfirm => 2,
+        BgpState::Established => 3,
+        _ => 0,
+    }
+}
+
 impl BgpPeer {
     pub fn new(cfg: PeerConfig) -> Self {
         let codec = BgpCodec::new().with_asn4(cfg.asn4);
@@ -807,7 +825,17 @@ impl BgpPeer {
         }
     }
 
-    fn enqueue_open(&mut self) {
+    /// Build and queue the OPEN this session's configuration
+    /// advertises. Returns `false` when the capability set cannot
+    /// be carried on the wire — a capability whose value exceeds the
+    /// one-octet length of RFC 5492 §3. In that case nothing is sent:
+    /// an OPEN silently missing the capability would bring the
+    /// session up without the feature the operator configured (the
+    /// negotiation would simply never include it), so the failure is
+    /// loud instead — a Cease NOTIFICATION with the diagnostic in
+    /// the Data field, and the caller closes without ever entering
+    /// OpenSent.
+    fn enqueue_open(&mut self) -> bool {
         let mut caps: Vec<Capability> = Vec::new();
         // RFC 4893 / RFC 6793 4-byte AS capability: the local knob
         // (`cfg.asn4`) gates advertisement. The capability value is
@@ -904,7 +932,27 @@ impl BgpPeer {
         if let Some(xp) = self.exchange_plane_for_open() {
             caps.push(xp.capability());
         }
-        let param_value = Capability::encode_set(&caps);
+        let param_value = match Capability::try_encode_set(&caps) {
+            Ok(v) => v,
+            Err(e) => {
+                // A local configuration fault, not a peer fault: the
+                // session refuses to come up rather than negotiate
+                // without the capability (FRR answers its own
+                // oversized-capability the same way — the session
+                // cannot start). The Data field carries the diagnostic
+                // so the operator sees which capability overflowed.
+                self.enqueue_notification_with_data(
+                    BgpErrorCode::Cease,
+                    BgpCeaseSubcode::OtherConfigurationChange as u8,
+                    format!(
+                        "capability {} exceeds the RFC 5492 one-octet length",
+                        e.code.to_u8()
+                    )
+                    .into_bytes(),
+                );
+                return false;
+            }
+        };
         let mut open = Open::new(self.cfg.local_as, self.cfg.hold_time, self.cfg.local_bgp_id);
         open.params.push(crate::message::open::OpenParam {
             param_type: crate::message::open::OpenParam::PARAM_TYPE_CAPABILITY,
@@ -914,6 +962,7 @@ impl BgpPeer {
             self.out_buf.extend_from_slice(&bytes);
             self.msg_stats.open_sent += 1;
         }
+        true
     }
 
     fn enqueue_keepalive(&mut self) {
@@ -1492,20 +1541,30 @@ impl BgpPeer {
             }
             (BgpState::Connect, BgpEvent::TransportOpen)
             | (BgpState::Active, BgpEvent::TransportOpen) => {
-                self.enqueue_open();
-                // RFC 4271 §8.2.1.5: on entering OpenSent the local
-                // system "sets the HoldTimer to a large value" per
-                // §10.2 (suggested 4 minutes). A peer that never
-                // replies with OPEN cannot strand the session in
-                // OpenSent forever; the HoldTimer firing drives
-                // (OpenSent, TimerHoldExpired) to a HoldTimerExpired
-                // NOTIFICATION (added below). The negotiated value
-                // re-arms HOLD once OPEN arrives.
-                my_actions.push(BgpAction::SetTimer(
-                    timer_ids::HOLD,
-                    TimerSpec::once(OPEN_SENT_HOLD_MS),
-                ));
-                BgpState::OpenSent
+                if !self.enqueue_open() {
+                    // The capability set cannot be carried: the Cease
+                    // with the diagnostic is already queued; close the
+                    // transport and stay out of OpenSent — the session
+                    // never comes up without the capability the
+                    // operator configured.
+                    self.established = false;
+                    my_actions.push(BgpAction::Close);
+                    BgpState::Idle
+                } else {
+                    // RFC 4271 §8.2.1.5: on entering OpenSent the local
+                    // system "sets the HoldTimer to a large value" per
+                    // §10.2 (suggested 4 minutes). A peer that never
+                    // replies with OPEN cannot strand the session in
+                    // OpenSent forever; the HoldTimer firing drives
+                    // (OpenSent, TimerHoldExpired) to a HoldTimerExpired
+                    // NOTIFICATION (added below). The negotiated value
+                    // re-arms HOLD once OPEN arrives.
+                    my_actions.push(BgpAction::SetTimer(
+                        timer_ids::HOLD,
+                        TimerSpec::once(OPEN_SENT_HOLD_MS),
+                    ));
+                    BgpState::OpenSent
+                }
             }
             (BgpState::Connect, BgpEvent::TimerConnectRetry) => BgpState::Active,
             (BgpState::OpenSent, BgpEvent::Message(BgpMessage::Open(_))) => {
@@ -1529,7 +1588,10 @@ impl BgpPeer {
                 // window — on a message the peer had no cause to
                 // retransmit.
                 if self.bfd_pending {
-                    self.enqueue_notification(BgpErrorCode::FsmError, 0);
+                    self.enqueue_notification(
+                        BgpErrorCode::FsmError,
+                        fsm_error_subcode(self.state),
+                    );
                     self.established = false;
                     my_actions.push(BgpAction::Close);
                     BgpState::Idle
@@ -1850,12 +1912,12 @@ impl BgpPeer {
             // only messages valid in these states are OPEN (OpenSent),
             // KEEPALIVE (OpenConfirm) and NOTIFICATION (handled by the
             // arm above). An UPDATE arriving before Established is a
-            // Finite State Machine Error (Error Code 5, Subcode 0):
-            // the peer is misbehaving — the session tears down so the
-            // embedder can re-establish cleanly.
+            // Finite State Machine Error (Error Code 5, subcode naming
+            // the state — RFC 4271 §4.5): the peer is misbehaving — the
+            // session tears down so the embedder can re-establish cleanly.
             (BgpState::OpenSent, BgpEvent::Message(BgpMessage::Update(_)))
             | (BgpState::OpenConfirm, BgpEvent::Message(BgpMessage::Update(_))) => {
-                self.enqueue_notification(BgpErrorCode::FsmError, 0);
+                self.enqueue_notification(BgpErrorCode::FsmError, fsm_error_subcode(self.state));
                 self.established = false;
                 my_actions.push(BgpAction::Close);
                 BgpState::Idle
@@ -1867,7 +1929,7 @@ impl BgpPeer {
             // OpenConfirm; this arm covers the post-OpenSent case.
             (BgpState::OpenConfirm, BgpEvent::Message(BgpMessage::Open(_)))
             | (BgpState::Established, BgpEvent::Message(BgpMessage::Open(_))) => {
-                self.enqueue_notification(BgpErrorCode::FsmError, 0);
+                self.enqueue_notification(BgpErrorCode::FsmError, fsm_error_subcode(self.state));
                 self.established = false;
                 my_actions.push(BgpAction::Close);
                 BgpState::Idle
@@ -1877,7 +1939,8 @@ impl BgpPeer {
             // and NOTIFICATION. A KEEPALIVE in OpenSent (a peer that
             // skipped the OPEN exchange) or a ROUTE-REFRESH in either
             // state is a Finite State Machine Error (Error Code 5,
-            // Subcode 0). ROUTE-REFRESH is RFC 2918 §2: "a BGP
+            // subcode naming the state — RFC 4271 §4.5).
+            // ROUTE-REFRESH is RFC 2918 §2: "a BGP
             // speaker MUST NOT send a ROUTE-REFRESH message before the
             // BGP connection is in the Established state"; a peer that
             // ignores that rule tears the session down so the embedder
@@ -1901,7 +1964,10 @@ impl BgpPeer {
                 if self.bfd_pending {
                     BgpState::OpenSent
                 } else {
-                    self.enqueue_notification(BgpErrorCode::FsmError, 0);
+                    self.enqueue_notification(
+                        BgpErrorCode::FsmError,
+                        fsm_error_subcode(self.state),
+                    );
                     self.established = false;
                     my_actions.push(BgpAction::Close);
                     BgpState::Idle
@@ -1909,7 +1975,7 @@ impl BgpPeer {
             }
             (BgpState::OpenSent, BgpEvent::Message(BgpMessage::RouteRefresh(_)))
             | (BgpState::OpenConfirm, BgpEvent::Message(BgpMessage::RouteRefresh(_))) => {
-                self.enqueue_notification(BgpErrorCode::FsmError, 0);
+                self.enqueue_notification(BgpErrorCode::FsmError, fsm_error_subcode(self.state));
                 self.established = false;
                 my_actions.push(BgpAction::Close);
                 BgpState::Idle

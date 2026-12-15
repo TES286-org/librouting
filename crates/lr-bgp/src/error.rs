@@ -63,11 +63,14 @@ pub enum BgpOpenErrorSubcode {
     AuthenticationFailure = 5,
     UnacceptableHoldTime = 6,
     UnsupportedCapability = 7,
-    /// Bad OPEN message length — subcode 8 is unregistered; lr uses
-    /// it as the diagnostic value for an optional-parameters region
-    /// that is internally inconsistent (RFC 4271 §6.2). A Length
-    /// field below the 29-octet OPEN minimum is a Header/Bad Message
-    /// Length error instead (RFC 4271 §6.1).
+    /// Deprecated subcode 8 — the registry (RFC 9234's cleanup) retired
+    /// the draft-era values 8-10, so this implementation never sends
+    /// it: an OPEN whose optional-parameters region is internally
+    /// inconsistent carries subcode 0 (Unspecific) per RFC 4271 §4.5.
+    /// The variant stays for decoding a received NOTIFICATION that
+    /// still names it — a tolerant passthrough, not an endorsement. A
+    /// Length field below the 29-octet OPEN minimum is a Header/Bad
+    /// Message Length error instead (RFC 4271 §6.1).
     BadOpenLength = 8,
     /// RFC 9234 §4.2 — the BGP Role capabilities do not pair, a
     /// strict-mode peer omitted the capability, or the peer sent

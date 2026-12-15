@@ -48,6 +48,45 @@ report a silent `ok re-evaluated=0` for a handle that does not exist.
 `./daemon.lr` or `/etc/lr-daemon/daemon.lr`, then the compiled
 default — a config-driven install needs no flag on either end.
 
+### Fixed — the FSM Error NOTIFICATION names its state (issue #101)
+
+RFC 4271 §4.5 defines three Finite State Machine Error subcodes — 1
+for an unexpected message in OpenSent, 2 in OpenConfirm, 3 in
+Established — and FRR's `bgp_fsm_error_subcode` picks one from the
+session state the same way. Every FSM Error this crate sent carried
+subcode 0, so an operator reading the peer's log or a capture saw
+"Finite State Machine Error, unspecific" for a KEEPALIVE-in-OpenSent
+and an UPDATE-in-OpenConfirm alike. The five sites now send the
+state-naming subcode; the debugging value lands exactly where the
+RFC reserved it.
+
+### Fixed — the OPEN capability set is refused, not silently thinned
+(issue #101)
+
+RFC 5492 §3 bounds each capability's value at what its one-octet
+length can name. The session's OPEN builder encoded through the
+omitting form: a capability whose value crossed 255 octets silently
+vanished, and the session came up without the feature the operator
+configured — the negotiation never mentioned it, and nothing in the
+logs said the capability was dropped. The builder now encodes through
+the reporting form and refuses the session instead: a Cease
+(subcode 6, other configuration change) with the overflowing
+capability's code in the Data field, and the transport closes without
+entering OpenSent. The one in-configuration shape that crosses the
+ceiling today is an ORF set with more than 125 types for one family.
+
+### Fixed — the bad-OPEN-length NOTIFICATION stops sending a
+deprecated subcode (issue #101)
+
+The NOTIFICATION for an OPEN whose optional-parameters region is
+internally inconsistent carried subcode 8 — a draft-era value the
+RFC 9234 registry cleanup deprecated, never registered for the shape.
+No subcode is defined for it, so RFC 4271 §4.5's rule applies — a
+value of zero (Unspecific), the same value FRR's
+`BGP_NOTIFY_OPEN_MALFORMED_ATTR` sends. The codec now sends 0; the
+decode side still names a received 8 (a tolerant passthrough, not an
+endorsement).
+
 ### Fixed — the runtime API socket is owner-only from the bind on
 (issue #101)
 
