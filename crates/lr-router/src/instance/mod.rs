@@ -6364,43 +6364,44 @@ impl RouterInstance for DefaultRouter {
                     if input.is_empty() {
                         return Ok(());
                     }
+                    // RFC 8966 §4: a Babel packet is the body of one
+                    // UDP datagram — each pushed batch is exactly one
+                    // datagram and is decoded whole. A streaming decode
+                    // would carry undecoded bytes across batches: a
+                    // datagram whose header declared more body than it
+                    // carried parked those bytes, every later datagram
+                    // appended behind them, and a four-octet forged
+                    // header wedged the session until the neighbour
+                    // died. A datagram that is not one well-formed
+                    // packet is dropped; its bytes never outlive it.
                     let mut delta = RuntimeDelta {
                         installed: Vec::new(),
                         withdrawn: Vec::new(),
                         withdraw_reason: String::new(),
                     };
-                    let mut r = lr_core::buf::ReadBuf::new(&input);
-                    loop {
-                        let frame = match runtime.codec.decode(&mut r) {
-                            Ok(Some(frame)) => frame,
-                            Ok(None) => break,
-                            Err(e) => {
-                                // Same posture as the OSPF decode
-                                // loop above: RFC 8966 §4 has no
-                                // resynchronisation marker after a
-                                // broken frame, so the rest of the
-                                // batch is dropped — recorded in the
-                                // session's error stats and the
-                                // operator log instead of vanishing
-                                // silently.
-                                stats.record_error(SessionErrorKind::ParseError, self.now_ms);
-                                self.pending_events.push(RouterEvent::Log(format!(
-                                    "Babel session {}: malformed frame dropped ({e})",
-                                    h.0
-                                )));
-                                break;
+                    match runtime.codec.decode_datagram(&input) {
+                        Ok(frame) => {
+                            let d = runtime.handle_frame(&frame, now_ms, now_us);
+                            delta.installed.extend(d.installed);
+                            delta.withdrawn.extend(d.withdrawn);
+                            // Preserve the withdraw reason of a
+                            // retraction packet — the operator's
+                            // diagnostic for why the routes left.
+                            if !d.withdraw_reason.is_empty() {
+                                delta.withdraw_reason = d.withdraw_reason;
                             }
-                        };
-                        let d = runtime.handle_frame(&frame, now_ms, now_us);
-                        delta.installed.extend(d.installed);
-                        delta.withdrawn.extend(d.withdrawn);
-                        // Preserve the withdraw reason from the last
-                        // frame that carried one — the operator's
-                        // diagnostic. A multi-frame batch where some
-                        // frames retract and others install keeps the
-                        // retraction reason (the actionable one).
-                        if !d.withdraw_reason.is_empty() {
-                            delta.withdraw_reason = d.withdraw_reason;
+                        }
+                        Err(e) => {
+                            // Same posture as the OSPF decode loop
+                            // above: the malformed datagram is dropped
+                            // and recorded in the session's error
+                            // stats and the operator log instead of
+                            // vanishing silently.
+                            stats.record_error(SessionErrorKind::ParseError, self.now_ms);
+                            self.pending_events.push(RouterEvent::Log(format!(
+                                "Babel session {}: malformed packet dropped ({e})",
+                                h.0
+                            )));
                         }
                     }
                     Pending::Other { delta }

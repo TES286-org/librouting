@@ -392,6 +392,21 @@ fn babel_update_installs_route() {
         .add_session(SessionConfig::babel(IpAddr::V4([192, 0, 2, 2])))
         .unwrap();
 
+    let bytes = babel_update_datagram();
+    r.feed_input(h, &bytes).unwrap();
+
+    let snap = r.rib_snapshot();
+    assert_eq!(snap.len(), 1, "Babel Update must install a route");
+    assert_eq!(snap[0].key.prefix, Prefix::new_v4([203, 0, 113, 0], 24));
+    assert_eq!(snap[0].protocol, lr_core::rib::Protocol::Babel);
+    // Advertised 100 + txcost 96 from the peer's IHU (RFC 8966 §3.4.3).
+    assert_eq!(snap[0].preference.metric, 196);
+    assert_eq!(snap[0].next_hop, Some(IpAddr::V4([192, 0, 2, 10])));
+}
+
+/// One well-formed Babel datagram carrying a routable Update (the
+/// payload of [`babel_update_installs_route`]).
+fn babel_update_datagram() -> Vec<u8> {
     use lr_babel::message::{Hello, Ihu, NextHop, RouterId as RouterIdTlv, Update};
     use lr_babel::tlv::{Tlv, TlvType};
     let mut frame = lr_babel::BabelFrame::empty();
@@ -449,16 +464,34 @@ fn babel_update_installs_route() {
         .encode()
         .to_vec(),
     ));
-    let bytes = lr_babel::BabelCodec::new().encode_vec(&frame).unwrap();
-    r.feed_input(h, &bytes).unwrap();
+    lr_babel::BabelCodec::new().encode_vec(&frame).unwrap()
+}
+
+/// A forged four-octet header (valid magic and version, a body length
+/// no datagram can satisfy) must not wedge the session: RFC 8966 §4
+/// carries exactly one packet per UDP datagram, so the datagram is
+/// malformed and dropped, and the next well-formed datagram installs
+/// its routes. The streaming decode this replaces parked the four
+/// octets and appended every later datagram behind them, killing the
+/// neighbour silently.
+#[test]
+fn babel_forged_header_does_not_wedge_the_session() {
+    let mut r = DefaultRouter::new();
+    let h = r
+        .add_session(SessionConfig::babel(IpAddr::V4([192, 0, 2, 2])))
+        .unwrap();
+
+    let forged = [lr_babel::MAGIC, lr_babel::VERSION, 0xff, 0xff];
+    r.feed_input(h, &forged).unwrap();
+    r.feed_input(h, &babel_update_datagram()).unwrap();
 
     let snap = r.rib_snapshot();
-    assert_eq!(snap.len(), 1, "Babel Update must install a route");
+    assert_eq!(
+        snap.len(),
+        1,
+        "the forged header must be dropped, not parked in front of the next datagram"
+    );
     assert_eq!(snap[0].key.prefix, Prefix::new_v4([203, 0, 113, 0], 24));
-    assert_eq!(snap[0].protocol, lr_core::rib::Protocol::Babel);
-    // Advertised 100 + txcost 96 from the peer's IHU (RFC 8966 §3.4.3).
-    assert_eq!(snap[0].preference.metric, 196);
-    assert_eq!(snap[0].next_hop, Some(IpAddr::V4([192, 0, 2, 10])));
 }
 
 /// Babel retraction: metric 0xFFFF withdraws the route again.

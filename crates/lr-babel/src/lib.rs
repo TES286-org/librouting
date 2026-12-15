@@ -62,6 +62,18 @@ pub const BODY_OFFSET: usize = 4;
 /// [`codec::BabelCodec::pack_frames`].
 pub const MAX_BODY_LENGTH: usize = 1500 - BODY_OFFSET;
 
+/// The largest packet body a UDP datagram can physically carry: the
+/// IPv4 total-length field bounds a datagram at 65535 octets, of which
+/// 20 are the minimum IPv4 header and 8 the UDP header
+/// (`65535 - 20 - 8 - BODY_OFFSET`). A declared body length above this
+/// bound cannot be completed by any datagram, so the streaming decoder
+/// rejects it instead of buffering bytes that can never arrive (a peer
+/// that could send such a header would otherwise wedge the decoder
+/// with a single 4-octet datagram). RFC 8966 §4 requires a receiver to
+/// accept packets up to its largest interface MTU, which this bound
+/// dominates for any UDP-encodable MTU.
+pub const MAX_DATAGRAM_BODY: usize = 65535 - 20 - 8 - BODY_OFFSET;
+
 /// One Babel frame = one datagram body.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct BabelFrame {

@@ -1,7 +1,7 @@
 //! Babel codec: frame encoder/decoder.
 
 use crate::tlv::Tlv;
-use crate::{BabelFrame, BODY_OFFSET, MAGIC, VERSION};
+use crate::{BabelFrame, BODY_OFFSET, MAGIC, MAX_DATAGRAM_BODY, VERSION};
 use lr_core::buf::{ReadBuf, WriteBuf};
 use lr_core::codec::{Decoder, Encoder};
 use lr_core::error::{EncodeError, ParseError};
@@ -40,6 +40,14 @@ impl BabelCodec {
             return Err(ParseError::invalid(0, "babel.header.magic"));
         }
         let body_len = u16::from_be_bytes([self.carryover[2], self.carryover[3]]) as usize;
+        if body_len > MAX_DATAGRAM_BODY {
+            // A body this large cannot be completed by any UDP
+            // datagram (RFC 8966 §4 carries Babel in UDP): keep
+            // buffering it and the decoder never drains again. Drop
+            // the partial packet now — the error clears the carryover,
+            // so the next datagram starts clean.
+            return Err(ParseError::bad_length(2, "babel.header.body_len"));
+        }
         let total = BODY_OFFSET + body_len;
         if self.carryover.len() < total {
             return Ok(None);
@@ -48,6 +56,46 @@ impl BabelCodec {
         let frame = decode_frame_body(body)?;
         self.carryover.drain(0..total);
         Ok(Some(frame))
+    }
+
+    /// Decode exactly one Babel packet from the bytes of one UDP
+    /// datagram. RFC 8966 §4: "A Babel packet MUST be sent as the body
+    /// of a UDP datagram" — one datagram carries exactly one packet,
+    /// so the header's body length must fit inside the datagram, and
+    /// anything after the body is the packet trailer (§4.2: "an
+    /// implementation MAY silently ignore the packet trailer"), not
+    /// the beginning of another packet. Unlike
+    /// [`decode_slice`](Self::decode_slice), no state spans calls: a
+    /// datagram that ends mid-packet is malformed here and then
+    /// forgotten, because no later datagram can complete it.
+    ///
+    /// This is the shape the daemon's datagram transports feed. The
+    /// streaming [`Decoder`](lr_core::codec::Decoder) implementation
+    /// serves embedders that own a byte stream instead.
+    pub fn decode_datagram(&mut self, datagram: &[u8]) -> Result<BabelFrame, ParseError> {
+        if datagram.len() < BODY_OFFSET {
+            return Err(ParseError::truncated("babel.header"));
+        }
+        let magic = datagram[0];
+        let version = datagram[1];
+        if magic != MAGIC || version != VERSION {
+            // RFC 8966 §4.2: packets with a wrong magic or version
+            // MUST be silently ignored — report the malformed header
+            // and let the caller drop the datagram.
+            return Err(ParseError::invalid(0, "babel.header.magic"));
+        }
+        let body_len = u16::from_be_bytes([datagram[2], datagram[3]]) as usize;
+        if body_len > MAX_DATAGRAM_BODY {
+            return Err(ParseError::bad_length(2, "babel.header.body_len"));
+        }
+        let total = BODY_OFFSET + body_len;
+        if total > datagram.len() {
+            // The datagram ends before the body the header declares:
+            // no later datagram can complete it (§4 — one packet per
+            // datagram), so the packet is malformed, not partial.
+            return Err(ParseError::truncated("babel.body"));
+        }
+        decode_frame_body(&datagram[BODY_OFFSET..total])
     }
 
     pub fn encode_vec(&self, frame: &BabelFrame) -> Result<Vec<u8>, EncodeError> {
@@ -789,5 +837,83 @@ mod tests {
             Some(2),
             "an AE 4 Update rides the v6 NextHop"
         );
+    }
+
+    /// A hello frame to decode in the datagram tests.
+    fn hello_datagram() -> Vec<u8> {
+        let frame = BabelFrame::new(vec![Tlv::new(
+            TlvType::Hello,
+            Hello::new(1, 200).encode().to_vec(),
+        )]);
+        BabelCodec::new().encode_vec(&frame).unwrap()
+    }
+
+    #[test]
+    fn decode_datagram_accepts_one_packet() {
+        let bytes = hello_datagram();
+        let mut dec = BabelCodec::new();
+        let frame = dec.decode_datagram(&bytes).unwrap();
+        assert_eq!(frame.body.len(), 1);
+        assert!(matches!(frame.body[0].kind, TlvType::Hello));
+    }
+
+    #[test]
+    fn decode_datagram_ignores_the_packet_trailer() {
+        // RFC 8966 §4.2: bytes after the declared body are the packet
+        // trailer (MAC TLVs and padding live there) — an implementation
+        // MAY silently ignore them.
+        let mut bytes = hello_datagram();
+        let body_len = u16::from_be_bytes([bytes[2], bytes[3]]);
+        assert_eq!(body_len as usize + 4, bytes.len());
+        bytes.extend_from_slice(&[0, 0, 0, 0, 7, 2, 0x12, 0x34]); // a pad + a MAC-ish TLV
+        let mut dec = BabelCodec::new();
+        let frame = dec.decode_datagram(&bytes).unwrap();
+        assert_eq!(
+            frame.body.len(),
+            1,
+            "the trailer is not parsed as body TLVs"
+        );
+    }
+
+    #[test]
+    fn decode_datagram_rejects_a_truncated_body() {
+        // A four-octet header declaring more body than the datagram
+        // carries: no later datagram can complete it (RFC 8966 §4 —
+        // one packet per datagram), so the packet is malformed.
+        let forged = [MAGIC, VERSION, 0xff, 0xff];
+        let mut dec = BabelCodec::new();
+        assert!(dec.decode_datagram(&forged).is_err());
+        // The next, well-formed datagram decodes — nothing was parked.
+        let frame = dec.decode_datagram(&hello_datagram()).unwrap();
+        assert_eq!(frame.body.len(), 1);
+    }
+
+    #[test]
+    fn decode_datagram_rejects_short_and_wrong_headers() {
+        let mut dec = BabelCodec::new();
+        assert!(dec.decode_datagram(&[]).is_err());
+        assert!(dec.decode_datagram(&[MAGIC, VERSION]).is_err());
+        assert!(dec.decode_datagram(&[0x2b, VERSION, 0, 0]).is_err());
+        assert!(dec.decode_datagram(&[MAGIC, 3, 0, 0]).is_err());
+    }
+
+    #[test]
+    fn streaming_decode_recovers_after_an_impossible_body_len() {
+        // The streaming path must not park bytes behind a header that
+        // no datagram can ever complete: the forged four-octet header
+        // errors, the carryover clears, and the next frame decodes.
+        let forged = [MAGIC, VERSION, 0xff, 0xff];
+        let mut dec = BabelCodec::new();
+        assert!(dec.decode_slice(&forged).is_err());
+        let bytes = hello_datagram();
+        let frame = dec.decode_slice(&bytes).unwrap().unwrap();
+        assert_eq!(frame.body.len(), 1);
+        // The same bound applies to a split feed: a header slice whose
+        // declared body exceeds the datagram ceiling errors as soon as
+        // the length octets arrive, before any body bytes.
+        let mut dec = BabelCodec::new();
+        assert!(dec.decode_slice(&forged[..2]).unwrap().is_none());
+        assert!(dec.decode_slice(&forged[2..]).is_err());
+        assert!(dec.decode_slice(&hello_datagram()).unwrap().is_some());
     }
 }
