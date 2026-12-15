@@ -2104,7 +2104,13 @@ pub unsafe extern "C" fn lr_router_add_roa_entry(
                 );
                 return -3;
             };
-            let prefix = lr_core::addr::Prefix { addr, prefix_len };
+            let prefix = match crate::roa_store::checked_prefix(addr, prefix_len) {
+                Ok(p) => p,
+                Err(e) => {
+                    set_last_error(format!("lr_router_add_roa_entry: {e}"));
+                    return -3;
+                }
+            };
             let asn = lr_core::addr::Asn(asn);
             let entry = if max_length == 0 || max_length == prefix_len {
                 lr_bgp::RoaEntry::exact(prefix, asn)
