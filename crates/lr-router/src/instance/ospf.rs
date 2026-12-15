@@ -412,7 +412,17 @@ impl OspfTableEntry {
         }
     }
 
-    pub(super) fn inter(metric: u64, border_router: Option<u32>) -> Self {
+    /// An inter-area entry (RFC 2328 §16.2) carrying the first hop
+    /// toward the border router that advertised the winning summary-LSA
+    /// — the ECMP set's first hop from the §16.1 tree (the same shape
+    /// the intra-area constructor takes). `None` when the LSDB's Link
+    /// Data resolved no gateway; the Loc-RIB then installs the prefix
+    /// blackhole-style.
+    pub(super) fn inter(
+        metric: u64,
+        border_router: Option<u32>,
+        next_hop: Option<IpAddr>,
+    ) -> Self {
         Self {
             metric,
             kind: OspfKind::Inter {
@@ -420,7 +430,7 @@ impl OspfTableEntry {
             },
             label: None,
             label_nh: None,
-            next_hop: None,
+            next_hop,
             // Inter-area routes carry no LSA tag (the summary-LSA
             // body has no tag field). `None` here means
             // `defined(ospf.tag)` is false on the resulting RIB
@@ -442,6 +452,7 @@ impl OspfTableEntry {
         asbr: u32,
         forwarding_addr: Option<IpAddr>,
         internal_cost: u64,
+        next_hop: Option<IpAddr>,
     ) -> Self {
         Self {
             metric,
@@ -453,7 +464,7 @@ impl OspfTableEntry {
             },
             label: None,
             label_nh: None,
-            next_hop: None,
+            next_hop,
             // The `external` constructor is the legacy shape that
             // predates the route-tag plumbing — the LSA tag is
             // surfaced through `with_route_tag` after construction
@@ -557,6 +568,48 @@ impl OspfTableEntry {
                 a_self < a_prev
             }
         }
+    }
+
+    /// The across-area merge comparator: `beats` first, then the one
+    /// RFC 2328 rule that needs both candidates' area IDs — §16.4.1's
+    /// external-leg preference. When the same ASBR resolves through
+    /// two areas at fully equal candidate cost, the entry associated
+    /// with the **largest** area ID wins ("when there are multiple
+    /// least cost routing table entries the entry whose associated
+    /// area has the largest OSPF Area ID is chosen", with
+    /// RFC1583Compatibility disabled — the RFC 2328 default). The
+    /// distinction is not cosmetic: at an ABR whose backbone leg runs
+    /// through a type-4 summary it originated itself, the self-leg
+    /// resolves no first hop, while the larger non-backbone area's
+    /// intra-area leg carries the ASBR's real next hop.
+    pub(super) fn beats_across_areas(&self, self_area: u32, prev: &Self, prev_area: u32) -> bool {
+        if entry_tie(&self.kind, &prev.kind) {
+            return self_area > prev_area;
+        }
+        self.beats(prev)
+    }
+}
+
+/// Whether two route kinds tie on every candidate-cost field (the
+/// §16.4 (6) order: metric type, metric, type-2 internal cost, ASBR)
+/// so the §16.4.1 area preference decides.
+fn entry_tie(a: &OspfKind, b: &OspfKind) -> bool {
+    match (a, b) {
+        (
+            OspfKind::External {
+                metric_type: t_a,
+                internal_cost: c_a,
+                asbr: r_a,
+                ..
+            },
+            OspfKind::External {
+                metric_type: t_b,
+                internal_cost: c_b,
+                asbr: r_b,
+                ..
+            },
+        ) => t_a == t_b && c_a == c_b && r_a == r_b,
+        _ => false,
     }
 }
 

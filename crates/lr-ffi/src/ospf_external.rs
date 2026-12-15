@@ -827,6 +827,57 @@ pub unsafe extern "C" fn lr_ospf_external_route_forwarding_addr(
     )
 }
 
+/// Read the resolved next hop toward the route's internal leg as
+/// `(octets_out[16], present_out)` — the same shape the v3 twin
+/// [`lr_ospf_external_route_v3_next_hop`] uses. Writes 1 to
+/// `*present_out` when the §16.4 resolution produced a first hop —
+/// the ASBR's (or the type-4 border router's) with no forwarding
+/// address, the covering route's gateway toward the forwarding
+/// address with one — and 0 otherwise (16 zero bytes in that case;
+/// the route installs blackhole-style). The v2 calculation produces
+/// IPv4 first hops, so the address lands in the low 4 octets.
+///
+/// # Safety
+/// `r` must be a valid handle; `octets_out` and `present_out` must
+/// point to writable memory.
+#[no_mangle]
+pub unsafe extern "C" fn lr_ospf_external_route_next_hop(
+    r: lr_ospf_external_route_t,
+    octets_out: *mut u8,
+    present_out: *mut u8,
+) -> i32 {
+    guarded(
+        || unsafe {
+            let Some(route) = borrow_route(r) else {
+                return LR_ERR_NULL;
+            };
+            if octets_out.is_null() || present_out.is_null() {
+                return LR_ERR_NULL;
+            }
+            match route.next_hop {
+                Some(IpAddr::V4(b)) => {
+                    let mut buf = [0u8; 16];
+                    buf[..4].copy_from_slice(&b);
+                    unsafe {
+                        std::ptr::copy_nonoverlapping(buf.as_ptr(), octets_out, 16);
+                        *present_out = 1;
+                    }
+                }
+                Some(IpAddr::V6(b)) => unsafe {
+                    std::ptr::copy_nonoverlapping(b.as_ptr(), octets_out, 16);
+                    *present_out = 1;
+                },
+                None => unsafe {
+                    std::ptr::write_bytes(octets_out, 0, 16);
+                    *present_out = 0;
+                },
+            }
+            0
+        },
+        LR_ERR_PANIC,
+    )
+}
+
 /// Read the external route tag.
 ///
 /// # Safety

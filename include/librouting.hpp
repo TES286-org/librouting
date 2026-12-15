@@ -13559,6 +13559,12 @@ inline std::uint32_t forwarding_addr(OspfExternalRouteHandle const& h) {
     return lr_ospf_external_route_forwarding_addr(h.get());
 }
 
+inline std::int32_t next_hop(OspfExternalRouteHandle const& h, std::uint8_t* octets_out, std::uint8_t* present_out) {
+    std::int32_t rc = lr_ospf_external_route_next_hop(h.get(), octets_out, present_out);
+    if (rc < 0) throw Error(std::string("lr_ospf_external_route_next_hop failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
+    return rc;
+}
+
 inline std::uint32_t tag(OspfExternalRouteHandle const& h) {
     return lr_ospf_external_route_tag(h.get());
 }

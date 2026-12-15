@@ -15732,6 +15732,25 @@ int32_t lr_ospf_external_route_border_router(lr_ospf_external_route_t r,
 uint32_t lr_ospf_external_route_forwarding_addr(lr_ospf_external_route_t r);
 
 /**
+ * Read the resolved next hop toward the route's internal leg as
+ * `(octets_out[16], present_out)` — the same shape the v3 twin
+ * [`lr_ospf_external_route_v3_next_hop`] uses. Writes 1 to
+ * `*present_out` when the §16.4 resolution produced a first hop —
+ * the ASBR's (or the type-4 border router's) with no forwarding
+ * address, the covering route's gateway toward the forwarding
+ * address with one — and 0 otherwise (16 zero bytes in that case;
+ * the route installs blackhole-style). The v2 calculation produces
+ * IPv4 first hops, so the address lands in the low 4 octets.
+ *
+ * # Safety
+ * `r` must be a valid handle; `octets_out` and `present_out` must
+ * point to writable memory.
+ */
+int32_t lr_ospf_external_route_next_hop(lr_ospf_external_route_t r,
+                                        uint8_t *octets_out,
+                                        uint8_t *present_out);
+
+/**
  * Read the external route tag.
  *
  * # Safety

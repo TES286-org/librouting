@@ -5419,6 +5419,14 @@ func (x *OspfExternalRoute) ForwardingAddr() (uint32, error) {
 	return uint32(res), nil
 }
 
+func (x *OspfExternalRoute) NextHop(octets_out *C.uint8_t, present_out *C.uint8_t) (int32, error) {
+	rc := C.lr_ospf_external_route_next_hop(x.ptr, octets_out, present_out)
+	if rc < 0 {
+		return 0, fmt.Errorf("lr_ospf_external_route_next_hop: %s", LastError())
+	}
+	return int32(rc), nil
+}
+
 func (x *OspfExternalRoute) Tag() (uint32, error) {
 	res := C.lr_ospf_external_route_tag(x.ptr)
 	return uint32(res), nil

@@ -137,7 +137,16 @@ impl DefaultRouter {
                 continue;
             }
             table.entry(r.prefix).or_insert_with(|| {
-                OspfTableEntry::inter(r.metric, r.border_router)
+                // RFC 2328 §16.2: the next hop toward an inter-area
+                // destination is the next hop toward the border router
+                // that originated the winning summary-LSA — the
+                // §16.1 tree's first hop for that border router (the
+                // ECMP set's first element).
+                OspfTableEntry::inter(
+                    r.metric,
+                    r.border_router,
+                    r.next_hop.first().copied(),
+                )
                     // RFC 2328 §A.4.3 — the summary-LSA's
                     // advertising router IS the ABR that
                     // originated it, the same value as the
@@ -154,6 +163,13 @@ impl DefaultRouter {
                 // without an internal route.
                 for r in external_routes(lsdb, spf_result) {
                     table.entry(r.prefix).or_insert_with(|| {
+                        // RFC 2328 §16.4: the next hop follows the internal
+                        // leg — toward the ASBR (or the border router of a
+                        // type-4 leg) with no forwarding address, toward
+                        // the covering route's gateway with one (the FA
+                        // itself when the covering route is connected).
+                        // The `external_routes` resolution performs the
+                        // FRR `ospf_ase_calculate_new_route` arithmetic.
                         OspfTableEntry::external(
                             r.metric,
                             r.metric_type,
@@ -161,6 +177,7 @@ impl DefaultRouter {
                             (r.forwarding_addr != 0)
                                 .then(|| IpAddr::V4(r.forwarding_addr.to_be_bytes())),
                             r.internal_cost,
+                            r.next_hop,
                         )
                         // RFC 2328 §A.4.5 bullet h: the v2 LSA body
                         // always carries a 4-byte tag field (zero is
@@ -192,6 +209,10 @@ impl DefaultRouter {
                 };
                 for r in nssa_routes(lsdb, spf_result, opts) {
                     table.entry(r.prefix).or_insert_with(|| {
+                        // RFC 3101 §2.5: the type-7 next hop follows the
+                        // same resolution as the type-5 path — toward
+                        // the ASBR within the NSSA, or the covering
+                        // route's gateway toward the forwarding address.
                         OspfTableEntry::external(
                             r.metric,
                             r.metric_type,
@@ -199,6 +220,7 @@ impl DefaultRouter {
                             (r.forwarding_addr != 0)
                                 .then(|| IpAddr::V4(r.forwarding_addr.to_be_bytes())),
                             r.internal_cost,
+                            r.next_hop,
                         )
                         // RFC 3101 §2.3 / Appendix A: the type-7 LSA
                         // body is byte-identical to the type-5 body,
@@ -498,7 +520,7 @@ impl DefaultRouter {
                 for (prefix, entry) in table {
                     let better = match global.get(&prefix) {
                         None => true,
-                        Some((prev, _, _)) => entry.beats(prev),
+                        Some((prev, prev_area, _)) => entry.beats_across_areas(*area_id, prev, *prev_area),
                     };
                     if better {
                         global.insert(prefix, (entry, *area_id, Protocol::Ospfv3));
@@ -519,7 +541,9 @@ impl DefaultRouter {
             for (prefix, entry) in table {
                 let better = match global.get(&prefix) {
                     None => true,
-                    Some((prev, _, _)) => entry.beats(prev),
+                    Some((prev, prev_area, _)) => {
+                        entry.beats_across_areas(*area_id, prev, *prev_area)
+                    }
                 };
                 if better {
                     global.insert(prefix, (entry, *area_id, area.protocol));
@@ -538,13 +562,23 @@ impl DefaultRouter {
                 } else {
                     RouteKey::new(prefix, NlriFamily::IPV4_UNICAST)
                 };
-                // §16.4: an external route with a forwarding address
-                // forwards traffic to that address, not to the ASBR.
-                let mut next_hop = match entry.kind {
-                    OspfKind::External {
-                        forwarding_addr: Some(fa),
-                        ..
-                    } => Some(fa),
+                // RFC 5340 §4.8.5: an OSPFv3 external route with a
+                // forwarding address forwards traffic to that address,
+                // not to the ASBR — the FA is a global IPv6 address the
+                // kernel routes by itself, so it needs no gateway
+                // resolution. The v2 form keeps the constructor's
+                // `next_hop`: `external_routes` / `nssa_routes` already
+                // resolved the §16.4 internal leg there (the covering
+                // route's gateway toward an off-link forwarding
+                // address included).
+                let mut next_hop = match (protocol, entry.kind) {
+                    (
+                        Protocol::Ospfv3,
+                        OspfKind::External {
+                            forwarding_addr: Some(fa),
+                            ..
+                        },
+                    ) => Some(fa),
                     _ => entry.next_hop,
                 };
                 // RFC 8660 head end: an SR-labelled route enters the

@@ -19,6 +19,19 @@ const Z: u32 = 0x0202_0202; // ASBR in area 1
 const P2P: u8 = 1;
 const STUB: u8 = 3;
 
+// Each router's own interface address on a p2p link, carried as the
+// Router-LSA Link Data (RFC 2328 §A.4.2) so the SPF resolves real
+// first hops (§16.1.1 (5) — a neighbour's address is the Link Data of
+// the link it points back at us with).
+const X_BB_IF: u32 = 0x0a00_0001; // ABR-X on the X–Y backbone link
+const Y_BB_IF: u32 = 0x0a00_0002; // BR-Y on the X–Y backbone link
+const X_A1_IF: u32 = 0x0a01_0101; // ABR-X on the X–Z area-1 link
+const Z_A1_IF: u32 = 0x0a01_0102; // ASBR-Z on the X–Z area-1 link
+// A stub network behind ASBR-Z in area 1 — the prefix ABR-X summarizes
+// into the backbone so BR-Y sees an inter-area route.
+const Z_STUB_NET: u32 = 0x0a09_0900;
+const Z_STUB_MASK: u32 = 0xffff_ff00;
+
 /// Router-LSA test constructor: `(link_id, link_data, link_type, metric)`.
 fn router_lsa(rid: u32, links: Vec<(u32, u32, u8, u16)>) -> Lsa {
     let mut body = Vec::new();
@@ -106,10 +119,16 @@ impl Topology {
         // Self-origination of router-LSAs (the poll-driven model leaves
         // origination to the embedder), then cross-feeding so every LSDB
         // sees every LSA of its area.
-        let x_bb = router_lsa(X, vec![(Y, 0, P2P, 3)]);
-        let x_a1 = router_lsa(X, vec![(Z, 0, P2P, 5)]);
-        let y_lsa = router_lsa(Y, vec![(X, 0, P2P, 3), (0x0a1e_1e00, 0xffff_ff00, STUB, 2)]);
-        let z_lsa = router_lsa(Z, vec![(X, 0, P2P, 5)]);
+        let x_bb = router_lsa(X, vec![(Y, X_BB_IF, P2P, 3)]);
+        let x_a1 = router_lsa(X, vec![(Z, X_A1_IF, P2P, 5)]);
+        let y_lsa = router_lsa(Y, vec![(X, Y_BB_IF, P2P, 3), (0x0a1e_1e00, 0xffff_ff00, STUB, 2)]);
+        let z_lsa = router_lsa(
+            Z,
+            vec![
+                (X, Z_A1_IF, P2P, 5),
+                (Z_STUB_NET, Z_STUB_MASK, STUB, 10),
+            ],
+        );
 
         br_y.feed_input(y_bb, &lsu(Y, 0, vec![y_lsa.clone()]))
             .unwrap();
@@ -197,18 +216,26 @@ fn ospf_external_propagates_as_scope_with_type4_asbr_leg() {
     assert_eq!(ext.preference.metric, 40, "type-2 metric is external-only");
     assert_eq!(ext.protocol, Protocol::Ospfv2);
     assert_eq!(
-        ext.next_hop, None,
-        "no forwarding address: next hop is the ASBR"
+        ext.next_hop,
+        Some(lr_core::addr::IpAddr::V4([10, 0, 0, 1])),
+        "no forwarding address: the next hop is the border router's \
+         address on the type-4 leg toward the ASBR (§16.4 (b))"
     );
 
     // The ABR itself also routes the external (Z intra-reachable in
-    // area 1 at metric 5).
+    // area 1 at metric 5) — its next hop is the ASBR's own address on
+    // the intra-area leg (§16.4 (a)).
     let snap_x = t.abr.rib_snapshot();
     let ext_x = snap_x
         .iter()
         .find(|rt| rt.key.prefix == external_net())
         .expect("external route on the ABR");
     assert_eq!(ext_x.preference.metric, 40);
+    assert_eq!(
+        ext_x.next_hop,
+        Some(lr_core::addr::IpAddr::V4([10, 1, 1, 2])),
+        "the ABR's intra-area leg to the ASBR resolves the ASBR address"
+    );
 
     // The ASBR keeps its own redistribution in the table.
     let snap_z = t.asbr.rib_snapshot();
@@ -317,4 +344,31 @@ fn ospf_external_type1_preferred_over_type2() {
         .find(|rt| rt.key.prefix == external_net())
         .expect("external route present");
     assert_eq!(ext.preference.metric, 63, "type-1 must beat type-2");
+}
+
+#[test]
+fn ospf_inter_area_route_carries_the_border_router_next_hop() {
+    let t = Topology::new();
+
+    // Z's stub behind the ABR: BR-Y reaches it through ABR-X's type-3
+    // summary (§16.2) — the route's next hop must be the border
+    // router's address, not None. A `None` next hop never installs
+    // into the kernel FIB, which turns every inter-area prefix into a
+    // silent blackhole.
+    let snap = t.br_y.rib_snapshot();
+    let route = snap
+        .iter()
+        .find(|rt| rt.key.prefix == Prefix::new_v4([10, 9, 9, 0], 24))
+        .expect("inter-area route reached BR-Y through the summary");
+    assert_eq!(route.protocol, Protocol::Ospfv2);
+    assert_eq!(
+        route.preference.metric,
+        18,
+        "3 (Y to X) + 15 (summary: 5 to Z + 10 to the stub)"
+    );
+    assert_eq!(
+        route.next_hop,
+        Some(lr_core::addr::IpAddr::V4([10, 0, 0, 1])),
+        "the inter-area route forwards through the border router (§16.2)"
+    );
 }

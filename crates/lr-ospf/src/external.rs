@@ -231,6 +231,18 @@ pub struct ExternalRoute {
     pub border_router: Option<u32>,
     /// Forwarding address from the type-5 LSA (0 = ASBR itself).
     pub forwarding_addr: u32,
+    /// The resolved IPv4 first hop toward the route's internal leg:
+    /// with no forwarding address, the next hop along the path to the
+    /// ASBR (the border router's for an inter-area type-4 leg, §16.4
+    /// (b); the ASBR's own for an intra-area leg); with a forwarding
+    /// address, the covering route's next hop toward that address,
+    /// falling back to the forwarding address itself when the covering
+    /// route is connected (§16.4 (c) — the same resolution FRR's
+    /// `ospf_ase_calculate_new_route` plus `ospf_ase_complete_direct_
+    /// routes` perform). `None` when the SPF tree recorded no first
+    /// hop for the internal leg (a synthetic LSDB without usable Link
+    /// Data) — the route then installs blackhole-style.
+    pub next_hop: Option<IpAddr>,
     /// External route tag carried in the type-5 / type-7 LSA body
     /// (RFC 2328 §A.4.5 bullet h / RFC 3101 §2.3). The v2 LSA body
     /// always carries a 4-byte tag field (zero is well-formed), so
@@ -329,15 +341,18 @@ pub fn external_routes(lsdb: &Lsdb, spf_result: &SpfResult) -> Vec<ExternalRoute
     }
 
     // §16.4 (c): forwarding-address validation needs the §16.1/§16.2
-    // routing table — intra-area prefixes plus type-3 summary routes.
-    let mut covering: Vec<(Prefix, u64)> = spf_result
+    // routing table — intra-area prefixes plus type-3 summary routes,
+    // each entry carrying its next hop so the FA leg resolves a gateway
+    // (RFC 2328 §16.4 (c); FRR resolves the covering route's paths the
+    // same way in `ospf_ase_calculate_route_set`).
+    let mut covering: Vec<(Prefix, u64, Option<IpAddr>)> = spf_result
         .stub_routes
         .iter()
         .chain(spf_result.transit_routes.iter())
-        .map(|r| (r.prefix, r.metric))
+        .map(|r| (r.prefix, r.metric, r.next_hop.first().copied()))
         .collect();
     for r in summary_routes(lsdb, spf_result) {
-        covering.push((r.prefix, r.metric));
+        covering.push((r.prefix, r.metric, r.next_hop.first().copied()));
     }
 
     let mut best: BTreeMap<Prefix, ExternalRoute> = BTreeMap::new();
@@ -354,16 +369,24 @@ pub fn external_routes(lsdb: &Lsdb, spf_result: &SpfResult) -> Vec<ExternalRoute
             continue; // §16.4 (1)
         }
 
-        // (2) Locate the ASBR (or the forwarding address) and its cost.
-        let (internal_cost, border_router) = if body.forwarding_addr != 0 {
+        // (2) Locate the ASBR (or the forwarding address) and its cost,
+        // and resolve the first hop toward that internal leg.
+        let (internal_cost, border_router, next_hop) = if body.forwarding_addr != 0 {
             // §16.4 (c): the forwarding address must be covered by an
             // intra-area or summary route; the covering route's metric
-            // is the internal leg.
-            let Some((_, cost)) = longest_covering(&covering, fa_prefix(body.forwarding_addr))
+            // is the internal leg. The next hop follows the covering
+            // route — the forwarding address itself when the covering
+            // route is connected (no gateway to inherit).
+            let Some((_, cost, covering_nh)) =
+                longest_covering_nh(&covering, fa_prefix(body.forwarding_addr))
             else {
                 continue; // forwarding address unreachable
             };
-            (cost, None)
+            (
+                cost,
+                None,
+                covering_nh.or(Some(IpAddr::V4(body.forwarding_addr.to_be_bytes()))),
+            )
         } else {
             match (
                 spf_result
@@ -372,9 +395,19 @@ pub fn external_routes(lsdb: &Lsdb, spf_result: &SpfResult) -> Vec<ExternalRoute
                 asbr_legs.get(&key.advertising_router),
             ) {
                 // (a) Intra-area path to the ASBR wins.
-                (Some(&dist), _) => (dist, None),
-                // (b) Inter-area path via a type-4 summary-ASBR-LSA.
-                (None, Some(leg)) => (leg.cost, leg.border_router),
+                (Some(&dist), _) => (
+                    dist,
+                    None,
+                    router_next_hop(spf_result, key.advertising_router),
+                ),
+                // (b) Inter-area path via a type-4 summary-ASBR-LSA: the
+                // first hop is toward the border router that advertised
+                // the leg (§16.4 (b)).
+                (None, Some(leg)) => (
+                    leg.cost,
+                    leg.border_router,
+                    leg.border_router.and_then(|br| router_next_hop(spf_result, br)),
+                ),
                 // ASBR unreachable through OSPF.
                 _ => continue,
             }
@@ -395,6 +428,7 @@ pub fn external_routes(lsdb: &Lsdb, spf_result: &SpfResult) -> Vec<ExternalRoute
             asbr: key.advertising_router,
             border_router,
             forwarding_addr: body.forwarding_addr,
+            next_hop,
             // RFC 2328 §A.4.5 bullet h: the 32-bit external route tag
             // carried in the type-5 LSA body. The v2 LSA body always
             // carries a 4-byte tag field (zero is well-formed), so the
@@ -438,6 +472,38 @@ pub(crate) fn longest_covering(table: &[(Prefix, u64)], prefix: Prefix) -> Optio
         }
     }
     best
+}
+
+/// Longest-prefix match that also returns the covering route's first
+/// next hop (`None` for a connected route). The v2 external paths use
+/// this to resolve the gateway toward a forwarding address — the
+/// covering route's next hop, with the forwarding address itself left
+/// to the caller as the connected fallback (RFC 2328 §16.4 (c)).
+pub(crate) fn longest_covering_nh(
+    table: &[(Prefix, u64, Option<IpAddr>)],
+    prefix: Prefix,
+) -> Option<(u8, u64, Option<IpAddr>)> {
+    let mut best: Option<(u8, u64, Option<IpAddr>)> = None;
+    for (candidate, metric, next_hop) in table {
+        if candidate.prefix_len <= prefix.prefix_len
+            && candidate.contains_prefix(&prefix)
+            && best.is_none_or(|(len, _, _)| candidate.prefix_len > len)
+        {
+            best = Some((candidate.prefix_len, *metric, *next_hop));
+        }
+    }
+    best
+}
+
+/// The first hop the §16.1 SPF tree recorded toward `router` — the
+/// next hop an external route's internal leg inherits when it runs
+/// through that router (the ASBR for an intra-area leg, the border
+/// router for a type-4 inter-area leg).
+fn router_next_hop(spf_result: &SpfResult, router: u32) -> Option<IpAddr> {
+    spf_result
+        .next_hops
+        .get(&VertexId::Router(router))
+        .and_then(|v| v.first().copied())
 }
 
 // ---------------------------------------------------------------------------

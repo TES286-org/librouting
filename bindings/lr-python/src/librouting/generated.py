@@ -4906,6 +4906,13 @@ class OspfExternalRoute:
         """Low-level wrapper for ``lr_ospf_external_route_forwarding_addr``. See ``include/lr_ffi.h``."""
         return _lib.lr_ospf_external_route_forwarding_addr(self._ptr)
 
+    def next_hop(self, octets_out, present_out):
+        """Low-level wrapper for ``lr_ospf_external_route_next_hop``. See ``include/lr_ffi.h``."""
+        rc = _lib.lr_ospf_external_route_next_hop(self._ptr, octets_out, present_out)
+        if rc < 0:
+            raise LrError(last_error())
+        return rc
+
     def tag(self):
         """Low-level wrapper for ``lr_ospf_external_route_tag``. See ``include/lr_ffi.h``."""
         return _lib.lr_ospf_external_route_tag(self._ptr)

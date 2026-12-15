@@ -495,3 +495,175 @@ fn forwarding_address_must_be_covered() {
     assert_eq!(routes[0].prefix, net(0xc6336400, 24));
     assert_eq!(routes[0].forwarding_addr, 0x0a010707);
 }
+
+/// A p2p neighbour pair with real interface addresses in the Link
+/// Data — the shape the §16.1.1 (5) next-hop resolution needs. R1 is
+/// the computing root; R2 is the ASBR at 10.0.0.2.
+fn addressed_pair_lsdb() -> Lsdb {
+    let mut lsdb = Lsdb::new();
+    let root_link = crate::lsa::RouterLink {
+        link_id: 2,
+        link_data: 0x0a000001, // R1's address on the link
+        link_type: 1,
+        tos: 0,
+        metric: 10,
+    };
+    let asbr_link = crate::lsa::RouterLink {
+        link_id: 1,
+        link_data: 0x0a000002, // R2's address on the link
+        link_type: 1,
+        tos: 0,
+        metric: 10,
+    };
+    let mut r1 = Lsa {
+        header: LsaHeader {
+            ls_age: 0,
+            options: 0x02,
+            ls_type: LsaTypeV2::RouterLsa as u16,
+            link_state_id: 1,
+            advertising_router: 1,
+            ls_sequence_number: INITIAL_SEQUENCE_NUMBER,
+            ls_checksum: 0,
+            length: 0,
+        },
+        body: crate::spf::encode_router_lsa_body(0, vec![root_link]),
+    };
+    r1.finalize();
+    lsdb.install(r1, 0);
+    let mut r2 = Lsa {
+        header: LsaHeader {
+            ls_age: 0,
+            options: 0x02,
+            ls_type: LsaTypeV2::RouterLsa as u16,
+            link_state_id: 2,
+            advertising_router: 2,
+            ls_sequence_number: INITIAL_SEQUENCE_NUMBER,
+            ls_checksum: 0,
+            length: 0,
+        },
+        body: crate::spf::encode_router_lsa_body(0, vec![asbr_link]),
+    };
+    r2.finalize();
+    lsdb.install(r2, 0);
+    lsdb
+}
+
+#[test]
+fn external_without_forwarding_address_inherits_the_asbr_first_hop() {
+    // RFC 2328 §16.4: with no forwarding address the packets go to
+    // the ASBR — the route's next hop is the ASBR's address from the
+    // §16.1 tree, so the FIB install has a gateway instead of a
+    // silent skip.
+    let mut lsdb = addressed_pair_lsdb();
+    let dest = ExternalDestination::new(net(0xc6336400, 24), 5, ExternalMetricType::Type1);
+    lsdb.install(originate_external_lsa(2, &dest, None).unwrap(), 0);
+    let result = run_spf(&lsdb, 1);
+    let routes = external_routes(&lsdb, &result);
+    assert_eq!(routes.len(), 1);
+    assert_eq!(
+        routes[0].next_hop,
+        Some(IpAddr::V4([10, 0, 0, 2])),
+        "the ASBR's own address is the first hop (§16.4 (a))"
+    );
+}
+
+#[test]
+fn external_forwarding_address_through_a_routed_covering_uses_its_gateway() {
+    // The FA 10.5.7.7 sits on R2's stub 10.5.0.0/16 — at R1 the
+    // covering route runs through R2, so the next hop is R2's
+    // address (the covering route's gateway), not the FA itself:
+    // an off-link FA is not an on-link neighbour the kernel could
+    // ARP for. This mirrors FRR's `ospf_ase_calculate_route_set`
+    // resolution of the FA through its covering route.
+    let mut lsdb = addressed_pair_lsdb();
+    let asbr_link = crate::lsa::RouterLink {
+        link_id: 1,
+        link_data: 0x0a000002,
+        link_type: 1,
+        tos: 0,
+        metric: 10,
+    };
+    let stub = crate::lsa::RouterLink {
+        link_id: 0x0a050000,
+        link_data: 0xffff0000,
+        link_type: 3,
+        tos: 0,
+        metric: 3,
+    };
+    let mut r2 = Lsa {
+        header: LsaHeader {
+            ls_age: 0,
+            options: 0x02,
+            ls_type: LsaTypeV2::RouterLsa as u16,
+            link_state_id: 2,
+            advertising_router: 2,
+            ls_sequence_number: INITIAL_SEQUENCE_NUMBER,
+            ls_checksum: 0,
+            length: 0,
+        },
+        body: crate::spf::encode_router_lsa_body(0, vec![asbr_link, stub]),
+    };
+    r2.header.ls_sequence_number = INITIAL_SEQUENCE_NUMBER + 1;
+    r2.finalize();
+    assert_eq!(lsdb.install(r2, 0), InstallOutcome::Replaced);
+    let mut dest = ExternalDestination::new(net(0xc6336400, 24), 9, ExternalMetricType::Type2);
+    dest.forwarding_addr = 0x0a050707; // 10.5.7.7 — inside R2's stub
+    lsdb.install(originate_external_lsa(2, &dest, None).unwrap(), 0);
+    let result = run_spf(&lsdb, 1);
+    let routes = external_routes(&lsdb, &result);
+    assert_eq!(routes.len(), 1);
+    assert_eq!(
+        routes[0].next_hop,
+        Some(IpAddr::V4([10, 0, 0, 2])),
+        "the covering route's gateway is the first hop toward the FA (§16.4 (c))"
+    );
+}
+
+#[test]
+fn external_forwarding_address_on_a_connected_covering_is_the_fa_itself() {
+    // The FA covered by the root's own stub network has no covering
+    // gateway to inherit — the FA is on-link, so it is its own next
+    // hop (FRR's `ospf_ase_complete_direct_routes` fallback).
+    let mut lsdb = addressed_pair_lsdb();
+    let root_link = crate::lsa::RouterLink {
+        link_id: 2,
+        link_data: 0x0a000001,
+        link_type: 1,
+        tos: 0,
+        metric: 10,
+    };
+    let stub = crate::lsa::RouterLink {
+        link_id: 0x0a010000,
+        link_data: 0xffff0000,
+        link_type: 3,
+        tos: 0,
+        metric: 2,
+    };
+    let mut r1 = Lsa {
+        header: LsaHeader {
+            ls_age: 0,
+            options: 0x02,
+            ls_type: LsaTypeV2::RouterLsa as u16,
+            link_state_id: 1,
+            advertising_router: 1,
+            ls_sequence_number: INITIAL_SEQUENCE_NUMBER,
+            ls_checksum: 0,
+            length: 0,
+        },
+        body: crate::spf::encode_router_lsa_body(0, vec![root_link, stub]),
+    };
+    r1.header.ls_sequence_number = INITIAL_SEQUENCE_NUMBER + 1;
+    r1.finalize();
+    assert_eq!(lsdb.install(r1, 0), InstallOutcome::Replaced);
+    let mut dest = ExternalDestination::new(net(0xc6336400, 24), 9, ExternalMetricType::Type2);
+    dest.forwarding_addr = 0x0a010707; // 10.1.7.7 — inside R1's own stub
+    lsdb.install(originate_external_lsa(2, &dest, None).unwrap(), 0);
+    let result = run_spf(&lsdb, 1);
+    let routes = external_routes(&lsdb, &result);
+    assert_eq!(routes.len(), 1);
+    assert_eq!(
+        routes[0].next_hop,
+        Some(IpAddr::V4([10, 1, 7, 7])),
+        "a connected covering route leaves the FA as its own on-link next hop"
+    );
+}

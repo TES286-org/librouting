@@ -43,8 +43,8 @@ use std::collections::{BTreeMap, HashSet};
 
 use crate::abr::{INITIAL_SEQUENCE_NUMBER, MAX_SEQUENCE_NUMBER};
 use crate::external::{
-    fa_prefix, fa_prefix_v6, longest_covering, ExternalDestination, ExternalMetricType,
-    ExternalRoute, ExternalRouteV3, LS_INFINITY,
+    fa_prefix, fa_prefix_v6, longest_covering, longest_covering_nh, ExternalDestination,
+    ExternalMetricType, ExternalRoute, ExternalRouteV3, LS_INFINITY,
 };
 use crate::lsa::v3::{V3AsExternalBody, V3Prefix};
 use crate::lsa::{
@@ -217,12 +217,13 @@ pub fn nssa_routes(lsdb: &Lsdb, spf_result: &SpfResult, opts: NssaCalcOpts) -> V
 
     // §2.5 step (3): a type-7's forwarding address must be covered by an
     // intra-area path of the NSSA — unlike type-5s, summaries do not
-    // qualify.
-    let covering: Vec<(Prefix, u64)> = spf_result
+    // qualify. Each entry carries its next hop so the FA leg resolves a
+    // gateway (RFC 3101 §2.5 step (3), the §16.4 (c) form).
+    let covering: Vec<(Prefix, u64, Option<IpAddr>)> = spf_result
         .stub_routes
         .iter()
         .chain(spf_result.transit_routes.iter())
-        .map(|r| (r.prefix, r.metric))
+        .map(|r| (r.prefix, r.metric, r.next_hop.first().copied()))
         .collect();
 
     let mut best: BTreeMap<Prefix, ExternalRoute> = BTreeMap::new();
@@ -249,20 +250,34 @@ pub fn nssa_routes(lsdb: &Lsdb, spf_result: &SpfResult, opts: NssaCalcOpts) -> V
             continue;
         }
 
-        // Internal leg (§2.5 step (3)).
-        let internal_cost = if body.forwarding_addr != 0 {
-            let Some((_, cost)) = longest_covering(&covering, fa_prefix(body.forwarding_addr))
+        // Internal leg (§2.5 step (3)). The next hop follows the same
+        // resolution the type-5 path uses: the covering route's first
+        // hop toward the forwarding address (the FA itself when the
+        // covering route is connected), else the ASBR's first hop
+        // within the NSSA.
+        let (internal_cost, next_hop) = if body.forwarding_addr != 0 {
+            let Some((_, cost, covering_nh)) =
+                longest_covering_nh(&covering, fa_prefix(body.forwarding_addr))
             else {
                 continue; // forwarding address not intra-area reachable in the NSSA
             };
-            cost
+            (
+                cost,
+                covering_nh.or(Some(IpAddr::V4(body.forwarding_addr.to_be_bytes()))),
+            )
         } else {
             match spf_result
                 .vertices
                 .get(&VertexId::Router(key.advertising_router))
             {
                 // The ASBR must be reachable over the NSSA itself.
-                Some(&dist) => dist,
+                Some(&dist) => (
+                    dist,
+                    spf_result
+                        .next_hops
+                        .get(&VertexId::Router(key.advertising_router))
+                        .and_then(|v| v.first().copied()),
+                ),
                 None => continue,
             }
         };
@@ -280,6 +295,7 @@ pub fn nssa_routes(lsdb: &Lsdb, spf_result: &SpfResult, opts: NssaCalcOpts) -> V
             asbr: key.advertising_router,
             border_router: None,
             forwarding_addr: body.forwarding_addr,
+            next_hop,
             // RFC 3101 §2.3: the 32-bit external route tag carried in
             // the type-7 LSA body (the body is byte-identical to the
             // type-5 body, RFC 3101 Appendix A). The v2 LSA body
