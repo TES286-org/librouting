@@ -48,6 +48,59 @@ report a silent `ok re-evaluated=0` for a handle that does not exist.
 `./daemon.lr` or `/etc/lr-daemon/daemon.lr`, then the compiled
 default — a config-driven install needs no flag on either end.
 
+### Fixed — the reactor's final flush leaves the reactor thread
+(issue #101)
+
+A BGP session teardown ends with a bounded blocking flush: the stream
+switches back to blocking and the final NOTIFICATION (RFC 4486 §4.1
+Cease on the shutdown and reload paths) drains to the peer through a
+500 ms write timeout, because a non-blocking write would drop the
+bytes the moment the peer's send buffer fills. That wait ran on the
+one reactor thread that drives every session: a peer that stopped
+reading parked each of its closes for the full timeout, N such peers
+serialised N × 500 ms of KEEPALIVEs, BFD polls and accepts behind
+writes nobody was reading, and a seven-peer shutdown overran the 3 s
+grace window the main thread waits for the live-session counter. The
+flush now runs on a detached short-lived thread that owns the socket
+and the completion callback — mass closes finish within one timeout
+in parallel, the reactor forgets the slot immediately, and the grace
+window still sees every counter released. A thread that cannot be
+spawned falls back to the same inline bounded flush as before, with
+the degradation in the log; a teardown whose queue is empty still
+closes inline, because nothing in that path can block.
+
+### Fixed — a drain that cannot spawn its worker says so (issue #101)
+
+`shutdown drain` flipped the controller to `Draining` and set the
+drop-all gate before looking at the worker spawn, and a failed spawn
+(under RLIMIT_NPROC or memory pressure) was discarded with `.ok()`:
+the daemon then dropped every inbound UPDATE behind a state no worker
+would ever finish, `begin_drain` still reported success, and nothing
+appeared in the log. The spawn result is now checked: a failure
+reverts the controller to `Running` with the gate clear, returns
+`false` to the caller, and logs the reason — the daemon keeps
+forwarding and a later attempt can succeed.
+
+The `shutdown drain` reply gains the matching arm: the old two-arm
+reply would have said `drain already in progress (state=running)` for
+the reverted controller, sending an operator to wait on a drain that
+never began. It now answers `drain failed to start (state=running);
+the drain worker could not be spawned — see the daemon log and
+retry`, in both the Unix and the Windows transport.
+
+### Fixed — event-bus drops reach the daemon log (issue #101)
+
+The event bus drops an event when a subscriber's queue is full and
+counts it in `dropped_total`, but the counter was only readable
+through the metrics endpoint — an operator without a scraper never
+learned that the kernel-mirror thread had stalled on kernel I/O long
+enough to lose events, and the kernel FIB quietly diverged from the
+Loc-RIB until the next change for the affected prefixes happened to
+land. The ticker now watches the counter: the first new drop logs a
+warning naming the counts and the consequence, and sustained drops
+repeat at most every 30 s. `lr_event_bus_dropped_total` keeps its
+meaning on the metrics surface.
+
 ### Fixed — the doc pages stop claiming what the code replaced (issue
 #101)
 

@@ -152,6 +152,24 @@ router tears the BGP session down immediately; the BGP FSM does not
 wait for its own hold time. `daemon_bfd.rs` owns the `BfdSession` and
 signals the BGP peer thread.
 
+### Session teardown
+
+`bgp_reactor.rs` ends every session through one teardown path:
+classify the end, drain the router's last bytes for the session, then
+flush the queue to the peer before the socket closes. The flush is
+blocking with a 500 ms write timeout, because a non-blocking write
+would drop the final NOTIFICATION (RFC 4486 §4.1 Cease on the
+shutdown and reload paths) the moment the peer's send buffer fills. A
+teardown with a non-empty queue flushes on a detached thread that
+owns the socket and the completion callback: a peer that stopped
+reading parks one short-lived thread for one timeout instead of
+parking the reactor, and N such peers at shutdown finish within one
+timeout instead of N × 500 ms. The 3 s grace window the main thread
+waits on (`daemon_bgp.rs`) waits for those completion callbacks, so
+the peer receives its Cease before the process exits. A teardown
+whose queue is empty — no parked partial write, nothing left in the
+drain — closes inline, because nothing in it can block.
+
 ### BMP mirroring
 
 `spawn_bmp_sender` connects to the `--bmp-target` station and runs a
@@ -180,7 +198,12 @@ compile and the kernel-table half simply has no work to do. The
 runtime API's route dumps and the metrics endpoint's RIB counters read
 through the shared Loc-RIB handle (`DefaultRouter::rib_handle`,
 per-family shard locks) instead of the router's `RwLock` — an API
-client dumping routes never waits behind the writer's tick.
+client dumping routes never waits behind the writer's tick. The
+ticker also watches the bus's drop counter (`dropped_total`): the
+first new drop logs a warning that a subscriber is not keeping up and
+the kernel FIB may hold stale rows, and sustained drops repeat that
+line at most once every 30 s — the drop stays visible to an operator
+who has not pointed a scraper at the metrics endpoint.
 
 ## The management listeners
 

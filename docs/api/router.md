@@ -182,7 +182,10 @@ The contract:
   guarantees every accepted event was applied.
 - `dropped_total` counts publishes that dropped on at least one
   subscriber; a non-zero rate means a consumer is stuck.
-  `published_total` counts every publish call.
+  `published_total` counts every publish call. The daemon's ticker
+  logs a rise in `dropped_total` at a bounded rate, so a stuck
+  subscriber is visible without a metrics scraper — see
+  [`../lr-cli-internals.md`](../lr-cli-internals.md).
 
 Each subscriber's queue is a lock-free MPMC ring
 (`lr_router::event_bus::ring`): the publisher walks the subscriber

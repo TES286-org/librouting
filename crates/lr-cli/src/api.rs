@@ -1018,6 +1018,19 @@ mod imp {
                                     "drain started (state=draining); \
                                      use `shutdown status` to poll"
                                 );
+                            } else if ctrl.state() == crate::shutdown::DrainState::Running {
+                                // begin_drain reported failure while the
+                                // controller is back in Running: the worker
+                                // thread could not be spawned (the revert
+                                // logged the reason). "already in
+                                // progress" would be false here, and the
+                                // operator should retry, not wait.
+                                let _ = writeln!(
+                                    out,
+                                    "drain failed to start (state=running); \
+                                     the drain worker could not be spawned — \
+                                     see the daemon log and retry"
+                                );
                             } else {
                                 let _ = writeln!(
                                     out,

@@ -193,6 +193,11 @@ pub(crate) fn spawn_ticker(
         .spawn(move || {
             let bgp_ls_slot = bgp_ls_slot;
             let start = WallClock::now();
+            // The publisher's own view of its subscribers' health: the
+            // drop counter only moves when a subscriber's queue was
+            // full, and this watcher turns that into the log line an
+            // operator reads before any scraper is configured.
+            let mut drop_watcher = EventBusDropWatcher::new();
             loop {
                 let shutting_down = !rt.running.load(Ordering::Relaxed);
                 if shutting_down && live.load(Ordering::Relaxed) == 0 {
@@ -222,6 +227,11 @@ pub(crate) fn spawn_ticker(
                     events
                 };
                 publish_and_log(&rt.event_bus, events);
+                drop_watcher.observe(
+                    rt.event_bus.dropped_total(),
+                    rt.event_bus.published_total(),
+                    WallClock::now(),
+                );
                 if shutting_down {
                     // Bounded shutdown cadence: the main thread exits the
                     // process after its grace period regardless.
@@ -261,6 +271,84 @@ pub(crate) fn publish_and_log(bus: &lr_router::event_bus::EventBus, events: Vec<
     for ev in events {
         log_event(&ev);
         bus.publish(ev);
+    }
+}
+
+/// Minimum wall time between two event-bus drop logs while drops
+/// continue. A stuck subscriber drops on every publish, so an
+/// unlatched log line would repeat once per 50 ms ticker pass.
+const BUS_DROP_LOG_INTERVAL: Duration = Duration::from_secs(30);
+
+/// Turn the event bus's drop counter into a rate-limited log line.
+///
+/// `EventBus::publish` drops an event on a subscriber whose queue is
+/// full and counts it in `dropped_total`, but nothing ever reads
+/// that counter back unless a metrics scraper happens to be pointed
+/// at the daemon. The daemon's one subscriber is the kernel-mirror
+/// thread, so a rising counter means kernel route I/O stalled the
+/// mirror long enough to lose events — the FIB the kernel holds
+/// diverges from the Loc-RIB until the next change for the affected
+/// prefixes lands. That is an operator-visible failure mode, and the
+/// log is where an operator looks before configuring a scraper.
+///
+/// The watcher remembers the last count it saw and the last time it
+/// spoke: the first drop logs immediately, sustained drops speak at
+/// most once per [`BUS_DROP_LOG_INTERVAL`], and a counter that holds
+/// steady stays silent. `observe` takes the counters (and the clock)
+/// as arguments so the tests can drive the cadence without sleeping.
+pub(crate) struct EventBusDropWatcher {
+    last_seen: u64,
+    last_log: Option<WallClock>,
+}
+
+impl EventBusDropWatcher {
+    pub(crate) fn new() -> Self {
+        Self {
+            last_seen: 0,
+            last_log: None,
+        }
+    }
+
+    /// Compare `dropped_total` against the last observed value and
+    /// log a warning when new drops appeared. `published_total`
+    /// rides along for context (a drop rate is meaningless without
+    /// the publish rate). Returns `true` when a line was logged.
+    pub(crate) fn observe(
+        &mut self,
+        dropped_total: u64,
+        published_total: u64,
+        now: WallClock,
+    ) -> bool {
+        if dropped_total == 0 || dropped_total == self.last_seen {
+            return false;
+        }
+        if let Some(last_log) = self.last_log {
+            if now.duration_since(last_log) < BUS_DROP_LOG_INTERVAL {
+                // Drops continue but the log already spoke: track the
+                // count and stay quiet. The next line comes either
+                // after the interval or never, if the subscriber
+                // caught up.
+                self.last_seen = dropped_total;
+                return false;
+            }
+        }
+        self.last_seen = dropped_total;
+        self.last_log = Some(now);
+        log_warn!(
+            crate::Component::Daemon,
+            "event bus dropped {} publish(es) ({} published so far); a \
+             subscriber is not keeping up — the kernel FIB mirror may hold \
+             stale rows until it catches up",
+            dropped_total,
+            published_total
+        );
+        true
+    }
+}
+
+impl Default for EventBusDropWatcher {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -1005,5 +1093,56 @@ impl KernelMirror {
                 _ => {}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The watcher speaks on the first drop, stays quiet while drops
+    /// continue inside the interval, and speaks again once the
+    /// interval has passed — so a stuck subscriber is visible without
+    /// one log line per 50 ms ticker pass. The cadence is driven
+    /// through the injected clock, so the test never sleeps.
+    #[test]
+    fn drop_watcher_logs_the_first_drop_then_rate_limits() {
+        let mut w = EventBusDropWatcher::new();
+        let t0 = WallClock::now();
+
+        // A healthy bus never logs.
+        assert!(!w.observe(0, 10, t0), "no drops, no line");
+        // The first drop speaks immediately.
+        assert!(w.observe(1, 11, t0), "the first drop logs");
+        // Sustained drops inside the interval stay quiet but the
+        // count keeps tracking.
+        assert!(
+            !w.observe(3, 15, t0 + Duration::from_millis(50)),
+            "sustained drops are rate-limited"
+        );
+        // The next rise after the interval speaks again.
+        assert!(
+            w.observe(4, 40, t0 + BUS_DROP_LOG_INTERVAL + Duration::from_millis(1)),
+            "a new line is due after the interval"
+        );
+    }
+
+    /// A counter that holds steady means the subscriber caught up: no
+    /// line, no matter how much time passes. The interval gates a
+    /// *change*, not the total count.
+    #[test]
+    fn drop_watcher_stays_silent_while_the_counter_holds() {
+        let mut w = EventBusDropWatcher::new();
+        let t0 = WallClock::now();
+
+        assert!(w.observe(2, 5, t0), "the drop is logged once");
+        assert!(
+            !w.observe(2, 6, t0 + BUS_DROP_LOG_INTERVAL * 2),
+            "the steady counter is not a new drop"
+        );
+        assert!(
+            w.observe(3, 7, t0 + BUS_DROP_LOG_INTERVAL * 3),
+            "a later rise speaks again after the interval"
+        );
     }
 }

@@ -1320,9 +1320,29 @@ fn sweep(
 /// is full (exactly the partial-write-park condition the rest of the
 /// reactor is built around), which would silently drop the RFC 4486
 /// §4.1 Cease NOTIFICATION the peer needs for its retention window.
-/// The blocking flush with a timeout bounds the wait so a
-/// non-reading peer cannot stall the reactor's teardown path. The
-/// completion callback runs last, off the router lock.
+///
+/// An empty queue is the common close: the socket shutdown costs no
+/// blocking syscall, so the completion runs inline. A parked queue is
+/// the one part of the teardown that can block — a non-reading peer
+/// parks the flush for the whole [`FINAL_FLUSH_WRITE_TIMEOUT`] — so
+/// that flush runs on a detached short-lived thread that owns the
+/// socket and the completion, and the reactor moves to the next
+/// session instead of serialising every KEEPALIVE, BFD poll and
+/// accept behind N × [`FINAL_FLUSH_WRITE_TIMEOUT`] worth of writes to
+/// peers that are not reading. A thread that cannot be spawned
+/// (RLIMIT_NPROC, memory pressure) falls back to the inline flush,
+/// keeping the single-session bound the write timeout already
+/// guarantees. The completion callback runs last, off the router
+/// lock, on whichever thread did the flush.
+///
+/// Returns the drainer's join handle when the flush was offloaded:
+/// the reactor drops the handle (the thread runs detached — the
+/// event loop must move on, and the daemon's shutdown grace waits on
+/// the completion callbacks the drainer fires), while tests join it
+/// so no thread outlives the test that spawned it — the coverage
+/// leg runs the binaries under a tracer, and a thread blocked in
+/// its final flush at process exit keeps the traced process from
+/// reporting a clean exit. `None` for the inline paths.
 fn teardown(
     slots: &mut [Option<Slot>],
     free: &mut Vec<usize>,
@@ -1330,10 +1350,8 @@ fn teardown(
     router: &Arc<RwLock<DefaultRouter>>,
     index: usize,
     reason: SessionEnd,
-) {
-    let Some(mut slot) = slots[index].take() else {
-        return;
-    };
+) -> Option<thread::JoinHandle<()>> {
+    let mut slot = slots[index].take()?;
     free.push(index);
 
     // Final router pass: classify the close, drain the last bytes.
@@ -1377,27 +1395,88 @@ fn teardown(
     let _ = registry.deregister(&mut slot.stream);
 
     // Combine any previously-parked partial write with the fresh
-    // drain, then flush. Switch the stream back to blocking with a
-    // bounded write timeout so the final NOTIFICATION (RFC 4486 §4.1
-    // Cease on the shutdown path; a queued NOTIFICATION on an error
-    // path) actually reaches the peer. A non-blocking `write_all`
-    // would return `WouldBlock` the moment the send buffer is full —
-    // exactly the park condition the reactor's per-iteration path
-    // handles with WRITABLE interest — and the bytes would be lost
-    // with the slot. The blocking write with a timeout bounds the
-    // wait so a peer that is not reading cannot stall the reactor's
-    // teardown path.
+    // drain, then flush. The flush strategy splits on whether there
+    // is anything to flush at all.
     slot.enqueue(&out);
-    // Switch the stream back to blocking for the final flush so the
-    // NOTIFICATION reaches the peer. `MioTcpStream` does not expose
-    // `set_nonblocking` directly; `SockRef` borrows the underlying
-    // socket for the `setsockopt`.
+    if slot.pending_out.is_empty() {
+        // Nothing queued: no write can block, so the socket close and
+        // the completion stay on the reactor thread (the common close
+        // — every orderly end drains its NOTIFICATION in the
+        // non-blocking `flush` above, and a mid-UPDATE partial write
+        // that has since fully drained lands here too).
+        let _ = slot.stream.shutdown(std::net::Shutdown::Both);
+        drop(slot.stream);
+        if let Some(on_end) = slot.on_end.take() {
+            on_end(reason);
+        }
+        return None;
+    }
+
+    // A parked queue is the one part of the teardown that can block.
+    // The drainer thread receives the slot over a channel because
+    // `Builder::spawn` consumes its closure: had the closure captured
+    // the slot, a failed spawn would drop the slot — and the final
+    // NOTIFICATION with it — before the reactor could fall back to
+    // the inline flush. With the channel, the slot stays with the
+    // caller until the thread provably exists; the send below cannot
+    // fail (the receiver is alive inside the thread), and a failed
+    // spawn leaves the caller holding the slot for the fallback.
+    let (drain_tx, drain_rx) = mpsc::channel::<Slot>();
+    let drainer_reason = reason.clone();
+    let drainer = thread::Builder::new()
+        .name("lr-bgp-final-flush".into())
+        .spawn(move || {
+            let Ok(slot) = drain_rx.recv() else {
+                // The sender went away before handing the slot over —
+                // only a failed spawn (then this thread never ran) or
+                // a dropped reactor (then the socket goes with the
+                // slot) can reach here. Nothing to flush.
+                return;
+            };
+            final_flush(slot, drainer_reason);
+        });
+    match drainer {
+        Ok(handle) => {
+            // The thread exists; hand it the slot. The send cannot
+            // fail — the receiver lives inside the thread.
+            let _ = drain_tx.send(slot);
+            Some(handle)
+        }
+        Err(_) => {
+            // No thread could be created: degrade to the inline
+            // bounded flush rather than dropping the queue. This is
+            // the same single-session stall the write timeout has
+            // always bounded — just paid inline instead of
+            // off-thread, and logged so the degradation is
+            // observable.
+            log_warn!(
+                crate::Component::Bgp,
+                "session #{}: final-flush thread could not be spawned; \
+                 flushing {} queued byte(s) inline",
+                slot.handle.0,
+                slot.pending_out.len() - slot.pending_off
+            );
+            final_flush(slot, reason);
+            None
+        }
+    }
+}
+
+/// The blocking final flush one closing session owes its peer:
+/// switch the stream back to blocking (a non-blocking `write_all`
+/// would return `WouldBlock` the moment the send buffer is full and
+/// drop the bytes the slot was carrying), give the write a
+/// [`FINAL_FLUSH_WRITE_TIMEOUT`] cap so a peer that is not reading
+/// cannot hold the socket past it, then close and hand the session's
+/// end reason to the completion callback. `MioTcpStream` does not
+/// expose `set_nonblocking` directly; `SockRef` borrows the
+/// underlying socket for the `setsockopt`.
+fn final_flush(mut slot: Slot, reason: SessionEnd) {
     let _ = SockRef::from(&slot.stream).set_nonblocking(false);
     let _ = SockRef::from(&slot.stream).set_write_timeout(Some(FINAL_FLUSH_WRITE_TIMEOUT));
     let _ = slot.flush_blocking();
     let _ = slot.stream.shutdown(std::net::Shutdown::Both);
     drop(slot.stream);
-
     if let Some(on_end) = slot.on_end.take() {
         on_end(reason);
     }
@@ -1917,7 +1996,7 @@ mod tests {
         let mut free = Vec::new();
         let poll = Poll::new().unwrap();
         let registry = poll.registry();
-        teardown(
+        let inline = teardown(
             &mut slots,
             &mut free,
             registry,
@@ -1931,12 +2010,21 @@ mod tests {
             SessionEnd::BfdDown,
             "the completion carries the BFD close reason, not the generic Idle"
         );
+        assert!(
+            inline.is_none(),
+            "a session whose queue drained closes inline — no drainer"
+        );
     }
 
     /// The reclassification is keyed on the latch, not on the reason:
     /// a router-initiated close on a session whose FSM never tore down
     /// over BFD keeps the generic close. The BFD flag on the slot is
     /// inert on its own — the latch lives in the FSM.
+    ///
+    /// The teardown's final drain carries the session's queued OPEN
+    /// bytes, so the flush runs on the drainer thread and the
+    /// completion arrives asynchronously — `recv_timeout` is the
+    /// post-fix completion contract.
     #[test]
     fn teardown_keeps_the_generic_close_without_the_bfd_latch() {
         let router = Arc::new(RwLock::new(DefaultRouter::new()));
@@ -1966,6 +2054,176 @@ mod tests {
         let mut free = Vec::new();
         let poll = Poll::new().unwrap();
         let registry = poll.registry();
+        let drainer = teardown(
+            &mut slots,
+            &mut free,
+            registry,
+            &router,
+            0,
+            SessionEnd::ClosedByRouter,
+        )
+        .expect("the queued OPEN sends the flush to the drainer");
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5))
+                .expect("the drainer fires the completion"),
+            SessionEnd::ClosedByRouter,
+            "no BFD latch: the generic close reason stands"
+        );
+        drainer
+            .join()
+            .expect("the drainer finishes and does not outlive the test");
+    }
+
+    /// A slot whose queue is parked (the peer stopped reading
+    /// mid-UPDATE) is the one teardown shape that can block, so its
+    /// flush runs off the reactor thread: the teardown call returns
+    /// before the bounded flush has finished, and the completion
+    /// fires from the drainer thread once the write timeout expires.
+    /// A teardown that blocks inline for the full
+    /// [`FINAL_FLUSH_WRITE_TIMEOUT`] fails the elapsed assertion —
+    /// that is the defect this test pins.
+    #[test]
+    fn teardown_offloads_a_parked_flush_and_returns_promptly() {
+        let router = Arc::new(RwLock::new(DefaultRouter::new()));
+        let handle = bgp_session(&mut router.write().unwrap());
+        {
+            let mut r = router.write().unwrap();
+            r.start_session(handle).unwrap();
+            r.feed_input(handle, &[]).unwrap();
+        }
+        // The peer end stays alive but never reads, so the parked
+        // queue exceeds what the kernel will buffer on loopback and
+        // the drainer's first blocking write parks until the write
+        // timeout. 64 MiB is far above any platform's default
+        // send/receive buffer pair, autotuning included.
+        let (client, server) = loopback_pair();
+        server.set_nonblocking(true).unwrap();
+        let stream = MioTcpStream::from_std(server);
+        let (tx, rx) = std::sync::mpsc::channel::<SessionEnd>();
+        // Consume the queued OPEN so the parked queue is exactly the
+        // 64 MiB below — nothing else rides in the final drain.
+        let _ = router.write().unwrap().drain_output(handle);
+        let parked: Vec<u8> = vec![0u8; 64 * 1024 * 1024];
+        let mut slots = vec![Some(Slot {
+            stream,
+            handle,
+            bfd: None,
+            bfd_state_seen: None,
+            pending_out: parked,
+            pending_off: 0,
+            on_end: Some(Box::new(move |end| {
+                tx.send(end).unwrap();
+            })),
+        })];
+        let mut free = Vec::new();
+        let poll = Poll::new().unwrap();
+        let registry = poll.registry();
+        let started = Instant::now();
+        let drainer = teardown(
+            &mut slots,
+            &mut free,
+            registry,
+            &router,
+            0,
+            SessionEnd::ClosedByRouter,
+        )
+        .expect("a parked queue offloads its flush to a drainer");
+        let teardown_took = started.elapsed();
+        assert!(slots[0].is_none(), "the slot left the table");
+        assert!(
+            teardown_took < FINAL_FLUSH_WRITE_TIMEOUT,
+            "teardown returned in {:?} — the parked flush must leave \
+             the calling thread before the write timeout",
+            teardown_took
+        );
+        // The drainer is parked in its first blocking write over a
+        // 64 MiB queue with no reader: the completion cannot have
+        // fired yet. This is the structural off-thread claim — a
+        // synchronous flush would still be inside the write here.
+        assert!(
+            rx.try_recv().is_err(),
+            "the completion fires from the drainer thread, not from \
+             the teardown call"
+        );
+        // Join before reading the channel: the join waits out the
+        // write timeout and guarantees the drainer is gone before
+        // this test ends. No thread may outlive the test that spawned
+        // it — the coverage leg runs the binary under a tracer, and a
+        // thread blocked mid-flush at process exit keeps the traced
+        // binary from reporting a clean exit.
+        drainer
+            .join()
+            .expect("the drainer finishes its bounded flush and exits");
+        // The bounded flush timed out, the socket closed and the
+        // completion delivered the reason.
+        let end = rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the drainer completed and fired the callback");
+        assert_eq!(end, SessionEnd::ClosedByRouter);
+        // Keep the non-reading peer alive until the drainer is done,
+        // so the write truly parks instead of failing fast on a
+        // closed connection.
+        drop(client);
+    }
+
+    /// A slot whose queue is parked but whose peer *is* reading still
+    /// delivers every parked byte through the drainer thread, then
+    /// fires the completion — the off-thread flush must not lose the
+    /// queue the way a dropped socket would.
+    #[test]
+    fn teardown_delivers_a_parked_queue_to_a_reading_peer() {
+        let router = Arc::new(RwLock::new(DefaultRouter::new()));
+        let handle = bgp_session(&mut router.write().unwrap());
+        {
+            let mut r = router.write().unwrap();
+            r.start_session(handle).unwrap();
+            r.feed_input(handle, &[]).unwrap();
+        }
+        let (client, server) = loopback_pair();
+        server.set_nonblocking(true).unwrap();
+        let stream = MioTcpStream::from_std(server);
+        // Consume the queued OPEN so the parked queue — and the
+        // reader's expected stream below — is exactly the body.
+        let _ = router.write().unwrap().drain_output(handle);
+        let body: Vec<u8> = (0u8..=255).cycle().take(256 * 1024).collect::<Vec<u8>>();
+        let (tx, rx) = std::sync::mpsc::channel::<SessionEnd>();
+        let mut slots = vec![Some(Slot {
+            stream,
+            handle,
+            bfd: None,
+            bfd_state_seen: None,
+            pending_out: body.clone(),
+            pending_off: 0,
+            on_end: Some(Box::new(move |end| {
+                tx.send(end).unwrap();
+            })),
+        })];
+        let mut free = Vec::new();
+        let poll = Poll::new().unwrap();
+        let registry = poll.registry();
+
+        // The peer reads everything the drainer writes, on its own
+        // thread — a blocking reader cannot live in this thread while
+        // the assertions wait on the completion.
+        let expected = body.clone();
+        let reader = thread::Builder::new()
+            .name("test-parked-queue-reader".into())
+            .spawn(move || {
+                use std::io::Read;
+                let mut client = client;
+                let mut got = Vec::with_capacity(body.len());
+                let mut chunk = [0u8; 16384];
+                loop {
+                    match client.read(&mut chunk) {
+                        Ok(0) => break,
+                        Ok(n) => got.extend_from_slice(&chunk[..n]),
+                        Err(_) => break,
+                    }
+                }
+                got
+            })
+            .unwrap();
+
         teardown(
             &mut slots,
             &mut free,
@@ -1973,12 +2231,17 @@ mod tests {
             &router,
             0,
             SessionEnd::ClosedByRouter,
-        );
-        assert_eq!(
-            rx.try_recv().unwrap(),
-            SessionEnd::ClosedByRouter,
-            "no BFD latch: the generic close reason stands"
-        );
+        )
+        .expect("a parked queue offloads its flush to a drainer")
+        .join()
+        .expect("the drainer delivers the queue and exits");
+        assert!(slots[0].is_none(), "the slot left the table");
+        let end = rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the drainer flushes and fires the callback");
+        assert_eq!(end, SessionEnd::ClosedByRouter);
+        let got = reader.join().expect("reader thread joined");
+        assert_eq!(got, expected, "the peer received every parked byte");
     }
 
     /// Read one BGP message off a raw stream: the 19-byte header
