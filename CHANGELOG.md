@@ -48,6 +48,49 @@ report a silent `ok re-evaluated=0` for a handle that does not exist.
 `./daemon.lr` or `/etc/lr-daemon/daemon.lr`, then the compiled
 default — a config-driven install needs no flag on either end.
 
+### Fixed — the runtime API socket is owner-only from the bind on
+(issue #101)
+
+The Unix management socket took three shortcuts. The bind path
+unlinked whatever sat at the configured path — a second daemon
+replaced a live daemon's endpoint (stealing its socket
+mid-session), and a regular file that happened to sit at the path
+was clobbered. The socket was created with the default umask and
+only then chmod'ed to 0600, with the chmod's result ignored —
+between the two syscalls it answered connects as 0777&~umask, and a
+failed chmod left it that way forever. And a connection was
+authorized by reachability alone, while the commands behind the
+socket include `shutdown`, `reload` and `mrt <path>` (a file write
+as the daemon user) — on a host where the path is reachable across
+users, any local account could drive them.
+
+The bind now refuses a live endpoint (a connect that answers means
+a running daemon) and never unlinks a non-socket path; only a
+stale socket is replaced. The socket is bound under a per-process
+staging name in the same directory, its mode is chmod'ed to 0600
+with the result checked, and it is published onto the configured
+path with an atomic rename — the configured path never exists with
+a mode looser than 0600. (A umask dance would reach the same mode
+without a staging name, but the umask is process-global: in a
+threaded process a directory another thread creates inside the
+window inherits the tightened mask and loses its execute bit.) Every accepted connection
+passes a kernel-supplied peer-credential gate (`SO_PEERCRED` on
+Linux, `LOCAL_PEERCRED` on macOS and FreeBSD) against the socket
+file's owner uid, so the gate stays mode-independent and a daemon
+that bound its sockets as root before dropping privileges still
+serves the pre-drop owner.
+
+### Fixed — the FFI panic contract names both profiles (issue #101)
+
+The crate-level Safety prose and the `LR_ERR_PANIC` doc described
+only the catch_unwind path ("when one is caught... returns -4"). A
+release-built library never runs that path — the workspace's
+`[profile.release]` sets `panic = "abort"`, so a panic terminates
+the host process and `-4` never surfaces from a release artifact.
+`docs/ffi_design.md` §2 already carried the abort caveat; the two
+Rust-side contract statements now do too, so an embedder reading
+either one knows which behaviour their build has. The profile itself
+is unchanged: abort keeps the release binary off the unwind tables.
 ### Fixed — the eBGP egress strips the AIGP attribute (issue #101)
 
 RFC 7311 §3.3 defaults AIGP_SESSION to disabled on every eBGP session
