@@ -108,6 +108,16 @@ impl WithdrawTarget {
     }
 }
 
+/// Start the drain worker body on its own `lr-drain` thread,
+/// reporting whether the thread was created. [`ShutdownController`]
+/// treats `false` as "the drain never began" and reverts.
+fn spawn_drain_worker(body: Box<dyn FnOnce() + Send>) -> bool {
+    thread::Builder::new()
+        .name("lr-drain".into())
+        .spawn(body)
+        .is_ok()
+}
+
 /// Snapshot of the drain queue, used for both the worker's initial
 /// queue and the `shutdown status` API reply.
 fn snapshot_queue(router: &DefaultRouter) -> Vec<WithdrawTarget> {
@@ -233,11 +243,29 @@ impl ShutdownController {
     /// Returns `true` if the drain was started, `false` if the
     /// controller was already `Draining` or `Drained` (so a
     /// duplicate `shutdown drain` from the operator is a no-op, not
-    /// an error).
+    /// an error) or the worker thread could not be spawned
+    /// (RLIMIT_NPROC, memory pressure). A failed spawn reverts the
+    /// controller to `Running` with the gate clear and the failure in
+    /// the log, so the daemon keeps forwarding and a later attempt
+    /// can succeed, instead of dropping every inbound UPDATE behind a
+    /// state that never progresses.
     pub fn begin_drain(
         self: Arc<Self>,
         router: Arc<RwLock<DefaultRouter>>,
         running: Arc<AtomicBool>,
+    ) -> bool {
+        self.begin_drain_with(router, running, spawn_drain_worker)
+    }
+
+    /// `begin_drain` with the worker spawn as an injectable step, so
+    /// the revert contract can be tested without racing the real
+    /// thread limit. `spawn_worker` receives the worker body and
+    /// reports whether it started it.
+    fn begin_drain_with(
+        self: Arc<Self>,
+        router: Arc<RwLock<DefaultRouter>>,
+        running: Arc<AtomicBool>,
+        spawn_worker: fn(Box<dyn FnOnce() + Send>) -> bool,
     ) -> bool {
         if self
             .state
@@ -252,6 +280,24 @@ impl ShutdownController {
             return false;
         }
         self.gate.store(true, Ordering::Relaxed);
+        let ctrl = Arc::clone(&self);
+        if !spawn_worker(Box::new(move || ctrl.drain_worker(router, running))) {
+            // No worker is coming: revert the two flags the flip just
+            // wrote, so no inbound UPDATE keeps being dropped by a
+            // drain that will never run, and the state machine
+            // admits a retry. The operator hears why in the log.
+            self.gate.store(false, Ordering::Relaxed);
+            self.state.store(STATE_RUNNING, Ordering::Relaxed);
+            log_record(
+                Severity::Warn,
+                Component::Daemon,
+                format_args!(
+                    "graceful drain could not start: the worker thread could \
+                     not be spawned; the daemon keeps running"
+                ),
+            );
+            return false;
+        }
         log_record(
             Severity::Info,
             Component::Daemon,
@@ -260,11 +306,6 @@ impl ShutdownController {
                 self.rate_per_sec, self.max_wait
             ),
         );
-        let ctrl = Arc::clone(&self);
-        thread::Builder::new()
-            .name("lr-drain".into())
-            .spawn(move || ctrl.drain_worker(router, running))
-            .ok();
         true
     }
 
@@ -468,6 +509,51 @@ mod tests {
         }
         assert_eq!(ctrl.state(), DrainState::Drained);
         assert!(!running.load(Ordering::Relaxed));
+    }
+
+    /// A worker thread that cannot be spawned must not wedge the
+    /// controller. The flip and the gate were already committed
+    /// before the spawn, so a spawn failure (RLIMIT_NPROC, memory
+    /// pressure) left the daemon dropping every inbound UPDATE with
+    /// the state `Draining` forever — and `begin_drain` reported
+    /// success. The revert returns `false`, restores `Running`,
+    /// clears the gate, and admits a retry.
+    #[test]
+    fn begin_drain_reverts_when_the_worker_cannot_spawn() {
+        let ctrl = Arc::new(ShutdownController::new(1000, Duration::from_secs(5)));
+        let router: Arc<RwLock<DefaultRouter>> = Arc::new(RwLock::new(DefaultRouter::new()));
+        let running = Arc::new(AtomicBool::new(true));
+
+        // The spawn fails: no worker exists, and the controller must
+        // return every flag it flipped.
+        assert!(!Arc::clone(&ctrl).begin_drain_with(
+            Arc::clone(&router),
+            Arc::clone(&running),
+            |_| false,
+        ));
+        assert_eq!(
+            ctrl.state(),
+            DrainState::Running,
+            "the controller returned to Running"
+        );
+        assert!(
+            !ctrl.gate.load(Ordering::Relaxed),
+            "the drop-all gate is clear again"
+        );
+
+        // The reverted state admits a real drain on a retry.
+        assert!(Arc::clone(&ctrl).begin_drain(Arc::clone(&router), Arc::clone(&running)));
+        assert!(matches!(
+            ctrl.state(),
+            DrainState::Draining | DrainState::Drained
+        ));
+
+        // Wait for the worker so the test leaves no thread behind.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while ctrl.state() != DrainState::Drained && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(ctrl.state(), DrainState::Drained);
     }
 
     /// `abort` during drain flips the state back to Running and
