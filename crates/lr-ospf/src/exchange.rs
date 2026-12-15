@@ -47,6 +47,11 @@ pub const DD_MS: u8 = 0x01; // Master/Slave
 /// Fixed overhead of one LSA header.
 const LSA_HEADER_LEN: usize = 20;
 
+/// Fixed overhead of one LS-Request entry (RFC 2328 §A.3.4 /
+/// RFC 5340 §A.3.4 — both versions spell it the same 12 bytes:
+/// 2 reserved + 2 LS type + 4 Link State ID + 4 Advertising Router).
+const LS_REQUEST_ENTRY_LEN: usize = 12;
+
 /// v2 DBD overhead (RFC 2328 §A.3.1, §A.3.3): IPv4(20) + OSPFv2 header(24)
 /// plus DBD fixed body(8) = 52 bytes. This is the room a DBD packet consumes
 /// before any LSA header is appended.
@@ -149,7 +154,14 @@ pub struct DbExchange {
     their_more: bool,
     /// LSAs to request in Loading (§10.7 request list).
     lsr_queue: Vec<LsRequestEntry>,
-    /// Last LS-Request we sent (for retransmission).
+    /// The page of LS-Request entries currently in flight — the last
+    /// page `take_ls_request` (or the satisfaction-driven next-page arm
+    /// in `on_ls_update`) sent. `on_ls_update` compares it against the
+    /// queue to recognise a fully answered page and sends the next one
+    /// immediately (the FRR `ospf_check_nbr_loading` / BIRD
+    /// `lsrqi == SHEAD` rule); the retransmit path itself never replays
+    /// it — it rebuilds from the live queue head, which has already
+    /// dropped every answered entry.
     last_lsr: Option<LsRequestBody>,
     /// Last DBD sent, as (flags, sequence, headers) — the master
     /// retransmits until the slave echoes the sequence; the slave
@@ -527,7 +539,11 @@ impl DbExchange {
     /// Process one received LS-Update: the LSAs go to the caller for
     /// LSDB install/flooding, the request queue drops satisfied
     /// entries, and a direct LSAck acknowledges the receipt (§13.7 —
-    /// always acking is valid and keeps retransmitters quiet).
+    /// always acking is valid and keeps retransmitters quiet). The ack
+    /// is paged to the interface MTU like every other packet: a batch
+    /// larger than one page (an oversized or fed-through LSU) leaves
+    /// as several acks, never one that RFC 5340 §A.1 would drop whole
+    /// on the v3 wire.
     pub fn on_ls_update(&mut self, lsas: &[Lsa], neighbor: &mut OspfNeighbor) -> ExchangeStep {
         let mut step = ExchangeStep {
             lsas: lsas.to_vec(),
@@ -536,8 +552,10 @@ impl DbExchange {
         if self.phase == Phase::ExStart {
             // Not yet exchanging: still ack (harmless) and hand the
             // LSAs over — early flooding data is legal to process.
-            let ack = self.ls_ack_packet(lsas.iter().map(|l| l.header).collect());
-            step.outbound.push(ack);
+            self.push_paged_acks(
+                lsas.iter().map(|l| l.header).collect(),
+                &mut step,
+            );
             return step;
         }
         let mut satisfied = false;
@@ -550,13 +568,35 @@ impl DbExchange {
             });
             satisfied |= self.lsr_queue.len() != before;
         }
-        let ack = self.ls_ack_packet(lsas.iter().map(|l| l.header).collect());
-        step.outbound.push(ack);
+        self.push_paged_acks(
+            lsas.iter().map(|l| l.header).collect(),
+            &mut step,
+        );
         if satisfied && self.lsr_queue.is_empty() && self.phase == Phase::Loading {
             self.phase = Phase::Full;
             step.actions
                 .extend(neighbor.step(NeighborEvent::ExchangeDone)); // Loading → Full
             step.newly_full = true;
+        } else if self.phase == Phase::Loading
+            && !self.lsr_queue.is_empty()
+            && self
+                .last_lsr
+                .as_ref()
+                .is_some_and(|sent| !sent.entries.iter().any(|e| self.queue_still_requests(e)))
+        {
+            // The page in flight is fully answered and the queue still
+            // has entries: send the next page now instead of waiting
+            // for the next RxmtInterval — a large LSDB then pages at
+            // LSU-answer speed rather than one page per retransmit
+            // (FRR's `ospf_check_nbr_loading` zero-delay event and
+            // BIRD's `lsrqi == SHEAD` re-send are the same rule). The
+            // retransmit timer keeps its earlier stamp: a poll that
+            // fires early re-sends the head page once, which §C.3
+            // ("LS-Request packets are retransmitted until answered")
+            // permits.
+            let body = self.lsr_body_from_queue();
+            self.last_lsr = Some(body.clone());
+            step.outbound.push(self.ls_request_packet(body));
         }
         step
     }
@@ -599,17 +639,27 @@ impl DbExchange {
             && !self.lsr_queue.is_empty()
             && now_ms.saturating_sub(self.last_lsr_sent_ms) >= self.rxmt_interval_ms
         {
-            let body = self
-                .last_lsr
-                .clone()
-                .unwrap_or_else(|| self.lsr_body_from_queue());
+            // Rebuild from the live queue head rather than replaying a
+            // remembered packet: entries an LS-Update already satisfied
+            // have left the queue, so the retransmission asks for exactly
+            // the still-outstanding head page — the FRR
+            // `ospf_make_ls_req` / BIRD `ospf_send_lsreq` behaviour.
+            let body = self.lsr_body_from_queue();
             self.last_lsr_sent_ms = now_ms;
             out.push(self.ls_request_packet(body));
         }
         out
     }
 
-    /// Build the LS-Request packet for the current queue (Loading).
+    /// Build the LS-Request packet for the current queue head
+    /// (Loading). The packet carries at most one MTU-bounded page of
+    /// the queue — a larger LSR is silently dropped whole on the v3
+    /// wire (RFC 5340 §A.1 forbids IPv6 fragmentation) and breaks the
+    /// 16-bit packet length on v2 past 65535 bytes, so the queue
+    /// drains page by page: this sends the head page, the answers'
+    /// LS-Updates shrink the queue (`on_ls_update` sends the next
+    /// page the moment the in-flight one is fully answered), and the
+    /// poll loop retransmits the head at RxmtInterval until then.
     pub fn take_ls_request(&mut self, now_ms: u64) -> Option<OspfPacket> {
         if self.lsr_queue.is_empty() {
             return None;
@@ -772,9 +822,74 @@ impl DbExchange {
         step.outbound.push(pkt);
     }
 
+    /// The head page of the request list — every entry the MTU leaves
+    /// room for, starting at the oldest outstanding one. RFC 2328
+    /// §10.9 / RFC 5340 §A.5: the LS-Request packet must fit the
+    /// interface MTU; the budget uses the version-aware
+    /// `dd_overhead` (v2: 52, v3: 68 — IP + OSPF header + DBD body),
+    /// which over-subtracts the LSR's true overhead (IP + OSPF header
+    /// only) by the DBD body's 8/12 bytes — the same conservative
+    /// under-fill the LSU answer path documents. FRR's
+    /// `ospf_make_ls_req` and BIRD's `ospf_send_lsreq` page by the
+    /// same bound.
     fn lsr_body_from_queue(&self) -> LsRequestBody {
         LsRequestBody {
-            entries: self.lsr_queue.clone(),
+            entries: self
+                .lsr_queue
+                .iter()
+                .take(self.lsr_entries_per_page())
+                .cloned()
+                .collect(),
+        }
+    }
+
+    /// How many LS-Request entries one MTU-bounded page carries.
+    fn lsr_entries_per_page(&self) -> usize {
+        ((self.iface_mtu as usize)
+            .saturating_sub(self.dd_overhead)
+            / LS_REQUEST_ENTRY_LEN)
+            .max(1)
+    }
+
+    /// How many LSA headers one MTU-bounded LS-Ack packet carries —
+    /// the same conservative budget the LSR and LSU pages use.
+    fn ls_ack_headers_per_page(&self) -> usize {
+        ((self.iface_mtu as usize)
+            .saturating_sub(self.dd_overhead)
+            / LSA_HEADER_LEN)
+            .max(1)
+    }
+
+    /// Whether the request queue still holds `e` (an entry of a page
+    /// previously sent). Satisfied entries leave the queue through
+    /// `on_ls_update`'s retain.
+    fn queue_still_requests(&self, e: &LsRequestEntry) -> bool {
+        self.lsr_queue.iter().any(|q| {
+            q.ls_type == e.ls_type
+                && q.ls_id == e.ls_id
+                && q.adv_router == e.adv_router
+        })
+    }
+
+    /// Push one MTU-bounded LS-Ack per page of `headers` (§13.7).
+    /// A batch larger than one page leaves as several acks — a single
+    /// oversized ack would be dropped whole on the v3 wire (RFC 5340
+    /// §A.1) and re-requested forever.
+    fn push_paged_acks(&self, headers: Vec<LsaHeader>, step: &mut ExchangeStep) {
+        let per_page = self.ls_ack_headers_per_page();
+        if headers.is_empty() {
+            return;
+        }
+        let mut page: Vec<LsaHeader> = Vec::with_capacity(per_page);
+        for h in headers {
+            if page.len() == per_page {
+                step.outbound.push(self.ls_ack_packet(std::mem::take(&mut page)));
+                page.reserve(per_page.saturating_sub(page.len()));
+            }
+            page.push(h);
+        }
+        if !page.is_empty() {
+            step.outbound.push(self.ls_ack_packet(page));
         }
     }
 

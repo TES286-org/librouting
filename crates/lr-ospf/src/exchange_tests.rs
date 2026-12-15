@@ -1259,3 +1259,232 @@ fn body_ls_update(p: &OspfPacket) -> &Vec<Lsa> {
         other => panic!("expected LS-Update, got {other:?}"),
     }
 }
+
+// ----- MTU paging of the Loading-phase packets (RFC 2328 §10.9 /
+// RFC 5340 §A.1 / §A.5) -----
+
+/// A synthetic Router-LSA header — the exchange driver only reads
+/// `(ls_type, link_state_id, advertising_router)` when queueing
+/// requests and matching answers, so the body never needs to decode.
+fn header_i(i: u32) -> LsaHeader {
+    LsaHeader {
+        ls_age: 0,
+        options: 0x02,
+        ls_type: 1,
+        link_state_id: i,
+        advertising_router: THEM,
+        ls_sequence_number: 0x8000_0001,
+        ls_checksum: 0,
+        length: 20,
+    }
+}
+
+/// One LS-Request page at MTU 1500, v2: (1500 - 52) / 12 = 120
+/// entries. One LS-Ack page: (1500 - 52) / 20 = 72 headers.
+const LSR_PAGE: usize = (MTU as usize - DD_OVERHEAD_V2) / LS_REQUEST_ENTRY_LEN;
+const LSACK_PAGE: usize = (MTU as usize - DD_OVERHEAD_V2) / LSA_HEADER_LEN;
+
+/// Drive US (slave) into Loading with `total` queued requests by
+/// having the master's final DBD page describe `total` LSAs US does
+/// not hold. Returns the step that completed the exchange (its
+/// outbound carries the slave's final echo plus the first LSR page).
+fn slave_loading_with(total: usize) -> (DbExchange, OspfNeighbor, ExchangeStep) {
+    let our_lsdb = lsdb_with(US, &[]);
+    let their_lsdb = Lsdb::new();
+    let mut us = exchange(US, &our_lsdb);
+    let mut us_nbr = neighbor_at_exstart(US);
+    let mut them = exchange(THEM, &their_lsdb);
+    let mut them_nbr = neighbor_at_exstart(THEM);
+
+    let _us_init = us.initial_db_desc(US + 1, NOW);
+    let them_init = them.initial_db_desc(THEM + 1, NOW);
+    let step_us = us.on_db_desc(body_db_desc(&them_init), THEM, &our_lsdb, &mut us_nbr, NOW);
+    let answer = body_db_desc(&step_us.outbound[0]).clone();
+    let step_them = them.on_db_desc(&answer, US, &their_lsdb, &mut them_nbr, NOW);
+    let master_dd = body_db_desc(&step_them.outbound[0]).clone();
+
+    // The master's single page describes `total` LSAs at once — as if
+    // several MTU-bounded pages had been concatenated; the driver
+    // queues every header it does not hold.
+    let mut big_master_dd = master_dd.clone();
+    big_master_dd.lsa_headers = (0..total as u32).map(header_i).collect();
+    let step = us.on_db_desc(&big_master_dd, THEM, &our_lsdb, &mut us_nbr, NOW + 10);
+    assert_eq!(us.phase(), Phase::Loading);
+    assert_eq!(us.pending_requests(), total);
+    (us, us_nbr, step)
+}
+
+/// The LSAs whose headers a page carried, as `Lsa` values an
+/// LS-Update could deliver.
+fn lsas_for(page: &LsRequestBody) -> Vec<Lsa> {
+    page.entries
+        .iter()
+        .map(|e| Lsa {
+            header: LsaHeader {
+                ls_age: 0,
+                options: 0x02,
+                ls_type: e.ls_type,
+                link_state_id: e.ls_id,
+                advertising_router: e.adv_router,
+                ls_sequence_number: 0x8000_0001,
+                ls_checksum: 0,
+                length: 20,
+            },
+            body: Vec::new(),
+        })
+        .collect()
+}
+
+fn body_ack(p: &OspfPacket) -> &LsAckBody {
+    match &p.body {
+        OspfBody::LsAck(a) => a,
+        other => panic!("expected LS-Ack, got {other:?}"),
+    }
+}
+
+#[test]
+fn ls_request_pages_by_mtu_and_advances_as_answers_arrive() {
+    // 300 queued requests at MTU 1500 must leave as three pages of
+    // 120/120/60 entries — one LS-Request larger than the MTU would be
+    // dropped whole on the v3 wire (RFC 5340 §A.1) and overflow the
+    // 16-bit packet length on v2. The next page goes out the moment
+    // the in-flight one is fully answered (the FRR
+    // `ospf_check_nbr_loading` / BIRD `lsrqi == SHEAD` rule), not one
+    // page per RxmtInterval.
+    let total = 3 * LSR_PAGE - LSR_PAGE / 2; // 300
+    let (mut us, mut us_nbr, step) = slave_loading_with(total);
+
+    let first = step
+        .outbound
+        .iter()
+        .find(|p| p.header.kind == OspfPacketType::LinkStateRequest as u8)
+        .expect("the first LSR page leaves with the exchange completion");
+    let page1 = body_ls_request(first);
+    assert_eq!(page1.entries.len(), LSR_PAGE);
+
+    // Answering page 1 hands the next page back in the same step.
+    let step = us.on_ls_update(&lsas_for(page1), &mut us_nbr);
+    let next = step
+        .outbound
+        .iter()
+        .find(|p| p.header.kind == OspfPacketType::LinkStateRequest as u8)
+        .expect("the next page leaves as soon as the in-flight one is answered");
+    let page2 = body_ls_request(next);
+    assert_eq!(page2.entries.len(), LSR_PAGE);
+    assert_eq!(us.pending_requests(), total - LSR_PAGE);
+    assert_eq!(us.phase(), Phase::Loading);
+
+    // Page 2 answered → the last, short page.
+    let step = us.on_ls_update(&lsas_for(page2), &mut us_nbr);
+    let next = step
+        .outbound
+        .iter()
+        .find(|p| p.header.kind == OspfPacketType::LinkStateRequest as u8)
+        .expect("the third page follows page two");
+    let page3 = body_ls_request(next);
+    assert_eq!(page3.entries.len(), total - 2 * LSR_PAGE);
+
+    // The final answer empties the queue → Full.
+    let step = us.on_ls_update(&lsas_for(page3), &mut us_nbr);
+    assert_eq!(us.pending_requests(), 0);
+    assert_eq!(us.phase(), Phase::Full);
+    assert!(step.newly_full);
+    assert!(
+        !step
+            .outbound
+            .iter()
+            .any(|p| p.header.kind == OspfPacketType::LinkStateRequest as u8),
+        "an empty queue owes no further page"
+    );
+}
+
+#[test]
+fn ls_request_retransmission_rebuilds_from_the_live_head() {
+    // The retransmit arm re-sends the *outstanding* head page: the
+    // entries an LS-Update already answered have left the queue, so
+    // the retransmission asks for exactly those still missing — a
+    // replay of a remembered packet would re-request answered LSAs
+    // (FRR's `ospf_make_ls_req` / BIRD's `ospf_send_lsreq` rebuild
+    // from the live list for the same reason).
+    let total = LSR_PAGE + 30; // one full page plus a short tail
+    let (mut us, _us_nbr, step) = slave_loading_with(total);
+    let first = body_ls_request(
+        step.outbound
+            .iter()
+            .find(|p| p.header.kind == OspfPacketType::LinkStateRequest as u8)
+            .expect("the first LSR page"),
+    )
+    .clone();
+
+    // Answer the first ten entries of the page — a partial answer
+    // leaves the page in flight, so no next-page push happens; only
+    // the retransmit timer speaks.
+    let mut us_nbr = neighbor_at_exstart(US);
+    let partial: Vec<Lsa> = lsas_for(&first).into_iter().take(10).collect();
+    let step = us.on_ls_update(&partial, &mut us_nbr);
+    assert!(
+        !step
+            .outbound
+            .iter()
+            .any(|p| p.header.kind == OspfPacketType::LinkStateRequest as u8),
+        "a partially answered page is still in flight"
+    );
+    assert_eq!(us.pending_requests(), total - 10);
+
+    let retrans = us.poll(NOW + 10 + us.rxmt_interval_ms());
+    let page = retrans
+        .iter()
+        .find(|p| p.header.kind == OspfPacketType::LinkStateRequest as u8)
+        .expect("the poll retransmits the head page");
+    let body = body_ls_request(page);
+    assert_eq!(body.entries.len(), LSR_PAGE);
+    let answered: Vec<LsRequestEntry> = first.entries.into_iter().take(10).collect();
+    assert!(
+        !body
+            .entries
+            .iter()
+            .any(|e| answered.iter().any(|a| a.ls_id == e.ls_id && a.ls_type == e.ls_type
+                && a.adv_router == e.adv_router)),
+        "the retransmission drops the answered entries"
+    );
+    assert!(
+        body.entries.iter().any(|e| e.ls_id == answered.len() as u32),
+        "the page continues with the first unanswered entry"
+    );
+}
+
+#[test]
+fn ls_update_ack_pages_by_mtu() {
+    // A 200-LSA batch acknowledges as three MTU-bounded acks — one
+    // 200-header ack would never fit the wire (RFC 5340 §A.1 drops
+    // it whole on v3; v2 would fragment).
+    let total = 3 * LSACK_PAGE - 16; // 200
+    let (mut us, mut us_nbr, _step) = slave_loading_with(LSR_PAGE);
+    let batch: Vec<Lsa> = (0..total as u32)
+        .map(|i| Lsa {
+            header: header_i(i),
+            body: Vec::new(),
+        })
+        .collect();
+    let step = us.on_ls_update(&batch, &mut us_nbr);
+    let acks: Vec<&OspfPacket> = step
+        .outbound
+        .iter()
+        .filter(|p| p.header.kind == OspfPacketType::LinkStateAck as u8)
+        .collect();
+    assert_eq!(acks.len(), 3, "200 headers page as 72 + 72 + 56");
+    assert_eq!(body_ack(acks[0]).lsa_headers.len(), LSACK_PAGE);
+    assert_eq!(body_ack(acks[1]).lsa_headers.len(), LSACK_PAGE);
+    assert_eq!(
+        body_ack(acks[2]).lsa_headers.len(),
+        total - 2 * LSACK_PAGE
+    );
+    // Every header is acknowledged exactly once across the pages.
+    let mut seen: Vec<u32> = acks
+        .iter()
+        .flat_map(|p| body_ack(p).lsa_headers.iter().map(|h| h.link_state_id))
+        .collect();
+    seen.sort_unstable();
+    seen.dedup();
+    assert_eq!(seen.len(), total);
+}
