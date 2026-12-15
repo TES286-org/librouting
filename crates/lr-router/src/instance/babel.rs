@@ -78,8 +78,10 @@ pub(super) struct BabelRuntime {
     /// Selected neighbour per destination, used to keep the incumbent on a
     /// metric tie (BIRD `babel_select_route`).
     pub(super) selected: BTreeMap<RouteDest, IpAddr>,
-    /// Per-session streaming decoder (carryover must never leak between
-    /// different peers' transports).
+    /// Per-session packet decoder. Each feed is one UDP datagram and
+    /// decodes through `decode_datagram` (RFC 8966 §4: one packet per
+    /// datagram) — no state spans feeds, so one peer's partial bytes
+    /// can never leak into another datagram's decode.
     pub(super) codec: BabelCodec,
     /// Reception-side link-cost ramp (RFC 8966 §A.2.4): the RTT penalty
     /// bounds applied on top of the IHU-learned txcost when an Update's
