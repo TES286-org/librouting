@@ -578,16 +578,19 @@ impl DbExchange {
                 .as_ref()
                 .is_some_and(|sent| !sent.entries.iter().any(|e| self.queue_still_requests(e)))
         {
-            // The page in flight is fully answered and the queue still
-            // has entries: send the next page now instead of waiting
-            // for the next RxmtInterval — a large LSDB then pages at
+            // RFC 2328 §10.9: "When the neighbor responds to these
+            // requests with the proper Link State Update packet(s),
+            // the Link state request list is truncated and a new Link
+            // State Request packet is sent." The page in flight is
+            // fully answered and the queue still has entries, so that
+            // new packet goes out now — a large LSDB then pages at
             // LSU-answer speed rather than one page per retransmit
             // (FRR's `ospf_check_nbr_loading` zero-delay event and
             // BIRD's `lsrqi == SHEAD` re-send are the same rule). The
             // retransmit timer keeps its earlier stamp: a poll that
-            // fires early re-sends the head page once, which §C.3
-            // ("LS-Request packets are retransmitted until answered")
-            // permits.
+            // fires early re-sends the head page once, which §10.9's
+            // "at most one Link State Request packet outstanding"
+            // still permits.
             let body = self.lsr_body_from_queue();
             self.last_lsr = Some(body.clone());
             step.outbound.push(self.ls_request_packet(body));
@@ -633,11 +636,16 @@ impl DbExchange {
             && !self.lsr_queue.is_empty()
             && now_ms.saturating_sub(self.last_lsr_sent_ms) >= self.rxmt_interval_ms
         {
-            // Rebuild from the live queue head rather than replaying a
-            // remembered packet: entries an LS-Update already satisfied
-            // have left the queue, so the retransmission asks for exactly
-            // the still-outstanding head page — the FRR
-            // `ospf_make_ls_req` / BIRD `ospf_send_lsreq` behaviour.
+            // RFC 2328 §10.9: "LSAs on the Link state request list
+            // that have been requested, but not yet received, are
+            // packaged into Link State Request packets for
+            // retransmission at intervals of RxmtInterval." Rebuild
+            // from the live queue head rather than replaying a
+            // remembered packet: entries an LS-Update already
+            // satisfied have left the queue, so the retransmission
+            // asks for exactly the still-outstanding head page —
+            // what FRR's `ospf_make_ls_req` / BIRD's
+            // `ospf_send_lsreq` build.
             let body = self.lsr_body_from_queue();
             self.last_lsr_sent_ms = now_ms;
             out.push(self.ls_request_packet(body));

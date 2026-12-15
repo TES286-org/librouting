@@ -343,8 +343,9 @@ pub fn external_routes(lsdb: &Lsdb, spf_result: &SpfResult) -> Vec<ExternalRoute
     // §16.4 (c): forwarding-address validation needs the §16.1/§16.2
     // routing table — intra-area prefixes plus type-3 summary routes,
     // each entry carrying its next hop so the FA leg resolves a gateway
-    // (RFC 2328 §16.4 (c); FRR resolves the covering route's paths the
-    // same way in `ospf_ase_calculate_route_set`).
+    // (RFC 2328 §16.4 (c); FRR looks the forwarding address up in the
+    // routing table and takes the covering route's next hops the same
+    // way in `ospf_ase_calculate_route`).
     let mut covering: Vec<(Prefix, u64, Option<IpAddr>)> = spf_result
         .stub_routes
         .iter()

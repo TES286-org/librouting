@@ -573,7 +573,7 @@ fn external_forwarding_address_through_a_routed_covering_uses_its_gateway() {
     // covering route runs through R2, so the next hop is R2's
     // address (the covering route's gateway), not the FA itself:
     // an off-link FA is not an on-link neighbour the kernel could
-    // ARP for. This mirrors FRR's `ospf_ase_calculate_route_set`
+    // ARP for. This mirrors FRR's `ospf_ase_calculate_route`
     // resolution of the FA through its covering route.
     let mut lsdb = addressed_pair_lsdb();
     let asbr_link = crate::lsa::RouterLink {
