@@ -3474,13 +3474,17 @@ func (x *BgpLsTlvVec) Len() (uintptr, error) {
 	return uintptr(res), nil
 }
 
+// At returns a handle borrowed from the vec — GC does
+// not free the underlying handle and callers must not call Free
+// on it; the vec frees it.
 func (x *BgpLsTlvVec) At(index uintptr) (*BgpLsTlv, error) {
 	p := C.lr_bgp_ls_tlv_vec_at(x.ptr, C.uintptr_t(index))
 	if p == nil {
 		return nil, fmt.Errorf("lr_bgp_ls_tlv_vec_at: %s", LastError())
 	}
 	wrapped := &BgpLsTlv{ptr: p}
-	runtime.SetFinalizer(wrapped, (*BgpLsTlv).destroy)
+	// Borrowed from the C side — no finalizer here; the
+	// owner handle frees it. Do not call Free on the wrapper.
 	return wrapped, nil
 }
 
@@ -5480,13 +5484,17 @@ func (x *OspfExternalRouteV3Vec) Len() (uintptr, error) {
 	return uintptr(res), nil
 }
 
+// At returns a handle borrowed from the vec — GC does
+// not free the underlying handle and callers must not call Free
+// on it; the vec frees it.
 func (x *OspfExternalRouteV3Vec) At(index uintptr) (*OspfExternalRouteV3, error) {
 	p := C.lr_ospf_external_route_v3_vec_at(x.ptr, C.uintptr_t(index))
 	if p == nil {
 		return nil, fmt.Errorf("lr_ospf_external_route_v3_vec_at: %s", LastError())
 	}
 	wrapped := &OspfExternalRouteV3{ptr: p}
-	runtime.SetFinalizer(wrapped, (*OspfExternalRouteV3).destroy)
+	// Borrowed from the C side — no finalizer here; the
+	// owner handle frees it. Do not call Free on the wrapper.
 	return wrapped, nil
 }
 
@@ -5495,13 +5503,17 @@ func (x *OspfExternalRouteVec) Len() (uintptr, error) {
 	return uintptr(res), nil
 }
 
+// At returns a handle borrowed from the vec — GC does
+// not free the underlying handle and callers must not call Free
+// on it; the vec frees it.
 func (x *OspfExternalRouteVec) At(index uintptr) (*OspfExternalRoute, error) {
 	p := C.lr_ospf_external_route_vec_at(x.ptr, C.uintptr_t(index))
 	if p == nil {
 		return nil, fmt.Errorf("lr_ospf_external_route_vec_at: %s", LastError())
 	}
 	wrapped := &OspfExternalRoute{ptr: p}
-	runtime.SetFinalizer(wrapped, (*OspfExternalRoute).destroy)
+	// Borrowed from the C side — no finalizer here; the
+	// owner handle frees it. Do not call Free on the wrapper.
 	return wrapped, nil
 }
 
@@ -6407,13 +6419,17 @@ func (x *Policy) Name() (string, error) {
 	return C.GoString(cp), nil
 }
 
+// Chain returns a handle borrowed from the policy — GC does
+// not free the underlying handle and callers must not call Free
+// on it; the policy frees it.
 func (x *Policy) Chain() (*PolicyChain, error) {
 	p := C.lr_policy_chain(x.ptr)
 	if p == nil {
 		return nil, fmt.Errorf("lr_policy_chain: %s", LastError())
 	}
 	wrapped := &PolicyChain{ptr: p}
-	runtime.SetFinalizer(wrapped, (*PolicyChain).destroy)
+	// Borrowed from the C side — no finalizer here; the
+	// owner handle frees it. Do not call Free on the wrapper.
 	return wrapped, nil
 }
 
@@ -7290,16 +7306,6 @@ func (x *TcpAuth) NewAo(keys *C.lr_tcp_ao_key_t, keys_count uintptr, algorithm i
 func BestPathConfigNew(always_compare_med uint8, missing_med_as_infinity uint8, deterministic_router_id uint8, prefer_externals uint8, count_confed_in_path_len uint8, multipath uint32, multipath_relax uint8, graceful_shutdown_least_preferred uint8, compare_igp_metric uint8, prefer_next_hop_self uint8) (C.lr_best_path_config_t, error) {
 	res := C.lr_best_path_config_new(C.uint8_t(always_compare_med), C.uint8_t(missing_med_as_infinity), C.uint8_t(deterministic_router_id), C.uint8_t(prefer_externals), C.uint8_t(count_confed_in_path_len), C.uint32_t(multipath), C.uint8_t(multipath_relax), C.uint8_t(graceful_shutdown_least_preferred), C.uint8_t(compare_igp_metric), C.uint8_t(prefer_next_hop_self))
 	return res, nil
-}
-
-func BestPathSelect(routes *C.lr_route_t, count uintptr, cfg C.lr_best_path_config_t) (*Route, error) {
-	p := C.lr_best_path_select(routes, C.uintptr_t(count), cfg)
-	if p == nil {
-		return nil, fmt.Errorf("lr_best_path_select: %s", LastError())
-	}
-	wrapped := &Route{ptr: p}
-	runtime.SetFinalizer(wrapped, (*Route).destroy)
-	return wrapped, nil
 }
 
 func BestPathRank(routes *C.lr_route_t, count uintptr, cfg C.lr_best_path_config_t, out *C.lr_bytes_t) (int32, error) {

@@ -318,3 +318,175 @@ def test_safety_net_with_local_addr_detaches_the_receiver():
         sn.free()
     finally:
         sn.free()
+
+
+# ---------------------------------------------------------------------------
+# Borrowed returns
+# ---------------------------------------------------------------------------
+#
+# `lr_policy_chain` and `lr_best_path_select` return handles the C
+# side still owns — the ownership prose next to each entry point in
+# include/lr_ffi.h says "NOT owned — do not free it" / "a pointer into
+# `routes`, NOT a fresh allocation". The generated wrapper must wrap
+# these returns WITHOUT taking ownership: the RAII `__del__` would
+# otherwise free a handle the owner still holds, and the owner's own
+# free would release it a second time once the GC ran between the two.
+
+def test_policy_chain_returns_a_borrowed_wrapper():
+    name = ffi.new("char[]", b"borrowed-chain-test")
+    policy = gen.Policy.new(name)
+    try:
+        chain = policy.chain()
+        assert chain is not None
+        assert chain._owns is False, (
+            "the chain handle is borrowed from the policy — the "
+            "wrapper must not own it"
+        )
+        # free() is a no-op on a borrowed wrapper: the handle must
+        # survive it (the policy still owns the chain).
+        chain.free()
+        assert chain.ptr is not None and chain.ptr != ffi.NULL, (
+            "free() on a borrowed wrapper must not detach the handle"
+        )
+        assert chain.len() == 0
+    finally:
+        policy.free()
+
+
+def test_borrowed_policy_chain_survives_gc():
+    import gc
+
+    name = ffi.new("char[]", b"borrowed-chain-gc")
+    policy = gen.Policy.new(name)
+    try:
+        chain = policy.chain()
+        assert chain._owns is False
+        del chain
+        # Two collections: the first marks the unreachable wrapper,
+        # the second drains the finalizer queue it resurrects.
+        gc.collect()
+        gc.collect()
+        # The owner must still be alive and re-borrowable.
+        chain2 = policy.chain()
+        assert chain2 is not None and chain2._owns is False
+        assert chain2.len() == 0
+        del chain2
+    finally:
+        policy.free()
+
+
+def test_best_path_select_returns_the_callers_route():
+    import gc
+
+    from librouting import PROTO_BGP
+    from librouting.policy import Route
+
+    r1 = Route((bytes([192, 0, 2, 0]), 24), PROTO_BGP)
+    r1.set_local_pref(200)
+    r2 = Route((bytes([192, 0, 2, 0]), 24), PROTO_BGP)
+    r2.set_local_pref(100)
+    arr = ffi.new("lr_route_t[2]")
+    arr[0] = r1._ptr
+    arr[1] = r2._ptr
+    # The C ABI takes the config by value; cffi passes the deref.
+    cfg = ffi.new("lr_best_path_config_t*")
+
+    best = gen.best_path_select(arr, 2, cfg[0])
+    try:
+        assert isinstance(best, Route), (
+            f"best_path_select must wrap the handle in the "
+            f"hand-written Route, got {type(best)}"
+        )
+        assert best._owns is False, (
+            "the selected route is borrowed from the caller's array"
+        )
+        # The contract (include/lr_ffi.h): the return is a pointer
+        # into `routes`, NOT a fresh allocation.
+        assert best._ptr in (r1._ptr, r2._ptr)
+        # RFC 4271 §9.1.2.2 step (c)(1): LOCAL_PREF 200 beats 100.
+        assert best._ptr == r1._ptr
+        assert best.local_pref() == 200
+    finally:
+        del best
+    gc.collect()
+    gc.collect()
+    # The routes the caller still owns must stay readable.
+    assert r1.local_pref() == 200
+    assert r2.local_pref() == 100
+    r1.__del__()
+    r2.__del__()
+
+
+def test_bgp_decode_message_returns_a_working_wrapper():
+    import gc
+
+    import librouting
+
+    # A KEEPALIE-free OPEN: the generated wrapper hands back the
+    # hand-written BgpMessage and the module must import it.
+    wire = librouting.encode_open(65001, 180, "10.0.0.1")
+    msg = gen.bgp_decode_message(wire, len(wire))
+    assert isinstance(msg, librouting.BgpMessage)
+    assert msg.kind() == librouting.BGP_MSG_OPEN
+    assert msg.open_version() == 4
+    assert msg.open_hold_time() == 180
+    # The decoded message is a fresh allocation: the wrapper owns the
+    # handle and __del__ frees it exactly once.
+    msg.close()
+    msg.close()
+
+
+def test_babel_frame_array_at_returns_a_borrowed_frame():
+    import gc
+
+    from librouting import BabelCodec, BabelFrame, Tlv, tlv_type_from_u8
+    from librouting._ffi import get_lib
+
+    codec = BabelCodec.new()
+    try:
+        # An announcement-shaped frame (Router-Id + Update) so
+        # pack_frames yields at least one packed frame; PAD-only
+        # frames are dropped by the splitter.
+        frame = BabelFrame.empty()
+        rid_tlv = Tlv.new(tlv_type_from_u8(6), b"\x00\x00\x01\x02\x03\x04\x05\x06\x07\x08")
+        frame.push_tlv(rid_tlv)
+        rid_tlv.close()
+        upd_tlv = Tlv.new(
+            tlv_type_from_u8(8),
+            bytes([2, 0, 64, 0, 0x01, 0x2C, 0, 1, 0, 0xC0,
+                   0x20, 0x01, 0x0D, 0xB8, 0, 1]),
+        )
+        frame.push_tlv(upd_tlv)
+        upd_tlv.close()
+        arr = ffi.new("lr_babel_frame_array_t*")
+        rc = get_lib().lr_babel_codec_pack_frames(codec._c, frame._f, 1496, arr)
+        assert rc == 0
+        assert get_lib().lr_babel_frame_array_len(arr[0]) >= 1
+        array = gen.BabelFrameArray.__wrap__(arr[0])
+        try:
+            first = array.at(0)
+            # The frame element is borrowed from the array: the
+            # hand-written BabelFrame marks itself not-owned, so its
+            # close()/__del__ never frees the array's memory.
+            assert first._freed is True, (
+                "the element accessor returns a borrowed frame — the "
+                "wrapper must not own the handle"
+            )
+            assert first.tlv_count >= 1
+            # close() is a no-op on the borrowed wrapper: the handle
+            # must survive it (the array still owns the frame).
+            first.close()
+            assert first._f is not None
+            del first
+            gc.collect()
+            gc.collect()
+            # The array must still be readable after the borrowed
+            # wrapper was collected.
+            again = array.at(0)
+            assert again.tlv_count >= 1
+            del again
+        finally:
+            array.free()
+        frame.close()
+    finally:
+        codec.close()

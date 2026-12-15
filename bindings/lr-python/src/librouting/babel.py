@@ -228,6 +228,20 @@ class BabelFrame:
         self._freed = False if _owned else True
 
     @classmethod
+    def __wrap__(cls, f) -> "BabelFrame":
+        """Adopt an owned ``lr_babel_frame_t``: ``__del__`` frees it."""
+        return cls(f, _owned=True)
+
+    @classmethod
+    def __wrap_borrowed__(cls, f) -> "BabelFrame":
+        """Wrap a borrowed ``lr_babel_frame_t`` WITHOUT taking
+        ownership: ``__del__`` does not free it — the owner (the
+        frame array it came from) still holds the handle (see the
+        ownership prose next to ``lr_babel_frame_array_at`` in
+        ``include/lr_ffi.h``)."""
+        return cls(f, _owned=False)
+
+    @classmethod
     def empty(cls) -> "BabelFrame":
         return cls(get_lib().lr_babel_frame_new_empty())
 

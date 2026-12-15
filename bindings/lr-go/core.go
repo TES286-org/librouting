@@ -270,6 +270,38 @@ func BestPathCompare(a, b *Route, cfg BestPathConfig) (int, error) {
 	return int(rc), nil
 }
 
+// BestPathSelect runs the BGP best-path selection (RFC 4271 §9.1.2.2)
+// over the caller's routes and returns the winner.
+//
+// The returned Route is BORROWED — it is one of the caller's own route
+// handles from `routes`, not a copy (include/lr_ffi.h: "a pointer into
+// `routes`, NOT a fresh allocation — the caller must NOT free it
+// separately"). GC does not free the wrapper and callers must not call
+// Free on it; releasing the routes the caller passed (or letting their
+// finalizers run) is what frees it. A nil route aborts the selection
+// with an error, mirroring BestPathCompare's nil handling.
+func BestPathSelect(routes []*Route, cfg BestPathConfig) (*Route, error) {
+	if len(routes) == 0 {
+		return nil, fmt.Errorf("BestPathSelect: no routes")
+	}
+	for i, r := range routes {
+		if r == nil {
+			return nil, fmt.Errorf("BestPathSelect: nil route at index %d", i)
+		}
+	}
+	arr := make([]C.lr_route_t, len(routes))
+	for i, r := range routes {
+		arr[i] = r.ptr
+	}
+	p := C.lr_best_path_select(&arr[0], C.uintptr_t(len(routes)), bestPathConfigToC(cfg))
+	if p == nil {
+		return nil, fmt.Errorf("lr_best_path_select: %s", LastError())
+	}
+	// No runtime finalizer: the handle is borrowed from `routes` —
+	// one of the caller's own Route handles owns the memory.
+	return &Route{ptr: p}, nil
+}
+
 // ---------------------------------------------------------------------------
 // BGP capabilities (RFC 5492)
 // ---------------------------------------------------------------------------
