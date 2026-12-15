@@ -4331,7 +4331,9 @@ impl DefaultRouter {
         // the snapshot, so a pipe-installed copy that is missing here
         // is withdrawn and never re-added — the aggregate a static
         // blackhole backs would vanish from the peer on every
-        // ROUTE-REFRESH.
+        // ROUTE-REFRESH. A single-path peer receives one route per
+        // prefix, so the copy rides along only when the Loc-RIB
+        // contributed no BGP path for it (the static-aggregate case).
         for copy in self.redistributed_bgp.values() {
             if copy.key.family != family
                 || self.summary_only_suppresses(&copy.key)
@@ -4340,6 +4342,10 @@ impl DefaultRouter {
                 || snapshot
                     .iter()
                     .any(|set| set.iter().any(|r| Self::same_export_path(r, copy)))
+                || (!add_path_tx
+                    && snapshot
+                        .iter()
+                        .any(|set| set.iter().any(|r| r.key == copy.key)))
             {
                 continue;
             }
