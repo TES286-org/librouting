@@ -3,8 +3,11 @@
 RFC 9234 puts the business relationship on the wire. The OPEN carries
 the role capability, and egress stamps customer-bound routes with the
 Only-to-the-Customer (OTC) attribute so a downstream provider can reject
-a route leak without trusting the sender's AS_PATH. This page shows the
-`otc_role` field an embedder sets and the helpers the library exposes.
+a route leak without trusting the sender's AS_PATH. The daemon carries
+the same knob — per-peer `bgp_role` with the router-wide `[bgp] bgp_role`
+default (see [`lr-daemon-reference.md`](../lr-daemon-reference.md)) —
+and this page shows the `otc_role` field an embedder sets plus the
+helpers the library exposes.
 
 ## Topology
 

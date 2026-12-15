@@ -75,7 +75,10 @@ ospf {
 ```
 
 Both sides need `--install-kernel-routes` for the kernel mirror. The
-equivalent CLI:
+SRv6 side of that mirror is Linux-only — the locator routes install
+over Linux `seg6` / `seg6local`; on the other platforms the plain
+route mirror exists but the SRv6 family does not (see
+[`OS-INTEGRATION.md`](../OS-INTEGRATION.md)). The equivalent CLI:
 
 ```sh
 lr-daemon --protocol ospf --ospf-version v3 --router-id 10.0.0.1 \

@@ -48,6 +48,22 @@ report a silent `ok re-evaluated=0` for a handle that does not exist.
 `./daemon.lr` or `/etc/lr-daemon/daemon.lr`, then the compiled
 default — a config-driven install needs no flag on either end.
 
+### Fixed — the doc pages stop claiming what the code replaced (issue
+#101)
+
+Five doc/code mismatches, each checked against the current source
+before the page moved: `bgp_route_reflector.md` said the daemon had
+no knob while `route_reflector_client` and `[bgp]
+route_reflector_cluster_id` exist; `first_deployment.md` described
+the removed TOML deprecation window (the dialect is refused with the
+migration-command error) and claimed filter bodies need a restart
+(policy recompiles and swaps in place on reload); the STATUS.md
+per-peer row pointed GTSM at `lr-bgp::peer` (it lives in
+`lr-osroute::gtsm`, one row down); `ospfv3_srv6.md` did not say the
+SRv6 kernel mirror is Linux-only (`seg6` / `seg6local`); and
+`bgp_roles_otc.md` never mentioned the daemon's `bgp_role` keys an
+operator configuring roles actually needs.
+
 ### Fixed — the FSM Error NOTIFICATION names its state (issue #101)
 
 RFC 4271 §4.5 defines three Finite State Machine Error subcodes — 1
