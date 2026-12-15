@@ -340,6 +340,60 @@ fn add_roa_entry_installs_into_router_roa_store() {
     unsafe { unbox_router(r) };
 }
 
+/// Regression: `lr_router_add_roa_entry` accepted any `prefix_len`
+/// and the store's trie lookup silently truncated it to the family
+/// width (a v4 `prefix_len` of 200 landed as a /32 ROA) — the
+/// address authorized a different prefix than the caller asked for,
+/// with no error and no `config check`-style signal. The documented
+/// range (include/lr_ffi.h: 0..=32 for v4, 0..=128 for v6) must be
+/// enforced at the boundary, like the sibling
+/// `lr_roa_store_replace_static` entry point already does.
+#[test]
+fn add_roa_entry_rejects_prefix_len_past_the_family_width() {
+    let r = lr_router_new();
+    let prefix_v4 = [203u8, 0, 113, 0];
+    let prefix_v6 = [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+
+    // v4: 33 is one past the family width.
+    assert_eq!(
+        unsafe { lr_router_add_roa_entry(r, prefix_v4.as_ptr(), std::ptr::null(), 33, 0, 65001) },
+        -3
+    );
+    // v6: 129 is one past the family width.
+    assert_eq!(
+        unsafe { lr_router_add_roa_entry(r, std::ptr::null(), prefix_v6.as_ptr(), 129, 0, 65001) },
+        -3
+    );
+    // The rejected entries must not land: the store stays empty.
+    unsafe {
+        let boxed: &std::sync::Mutex<lr_router::DefaultRouter> =
+            &*(r as *const std::sync::Mutex<lr_router::DefaultRouter>);
+        let g = boxed.lock().unwrap();
+        assert_eq!(
+            g.roa_store().len(),
+            0,
+            "a rejected prefix_len must not land on the ROA store"
+        );
+    }
+
+    // The family-edge lengths are the boundary and must still land.
+    assert_eq!(
+        unsafe { lr_router_add_roa_entry(r, prefix_v4.as_ptr(), std::ptr::null(), 32, 0, 65001) },
+        0
+    );
+    assert_eq!(
+        unsafe { lr_router_add_roa_entry(r, std::ptr::null(), prefix_v6.as_ptr(), 128, 0, 65001) },
+        0
+    );
+    unsafe {
+        let boxed: &std::sync::Mutex<lr_router::DefaultRouter> =
+            &*(r as *const std::sync::Mutex<lr_router::DefaultRouter>);
+        let g = boxed.lock().unwrap();
+        assert_eq!(g.roa_store().len(), 2);
+    }
+    unsafe { unbox_router(r) };
+}
+
 /// Regression: `lr_router_set_roa_validate` previously did
 /// `let _ = enable; 0` — a silent no-op that never installed the
 /// RFC 6811 §2 import hook. Verify the toggle now actually installs

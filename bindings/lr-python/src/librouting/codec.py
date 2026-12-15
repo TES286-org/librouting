@@ -243,6 +243,11 @@ class BgpMessage:
             self._handle = None
 
     @classmethod
+    def __wrap__(cls, handle) -> "BgpMessage":
+        """Adopt an owned ``lr_bgp_message_t``: ``__del__`` frees it."""
+        return cls(handle)
+
+    @classmethod
     def decode(cls, data: bytes) -> "BgpMessage":
         """Decode one BGP message from ``data`` and return an owned
         handle. Raises :class:`LrError` on a decode failure (the

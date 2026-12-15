@@ -57,6 +57,24 @@ CONSUMED_LATER_PARAMS: dict[str, set[str]] = {
     "lr_bfd_session_set_keyed_auth": {"auth"},
 }
 
+# Functions whose RETURN value is a borrowed pointer — the C side
+# keeps ownership (see the ownership prose next to each declaration
+# in include/lr_ffi.h). The value names the handle that outlives the
+# return. The generated wrapper must wrap the return WITHOUT taking
+# ownership (`__wrap_borrowed__`): the RAII `__del__` would otherwise
+# free a handle the C side still owns, and the owner's own free
+# would then free it a second time.
+BORROWED_RETURNS: dict[str, str] = {
+    "lr_babel_frame_array_at": "the frame array",
+    "lr_babel_route_borrow_key": "the route",
+    "lr_babel_route_table_get": "the route table",
+    "lr_best_path_select": "the routes array",
+    "lr_bgp_ls_tlv_vec_at": "the vec",
+    "lr_ospf_external_route_vec_at": "the vec",
+    "lr_ospf_external_route_v3_vec_at": "the vec",
+    "lr_policy_chain": "the policy",
+}
+
 
 def existing_python_cdef() -> str:
     text = FFI.read_text(encoding="utf-8")
@@ -112,6 +130,25 @@ def existing_python_classes() -> set[str]:
         text = path.read_text(encoding="utf-8")
         for m in re.finditer(r"^class\s+(\w+)\b", text, re.MULTILINE):
             out.add(m.group(1))
+    return out
+
+
+def hand_written_class_modules() -> dict[str, str]:
+    """Map every hand-written class name to its defining module.
+
+    A generated wrapper whose return handle has a hand-written class
+    (e.g. ``lr_route_t`` -> ``Route`` in ``policy.py``) references that
+    class by name, so the generated module must import it — the name
+    would otherwise be undefined at call time. No hand-written module
+    imports ``generated.py``, so the added import cannot cycle.
+    """
+    out: dict[str, str] = {}
+    for path in (ROOT / "bindings" / "lr-python" / "src" / "librouting").glob("*.py"):
+        if path.name == "generated.py":
+            continue
+        text = path.read_text(encoding="utf-8")
+        for m in re.finditer(r"^class\s+(\w+)\b", text, re.MULTILINE):
+            out[m.group(1)] = path.stem
     return out
 
 
@@ -228,6 +265,7 @@ def render_method(f: dict, class_handle: str | None) -> str:
     consumed_prelude: list[str] = []
     consumed_detach: list[str] = []
     consumed_doc = ""
+    borrowed_doc = ""
     for i, p in enumerate(f["params"]):
         if "raw" in p:
             continue
@@ -265,6 +303,10 @@ def render_method(f: dict, class_handle: str | None) -> str:
         not ret.startswith("size") and "*" not in ret
     )
     is_value_struct_ret = ret.startswith("struct ") and ret.endswith("_t")
+    borrowed_ret = BORROWED_RETURNS.get(name)
+    if borrowed_ret:
+        borrowed_doc = (f" The returned handle is borrowed from"
+                        f" {borrowed_ret} — ``__del__`` does not free it")
     if ret == "void":
         body_lines.append(f"    {call_expr}")
     elif is_handle_ret:
@@ -274,7 +316,10 @@ def render_method(f: dict, class_handle: str | None) -> str:
             body_lines.append(f"    self._ptr = ffi.NULL  # the C ABI consumed this handle")
         body_lines.append(f"    if not p:")
         body_lines.append(f"        raise LrError(last_error())")
-        body_lines.append(f"    return {cls}.__wrap__(p)")
+        if borrowed_ret:
+            body_lines.append(f"    return {cls}.__wrap_borrowed__(p)")
+        else:
+            body_lines.append(f"    return {cls}.__wrap__(p)")
     elif ret in {"int32_t", "int64_t", "int16_t", "int8_t", "uint8_t",
                   "uint16_t", "uint32_t", "uint64_t", "uintptr_t"}:
         if ret == "int32_t":
@@ -307,7 +352,7 @@ def render_method(f: dict, class_handle: str | None) -> str:
     body_lines = [body_indent + line[4:] if line.startswith("    ") else (body_indent + line if line.strip() else line)
                   for line in body_lines]
     doc = (f"{body_indent}\"\"\"Low-level wrapper for ``{name}``. See "
-           f"``include/lr_ffi.h``.{consumed_doc}\"\"\"")
+           f"``include/lr_ffi.h``.{consumed_doc}{borrowed_doc}\"\"\"")
     return sig + "\n" + doc + "\n" + "\n".join(body_lines)
 
 
@@ -324,16 +369,25 @@ def render_class(handle: str, info: dict, methods: list[dict],
     lines.append(f"    Generated; prefer the hand-written wrappers in the other modules when they exist.")
     lines.append(f"    \"\"\"")
     lines.append("")
-    lines.append(f"    __slots__ = (\"_ptr\",)")
+    lines.append(f"    __slots__ = (\"_ptr\", \"_owns\")")
     lines.append("")
-    lines.append(f"    def __init__(self, ptr):")
+    lines.append(f"    def __init__(self, ptr, owns=True):")
     lines.append(f"        self._ptr = ptr")
+    lines.append(f"        self._owns = owns")
     lines.append("")
     lines.append(f"    @classmethod")
     lines.append(f"    def __wrap__(cls, ptr):")
     lines.append(f"        \"\"\"Wrap an existing C handle without taking ownership of construction.")
     lines.append(f"        The handle is still freed by ``__del__``.\"\"\"")
     lines.append(f"        return cls(ptr)")
+    lines.append("")
+    lines.append(f"    @classmethod")
+    lines.append(f"    def __wrap_borrowed__(cls, ptr):")
+    lines.append(f"        \"\"\"Wrap a borrowed handle WITHOUT taking ownership:")
+    lines.append(f"        ``__del__`` does not free it — the C side still owns the")
+    lines.append(f"        handle (see the ownership prose next to the entry point in")
+    lines.append(f"        ``include/lr_ffi.h``).\"\"\"")
+    lines.append(f"        return cls(ptr, owns=False)")
     lines.append("")
 
     # Find free function
@@ -359,7 +413,10 @@ def render_class(handle: str, info: dict, methods: list[dict],
 
     if free_sym is not None:
         lines.append("    def free(self) -> None:")
-        lines.append(f"        \"\"\"Release the underlying ``{handle}`` handle.\"\"\"")
+        lines.append(f"        \"\"\"Release the underlying ``{handle}`` handle. A no-op on a")
+        lines.append(f"        borrowed wrapper — the owner frees the handle.\"\"\"")
+        lines.append("        if not getattr(self, \"_owns\", True):")
+        lines.append("            return")
         lines.append("        if getattr(self, \"_ptr\", None) is not None and self._ptr != ffi.NULL:")
         lines.append(f"            _lib.{free_sym}(self._ptr)")
         lines.append("            self._ptr = None")
@@ -498,6 +555,22 @@ def render_generated_module(abi: dict, existing_classes: set[str]) -> str:
         lines.append(render_method(f, None))
         lines.append("")
         n_free += 1
+    # A generated wrapper that returns a handle whose class lives in a
+    # hand-written module references that class by name; splice the
+    # imports in behind the fixed header imports so the names resolve.
+    by_module = hand_written_class_modules()
+    referenced: dict[str, set[str]] = {}
+    body = "\n".join(lines)
+    for cls, module in sorted(by_module.items()):
+        if re.search(rf"\b{cls}\.__wrap", body):
+            referenced.setdefault(module, set()).add(cls)
+    if referenced:
+        import_block: list[str] = []
+        for module in sorted(referenced):
+            names = ", ".join(sorted(referenced[module]))
+            import_block.append(f"from .{module} import {names}")
+        anchor = lines.index("from .router import LrError")
+        lines[anchor + 1:anchor + 1] = import_block
     print(f"  generated classes:    {n_classes}")
     print(f"  generated methods:     {n_methods}")
     print(f"  generated free funcs:  {n_free}")

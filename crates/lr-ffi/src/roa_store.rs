@@ -89,7 +89,13 @@ impl lr_roa_entry_t {
     }
 }
 
-fn checked_prefix(addr: IpAddr, prefix_len: u8) -> Result<Prefix, String> {
+/// Check that `prefix_len` fits the address family and build the
+/// `Prefix`. Shared by every FFI entry point that takes a
+/// caller-supplied `(address bytes, prefix_len)` pair — the C header
+/// documents the range (0..=32 for v4, 0..=128 for v6), and a value
+/// past the family width must surface as an error instead of
+/// landing on a silently truncated trie lookup.
+pub(crate) fn checked_prefix(addr: IpAddr, prefix_len: u8) -> Result<Prefix, String> {
     let family_max = if addr.is_ipv4() { 32 } else { 128 };
     if prefix_len > family_max {
         return Err(format!(

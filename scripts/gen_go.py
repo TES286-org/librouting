@@ -71,6 +71,25 @@ CONSUMED_LATER_PARAMS: dict[str, set[str]] = {
     "lr_bfd_session_set_keyed_auth": {"auth"},
 }
 
+# Functions whose RETURN value is a borrowed pointer — the C side
+# keeps ownership (see the ownership prose next to each declaration
+# in include/lr_ffi.h). The value names the handle that outlives the
+# return. A generated wrapper must NOT attach the runtime finalizer:
+# GC would free a handle the C side still owns, and the parent's own
+# free would then free it a second time. The wrapper keeps its
+# methods (reads and borrows pass through), but the doc comment
+# states the caller must not call Free on it.
+BORROWED_RETURNS: dict[str, str] = {
+    "lr_babel_frame_array_at": "the frame array",
+    "lr_babel_route_borrow_key": "the route",
+    "lr_babel_route_table_get": "the route table",
+    "lr_best_path_select": "the routes array",
+    "lr_bgp_ls_tlv_vec_at": "the vec",
+    "lr_ospf_external_route_vec_at": "the vec",
+    "lr_ospf_external_route_v3_vec_at": "the vec",
+    "lr_policy_chain": "the policy",
+}
+
 
 def _raw_local(param_name: str) -> str:
     """The local variable holding a consumed handle's raw pointer."""
@@ -475,6 +494,19 @@ def render_method_body(name: str, ret: str, call_args: list[str],
                     f"\t}}\n"
                     + detach_on_success
                     + f"\treturn &{struct_name}{{handle: p}}, nil")
+        if name in BORROWED_RETURNS:
+            # The C side keeps ownership — no finalizer. Freeing the
+            # wrapper would free the parent's memory mid-box and the
+            # parent's own free would then free it again.
+            return _after_call(f"\tp := {call}\n"
+                    f"\tif p == nil {{\n"
+                    f"\t\treturn nil, fmt.Errorf(\"{name}: %s\", LastError())\n"
+                    f"\t}}\n"
+                    + detach_on_success
+                    + f"\twrapped := &{struct_name}{{ptr: p}}\n"
+                    f"\t// Borrowed from the C side — no finalizer here; the\n"
+                    f"\t// owner handle frees it. Do not call Free on the wrapper.\n"
+                    f"\treturn wrapped, nil")
         return _after_call(f"\tp := {call}\n"
                 f"\tif p == nil {{\n"
                 f"\t\treturn nil, fmt.Errorf(\"{name}: %s\", LastError())\n"
@@ -565,6 +597,10 @@ def render_method(f: dict, handle: str) -> str:
     if detach_after_call or detach_lines:
         doc = (f"// {method_name}: the C ABI consumes the passed handle(s) —\n"
                f"// do not Free them or reuse them after this call.\n")
+    if name in BORROWED_RETURNS:
+        doc += (f"// {method_name} returns a handle borrowed from {BORROWED_RETURNS[name]} — GC does\n"
+                f"// not free the underlying handle and callers must not call Free\n"
+                f"// on it; {BORROWED_RETURNS[name]} frees it.\n")
     return doc + sig + "\n" + ("\n".join(prelude) + "\n" if prelude else "") + body + "\n}\n"
 
 
@@ -670,7 +706,12 @@ def render_free_function(f: dict) -> str:
     sig_returns = " (" + ", ".join(returns) + ")" if returns else ""
     sig = f"func {go_name}({', '.join(params)}){sig_returns} {{"
     body = render_method_body(name, ret, call_args)
-    return sig + "\n" + body + "\n}\n"
+    doc = ""
+    if name in BORROWED_RETURNS:
+        doc = (f"// {go_name} returns a handle borrowed from {BORROWED_RETURNS[name]} — GC does\n"
+               f"// not free the underlying handle and callers must not call Free\n"
+               f"// on it; {BORROWED_RETURNS[name]} frees it.\n")
+    return doc + sig + "\n" + body + "\n}\n"
 
 
 def main() -> int:

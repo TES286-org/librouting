@@ -448,6 +448,12 @@ jobs:
       - name: Generated C++ ownership tests
         timeout-minutes: 2
         run: python3 scripts/gen_cpp_test.py
+      - name: Generated Go ownership tests
+        timeout-minutes: 2
+        run: python3 scripts/gen_go_test.py
+      - name: Generated Python ownership tests
+        timeout-minutes: 2
+        run: python3 scripts/gen_python_test.py
       - name: Build lr-ffi (release)
         timeout-minutes: 15
         run: cargo build --release -p lr-ffi

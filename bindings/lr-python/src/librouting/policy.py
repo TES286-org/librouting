@@ -275,7 +275,12 @@ def _prefix_spec(spec) -> ffi.CData:
 
 
 class Route:
-    """An owned policy route handle (a boxed Rust ``Route``)."""
+    """An owned policy route handle (a boxed Rust ``Route``).
+
+    A wrapper built with :meth:`__wrap_borrowed__` holds no
+    ownership: its ``__del__`` does not free the handle (the C side
+    still owns it, e.g. the array handed to ``lr_best_path_select``).
+    """
 
     def __init__(self, prefix, protocol: int):
         """``prefix`` is ``(addr, prefix_len)`` (4 or 16 bytes);
@@ -289,8 +294,22 @@ class Route:
         if ptr == ffi.NULL:
             raise LrError(f"lr_route_new: {last_error()}")
         self._ptr = ptr
+        self._owns = True
+
+    @classmethod
+    def __wrap_borrowed__(cls, ptr):
+        """Wrap a borrowed ``lr_route_t`` WITHOUT taking ownership:
+        ``__del__`` does not free it — the C side still owns the
+        handle (see the ownership prose next to the entry point in
+        ``include/lr_ffi.h``)."""
+        r = cls.__new__(cls)
+        r._ptr = ptr
+        r._owns = False
+        return r
 
     def __del__(self):
+        if not getattr(self, "_owns", True):
+            return
         if getattr(self, "_ptr", None) is not None:
             get_lib().lr_route_free(self._ptr)
             self._ptr = None
