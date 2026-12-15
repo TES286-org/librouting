@@ -1849,7 +1849,9 @@ fn route_refresh_does_not_reannounce_non_bgp_routes() {
     // and its RIB.
     b.feed_input(b_session, &refreshed).unwrap();
     assert!(
-        !b.rib_snapshot().iter().any(|r| r.key.prefix == static_prefix),
+        !b.rib_snapshot()
+            .iter()
+            .any(|r| r.key.prefix == static_prefix),
         "the peer must not learn the static route from the refresh"
     );
     let summary = b
@@ -1864,8 +1866,7 @@ fn route_refresh_does_not_reannounce_non_bgp_routes() {
 /// NEXT_HOP synthesis for locally originated routes (the aggregate an
 /// `add_aggregate` originates carries no next hop of its own) has a
 /// source to use.
-fn ebgp_pair_local_address()
--> (DefaultRouter, SessionHandle, DefaultRouter, SessionHandle) {
+fn ebgp_pair_local_address() -> (DefaultRouter, SessionHandle, DefaultRouter, SessionHandle) {
     let mut a = DefaultRouter::new();
     let mut b = DefaultRouter::new();
     let a_session = a

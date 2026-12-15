@@ -4279,9 +4279,7 @@ impl DefaultRouter {
             .loc_rib
             .iter_sets()
             .into_iter()
-            .filter(|(key, _)| {
-                key.family == family && !self.summary_only_suppresses(key)
-            })
+            .filter(|(key, _)| key.family == family && !self.summary_only_suppresses(key))
             .map(|(_key, set)| {
                 if add_path_tx {
                     let limit = paths_limit.map(usize::from).unwrap_or(usize::MAX);
