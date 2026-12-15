@@ -477,37 +477,56 @@ mod tests {
     /// `begin_drain` flips state Running -> Draining and sets the
     /// gate. A second `begin_drain` is a no-op (returns false) and
     /// does not spawn a second worker thread.
+    ///
+    /// The router holds one static route and the drain rate is one
+    /// per second, so the worker provably still walks its queue when
+    /// the gate assertions below read it. An empty router let the
+    /// worker finish before the assertions ran: the worker clears the
+    /// gate *before* it publishes `Drained`, so the half-finished
+    /// window read as `state == Draining` with `gate == false` and
+    /// the gate assertion failed on a fast host — the state, not the
+    /// gate, is the pair that tells a live drain from a finishing
+    /// one, and a drain that is provably mid-walk pins both.
     #[test]
     fn begin_drain_is_idempotent_under_repeated_calls() {
-        // We use a no-op router here: the worker tries to read it
-        // (snapshotting the queue), but the router has no routes,
-        // so the worker walks an empty queue, tears down an empty
-        // session list, and exits immediately. The state should
-        // transition through Draining -> Drained.
-        let ctrl = Arc::new(ShutdownController::new(1000, Duration::from_secs(5)));
+        let ctrl = Arc::new(ShutdownController::new(1, Duration::from_secs(30)));
         let router: Arc<RwLock<DefaultRouter>> = Arc::new(RwLock::new(DefaultRouter::new()));
+        {
+            let mut r = router.write().unwrap();
+            r.install_static(
+                "203.0.113.0/24".parse().unwrap(),
+                lr_core::nlri::NlriFamily::IPV4_UNICAST,
+                None,
+                0,
+                None,
+            );
+        }
         let running = Arc::new(AtomicBool::new(true));
 
         assert!(Arc::clone(&ctrl).begin_drain(Arc::clone(&router), Arc::clone(&running)));
         // Second call is a no-op.
         assert!(!Arc::clone(&ctrl).begin_drain(Arc::clone(&router), Arc::clone(&running)));
-        // The state must be Draining (worker may not have finished
-        // yet — that's fine, the test only asserts the API
-        // contract).
-        assert!(matches!(
-            ctrl.state(),
-            DrainState::Draining | DrainState::Drained
-        ));
-        assert!(ctrl.gate.load(Ordering::Relaxed));
+        // The worker is one second into a one-route queue walk, so
+        // the state is Draining and the gate is set — deterministically,
+        // not by racing an empty worker that already cleared the gate.
+        assert_eq!(ctrl.state(), DrainState::Draining);
+        assert!(
+            ctrl.gate.load(Ordering::Relaxed),
+            "a drain mid-walk holds the drop-all gate"
+        );
 
         // Wait for the worker to finish so we do not leave a thread
-        // behind. The router has no routes and no sessions, so the
-        // worker should reach Drained within the 5 s deadline.
-        let deadline = Instant::now() + Duration::from_secs(2);
+        // behind: one route at one per second, then teardown, then
+        // Drained — comfortably inside the deadline.
+        let deadline = Instant::now() + Duration::from_secs(10);
         while ctrl.state() != DrainState::Drained && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(ctrl.state(), DrainState::Drained);
+        assert!(
+            !ctrl.gate.load(Ordering::Relaxed),
+            "the worker clears the gate on its way out"
+        );
         assert!(!running.load(Ordering::Relaxed));
     }
 
