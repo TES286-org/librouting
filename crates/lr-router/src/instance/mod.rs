@@ -4241,7 +4241,11 @@ impl DefaultRouter {
     /// This intentionally re-runs export hooks rather than replaying cached
     /// bytes so a policy update is reflected immediately. Entries no longer
     /// permitted by policy are withdrawn before the refreshed advertisements.
-    /// Returns the number of routes the pass re-advertised.
+    /// The refreshed snapshot passes the same gates as the initial dump and
+    /// the steady-state export: the protocol-direct exclusion (only BGP
+    /// routes re-enter advertisements; redistributed copies ride along),
+    /// `summary_only` suppression and the peer's ORF. Returns the number of
+    /// routes the pass re-advertised.
     fn reannounce_to_session(
         &mut self,
         session: u64,
@@ -4271,17 +4275,27 @@ impl DefaultRouter {
                 _ => (false, None),
             })
             .unwrap_or((false, None));
-        let snapshot: Vec<Vec<Route>> = self
+        let mut snapshot: Vec<Vec<Route>> = self
             .loc_rib
             .iter_sets()
             .into_iter()
-            .filter(|(key, _)| key.family == family)
+            .filter(|(key, _)| key.family == family && !self.summary_only_suppresses(key))
             .map(|(_key, set)| {
                 if add_path_tx {
                     let limit = paths_limit.map(usize::from).unwrap_or(usize::MAX);
                     set.iter()
                         .filter(|r| {
-                            r.origin.peer != session
+                            // The same gates the initial dump and the
+                            // steady-state `export_work_for` apply:
+                            // split horizon (RFC 4271 §9.1.3), the
+                            // protocol-direct exclusion (rc.3 — OSPF and
+                            // Babel contributions never enter BGP
+                            // advertisements; they lack BGP's mandatory
+                            // attributes and must cross through a
+                            // redistribution pipe), and the peer's ORF
+                            // (RFC 5291 §6).
+                            r.protocol == Protocol::Bgp
+                                && r.origin.peer != session
                                 && self.orf_permits(session, family, &r.key.prefix)
                         })
                         .take(limit)
@@ -4299,7 +4313,9 @@ impl DefaultRouter {
                 } else {
                     set.first()
                         .filter(|r| {
-                            r.origin.peer != session
+                            // Same gates as the Add-Path branch.
+                            r.protocol == Protocol::Bgp
+                                && r.origin.peer != session
                                 && self.orf_permits(session, family, &r.key.prefix)
                         })
                         .cloned()
@@ -4308,6 +4324,35 @@ impl DefaultRouter {
                 }
             })
             .collect();
+        // Redistribution copies kept outside Loc-RIB (see
+        // `export_work_for`) belong in the refresh snapshot for the
+        // same reason they belong in the initial dump: the refresh
+        // withdraws every prior advertisement before re-advertising
+        // the snapshot, so a pipe-installed copy that is missing here
+        // is withdrawn and never re-added — the aggregate a static
+        // blackhole backs would vanish from the peer on every
+        // ROUTE-REFRESH. A single-path peer receives one route per
+        // prefix, so the copy rides along only when the Loc-RIB
+        // contributed no BGP path for it (the static-aggregate case).
+        for copy in self.redistributed_bgp.values() {
+            if copy.key.family != family
+                || self.summary_only_suppresses(&copy.key)
+                || copy.origin.peer == session
+                || !self.orf_permits(session, family, &copy.key.prefix)
+                || snapshot
+                    .iter()
+                    .any(|set| set.iter().any(|r| Self::same_export_path(r, copy)))
+                || (!add_path_tx
+                    && snapshot
+                        .iter()
+                        .any(|set| set.iter().any(|r| r.key == copy.key)))
+            {
+                continue;
+            }
+            let mut c = copy.clone();
+            c.path_id = 0;
+            snapshot.push(vec![c]);
+        }
         let hooks = std::mem::take(&mut self.hooks);
         let mut advertised = Vec::new();
         // RFC 8212 §3: an external session with no explicit export
@@ -4572,6 +4617,16 @@ impl DefaultRouter {
                     if key.family != *family {
                         continue;
                     }
+                    // RFC 4271 §9.2.2.2 c (`summary-only`): a
+                    // more-specific route inside a registered
+                    // `summary_only` aggregate stays out of the dump
+                    // — the steady-state export suppresses it, so the
+                    // initial dump must agree or every new session
+                    // learns the more-specifics its whole lifetime
+                    // suppressed.
+                    if self.summary_only_suppresses(&key) {
+                        continue;
+                    }
                     for (slot, route) in set.iter().enumerate() {
                         // Split horizon (RFC 4271 §9.1.3 Phase 3): a
                         // route retained from this very session (e.g.
@@ -4605,11 +4660,12 @@ impl DefaultRouter {
             } else {
                 for route in self.loc_rib.iter_best() {
                     // Same gates as the Add-Path branch: family + split
-                    // horizon, the protocol-direct exclusion, and the
-                    // peer's ORF.
+                    // horizon, the protocol-direct exclusion, summary-only
+                    // suppression, and the peer's ORF.
                     if route.key.family != *family
                         || route.origin.peer == h
                         || route.protocol != Protocol::Bgp
+                        || self.summary_only_suppresses(&route.key)
                         || !self.orf_permits(h, *family, &route.key.prefix)
                     {
                         continue;
@@ -4629,6 +4685,7 @@ impl DefaultRouter {
             }
             for copy in self.redistributed_bgp.values() {
                 if copy.key.family != family
+                    || self.summary_only_suppresses(&copy.key)
                     || copy.origin.peer == h
                     || !self.orf_permits(h, family, &copy.key.prefix)
                     || snapshot.iter().any(|r| Self::same_export_path(r, copy))
@@ -6364,43 +6421,44 @@ impl RouterInstance for DefaultRouter {
                     if input.is_empty() {
                         return Ok(());
                     }
+                    // RFC 8966 §4: a Babel packet is the body of one
+                    // UDP datagram — each pushed batch is exactly one
+                    // datagram and is decoded whole. A streaming decode
+                    // would carry undecoded bytes across batches: a
+                    // datagram whose header declared more body than it
+                    // carried parked those bytes, every later datagram
+                    // appended behind them, and a four-octet forged
+                    // header wedged the session until the neighbour
+                    // died. A datagram that is not one well-formed
+                    // packet is dropped; its bytes never outlive it.
                     let mut delta = RuntimeDelta {
                         installed: Vec::new(),
                         withdrawn: Vec::new(),
                         withdraw_reason: String::new(),
                     };
-                    let mut r = lr_core::buf::ReadBuf::new(&input);
-                    loop {
-                        let frame = match runtime.codec.decode(&mut r) {
-                            Ok(Some(frame)) => frame,
-                            Ok(None) => break,
-                            Err(e) => {
-                                // Same posture as the OSPF decode
-                                // loop above: RFC 8966 §4 has no
-                                // resynchronisation marker after a
-                                // broken frame, so the rest of the
-                                // batch is dropped — recorded in the
-                                // session's error stats and the
-                                // operator log instead of vanishing
-                                // silently.
-                                stats.record_error(SessionErrorKind::ParseError, self.now_ms);
-                                self.pending_events.push(RouterEvent::Log(format!(
-                                    "Babel session {}: malformed frame dropped ({e})",
-                                    h.0
-                                )));
-                                break;
+                    match runtime.codec.decode_datagram(&input) {
+                        Ok(frame) => {
+                            let d = runtime.handle_frame(&frame, now_ms, now_us);
+                            delta.installed.extend(d.installed);
+                            delta.withdrawn.extend(d.withdrawn);
+                            // Preserve the withdraw reason of a
+                            // retraction packet — the operator's
+                            // diagnostic for why the routes left.
+                            if !d.withdraw_reason.is_empty() {
+                                delta.withdraw_reason = d.withdraw_reason;
                             }
-                        };
-                        let d = runtime.handle_frame(&frame, now_ms, now_us);
-                        delta.installed.extend(d.installed);
-                        delta.withdrawn.extend(d.withdrawn);
-                        // Preserve the withdraw reason from the last
-                        // frame that carried one — the operator's
-                        // diagnostic. A multi-frame batch where some
-                        // frames retract and others install keeps the
-                        // retraction reason (the actionable one).
-                        if !d.withdraw_reason.is_empty() {
-                            delta.withdraw_reason = d.withdraw_reason;
+                        }
+                        Err(e) => {
+                            // Same posture as the OSPF decode loop
+                            // above: the malformed datagram is dropped
+                            // and recorded in the session's error
+                            // stats and the operator log instead of
+                            // vanishing silently.
+                            stats.record_error(SessionErrorKind::ParseError, self.now_ms);
+                            self.pending_events.push(RouterEvent::Log(format!(
+                                "Babel session {}: malformed packet dropped ({e})",
+                                h.0
+                            )));
                         }
                     }
                     Pending::Other { delta }

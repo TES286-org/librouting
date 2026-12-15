@@ -1266,6 +1266,19 @@ fn bind_ldp_udp_v6(
     }
     let _ = sock.set_multicast_loop_v6(false);
     let _ = sock.set_multicast_if_v6(0);
+    // RFC 7552 §5.1: "LDP Link Hello packets MUST have their IPv6 Hop
+    // Limit set to 255" — the GTSM posture of RFC 5082 §3, the same
+    // rule the receive path below enforces on incoming link Hellos.
+    // The socket default covers every multicast (link) Hello this
+    // socket sends; a targeted Hello rides the unicast path with the
+    // host default, which §5.2 leaves unconstrained.
+    if let Err(e) = sock.set_multicast_hops_v6(255) {
+        log_warn!(
+            Component::Ldp,
+            "ldp IPv6 multicast hop limit 255 rejected: {e} — RFC 7552 §5.1 \
+             receivers will drop our link Hellos"
+        );
+    }
     let rx: UdpSocket = sock.try_clone()?.into();
     rx.set_nonblocking(true)?;
     // §5.1: check the hop limit of received link Hellos — the kernel
@@ -1592,10 +1605,10 @@ impl LdpDaemon {
     }
 
     /// IPv6 twin of [`transmit`](Self::transmit): multicast egress is
-    /// selected per interface with IPV6_MULTICAST_IF and the hop limit
-    /// of a link Hello is 1 (link-local scope); the hop limit of a
-    /// unicast targeted Hello follows the default (RFC 7552 §5.1
-    /// requires 255 only on link Hellos, which are multicast).
+    /// selected per interface with IPV6_MULTICAST_IF. The hop limit of
+    /// a link Hello is the socket's 255 default set at bind time
+    /// (RFC 7552 §5.1); a unicast targeted Hello keeps the host
+    /// default, which §5.2 leaves unconstrained.
     fn transmit_v6(&self, iface: &LdpInterface, dest: &IpAddr, bytes: &[u8]) {
         let Some(tx) = self.udp_tx_v6.as_ref() else {
             return;
@@ -1605,7 +1618,6 @@ impl LdpDaemon {
         if std_dest.is_multicast() {
             // Portable socket2 wrappers for the raw IPV6 options.
             let _ = tx.set_multicast_if_v6(iface.ifindex);
-            let _ = tx.set_multicast_hops_v6(1);
         }
         let _ = tx.send_to(bytes, &sock_addr.into());
     }
