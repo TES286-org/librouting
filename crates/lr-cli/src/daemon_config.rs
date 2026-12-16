@@ -3473,7 +3473,11 @@ impl DaemonConfig {
             let range = self.ospf_srgb_range.unwrap_or(8_000);
             self.ospf_srgb_base = Some(base);
             self.ospf_srgb_range = Some(range);
-            if base + range - 1 > 1_048_575 {
+            // u64 arithmetic: `base + range - 1` in u32 wraps exactly
+            // on the inputs the check exists to catch (a range near
+            // u32::MAX), so a release build passed the overflow and a
+            // debug build panicked instead of refusing.
+            if u64::from(base) + u64::from(range) - 1 > 1_048_575 {
                 return Err(format!(
                     "[ospf] srgb_base {base} + srgb_range {range} overflows the MPLS label space"
                 ));
@@ -3490,7 +3494,13 @@ impl DaemonConfig {
             for spec in &self.ospf_mapping_servers {
                 let sid = spec.sid.unwrap_or(0);
                 let size = spec.range_size.unwrap_or(1).max(1);
-                if size > range || sid >= range || sid + size > range {
+                // u64 for the same reason as the label-space check:
+                // `sid + size` wraps in u32 on the inputs the check
+                // exists to refuse.
+                if size > range
+                    || sid >= range
+                    || u64::from(sid) + u64::from(size) > u64::from(range)
+                {
                     return Err(format!(
                         "[[ospf.mapping_server]] range sid {sid} + size {size} falls outside \
                          the SRGB range 0..={}",

@@ -1311,6 +1311,38 @@ fn ospf_segment_routing_config_validates() {
     .unwrap();
     let err = cfg.finalize().expect_err("SID outside SRGB must fail");
     assert!(err.contains("outside the SRGB"), "{err}");
+
+    // A range near u32::MAX used to wrap the `base + range - 1`
+    // label-space check in release builds (a debug build panicked):
+    // exactly the input the check exists to refuse. The arithmetic
+    // runs in u64 now, so the overflow is a config error.
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.protocol = "ospf".to_string();
+    parse_toml_subset(
+        "[ospf]\nsrgb_base = 16000\nsrgb_range = 4294967295\n\n\
+             [[ospf.prefix_sid]]\nprefix = \"10.0.0.0/24\"\nsid = 1\n",
+        &mut cfg,
+    )
+    .unwrap();
+    let err = cfg.finalize().expect_err("a wrapping range must fail");
+    assert!(err.contains("overflows the MPLS label space"), "{err}");
+
+    // The mapping-server `sid + size` arm had the same wrap: a size
+    // near u32::MAX with a valid sid must refuse, not wrap past.
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.protocol = "ospf".to_string();
+    parse_toml_subset(
+        "[ospf]\nsrgb_base = 16000\nsrgb_range = 1000\n\n\
+             [[ospf.mapping_server]]\nprefix = \"10.0.0.0/24\"\nsid = 10\nrange_size = 4294967295\n",
+        &mut cfg,
+    )
+    .unwrap();
+    let err = cfg
+        .finalize()
+        .expect_err("a wrapping mapping-server size must fail");
+    assert!(err.contains("falls outside the SRGB range"), "{err}");
 }
 
 #[test]
