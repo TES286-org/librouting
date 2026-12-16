@@ -270,29 +270,41 @@ pub extern "C" fn lr_ldp_status_code_is_forward(code: u32) -> u8 {
 }
 
 /// Well-known LDP status codes — mirror the `StatusCode::*` constants
-/// in `lr_ldp::tlv`. Each is a raw 32-bit value the embedder passes to
-/// [`lr_ldp_status_code_new`] / `_is_fatal` / `_is_forward`.
+/// in `lr_ldp::tlv` (RFC 5036 §3.5.7/§3.9 and RFC 7552 §5). Each is a
+/// raw 32-bit value the embedder passes to
+/// [`lr_ldp_status_code_new`] / `_is_fatal` / `_is_forward`. The
+/// registry marks a code fatal ("E" column) by requiring the E-bit
+/// (0x8000_0000); the advisory codes carry none.
 pub const LR_LDP_STATUS_SUCCESS: u32 = 0x0000_0000;
 pub const LR_LDP_STATUS_BAD_LDP_IDENTIFIER: u32 = 0x8000_0001;
 pub const LR_LDP_STATUS_BAD_PROTOCOL_VERSION: u32 = 0x8000_0002;
 pub const LR_LDP_STATUS_BAD_PDU_LENGTH: u32 = 0x8000_0003;
-pub const LR_LDP_STATUS_UNKNOWN_MESSAGE_TYPE: u32 = 0x8000_0004;
+pub const LR_LDP_STATUS_UNKNOWN_MESSAGE_TYPE: u32 = 0x0000_0004;
 pub const LR_LDP_STATUS_BAD_MESSAGE_LENGTH: u32 = 0x8000_0005;
-pub const LR_LDP_STATUS_UNKNOWN_TLV: u32 = 0x8000_0006;
+pub const LR_LDP_STATUS_UNKNOWN_TLV: u32 = 0x0000_0006;
 pub const LR_LDP_STATUS_BAD_TLV_LENGTH: u32 = 0x8000_0007;
 pub const LR_LDP_STATUS_MALFORMED_TLV_VALUE: u32 = 0x8000_0008;
 pub const LR_LDP_STATUS_HOLD_TIMER_EXPIRED: u32 = 0x8000_0009;
 pub const LR_LDP_STATUS_SHUTDOWN: u32 = 0x8000_000A;
-pub const LR_LDP_STATUS_LOOP_DETECTED: u32 = 0x8000_000B;
-pub const LR_LDP_STATUS_UNKNOWN_FEC: u32 = 0x8000_000C;
-pub const LR_LDP_STATUS_NO_ROUTE: u32 = 0x8000_000D;
-pub const LR_LDP_STATUS_NO_LABEL_RESOURCE: u32 = 0x8000_000E;
-pub const LR_LDP_STATUS_LABEL_RESOURCE_AVAILABLE: u32 = 0x8000_000F;
-pub const LR_LDP_STATUS_SESSION_REJECTED: u32 = 0x8000_0010;
-pub const LR_LDP_STATUS_TRANSPORT_CONNECTION_MISMATCH: u32 = 0x8000_0011;
-pub const LR_LDP_STATUS_KEEPALIVE_TIMER_EXPIRED: u32 = 0x8000_0012;
-pub const LR_LDP_STATUS_DUAL_STACK_NONCOMPLIANCE: u32 = 0x8000_0013;
-pub const LR_LDP_STATUS_LABEL_WITHDRAW: u32 = 0x0000_0028;
+pub const LR_LDP_STATUS_LOOP_DETECTED: u32 = 0x0000_000B;
+pub const LR_LDP_STATUS_UNKNOWN_FEC: u32 = 0x0000_000C;
+pub const LR_LDP_STATUS_NO_ROUTE: u32 = 0x0000_000D;
+pub const LR_LDP_STATUS_NO_LABEL_RESOURCE: u32 = 0x0000_000E;
+pub const LR_LDP_STATUS_LABEL_RESOURCE_AVAILABLE: u32 = 0x0000_000F;
+pub const LR_LDP_STATUS_SESSION_REJECTED_NO_HELLO: u32 = 0x8000_0010;
+pub const LR_LDP_STATUS_SESSION_REJECTED_PARAMETERS_ADV_MODE: u32 = 0x8000_0011;
+pub const LR_LDP_STATUS_SESSION_REJECTED_PARAMETERS_MAX_PDU: u32 = 0x8000_0012;
+pub const LR_LDP_STATUS_SESSION_REJECTED_PARAMETERS_LABEL_RANGE: u32 = 0x8000_0013;
+pub const LR_LDP_STATUS_KEEPALIVE_TIMER_EXPIRED: u32 = 0x8000_0014;
+pub const LR_LDP_STATUS_LABEL_REQUEST_ABORTED: u32 = 0x0000_0015;
+pub const LR_LDP_STATUS_MISSING_MESSAGE_PARAMETERS: u32 = 0x0000_0016;
+pub const LR_LDP_STATUS_UNSUPPORTED_ADDRESS_FAMILY: u32 = 0x0000_0017;
+pub const LR_LDP_STATUS_SESSION_REJECTED_BAD_KEEPALIVE_TIME: u32 = 0x8000_0018;
+pub const LR_LDP_STATUS_INTERNAL_ERROR: u32 = 0x8000_0019;
+/// Transport Connection Mismatch (RFC 7552 §5).
+pub const LR_LDP_STATUS_TRANSPORT_CONNECTION_MISMATCH: u32 = 0x8000_0032;
+/// Dual-Stack Noncompliance (RFC 7552 §5).
+pub const LR_LDP_STATUS_DUAL_STACK_NONCOMPLIANCE: u32 = 0x8000_0033;
 
 // ---- LDP message-type constants (RFC 5036 §3.5) ----
 //
@@ -329,8 +341,10 @@ pub const LR_LDP_TLV_IPV4_TRANSPORT_ADDR: u16 = 0x0401;
 pub const LR_LDP_TLV_CONFIG_SEQ_NUMBER: u16 = 0x0402;
 /// IPv6 Transport Address (RFC 7552 §6.1.1).
 pub const LR_LDP_TLV_IPV6_TRANSPORT_ADDR: u16 = 0x0403;
-/// Dual-Stack Capability (RFC 7552 §6.1.1).
-pub const LR_LDP_TLV_DUAL_STACK_CAPABILITY: u16 = 0x0404;
+/// Dual-Stack Capability (RFC 7552 §6.1.1, type 0x0701 — the
+/// IETF-consensus 0x0700-0x07ff range, not the 0x040x adjacency
+/// block).
+pub const LR_LDP_TLV_DUAL_STACK_CAPABILITY: u16 = 0x0701;
 /// Common Session Parameters — short spelling.
 pub const LR_LDP_TLV_COMMON_SESSION_PARAMS: u16 = 0x0500;
 

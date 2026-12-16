@@ -1245,8 +1245,11 @@ typedef struct OpaqueIpAddr IpAddr;
 
 /**
  * Well-known LDP status codes — mirror the `StatusCode::*` constants
- * in `lr_ldp::tlv`. Each is a raw 32-bit value the embedder passes to
- * [`lr_ldp_status_code_new`] / `_is_fatal` / `_is_forward`.
+ * in `lr_ldp::tlv` (RFC 5036 §3.5.7/§3.9 and RFC 7552 §5). Each is a
+ * raw 32-bit value the embedder passes to
+ * [`lr_ldp_status_code_new`] / `_is_fatal` / `_is_forward`. The
+ * registry marks a code fatal ("E" column) by requiring the E-bit
+ * (0x8000_0000); the advisory codes carry none.
  */
 #define LR_LDP_STATUS_SUCCESS 0
 
@@ -1256,11 +1259,11 @@ typedef struct OpaqueIpAddr IpAddr;
 
 #define LR_LDP_STATUS_BAD_PDU_LENGTH 2147483651
 
-#define LR_LDP_STATUS_UNKNOWN_MESSAGE_TYPE 2147483652
+#define LR_LDP_STATUS_UNKNOWN_MESSAGE_TYPE 4
 
 #define LR_LDP_STATUS_BAD_MESSAGE_LENGTH 2147483653
 
-#define LR_LDP_STATUS_UNKNOWN_TLV 2147483654
+#define LR_LDP_STATUS_UNKNOWN_TLV 6
 
 #define LR_LDP_STATUS_BAD_TLV_LENGTH 2147483655
 
@@ -1270,25 +1273,45 @@ typedef struct OpaqueIpAddr IpAddr;
 
 #define LR_LDP_STATUS_SHUTDOWN 2147483658
 
-#define LR_LDP_STATUS_LOOP_DETECTED 2147483659
+#define LR_LDP_STATUS_LOOP_DETECTED 11
 
-#define LR_LDP_STATUS_UNKNOWN_FEC 2147483660
+#define LR_LDP_STATUS_UNKNOWN_FEC 12
 
-#define LR_LDP_STATUS_NO_ROUTE 2147483661
+#define LR_LDP_STATUS_NO_ROUTE 13
 
-#define LR_LDP_STATUS_NO_LABEL_RESOURCE 2147483662
+#define LR_LDP_STATUS_NO_LABEL_RESOURCE 14
 
-#define LR_LDP_STATUS_LABEL_RESOURCE_AVAILABLE 2147483663
+#define LR_LDP_STATUS_LABEL_RESOURCE_AVAILABLE 15
 
-#define LR_LDP_STATUS_SESSION_REJECTED 2147483664
+#define LR_LDP_STATUS_SESSION_REJECTED_NO_HELLO 2147483664
 
-#define LR_LDP_STATUS_TRANSPORT_CONNECTION_MISMATCH 2147483665
+#define LR_LDP_STATUS_SESSION_REJECTED_PARAMETERS_ADV_MODE 2147483665
 
-#define LR_LDP_STATUS_KEEPALIVE_TIMER_EXPIRED 2147483666
+#define LR_LDP_STATUS_SESSION_REJECTED_PARAMETERS_MAX_PDU 2147483666
 
-#define LR_LDP_STATUS_DUAL_STACK_NONCOMPLIANCE 2147483667
+#define LR_LDP_STATUS_SESSION_REJECTED_PARAMETERS_LABEL_RANGE 2147483667
 
-#define LR_LDP_STATUS_LABEL_WITHDRAW 40
+#define LR_LDP_STATUS_KEEPALIVE_TIMER_EXPIRED 2147483668
+
+#define LR_LDP_STATUS_LABEL_REQUEST_ABORTED 21
+
+#define LR_LDP_STATUS_MISSING_MESSAGE_PARAMETERS 22
+
+#define LR_LDP_STATUS_UNSUPPORTED_ADDRESS_FAMILY 23
+
+#define LR_LDP_STATUS_SESSION_REJECTED_BAD_KEEPALIVE_TIME 2147483672
+
+#define LR_LDP_STATUS_INTERNAL_ERROR 2147483673
+
+/**
+ * Transport Connection Mismatch (RFC 7552 §5).
+ */
+#define LR_LDP_STATUS_TRANSPORT_CONNECTION_MISMATCH 2147483698
+
+/**
+ * Dual-Stack Noncompliance (RFC 7552 §5).
+ */
+#define LR_LDP_STATUS_DUAL_STACK_NONCOMPLIANCE 2147483699
 
 /**
  * Keepalive — long spelling of `LR_LDP_MSG_KEEPALIVE`.
@@ -1321,9 +1344,11 @@ typedef struct OpaqueIpAddr IpAddr;
 #define LR_LDP_TLV_IPV6_TRANSPORT_ADDR 1027
 
 /**
- * Dual-Stack Capability (RFC 7552 §6.1.1).
+ * Dual-Stack Capability (RFC 7552 §6.1.1, type 0x0701 — the
+ * IETF-consensus 0x0700-0x07ff range, not the 0x040x adjacency
+ * block).
  */
-#define LR_LDP_TLV_DUAL_STACK_CAPABILITY 1028
+#define LR_LDP_TLV_DUAL_STACK_CAPABILITY 1793
 
 /**
  * Common Session Parameters — short spelling.
