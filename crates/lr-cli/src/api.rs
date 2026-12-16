@@ -983,6 +983,30 @@ mod imp {
                     // delivers even after the process exits.
                     let _ = writeln!(out, "shutting down");
                     let _ = out.flush();
+                    // Drain anything the client pipelined behind the
+                    // `shutdown` before the process exits. A client
+                    // that pipelines commands (lrctl appends `quit`
+                    // behind every command so a reply's end is EOF)
+                    // leaves those bytes unread here; exiting with
+                    // unread data in the socket's receive queue makes
+                    // the kernel send RST instead of FIN, and an RST
+                    // can discard the reply the client has not read
+                    // yet. The drain is bounded twice over: the
+                    // connection's 250 ms read timeout ends it for an
+                    // idle client (one timeout, microseconds for a
+                    // pipelining one, EOF for a client that already
+                    // closed), and the line cap keeps a client that
+                    // streams data forever from stalling the shutdown
+                    // — the queue only needs a handful of lines.
+                    const DRAIN_LINE_CAP: usize = 1024;
+                    for _ in 0..DRAIN_LINE_CAP {
+                        let mut scratch = String::new();
+                        match reader.read_line(&mut scratch) {
+                            Ok(0) => break,    // EOF — the client closed its end
+                            Ok(_) => continue, // pipelined bytes: discard
+                            Err(_) => break,   // read timeout: the queue is empty
+                        }
+                    }
                     if let Some(path) = deps.socket_path {
                         let _ = std::fs::remove_file(path);
                     }
@@ -1490,6 +1514,76 @@ mod imp {
             // Shutdown flips the daemon's running flag.
             let shutting = ask(&mut probe, "shutdown");
             assert!(shutting.contains("shutting down"));
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            while running.load(Ordering::Relaxed) && std::time::Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(50));
+            }
+            assert!(
+                !running.load(Ordering::Relaxed),
+                "shutdown must stop the daemon"
+            );
+
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        /// A client that pipelines commands behind `shutdown` (lrctl
+        /// appends `quit` behind every command, so a reply's end is
+        /// EOF) still receives the `shutting down` reply, and the
+        /// connection ends in a clean EOF — not a reset. Without the
+        /// input drain in the `shutdown` arm the server thread
+        /// returned with the pipelined bytes still unread, the
+        /// process then exited with a non-empty receive queue, and
+        /// the kernel sent RST — which can discard the reply the
+        /// client has not read yet.
+        #[test]
+        fn api_shutdown_with_pipelined_input_replies_then_closes_cleanly() {
+            let dir = std::env::temp_dir()
+                .join(format!("lr-api-test-shutdown-drain-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join("daemon.api");
+            let path_str = path.to_str().unwrap().to_string();
+
+            let router = Arc::new(RwLock::new(DefaultRouter::new()));
+            let running = Arc::new(AtomicBool::new(true));
+            spawn(
+                &path_str,
+                test_ctx(Arc::clone(&router), Arc::clone(&running)),
+            )
+            .expect("api server spawns");
+
+            let mut conn = UnixStream::connect(&path_str).expect("connect");
+            // Both commands in one write, the pipelined shape.
+            conn.write_all(b"shutdown\nquit\n").unwrap();
+            conn.flush().unwrap();
+
+            // Read to EOF. The reply must arrive intact and the
+            // stream must end with Ok(0) — a reset surfaces as
+            // `Err(ConnectionReset)` instead.
+            conn.set_nonblocking(true).unwrap();
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            let mut buf = Vec::new();
+            let mut clean_eof = false;
+            while std::time::Instant::now() < deadline {
+                let mut chunk = [0u8; 4096];
+                match conn.read(&mut chunk) {
+                    Ok(0) => {
+                        clean_eof = true;
+                        break;
+                    }
+                    Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                    Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(20));
+                    }
+                    Err(e) => panic!("read should end in EOF, got: {e}"),
+                }
+            }
+            assert!(clean_eof, "the connection must close with EOF, not a reset");
+            let body = String::from_utf8_lossy(&buf);
+            assert!(
+                body.contains("shutting down"),
+                "the reply must survive the pipelined quit: {body}"
+            );
+
             let deadline = std::time::Instant::now() + Duration::from_secs(5);
             while running.load(Ordering::Relaxed) && std::time::Instant::now() < deadline {
                 thread::sleep(Duration::from_millis(50));
