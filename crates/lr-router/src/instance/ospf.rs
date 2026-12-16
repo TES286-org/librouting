@@ -632,7 +632,14 @@ impl OspfRuntime {
         Self {
             router_id,
             area_id,
-            neighbor: OspfNeighbor::new(RouterId::from_u32(router_id)),
+            // The neighbour's Router-ID is unknown until the first
+            // Hello names it (`handle_packet` learns it from the
+            // packet header). Zero is the honest placeholder: the
+            // inspection view skips a session that has neither
+            // heard a peer nor been configured with one, and the
+            // FSM's emitted events label a pre-Hello reset with an
+            // unknown peer instead of this router's own ID.
+            neighbor: OspfNeighbor::new(RouterId::from_u32(0)),
             protocol: if v3 {
                 Protocol::Ospfv3
             } else {
@@ -699,6 +706,13 @@ impl OspfRuntime {
     ) -> OspfStep {
         match &pkt.body {
             OspfBody::Hello(h) => {
+                // The Hello's originating Router-ID names the peer
+                // (§A.3.2: the packet header carries the sender's
+                // Router-ID). Learn it on every Hello — the first
+                // one names the neighbour, a later one catches a
+                // session restarted with a new ID (the FSM restarts
+                // through the inactivity path either way).
+                self.neighbor.router_id = RouterId::from_u32(pkt.header.router_id);
                 // If our router-id appears in the neighbor list, the remote
                 // side has seen us → 2-Way eligibility.
                 let seen_us = h.neighbors.contains(&self.router_id);

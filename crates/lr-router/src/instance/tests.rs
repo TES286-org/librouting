@@ -8860,3 +8860,56 @@ fn padded_nlri_announcement_and_canonical_withdrawal_name_one_route() {
         "the canonical withdrawal must withdraw the padded announcement"
     );
 }
+
+/// The neighbour's Router-ID in the inspection view is the peer the
+/// Hello named (RFC 2328 §A.3.2 — the packet header carries the
+/// sender's Router-ID), not this router's own ID. The runtime used
+/// to seed the neighbour FSM with the local Router-ID and never
+/// learn the peer's, so `show ospf neighbors` and the FFI view
+/// reported our own ID as every neighbour's ID.
+#[test]
+fn ospf_neighbor_info_names_the_peer_from_the_hello() {
+    let mut r = DefaultRouter::new();
+    let our_rid: u32 = 0x0A000001;
+    let peer_rid: u32 = 0x0A000002;
+    let h = r
+        .add_session(SessionConfig::ospfv2(RouterId::from_u32(our_rid), 0))
+        .unwrap();
+
+    // Before any Hello: the session has neither heard a peer nor been
+    // configured with one, so the inspection view skips it (no
+    // invented 0.0.0.0 peer).
+    assert!(r.ospf_neighbor_infos().iter().all(|n| n.session != h));
+
+    // A Hello from the peer listing us: the neighbour becomes Init,
+    // and its Router-ID is the Hello's sender.
+    r.feed_input(h, &ospf_hello_bytes(peer_rid, 0, vec![our_rid]))
+        .unwrap();
+    let _ = r.drain_output(h);
+    let _ = r.poll_events();
+
+    let info = r
+        .ospf_neighbor_infos()
+        .into_iter()
+        .find(|n| n.session == h)
+        .expect("the session heard a peer");
+    assert_eq!(
+        info.router_id, peer_rid,
+        "the neighbour's Router-ID is the peer the Hello named, never our own"
+    );
+
+    // A session restarted with a new ID is caught by the next Hello.
+    let peer_rid2: u32 = 0x0A000003;
+    r.feed_input(h, &ospf_hello_bytes(peer_rid2, 0, vec![our_rid]))
+        .unwrap();
+    let _ = r.drain_output(h);
+    let info = r
+        .ospf_neighbor_infos()
+        .into_iter()
+        .find(|n| n.session == h)
+        .expect("the session is still up");
+    assert_eq!(
+        info.router_id, peer_rid2,
+        "a later Hello re-names the neighbour (a peer restarted with a new ID)"
+    );
+}
