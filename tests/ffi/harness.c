@@ -114,15 +114,21 @@ int main(void) {
     check(LR_BABEL_MAGIC == 0x2A && LR_BABEL_VERSION == 2,
           "LR_BABEL_MAGIC/VERSION == 0x2A/2");
 
-    /* The LDP status constants must carry the RFC 5036 wire values
-     * (0x8000_xxxx), not sequential small numbers: the engine writes
-     * the wire codes into lr_ldp_engine_event_t.status_code. */
+    /* The LDP status constants must carry the RFC 5036 §3.9 / RFC 7552
+     * §5 wire values — the fatal codes with the E-bit, the advisory
+     * codes without: the engine writes the wire codes into
+     * lr_ldp_engine_event_t.status_code. */
     check(LR_LDP_STATUS_SHUTDOWN == 0x8000000Au,
           "LR_LDP_STATUS_SHUTDOWN == 0x8000000A (RFC 5036 wire value)");
-    check(LR_LDP_STATUS_KEEPALIVE_TIMER_EXPIRED == 0x80000012u,
-          "LR_LDP_STATUS_KEEPALIVE_TIMER_EXPIRED == 0x80000012");
-    check(LR_LDP_STATUS_UNKNOWN_FEC == 0x8000000Cu,
-          "LR_LDP_STATUS_UNKNOWN_FEC == 0x8000000C");
+    check(LR_LDP_STATUS_KEEPALIVE_TIMER_EXPIRED == 0x80000014u,
+          "LR_LDP_STATUS_KEEPALIVE_TIMER_EXPIRED == 0x80000014");
+    check(LR_LDP_STATUS_TRANSPORT_CONNECTION_MISMATCH == 0x80000032u,
+          "LR_LDP_STATUS_TRANSPORT_CONNECTION_MISMATCH == 0x80000032 (RFC 7552)");
+    check(LR_LDP_STATUS_UNKNOWN_FEC == 0x0000000Cu,
+          "LR_LDP_STATUS_UNKNOWN_FEC == 0x0000000C (E=0, advisory)");
+    check(LR_LDP_STATUS_KEEPALIVE_TIMER_EXPIRED != LR_LDP_STATUS_SESSION_REJECTED_PARAMETERS_MAX_PDU
+              && LR_LDP_STATUS_SESSION_REJECTED_PARAMETERS_MAX_PDU == 0x80000012u,
+          "0x80000012 is Session Rejected/Parameters Max PDU, not KeepAlive expiry");
     check(LR_LDP_DISCOVERY_KIND_LINK == 0 && LR_LDP_DISCOVERY_KIND_TARGETED == 1,
           "LR_LDP_DISCOVERY_KIND_LINK/TARGETED == 0/1");
 
