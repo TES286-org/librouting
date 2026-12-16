@@ -587,6 +587,13 @@ impl FromStr for Prefix {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let (a, p) = s.split_once('/').ok_or(ParseAddrError)?;
         let addr = IpAddr::from_str(a)?;
+        // The same leading-'+' rejection the octet and hextet parsers
+        // apply: Rust's integer parse accepts "+8", and a prefix
+        // length spelled that way must not parse into a key the
+        // canonical spelling cannot reach.
+        if p.starts_with('+') {
+            return Err(ParseAddrError);
+        }
         let pl: u8 = p.parse().map_err(|_| ParseAddrError)?;
         if pl
             > match addr {
@@ -773,6 +780,17 @@ mod tests {
         let p: Prefix = "10.0.0.0/8".parse().unwrap();
         assert!(p.contains(&"10.1.2.3".parse().unwrap()));
         assert!(!p.contains(&"11.0.0.1".parse().unwrap()));
+    }
+
+    /// A leading '+' must not be accepted as a prefix length — the
+    /// same rejection the IPv4 octet and IPv6 hextet parsers apply
+    /// (`Prefix::from_str` used to let Rust's integer parse accept
+    /// "+8" where every other component of the grammar refuses it).
+    #[test]
+    fn prefix_rejects_plus_prefix_length() {
+        assert!("10.0.0.0/+8".parse::<Prefix>().is_err());
+        assert!("2001:db8::/+32".parse::<Prefix>().is_err());
+        assert!("10.0.0.0/8".parse::<Prefix>().is_ok());
     }
 
     #[test]
