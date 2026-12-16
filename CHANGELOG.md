@@ -17,6 +17,48 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the Go and Python generated layers free what they should,
+and only that (issue #101)
+
+Three ownership gaps in the generated binding layers, each confirmed
+against the generated files before the fix:
+
+- The `lr_session_config_with_*` chainers (twelve entry points,
+  `with_add_path` through `with_route_reflector_client`) mutate the
+  receiver and return the SAME handle — the header's "Returns the
+  same handle". Both generators wrapped that return as a fresh
+  ownership: the Go wrapper attached `runtime.SetFinalizer` and the
+  Python wrapper took `__del__` ownership, so the receiver and every
+  chained wrapper each held a destructor over one C handle — a
+  deterministic double-free once the collector ran between the two.
+  The chainers now render borrowed: no finalizer in Go,
+  `__wrap_borrowed__` in Python, the receiver stays the single owner.
+- `lr_osroute_destroy` is the free function for `lr_osroute_t` — the
+  `_destroy` spelling, not `_free`. The free-symbol resolvers in both
+  generators accepted only `_free`, so the Go `destroy()` finalizer
+  and the Python `__del__` were no-ops and every `osroute_connect`
+  leaked the OS-routing backend. The resolvers now accept the
+  `_destroy` spelling; the Go `Destroy()` method also clears the
+  pointer, so an explicit `Destroy()` followed by GC cannot destroy
+  the backend twice.
+- `lr_ospf_nssa_route_vec_t` is a C typedef of
+  `lr_ospf_external_route_vec_t`: `lr_ospf_nssa_routes` allocates the
+  aliased type, but the alias's own method list carries no free
+  function, so both generated layers fell back to the no-op
+  destructor and every NSSA route computation leaked the whole vec.
+  The generators now resolve a handle's free function through its
+  `alias_of` chain, and the wrapper frees through the aliased type's
+  destructor.
+
+The C++ binding is unaffected (it returns raw handles for the
+chainers and carries no finalizers). Generator unit tests pin the
+three rules (`scripts/gen_go_test.py`,
+`scripts/gen_python_test.py`) and new runtime tests pin the embedder
+behaviour: pointer identity across a chain, survival across GC, and
+the `Closed()` / `free()` transitions
+(`bindings/lr-go/ownership_gaps_test.go`,
+`bindings/lr-python/tests/test_ownership.py`).
+
 ### Fixed — the BGP-LS Attribute TLV code points follow the IANA
 registry (issue #101)
 
