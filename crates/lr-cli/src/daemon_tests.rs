@@ -1941,12 +1941,12 @@ mod babel_rtt_send_tests {
 }
 
 /// RFC 4456 §3 + §10: end-to-end test that the daemon's
-/// `build_session_config` wires the new TOML keys
-/// (`[bgp] route_reflector_cluster_id` and `[[peer]]
-/// route_reflector_client`) into the underlying
+/// `build_session_config` wires the route-reflector config keys
+/// (`bgp { route_reflector_cluster_id }` and
+/// `peer { route_reflector_client }`) into the underlying
 /// `lr_router::SessionConfig`'s route-reflector fields. The
-/// translation tests verify the BIRD/FRR → TOML leg; this test
-/// verifies the TOML → SessionConfig leg, closing the loop.
+/// translation tests verify the BIRD/FRR → DSL leg; this test
+/// verifies the DSL → SessionConfig leg, closing the loop.
 mod route_reflector_wiring_tests {
     use super::*;
     use crate::daemon_config::{DaemonConfig, PeerSpec};

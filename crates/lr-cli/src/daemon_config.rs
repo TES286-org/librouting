@@ -23,8 +23,9 @@ use lr_babel::BabelMacAlgorithm;
 
 use crate::daemon_policy::{AsPathListSpec, CommunityListSpec, PrefixListSpec, RouteMapSpec};
 
-/// Per-peer settings — one `[[peer]]` TOML table (or one `--peer` CLI
-/// flag). `None` fields inherit the `[bgp]` globals.
+/// Per-peer settings — one `peer "…" { … }` DSL block (or one
+/// `--peer` CLI flag). `None` fields inherit the `bgp { … }`
+/// globals.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct PeerSpec {
     /// Human-readable label used in logs (defaults to remote/address).
@@ -1123,9 +1124,11 @@ pub(crate) struct DaemonConfig {
     pub metrics_addr: Option<String>,
     /// Configuration file the daemon was started with (reload source).
     pub config_path: Option<String>,
-    /// Dialect of the config file: `"toml"` (native), `"bird"` or
-    /// `"frr"` (compat surface). Set at load time; SIGHUP / API
-    /// `reload` re-parse the file through the same dialect path.
+    /// Dialect of the config file: `"lr"` (native DSL), `"bird"` or
+    /// `"frr"` (compat surface). Set at load time; the deprecated
+    /// TOML dialect refuses to load, so a running daemon never
+    /// carries `"toml"`. SIGHUP / API `reload` re-parse the file
+    /// through the same dialect path.
     pub config_dialect: Option<String>,
     /// RFC 7911 Add-Path capability.
     pub add_path: bool,
@@ -6872,10 +6875,13 @@ fn apply_logging_key(
         }
         "file" => cfg.logging.file = Some(value.to_string()),
         "targets" => {
-            // `targets` is a TOML array of strings: split on commas,
-            // strip whitespace, drop empties. Each directive is
-            // validated at finalise time so a typo in one element
-            // surfaces with its full context.
+            // The value is the array-of-strings form — either the
+            // bracketed spelling (`["a", "b"]`, the historical
+            // TOML text form the grammar still accepts) or a
+            // comma-separated list: split on commas, strip
+            // whitespace, drop empties. Each directive is validated
+            // at finalise time so a typo in one element surfaces
+            // with its full context.
             let parsed = parse_str_array(value);
             cfg.logging.targets.extend(parsed);
         }

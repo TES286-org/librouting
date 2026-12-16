@@ -37,6 +37,15 @@ key characters. Numeric values render as JSON numbers; `true` /
 `false` render as JSON booleans; the sentinel `unknown` (BIRD
 parity for "no value available") becomes a JSON `null`.
 
+String values are the raw string, not the wire spelling: the
+daemon escapes non-printable and non-ASCII characters in free-form
+values as `\u{…}` spellings to keep its line-oriented reply intact
+(see [../lr-cli.md](../lr-cli.md) §Character escaping on the wire),
+and `lrctl --json` decodes the spellings back before serialising.
+A peer name with an embedded newline therefore arrives as a JSON
+string containing that newline, JSON-escaped by the encoder — never
+as a forged second record and never as the literal text `\u{a}`.
+
 ### `lrctl --json status`
 
 The `version` field carries the workspace version from

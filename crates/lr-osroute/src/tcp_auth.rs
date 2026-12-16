@@ -106,7 +106,7 @@ impl TcpAoAlgorithm {
         12
     }
 
-    /// Parses a user-facing algorithm name (daemon CLI / TOML).
+    /// Parses a user-facing algorithm name (daemon CLI / config).
     pub fn parse(name: &str) -> Option<Self> {
         match name.trim().to_ascii_lowercase().as_str() {
             "hmac-sha1" | "hmac(sha1)" | "hmac_sha1" => Some(TcpAoAlgorithm::HmacSha1),

@@ -19,6 +19,7 @@
 //! `--color` flag and stdout's TTY status; the unit tests pass
 //! `false` so the assertions are deterministic.
 
+use std::borrow::Cow;
 use std::fmt::Write as _;
 
 // ---------------------------------------------------------------------------
@@ -34,6 +35,7 @@ pub mod ansi {
     pub const RESET: &str = "\x1b[0m";
     pub const BOLD: &str = "\x1b[1m";
     pub const DIM: &str = "\x1b[2m";
+    pub const REVERSED: &str = "\x1b[7m";
 
     pub const RED: &str = "\x1b[31m";
     pub const GREEN: &str = "\x1b[32m";
@@ -60,6 +62,32 @@ fn paint(color: bool, prefix: &str, s: &str) -> String {
     } else {
         s.to_string()
     }
+}
+
+/// Highlight every `\u{…}` escape spelling in `s` with reverse
+/// video when `color` is on. The daemon escapes non-printable and
+/// non-ASCII characters before a value reaches the wire, so a
+/// spelling marks exactly where the source carried something
+/// unusual; the emphasis makes that visible at a glance without
+/// hiding it. Without colour the spellings stay as plain text —
+/// the escape itself is the information. The `\\` backslash
+/// spelling is not highlighted: a backslash is a printable
+/// character.
+fn paint_value_escapes(s: &str, color: bool) -> Cow<'_, str> {
+    if !color || !s.contains('\\') {
+        return Cow::Borrowed(s);
+    }
+    let mut out = String::with_capacity(s.len() + 16);
+    let mut at = 0;
+    while let Some(span) = crate::display_escape::next_escape_span(s, at) {
+        out.push_str(&s[at..span.start]);
+        out.push_str(ansi::REVERSED);
+        out.push_str(&s[span.clone()]);
+        out.push_str(ansi::RESET);
+        at = span.end;
+    }
+    out.push_str(&s[at..]);
+    Cow::Owned(out)
 }
 
 // ---------------------------------------------------------------------------
@@ -372,14 +400,24 @@ pub fn render_ping(ok: bool, ms: u128, detail: Option<&str>, color: bool) -> Str
 /// Render a line-oriented body unchanged. Used by the protocol views
 /// (`show route` / `show protocols` / `show ospf` / `show babel`),
 /// whose daemon output is already column-aligned and key=value shaped.
-/// The `color` argument is accepted for the shared renderer signature.
-pub fn render_verbatim(body: &str, _color: bool) -> String {
-    body.to_string()
+/// The daemon's display escape keeps every value printable ASCII, so
+/// the lines pass through untouched; in colour mode the escape
+/// spellings are emphasised like every other view.
+pub fn render_verbatim(body: &str, color: bool) -> String {
+    if !color {
+        return body.to_string();
+    }
+    let mut out = String::with_capacity(body.len() + 16);
+    for line in body.lines() {
+        let _ = writeln!(out, "{}", paint_value_escapes(line, color));
+    }
+    out
 }
 
 /// Render a daemon `error:` reply under the pretty view. The plain
 /// and JSON paths handle errors their own way; this is for pretty
-/// mode only — bold-red `Error:` prefix plus the reason.
+/// mode only — bold-red `Error:` prefix plus the reason, with the
+/// escape spellings the reason carries emphasised in colour mode.
 pub fn render_error(body: &str, color: bool) -> String {
     let mut out = String::with_capacity(body.len() + 16);
     for line in body.lines() {
@@ -388,10 +426,10 @@ pub fn render_error(body: &str, color: bool) -> String {
                 out,
                 "{} {}",
                 paint(color, ansi::BOLD_RED, "Error:"),
-                rest.trim()
+                paint_value_escapes(rest.trim(), color)
             );
         } else {
-            let _ = writeln!(out, "{line}");
+            let _ = writeln!(out, "{}", paint_value_escapes(line, color));
         }
     }
     out
@@ -659,12 +697,13 @@ fn render_status_from(block: &KvBlock, color: bool) -> String {
 
     // Trailing extras (protocol-specific lines the daemon injected
     // through `status_lines`). Kept verbatim under a "More" heading
-    // so the pretty view never drops information.
+    // so the pretty view never drops information; the escape
+    // spellings any line carries are emphasised in colour mode.
     if !block.extras.is_empty() {
         let _ = writeln!(out);
         let _ = writeln!(out, "{}", paint(color, ansi::BOLD, "More"));
         for line in &block.extras {
-            let _ = writeln!(out, "  {line}");
+            let _ = writeln!(out, "  {}", paint_value_escapes(line, color));
         }
     }
     out
@@ -758,7 +797,7 @@ fn render_show_status_from(block: &ShowStatusBlock, color: bool) -> String {
         let _ = writeln!(out);
         let _ = writeln!(out, "{}", paint(color, ansi::BOLD, "More"));
         for line in &block.base.extras {
-            let _ = writeln!(out, "  {line}");
+            let _ = writeln!(out, "  {}", paint_value_escapes(line, color));
         }
     }
     out
@@ -928,16 +967,22 @@ fn render_sessions_detail_block(body: &str, color: bool) -> String {
         for line in lines {
             // Render the leading key label dim and the value bright
             // for the `key: …` and `key …` shapes; everything else
-            // verbatim.
+            // verbatim. The value's escape spellings are emphasised
+            // in colour mode.
             if let Some((k, v)) = line.split_once(':') {
                 let _ = writeln!(
                     out,
                     "  {}  {}",
                     paint(color, ansi::GREY, &format!("{}:", k.trim())),
-                    v.trim()
+                    paint_value_escapes(v.trim(), color)
                 );
             } else if let Some((k, v)) = line.split_once(' ') {
-                let _ = writeln!(out, "  {}  {}", paint(color, ansi::GREY, k), v);
+                let _ = writeln!(
+                    out,
+                    "  {}  {}",
+                    paint(color, ansi::GREY, k),
+                    paint_value_escapes(v, color)
+                );
             } else {
                 let _ = writeln!(out, "  {line}");
             }
@@ -984,10 +1029,15 @@ fn render_show_session_block(body: &str, color: bool) -> String {
                     out,
                     "  {}  {}",
                     paint(color, ansi::GREY, &format!("{}:", k.trim())),
-                    v.trim()
+                    paint_value_escapes(v.trim(), color)
                 );
             } else if let Some((k, v)) = line.split_once(' ') {
-                let _ = writeln!(out, "  {}  {}", paint(color, ansi::GREY, k), v);
+                let _ = writeln!(
+                    out,
+                    "  {}  {}",
+                    paint(color, ansi::GREY, k),
+                    paint_value_escapes(v, color)
+                );
             } else {
                 let _ = writeln!(out, "  {line}");
             }
@@ -1202,7 +1252,7 @@ fn render_roa_block(body: &str, color: bool) -> String {
             // Header row of the per-entry table — keep verbatim.
             let _ = writeln!(out, "{}", paint(color, ansi::DIM, trimmed));
         } else {
-            let _ = writeln!(out, "{trimmed}");
+            let _ = writeln!(out, "{}", paint_value_escapes(trimmed, color));
         }
     }
     out
@@ -1245,7 +1295,7 @@ fn render_ping_result(ok: bool, ms: u128, detail: Option<&str>, color: bool) -> 
             paint(color, symbol_color, symbol),
             paint(color, word_color, word),
             ms,
-            d
+            paint_value_escapes(d, color)
         ),
         None => format!(
             "{} {} {}ms\n",
@@ -1272,31 +1322,38 @@ fn render_label(key: &str) -> String {
 }
 
 /// Render a single field value with field-specific formatting: AS
-/// numbers, uptime, memory, deprecation notices, dialect names.
+/// numbers, uptime, memory, deprecation notices, dialect names. The
+/// escape spellings a daemon-supplied value carries (the display
+/// escape's `\u{…}` forms) are emphasised in colour mode.
 fn render_value(key: &str, value: &str, color: bool) -> String {
+    let emphasized = paint_value_escapes(value, color);
     match key {
         "uptime-secs" => fmt_uptime(value.parse::<u64>().unwrap_or(0)),
         "config-dialect" => match value {
             "toml" => paint(color, ansi::YELLOW, value),
             "lr" => paint(color, ansi::GREEN, value),
             "bird" | "frr" => paint(color, ansi::CYAN, value),
-            _ => value.to_string(),
+            _ => emphasized.into_owned(),
         },
-        "config-deprecation" => paint(color, ansi::YELLOW, value),
-        "config" => paint(color, ansi::DIM, value),
-        "router-id" => paint(color, ansi::BOLD, value),
-        _ => value.to_string(),
+        "config-deprecation" => paint(color, ansi::YELLOW, &emphasized),
+        "config" => paint(color, ansi::DIM, &emphasized),
+        "router-id" => paint(color, ansi::BOLD, &emphasized),
+        _ => emphasized.into_owned(),
     }
 }
 
-/// Render a session-table field with state-aware colour.
+/// Render a session-table field with state-aware colour. The escape
+/// spellings a value carries (the display escape's `\u{…}` forms)
+/// are emphasised in colour mode — a peer name with odd bytes reads
+/// at a glance.
 fn render_field(name: &str, value: &str, color: bool) -> String {
+    let emphasized = paint_value_escapes(value, color);
     if name == "state" {
         let v = match value {
             "Established" => paint(color, ansi::BOLD_GREEN, value),
             "Active" | "Connect" | "OpenSent" | "OpenConfirm" => paint(color, ansi::YELLOW, value),
             "Idle" => paint(color, ansi::RED, value),
-            _ => value.to_string(),
+            _ => emphasized.into_owned(),
         };
         return v;
     }
@@ -1304,21 +1361,21 @@ fn render_field(name: &str, value: &str, color: bool) -> String {
         return match value {
             "true" => paint(color, ansi::GREEN, "yes"),
             "false" => paint(color, ansi::GREY, "no"),
-            _ => value.to_string(),
+            _ => emphasized.into_owned(),
         };
     }
     if name == "last-error" {
         return match value {
             "none" | "" | "-" => paint(color, ansi::GREY, "none"),
-            _ => paint(color, ansi::YELLOW, value),
+            _ => paint(color, ansi::YELLOW, &emphasized),
         };
     }
     if name == "kind" {
-        return paint(color, ansi::CYAN, value);
+        return paint(color, ansi::CYAN, &emphasized);
     }
     if name == "name" {
         // The row's identity: the configured neighbour name.
-        return paint(color, ansi::BOLD, value);
+        return paint(color, ansi::BOLD, &emphasized);
     }
     if name == "direction" {
         // The side of the pair this row's state belongs to; the
@@ -1327,10 +1384,10 @@ fn render_field(name: &str, value: &str, color: bool) -> String {
         return match value {
             "in" => paint(color, ansi::CYAN, "in"),
             "out" => paint(color, ansi::GREY, "out"),
-            _ => value.to_string(),
+            _ => emphasized.into_owned(),
         };
     }
-    value.to_string()
+    emphasized.into_owned()
 }
 
 /// Pad a string with spaces on the right to `width`. ANSI escape
@@ -1780,5 +1837,71 @@ mod tests {
                 .map(|s| s.to_string())
                 .collect::<Vec<_>>()
         );
+    }
+
+    /// A session name carrying the display escape's spellings (the
+    /// daemon escaped a newline and a non-ASCII glyph) renders
+    /// colourless as the plain spellings — a redirect never sees an
+    /// ANSI byte or a raw control character.
+    #[test]
+    fn sessions_table_keeps_escape_spellings_colourless() {
+        let body = "#7 name=edge-\\u{8fb9}-1 kind=bgp local-as=64512 peer-as=64513 \
+                    state=Established established=true peer-id=10.0.0.2 \
+                    hold-time=180 adj-rib-in=3 updates-rx=4 updates-tx=2\n";
+        let out = render_sessions(body, false);
+        assert!(
+            out.contains("edge-\\u{8fb9}-1"),
+            "the spelling stays visible: {out:?}"
+        );
+        assert!(!out.contains('\x1b'), "no ANSI escapes: {out:?}");
+    }
+
+    /// In colour mode the spelling is emphasised (reverse video) so
+    /// the odd character stands out, and the table still lays out one
+    /// row per session.
+    #[test]
+    fn sessions_table_emphasises_escape_spellings_in_colour() {
+        let body = "#7 name=edge-\\u{8fb9}-1 kind=bgp local-as=64512 peer-as=64513 \
+                    state=Established established=true peer-id=10.0.0.2 \
+                    hold-time=180 adj-rib-in=3 updates-rx=4 updates-tx=2\n";
+        let out = render_sessions(body, true);
+        let emphasized = format!("{}\\u{{8fb9}}{}", ansi::REVERSED, ansi::RESET);
+        assert!(
+            out.contains(&emphasized),
+            "the spelling is reverse-video: {out:?}"
+        );
+        assert_eq!(out.lines().count(), 2, "header + one row: {out:?}");
+    }
+
+    /// An `error:` reply whose reason carries a spelling keeps the
+    /// bold-red `Error:` prefix colourless and the spelling visible.
+    #[test]
+    fn error_reply_escapes_stay_visible() {
+        let out = render_error("error: no session with name \\u{8fb9}edge\n", false);
+        assert!(out.contains("Error:"), "out: {out:?}");
+        assert!(
+            out.contains("\\u{8fb9}edge"),
+            "the spelling stays visible: {out:?}"
+        );
+        assert!(!out.contains('\x1b'), "no ANSI escapes: {out:?}");
+    }
+
+    /// `paint_value_escapes` leaves the `\\` backslash spelling alone
+    /// (a backslash is a printable character) and leaves escape-free
+    /// text untouched without allocating.
+    #[test]
+    fn paint_value_escapes_targets_only_character_spellings() {
+        let s = "a\\\\b \\u{1b} c";
+        let painted = paint_value_escapes(s, true);
+        assert_eq!(
+            painted,
+            format!("a\\\\b {}\\u{{1b}}{} c", ansi::REVERSED, ansi::RESET)
+        );
+        // Colourless or escape-free: borrowed verbatim.
+        assert!(matches!(paint_value_escapes(s, false), Cow::Borrowed(_)));
+        assert!(matches!(
+            paint_value_escapes("plain text", true),
+            Cow::Borrowed(_)
+        ));
     }
 }

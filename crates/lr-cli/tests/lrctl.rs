@@ -969,6 +969,86 @@ fn lrctl_show_unknown_subcommand_exits_nonzero() {
     let _ = d.wait_exit();
 }
 
+/// A peer whose configured name carries characters that would break
+/// the line-oriented reply — a newline that forges a whole reply line
+/// (one starting with `error:` flips `lrctl`'s exit code) and a
+/// non-ASCII glyph — reaches every output format intact:
+///
+/// - `plain` keeps one line per session, with the odd characters as
+///   `\u{…}` escape spellings (the daemon's display escape);
+/// - `pretty` shows the same spellings with no ANSI bytes (colour is
+///   off under a pipe);
+/// - `json` decodes the spellings back, so a JSON consumer receives
+///   the raw name (the encoder applies JSON's own escaping).
+#[test]
+fn lrctl_sessions_survive_a_hostile_peer_name() {
+    let dir = std::env::temp_dir().join(format!("lrctl-test-escape-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let cfg = dir.join("daemon.lr");
+    std::fs::write(
+        &cfg,
+        // The DSL string lexer turns `\n` into a real newline, so the
+        // configured name is `edge-<newline>1-边`.
+        "bgp {\nlocal_as 64512;\nrouter_id \"10.0.0.1\";\n}\n\
+         peer \"edge-\\n1-边\" {\nremote \"127.0.0.1:18901\";\npeer_as 64513;\n}\n",
+    )
+    .expect("write test config");
+    let socket = dir.join("daemon.api");
+    let _ = std::fs::remove_file(&socket);
+    let d = Daemon::spawn(
+        &[
+            "--config",
+            cfg.to_str().unwrap(),
+            "--api-socket",
+            socket.to_str().unwrap(),
+        ],
+        "escape",
+    );
+    d.wait_log("runtime API on", "api socket up");
+
+    // Plain: the forged newline did not split the reply line.
+    let (ok, stdout, stderr) = lrctl(&["--socket", socket.to_str().unwrap(), "sessions"]);
+    assert!(ok, "lrctl sessions failed: stderr={stderr}");
+    assert_eq!(
+        stdout.lines().count(),
+        1,
+        "the whole reply is one line — no forged line: {stdout:?}"
+    );
+    assert!(
+        stdout.contains("name=edge-\\u{a}1-\\u{8fb9}"),
+        "the name renders as escape spellings: {stdout:?}"
+    );
+
+    // Pretty (colour off under a pipe): the spellings stay visible,
+    // no ANSI bytes leak into a redirect.
+    let (ok, stdout, _stderr) = lrctl(&[
+        "--socket",
+        socket.to_str().unwrap(),
+        "--format=pretty",
+        "sessions",
+    ]);
+    assert!(ok, "lrctl --format=pretty sessions failed");
+    assert!(
+        stdout.contains("edge-\\u{a}1-\\u{8fb9}"),
+        "the spelling stays visible in pretty: {stdout:?}"
+    );
+    assert!(!stdout.contains('\x1b'), "no ANSI bytes: {stdout:?}");
+
+    // JSON: the spellings decode back to the raw string; the encoder
+    // applies JSON's own escaping for the newline.
+    let (ok, stdout, _stderr) =
+        lrctl(&["--socket", socket.to_str().unwrap(), "--json", "sessions"]);
+    assert!(ok, "lrctl --json sessions failed");
+    assert!(
+        stdout.contains("\"name\":\"edge-\\n1-边\""),
+        "the JSON value is the raw name: {stdout:?}"
+    );
+
+    lrctl(&["--socket", socket.to_str().unwrap(), "shutdown"]);
+    let _ = d.wait_exit();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 // `lrctl ping` — round-trip health check. The daemon is up; `ping`
 // must exit 0 with `ok Nms` (or a JSON object under --json).
 // ---------------------------------------------------------------------------
@@ -1224,6 +1304,73 @@ fn lrctl_json_show_status_includes_by_protocol_and_memory() {
     let _ = d.wait_exit();
 }
 
+/// The `sessions N established M` line splits into two number fields —
+/// the shape `docs/bindings/lrctl-json.md` documents. The old parse
+/// fell through to the `key value` arm and emitted one string
+/// (`"sessions": "1 established 0"`), losing the `established` field.
+#[test]
+fn lrctl_json_show_status_splits_the_sessions_counters() {
+    let (socket, d) = spawn_show_daemon("json-status-counters", "18119");
+    let (ok, stdout, stderr) = lrctl(&[
+        "--socket",
+        socket.to_str().unwrap(),
+        "--json",
+        "show",
+        "status",
+    ]);
+    assert!(
+        ok,
+        "lrctl --json show status should exit 0: stderr={stderr}"
+    );
+    assert!(
+        stdout.contains("\"sessions\":1"),
+        "sessions must be a number field: {stdout}"
+    );
+    assert!(
+        stdout.contains("\"established\":0"),
+        "established must be its own number field: {stdout}"
+    );
+    assert!(
+        !stdout.contains("\"sessions\":\""),
+        "sessions must never degrade to a string: {stdout}"
+    );
+
+    lrctl(&["--socket", socket.to_str().unwrap(), "shutdown"]);
+    let _ = d.wait_exit();
+}
+
+/// A daemon `error:` reply exits non-zero under the pretty format —
+/// the same contract the plain and JSON paths keep. The default
+/// format on a TTY is pretty, so without this the exit code of a
+/// scripted `--format=pretty` run depended on the output format.
+#[test]
+fn lrctl_pretty_daemon_error_reply_exits_nonzero() {
+    let (socket, d) = spawn_show_daemon("pretty-error", "18120");
+    let (ok, stdout, stderr) = lrctl(&[
+        "--socket",
+        socket.to_str().unwrap(),
+        "--format=pretty",
+        "show",
+        "session",
+        "not-a-name",
+    ]);
+    assert!(
+        !ok,
+        "pretty format must exit non-zero on a daemon error: stderr={stderr}"
+    );
+    assert!(
+        stdout.contains("no session with handle or name 'not-a-name'"),
+        "pretty error should render the daemon's reason: {stdout}"
+    );
+    assert!(
+        !stdout.contains("handle not-a-name"),
+        "the error reply must not feed the success renderer: {stdout}"
+    );
+
+    lrctl(&["--socket", socket.to_str().unwrap(), "shutdown"]);
+    let _ = d.wait_exit();
+}
+
 #[test]
 fn lrctl_json_pretty_indents_two_spaces() {
     let (socket, d) = spawn_show_daemon("json-pretty", "18118");
@@ -1329,12 +1476,12 @@ fn lrctl_metrics_proxies_prometheus_exposition() {
 }
 
 // `lrctl roa list` / `lrctl roa count` — ROADMAP "lrctl roa list"
-// follow-up. The e2e tests load a TOML config with two `[[roa]]` entries
+// follow-up. The e2e tests load a `.lr` config with two `roa` blocks
 // so the daemon's ROA store is populated at startup, then exercise the
 // client sub-commands against the running daemon.
 // ---------------------------------------------------------------------------
 
-/// Build a minimal TOML config file with two `[[roa]]` entries: one
+/// Build a minimal `.lr` config with two `roa` blocks: one
 /// IPv4 exact-match and one IPv4 with `max_length`. Returns the path
 /// the daemon can be pointed at with `--config`.
 fn write_roa_config(dir: &std::path::Path) -> std::path::PathBuf {
@@ -1413,6 +1560,62 @@ fn lrctl_roa_list_dumps_entries() {
     assert!(
         lines[1].starts_with("203.0.113.0/24 max-length 24 as 64512 source static"),
         "roa list lines: {lines:?}"
+    );
+
+    lrctl(&["--socket", socket.to_str().unwrap(), "shutdown"]);
+    let _ = d.wait_exit();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A `show roa` reply larger than the socket's send buffer arrives in
+/// several `write` calls. The client's read ends at EOF (the pipelined
+/// `quit`), so every entry arrives — the old first-silence read
+/// returned the first slice silently, under a zero exit code.
+#[test]
+fn lrctl_roa_list_receives_the_whole_multi_write_reply() {
+    // 6000 entries ≈ 290 KB — past the default 212992-byte Unix-socket
+    // send buffer, so the daemon's reply spans at least two writes.
+    const ENTRIES: u32 = 6000;
+    let dir = std::env::temp_dir().join(format!("lrctl-test-roa-multi-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut text =
+        String::from("bgp {\nlocal_as 64512;\npeer_as 64513;\nrouter_id \"10.0.0.1\";\n}\n");
+    use std::fmt::Write as _;
+    for i in 0..ENTRIES {
+        // 10.a.b.0/24 with b < 250 keeps the prefix valid and unique.
+        let (a, b) = (i / 250, i % 250);
+        let _ = writeln!(text, "roa {{\nprefix \"10.{a}.{b}.0/24\";\nasn 64512;\n}}");
+    }
+    let cfg_path = dir.join("daemon.lr");
+    std::fs::write(&cfg_path, text).expect("write test config");
+    let socket = dir.join("daemon.api");
+    let _ = std::fs::remove_file(&socket);
+    let d = Daemon::spawn(
+        &[
+            "--config",
+            cfg_path.to_str().unwrap(),
+            "--listen",
+            "127.0.0.1:18321",
+            "--api-socket",
+            socket.to_str().unwrap(),
+        ],
+        "roa-multi",
+    );
+    d.wait_log("runtime API on", "api socket up");
+
+    let (ok, stdout, stderr) = lrctl(&["--socket", socket.to_str().unwrap(), "roa", "list"]);
+    assert!(
+        ok,
+        "lrctl roa list over a multi-write reply failed: stderr={stderr}"
+    );
+    assert!(
+        stdout.contains("roa-total 6000 static 6000 rtr 0"),
+        "roa list summary line: {stdout}"
+    );
+    let entry_lines = stdout.lines().filter(|l| l.contains("max-length")).count();
+    assert_eq!(
+        entry_lines, ENTRIES as usize,
+        "every entry must arrive — a truncated read returns a prefix slice"
     );
 
     lrctl(&["--socket", socket.to_str().unwrap(), "shutdown"]);

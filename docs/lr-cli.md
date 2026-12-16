@@ -213,6 +213,32 @@ The three formats:
   [bindings/lrctl-json.md](bindings/lrctl-json.md). `json:pretty`
   pretty-prints with a 2-space indent.
 
+### Character escaping on the wire
+
+Reply values the daemon did not spell itself — a configured peer
+name, a peer-advertised hostname or software version, a filesystem
+path, an interface name — can carry characters that would break the
+line-oriented shape: a newline forges a whole reply line (one
+starting with `error:` flips `lrctl`'s exit code), a tab splits a
+field, an ESC opens a terminal escape sequence, and a non-ASCII glyph
+renders differently on every terminal. The daemon escapes every such
+character before writing the value (`lr-cli`'s `display_escape`
+module): printable ASCII passes through, a backslash doubles (`\\`),
+and every other character — the C0/C1 controls, DEL, and all
+non-ASCII — renders as a `\u{…}` spelling (`\u{1b}` for ESC). The
+spelling is the same form Rust's `char::escape_debug` uses.
+
+Each format treats the spellings its own way:
+
+- `plain` prints them as-is, so the reply stays one printable-ASCII
+  line per record whatever the source carried.
+- `pretty` keeps them visible and, in colour, paints each spelling in
+  reverse video so an odd character in a peer name stands out.
+- `json` decodes the spellings back before serialising, so a JSON
+  consumer receives the raw string and the JSON encoder applies
+  JSON's own escaping (see
+  [bindings/lrctl-json.md](bindings/lrctl-json.md)).
+
 | Command | Daemon command | Effect |
 | --- | --- | --- |
 | `lrctl status` | `status` | Daemon summary |
