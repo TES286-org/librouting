@@ -15261,9 +15261,13 @@ int32_t lr_ospf_db_exchange_poll(lr_ospf_db_exchange_t e,
 void lr_ospf_db_exchange_packet_array_free(lr_ospf_packet_t *packets, uintptr_t count);
 
 /**
- * Build the LS-Request packet for the current queue (Loading).
- * Returns a new `lr_ospf_packet_t` handle when there are pending
- * requests, NULL when the queue is empty (or NULL exchange).
+ * Build the next LS-Request packet for the Loading phase — at most
+ * one MTU-bounded page of the request queue head per call. Returns
+ * a new `lr_ospf_packet_t` handle while requests are pending, NULL
+ * when the queue is empty (or NULL exchange). The queue drains page
+ * by page: answered entries leave it (`on_ls_update`), the next
+ * page goes out the moment the in-flight one is fully answered, and
+ * the retransmit arm (`poll`) repeats the outstanding head.
  *
  * # Safety
  * `e` must be a valid DbExchange handle.
@@ -15730,6 +15734,25 @@ int32_t lr_ospf_external_route_border_router(lr_ospf_external_route_t r,
  * `r` must be a valid handle.
  */
 uint32_t lr_ospf_external_route_forwarding_addr(lr_ospf_external_route_t r);
+
+/**
+ * Read the resolved next hop toward the route's internal leg as
+ * `(octets_out[16], present_out)` — the same shape the v3 twin
+ * [`lr_ospf_external_route_v3_next_hop`] uses. Writes 1 to
+ * `*present_out` when the §16.4 resolution produced a first hop —
+ * the ASBR's (or the type-4 border router's) with no forwarding
+ * address, the covering route's gateway toward the forwarding
+ * address with one — and 0 otherwise (16 zero bytes in that case;
+ * the route installs blackhole-style). The v2 calculation produces
+ * IPv4 first hops, so the address lands in the low 4 octets.
+ *
+ * # Safety
+ * `r` must be a valid handle; `octets_out` and `present_out` must
+ * point to writable memory.
+ */
+int32_t lr_ospf_external_route_next_hop(lr_ospf_external_route_t r,
+                                        uint8_t *octets_out,
+                                        uint8_t *present_out);
 
 /**
  * Read the external route tag.

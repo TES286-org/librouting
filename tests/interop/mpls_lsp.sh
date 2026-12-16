@@ -222,12 +222,38 @@ else
     exit 1
 fi
 
-kill "$DAEMON_A" "$DAEMON_B" 2>/dev/null || true
-DAEMON_A=""; DAEMON_B=""
+# ---------------------------------------------------------------------------
+# Phase 2c: the withdrawal must take the kernel encap route with it.
+# r1 stops (the session drops), r2 withdraws the labelled route, and
+# the mirror must spend the encap delete — a prefix whose LSP head was
+# installed through `add_encap_route` never entered the plain
+# `installed` set, so a withdrawal that forgets the encap half leaves
+# a dead LSP in the kernel and traffic keeps entering it.
+# ---------------------------------------------------------------------------
+echo "== withdrawing the labelled route (r1 goes down) =="
+kill "$DAEMON_A" 2>/dev/null || true
+DAEMON_A=""
+if wait_log "$OUT/r2.log" "lsp: encap route removed 198.51.100.0/24" 30; then
+    echo "PASS: phase 2c-1 — r2 withdrew the labelled route"
+else
+    echo "FAIL: r2 never withdrew the labelled route"
+    exit 1
+fi
+# The kernel row must be gone, not just the Loc-RIB entry.
+if nsenter -t "$R2" -n ip route show 198.51.100.0/24 | grep -q "encap mpls"; then
+    echo "FAIL: kernel encap route in r2 outlived the withdrawn route:"
+    nsenter -t "$R2" -n ip route show 198.51.100.0/24
+    exit 1
+fi
+echo "PASS: phase 2c-2 — the kernel encap route left with the route"
+
+kill "$DAEMON_B" 2>/dev/null || true
+DAEMON_B=""
 
 echo
 echo "BGP-LU -> MPLS dataplane interop: PASS"
 echo "  - labelled route propagated (AFI=1/SAFI=4) over the veth transit"
 echo "  - r1 kernel: in-label 100 pop (local delivery); r2 kernel: encap push"
 echo "  - ICMP echo crossed the LSP end to end"
+echo "  - the withdrawal removed the kernel encap route on r2"
 INNER

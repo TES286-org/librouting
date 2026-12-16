@@ -349,9 +349,13 @@ pub unsafe extern "C" fn lr_ospf_db_exchange_packet_array_free(
     )
 }
 
-/// Build the LS-Request packet for the current queue (Loading).
-/// Returns a new `lr_ospf_packet_t` handle when there are pending
-/// requests, NULL when the queue is empty (or NULL exchange).
+/// Build the next LS-Request packet for the Loading phase — at most
+/// one MTU-bounded page of the request queue head per call. Returns
+/// a new `lr_ospf_packet_t` handle while requests are pending, NULL
+/// when the queue is empty (or NULL exchange). The queue drains page
+/// by page: answered entries leave it (`on_ls_update`), the next
+/// page goes out the moment the in-flight one is fully answered, and
+/// the retransmit arm (`poll`) repeats the outstanding head.
 ///
 /// # Safety
 /// `e` must be a valid DbExchange handle.

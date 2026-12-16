@@ -518,6 +518,20 @@ pub(crate) struct KernelMirror {
     /// needs this side table to know which label to delete.
     #[cfg(target_os = "linux")]
     pub(crate) tails: HashMap<Prefix, lr_mpls::Label>,
+    /// Received-label prefixes whose MPLS encap route this mirror
+    /// installed, keyed by prefix — the head half of the LSP
+    /// bookkeeping `tails` keeps for the tail half. `RouteWithdrawn`
+    /// carries only the key, so the withdraw arm needs this side table
+    /// to know which prefixes owe a `delete_encap_route` — the plain
+    /// row was never installed for them (the install arm set
+    /// `mirrored` and skipped it), so the `installed` set cannot
+    /// cover them. Mutually exclusive with `installed` by construction:
+    /// every install-success path clears the other set, so a best-path
+    /// shape transition (labelled → unlabelled or the reverse) cannot
+    /// leave a stale marker that a later withdrawal turns into a
+    /// spurious delete of the wrong shape.
+    #[cfg(target_os = "linux")]
+    pub(crate) heads: std::collections::HashSet<Prefix>,
     #[cfg(target_os = "linux")]
     pub(crate) mpls: Option<lr_osroute::mpls_route::MplsNetlink>,
 }
@@ -664,6 +678,8 @@ impl KernelMirror {
             #[cfg(target_os = "linux")]
             tails: HashMap::new(),
             #[cfg(target_os = "linux")]
+            heads: std::collections::HashSet::new(),
+            #[cfg(target_os = "linux")]
             mpls,
         }
     }
@@ -700,6 +716,8 @@ impl KernelMirror {
             pending: HashMap::new(),
             #[cfg(target_os = "linux")]
             tails: HashMap::new(),
+            #[cfg(target_os = "linux")]
+            heads: std::collections::HashSet::new(),
             #[cfg(target_os = "linux")]
             mpls: None,
         }
@@ -782,6 +800,12 @@ impl KernelMirror {
         match table.add_route_tagged_prefsrc(prefix, nh, oif, protocol, prefsrc) {
             Ok(()) => {
                 self.installed.insert(prefix);
+                // The plain row replaces whatever shape held the
+                // prefix (the request carries NLM_F_REPLACE), so any
+                // encap marker is stale — a withdrawal must owe the
+                // plain delete, not an encap one.
+                #[cfg(target_os = "linux")]
+                self.heads.remove(&prefix);
                 let src = prefsrc
                     .map(|a| a.to_string())
                     .unwrap_or_else(|| "(none)".into());
@@ -900,6 +924,13 @@ impl KernelMirror {
                                             label.value,
                                             r.key.prefix
                                         );
+                                        // The pop route lives in the
+                                        // MPLS table keyed by label, so
+                                        // the withdrawal owes the label
+                                        // delete — drop any plain/encap
+                                        // markers a previous shape left.
+                                        self.installed.remove(&r.key.prefix);
+                                        self.heads.remove(&r.key.prefix);
                                         self.tails.insert(r.key.prefix, label);
                                         mirrored = true;
                                     }
@@ -936,6 +967,14 @@ impl KernelMirror {
                                                 .join(","),
                                             nh
                                         );
+                                        // The encap row replaces whatever
+                                        // shape held the prefix (the
+                                        // request carries NLM_F_REPLACE),
+                                        // so the withdrawal owes the
+                                        // encap delete — record it and
+                                        // drop any plain marker.
+                                        self.installed.remove(&r.key.prefix);
+                                        self.heads.insert(r.key.prefix);
                                         mirrored = true;
                                     }
                                     Err(e) => log_error!(
@@ -1016,6 +1055,8 @@ impl KernelMirror {
                                 match table.add_blackhole_route_prefsrc(r.key.prefix, prefsrc) {
                                     Ok(()) => {
                                         self.installed.insert(r.key.prefix);
+                                        #[cfg(target_os = "linux")]
+                                        self.heads.remove(&r.key.prefix);
                                         log_info!(
                                             Component::Osroute,
                                             "mirror: blackhole route installed {} (kernel discard)",
@@ -1066,6 +1107,33 @@ impl KernelMirror {
                                 );
                             }
                         }
+                    }
+                    // The head half of the LSP bookkeeping: a prefix
+                    // whose encap route this mirror installed owes
+                    // that delete on withdrawal. The install arm
+                    // never put it in `installed` (it set `mirrored`
+                    // and skipped the plain row), so the `installed`
+                    // check below cannot cover it — without this arm
+                    // the encap route outlived the route in the
+                    // kernel, and traffic kept entering a dead LSP.
+                    #[cfg(target_os = "linux")]
+                    if self.heads.remove(&k.prefix) {
+                        if let Some(mpls) = self.mpls.as_mut() {
+                            match mpls.delete_encap_route(&k.prefix) {
+                                Ok(()) => log_info!(
+                                    Component::Osroute,
+                                    "lsp: encap route removed {}",
+                                    k.prefix
+                                ),
+                                Err(e) => log_error!(
+                                    Component::Osroute,
+                                    "lsp: encap removal for {} failed: {}",
+                                    k.prefix,
+                                    e
+                                ),
+                            }
+                        }
+                        continue;
                     }
                     // Only a prefix this mirror installed has a plain
                     // row to remove. Aggregates and connected routes

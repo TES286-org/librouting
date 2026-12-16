@@ -44,7 +44,14 @@ The exchange driver is public for embedders that own their transport:
 `on_ls_update(&lsas, &mut neighbor) -> ExchangeStep` with `poll(now_ms)`
 returning the packets to transmit. An `ExchangeStep` carries `outbound`
 packets, the arrived `lsas` to install and flood, and `newly_full`;
-`phase()` and `is_full()` report the negotiation state.
+`phase()` and `is_full()` report the negotiation state. Every Loading
+phase packet is bounded by the MTU passed at construction: LS-Requests
+carry at most one page of the request queue per packet (the page in
+flight re-sends at RxmtInterval until answered, and the next page goes
+out as soon as the in-flight one is fully answered), and a batch of
+LS-Acknowledgments larger than one page leaves as several acks —
+RFC 5340 §A.1 drops an oversized OSPFv3 packet whole, so a driver that
+ignores the bound never leaves Loading on a large LSDB.
 
 Originating a Router-LSA, and getting its checksum right. The codec
 leaves the §A.1 packet checksum zeroed, so finalize before sending or a

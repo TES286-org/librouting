@@ -5064,6 +5064,11 @@ int32_t lr_ldp_engine_transit_next_hop(
     uint16_t * out_nh_label_space,
     uint32_t * out_out_label
 );
+int32_t lr_ospf_external_route_next_hop(
+    lr_ospf_external_route_t r,
+    uint8_t * octets_out,
+    uint8_t * present_out
+);
 lr_route_t lr_route_clone(lr_route_t route);
 int32_t lr_router_reset_session(lr_router_t r, uint64_t session);
 int32_t lr_router_deconfigure_session(lr_router_t r, uint64_t session);

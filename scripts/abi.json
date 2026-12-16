@@ -23898,6 +23898,35 @@
       ]
     },
     {
+      "name": "lr_ospf_external_route_next_hop",
+      "return_type": "int32_t",
+      "params": [
+        {
+          "name": "r",
+          "type": "lr_ospf_external_route_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        },
+        {
+          "name": "octets_out",
+          "type": "uint8_t *",
+          "is_const": false,
+          "is_ptr": true,
+          "is_struct": false,
+          "pointee": "uint8_t"
+        },
+        {
+          "name": "present_out",
+          "type": "uint8_t *",
+          "is_const": false,
+          "is_ptr": true,
+          "is_struct": false,
+          "pointee": "uint8_t"
+        }
+      ]
+    },
+    {
       "name": "lr_ospf_external_route_tag",
       "return_type": "uint32_t",
       "params": [
@@ -72553,6 +72582,35 @@
             "is_const": false,
             "is_ptr": false,
             "is_struct": false
+          }
+        ]
+      },
+      {
+        "name": "lr_ospf_external_route_next_hop",
+        "return_type": "int32_t",
+        "params": [
+          {
+            "name": "r",
+            "type": "lr_ospf_external_route_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
+          },
+          {
+            "name": "octets_out",
+            "type": "uint8_t *",
+            "is_const": false,
+            "is_ptr": true,
+            "is_struct": false,
+            "pointee": "uint8_t"
+          },
+          {
+            "name": "present_out",
+            "type": "uint8_t *",
+            "is_const": false,
+            "is_ptr": true,
+            "is_struct": false,
+            "pointee": "uint8_t"
           }
         ]
       },
