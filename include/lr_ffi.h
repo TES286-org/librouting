@@ -2363,15 +2363,17 @@ typedef struct OpaqueIpAddr IpAddr;
 #define LR_SRV6_SRH_SEGMENT_LEN 16
 
 /**
- * Pad1 TLV (RFC 8754 §2.3 — 1 octet, value 0; inserted for alignment).
+ * Pad1 TLV (RFC 8754 §2.1.1.1 — 1 octet, type 0; inserted for
+ * alignment).
  */
 #define LR_SRV6_TLV_PAD1 0
 
 /**
- * PadN TLV (RFC 8754 §2.3 — 1 type octet + 1 length octet + N
- * zero octets; inserted for alignment).
+ * PadN TLV (RFC 8754 §2.1.1.2 — 1 type octet + 1 length octet + N
+ * zero octets; the registry assigns type 4, with 1-3 reserved —
+ * NOT contiguous with Pad1).
  */
-#define LR_SRV6_TLV_PADN 1
+#define LR_SRV6_TLV_PADN 4
 
 /**
  * Maximum number of segments an SRH can carry (RFC 8754 §2 — `Hdr
@@ -12265,15 +12267,19 @@ uint8_t lr_gtsm_error_is_kernel_unsupported(int32_t err_code);
 uint8_t lr_tcp_auth_error_is_kernel_unsupported(int32_t err_code);
 
 /**
- * Run the peephole optimizer on a flat `Vec<Instr>` (RFC: lr-policy
- * `peephole::optimize`). Returns the optimized instruction stream as
- * a flat byte buffer (each instruction is one byte — the
- * discriminant — followed by its operands; the layout matches
- * `Instr::encode`).
+ * Refuse a byte-form peephole run. There is no byte codec for the
+ * filter VM's `Instr` values (the instruction stream only exists as
+ * `Vec<Instr>` inside `lr-policy`), so this entry point cannot
+ * honour its historical name. It always fails with
+ * [`crate::error::LR_ERR_OTHER`] and a message naming the working
+ * surface: `lr_filter_compile` runs the full pipeline — parse,
+ * compile to `Vec<Instr>` and the `peephole::optimize` passes — and
+ * returns the compiled filter handle. The peephole itself is
+ * `lr_policy::filter::peephole::optimize`, embedder-side.
  *
  * # Safety
- * `data` must point to `len` readable bytes encoding a valid
- * instruction stream. `out` must point to a writable `lr_bytes_t`.
+ * `data` and `out` must be non-NULL (the null check answers
+ * [`crate::error::LR_ERR_NULL`]); `data` is never dereferenced.
  */
 int32_t lr_policy_peephole_optimize(const uint8_t *data, uintptr_t len, struct lr_bytes_t *out);
 

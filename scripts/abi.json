@@ -44914,7 +44914,7 @@
     },
     {
       "name": "LR_SRV6_TLV_PADN",
-      "value": "1"
+      "value": "4"
     },
     {
       "name": "LR_SRV6_MAX_SEGMENTS",
