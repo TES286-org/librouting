@@ -17,6 +17,38 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the OSPF neighbour view names the peer the Hello named
+(issue #101)
+
+`OspfRuntime` seeded the neighbour FSM with this router's own
+Router-ID and never learned the peer's, so `show ospf neighbors` and
+the FFI neighbour view reported our own ID as every neighbour's ID,
+the `show ospf interface` join against the heard-peer list could
+never match, and the FSM's emitted reset events (Kill, sequence
+mismatch, the adjacency-broken log) labelled the neighbour with the
+local ID. The Hello handler now learns the neighbour's Router-ID
+from the packet header on every Hello (RFC 2328 §A.3.2 — the first
+one names the peer, a later one catches a session restarted with a
+new ID), and the placeholder seed is the honest zero instead of the
+local ID.
+
+### Fixed — the SRGB label-space checks run in u64 (issue #101)
+
+`[ospf] srgb_base + srgb_range - 1` and the mapping-server
+`sid + range_size` bound were computed in u32: a range near
+`u32::MAX` wrapped past the very ceiling the check exists to enforce
+— a release build accepted the config, a debug build panicked. Both
+checks run in u64 now, so the overflow is a config error either way.
+
+### Fixed — `Prefix::from_str` rejects a plus-signed length (issue
+#101)
+
+Rust's integer parse accepts a leading `+`, and the prefix-length
+half of `Prefix::from_str` let it through: `10.0.0.0/+8` parsed to
+the same key as `10.0.0.0/8`, while the address half of the same
+grammar (`parse_ipv4_octet`, `parse_hextet`) explicitly refuses a
+`+`. The length parser now applies the same rejection.
+
 ### Fixed — the Go and Python generated layers free what they should,
 and only that (issue #101)
 
