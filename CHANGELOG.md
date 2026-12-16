@@ -17,6 +17,91 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the BGP-LS Attribute TLV code points follow the IANA
+registry (issue #101)
+
+The codec's `tlv_type` constants and the FFI re-declarations carried
+two families of invented code points. The IGP Metric was 1114 — the
+registry's Unidirectional Link Delay (RFC 8571) — while the real IGP
+Metric (RFC 7752 §3.3.2) is 1095; Shared Risk Link Group sat at
+1095, the IGP Metric's own code point, instead of 1096. The prefix
+family was offset across the board: IGP Flags 1150 (registry 1152),
+IGP Route Tag 1151 (1153), Prefix Metric 1152 (1155), Forwarding
+Address 1153 (1156), Opaque Prefix Attribute 1154 (1157) and Prefix
+Attribute Flags 1155 (1170, RFC 9085 §2.3.2). The FFI header's own
+set disagreed with both the codec and the registry in the other
+direction (a "Prefix Flag Bits" at 1156 — the registry's OSPF
+Forwarding Address — and a "Source Router-ID" at 1170, the registry's
+Prefix Attribute Flags, instead of 1171). Every constant now carries
+the registry value, `MplsMetric`/`LR_BGP_LS_TLV_MPLS_MASK` rename to
+the MPLS Protocol Mask it always encoded (1094's registry name), and
+each FFI constant is pinned to the codec constant it mirrors by a
+`constants_batch` test so the re-declaration cannot drift again.
+
+BREAKING CHANGE (Rust surface and C ABI, per the pre-2.0 semver debt
+the `api-surface` job tracks): the `tlv_type` constants listed above
+change value, `MplsMetric` renames to `MplsProtocolMask`, and the C
+constants follow (`LR_BGP_LS_TLV_PREFIX_FLAG_BITS` becomes
+`LR_BGP_LS_TLV_IGP_FLAGS`, `LR_BGP_LS_TLV_MPLS_MASK` becomes
+`LR_BGP_LS_TLV_MPLS_PROTOCOL_MASK`, and the remote router-ID and
+Source Router Identifier constants move to their registry values).
+
+### Fixed — the LDP status-code constants follow RFC 5036/7552
+(issue #101)
+
+The FFI re-declarations disagreed with the `lr_ldp::tlv::StatusCode`
+values the engine writes on the wire: KeepAlive Timer Expired was
+0x80000012 (the registry's Session Rejected/Parameters Max PDU
+Length), Transport Connection Mismatch 0x80000011 (Session
+Rejected/Advertisement Mode — RFC 7552 §5 assigns 0x80000032),
+Dual-Stack Noncompliance 0x80000013 (Session Rejected/Label Range —
+the registry value is 0x80000033), seven advisory codes the registry
+marks non-fatal (Unknown Message Type, Unknown TLV, Loop Detected,
+Unknown FEC, No Route, No Label Resources, Label Resources
+Available) carried the fatal E-bit anyway, and `LR_LDP_STATUS_LABEL_WITHDRAW`
+was an unassigned code point (0x28 is the PW Status TLV of RFC 4447
+— the LDP registry has no "Label Withdraw" status). The Dual-Stack
+Capability TLV constant likewise sat at 0x0404 instead of RFC 7552
+§6.1.1's 0x0701. The set now carries the registry values, gains the
+codes it was missing (the three Session Rejected parameter codes,
+KeepAlive Timer Expired at 0x80000014, Label Request Aborted,
+Missing Message Parameters, Unsupported Address Family, Session
+Rejected/Bad KeepAlive Time, Internal Error), and a
+`ldp_constants` test pins every constant to the `StatusCode` it
+mirrors. `LR_LDP_STATUS_SESSION_REJECTED` carries its full registry
+name (`..._NO_HELLO`) and `LR_LDP_STATUS_LABEL_WITHDRAW` is gone.
+
+BREAKING CHANGE (C ABI, per the pre-2.0 semver debt the `api-surface`
+job tracks): the listed C constants change value; the
+`LR_LDP_STATUS_SESSION_REJECTED`, `LR_LDP_STATUS_LABEL_WITHDRAW`,
+`LR_BGP_LS_TLV_PREFIX_FLAG_BITS` and `LR_BGP_LS_TLV_MPLS_MASK`
+names are removed in favour of their registry names.
+
+### Fixed — `LR_SRV6_TLV_PADN` is 4, not 1 (issue #101)
+
+RFC 8754 §2.1.1.2/§8.2 assigns the SRH PadN TLV type 4, with 1-3
+reserved; the frozen header and the Go and Python bindings carried 1
+— a value no third-party SRv6 stack accepts, and one that disagrees
+with the crate's own codec (`lr_srv6::srh::TLV_PADN` has always been
+4). The FFI constant, the Go constant and the Python binding carry
+4; the Python binding renames its two padding constants to
+`SRH_TLV_PAD1`/`SRH_TLV_PADN`, ending a package-level name collision
+with the Babel module's `TLV_PADN` (RFC 8966 §4.6.2 — a different
+TLV space that legitimately owns the value 1) whose later import
+silently shadowed whichever value came first.
+
+### Fixed — `lr_policy_peephole_optimize` stops pointing at entry
+points that do not exist (issue #101)
+
+The byte-form peephole entry always refused the call, but its error
+message directed the embedder to `lr_policy_filter_compile` +
+`lr_policy_filter_optimize` — neither exists. The refusal message
+now names the real surface (`lr_filter_compile`, which parses,
+compiles and runs the `peephole::optimize` passes in one step), and
+the header documentation states the entry point's contract honestly:
+there is no byte codec for the filter VM's `Instr` values, so the
+entry point refuses rather than pretend to optimize bytes.
+
 ### Fixed — OSPFv2 crypto auth carries the RFC 2328 §D.3 wire form
 (issue #101)
 

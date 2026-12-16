@@ -314,23 +314,34 @@ pub const LR_BGP_LS_TLV_MAX_RESERVABLE_LINK_BANDWIDTH: u16 = 1090;
 pub const LR_BGP_LS_TLV_UNRESERVED_LINK_BANDWIDTH: u16 = 1091;
 /// TED Metric (RFC 7752 §3.3.2.3 / RFC 3630 §2.5.5). 4-byte value.
 pub const LR_BGP_LS_TLV_TE_DEFAULT_METRIC: u16 = 1092;
-/// Link Protection Type (RFC 7752 §3.3.2.4). 2-byte value.
+/// Link Protection Type (RFC 7752 §3.3.2). 2-byte value.
 pub const LR_BGP_LS_TLV_LINK_PROTECTION_TYPE: u16 = 1093;
-/// MPLS Mask (RFC 7752 §3.3.2.5). 1-byte value.
-pub const LR_BGP_LS_TLV_MPLS_MASK: u16 = 1094;
-/// IGP Metric (RFC 7752 §3.3.2.6). Variable-length.
+/// MPLS Protocol Mask (RFC 7752 §3.3.2). 1-byte value: the L-bit marks
+/// Label Distribution Protocol support, the R-bit RSVP-TE.
+pub const LR_BGP_LS_TLV_MPLS_PROTOCOL_MASK: u16 = 1094;
+/// IGP Metric (RFC 7752 §3.3.2). 1-3 bytes (1 for the OSPF default
+/// metric).
 pub const LR_BGP_LS_TLV_IGP_METRIC: u16 = 1095;
+/// Shared Risk Link Group (RFC 7752 §3.3.2). Variable-length.
+pub const LR_BGP_LS_TLV_SHARED_RISK_LINK_GROUP: u16 = 1096;
 /// IPv4 Router-ID of Remote Node (RFC 5305 §4.3). 4-byte value.
 pub const LR_BGP_LS_TLV_IPV4_ROUTER_ID_REMOTE: u16 = 1030;
 /// IPv6 Router-ID of Remote Node (RFC 6119 §4.1). 16-byte value.
 pub const LR_BGP_LS_TLV_IPV6_ROUTER_ID_REMOTE: u16 = 1031;
 
-/// Prefix Metric (RFC 7752 §3.3.3.1). 4-byte value.
+/// Prefix Metric (RFC 7752 §3.3.3). 4-byte value.
 pub const LR_BGP_LS_TLV_PREFIX_METRIC: u16 = 1155;
-/// Prefix Flag Bits (RFC 7752 §3.3.3.2). 1-byte value.
-pub const LR_BGP_LS_TLV_PREFIX_FLAG_BITS: u16 = 1156;
-/// Source Router-ID (RFC 7752 §3.3.3.4). 4-byte or 8-byte value.
-pub const LR_BGP_LS_TLV_SOURCE_ROUTER_ID: u16 = 1170;
+/// IGP Flags (RFC 7752 §3.3.3). 1-byte value.
+pub const LR_BGP_LS_TLV_IGP_FLAGS: u16 = 1152;
+/// OSPF Forwarding Address (RFC 5250 §3, carried in the IANA
+/// BGP-LS prefix group). 4-byte or 16-byte value.
+pub const LR_BGP_LS_TLV_FORWARDING_ADDRESS_PREFIX: u16 = 1156;
+/// Opaque Prefix Attribute (RFC 7752 §3.3.3). Variable-length.
+pub const LR_BGP_LS_TLV_OPAQUE_PREFIX_ATTRIBUTE: u16 = 1157;
+/// Prefix Attribute Flags (RFC 9085 §2.3.2). 1-byte value.
+pub const LR_BGP_LS_TLV_PREFIX_ATTRIBUTE_FLAGS: u16 = 1170;
+/// Source Router Identifier (RFC 9085 §2.3.3). 4-byte or 8-byte value.
+pub const LR_BGP_LS_TLV_SOURCE_ROUTER_ID: u16 = 1171;
 
 /// SRv6 Endpoint Behavior (RFC 9514 §7.1). 4-byte value.
 pub const LR_BGP_LS_TLV_SRV6_ENDPOINT_BEHAVIOR: u16 = 1250;

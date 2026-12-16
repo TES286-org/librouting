@@ -34,6 +34,8 @@ from librouting import (  # noqa: E402
     SRH_ERR_TOO_MANY_SEGMENTS,
     SRH_FIXED_LEN,
     SRH_SEGMENT_LEN,
+    SRH_TLV_PAD1,
+    SRH_TLV_PADN,
     Behavior,
     Locator,
     LocatorParseError,
@@ -61,6 +63,13 @@ class TestConstants:
         assert SRH_SEGMENT_LEN == 16
         assert MAX_SEGMENTS == 127
         assert MAX_BLOCK_BITS == 128
+
+    def test_padding_tlv_types(self):
+        # RFC 8754 §2.1.1/§8.2: the registry assigns Pad1 type 0 and
+        # PadN type 4 — 1-3 are reserved, so PadN is not contiguous
+        # with Pad1.
+        assert SRH_TLV_PAD1 == 0
+        assert SRH_TLV_PADN == 4
 
 
 # ----------------------------------------------------------------------

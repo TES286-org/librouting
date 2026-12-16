@@ -65,7 +65,7 @@ const (
         SRv6SRHFixedLen   = 8
         SRv6SRHSegmentLen = 16
         SRv6TLVPad1       = 0
-        SRv6TLVPadN       = 1
+        SRv6TLVPadN       = 4
         SRv6MaxSegments   = 127
         SRv6MaxBlockBits  = 128
 )

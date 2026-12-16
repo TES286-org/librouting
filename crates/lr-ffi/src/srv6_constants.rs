@@ -32,13 +32,15 @@ pub const LR_SRV6_SRH_FIXED_LEN: usize = 8;
 /// Per-segment length of an SRH (16 octets — one IPv6 SID).
 pub const LR_SRV6_SRH_SEGMENT_LEN: usize = 16;
 
-// ---- SRH TLV types (RFC 8754 §2.3) ----
+// ---- SRH TLV types (RFC 8754 §2.1.1 / §8.2 registry) ----
 
-/// Pad1 TLV (RFC 8754 §2.3 — 1 octet, value 0; inserted for alignment).
+/// Pad1 TLV (RFC 8754 §2.1.1.1 — 1 octet, type 0; inserted for
+/// alignment).
 pub const LR_SRV6_TLV_PAD1: u8 = 0;
-/// PadN TLV (RFC 8754 §2.3 — 1 type octet + 1 length octet + N
-/// zero octets; inserted for alignment).
-pub const LR_SRV6_TLV_PADN: u8 = 1;
+/// PadN TLV (RFC 8754 §2.1.1.2 — 1 type octet + 1 length octet + N
+/// zero octets; the registry assigns type 4, with 1-3 reserved —
+/// NOT contiguous with Pad1).
+pub const LR_SRV6_TLV_PADN: u8 = 4;
 
 /// Maximum number of segments an SRH can carry (RFC 8754 §2 — `Hdr
 /// Ext Len` is a single octet, so the segment list cannot exceed 127
@@ -166,7 +168,11 @@ mod tests {
         assert_eq!(LR_SRV6_SRH_SEGMENT_LEN, 16);
         assert_eq!(LR_SRV6_MAX_SEGMENTS, 127);
         assert_eq!(LR_SRV6_TLV_PAD1, 0);
-        assert_eq!(LR_SRV6_TLV_PADN, 1);
+        // RFC 8754 §8.2: the registry assigns PadN type 4, with 1-3
+        // reserved — and the wire codec `lr_srv6::srh::TLV_PADN` is 4.
+        assert_eq!(LR_SRV6_TLV_PADN, 4);
+        assert_eq!(LR_SRV6_TLV_PADN, lr_srv6::srh::TLV_PADN);
+        assert_eq!(LR_SRV6_TLV_PAD1, lr_srv6::srh::TLV_PAD1);
     }
 
     #[test]

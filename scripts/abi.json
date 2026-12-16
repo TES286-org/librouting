@@ -42409,24 +42409,20 @@
       "value": "7"
     },
     {
-      "name": "LR_BGP_UPDATE_INVALID_AS_PATH",
+      "name": "LR_BGP_UPDATE_INVALID_NEXT_HOP",
       "value": "8"
     },
     {
-      "name": "LR_BGP_UPDATE_INVALID_NEXT_HOP",
+      "name": "LR_BGP_UPDATE_OPTIONAL_ATTRIBUTE_ERROR",
       "value": "9"
     },
     {
-      "name": "LR_BGP_UPDATE_OPTIONAL_ATTRIBUTE_ERROR",
+      "name": "LR_BGP_UPDATE_INVALID_NETWORK_FIELD",
       "value": "10"
     },
     {
-      "name": "LR_BGP_UPDATE_INVALID_NETWORK_FIELD",
-      "value": "11"
-    },
-    {
       "name": "LR_BGP_UPDATE_MALFORMED_AS_PATH",
-      "value": "12"
+      "value": "11"
     },
     {
       "name": "LR_BGP_HDR_CONNECTION_NOT_SYNCHRONIZED",
@@ -42529,12 +42525,16 @@
       "value": "1093"
     },
     {
-      "name": "LR_BGP_LS_TLV_MPLS_MASK",
+      "name": "LR_BGP_LS_TLV_MPLS_PROTOCOL_MASK",
       "value": "1094"
     },
     {
       "name": "LR_BGP_LS_TLV_IGP_METRIC",
       "value": "1095"
+    },
+    {
+      "name": "LR_BGP_LS_TLV_SHARED_RISK_LINK_GROUP",
+      "value": "1096"
     },
     {
       "name": "LR_BGP_LS_TLV_IPV4_ROUTER_ID_REMOTE",
@@ -42549,12 +42549,24 @@
       "value": "1155"
     },
     {
-      "name": "LR_BGP_LS_TLV_PREFIX_FLAG_BITS",
+      "name": "LR_BGP_LS_TLV_IGP_FLAGS",
+      "value": "1152"
+    },
+    {
+      "name": "LR_BGP_LS_TLV_FORWARDING_ADDRESS_PREFIX",
       "value": "1156"
     },
     {
-      "name": "LR_BGP_LS_TLV_SOURCE_ROUTER_ID",
+      "name": "LR_BGP_LS_TLV_OPAQUE_PREFIX_ATTRIBUTE",
+      "value": "1157"
+    },
+    {
+      "name": "LR_BGP_LS_TLV_PREFIX_ATTRIBUTE_FLAGS",
       "value": "1170"
+    },
+    {
+      "name": "LR_BGP_LS_TLV_SOURCE_ROUTER_ID",
+      "value": "1171"
     },
     {
       "name": "LR_BGP_LS_TLV_SRV6_ENDPOINT_BEHAVIOR",
@@ -43578,7 +43590,7 @@
     },
     {
       "name": "LR_LDP_STATUS_UNKNOWN_MESSAGE_TYPE",
-      "value": "2147483652"
+      "value": "4"
     },
     {
       "name": "LR_LDP_STATUS_BAD_MESSAGE_LENGTH",
@@ -43586,7 +43598,7 @@
     },
     {
       "name": "LR_LDP_STATUS_UNKNOWN_TLV",
-      "value": "2147483654"
+      "value": "6"
     },
     {
       "name": "LR_LDP_STATUS_BAD_TLV_LENGTH",
@@ -43606,43 +43618,71 @@
     },
     {
       "name": "LR_LDP_STATUS_LOOP_DETECTED",
-      "value": "2147483659"
+      "value": "11"
     },
     {
       "name": "LR_LDP_STATUS_UNKNOWN_FEC",
-      "value": "2147483660"
+      "value": "12"
     },
     {
       "name": "LR_LDP_STATUS_NO_ROUTE",
-      "value": "2147483661"
+      "value": "13"
     },
     {
       "name": "LR_LDP_STATUS_NO_LABEL_RESOURCE",
-      "value": "2147483662"
+      "value": "14"
     },
     {
       "name": "LR_LDP_STATUS_LABEL_RESOURCE_AVAILABLE",
-      "value": "2147483663"
+      "value": "15"
     },
     {
-      "name": "LR_LDP_STATUS_SESSION_REJECTED",
+      "name": "LR_LDP_STATUS_SESSION_REJECTED_NO_HELLO",
       "value": "2147483664"
     },
     {
-      "name": "LR_LDP_STATUS_TRANSPORT_CONNECTION_MISMATCH",
+      "name": "LR_LDP_STATUS_SESSION_REJECTED_PARAMETERS_ADV_MODE",
       "value": "2147483665"
     },
     {
-      "name": "LR_LDP_STATUS_KEEPALIVE_TIMER_EXPIRED",
+      "name": "LR_LDP_STATUS_SESSION_REJECTED_PARAMETERS_MAX_PDU",
       "value": "2147483666"
     },
     {
-      "name": "LR_LDP_STATUS_DUAL_STACK_NONCOMPLIANCE",
+      "name": "LR_LDP_STATUS_SESSION_REJECTED_PARAMETERS_LABEL_RANGE",
       "value": "2147483667"
     },
     {
-      "name": "LR_LDP_STATUS_LABEL_WITHDRAW",
-      "value": "40"
+      "name": "LR_LDP_STATUS_KEEPALIVE_TIMER_EXPIRED",
+      "value": "2147483668"
+    },
+    {
+      "name": "LR_LDP_STATUS_LABEL_REQUEST_ABORTED",
+      "value": "21"
+    },
+    {
+      "name": "LR_LDP_STATUS_MISSING_MESSAGE_PARAMETERS",
+      "value": "22"
+    },
+    {
+      "name": "LR_LDP_STATUS_UNSUPPORTED_ADDRESS_FAMILY",
+      "value": "23"
+    },
+    {
+      "name": "LR_LDP_STATUS_SESSION_REJECTED_BAD_KEEPALIVE_TIME",
+      "value": "2147483672"
+    },
+    {
+      "name": "LR_LDP_STATUS_INTERNAL_ERROR",
+      "value": "2147483673"
+    },
+    {
+      "name": "LR_LDP_STATUS_TRANSPORT_CONNECTION_MISMATCH",
+      "value": "2147483698"
+    },
+    {
+      "name": "LR_LDP_STATUS_DUAL_STACK_NONCOMPLIANCE",
+      "value": "2147483699"
     },
     {
       "name": "LR_LDP_MSG_KEEP_ALIVE",
@@ -43670,7 +43710,7 @@
     },
     {
       "name": "LR_LDP_TLV_DUAL_STACK_CAPABILITY",
-      "value": "1028"
+      "value": "1793"
     },
     {
       "name": "LR_LDP_TLV_COMMON_SESSION_PARAMS",
@@ -44874,7 +44914,7 @@
     },
     {
       "name": "LR_SRV6_TLV_PADN",
-      "value": "1"
+      "value": "4"
     },
     {
       "name": "LR_SRV6_MAX_SEGMENTS",

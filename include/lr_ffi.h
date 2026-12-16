@@ -420,19 +420,26 @@ typedef struct OpaqueIpAddr IpAddr;
 #define LR_BGP_LS_TLV_TE_DEFAULT_METRIC 1092
 
 /**
- * Link Protection Type (RFC 7752 §3.3.2.4). 2-byte value.
+ * Link Protection Type (RFC 7752 §3.3.2). 2-byte value.
  */
 #define LR_BGP_LS_TLV_LINK_PROTECTION_TYPE 1093
 
 /**
- * MPLS Mask (RFC 7752 §3.3.2.5). 1-byte value.
+ * MPLS Protocol Mask (RFC 7752 §3.3.2). 1-byte value: the L-bit marks
+ * Label Distribution Protocol support, the R-bit RSVP-TE.
  */
-#define LR_BGP_LS_TLV_MPLS_MASK 1094
+#define LR_BGP_LS_TLV_MPLS_PROTOCOL_MASK 1094
 
 /**
- * IGP Metric (RFC 7752 §3.3.2.6). Variable-length.
+ * IGP Metric (RFC 7752 §3.3.2). 1-3 bytes (1 for the OSPF default
+ * metric).
  */
 #define LR_BGP_LS_TLV_IGP_METRIC 1095
+
+/**
+ * Shared Risk Link Group (RFC 7752 §3.3.2). Variable-length.
+ */
+#define LR_BGP_LS_TLV_SHARED_RISK_LINK_GROUP 1096
 
 /**
  * IPv4 Router-ID of Remote Node (RFC 5305 §4.3). 4-byte value.
@@ -445,19 +452,35 @@ typedef struct OpaqueIpAddr IpAddr;
 #define LR_BGP_LS_TLV_IPV6_ROUTER_ID_REMOTE 1031
 
 /**
- * Prefix Metric (RFC 7752 §3.3.3.1). 4-byte value.
+ * Prefix Metric (RFC 7752 §3.3.3). 4-byte value.
  */
 #define LR_BGP_LS_TLV_PREFIX_METRIC 1155
 
 /**
- * Prefix Flag Bits (RFC 7752 §3.3.3.2). 1-byte value.
+ * IGP Flags (RFC 7752 §3.3.3). 1-byte value.
  */
-#define LR_BGP_LS_TLV_PREFIX_FLAG_BITS 1156
+#define LR_BGP_LS_TLV_IGP_FLAGS 1152
 
 /**
- * Source Router-ID (RFC 7752 §3.3.3.4). 4-byte or 8-byte value.
+ * OSPF Forwarding Address (RFC 5250 §3, carried in the IANA
+ * BGP-LS prefix group). 4-byte or 16-byte value.
  */
-#define LR_BGP_LS_TLV_SOURCE_ROUTER_ID 1170
+#define LR_BGP_LS_TLV_FORWARDING_ADDRESS_PREFIX 1156
+
+/**
+ * Opaque Prefix Attribute (RFC 7752 §3.3.3). Variable-length.
+ */
+#define LR_BGP_LS_TLV_OPAQUE_PREFIX_ATTRIBUTE 1157
+
+/**
+ * Prefix Attribute Flags (RFC 9085 §2.3.2). 1-byte value.
+ */
+#define LR_BGP_LS_TLV_PREFIX_ATTRIBUTE_FLAGS 1170
+
+/**
+ * Source Router Identifier (RFC 9085 §2.3.3). 4-byte or 8-byte value.
+ */
+#define LR_BGP_LS_TLV_SOURCE_ROUTER_ID 1171
 
 /**
  * SRv6 Endpoint Behavior (RFC 9514 §7.1). 4-byte value.
@@ -1222,8 +1245,11 @@ typedef struct OpaqueIpAddr IpAddr;
 
 /**
  * Well-known LDP status codes — mirror the `StatusCode::*` constants
- * in `lr_ldp::tlv`. Each is a raw 32-bit value the embedder passes to
- * [`lr_ldp_status_code_new`] / `_is_fatal` / `_is_forward`.
+ * in `lr_ldp::tlv` (RFC 5036 §3.5.7/§3.9 and RFC 7552 §5). Each is a
+ * raw 32-bit value the embedder passes to
+ * [`lr_ldp_status_code_new`] / `_is_fatal` / `_is_forward`. The
+ * registry marks a code fatal ("E" column) by requiring the E-bit
+ * (0x8000_0000); the advisory codes carry none.
  */
 #define LR_LDP_STATUS_SUCCESS 0
 
@@ -1233,11 +1259,11 @@ typedef struct OpaqueIpAddr IpAddr;
 
 #define LR_LDP_STATUS_BAD_PDU_LENGTH 2147483651
 
-#define LR_LDP_STATUS_UNKNOWN_MESSAGE_TYPE 2147483652
+#define LR_LDP_STATUS_UNKNOWN_MESSAGE_TYPE 4
 
 #define LR_LDP_STATUS_BAD_MESSAGE_LENGTH 2147483653
 
-#define LR_LDP_STATUS_UNKNOWN_TLV 2147483654
+#define LR_LDP_STATUS_UNKNOWN_TLV 6
 
 #define LR_LDP_STATUS_BAD_TLV_LENGTH 2147483655
 
@@ -1247,25 +1273,45 @@ typedef struct OpaqueIpAddr IpAddr;
 
 #define LR_LDP_STATUS_SHUTDOWN 2147483658
 
-#define LR_LDP_STATUS_LOOP_DETECTED 2147483659
+#define LR_LDP_STATUS_LOOP_DETECTED 11
 
-#define LR_LDP_STATUS_UNKNOWN_FEC 2147483660
+#define LR_LDP_STATUS_UNKNOWN_FEC 12
 
-#define LR_LDP_STATUS_NO_ROUTE 2147483661
+#define LR_LDP_STATUS_NO_ROUTE 13
 
-#define LR_LDP_STATUS_NO_LABEL_RESOURCE 2147483662
+#define LR_LDP_STATUS_NO_LABEL_RESOURCE 14
 
-#define LR_LDP_STATUS_LABEL_RESOURCE_AVAILABLE 2147483663
+#define LR_LDP_STATUS_LABEL_RESOURCE_AVAILABLE 15
 
-#define LR_LDP_STATUS_SESSION_REJECTED 2147483664
+#define LR_LDP_STATUS_SESSION_REJECTED_NO_HELLO 2147483664
 
-#define LR_LDP_STATUS_TRANSPORT_CONNECTION_MISMATCH 2147483665
+#define LR_LDP_STATUS_SESSION_REJECTED_PARAMETERS_ADV_MODE 2147483665
 
-#define LR_LDP_STATUS_KEEPALIVE_TIMER_EXPIRED 2147483666
+#define LR_LDP_STATUS_SESSION_REJECTED_PARAMETERS_MAX_PDU 2147483666
 
-#define LR_LDP_STATUS_DUAL_STACK_NONCOMPLIANCE 2147483667
+#define LR_LDP_STATUS_SESSION_REJECTED_PARAMETERS_LABEL_RANGE 2147483667
 
-#define LR_LDP_STATUS_LABEL_WITHDRAW 40
+#define LR_LDP_STATUS_KEEPALIVE_TIMER_EXPIRED 2147483668
+
+#define LR_LDP_STATUS_LABEL_REQUEST_ABORTED 21
+
+#define LR_LDP_STATUS_MISSING_MESSAGE_PARAMETERS 22
+
+#define LR_LDP_STATUS_UNSUPPORTED_ADDRESS_FAMILY 23
+
+#define LR_LDP_STATUS_SESSION_REJECTED_BAD_KEEPALIVE_TIME 2147483672
+
+#define LR_LDP_STATUS_INTERNAL_ERROR 2147483673
+
+/**
+ * Transport Connection Mismatch (RFC 7552 §5).
+ */
+#define LR_LDP_STATUS_TRANSPORT_CONNECTION_MISMATCH 2147483698
+
+/**
+ * Dual-Stack Noncompliance (RFC 7552 §5).
+ */
+#define LR_LDP_STATUS_DUAL_STACK_NONCOMPLIANCE 2147483699
 
 /**
  * Keepalive — long spelling of `LR_LDP_MSG_KEEPALIVE`.
@@ -1298,9 +1344,11 @@ typedef struct OpaqueIpAddr IpAddr;
 #define LR_LDP_TLV_IPV6_TRANSPORT_ADDR 1027
 
 /**
- * Dual-Stack Capability (RFC 7552 §6.1.1).
+ * Dual-Stack Capability (RFC 7552 §6.1.1, type 0x0701 — the
+ * IETF-consensus 0x0700-0x07ff range, not the 0x040x adjacency
+ * block).
  */
-#define LR_LDP_TLV_DUAL_STACK_CAPABILITY 1028
+#define LR_LDP_TLV_DUAL_STACK_CAPABILITY 1793
 
 /**
  * Common Session Parameters — short spelling.
@@ -2315,15 +2363,17 @@ typedef struct OpaqueIpAddr IpAddr;
 #define LR_SRV6_SRH_SEGMENT_LEN 16
 
 /**
- * Pad1 TLV (RFC 8754 §2.3 — 1 octet, value 0; inserted for alignment).
+ * Pad1 TLV (RFC 8754 §2.1.1.1 — 1 octet, type 0; inserted for
+ * alignment).
  */
 #define LR_SRV6_TLV_PAD1 0
 
 /**
- * PadN TLV (RFC 8754 §2.3 — 1 type octet + 1 length octet + N
- * zero octets; inserted for alignment).
+ * PadN TLV (RFC 8754 §2.1.1.2 — 1 type octet + 1 length octet + N
+ * zero octets; the registry assigns type 4, with 1-3 reserved —
+ * NOT contiguous with Pad1).
  */
-#define LR_SRV6_TLV_PADN 1
+#define LR_SRV6_TLV_PADN 4
 
 /**
  * Maximum number of segments an SRH can carry (RFC 8754 §2 — `Hdr
@@ -12217,15 +12267,19 @@ uint8_t lr_gtsm_error_is_kernel_unsupported(int32_t err_code);
 uint8_t lr_tcp_auth_error_is_kernel_unsupported(int32_t err_code);
 
 /**
- * Run the peephole optimizer on a flat `Vec<Instr>` (RFC: lr-policy
- * `peephole::optimize`). Returns the optimized instruction stream as
- * a flat byte buffer (each instruction is one byte — the
- * discriminant — followed by its operands; the layout matches
- * `Instr::encode`).
+ * Refuse a byte-form peephole run. There is no byte codec for the
+ * filter VM's `Instr` values (the instruction stream only exists as
+ * `Vec<Instr>` inside `lr-policy`), so this entry point cannot
+ * honour its historical name. It always fails with
+ * [`crate::error::LR_ERR_OTHER`] and a message naming the working
+ * surface: `lr_filter_compile` runs the full pipeline — parse,
+ * compile to `Vec<Instr>` and the `peephole::optimize` passes — and
+ * returns the compiled filter handle. The peephole itself is
+ * `lr_policy::filter::peephole::optimize`, embedder-side.
  *
  * # Safety
- * `data` must point to `len` readable bytes encoding a valid
- * instruction stream. `out` must point to a writable `lr_bytes_t`.
+ * `data` and `out` must be non-NULL (the null check answers
+ * [`crate::error::LR_ERR_NULL`]); `data` is never dereferenced.
  */
 int32_t lr_policy_peephole_optimize(const uint8_t *data, uintptr_t len, struct lr_bytes_t *out);
 

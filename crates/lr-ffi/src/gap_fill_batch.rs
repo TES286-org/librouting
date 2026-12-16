@@ -1009,15 +1009,19 @@ fn binary_op_from_const(op: i32) -> Option<BinaryOp> {
     })
 }
 
-/// Run the peephole optimizer on a flat `Vec<Instr>` (RFC: lr-policy
-/// `peephole::optimize`). Returns the optimized instruction stream as
-/// a flat byte buffer (each instruction is one byte — the
-/// discriminant — followed by its operands; the layout matches
-/// `Instr::encode`).
+/// Refuse a byte-form peephole run. There is no byte codec for the
+/// filter VM's `Instr` values (the instruction stream only exists as
+/// `Vec<Instr>` inside `lr-policy`), so this entry point cannot
+/// honour its historical name. It always fails with
+/// [`crate::error::LR_ERR_OTHER`] and a message naming the working
+/// surface: `lr_filter_compile` runs the full pipeline — parse,
+/// compile to `Vec<Instr>` and the `peephole::optimize` passes — and
+/// returns the compiled filter handle. The peephole itself is
+/// `lr_policy::filter::peephole::optimize`, embedder-side.
 ///
 /// # Safety
-/// `data` must point to `len` readable bytes encoding a valid
-/// instruction stream. `out` must point to a writable `lr_bytes_t`.
+/// `data` and `out` must be non-NULL (the null check answers
+/// [`crate::error::LR_ERR_NULL`]); `data` is never dereferenced.
 #[no_mangle]
 pub unsafe extern "C" fn lr_policy_peephole_optimize(
     data: *const u8,
@@ -1029,13 +1033,15 @@ pub unsafe extern "C" fn lr_policy_peephole_optimize(
             if data.is_null() || out.is_null() {
                 return LR_ERR_NULL;
             }
-            let _ = (data, len); // The peephole takes Vec<Instr>, not bytes — we
-                                 // can't safely decode bytes back to Instr
-                                 // without a binary decoder. Surface a clear
-                                 // error so the caller knows this entry point
-                                 // is a placeholder.
+            let _ = (data, len); // No byte codec for `Instr` exists —
+                                 // see the function docs. The entry
+                                 // point refuses the call rather than
+                                 // pretend to optimize bytes.
             set_last_error(
-                "lr_policy_peephole_optimize: byte-form input is not supported; use lr_policy_filter_compile + lr_policy_filter_optimize".into(),
+                "lr_policy_peephole_optimize: byte-form input is not supported; \
+lr_filter_compile parses a filter body, compiles it and runs the peephole \
+optimizer in one step"
+                    .into(),
             );
             LR_ERR_OTHER
         },

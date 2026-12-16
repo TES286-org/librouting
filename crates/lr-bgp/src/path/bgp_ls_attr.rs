@@ -107,12 +107,14 @@ pub mod tlv_type {
     pub const TE_DEFAULT_METRIC: u16 = 1092;
     /// Link Protection Type (RFC 7752 §3.3.2.5). Variable.
     pub const LINK_PROTECTION_TYPE: u16 = 1093;
-    /// MPLS Metric (RFC 7752 §3.3.2.4). 1-byte value.
-    pub const MPLS_METRIC: u16 = 1094;
-    /// Shared Risk Link Group (RFC 7752 §3.3.2.6). Variable.
-    pub const SHARED_RISK_LINK_GROUP: u16 = 1095;
-    /// IGP Metric (RFC 7855 §2.1). Variable (1-3 bytes).
-    pub const IGP_METRIC: u16 = 1114;
+    /// MPLS Protocol Mask (RFC 7752 §3.3.2). 1-byte value: the L-bit
+    /// marks Label Distribution Protocol support, the R-bit RSVP-TE.
+    pub const MPLS_PROTOCOL_MASK: u16 = 1094;
+    /// Shared Risk Link Group (RFC 7752 §3.3.2). Variable.
+    pub const SHARED_RISK_LINK_GROUP: u16 = 1096;
+    /// IGP Metric (RFC 7752 §3.3.2). Variable (1-3 bytes; 1 for the
+    /// OSPF default metric).
+    pub const IGP_METRIC: u16 = 1095;
     /// SRv6 End.X SID TLV (RFC 9514 §4.1). Variable.
     pub const SRV6_END_X_SID: u16 = 1106;
     /// IS-IS SRv6 LAN End.X SID TLV (RFC 9514 §4.2). Variable.
@@ -137,19 +139,22 @@ pub mod tlv_type {
     /// across a set of BGP peer nodes.
     pub const PEER_SET_SID: u16 = 1103;
 
-    // RFC 7752 §3.3.3 — Prefix Attribute TLVs (selected).
-    /// IGP Flags (RFC 7752 §3.3.3.1). 1-byte value.
-    pub const IGP_FLAGS: u16 = 1150;
-    /// IGP Route Tag (RFC 7752 §3.3.3.2). Variable.
-    pub const IGP_ROUTE_TAG: u16 = 1151;
-    /// Prefix Metric (RFC 7752 §3.3.3.3). 4-byte value.
-    pub const PREFIX_METRIC: u16 = 1152;
-    /// Forwarding Address Prefix (RFC 7752 §3.3.3.4). Variable.
-    pub const FORWARDING_ADDRESS_PREFIX: u16 = 1153;
-    /// Opaque Prefix Attribute (RFC 7752 §3.3.3.5). Variable.
-    pub const OPAQUE_PREFIX_ATTRIBUTE: u16 = 1154;
-    /// Prefix Attribute Flags (RFC 7752 §3.3.3.6). 1-byte value.
-    pub const PREFIX_ATTRIBUTE_FLAGS: u16 = 1155;
+    // IANA "BGP-LS ... Attribute TLVs" registry, prefix group — the
+    // code points the registry assigns today (1152-1157, 1170), per
+    // RFC 7752 §3.3.3 and the later additions it absorbed.
+    /// IGP Flags (RFC 7752 §3.3.3). 1-byte value.
+    pub const IGP_FLAGS: u16 = 1152;
+    /// IGP Route Tag (RFC 7752 §3.3.3). Variable.
+    pub const IGP_ROUTE_TAG: u16 = 1153;
+    /// Prefix Metric (RFC 7752 §3.3.3). 4-byte value.
+    pub const PREFIX_METRIC: u16 = 1155;
+    /// OSPF Forwarding Address (RFC 5250 §3, carried per the IANA
+    /// BGP-LS prefix group). 4-byte or 16-byte value.
+    pub const FORWARDING_ADDRESS_PREFIX: u16 = 1156;
+    /// Opaque Prefix Attribute (RFC 7752 §3.3.3). Variable.
+    pub const OPAQUE_PREFIX_ATTRIBUTE: u16 = 1157;
+    /// Prefix Attribute Flags (RFC 9085 §2.3.2). 1-byte value.
+    pub const PREFIX_ATTRIBUTE_FLAGS: u16 = 1170;
     /// SRv6 Locator TLV (RFC 9514 §5.1). Variable: 1-byte flags +
     /// 1-byte algorithm + 2-byte reserved + 4-byte metric + sub-TLVs.
     pub const SRV6_LOCATOR: u16 = 1162;
@@ -535,12 +540,14 @@ pub enum BgpLsAttrTlv {
     /// TLV 1093 (RFC 7752 §3.3.2.5). Variable-length link protection
     /// type. Stored raw.
     LinkProtectionType(Vec<u8>),
-    /// TLV 1094 (RFC 7752 §3.3.2.4). 1-byte MPLS metric.
-    MplsMetric(u8),
-    /// TLV 1095 (RFC 7752 §3.3.2.6). Variable-length SRLG list.
+    /// TLV 1094 (RFC 7752 §3.3.2). 1-byte MPLS Protocol Mask: the
+    /// L-bit marks Label Distribution Protocol support, the R-bit
+    /// RSVP-TE.
+    MplsProtocolMask(u8),
+    /// TLV 1096 (RFC 7752 §3.3.2). Variable-length SRLG list.
     /// Stored raw.
     SharedRiskLinkGroup(Vec<u8>),
-    /// TLV 1114 (RFC 7855 §2.1). Variable-length IGP metric (1-3
+    /// TLV 1095 (RFC 7752 §3.3.2). Variable-length IGP metric (1-3
     /// bytes for OSPF; the codec stores the raw bytes and validates
     /// the length against 1..=4 on decode).
     IgpMetric(Vec<u8>),
@@ -589,20 +596,20 @@ pub enum BgpLsAttrTlv {
     PeerSetSid(BgpPeeringSid),
 
     // ===== Prefix Attribute TLVs (RFC 7752 §3.3.3, selected) =====
-    /// TLV 1150 (RFC 7752 §3.3.3.1). 1-byte IGP flags.
+    /// TLV 1152 (RFC 7752 §3.3.3). 1-byte IGP flags.
     IgpFlags(u8),
-    /// TLV 1151 (RFC 7752 §3.3.3.2). Variable-length IGP route tag.
+    /// TLV 1153 (RFC 7752 §3.3.3). Variable-length IGP route tag.
     /// Stored raw.
     IgpRouteTag(Vec<u8>),
-    /// TLV 1152 (RFC 7752 §3.3.3.3). 4-byte prefix metric.
+    /// TLV 1155 (RFC 7752 §3.3.3). 4-byte prefix metric.
     PrefixMetric(u32),
-    /// TLV 1153 (RFC 7752 §3.3.3.4). Variable-length forwarding
-    /// address prefix. Stored raw.
+    /// TLV 1156 (RFC 5250 §3; OSPF forwarding address). Variable-
+    /// length forwarding address prefix. Stored raw.
     ForwardingAddressPrefix(Vec<u8>),
-    /// TLV 1154 (RFC 7752 §3.3.3.5). Variable-length opaque prefix
+    /// TLV 1157 (RFC 7752 §3.3.3). Variable-length opaque prefix
     /// attribute. Stored raw.
     OpaquePrefixAttribute(Vec<u8>),
-    /// TLV 1155 (RFC 7752 §3.3.3.6). 1-byte prefix attribute flags.
+    /// TLV 1170 (RFC 9085 §2.3.2). 1-byte prefix attribute flags.
     PrefixAttributeFlags(u8),
     /// TLV 1162 (RFC 9514 §5.1). SRv6 Locator TLV — variable
     /// length: 1-byte flags + 1-byte algorithm + 2-byte reserved +
@@ -664,7 +671,7 @@ impl BgpLsAttrTlv {
             Self::UnreservedBandwidth(_) => tlv_type::UNRESERVED_BANDWIDTH,
             Self::TeDefaultMetric(_) => tlv_type::TE_DEFAULT_METRIC,
             Self::LinkProtectionType(_) => tlv_type::LINK_PROTECTION_TYPE,
-            Self::MplsMetric(_) => tlv_type::MPLS_METRIC,
+            Self::MplsProtocolMask(_) => tlv_type::MPLS_PROTOCOL_MASK,
             Self::SharedRiskLinkGroup(_) => tlv_type::SHARED_RISK_LINK_GROUP,
             Self::IgpMetric(_) => tlv_type::IGP_METRIC,
             Self::Srv6EndXSid { .. } => tlv_type::SRV6_END_X_SID,
@@ -710,7 +717,7 @@ impl BgpLsAttrTlv {
             Self::UnreservedBandwidth(_) => 32,
             Self::TeDefaultMetric(_) => 4,
             Self::LinkProtectionType(v) => v.len(),
-            Self::MplsMetric(_) => 1,
+            Self::MplsProtocolMask(_) => 1,
             Self::SharedRiskLinkGroup(v) => v.len(),
             Self::IgpMetric(v) => v.len(),
             Self::Srv6EndXSid { sub_tlvs, .. } => 2 + 1 + 1 + 1 + 1 + 16 + sub_tlvs.len(),
@@ -799,7 +806,7 @@ impl BgpLsAttrTlv {
             Self::TeDefaultMetric(v) => {
                 out.put_u32_be(*v);
             }
-            Self::MplsMetric(b) => {
+            Self::MplsProtocolMask(b) => {
                 out.put_u8(*b);
             }
             Self::Srv6EndXSid {
@@ -944,7 +951,9 @@ impl BgpLsAttrTlv {
                 ]))
             }
             tlv_type::LINK_PROTECTION_TYPE => Self::LinkProtectionType(t.value),
-            tlv_type::MPLS_METRIC if t.value.len() == 1 => Self::MplsMetric(t.value[0]),
+            tlv_type::MPLS_PROTOCOL_MASK if t.value.len() == 1 => {
+                Self::MplsProtocolMask(t.value[0])
+            }
             tlv_type::SHARED_RISK_LINK_GROUP => Self::SharedRiskLinkGroup(t.value),
             tlv_type::IGP_METRIC if (1..=4).contains(&t.value.len()) => Self::IgpMetric(t.value),
             tlv_type::SRV6_END_X_SID if t.value.len() >= 22 => {

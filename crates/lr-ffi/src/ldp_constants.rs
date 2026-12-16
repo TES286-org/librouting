@@ -55,11 +55,17 @@ pub use crate::ldp_tlv::{
     LR_LDP_STATUS_BAD_LDP_IDENTIFIER, LR_LDP_STATUS_BAD_MESSAGE_LENGTH,
     LR_LDP_STATUS_BAD_PDU_LENGTH, LR_LDP_STATUS_BAD_PROTOCOL_VERSION, LR_LDP_STATUS_BAD_TLV_LENGTH,
     LR_LDP_STATUS_DUAL_STACK_NONCOMPLIANCE, LR_LDP_STATUS_HOLD_TIMER_EXPIRED,
-    LR_LDP_STATUS_KEEPALIVE_TIMER_EXPIRED, LR_LDP_STATUS_LABEL_RESOURCE_AVAILABLE,
-    LR_LDP_STATUS_LABEL_WITHDRAW, LR_LDP_STATUS_LOOP_DETECTED, LR_LDP_STATUS_MALFORMED_TLV_VALUE,
-    LR_LDP_STATUS_NO_LABEL_RESOURCE, LR_LDP_STATUS_NO_ROUTE, LR_LDP_STATUS_SESSION_REJECTED,
-    LR_LDP_STATUS_SHUTDOWN, LR_LDP_STATUS_SUCCESS, LR_LDP_STATUS_TRANSPORT_CONNECTION_MISMATCH,
-    LR_LDP_STATUS_UNKNOWN_FEC, LR_LDP_STATUS_UNKNOWN_MESSAGE_TYPE, LR_LDP_STATUS_UNKNOWN_TLV,
+    LR_LDP_STATUS_INTERNAL_ERROR, LR_LDP_STATUS_KEEPALIVE_TIMER_EXPIRED,
+    LR_LDP_STATUS_LABEL_REQUEST_ABORTED, LR_LDP_STATUS_LABEL_RESOURCE_AVAILABLE,
+    LR_LDP_STATUS_LOOP_DETECTED, LR_LDP_STATUS_MALFORMED_TLV_VALUE,
+    LR_LDP_STATUS_MISSING_MESSAGE_PARAMETERS, LR_LDP_STATUS_NO_LABEL_RESOURCE,
+    LR_LDP_STATUS_NO_ROUTE, LR_LDP_STATUS_SESSION_REJECTED_BAD_KEEPALIVE_TIME,
+    LR_LDP_STATUS_SESSION_REJECTED_NO_HELLO, LR_LDP_STATUS_SESSION_REJECTED_PARAMETERS_ADV_MODE,
+    LR_LDP_STATUS_SESSION_REJECTED_PARAMETERS_LABEL_RANGE,
+    LR_LDP_STATUS_SESSION_REJECTED_PARAMETERS_MAX_PDU, LR_LDP_STATUS_SHUTDOWN,
+    LR_LDP_STATUS_SUCCESS, LR_LDP_STATUS_TRANSPORT_CONNECTION_MISMATCH, LR_LDP_STATUS_UNKNOWN_FEC,
+    LR_LDP_STATUS_UNKNOWN_MESSAGE_TYPE, LR_LDP_STATUS_UNKNOWN_TLV,
+    LR_LDP_STATUS_UNSUPPORTED_ADDRESS_FAMILY,
 };
 
 #[cfg(test)]
@@ -137,10 +143,106 @@ mod tests {
 
     #[test]
     fn status_constants_carry_the_wire_values() {
-        // RFC 5036 §3.5.7: the F-bit-encodes-fatal wire codes, not
-        // sequential small numbers.
-        assert_eq!(LR_LDP_STATUS_SHUTDOWN, 0x8000_000A);
-        assert_eq!(LR_LDP_STATUS_KEEPALIVE_TIMER_EXPIRED, 0x8000_0012);
-        assert_eq!(LR_LDP_STATUS_LOOP_DETECTED, 0x8000_000B);
+        // RFC 5036 §3.5.7/§3.9 and RFC 7552 §5: every FFI constant
+        // equals the `StatusCode` the engine writes into its events —
+        // the E-bit rides exactly the codes the registry marks fatal.
+        use lr_ldp::tlv::StatusCode;
+        assert_eq!(LR_LDP_STATUS_SUCCESS, StatusCode::SUCCESS.0);
+        assert_eq!(
+            LR_LDP_STATUS_BAD_LDP_IDENTIFIER,
+            StatusCode::BAD_LDP_IDENTIFIER.0
+        );
+        assert_eq!(
+            LR_LDP_STATUS_BAD_PROTOCOL_VERSION,
+            StatusCode::BAD_PROTOCOL_VERSION.0
+        );
+        assert_eq!(LR_LDP_STATUS_BAD_PDU_LENGTH, StatusCode::BAD_PDU_LENGTH.0);
+        assert_eq!(
+            LR_LDP_STATUS_UNKNOWN_MESSAGE_TYPE,
+            StatusCode::UNKNOWN_MESSAGE_TYPE.0
+        );
+        assert_eq!(
+            LR_LDP_STATUS_BAD_MESSAGE_LENGTH,
+            StatusCode::BAD_MESSAGE_LENGTH.0
+        );
+        assert_eq!(LR_LDP_STATUS_UNKNOWN_TLV, StatusCode::UNKNOWN_TLV.0);
+        assert_eq!(LR_LDP_STATUS_BAD_TLV_LENGTH, StatusCode::BAD_TLV_LENGTH.0);
+        assert_eq!(
+            LR_LDP_STATUS_MALFORMED_TLV_VALUE,
+            StatusCode::MALFORMED_TLV_VALUE.0
+        );
+        assert_eq!(
+            LR_LDP_STATUS_HOLD_TIMER_EXPIRED,
+            StatusCode::HOLD_TIMER_EXPIRED.0
+        );
+        assert_eq!(LR_LDP_STATUS_SHUTDOWN, StatusCode::SHUTDOWN.0);
+        assert_eq!(LR_LDP_STATUS_LOOP_DETECTED, StatusCode::LOOP_DETECTED.0);
+        assert_eq!(LR_LDP_STATUS_UNKNOWN_FEC, StatusCode::UNKNOWN_FEC.0);
+        assert_eq!(LR_LDP_STATUS_NO_ROUTE, StatusCode::NO_ROUTE.0);
+        assert_eq!(
+            LR_LDP_STATUS_NO_LABEL_RESOURCE,
+            StatusCode::NO_LABEL_RESOURCES.0
+        );
+        assert_eq!(
+            LR_LDP_STATUS_LABEL_RESOURCE_AVAILABLE,
+            StatusCode::LABEL_RESOURCES_AVAILABLE.0
+        );
+        assert_eq!(
+            LR_LDP_STATUS_SESSION_REJECTED_NO_HELLO,
+            StatusCode::SESSION_REJECTED_NO_HELLO.0
+        );
+        assert_eq!(
+            LR_LDP_STATUS_SESSION_REJECTED_PARAMETERS_ADV_MODE,
+            StatusCode::SESSION_REJECTED_PARAMETERS_ADV_MODE.0
+        );
+        assert_eq!(
+            LR_LDP_STATUS_SESSION_REJECTED_PARAMETERS_MAX_PDU,
+            StatusCode::SESSION_REJECTED_PARAMETERS_MAX_PDU.0
+        );
+        assert_eq!(
+            LR_LDP_STATUS_SESSION_REJECTED_PARAMETERS_LABEL_RANGE,
+            StatusCode::SESSION_REJECTED_PARAMETERS_LABEL_RANGE.0
+        );
+        assert_eq!(
+            LR_LDP_STATUS_KEEPALIVE_TIMER_EXPIRED,
+            StatusCode::KEEPALIVE_TIMER_EXPIRED.0
+        );
+        assert_eq!(
+            LR_LDP_STATUS_LABEL_REQUEST_ABORTED,
+            StatusCode::LABEL_REQUEST_ABORTED.0
+        );
+        assert_eq!(
+            LR_LDP_STATUS_MISSING_MESSAGE_PARAMETERS,
+            StatusCode::MISSING_MESSAGE_PARAMETERS.0
+        );
+        assert_eq!(
+            LR_LDP_STATUS_UNSUPPORTED_ADDRESS_FAMILY,
+            StatusCode::UNSUPPORTED_ADDRESS_FAMILY.0
+        );
+        assert_eq!(
+            LR_LDP_STATUS_SESSION_REJECTED_BAD_KEEPALIVE_TIME,
+            StatusCode::SESSION_REJECTED_BAD_KEEPALIVE_TIME.0
+        );
+        assert_eq!(LR_LDP_STATUS_INTERNAL_ERROR, StatusCode::INTERNAL_ERROR.0);
+        assert_eq!(
+            LR_LDP_STATUS_TRANSPORT_CONNECTION_MISMATCH,
+            StatusCode::TRANSPORT_CONNECTION_MISMATCH.0
+        );
+        assert_eq!(
+            LR_LDP_STATUS_DUAL_STACK_NONCOMPLIANCE,
+            StatusCode::DUAL_STACK_NONCOMPLIANCE.0
+        );
+    }
+
+    #[test]
+    fn dual_stack_capability_tlv_carries_the_wire_value() {
+        // RFC 7552 §6.1.1 assigns 0x0701 from the 0x0700-0x07ff
+        // IETF-consensus range.
+        use crate::ldp_tlv::LR_LDP_TLV_DUAL_STACK_CAPABILITY;
+        use lr_ldp::pdu::TlvType;
+        assert_eq!(
+            LR_LDP_TLV_DUAL_STACK_CAPABILITY,
+            TlvType::DualStackCapability as u16
+        );
     }
 }
