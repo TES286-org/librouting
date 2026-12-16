@@ -1467,6 +1467,16 @@ jobs:
       - name: OSPF two-daemon interop (raw sockets, user namespace)
         timeout-minutes: 10
         run: ./tests/interop/ospf.sh
+      - name: OSPFv2 crypto-auth e2e (RFC 2328 §D.3 + RFC 5709, two daemons)
+        # The only OSPFv2 crypto-authentication end-to-end lab: two lr
+        # daemons exchange HMAC-SHA-authenticated Hello/DBD/LSR traffic
+        # to Full adjacency with routes propagating, then a restarted
+        # peer with a different secret must fail closed. Guards the
+        # Figure 18 header field order and the digest-only trailer the
+        # FRR/BIRD wire form defines — a third-party peer reads the
+        # Key ID at auth-field byte 2 and the digest at the packet end.
+        timeout-minutes: 10
+        run: ./tests/interop/ospf_auth.sh
       - name: "OSPF transit forwarding (rootful: ip_forward data plane)"
         # Phase 4 of ospf.sh as real root — the ip_forward-gated ICMP
         # transit that rootless namespaces cannot enable. Same
