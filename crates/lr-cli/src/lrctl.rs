@@ -1743,7 +1743,9 @@ fn parse_status_body(body: &str) -> JValue {
 /// plus a `kind=` summary block and a `memory` line — but the
 /// `kind=KIND total=N established=M` lines are nested under a
 /// `by_protocol` array, and the `memory rss-bytes=N vsize-bytes=M`
-/// line is nested under a `memory` object.
+/// line is nested under a `memory` object. The `sessions N
+/// established M` line carries two counters and splits into two
+/// number fields, the shape `docs/bindings/lrctl-json.md` documents.
 fn parse_show_status_body(body: &str) -> JValue {
     let mut o = JObject::new();
     let mut by_protocol = JArray::new();
@@ -1777,6 +1779,24 @@ fn parse_show_status_body(body: &str) -> JValue {
                 if let Some((k, v)) = tok.split_once('=') {
                     push_typed(&mut memory, &k.replace('-', "_"), v);
                 }
+            }
+            continue;
+        }
+        // `sessions N established M` — two counters on one line. A
+        // plain `key value` split would stuff them into one string
+        // (`"sessions": "1 established 0"`) and lose the number
+        // fields the JSON contract documents.
+        if let Some(rest) = line.strip_prefix("sessions ") {
+            // rest = "N established M"
+            let mut tokens = rest.split_whitespace();
+            if let Some(total) = tokens.next() {
+                push_typed(&mut o, "sessions", total);
+            }
+            if let Some(established) = tokens
+                .next()
+                .and_then(|tok| tok.strip_prefix("established="))
+            {
+                push_typed(&mut o, "established", established);
             }
             continue;
         }
@@ -1962,6 +1982,57 @@ fn push_typed(o: &mut JObject, key: &str, value: &str) {
 /// short (status-line tokens are at most a few dozen bytes).
 fn looks_numeric(value: &str) -> bool {
     value.bytes().any(|b| matches!(b, b'.' | b'e' | b'E'))
+}
+
+#[cfg(test)]
+mod show_status_json_tests {
+    use super::parse_show_status_body;
+
+    /// The `sessions N established M` line must split into two number
+    /// fields, the shape `docs/bindings/lrctl-json.md` documents — a
+    /// `key value` fallback would emit `"sessions": "3 established 1"`.
+    #[test]
+    fn sessions_line_splits_into_two_number_fields() {
+        let body = concat!(
+            "version 1.0.0\n",
+            "local-as 64512\n",
+            "uptime-secs 42\n",
+            "sessions 3 established 1\n",
+            "rib-entries 7\n",
+            "  kind=bgp total=1 established=1\n",
+            "memory rss-bytes=1000 vsize-bytes=2000\n",
+        );
+        let json = parse_show_status_body(body).to_json();
+        assert!(
+            json.contains(r#""sessions":3"#),
+            "sessions should be its own number field: {json}"
+        );
+        assert!(
+            json.contains(r#""established":1"#),
+            "established should be its own number field: {json}"
+        );
+        assert!(
+            !json.contains(r#""sessions":""#),
+            "sessions must never degrade to a string: {json}"
+        );
+        // The surrounding fields keep their shapes.
+        assert!(
+            json.contains(r#""local_as":64512"#),
+            "local_as stays a number: {json}"
+        );
+        assert!(
+            json.contains(r#""by_protocol":[{"kind":"bgp","total":1,"established":1}]"#),
+            "the kind= breakdown keeps its shape: {json}"
+        );
+    }
+
+    /// A body without the sessions line (a future or trimmed shape)
+    /// parses without inventing fields.
+    #[test]
+    fn body_without_sessions_line_parses_cleanly() {
+        let json = parse_show_status_body("version 1.0.0\n").to_json();
+        assert_eq!(json, r#"{"version":"1.0.0"}"#);
+    }
 }
 
 #[cfg(test)]

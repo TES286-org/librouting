@@ -1224,6 +1224,41 @@ fn lrctl_json_show_status_includes_by_protocol_and_memory() {
     let _ = d.wait_exit();
 }
 
+/// The `sessions N established M` line splits into two number fields —
+/// the shape `docs/bindings/lrctl-json.md` documents. The old parse
+/// fell through to the `key value` arm and emitted one string
+/// (`"sessions": "1 established 0"`), losing the `established` field.
+#[test]
+fn lrctl_json_show_status_splits_the_sessions_counters() {
+    let (socket, d) = spawn_show_daemon("json-status-counters", "18119");
+    let (ok, stdout, stderr) = lrctl(&[
+        "--socket",
+        socket.to_str().unwrap(),
+        "--json",
+        "show",
+        "status",
+    ]);
+    assert!(
+        ok,
+        "lrctl --json show status should exit 0: stderr={stderr}"
+    );
+    assert!(
+        stdout.contains("\"sessions\":1"),
+        "sessions must be a number field: {stdout}"
+    );
+    assert!(
+        stdout.contains("\"established\":0"),
+        "established must be its own number field: {stdout}"
+    );
+    assert!(
+        !stdout.contains("\"sessions\":\""),
+        "sessions must never degrade to a string: {stdout}"
+    );
+
+    lrctl(&["--socket", socket.to_str().unwrap(), "shutdown"]);
+    let _ = d.wait_exit();
+}
+
 #[test]
 fn lrctl_json_pretty_indents_two_spaces() {
     let (socket, d) = spawn_show_daemon("json-pretty", "18118");
