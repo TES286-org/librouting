@@ -17,6 +17,38 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the `lrctl` client contract: exit codes, reply
+completeness and the `show status` JSON shape (issue #101)
+
+Three client-side defects, each confirmed against the running daemon
+before the fix. First, every pretty-rendering path (`roa list`,
+`shutdown status`, `show sessions [directions] detail`, `show
+session`, `show roa`, `neighbor <target>`) printed a daemon
+`error:` reply through its success renderer and exited 0 — and
+`Pretty` is the default format on a TTY, so a script's exit code
+depended on whether stdout was a terminal. These paths now share the
+`proxy` family's contract: an `error:` reply renders through the
+pretty error view and exits 1, in every format. Second, the
+short-command read stopped at the first quiet read on the assumption
+that the whole reply lands in one write, which only holds while the
+reply fits the socket buffer — a `show roa` dump beyond the ~208 KB
+default arrived in several writes and the client silently returned
+the first slice under a zero exit code. Every command now pipelines
+`quit` behind itself, so the reply's end is EOF and a multi-write
+reply arrives whole (the 5 s / 60 s silence budgets remain the
+hung-daemon guard); the daemon's `shutdown` arm drains pipelined
+input before it lowers `running`, so the process never exits with an
+unread receive queue — the RST that follows can discard the
+`shutting down` reply before the client reads it. Third,
+`lrctl --json show status` folded the `sessions N established M`
+line into `"sessions": "N established M"` — one string, no
+`established` field — violating the shape the lrctl JSON document
+(`docs/bindings/lrctl-json.md`) describes; the line now parses into
+two number fields. The comment sweep that came with it drops the
+remaining phrasings that presented the deprecated TOML dialect as
+the current authoring surface (the `.lr` DSL is the only loadable
+dialect since the 2.x removal).
+
 ### Fixed — the BGP-LS Attribute TLV code points follow the IANA
 registry (issue #101)
 
