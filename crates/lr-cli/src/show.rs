@@ -535,7 +535,13 @@ fn render_show_protocols(ctx: &ShowCtx<'_>, args: &str) -> String {
         if filter.is_some_and(|name| name != r.name.as_str()) {
             continue;
         }
-        let _ = write!(out, "name={} proto={} state={}", r.name, r.proto, r.state);
+        let _ = write!(
+            out,
+            "name={} proto={} state={}",
+            crate::display_escape::escape_display(&r.name),
+            r.proto,
+            r.state
+        );
         if let Some(since) = r.since_ms {
             let _ = write!(out, " since-ms={since}");
         }
@@ -700,7 +706,7 @@ fn push_ospf_iface(out: &mut String, views: &OspfViews, i: &OspfIfaceView) {
         "area={} interface={} state={} network-type={} cost={} priority={} \
          hello={} dead={} rxmt-ms={} dr={} bdr={} addresses={} last-hello-ms={}",
         fmt_area(i.area),
-        i.name,
+        crate::display_escape::escape_display(&i.name),
         i.state,
         i.network_type,
         i.cost,
@@ -839,7 +845,7 @@ fn push_ospf_neighbor_line(
         priority,
         fmt_rid(dr),
         fmt_rid(bdr),
-        i.name,
+        crate::display_escape::escape_display(&i.name),
         dead_ms,
     );
 }
@@ -1123,7 +1129,7 @@ fn push_babel_iface(out: &mut String, i: &crate::proto_views::BabelIfaceView) {
         out,
         "interface={} session={} link={} hello-ms={} update-ms={} rxcost={} \
          rtt-cost={} ifindex={} addresses={} next-hop-v4={} next-hop-v6={}",
-        i.name,
+        crate::display_escape::escape_display(&i.name),
         i.session,
         if i.link_up { "up" } else { "down" },
         i.hello_interval_ms,
@@ -1206,7 +1212,7 @@ fn push_babel_neighbor(out: &mut String, now_ms: u64, iface: &str, n: &BabelNeig
         "interface={} address={} router-id={} rxcost={} txcost={} rtt-us={} \
          hello-map=0x{:04x}/{} last-hello-ms={} last-ihu-ms={} announced={} \
          next-hop-v4={} next-hop-v6={} hello-age-ms={}",
-        iface,
+        crate::display_escape::escape_display(iface),
         n.address,
         fmt_babel_rid(n.router_id),
         n.rxcost,
@@ -1285,7 +1291,7 @@ fn push_babel_route(out: &mut String, iface: &str, r: &BabelRouteInfo, best: boo
         out,
         "interface={} prefix={} source={} router-id={} neighbor={} seqno={} \
          advertised-metric={} metric={} next-hop={} feasible={} interval-cs={} best={}",
-        iface,
+        crate::display_escape::escape_display(iface),
         r.destination,
         r.source
             .as_ref()
@@ -1526,11 +1532,14 @@ fn render_show_sessions(ctx: &ShowCtx<'_>, directions: bool, detail: bool) -> St
 /// / `last-keepalive-rx-ms=` fields the `show` views carry.
 pub fn write_session_summary_line(out: &mut String, row: &SessionRow, extended: bool) {
     let s = &row.summary;
+    // The configured name is operator input: it reaches the reply
+    // through the display escape so a newline or a non-ASCII glyph
+    // cannot forge or break the line (see `display_escape`).
     let _ = write!(
         out,
         "#{handle} name={name} ",
         handle = s.handle.0,
-        name = row.name,
+        name = crate::display_escape::escape_display(&row.name),
     );
     if let Some(direction) = row.direction {
         let _ = write!(out, "direction={d} ", d = direction.as_str());
@@ -1596,7 +1605,7 @@ fn render_show_session(ctx: &ShowCtx<'_>, target: &str) -> String {
         .unwrap_or_else(|| format!("{}{}", s.kind, s.handle.0));
     let mut out = String::with_capacity(384);
     let _ = writeln!(out, "handle {}", s.handle.0);
-    let _ = writeln!(out, "name {name}");
+    let _ = writeln!(out, "name {}", crate::display_escape::escape_display(&name));
     let _ = writeln!(out, "kind {}", s.kind);
     let _ = writeln!(out, "local-as {}", s.local_as.0);
     let _ = writeln!(out, "peer-as {}", s.peer_as.0);
@@ -1681,16 +1690,27 @@ fn render_session_detail(out: &mut String, s: &SessionSummary) {
     // draft-walton-bgp-hostname-capability-02 and
     // draft-abraitis-bgp-version-capability-18: name the peer and its
     // software so an operator can audit the mix without packet capture.
+    // Both strings are peer-supplied, so they reach the reply through
+    // the display escape — the peer sees its own odd bytes reflected
+    // as `\u{…}` spellings instead of forging lines or glyphs.
     if let Some((hostname, domain)) = &s.peer_fqdn {
         let fqdn = if domain.is_empty() {
             hostname.clone()
         } else {
             format!("{hostname}.{domain}")
         };
-        let _ = writeln!(out, "  peer-fqdn {fqdn}");
+        let _ = writeln!(
+            out,
+            "  peer-fqdn {}",
+            crate::display_escape::escape_display(&fqdn)
+        );
     }
     if let Some(version) = &s.peer_software_version {
-        let _ = writeln!(out, "  peer-software-version {version}");
+        let _ = writeln!(
+            out,
+            "  peer-software-version {}",
+            crate::display_escape::escape_display(version)
+        );
     }
     // Full per-PDU BGP message breakdown (BIRD `show protocols all
     // <name>` parity). OSPF and Babel sessions carry a zeroed
@@ -2729,5 +2749,80 @@ mod tests {
         assert!(body.contains("error: OSPF is not running"), "body: {body}");
         let body = dispatch("show babel", &cx).expect("show babel matched");
         assert!(body.contains("error: Babel is not running"), "body: {body}");
+    }
+
+    /// A session whose configured name and peer-supplied strings carry
+    /// characters that would break the line-oriented reply — a newline
+    /// that forges a line (one starting with `error:` flips `lrctl`'s
+    /// exit code), an ESC that opens a terminal sequence, a non-ASCII
+    /// glyph — renders through the display escape: every reply line
+    /// stays printable ASCII, and the odd characters read as `\u{…}`
+    /// spellings the client decodes back.
+    #[test]
+    fn session_lines_escape_hostile_characters() {
+        let summary = SessionSummary {
+            handle: lr_router::SessionHandle(7),
+            kind: "bgp",
+            local_as: Asn(64512),
+            peer_as: Asn(64513),
+            state: "Established",
+            established: true,
+            peer_bgp_id: Some(lr_core::addr::RouterId::from_v4([10, 0, 0, 2])),
+            negotiated_hold_time: 180,
+            adj_rib_in_len: 3,
+            updates_received: 4,
+            updates_sent: 2,
+            message_stats: lr_bgp::PeerMessageStats::default(),
+            stats: Default::default(),
+            uptime_ms: 1_000,
+            peer_fqdn: Some(("edge-1\nerror: session down".into(), "例え.net".into())),
+            peer_software_version: Some("lr/2.0\u{202e}".into()),
+        };
+        let row = SessionRow {
+            summary,
+            name: "edge\nerror: injected-边\u{1b}[31m".into(),
+            direction: None,
+        };
+
+        // The one-line summary: the name lands on the wire as one
+        // field of one line, with every odd character escaped.
+        let mut line = String::new();
+        super::write_session_summary_line(&mut line, &row, true);
+        // Exactly one newline: the line terminator. The forged
+        // newline inside the name did not create a second line.
+        assert_eq!(
+            line.matches('\n').count(),
+            1,
+            "the forged newline does not split the reply line: {line:?}"
+        );
+        assert!(
+            line.contains("name=edge\\u{a}error: injected-\\u{8fb9}\\u{1b}[31m"),
+            "the name renders as escape spellings: {line:?}"
+        );
+        assert!(!line.contains('\r'), "no raw carriage return: {line:?}");
+
+        // The detail block: the peer-supplied FQDN and Software
+        // Version strings render the same way, and a client can
+        // decode the spellings back to the raw strings.
+        let mut detail = String::new();
+        super::render_session_detail(&mut detail, &row.summary);
+        assert!(
+            detail.contains("  peer-fqdn edge-1\\u{a}error: session down.\\u{4f8b}\\u{3048}.net"),
+            "the FQDN pair renders as escape spellings: {detail:?}"
+        );
+        assert!(
+            detail.contains("  peer-software-version lr/2.0\\u{202e}"),
+            "the software version renders as an escape spelling: {detail:?}"
+        );
+        let fqdn_line = detail
+            .lines()
+            .find(|l| l.starts_with("  peer-fqdn "))
+            .expect("peer-fqdn line");
+        let wire_value = fqdn_line.trim_start_matches("  peer-fqdn ");
+        assert_eq!(
+            crate::display_escape::unescape_display(wire_value),
+            "edge-1\nerror: session down.例え.net",
+            "the escape round-trips to the raw string"
+        );
     }
 }

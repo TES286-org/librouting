@@ -17,6 +17,66 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Changed — reply values escape non-printable and non-ASCII
+characters; the client renders them, not the decoder (issue #101)
+
+The daemon's runtime-API replies are line-oriented text, and the
+values the daemon did not spell itself can carry characters that
+break that shape: a newline in a configured peer name forged a whole
+reply line (one starting with `error:` flips `lrctl`'s exit code),
+a tab split a field, an ESC opened a terminal sequence, and a
+non-ASCII glyph rendered differently on every terminal. The FQDN and
+Software Version decoders previously refused a peer-supplied string
+with a control character — dropping the whole capability and the
+information it carried. The daemon now escapes every such character
+at the render boundary (`lr-cli`'s `display_escape`): printable
+ASCII passes through, a backslash doubles, and every other character
+renders as a `\u{…}` spelling. The escape covers every free-form
+reply value — session and protocol names, the peer-advertised FQDN
+and Software Version, the config path, MRT-dump paths and IO error
+strings, and the OSPF/Babel interface names — so the wire stays one
+printable-ASCII line per record whatever the source carried. The two
+capability decoders accept any valid UTF-8 again (invalid UTF-8 is
+still refused), and the strings render escaped instead of vanishing.
+`lrctl` treats the spellings per format: `plain` prints them as-is,
+`pretty` keeps them visible and paints each one in reverse video in
+colour mode, and `json` decodes them back before serialising so a
+JSON consumer receives the raw string with the encoder's own
+escaping. The `docs/lr-cli.md` §Character escaping on the wire and
+`docs/bindings/lrctl-json.md` sections document the rule.
+
+### Fixed — the `lrctl` client contract: exit codes, reply
+completeness and the `show status` JSON shape (issue #101)
+
+Three client-side defects, each confirmed against the running daemon
+before the fix. First, every pretty-rendering path (`roa list`,
+`shutdown status`, `show sessions [directions] detail`, `show
+session`, `show roa`, `neighbor <target>`) printed a daemon
+`error:` reply through its success renderer and exited 0 — and
+`Pretty` is the default format on a TTY, so a script's exit code
+depended on whether stdout was a terminal. These paths now share the
+`proxy` family's contract: an `error:` reply renders through the
+pretty error view and exits 1, in every format. Second, the
+short-command read stopped at the first quiet read on the assumption
+that the whole reply lands in one write, which only holds while the
+reply fits the socket buffer — a `show roa` dump beyond the ~208 KB
+default arrived in several writes and the client silently returned
+the first slice under a zero exit code. Every command now pipelines
+`quit` behind itself, so the reply's end is EOF and a multi-write
+reply arrives whole (the 5 s / 60 s silence budgets remain the
+hung-daemon guard); the daemon's `shutdown` arm drains pipelined
+input before it lowers `running`, so the process never exits with an
+unread receive queue — the RST that follows can discard the
+`shutting down` reply before the client reads it. Third,
+`lrctl --json show status` folded the `sessions N established M`
+line into `"sessions": "N established M"` — one string, no
+`established` field — violating the shape the lrctl JSON document
+(`docs/bindings/lrctl-json.md`) describes; the line now parses into
+two number fields. The comment sweep that came with it drops the
+remaining phrasings that presented the deprecated TOML dialect as
+the current authoring surface (the `.lr` DSL is the only loadable
+dialect since the 2.x removal).
+
 ### Fixed — the BGP-LS Attribute TLV code points follow the IANA
 registry (issue #101)
 

@@ -265,7 +265,7 @@ fn frr_peer_without_shutdown_defaults_to_none() {
 
 /// BIRD `disabled;` (the bare form, which BIRD treats as `yes`) —
 /// the peer is administratively down. Maps onto `shutdown = true`
-/// in the rendered TOML.
+/// in the rendered DSL.
 #[test]
 fn bird_disabled_bare_maps_to_peer_shutdown_true() {
     let dsl = render(translate_bird(
@@ -1147,7 +1147,7 @@ protocol ospf my_ospf {
     );
     assert!(
         !dsl.contains("rxmt_interval = 0"),
-        "no `rxmt_interval = 0` should land in the rendered TOML"
+        "no `rxmt_interval = 0` should land in the rendered DSL"
     );
 }
 
@@ -1191,7 +1191,7 @@ router ospf
         .ospf_interfaces
         .iter()
         .find(|i| i.name.as_deref() == Some("eth0"))
-        .expect("eth0 should be in the rendered TOML");
+        .expect("eth0 should be in the rendered DSL");
     assert_eq!(
         eth0.rxmt_interval,
         Some(30),
@@ -2230,7 +2230,7 @@ fn frr_redistribute_route_map_deduplicates_prefixes() {
     // The same prefix may legitimately appear in multiple prefix-list
     // rows or in two different prefix-lists referenced by the same
     // route-map. `allow` is a set-membership check, so the dedup
-    // keeps the rendered TOML clean and avoids a confusing double
+    // keeps the rendered DSL clean and avoids a confusing double
     // entry in the daemon config.
     let dsl = render(translate_frr(
         "router bgp 64512\n\
@@ -2341,7 +2341,7 @@ fn frr_no_redistribute_is_silently_consumed() {
     );
     assert!(
         !dsl.to_lowercase().contains("no redistribute"),
-        "no redistribute line must not appear in the rendered TOML"
+        "no redistribute line must not appear in the rendered DSL"
     );
 }
 
@@ -2553,7 +2553,7 @@ fn frr_network_without_route_map_still_emits_just_networks() {
     );
     assert!(
         !dsl.contains("[[bgp.network_route_map]]"),
-        "rendered TOML must not emit the [[bgp.network_route_map]] table for a plain network, got:\n{dsl}"
+        "rendered DSL must not emit the [[bgp.network_route_map]] table for a plain network, got:\n{dsl}"
     );
 }
 
@@ -2946,11 +2946,11 @@ protocol bgp rr_client_a {
     // which is also lr's default — no key needs to be emitted.
     assert_eq!(
         cfg.route_reflector_cluster_id, None,
-        "cluster_id 0.0.0.0 must not be emitted as a TOML key"
+        "cluster_id 0.0.0.0 must not be emitted as a key"
     );
     assert!(
         !dsl.contains("route_reflector_cluster_id"),
-        "expected no `route_reflector_cluster_id` key in rendered TOML:\n{dsl}"
+        "expected no `route_reflector_cluster_id` key in rendered DSL:\n{dsl}"
     );
 }
 
@@ -3001,7 +3001,7 @@ router bgp 64512
     // `ClusterId` (the parser requires an IPv4 dotted-quad), so the
     // converter surfaces the original line as `# UNMAPPED:` instead
     // of silently producing a config the daemon would refuse to
-    // load. The rendered TOML must not carry `route_reflector_cluster_id`.
+    // load. The rendered DSL must not carry `route_reflector_cluster_id`.
     assert!(
         dsl.contains("integer cluster-id form not mapped"),
         "expected an UNMAPPED note for the integer cluster id:\n{dsl}"
@@ -3014,8 +3014,8 @@ router bgp 64512
 
 /// FRR's `neighbor ADDR route-reflector-client` (RFC 4456 §3), which
 /// FRR only allows inside an `address-family` block, maps onto the
-/// per-peer `route_reflector_client = true` TOML key. Without it the
-/// directive would land in `# UNMAPPED:` like the `bgp cluster-id`
+/// per-peer `route_reflector_client = true` config key. Without it
+/// the directive would land in `# UNMAPPED:` like the `bgp cluster-id`
 /// integer form above; with it an FRR config carrying the directive
 /// runs unchanged.
 #[test]

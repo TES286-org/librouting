@@ -1947,7 +1947,8 @@ pub(crate) fn build_session_config(g: &DaemonConfig, p: &PeerSpec, rid: RouterId
             // capability advertises a role, the OTC attribute path
             // uses the same role. An explicit `peer.otc_role`
             // (currently FFI-only) still takes precedence — the
-            // daemon does not have a TOML key for `otc_role` yet.
+            // daemon does not expose a config key for `otc_role`
+            // yet.
             sc.otc_role = Some(role);
         } else {
             log_warn!(
