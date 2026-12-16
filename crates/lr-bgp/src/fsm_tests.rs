@@ -4297,7 +4297,7 @@ fn malformed_mp_reach_framing_resets_the_session() {
 }
 
 /// RFC 4271 §6.3: a syntactically incorrect NLRI field is the Invalid
-/// Network Field error (subcode 11), not a generic codec failure — the
+/// Network Field error (subcode 10), not a generic codec failure — the
 /// prefix length overruns the address family.
 #[test]
 fn invalid_network_field_notification_for_bad_nlri() {
@@ -4328,7 +4328,10 @@ fn invalid_network_field_notification_for_bad_nlri() {
     let out = a.drain_outgoing();
     assert_eq!(out[18], 3, "NOTIFICATION");
     assert_eq!(out[19], 3, "UPDATE Message Error");
-    assert_eq!(out[20], 11, "Invalid Network Field");
+    assert_eq!(
+        out[20], 10,
+        "Invalid Network Field (RFC 4271 §4.5 subcode 10)"
+    );
 }
 
 /// RFC 5065 §5 + RFC 7606 §7.2: AS_CONFED_* segments from a

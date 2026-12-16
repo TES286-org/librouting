@@ -327,15 +327,13 @@ typedef struct OpaqueIpAddr IpAddr;
 
 #define LR_BGP_UPDATE_ATTR_DISCONTINUED_DEPRECATED 7
 
-#define LR_BGP_UPDATE_INVALID_AS_PATH 8
+#define LR_BGP_UPDATE_INVALID_NEXT_HOP 8
 
-#define LR_BGP_UPDATE_INVALID_NEXT_HOP 9
+#define LR_BGP_UPDATE_OPTIONAL_ATTRIBUTE_ERROR 9
 
-#define LR_BGP_UPDATE_OPTIONAL_ATTRIBUTE_ERROR 10
+#define LR_BGP_UPDATE_INVALID_NETWORK_FIELD 10
 
-#define LR_BGP_UPDATE_INVALID_NETWORK_FIELD 11
-
-#define LR_BGP_UPDATE_MALFORMED_AS_PATH 12
+#define LR_BGP_UPDATE_MALFORMED_AS_PATH 11
 
 #define LR_BGP_HDR_CONNECTION_NOT_SYNCHRONIZED 1
 
@@ -14929,9 +14927,11 @@ const char *lr_ospf_crypto_algorithm_name(uint8_t value);
 uintptr_t lr_ospf_crypto_algorithm_digest_len(uint8_t value);
 
 /**
- * Return the trailer length a `CryptoAlgorithm` produces (RFC 5709):
- * 6 bytes of overhead (Key ID + Auth Data Len + Crypto Seq Number) +
- * the digest.
+ * Return the trailer length a `CryptoAlgorithm` produces (RFC 5709
+ * §3.3 (4)): the bare message digest — 20 for HMAC-SHA-1, 32 for
+ * HMAC-SHA-256. The Key ID, Auth Data Len and Crypto Sequence Number
+ * live in the OSPF header's auth_data field (RFC 2328 §D.3, Figure
+ * 18) and never appear in the trailer.
  */
 uintptr_t lr_ospf_crypto_algorithm_trailer_len(uint8_t value);
 

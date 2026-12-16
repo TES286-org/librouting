@@ -455,7 +455,11 @@ mod tests {
 
     #[test]
     fn ffi_update_subcode_round_trip() {
-        assert_eq!(lr_bgp_update_error_subcode_from_u8(8), 8); // InvalidAsPath
+        // RFC 4271 §4.5: 8 = Invalid NEXT_HOP, 11 = Malformed AS_PATH;
+        // a value past the registry's end (12) is unknown.
+        assert_eq!(lr_bgp_update_error_subcode_from_u8(8), 8); // InvalidNextHop
+        assert_eq!(lr_bgp_update_error_subcode_from_u8(11), 11); // MalformedAsPath
+        assert_eq!(lr_bgp_update_error_subcode_from_u8(12), 0); // unassigned
         assert_eq!(lr_bgp_update_error_subcode_from_u8(99), 0);
     }
 

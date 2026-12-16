@@ -31,7 +31,7 @@ pub const LR_BGP_OPEN_UNACCEPTABLE_HOLD_TIME: u8 = 6;
 pub const LR_BGP_OPEN_UNSUPPORTED_CAPABILITY: u8 = 7;
 pub const LR_BGP_OPEN_BAD_OPEN_LENGTH: u8 = 8;
 
-// ---- BgpUpdateErrorSubcode (RFC 4271 §6.3) ----
+// ---- BgpUpdateErrorSubcode (RFC 4271 §4.5 / §6.3) ----
 
 pub const LR_BGP_UPDATE_MALFORMED_ATTRIBUTE_LIST: u8 = 1;
 pub const LR_BGP_UPDATE_UNRECOGNIZED_WELL_KNOWN_ATTR: u8 = 2;
@@ -40,11 +40,10 @@ pub const LR_BGP_UPDATE_ATTRIBUTE_FLAGS_ERROR: u8 = 4;
 pub const LR_BGP_UPDATE_ATTRIBUTE_LENGTH_ERROR: u8 = 5;
 pub const LR_BGP_UPDATE_INVALID_ORIGIN_ATTR: u8 = 6;
 pub const LR_BGP_UPDATE_ATTR_DISCONTINUED_DEPRECATED: u8 = 7;
-pub const LR_BGP_UPDATE_INVALID_AS_PATH: u8 = 8;
-pub const LR_BGP_UPDATE_INVALID_NEXT_HOP: u8 = 9;
-pub const LR_BGP_UPDATE_OPTIONAL_ATTRIBUTE_ERROR: u8 = 10;
-pub const LR_BGP_UPDATE_INVALID_NETWORK_FIELD: u8 = 11;
-pub const LR_BGP_UPDATE_MALFORMED_AS_PATH: u8 = 12;
+pub const LR_BGP_UPDATE_INVALID_NEXT_HOP: u8 = 8;
+pub const LR_BGP_UPDATE_OPTIONAL_ATTRIBUTE_ERROR: u8 = 9;
+pub const LR_BGP_UPDATE_INVALID_NETWORK_FIELD: u8 = 10;
+pub const LR_BGP_UPDATE_MALFORMED_AS_PATH: u8 = 11;
 
 // ---- BgpHeaderErrorSubcode (RFC 4271 §6.1) ----
 
@@ -90,9 +89,14 @@ mod tests {
 
     #[test]
     fn ffi_update_subcodes_match_rfc() {
+        // RFC 4271 §4.5 / Appendix A registry: 8 = Invalid NEXT_HOP,
+        // 9 = Optional Attribute Error, 10 = Invalid Network Field,
+        // 11 = Malformed AS_PATH; nothing beyond 11 is assigned.
         assert_eq!(LR_BGP_UPDATE_MALFORMED_ATTRIBUTE_LIST, 1);
-        assert_eq!(LR_BGP_UPDATE_INVALID_AS_PATH, 8);
-        assert_eq!(LR_BGP_UPDATE_MALFORMED_AS_PATH, 12);
+        assert_eq!(LR_BGP_UPDATE_INVALID_NEXT_HOP, 8);
+        assert_eq!(LR_BGP_UPDATE_OPTIONAL_ATTRIBUTE_ERROR, 9);
+        assert_eq!(LR_BGP_UPDATE_INVALID_NETWORK_FIELD, 10);
+        assert_eq!(LR_BGP_UPDATE_MALFORMED_AS_PATH, 11);
     }
 
     #[test]
