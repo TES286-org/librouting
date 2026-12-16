@@ -31,6 +31,13 @@ use std::env;
 use std::io::IsTerminal;
 use std::process::ExitCode;
 
+// The display escape is shared with the `lr-daemon` binary, which
+// links this file's sibling `display_escape.rs` under its own crate
+// root: the daemon renders (escape), this client decodes and
+// highlights (unescape, next_escape_span). The daemon-only helpers
+// read as dead code under this root.
+#[allow(dead_code)]
+mod display_escape;
 mod lrctl_json;
 mod lrctl_pretty;
 mod pipe_name;
@@ -1941,7 +1948,21 @@ fn parse_show_memory_body(body: &str) -> JValue {
 /// `"-inf"` — stay as `Str` so the writer never has to emit invalid
 /// JSON for a status line the daemon did not actually intend to be
 /// numeric. Anything else stays a `Str`.
+///
+/// The value arrives in the daemon's wire spelling — free-form
+/// values carry the display escape's `\\u{…}` spellings for
+/// non-printable and non-ASCII characters — so the spellings are
+/// decoded back to the raw string first and the JSON encoder
+/// applies its own escaping. A value with no backslash is borrowed;
+/// the route-dump hot path never allocates.
 fn push_typed(o: &mut JObject, key: &str, value: &str) {
+    let decoded;
+    let value = if value.contains('\\') {
+        decoded = crate::display_escape::unescape_display(value);
+        decoded.as_ref()
+    } else {
+        value
+    };
     if value == "unknown" {
         o.push(key, JValue::Null);
     } else if value == "true" {
@@ -2259,6 +2280,47 @@ mod push_typed_tests {
         assert_eq!(a.len(), 0);
         a.push(JValue::UInt(1)).push(JValue::UInt(2));
         assert_eq!(a.len(), 2);
+    }
+
+    /// A value carrying the display escape's spellings (the daemon
+    /// escaped a non-printable or non-ASCII character in a free-form
+    /// string) decodes back to the raw string before the JSON type
+    /// is chosen, so the JSON consumer sees the real character and
+    /// the JSON encoder applies its own escaping — the wire's
+    /// backslash spellings never leak into the JSON output.
+    #[test]
+    fn escape_spellings_decode_to_the_raw_string() {
+        let mut o = JObject::new();
+        push_typed(&mut o, "name", "edge-\\u{8fb9}-1");
+        push_typed(&mut o, "config", "/etc/lr/\\u{8fb9}.lr");
+        let v = JValue::Object(o);
+        assert_eq!(
+            v.to_json(),
+            "{\"name\":\"edge-边-1\",\"config\":\"/etc/lr/边.lr\"}",
+            "the spellings decode; the JSON encoder re-escapes per JSON rules"
+        );
+    }
+
+    /// A literal backslash in the source value doubles on the wire
+    /// (`\\`) and decodes back to one backslash — the round trip is
+    /// unambiguous, and a value that contains the literal text
+    /// `\u{41}` never decodes as the character U+0041.
+    #[test]
+    fn backslash_spellings_round_trip() {
+        // The wire carries `a\\b` for a raw `a\b` (the display
+        // escape doubles the backslash); the JSON consumer sees one
+        // backslash, JSON-escaped by the encoder.
+        let mut o = JObject::new();
+        push_typed(&mut o, "path", "a\\\\b");
+        assert_eq!(JValue::Object(o).to_json(), r#"{"path":"a\\b"}"#);
+
+        // A raw value that literally contains the text `\u{41}`
+        // arrives on the wire as `\\u{41}` (the backslash doubled,
+        // the rest literal) and decodes back to that 6-character
+        // text — never as the character U+0041.
+        let mut o = JObject::new();
+        push_typed(&mut o, "text", "\\\\u{41}");
+        assert_eq!(JValue::Object(o).to_json(), r#"{"text":"\\u{41}"}"#);
     }
 }
 

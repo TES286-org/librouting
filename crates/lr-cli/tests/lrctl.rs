@@ -969,6 +969,86 @@ fn lrctl_show_unknown_subcommand_exits_nonzero() {
     let _ = d.wait_exit();
 }
 
+/// A peer whose configured name carries characters that would break
+/// the line-oriented reply — a newline that forges a whole reply line
+/// (one starting with `error:` flips `lrctl`'s exit code) and a
+/// non-ASCII glyph — reaches every output format intact:
+///
+/// - `plain` keeps one line per session, with the odd characters as
+///   `\u{…}` escape spellings (the daemon's display escape);
+/// - `pretty` shows the same spellings with no ANSI bytes (colour is
+///   off under a pipe);
+/// - `json` decodes the spellings back, so a JSON consumer receives
+///   the raw name (the encoder applies JSON's own escaping).
+#[test]
+fn lrctl_sessions_survive_a_hostile_peer_name() {
+    let dir = std::env::temp_dir().join(format!("lrctl-test-escape-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let cfg = dir.join("daemon.lr");
+    std::fs::write(
+        &cfg,
+        // The DSL string lexer turns `\n` into a real newline, so the
+        // configured name is `edge-<newline>1-边`.
+        "bgp {\nlocal_as 64512;\nrouter_id \"10.0.0.1\";\n}\n\
+         peer \"edge-\\n1-边\" {\nremote \"127.0.0.1:18901\";\npeer_as 64513;\n}\n",
+    )
+    .expect("write test config");
+    let socket = dir.join("daemon.api");
+    let _ = std::fs::remove_file(&socket);
+    let d = Daemon::spawn(
+        &[
+            "--config",
+            cfg.to_str().unwrap(),
+            "--api-socket",
+            socket.to_str().unwrap(),
+        ],
+        "escape",
+    );
+    d.wait_log("runtime API on", "api socket up");
+
+    // Plain: the forged newline did not split the reply line.
+    let (ok, stdout, stderr) = lrctl(&["--socket", socket.to_str().unwrap(), "sessions"]);
+    assert!(ok, "lrctl sessions failed: stderr={stderr}");
+    assert_eq!(
+        stdout.lines().count(),
+        1,
+        "the whole reply is one line — no forged line: {stdout:?}"
+    );
+    assert!(
+        stdout.contains("name=edge-\\u{a}1-\\u{8fb9}"),
+        "the name renders as escape spellings: {stdout:?}"
+    );
+
+    // Pretty (colour off under a pipe): the spellings stay visible,
+    // no ANSI bytes leak into a redirect.
+    let (ok, stdout, _stderr) = lrctl(&[
+        "--socket",
+        socket.to_str().unwrap(),
+        "--format=pretty",
+        "sessions",
+    ]);
+    assert!(ok, "lrctl --format=pretty sessions failed");
+    assert!(
+        stdout.contains("edge-\\u{a}1-\\u{8fb9}"),
+        "the spelling stays visible in pretty: {stdout:?}"
+    );
+    assert!(!stdout.contains('\x1b'), "no ANSI bytes: {stdout:?}");
+
+    // JSON: the spellings decode back to the raw string; the encoder
+    // applies JSON's own escaping for the newline.
+    let (ok, stdout, _stderr) =
+        lrctl(&["--socket", socket.to_str().unwrap(), "--json", "sessions"]);
+    assert!(ok, "lrctl --json sessions failed");
+    assert!(
+        stdout.contains("\"name\":\"edge-\\n1-边\""),
+        "the JSON value is the raw name: {stdout:?}"
+    );
+
+    lrctl(&["--socket", socket.to_str().unwrap(), "shutdown"]);
+    let _ = d.wait_exit();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 // `lrctl ping` — round-trip health check. The daemon is up; `ping`
 // must exit 0 with `ok Nms` (or a JSON object under --json).
 // ---------------------------------------------------------------------------
