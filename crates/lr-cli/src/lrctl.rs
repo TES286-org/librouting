@@ -506,17 +506,12 @@ fn roa(socket: &str, rest: &[String], output: Output) -> ExitCode {
                 // Pretty-view of `show roa`: the daemon's `roa_view`
                 // body already groups the summary + per-entry table;
                 // the pretty renderer colour-codes the summary line.
-                match proxy_raw(socket, "show roa") {
-                    Ok(body) => {
-                        let rendered = lrctl_pretty::render_show_roa(&body, output.color);
-                        print!("{rendered}");
-                        if !rendered.ends_with('\n') {
-                            println!();
-                        }
-                        ExitCode::SUCCESS
+                proxy_pretty(socket, "show roa", output, {
+                    fn r(body: &str, color: bool) -> String {
+                        lrctl_pretty::render_show_roa(body, color)
                     }
-                    Err(code) => code,
-                }
+                    r
+                })
             }
             _ => proxy(socket, "show roa"),
         },
@@ -557,17 +552,12 @@ fn shutdown(socket: &str, rest: &[String], output: Output) -> ExitCode {
             // Pretty-view of `shutdown status`: the daemon's
             // `state=X remaining=N` reply gets a colour-coded state.
             match output.format {
-                Format::Pretty => match proxy_raw(socket, "shutdown status") {
-                    Ok(body) => {
-                        let rendered = lrctl_pretty::render_shutdown_status(&body, output.color);
-                        print!("{rendered}");
-                        if !rendered.ends_with('\n') {
-                            println!();
-                        }
-                        ExitCode::SUCCESS
+                Format::Pretty => proxy_pretty(socket, "shutdown status", output, {
+                    fn r(body: &str, color: bool) -> String {
+                        lrctl_pretty::render_shutdown_status(body, color)
                     }
-                    Err(code) => code,
-                },
+                    r
+                }),
                 _ => proxy(socket, "shutdown status"),
             }
         }
@@ -648,18 +638,14 @@ fn show(socket: &str, rest: &[String], output: Output) -> ExitCode {
                 // daemon's per-direction lines verbatim (the JSON view
                 // of `sessions directions` is one object per session).
                 match output.format {
-                    Format::Pretty => match proxy_raw(socket, "show sessions directions detail") {
-                        Ok(body) => {
-                            let rendered =
-                                lrctl_pretty::render_sessions_detail(&body, output.color);
-                            print!("{rendered}");
-                            if !rendered.ends_with('\n') {
-                                println!();
+                    Format::Pretty => {
+                        proxy_pretty(socket, "show sessions directions detail", output, {
+                            fn r(body: &str, color: bool) -> String {
+                                lrctl_pretty::render_sessions_detail(body, color)
                             }
-                            ExitCode::SUCCESS
-                        }
-                        Err(code) => code,
-                    },
+                            r
+                        })
+                    }
                     _ => proxy(socket, "show sessions directions detail"),
                 }
             } else if rest.len() == 2 && rest[1] == "detail" {
@@ -670,18 +656,12 @@ fn show(socket: &str, rest: &[String], output: Output) -> ExitCode {
                 // <handle>` (see above). The plain `show sessions`
                 // one-line form round-trips cleanly.
                 match output.format {
-                    Format::Pretty => match proxy_raw(socket, "show sessions detail") {
-                        Ok(body) => {
-                            let rendered =
-                                lrctl_pretty::render_sessions_detail(&body, output.color);
-                            print!("{rendered}");
-                            if !rendered.ends_with('\n') {
-                                println!();
-                            }
-                            ExitCode::SUCCESS
+                    Format::Pretty => proxy_pretty(socket, "show sessions detail", output, {
+                        fn r(body: &str, color: bool) -> String {
+                            lrctl_pretty::render_sessions_detail(body, color)
                         }
-                        Err(code) => code,
-                    },
+                        r
+                    }),
                     _ => proxy(socket, "show sessions detail"),
                 }
             } else {
@@ -706,17 +686,14 @@ fn show(socket: &str, rest: &[String], output: Output) -> ExitCode {
                 return ExitCode::from(2);
             }
             match output.format {
-                Format::Pretty => match proxy_raw(socket, &format!("show session {target}")) {
-                    Ok(body) => {
-                        let rendered = lrctl_pretty::render_show_session(&body, output.color);
-                        print!("{rendered}");
-                        if !rendered.ends_with('\n') {
-                            println!();
+                Format::Pretty => {
+                    proxy_pretty(socket, &format!("show session {target}"), output, {
+                        fn r(body: &str, color: bool) -> String {
+                            lrctl_pretty::render_show_session(body, color)
                         }
-                        ExitCode::SUCCESS
-                    }
-                    Err(code) => code,
-                },
+                        r
+                    })
+                }
                 _ => proxy(socket, &format!("show session {target}")),
             }
         }
@@ -753,17 +730,12 @@ fn show(socket: &str, rest: &[String], output: Output) -> ExitCode {
         // line of the full dump.
         "roa" => match &rest[1..] {
             [] => match output.format {
-                Format::Pretty => match proxy_raw(socket, "show roa") {
-                    Ok(body) => {
-                        let rendered = lrctl_pretty::render_show_roa(&body, output.color);
-                        print!("{rendered}");
-                        if !rendered.ends_with('\n') {
-                            println!();
-                        }
-                        ExitCode::SUCCESS
+                Format::Pretty => proxy_pretty(socket, "show roa", output, {
+                    fn r(body: &str, color: bool) -> String {
+                        lrctl_pretty::render_show_roa(body, color)
                     }
-                    Err(code) => code,
-                },
+                    r
+                }),
                 _ => proxy(socket, "show roa"),
             },
             [sub] if sub == "count" => proxy(socket, "show roa count"),
@@ -811,17 +783,12 @@ fn neighbor(socket: &str, rest: &[String], output: Output) -> ExitCode {
         return ExitCode::from(2);
     }
     match output.format {
-        Format::Pretty => match proxy_raw(socket, &format!("show session {target}")) {
-            Ok(body) => {
-                let rendered = lrctl_pretty::render_show_session(&body, output.color);
-                print!("{rendered}");
-                if !rendered.ends_with('\n') {
-                    println!();
-                }
-                ExitCode::SUCCESS
+        Format::Pretty => proxy_pretty(socket, &format!("show session {target}"), output, {
+            fn r(body: &str, color: bool) -> String {
+                lrctl_pretty::render_show_session(body, color)
             }
-            Err(code) => code,
-        },
+            r
+        }),
         _ => proxy(socket, &format!("show session {target}")),
     }
 }
@@ -1550,8 +1517,10 @@ fn proxy(socket: &str, cmd: &str) -> ExitCode {
 }
 
 /// Like [`proxy`] but returns the raw reply body instead of printing
-/// it. Used by `routes show <prefix>` so the client-side filter can
-/// walk the lines without re-piping stdout.
+/// it. Used by [`proxy_pretty`], whose renderer needs the unprinted
+/// body. A transport failure prints the reason and maps to exit 1;
+/// a daemon `error:` reply stays `Ok` here — the caller decides how
+/// it renders.
 fn proxy_raw(socket: &str, cmd: &str) -> Result<String, ExitCode> {
     match transport::round_trip(socket, cmd) {
         Ok(body) => Ok(body),
@@ -1559,6 +1528,38 @@ fn proxy_raw(socket: &str, cmd: &str) -> Result<String, ExitCode> {
             eprintln!("lrctl: {e}");
             Err(ExitCode::from(1))
         }
+    }
+}
+
+/// [`proxy_raw`] plus a pretty renderer, with the same daemon-error
+/// contract as [`proxy_with_output`]: a reply carrying an `error:`
+/// line marks a daemon-side refusal, renders through
+/// [`lrctl_pretty::render_error`] and exits 1, instead of feeding the
+/// refusal to the command's success renderer under a zero exit code.
+/// The default format on a TTY is `Pretty`, so without this check the
+/// exit code of `lrctl show session <unknown>` silently depended on
+/// whether stdout was a terminal — a scripted `--format=pretty` run
+/// reported success where the plain run reported failure.
+fn proxy_pretty(
+    socket: &str,
+    cmd: &str,
+    output: Output,
+    render: fn(&str, bool) -> String,
+) -> ExitCode {
+    match proxy_raw(socket, cmd) {
+        Ok(body) => {
+            if body.lines().any(|line| line.starts_with("error:")) {
+                print!("{}", lrctl_pretty::render_error(&body, output.color));
+                return ExitCode::from(1);
+            }
+            let rendered = render(&body, output.color);
+            print!("{rendered}");
+            if !rendered.ends_with('\n') {
+                println!();
+            }
+            ExitCode::SUCCESS
+        }
+        Err(code) => code,
     }
 }
 

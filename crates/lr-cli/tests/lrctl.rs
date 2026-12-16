@@ -1259,6 +1259,38 @@ fn lrctl_json_show_status_splits_the_sessions_counters() {
     let _ = d.wait_exit();
 }
 
+/// A daemon `error:` reply exits non-zero under the pretty format —
+/// the same contract the plain and JSON paths keep. The default
+/// format on a TTY is pretty, so without this the exit code of a
+/// scripted `--format=pretty` run depended on the output format.
+#[test]
+fn lrctl_pretty_daemon_error_reply_exits_nonzero() {
+    let (socket, d) = spawn_show_daemon("pretty-error", "18120");
+    let (ok, stdout, stderr) = lrctl(&[
+        "--socket",
+        socket.to_str().unwrap(),
+        "--format=pretty",
+        "show",
+        "session",
+        "not-a-name",
+    ]);
+    assert!(
+        !ok,
+        "pretty format must exit non-zero on a daemon error: stderr={stderr}"
+    );
+    assert!(
+        stdout.contains("no session with handle or name 'not-a-name'"),
+        "pretty error should render the daemon's reason: {stdout}"
+    );
+    assert!(
+        !stdout.contains("handle not-a-name"),
+        "the error reply must not feed the success renderer: {stdout}"
+    );
+
+    lrctl(&["--socket", socket.to_str().unwrap(), "shutdown"]);
+    let _ = d.wait_exit();
+}
+
 #[test]
 fn lrctl_json_pretty_indents_two_spaces() {
     let (socket, d) = spawn_show_daemon("json-pretty", "18118");
