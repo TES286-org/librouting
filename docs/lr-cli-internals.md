@@ -271,13 +271,15 @@ without a flag day.
 
 ## The LDP run path
 
-LDP (RFC 5036) uses two transports, and one loop drives both:
+LDP (RFC 5036) uses two transports, and one `mio` event loop drives
+both — the same arrangement the BGP reactor, the BFD supervisor, the
+Babel transport and the OSPF engines use:
 
 1. **Discovery.** A UDP socket per address family on the LDP port,
    joined to the all-routers group on every configured
-   `--ldp-interface` / `[[ldp.interface]]`. The loop sends one link
-   Hello per interface every third of the hold time (§3.5.2.1), and
-   targeted Hellos to each `--ldp-targeted` / `[[ldp.targeted]]`
+   `--ldp-interface` / `[[ldp.interface]]`. The loop originates one
+   link Hello per interface every third of the hold time (§3.5.2.1),
+   and targeted Hellos to each `--ldp-targeted` / `[[ldp.targeted]]`
    address (extended discovery, §2.4.2).
 2. **Sessions.** When a Hello adjacency comes up, the loop dials the
    active role or accepts the passive one, and hands the connection to
@@ -285,19 +287,27 @@ LDP (RFC 5036) uses two transports, and one loop drives both:
    advertisements and the FEC-to-label mapping. The active dial (the
    §2.5.2 transport-address open) runs on a `lr-ldp-dial` helper
    thread — its 5 s connect timeout must not stall the loop, which
-   serves every peer's Hellos and keepalives on the same 100 ms pass;
-   the loop adopts the completed socket from a channel on its next
-   pass and dials a given peer at most once at a time.
+   serves every peer's Hellos and keepalives on the same poll; the
+   helper wakes the poll once the result is queued, the loop adopts
+   the completed socket at the next pass and dials a given peer at
+   most once at a time.
+
+Every receive socket is registered readable and drained exactly on
+its readiness event; the poll timeout is the earliest timer deadline
+(the engine's `next_timer_ms` aggregate plus the per-interface
+link-Hello cadence, capped at one second), so an idle daemon sleeps
+in one `poll` until a datagram, a connection or a timer is due.
 
 The engine hands the loop each session's outbound PDUs as bytes. The
 loop appends them to that session's queue (`Conn` in
 `crates/lr-cli/src/daemon_ldp.rs`) and writes what the socket accepts;
-when the send buffer fills, the unsent tail stays queued and the next
-pass retries it. Dropping that tail would tear a PDU in the middle,
-and §3.1's framing has no resynchronisation point, so the peer would
-reset the session. The graceful shutdown path drains every queue
-blocking with a bounded write timeout, so the Shutdown Notification
-(§3.5.1.2.4) reaches the peer before the socket closes.
+when the send buffer fills, the unsent tail stays queued under
+WRITABLE interest and the socket's send event flushes it. Dropping
+that tail would tear a PDU in the middle, and §3.1's framing has no
+resynchronisation point, so the peer would reset the session. The
+graceful shutdown path drains every queue blocking with a bounded
+write timeout, so the Shutdown Notification (§3.5.1.2.4) reaches the
+peer before the socket closes.
 
 On Linux the daemon installs the resulting MPLS LSPs through the same
 `mpls_route::MplsNetlink` the BGP-LU mirror uses. Kernel MPLS needs the

@@ -119,6 +119,34 @@ remaining phrasings that presented the deprecated TOML dialect as
 the current authoring surface (the `.lr` DSL is the only loadable
 dialect since the 2.x removal).
 
+### Changed — the LDP engine loop rides the mio event loop (issue
+#101)
+
+The LDP daemon was the last engine still on the poll-and-sleep
+model: non-blocking sockets swept by a `pump` every 100 ms via
+`thread::sleep`, ten wakeups a second whether or not anything
+happened. Every transport now sits on one `mio::Poll` — both UDP
+discovery sockets (readable), the TCP listener (readable = accept,
+drained in a loop) and every session stream, registered readable and
+writable only while a partial write is parked: a full send buffer
+keeps the unsent tail in the session's queue under WRITABLE
+interest, and the socket's send event flushes it instead of the next
+cadence pass (RFC 5036 §1.2 reliable, in-order delivery — the tail
+can never be dropped). The poll timeout is the earliest timer
+deadline — the engine's new `next_timer_ms` aggregate (adjacency
+expiry, the targeted-Hello cadence, per-session keepalives, the
+§2.5.3 establishment windows, the awaiting-init closes, the RFC 3478
+reconnect/recovery deadlines) plus the daemon-side link-Hello
+cadence, capped at one second — so an idle daemon sleeps in one
+`poll` until a datagram, a connection or a timer is due. The dial
+helper threads wake the poll when their result is queued (a
+completed active open is adopted immediately, not at the next timer),
+and a signal watcher keeps the SIGHUP/SIGTERM dispatch latency at
+the cadence every other daemon surface offers. Teardown semantics
+are unchanged: the graceful shutdown path still delivers every
+queued PDU through the bounded blocking flush before the sockets
+close.
+
 ### Fixed — the BGP-LS Attribute TLV code points follow the IANA
 registry (issue #101)
 

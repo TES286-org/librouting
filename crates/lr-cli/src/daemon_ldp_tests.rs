@@ -706,3 +706,70 @@ fn ldp_v6_multicast_hop_limit_is_255() {
     );
     drop(rx);
 }
+
+/// A quiet daemon (no engine timers, no interfaces) sleeps the full
+/// cap — the event loop's wall-clock guard.
+#[test]
+fn ldp_poll_timeout_caps_at_one_second() {
+    let t = ldp_poll_timeout(None, 5000, &[], false, 10_000);
+    assert_eq!(t, Duration::from_millis(1000));
+}
+
+/// The engine's earliest timer clips the cap: the loop wakes for the
+/// deadline, not for the guard.
+#[test]
+fn ldp_poll_timeout_wakes_for_the_engine_deadline() {
+    let t = ldp_poll_timeout(Some(300), 5000, &[], false, 10_000);
+    assert_eq!(t, Duration::from_millis(300));
+    // A deadline that already elapsed polls again immediately.
+    assert_eq!(
+        ldp_poll_timeout(Some(0), 5000, &[], false, 10_000),
+        Duration::from_millis(0)
+    );
+}
+
+/// The per-interface link-Hello cadence is part of the deadline set:
+/// whichever arm is due soonest — the v4 stamp, the v6 stamp or the
+/// cap — wins, and an elapsed deadline polls again immediately.
+#[test]
+fn ldp_poll_timeout_tracks_the_link_hello_cadence() {
+    use lr_osroute::ospf_transport::InterfaceV6Addr;
+    let iface = LdpInterface {
+        name: "test0".to_string(),
+        addrs: Vec::new(),
+        last_hello_ms: 4000,
+        // A real interface index: the v6 arm only runs on interfaces
+        // the daemon can originate v6 Hellos from.
+        ifindex: 5,
+        v6_addrs: vec![InterfaceV6Addr {
+            addr: std::net::Ipv6Addr::LOCALHOST,
+            prefix_len: 128,
+            scope_id: 0,
+        }],
+        last_v6_hello_ms: 1500,
+    };
+    // v4-only: the next v4 Hello is due at 9000, so the one-second
+    // cap (7000) wins.
+    let t = ldp_poll_timeout(None, 5000, std::slice::from_ref(&iface), false, 6000);
+    assert_eq!(t, Duration::from_millis(1000));
+    // With v6 Hellos active, the earlier v6 stamp (1500 + 5000 = 6500)
+    // wins over both.
+    let t = ldp_poll_timeout(None, 5000, std::slice::from_ref(&iface), true, 6000);
+    assert_eq!(t, Duration::from_millis(500));
+    // A v4 cadence inside the cap clips it.
+    let early = LdpInterface {
+        name: "test0".to_string(),
+        addrs: Vec::new(),
+        last_hello_ms: 1000,
+        ifindex: 0,
+        v6_addrs: Vec::new(),
+        last_v6_hello_ms: 0,
+    };
+    let t = ldp_poll_timeout(None, 1500, std::slice::from_ref(&early), false, 2000);
+    assert_eq!(t, Duration::from_millis(500));
+    // Every arm elapsed: due now.
+    assert_eq!(
+        ldp_poll_timeout(None, 5000, std::slice::from_ref(&iface), true, 12_000),
+        Duration::from_millis(0)
+    );
+}
