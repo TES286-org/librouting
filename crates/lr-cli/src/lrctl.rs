@@ -1096,45 +1096,37 @@ fn filter(rest: &[String]) -> ExitCode {
 // above stays platform-agnostic.
 // ---------------------------------------------------------------------------
 
-// The daemon processes both commands in order. Closing the connection
-// marks the end of the dump even when it spans many writes or is empty.
-#[cfg(any(unix, windows))]
-const ROUTE_DUMP: &str = "routes\nquit\n";
-
-/// The inter-chunk silence budget for short request/reply commands.
-/// The daemon answers those in one write, so a 5 s gap means it hung.
+/// The inter-write silence budget for short request/reply commands.
+/// Every request pipelines `quit` behind the command (see the
+/// transports), so the reply's end is EOF and the budget only guards
+/// a daemon that hangs mid-reply or never answers; 5 s covers a
+/// loaded runner's slowest slice between two writes.
 #[cfg(any(unix, windows))]
 const REPLY_SILENCE: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// The inter-chunk silence budget for route dumps. The daemon streams
+/// The inter-write silence budget for route dumps. The daemon streams
 /// a whole Loc-RIB — the client's own socket buffer holds only a slice
 /// of it, so the gap between two writes is the daemon iterating the
 /// next slice. On a loaded machine (a benchmark feed running
 /// concurrently, a starved CI runner) that gap can exceed a
-/// short-command budget, and the old fixed 5 s discarded the whole
-/// dump — every route already received — on the first slow slice. The
-/// dump has its own termination signal (EOF after `quit`), so the
-/// budget only guards a hung daemon; 60 s keeps that guard while
-/// riding out slow slices.
+/// short-command budget, so the dump gets its own, larger budget; the
+/// reply's end is still EOF after the pipelined `quit`.
 #[cfg(any(unix, windows))]
 const DUMP_SILENCE: std::time::Duration = std::time::Duration::from_secs(60);
 
 #[cfg(any(unix, windows))]
-fn read_reply(stream: impl std::io::Read, until_eof: bool) -> Result<String, String> {
-    let silence = if until_eof {
-        DUMP_SILENCE
-    } else {
-        REPLY_SILENCE
-    };
-    read_reply_silence(stream, until_eof, silence)
+fn read_reply(stream: impl std::io::Read, silence: std::time::Duration) -> Result<String, String> {
+    read_reply_silence(stream, silence)
 }
 
 /// [`read_reply`] with the silence budget injected, so the timeout
 /// path is testable in milliseconds instead of the real budgets.
+/// The reply's end is EOF (the daemon closes after the pipelined
+/// `quit`); the budget only fires for a daemon that stopped writing
+/// — a hang mid-reply or one that never answered.
 #[cfg(any(unix, windows))]
 fn read_reply_silence(
     mut stream: impl std::io::Read,
-    until_eof: bool,
     silence: std::time::Duration,
 ) -> Result<String, String> {
     use std::io::ErrorKind;
@@ -1148,28 +1140,11 @@ fn read_reply_silence(
             Ok(0) => break,
             Ok(size) => {
                 body.extend_from_slice(&chunk[..size]);
-                if until_eof {
-                    deadline = Instant::now() + silence;
-                }
+                deadline = Instant::now() + silence;
             }
             Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
-                if !until_eof && !body.is_empty() {
-                    break;
-                }
                 if Instant::now() >= deadline {
-                    if until_eof {
-                        return Err("read: timed out before the route dump ended".into());
-                    }
-                    // A short command that never produced a byte is a
-                    // hung daemon, not an empty reply: report the
-                    // timeout so the caller's exit code reflects it.
-                    // (A reply already in `body` ends the read above —
-                    // the daemon answers short commands in one write,
-                    // so a received slice is the whole reply.)
-                    if body.is_empty() {
-                        return Err("read: timed out before the daemon replied".into());
-                    }
-                    break;
+                    return Err("read: timed out before the daemon finished the reply".into());
                 }
                 std::thread::sleep(Duration::from_millis(20));
             }
@@ -1185,25 +1160,37 @@ mod transport {
     use std::os::unix::net::UnixStream;
 
     pub fn round_trip(socket: &str, cmd: &str) -> Result<String, String> {
-        request(socket, cmd, false)
+        request(socket, cmd, super::REPLY_SILENCE)
     }
 
     pub fn route_dump(socket: &str) -> Result<String, String> {
-        request(socket, super::ROUTE_DUMP, true)
+        request(socket, "routes", super::DUMP_SILENCE)
     }
 
-    fn request(socket: &str, cmd: &str, until_eof: bool) -> Result<String, String> {
+    /// Send one command and read its whole reply. The command is
+    /// pipelined with a trailing `quit`: the daemon answers the
+    /// command, reads the `quit` and closes the connection, so the
+    /// reply's end is EOF — not a client-side guess. The old read
+    /// stopped at the first quiet read on the assumption that the
+    /// daemon's whole reply lands in one write, which only holds
+    /// while the reply fits the socket buffer; a `show roa` dump
+    /// larger than the buffer arrives in several writes, and the
+    /// client silently returned the first slice under a zero exit
+    /// code. The `silence` budget only fires when the daemon stops
+    /// writing before EOF.
+    fn request(socket: &str, cmd: &str, silence: std::time::Duration) -> Result<String, String> {
         let mut conn = UnixStream::connect(socket).map_err(|e| format!("connect {socket}: {e}"))?;
-        conn.write_all(cmd.as_bytes())
+        let wire = if cmd.ends_with('\n') {
+            format!("{cmd}quit\n")
+        } else {
+            format!("{cmd}\nquit\n")
+        };
+        conn.write_all(wire.as_bytes())
             .map_err(|e| format!("write: {e}"))?;
-        if !cmd.ends_with('\n') {
-            conn.write_all(b"\n")
-                .map_err(|e| format!("write nl: {e}"))?;
-        }
         conn.flush().map_err(|e| format!("flush: {e}"))?;
         conn.set_nonblocking(true)
             .map_err(|e| format!("nonblocking: {e}"))?;
-        super::read_reply(conn, until_eof)
+        super::read_reply(conn, silence)
     }
 }
 
@@ -1212,8 +1199,9 @@ mod transport {
 // server. `lr-daemon` already listens on `\\.\pipe\<name>`; without this
 // transport `lrctl` could not talk to it (issue #43: the runtime API was
 // inconsistent across the CLI binaries — the daemon listened, the client
-// refused). The shape mirrors the Unix transport: write the command, then
-// read with a deadline + idle-silence terminator.
+// refused). The shape mirrors the Unix transport: write the command plus
+// the pipelined `quit`, then read until the pipe breaks (EOF) with a
+// silence deadline that guards a hung daemon.
 //
 // `PIPE_NOWAIT` (the legacy non-blocking mode from LAN Manager 2.0) is
 // the same knob the server already uses for its idle read loop; we keep
@@ -1262,29 +1250,39 @@ mod transport {
     const ERROR_FILE_NOT_FOUND: u32 = 2;
 
     pub fn round_trip(socket: &str, cmd: &str) -> Result<String, String> {
-        request(socket, cmd, false)
+        request(socket, cmd, super::REPLY_SILENCE)
     }
 
     pub fn route_dump(socket: &str) -> Result<String, String> {
-        request(socket, super::ROUTE_DUMP, true)
+        request(socket, "routes", super::DUMP_SILENCE)
     }
 
-    fn request(socket: &str, cmd: &str, until_eof: bool) -> Result<String, String> {
+    /// Send one command and read its whole reply, pipelining `quit`
+    /// behind the command so the reply's end is the pipe's EOF — the
+    /// same contract the Unix transport documents (a reply larger
+    /// than the pipe buffer spans several writes, and a first-silence
+    /// read would return only the first slice under a zero exit
+    /// code).
+    fn request(socket: &str, cmd: &str, silence: std::time::Duration) -> Result<String, String> {
         let pipe_name = crate::pipe_name::normalize_pipe_name(socket);
         let name_wide: Vec<u16> = pipe_name.encode_utf16().chain(std::iter::once(0)).collect();
         let handle = connect_with_retry(&name_wide, &pipe_name)?;
         let mut stream = NamedPipeClientStream::new(handle);
 
-        // Send the command + trailing newline — the server reads one
-        // line per command.
-        let mut buf = cmd.as_bytes().to_vec();
-        if !cmd.ends_with('\n') {
-            buf.push(b'\n');
-        }
-        stream.write_all(&buf).map_err(|e| format!("write: {e}"))?;
+        // Send the command plus the pipelined `quit` — the server
+        // answers the command, reads the `quit` and closes its end,
+        // which surfaces to this client as EOF.
+        let wire = if cmd.ends_with('\n') {
+            format!("{cmd}quit\n")
+        } else {
+            format!("{cmd}\nquit\n")
+        };
+        stream
+            .write_all(wire.as_bytes())
+            .map_err(|e| format!("write: {e}"))?;
         stream.flush().map_err(|e| format!("flush: {e}"))?;
 
-        super::read_reply(stream, until_eof)
+        super::read_reply(stream, silence)
     }
 
     /// Open an existing named pipe via `CreateFileW`. The server hands
@@ -2063,6 +2061,7 @@ mod route_output_tests {
     #[test]
     fn complete_dump_waits_through_a_gap_between_writes() {
         use std::io::{self, Read};
+        use std::time::Duration;
 
         struct Chunks<'a>(std::slice::Iter<'a, Option<&'a [u8]>>);
 
@@ -2081,17 +2080,16 @@ mod route_output_tests {
 
         let chunks: [Option<&[u8]>; 3] = [Some(b"first\n"), None, Some(b"second\n")];
         assert_eq!(
-            super::read_reply(Chunks(chunks.iter()), true).unwrap(),
+            super::read_reply(Chunks(chunks.iter()), Duration::from_millis(200)).unwrap(),
             "first\nsecond\n",
         );
     }
 
-    /// A dump whose producer stays silent past the budget fails with
-    /// the dump-timeout error (rather than silently swallowing the
-    /// already-received slice); a short command in the same shape
-    /// completes with the partial body instead — but a short command
-    /// that never sees a byte at all fails with its own timeout error
-    /// rather than an empty `Ok`. Exercises the budgets through
+    /// Every reply ends at EOF (the daemon closes after the
+    /// pipelined `quit`), so a producer that goes silent mid-reply is
+    /// a hung daemon and the read fails loudly — the old read stopped
+    /// at the first quiet read and silently returned the partial
+    /// body under a zero exit code. Exercises the budget through
     /// [`super::read_reply_silence`] with a millisecond-scale
     /// deadline so the test does not wait the real budgets out.
     #[cfg(any(unix, windows))]
@@ -2117,25 +2115,19 @@ mod route_output_tests {
             }
         }
 
+        // A reply that stops mid-body — the daemon hung between two
+        // writes. The read must fail: returning the partial body
+        // would truncate a multi-write reply (the regression this
+        // test pins).
         let dump_line: &[u8] = b"203.0.113.0/24 via 192.0.2.1 proto=Bgp metric=100 path-id=1\n";
         let dump_chunks = [dump_line];
         let dumped = SlowDead {
             chunks: dump_chunks.iter(),
         };
         assert_eq!(
-            super::read_reply_silence(dumped, true, Duration::from_millis(40)),
-            Err("read: timed out before the route dump ended".to_string()),
-            "a dump read fails loudly when the producer goes silent"
-        );
-
-        let ok_chunks = [b"ok\n".as_slice()];
-        let answered = SlowDead {
-            chunks: ok_chunks.iter(),
-        };
-        assert_eq!(
-            super::read_reply_silence(answered, false, Duration::from_millis(40)).unwrap(),
-            "ok\n",
-            "a short command completes on the first WouldBlock after data"
+            super::read_reply_silence(dumped, Duration::from_millis(40)),
+            Err("read: timed out before the daemon finished the reply".to_string()),
+            "a reply that stops mid-body fails loudly, never truncates"
         );
 
         /// Never yields a chunk — the daemon hung before answering.
@@ -2146,9 +2138,9 @@ mod route_output_tests {
             }
         }
         assert_eq!(
-            super::read_reply_silence(Silent, false, Duration::from_millis(40)),
-            Err("read: timed out before the daemon replied".to_string()),
-            "a short command that never sees a byte fails loudly"
+            super::read_reply_silence(Silent, Duration::from_millis(40)),
+            Err("read: timed out before the daemon finished the reply".to_string()),
+            "a daemon that never answers fails loudly"
         );
     }
 

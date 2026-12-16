@@ -1487,6 +1487,62 @@ fn lrctl_roa_list_dumps_entries() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A `show roa` reply larger than the socket's send buffer arrives in
+/// several `write` calls. The client's read ends at EOF (the pipelined
+/// `quit`), so every entry arrives — the old first-silence read
+/// returned the first slice silently, under a zero exit code.
+#[test]
+fn lrctl_roa_list_receives_the_whole_multi_write_reply() {
+    // 6000 entries ≈ 290 KB — past the default 212992-byte Unix-socket
+    // send buffer, so the daemon's reply spans at least two writes.
+    const ENTRIES: u32 = 6000;
+    let dir = std::env::temp_dir().join(format!("lrctl-test-roa-multi-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut text =
+        String::from("bgp {\nlocal_as 64512;\npeer_as 64513;\nrouter_id \"10.0.0.1\";\n}\n");
+    use std::fmt::Write as _;
+    for i in 0..ENTRIES {
+        // 10.a.b.0/24 with b < 250 keeps the prefix valid and unique.
+        let (a, b) = (i / 250, i % 250);
+        let _ = writeln!(text, "roa {{\nprefix \"10.{a}.{b}.0/24\";\nasn 64512;\n}}");
+    }
+    let cfg_path = dir.join("daemon.lr");
+    std::fs::write(&cfg_path, text).expect("write test config");
+    let socket = dir.join("daemon.api");
+    let _ = std::fs::remove_file(&socket);
+    let d = Daemon::spawn(
+        &[
+            "--config",
+            cfg_path.to_str().unwrap(),
+            "--listen",
+            "127.0.0.1:18321",
+            "--api-socket",
+            socket.to_str().unwrap(),
+        ],
+        "roa-multi",
+    );
+    d.wait_log("runtime API on", "api socket up");
+
+    let (ok, stdout, stderr) = lrctl(&["--socket", socket.to_str().unwrap(), "roa", "list"]);
+    assert!(
+        ok,
+        "lrctl roa list over a multi-write reply failed: stderr={stderr}"
+    );
+    assert!(
+        stdout.contains("roa-total 6000 static 6000 rtr 0"),
+        "roa list summary line: {stdout}"
+    );
+    let entry_lines = stdout.lines().filter(|l| l.contains("max-length")).count();
+    assert_eq!(
+        entry_lines, ENTRIES as usize,
+        "every entry must arrive — a truncated read returns a prefix slice"
+    );
+
+    lrctl(&["--socket", socket.to_str().unwrap(), "shutdown"]);
+    let _ = d.wait_exit();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn lrctl_roa_count_prints_summary_only() {
     let dir = std::env::temp_dir().join(format!("lrctl-test-roa-count-{}", std::process::id()));
