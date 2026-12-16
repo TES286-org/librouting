@@ -1287,7 +1287,7 @@ fn ospf_sub_blocks(cfg: &DaemonConfig) -> Result<Vec<SubBlock>, String> {
 }
 
 /// `ospf_auth { ... }` block (RFC 2328 §D authentication strategy).
-/// Mirrors the `[ospf.auth]` TOML table — only emits the keys that
+/// Mirrors the `ospf_auth { … }` DSL block — only emits the keys that
 /// differ from `base` (the default config), so a fresh config round-
 /// trips to an empty block (and a `config to-dsl` of a config with
 /// `type = "null"` only emits when an override was explicit).
@@ -1295,8 +1295,8 @@ fn ospf_auth_block(cfg: &DaemonConfig, base: &DaemonConfig) -> Vec<(String, Stri
     let mut v = Vec::new();
     // `type` — the strategy selection. The default is `null`
     // (NullAuth); emit only when the operator picked a different
-    // strategy. The TOML form accepts the alias `auth_type` for
-    // `type`; the DSL form uses `type` (the canonical TOML key).
+    // strategy. The reader accepts the alias `auth_type` for
+    // `type` (the historical spelling); the emitted DSL uses `type`.
     if cfg.ospf_auth.auth_type != base.ospf_auth.auth_type {
         if let Some(t) = &cfg.ospf_auth.auth_type {
             v.push(("type".into(), fmt_string(t)));

@@ -1290,7 +1290,7 @@ pub(crate) fn write_mrt_rib_dump(
 
 /// Parse a labelled-network entry of the form `"<prefix> <labels>"` where
 /// `labels` is a comma-separated list of 20-bit values. Used by both
-/// `--labeled-network` and the `labeled_networks` TOML key.
+/// `--labeled-network` and the `labeled_networks` config key.
 fn parse_labeled_network(spec: &str) -> Result<(Prefix, lr_mpls::LabelStack), String> {
     let mut parts = spec.split_whitespace();
     let prefix_str = parts

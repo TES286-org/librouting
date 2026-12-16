@@ -4,11 +4,10 @@
 //! defects.txt `crates/lr-cli/src/daemon.rs:L2245-L2248` recorded that
 //! `wire_exchange_plane` hardcoded `policy_role = Some(ROLE_UNSET)`
 //! because "lr's daemon does not configure RFC 9234 roles yet". The
-//! prior `feat(daemon-config,daemon): [bgp] exchange_plane_policy_role +
-//! [[peer]] exchange_plane_policy_role TOML keys + --exchange-plane-
-//! policy-role CLI flag` commit exposed the role through TOML + CLI and
-//! wired `wire_exchange_plane` to honour it; these e2e tests pin the
-//! CLI surface from outside the in-process parser.
+//! prior `feat(daemon-config,daemon)` commit exposed the role through
+//! the per-peer config keys plus the `--exchange-plane-policy-role`
+//! CLI flag and wired `wire_exchange_plane` to honour it; these e2e
+//! tests pin the CLI surface from outside the in-process parser.
 //!
 //! These tests do not start a daemon. They exercise:
 //!   * `lr-daemon --help` — the new `--exchange-plane-policy-role R`

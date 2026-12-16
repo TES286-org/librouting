@@ -386,7 +386,7 @@ pub(crate) struct RoaLayerRegistry {
     /// inline-table entries is what `RoaStore::replace_static`
     /// installs.
     layers: BTreeMap<String, Vec<RoaEntry>>,
-    /// Inline-table entries (the daemon's `[[roa]]` TOML tables).
+    /// Inline config entries (the daemon's `roa { … }` blocks).
     /// Set once at startup and on every SIGHUP-driven reload; the
     /// loader threads do not touch this set.
     inline: Vec<RoaEntry>,

@@ -6,7 +6,7 @@
 //!
 //! | Format | Description | Reference |
 //! | --- | --- | --- |
-//! | `native` | TOML `[[roa]]` array-of-tables, mirrors `daemon.toml` | [`parse_native`] |
+//! | `native` | TOML `[[roa]]` array-of-tables, mirrors the daemon's `roa { … }` config block | [`parse_native`] |
 //! | `bird` | BIRD 2 `roa table` body, `roa PREFIX max N as N;` per line | [`parse_bird`] |
 //!
 //! The other two are **transform formats**: they run an operator-supplied
@@ -91,7 +91,7 @@ use crate::roa::{RoaEntry, RoaError};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RoaFormat {
     /// TOML `[[roa]]` array-of-tables — the canonical lr ROA shape
-    /// emitted by `daemon.toml` and the config DSL.
+    /// the daemon's `roa { … }` config block uses.
     Native,
     /// BIRD 2 `roa table` body — `roa PREFIX max N as N;` lines.
     /// Also the canonical **intermediate format** that `jq` / `awk`
@@ -217,7 +217,8 @@ pub fn parse(text: &str, format: RoaFormat) -> Result<Vec<RoaEntry>, RoaLoaderEr
 }
 
 /// Parse a native lr ROA file — a TOML subset restricted to `[[roa]]`
-/// array-of-tables. The schema is the same one `daemon.toml` uses:
+/// array-of-tables. The schema is the same shape the daemon's
+/// `roa { … }` config block uses:
 ///
 /// ```toml
 /// [[roa]]
@@ -229,8 +230,8 @@ pub fn parse(text: &str, format: RoaFormat) -> Result<Vec<RoaEntry>, RoaLoaderEr
 /// Comments (`#` to end of line), quoted strings, and the `max_len` /
 /// `origin_as` aliases are all accepted. The parser is a tiny
 /// hand-rolled state machine: the full `toml` crate is overkill for a
-/// shape this narrow, and the daemon already runs the same subset
-/// parser for `daemon.toml` proper.
+/// shape this narrow, and the daemon config reader stays its own
+/// parser in `lr-cli`.
 ///
 /// `prefix` is required (RFC 6482 §3.1 — a ROA without a prefix is
 /// meaningless). A `[[roa]]` block that sets `asn` but omits `prefix`

@@ -2,10 +2,10 @@
 //! prefix-lists, AS-path filters, community lists and route-maps, plus
 //! the per-session dispatch hooks that attach route-maps to peers.
 //!
-//! This is the bridge between a declarative config (TOML tables, CLI
-//! flags of any embedder) and the policy engine: the embedder parses
-//! its config into a [`PolicySet`], wires per-session route-maps via
-//! [`PolicySet::bind_import`] / [`PolicySet::bind_export`], and
+//! This is the bridge between a declarative config (the daemon's
+//! set blocks, CLI flags of any embedder) and the policy engine: the
+//! embedder parses its config into a [`PolicySet`], wires per-session
+//! route-maps via [`PolicySet::bind_import`] / [`PolicySet::bind_export`], and
 //! registers the returned [`PolicyHooks`] on the router's hook chain.
 //!
 //! Evaluation semantics for a bound route-map follow FRR route-map

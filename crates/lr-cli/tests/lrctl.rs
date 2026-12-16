@@ -1396,12 +1396,12 @@ fn lrctl_metrics_proxies_prometheus_exposition() {
 }
 
 // `lrctl roa list` / `lrctl roa count` — ROADMAP "lrctl roa list"
-// follow-up. The e2e tests load a TOML config with two `[[roa]]` entries
+// follow-up. The e2e tests load a `.lr` config with two `roa` blocks
 // so the daemon's ROA store is populated at startup, then exercise the
 // client sub-commands against the running daemon.
 // ---------------------------------------------------------------------------
 
-/// Build a minimal TOML config file with two `[[roa]]` entries: one
+/// Build a minimal `.lr` config with two `roa` blocks: one
 /// IPv4 exact-match and one IPv4 with `max_length`. Returns the path
 /// the daemon can be pointed at with `--config`.
 fn write_roa_config(dir: &std::path::Path) -> std::path::PathBuf {
