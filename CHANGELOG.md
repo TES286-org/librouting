@@ -17,6 +17,34 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Changed — reply values escape non-printable and non-ASCII
+characters; the client renders them, not the decoder (issue #101)
+
+The daemon's runtime-API replies are line-oriented text, and the
+values the daemon did not spell itself can carry characters that
+break that shape: a newline in a configured peer name forged a whole
+reply line (one starting with `error:` flips `lrctl`'s exit code),
+a tab split a field, an ESC opened a terminal sequence, and a
+non-ASCII glyph rendered differently on every terminal. The FQDN and
+Software Version decoders previously refused a peer-supplied string
+with a control character — dropping the whole capability and the
+information it carried. The daemon now escapes every such character
+at the render boundary (`lr-cli`'s `display_escape`): printable
+ASCII passes through, a backslash doubles, and every other character
+renders as a `\u{…}` spelling. The escape covers every free-form
+reply value — session and protocol names, the peer-advertised FQDN
+and Software Version, the config path, MRT-dump paths and IO error
+strings, and the OSPF/Babel interface names — so the wire stays one
+printable-ASCII line per record whatever the source carried. The two
+capability decoders accept any valid UTF-8 again (invalid UTF-8 is
+still refused), and the strings render escaped instead of vanishing.
+`lrctl` treats the spellings per format: `plain` prints them as-is,
+`pretty` keeps them visible and paints each one in reverse video in
+colour mode, and `json` decodes them back before serialising so a
+JSON consumer receives the raw string with the encoder's own
+escaping. The `docs/lr-cli.md` §Character escaping on the wire and
+`docs/bindings/lrctl-json.md` sections document the rule.
+
 ### Fixed — the `lrctl` client contract: exit codes, reply
 completeness and the `show status` JSON shape (issue #101)
 
