@@ -44,6 +44,7 @@ CONSUMED_FIRST_HANDLE = frozenset({
     "lr_mpls_label_stack_into_vec",
     "lr_mpls_label_with_tc",
     "lr_mpls_label_with_ttl",
+    "lr_osroute_destroy",
     "lr_ospf_lsa_new",
     "lr_roa_table_builder_build",
     "lr_safety_net_with_local_addr",
@@ -73,6 +74,23 @@ BORROWED_RETURNS: dict[str, str] = {
     "lr_ospf_external_route_vec_at": "the vec",
     "lr_ospf_external_route_v3_vec_at": "the vec",
     "lr_policy_chain": "the policy",
+    # The `lr_session_config_with_*` chainers mutate the receiver in
+    # place and return the SAME handle ("Returns the same handle" in
+    # include/lr_ffi.h). An owning wrapper around the return would
+    # free the receiver's handle a second time once the receiver is
+    # collected — the receiver's own ``__del__`` stays the only owner.
+    "lr_session_config_with_add_path": "the receiver",
+    "lr_session_config_with_extended_next_hop": "the receiver",
+    "lr_session_config_with_extended_next_hop_tuple": "the receiver",
+    "lr_session_config_with_graceful_restart": "the receiver",
+    "lr_session_config_with_llgr_max_stale_time": "the receiver",
+    "lr_session_config_with_long_lived_gr": "the receiver",
+    "lr_session_config_with_mp_families": "the receiver",
+    "lr_session_config_with_mrai_ms": "the receiver",
+    "lr_session_config_with_maximum_prefix": "the receiver",
+    "lr_session_config_with_maximum_prefix_restart_time": "the receiver",
+    "lr_session_config_with_maximum_prefix_threshold": "the receiver",
+    "lr_session_config_with_route_reflector_client": "the receiver",
 }
 
 
@@ -357,7 +375,8 @@ def render_method(f: dict, class_handle: str | None) -> str:
 
 
 def render_class(handle: str, info: dict, methods: list[dict],
-                 existing_classes: set[str]) -> str:
+                 existing_classes: set[str],
+                 alias_methods: list[dict] | None = None) -> str:
     cls_name = to_camel(handle)
     if cls_name in existing_classes:
         return ""
@@ -407,6 +426,30 @@ def render_class(handle: str, info: dict, methods: list[dict],
             if (f["return_type"] == "void"
                     and len(f["params"]) == 1
                     and f["params"][0].get("type", "") == handle
+                    and f["name"].endswith("_free")):
+                free_sym = f["name"]
+                break
+    # Fallback: a destructor spelled `_destroy` (the
+    # `lr_osroute_destroy` shape) — same contract as `_free`.
+    if free_sym is None:
+        for f in methods:
+            if (f["return_type"] == "void"
+                    and len(f["params"]) == 1
+                    and f["params"][0].get("type", "") == handle
+                    and f["name"].endswith("_destroy")):
+                free_sym = f["name"]
+                break
+    # Fallback: an alias handle (a C typedef of another handle type,
+    # e.g. `lr_ospf_nssa_route_vec_t` is
+    # `lr_ospf_external_route_vec_t`) frees through the aliased type's
+    # destructor — the producer allocates the aliased type, so the
+    # alias's own method list carries no free and the no-op fallback
+    # would leak every allocation.
+    if free_sym is None and info.get("alias_of") and alias_methods:
+        for f in alias_methods:
+            if (f["return_type"] == "void"
+                    and len(f["params"]) == 1
+                    and f["params"][0].get("type", "") == info["alias_of"]
                     and f["name"].endswith("_free")):
                 free_sym = f["name"]
                 break
@@ -538,7 +581,9 @@ def render_generated_module(abi: dict, existing_classes: set[str]) -> str:
     }
     for handle, info in sorted(abi["opaque_types"].items()):
         methods = abi["by_handle"].get(handle, [])
-        rendered = render_class(handle, info, methods, existing_classes)
+        alias = info.get("alias_of")
+        alias_methods = abi["by_handle"].get(alias, []) if alias else None
+        rendered = render_class(handle, info, methods, existing_classes, alias_methods)
         if rendered:
             lines.append(rendered)
             n_classes += 1

@@ -5649,8 +5649,20 @@ class OspfNssaRouteVec:
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
+    def free(self) -> None:
+        """Release the underlying ``lr_ospf_nssa_route_vec_t`` handle. A no-op on a
+        borrowed wrapper — the owner frees the handle."""
+        if not getattr(self, "_owns", True):
+            return
+        if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
+            _lib.lr_ospf_external_route_vec_free(self._ptr)
+            self._ptr = None
+
     def __del__(self):
-        pass
+        try:
+            self.free()
+        except Exception:
+            pass
 
     @property
     def ptr(self):
@@ -6344,8 +6356,20 @@ class Osroute:
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
+    def free(self) -> None:
+        """Release the underlying ``lr_osroute_t`` handle. A no-op on a
+        borrowed wrapper — the owner frees the handle."""
+        if not getattr(self, "_owns", True):
+            return
+        if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
+            _lib.lr_osroute_destroy(self._ptr)
+            self._ptr = None
+
     def __del__(self):
-        pass
+        try:
+            self.free()
+        except Exception:
+            pass
 
     @property
     def ptr(self):
@@ -6394,10 +6418,6 @@ class Osroute:
         if rc < 0:
             raise LrError(last_error())
         return rc
-
-    def destroy(self):
-        """Low-level wrapper for ``lr_osroute_destroy``. See ``include/lr_ffi.h``."""
-        _lib.lr_osroute_destroy(self._ptr)
 
 
 class PeerHealthTable:
@@ -7095,88 +7115,88 @@ class SessionConfig:
         return self._ptr
 
     def with_mp_families(self, families, count):
-        """Low-level wrapper for ``lr_session_config_with_mp_families``. See ``include/lr_ffi.h``."""
+        """Low-level wrapper for ``lr_session_config_with_mp_families``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver — ``__del__`` does not free it"""
         p = _lib.lr_session_config_with_mp_families(self._ptr, families, count)
         if not p:
             raise LrError(last_error())
-        return SessionConfig.__wrap__(p)
+        return SessionConfig.__wrap_borrowed__(p)
 
     def with_add_path(self):
-        """Low-level wrapper for ``lr_session_config_with_add_path``. See ``include/lr_ffi.h``."""
+        """Low-level wrapper for ``lr_session_config_with_add_path``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver — ``__del__`` does not free it"""
         p = _lib.lr_session_config_with_add_path(self._ptr)
         if not p:
             raise LrError(last_error())
-        return SessionConfig.__wrap__(p)
+        return SessionConfig.__wrap_borrowed__(p)
 
     def with_extended_next_hop(self):
-        """Low-level wrapper for ``lr_session_config_with_extended_next_hop``. See ``include/lr_ffi.h``."""
+        """Low-level wrapper for ``lr_session_config_with_extended_next_hop``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver — ``__del__`` does not free it"""
         p = _lib.lr_session_config_with_extended_next_hop(self._ptr)
         if not p:
             raise LrError(last_error())
-        return SessionConfig.__wrap__(p)
+        return SessionConfig.__wrap_borrowed__(p)
 
     def with_extended_next_hop_tuple(self, nlri_afi, nlri_safi, nexthop_afi):
-        """Low-level wrapper for ``lr_session_config_with_extended_next_hop_tuple``. See ``include/lr_ffi.h``."""
+        """Low-level wrapper for ``lr_session_config_with_extended_next_hop_tuple``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver — ``__del__`` does not free it"""
         p = _lib.lr_session_config_with_extended_next_hop_tuple(self._ptr, nlri_afi, nlri_safi, nexthop_afi)
         if not p:
             raise LrError(last_error())
-        return SessionConfig.__wrap__(p)
+        return SessionConfig.__wrap_borrowed__(p)
 
     def with_graceful_restart(self, restart_time_secs):
-        """Low-level wrapper for ``lr_session_config_with_graceful_restart``. See ``include/lr_ffi.h``."""
+        """Low-level wrapper for ``lr_session_config_with_graceful_restart``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver — ``__del__`` does not free it"""
         p = _lib.lr_session_config_with_graceful_restart(self._ptr, restart_time_secs)
         if not p:
             raise LrError(last_error())
-        return SessionConfig.__wrap__(p)
+        return SessionConfig.__wrap_borrowed__(p)
 
     def with_long_lived_gr(self, stale_time_secs):
-        """Low-level wrapper for ``lr_session_config_with_long_lived_gr``. See ``include/lr_ffi.h``."""
+        """Low-level wrapper for ``lr_session_config_with_long_lived_gr``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver — ``__del__`` does not free it"""
         p = _lib.lr_session_config_with_long_lived_gr(self._ptr, stale_time_secs)
         if not p:
             raise LrError(last_error())
-        return SessionConfig.__wrap__(p)
+        return SessionConfig.__wrap_borrowed__(p)
 
     def with_llgr_max_stale_time(self, cap_secs):
-        """Low-level wrapper for ``lr_session_config_with_llgr_max_stale_time``. See ``include/lr_ffi.h``."""
+        """Low-level wrapper for ``lr_session_config_with_llgr_max_stale_time``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver — ``__del__`` does not free it"""
         p = _lib.lr_session_config_with_llgr_max_stale_time(self._ptr, cap_secs)
         if not p:
             raise LrError(last_error())
-        return SessionConfig.__wrap__(p)
+        return SessionConfig.__wrap_borrowed__(p)
 
     def with_mrai_ms(self, mrai_ms):
-        """Low-level wrapper for ``lr_session_config_with_mrai_ms``. See ``include/lr_ffi.h``."""
+        """Low-level wrapper for ``lr_session_config_with_mrai_ms``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver — ``__del__`` does not free it"""
         p = _lib.lr_session_config_with_mrai_ms(self._ptr, mrai_ms)
         if not p:
             raise LrError(last_error())
-        return SessionConfig.__wrap__(p)
+        return SessionConfig.__wrap_borrowed__(p)
 
     def with_route_reflector_client(self):
-        """Low-level wrapper for ``lr_session_config_with_route_reflector_client``. See ``include/lr_ffi.h``."""
+        """Low-level wrapper for ``lr_session_config_with_route_reflector_client``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver — ``__del__`` does not free it"""
         p = _lib.lr_session_config_with_route_reflector_client(self._ptr)
         if not p:
             raise LrError(last_error())
-        return SessionConfig.__wrap__(p)
+        return SessionConfig.__wrap_borrowed__(p)
 
     def with_maximum_prefix(self, limit, action):
-        """Low-level wrapper for ``lr_session_config_with_maximum_prefix``. See ``include/lr_ffi.h``."""
+        """Low-level wrapper for ``lr_session_config_with_maximum_prefix``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver — ``__del__`` does not free it"""
         p = _lib.lr_session_config_with_maximum_prefix(self._ptr, limit, action)
         if not p:
             raise LrError(last_error())
-        return SessionConfig.__wrap__(p)
+        return SessionConfig.__wrap_borrowed__(p)
 
     def with_maximum_prefix_threshold(self, pct):
-        """Low-level wrapper for ``lr_session_config_with_maximum_prefix_threshold``. See ``include/lr_ffi.h``."""
+        """Low-level wrapper for ``lr_session_config_with_maximum_prefix_threshold``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver — ``__del__`` does not free it"""
         p = _lib.lr_session_config_with_maximum_prefix_threshold(self._ptr, pct)
         if not p:
             raise LrError(last_error())
-        return SessionConfig.__wrap__(p)
+        return SessionConfig.__wrap_borrowed__(p)
 
     def with_maximum_prefix_restart_time(self, secs):
-        """Low-level wrapper for ``lr_session_config_with_maximum_prefix_restart_time``. See ``include/lr_ffi.h``."""
+        """Low-level wrapper for ``lr_session_config_with_maximum_prefix_restart_time``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver — ``__del__`` does not free it"""
         p = _lib.lr_session_config_with_maximum_prefix_restart_time(self._ptr, secs)
         if not p:
             raise LrError(last_error())
-        return SessionConfig.__wrap__(p)
+        return SessionConfig.__wrap_borrowed__(p)
 
 
 class Srv6Locator:

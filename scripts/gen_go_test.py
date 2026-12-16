@@ -111,6 +111,86 @@ def test_borrowed_set_matches_the_generated_abi():
         assert entry in names, f"BORROWED_RETURNS names unknown symbol {entry}"
 
 
+def test_session_config_with_chainers_render_borrowed():
+    """Every `lr_session_config_with_*` entry point returns the SAME
+    handle it mutated (the header's "Returns the same handle"), so its
+    wrapper must carry no finalizer — the receiver's own finalizer is
+    the only owner. A finalizer here freed the receiver's handle a
+    second time once both wrappers were collected."""
+    _reset_globals()
+    abi = json.loads(m.ABI.read_text(encoding="utf-8"))
+    chainers = sorted(
+        name for name in m.BORROWED_RETURNS
+        if name.startswith("lr_session_config_with_")
+    )
+    assert len(chainers) >= 12, f"expected the with_* family, got {chainers}"
+    by_name = {f["name"]: f for f in abi["functions"]}
+    for name in chainers:
+        f = dict(by_name[name])
+        f["params"] = [{"name": "c", "type": "lr_session_config_t", "is_ptr": False}]
+        text = m.render_method(f, "lr_session_config_t")
+        assert text, name
+        assert "SetFinalizer" not in text, f"{name} must not attach a finalizer:\n{text}"
+        assert "borrowed from the receiver" in text, name
+
+
+def test_free_fn_name_accepts_the_destroy_spelling():
+    """`lr_osroute_destroy` is the free function for `lr_osroute_t`
+    (single handle param, void return, `_destroy` suffix). The
+    resolver used to accept only `_free`, so the struct's `destroy()`
+    was a no-op and every `OsrouteConnect` leaked the backend."""
+    methods = [{
+        "name": "lr_osroute_destroy",
+        "return_type": "void",
+        "params": [{"name": "t", "type": "lr_osroute_t", "is_ptr": False}],
+    }]
+    assert m.to_free_fn_name("lr_osroute_t", methods) == "lr_osroute_destroy"
+    # A `_destroy` with extra params is not a free function.
+    methods[0]["params"].append({"name": "flag", "type": "int", "is_ptr": False})
+    assert m.to_free_fn_name("lr_osroute_t", methods) is None
+
+
+def test_alias_handle_frees_through_the_aliased_type():
+    """`lr_ospf_nssa_route_vec_t` is a C typedef of
+    `lr_ospf_external_route_vec_t`: the producer allocates the aliased
+    type, so the alias frees through the aliased type's destructor.
+    The alias's own method list carries no free — without the alias
+    fallback the struct's `destroy()` was a no-op and every
+    `OspfNssaRoutes` call leaked the whole vec."""
+    own_methods = [{
+        "name": "lr_ospf_nssa_routes",
+        "return_type": "lr_ospf_nssa_route_vec_t",
+        "params": [
+            {"name": "lsdb", "type": "lr_ospf_lsdb_t", "is_ptr": False},
+            {"name": "spf", "type": "lr_ospf_spf_result_t", "is_ptr": False},
+        ],
+    }]
+    alias_methods = [{
+        "name": "lr_ospf_external_route_vec_free",
+        "return_type": "void",
+        "params": [
+            {"name": "v", "type": "lr_ospf_external_route_vec_t", "is_ptr": False},
+        ],
+    }]
+    text = m.render_struct_and_free(
+        "lr_ospf_nssa_route_vec_t",
+        {"handle_name": "lr_ospf_nssa_route_vec_t",
+         "alias_of": "lr_ospf_external_route_vec_t"},
+        own_methods,
+        alias_methods,
+    )
+    assert "C.lr_ospf_external_route_vec_free(x.ptr)" in text, text
+    # Without the alias methods the fallback stays a no-op — the
+    # caller must supply them.
+    text = m.render_struct_and_free(
+        "lr_ospf_nssa_route_vec_t",
+        {"handle_name": "lr_ospf_nssa_route_vec_t",
+         "alias_of": "lr_ospf_external_route_vec_t"},
+        own_methods,
+    )
+    assert "C.lr_ospf_external_route_vec_free" not in text, text
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     passed = 0
