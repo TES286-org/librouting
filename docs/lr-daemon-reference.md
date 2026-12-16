@@ -232,7 +232,7 @@ sees it (RFC 2328 §D.1).
 | --- | --- | --- | --- |
 | NullAuth (default) | `null` | 0 | No authentication; the auth_data field is zero on outgoing packets and ignored on received packets. |
 | SimplePassword | `simple` | 1 | 8-byte password (zero-padded when shorter, truncated when longer). RFC 2328 §D.2 warns the password crosses the network in cleartext; use on trusted segments only. |
-| CryptoAuth | `crypto` (alias `md5`, `message-digest`) | 2 | HMAC-SHA-1 / HMAC-SHA-256 (RFC 5709). Appends the RFC 5709 authentication trailer (Key ID + Auth Data Len + Crypto Seq + digest) to every outgoing packet; verifies the trailer and the §D.3.3 anti-replay crypto_seq (strictly greater than the last-seen value) on every received packet. Defaults to HMAC-SHA-256 (RFC 5709 §2.2); `algorithm = "hmac-sha1"` selects SHA-1 (§2.1) for legacy interop. |
+| CryptoAuth | `crypto` (alias `md5`, `message-digest`) | 2 | HMAC-SHA-1 / HMAC-SHA-256 (RFC 5709). The header's auth_data field carries the RFC 2328 §D.3 Figure 18 layout (`0(2) \| Key ID \| Auth Data Len \| Crypto Seq(4)`), and the RFC 5709 §3.3 (4) trailer appended after the body is the bare digest; verifies the digest and the §D.5.3 anti-replay crypto_seq (not less than the last-seen value) on every received packet. Defaults to HMAC-SHA-256 (RFC 5709 §2.2); `algorithm = "hmac-sha1"` selects SHA-1 (§2.1) for legacy interop. |
 
 A startup log line surfaces the resolved strategy (`ospf auth: null`,
 `ospf auth: simple-password (AuType 1, 8-byte credential)` or

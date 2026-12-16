@@ -894,11 +894,11 @@ struct OspfDaemon {
     ///   proves unsuccessful, the packet is dropped").
     /// - [`OspfAuthState::Crypto`] = AuType 2 (RFC 2328 §D.3 +
     ///   RFC 5709) — every outgoing packet has au_type = 2, the
-    ///   header's auth_data field carries `(key_id | auth_data_len |
-    ///   crypto_seq | 0x0000)`, and the RFC 5709 authentication
-    ///   trailer (Key ID + Auth Data Len + Crypto Seq + HMAC-SHA
-    ///   digest) is appended after the OSPF body. Received packets
-    ///   are verified: key_id, auth_data_len, MAC and the
+    ///   header's auth_data field carries the RFC 2328 §D.3 Figure 18
+    ///   layout `0(2) | key_id | auth_data_len | crypto_seq(4)`, and
+    ///   the RFC 5709 §3.3 (4) authentication trailer (the bare
+    ///   HMAC-SHA digest) is appended after the OSPF body. Received
+    ///   packets are verified: key_id, auth_data_len, MAC and the
     ///   anti-replay crypto_seq (RFC 2328 §D.5.3(2) — not less than
     ///   the last-seen value; equality is a legal retransmission).
     ///
@@ -4435,26 +4435,30 @@ fn apply_ospf_auth(auth: &mut OspfAuthState, bytes: &mut Vec<u8>) -> bool {
             // discards strictly-lower sequences).
             ca.advance_seq();
             // Rebuild the header with au_type = 2 and the RFC 2328
-            // §D.3.1 auth_data field `(key_id | auth_data_len |
-            // crypto_seq | 0x0000)`. RFC 2328 §D.4.3(2) sets the
-            // checksum field to 0 — "The checksum field in the
-            // standard OSPF header is not calculated, but is instead
-            // set to 0" — and the MAC input matches the packet AS
-            // TRANSMITTED (RFC 5709 §3.3): a zero checksum, the auth
-            // fields in place, header + body, and the trailer
-            // appended after (not counted in the OSPF length field).
+            // §D.3 (Figure 18) auth_data field
+            // `0(2) | key_id | auth_data_len | crypto_seq(4)` — the
+            // reserved zero octets lead, the Key ID sits at byte 2 of
+            // the field, which is where FRR, BIRD and Wireshark read
+            // it. RFC 2328 §D.4.3(2) sets the checksum field to 0 —
+            // "The checksum field in the standard OSPF header is not
+            // calculated, but is instead set to 0" — and the MAC
+            // input matches the packet AS TRANSMITTED (RFC 5709
+            // §3.3): a zero checksum, the auth fields in place,
+            // header + body, and the trailer appended after (not
+            // counted in the OSPF length field).
             let l = ca.algorithm.digest_len();
             let mut header_bytes: Vec<u8> = bytes[..lr_ospf::packet::OspfHeader::LEN].to_vec();
             header_bytes[12..14].copy_from_slice(&0u16.to_be_bytes());
             // au_type = 2 (Crypto) at offset 14..16, big-endian.
             header_bytes[14..16].copy_from_slice(&2u16.to_be_bytes());
-            // RFC 2328 §D.3.1: the auth_data field (offset 16..24)
-            // carries `(key_id | auth_data_len | crypto_seq)`, leaving
-            // the trailing 2 bytes zero.
-            header_bytes[16] = ca.key_id;
-            header_bytes[17] = l as u8;
-            header_bytes[18..22].copy_from_slice(&ca.crypto_seq.to_be_bytes());
-            header_bytes[22..24].copy_from_slice(&[0u8, 0u8]);
+            // RFC 2328 §D.3, Figure 18: the auth_data field (offset
+            // 16..24) carries the reserved zeros, then the Key ID,
+            // the Auth Data Len (the digest length) and the Crypto
+            // Sequence Number.
+            header_bytes[16..18].copy_from_slice(&[0u8, 0u8]);
+            header_bytes[18] = ca.key_id;
+            header_bytes[19] = l as u8;
+            header_bytes[20..24].copy_from_slice(&ca.crypto_seq.to_be_bytes());
             // The checksum stays 0 on the wire — the FRR and BIRD
             // form: FRR's `ospf_fill_header` writes checksum 0 for
             // crypto packets, BIRD's `ospf_pkt_finalize2` leaves the
@@ -4466,6 +4470,9 @@ fn apply_ospf_auth(auth: &mut OspfAuthState, bytes: &mut Vec<u8>) -> bool {
                 header_bytes.as_slice(),
                 &bytes[lr_ospf::packet::OspfHeader::LEN..],
             );
+            // The trailer RFC 5709 §3.3 (4) appends is the digest
+            // alone — the Key ID, Auth Data Len and Crypto Seq live
+            // in the header field set above.
             let trailer = ca.sign_trailer(header_finalized, body_finalized);
             // Reassemble: zero-checksum header + body + trailer. The
             // `body_finalized` slice is the same body the codec
@@ -4491,15 +4498,15 @@ fn apply_ospf_auth(auth: &mut OspfAuthState, bytes: &mut Vec<u8>) -> bool {
 /// value (RFC 2328 §D.5.3(2)).
 ///
 /// For NullAuth and SimplePassword the whole input is the packet.
-/// For crypto auth (AuType 2) the RFC 5709 §3 trailer is verified and
-/// then removed from the returned slice: the OSPF length field counts
-/// only header + body, so the session's streaming decoder would
-/// otherwise read the trailer's leading bytes as the next frame's
-/// header — with a crypto sequence number at or above 0x270000 the
-/// length peek reads the sequence's high half, the decoder waits for a
-/// frame that never comes and the adjacency stops processing packets
-/// permanently. Stripping here is the receive-side counterpart of the
-/// send path appending the trailer in `apply_ospf_auth`.
+/// For crypto auth (AuType 2) the RFC 5709 §3.3 (4) trailer — the bare
+/// digest the header's Auth Data Len names — is verified and then
+/// removed from the returned slice: the OSPF length field counts only
+/// header + body, so the session's streaming decoder would otherwise
+/// read the trailer's leading bytes as the next frame's header — the
+/// decoder waits for a frame that never comes and the adjacency stops
+/// processing packets permanently. Stripping here is the receive-side
+/// counterpart of the send path appending the trailer in
+/// `apply_ospf_auth`.
 fn authenticated_ospf_packet<'a>(
     auth: &mut OspfAuthState,
     bytes: &'a [u8],
@@ -4525,26 +4532,31 @@ fn authenticated_ospf_packet<'a>(
             if au_type != lr_ospf::auth::AuType::Md5 as u16 {
                 return None;
             }
-            // Read the Key ID + Auth Data Len + Crypto Seq from the
-            // header's auth_data field (RFC 2328 §D.3.1). Auth Data
-            // Len is the *digest length only*, not the trailer size.
-            let auth_data_len = bytes[17] as usize;
-            let trailer_len = 6 + auth_data_len;
-            // The trailer is appended after the OSPF body. The OSPF
-            // length field at offset 2..4 is the body length only
-            // (RFC 5709 §3 — the trailer is *not* counted), so the
-            // packet bytes are header + body + trailer. A truncated
-            // trailer is a hard reject.
-            if bytes.len() < trailer_len {
+            // The Key ID + Auth Data Len + Crypto Seq live in the
+            // header's auth_data field (RFC 2328 §D.3, Figure 18:
+            // `0(2) | Key ID | Auth Data Len | Crypto Seq(4)`). Auth
+            // Data Len is the *digest length only*, and the RFC 5709
+            // §3.3 (4) trailer appended after the OSPF body is the
+            // digest alone — that length, not a header copy.
+            let auth_data_len = bytes[19] as usize;
+            let ospf_len = u16::from_be_bytes([bytes[2], bytes[3]]) as usize;
+            // The OSPF length field at offset 2..4 counts header +
+            // body only (RFC 5709 §3 — the trailer is *not* counted),
+            // so the packet bytes are header + body + trailer and the
+            // split lands where the length field says the packet
+            // ends. A trailer that does not fit the datagram is a
+            // hard reject (the FRR `plen + auth_data_len > len`
+            // gate).
+            if ospf_len < lr_ospf::packet::OspfHeader::LEN || bytes.len() < ospf_len + auth_data_len
+            {
                 return None;
             }
-            let split = bytes.len() - trailer_len;
-            let (packet, trailer) = bytes.split_at(split);
+            let (packet, trailer) = bytes.split_at(ospf_len);
             let mut ca = arc.lock().unwrap();
             // RFC 2328 §D.5.3(2): the anti-replay record is per
             // sending neighbor, so the packet's IPv4 source keys the
             // recorded sequence number.
-            ca.verify_from(packet, trailer, src.octets())
+            ca.verify_from(packet, &trailer[..auth_data_len], src.octets())
                 .then_some(packet)
         }
     }
