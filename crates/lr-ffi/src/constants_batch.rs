@@ -244,6 +244,96 @@ mod tests {
     }
 
     #[test]
+    fn bgp_ls_attribute_tlv_constants_match_rust() {
+        // The IANA "BGP-LS ... Attribute TLVs" registry is the
+        // authority; the codec constants live in
+        // `lr_bgp::path::bgp_ls_attr::tlv_type`. Every re-declared
+        // `#define` must equal the codec constant it mirrors — a
+        // drifted copy sends C embedders matching against values the
+        // codec never writes.
+        use crate::bgp_ls::*;
+        use lr_bgp::path::bgp_ls_attr::tlv_type;
+        assert_eq!(LR_BGP_LS_TLV_NODE_FLAG_BITS, tlv_type::NODE_FLAG_BITS);
+        assert_eq!(
+            LR_BGP_LS_TLV_OPAQUE_NODE_ATTRIBUTE,
+            tlv_type::OPAQUE_NODE_ATTRIBUTE
+        );
+        assert_eq!(LR_BGP_LS_TLV_NODE_NAME, tlv_type::NODE_NAME);
+        assert_eq!(
+            LR_BGP_LS_TLV_ISIS_AREA_IDENTIFIER,
+            tlv_type::ISIS_AREA_IDENTIFIER
+        );
+        assert_eq!(
+            LR_BGP_LS_TLV_IPV4_ROUTER_ID_LOCAL,
+            tlv_type::IPV4_ROUTER_ID_LOCAL
+        );
+        assert_eq!(
+            LR_BGP_LS_TLV_IPV6_ROUTER_ID_LOCAL,
+            tlv_type::IPV6_ROUTER_ID_LOCAL
+        );
+        assert_eq!(LR_BGP_LS_TLV_SRV6_CAPABILITIES, tlv_type::SRV6_CAPABILITIES);
+        assert_eq!(LR_BGP_LS_TLV_ADMIN_GROUP, tlv_type::ADMIN_GROUP);
+        assert_eq!(
+            LR_BGP_LS_TLV_MAX_LINK_BANDWIDTH,
+            tlv_type::MAX_LINK_BANDWIDTH
+        );
+        assert_eq!(
+            LR_BGP_LS_TLV_MAX_RESERVABLE_LINK_BANDWIDTH,
+            tlv_type::MAX_RESERVABLE_BANDWIDTH
+        );
+        assert_eq!(
+            LR_BGP_LS_TLV_UNRESERVED_LINK_BANDWIDTH,
+            tlv_type::UNRESERVED_BANDWIDTH
+        );
+        assert_eq!(LR_BGP_LS_TLV_TE_DEFAULT_METRIC, tlv_type::TE_DEFAULT_METRIC);
+        assert_eq!(
+            LR_BGP_LS_TLV_LINK_PROTECTION_TYPE,
+            tlv_type::LINK_PROTECTION_TYPE
+        );
+        assert_eq!(
+            LR_BGP_LS_TLV_MPLS_PROTOCOL_MASK,
+            tlv_type::MPLS_PROTOCOL_MASK
+        );
+        assert_eq!(LR_BGP_LS_TLV_IGP_METRIC, tlv_type::IGP_METRIC);
+        assert_eq!(
+            LR_BGP_LS_TLV_SHARED_RISK_LINK_GROUP,
+            tlv_type::SHARED_RISK_LINK_GROUP
+        );
+        assert_eq!(LR_BGP_LS_TLV_IGP_FLAGS, tlv_type::IGP_FLAGS);
+        assert_eq!(LR_BGP_LS_TLV_PREFIX_METRIC, tlv_type::PREFIX_METRIC);
+        assert_eq!(
+            LR_BGP_LS_TLV_FORWARDING_ADDRESS_PREFIX,
+            tlv_type::FORWARDING_ADDRESS_PREFIX
+        );
+        assert_eq!(
+            LR_BGP_LS_TLV_OPAQUE_PREFIX_ATTRIBUTE,
+            tlv_type::OPAQUE_PREFIX_ATTRIBUTE
+        );
+        assert_eq!(
+            LR_BGP_LS_TLV_PREFIX_ATTRIBUTE_FLAGS,
+            tlv_type::PREFIX_ATTRIBUTE_FLAGS
+        );
+        assert_eq!(
+            LR_BGP_LS_TLV_SRV6_ENDPOINT_BEHAVIOR,
+            tlv_type::SRV6_ENDPOINT_BEHAVIOR
+        );
+        assert_eq!(
+            LR_BGP_LS_TLV_SRV6_BGP_PEERING_SID,
+            tlv_type::SRV6_BGP_PEER_NODE_SID
+        );
+        assert_eq!(
+            LR_BGP_LS_TLV_SRV6_SID_STRUCTURE,
+            tlv_type::SRV6_SID_STRUCTURE
+        );
+        // Registry values the codec module does not model (the remote
+        // router-ID pair, the Source Router Identifier) — pinned to
+        // the IANA registry numbers directly.
+        assert_eq!(LR_BGP_LS_TLV_IPV4_ROUTER_ID_REMOTE, 1030);
+        assert_eq!(LR_BGP_LS_TLV_IPV6_ROUTER_ID_REMOTE, 1031);
+        assert_eq!(LR_BGP_LS_TLV_SOURCE_ROUTER_ID, 1171);
+    }
+
+    #[test]
     fn rtr_constants_match_rust() {
         use lr_bgp::rtr::client::{
             DEFAULT_EXPIRE_INTERVAL, DEFAULT_REFRESH_INTERVAL, DEFAULT_RETRY_INTERVAL,

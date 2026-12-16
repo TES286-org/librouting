@@ -420,19 +420,26 @@ typedef struct OpaqueIpAddr IpAddr;
 #define LR_BGP_LS_TLV_TE_DEFAULT_METRIC 1092
 
 /**
- * Link Protection Type (RFC 7752 §3.3.2.4). 2-byte value.
+ * Link Protection Type (RFC 7752 §3.3.2). 2-byte value.
  */
 #define LR_BGP_LS_TLV_LINK_PROTECTION_TYPE 1093
 
 /**
- * MPLS Mask (RFC 7752 §3.3.2.5). 1-byte value.
+ * MPLS Protocol Mask (RFC 7752 §3.3.2). 1-byte value: the L-bit marks
+ * Label Distribution Protocol support, the R-bit RSVP-TE.
  */
-#define LR_BGP_LS_TLV_MPLS_MASK 1094
+#define LR_BGP_LS_TLV_MPLS_PROTOCOL_MASK 1094
 
 /**
- * IGP Metric (RFC 7752 §3.3.2.6). Variable-length.
+ * IGP Metric (RFC 7752 §3.3.2). 1-3 bytes (1 for the OSPF default
+ * metric).
  */
 #define LR_BGP_LS_TLV_IGP_METRIC 1095
+
+/**
+ * Shared Risk Link Group (RFC 7752 §3.3.2). Variable-length.
+ */
+#define LR_BGP_LS_TLV_SHARED_RISK_LINK_GROUP 1096
 
 /**
  * IPv4 Router-ID of Remote Node (RFC 5305 §4.3). 4-byte value.
@@ -445,19 +452,35 @@ typedef struct OpaqueIpAddr IpAddr;
 #define LR_BGP_LS_TLV_IPV6_ROUTER_ID_REMOTE 1031
 
 /**
- * Prefix Metric (RFC 7752 §3.3.3.1). 4-byte value.
+ * Prefix Metric (RFC 7752 §3.3.3). 4-byte value.
  */
 #define LR_BGP_LS_TLV_PREFIX_METRIC 1155
 
 /**
- * Prefix Flag Bits (RFC 7752 §3.3.3.2). 1-byte value.
+ * IGP Flags (RFC 7752 §3.3.3). 1-byte value.
  */
-#define LR_BGP_LS_TLV_PREFIX_FLAG_BITS 1156
+#define LR_BGP_LS_TLV_IGP_FLAGS 1152
 
 /**
- * Source Router-ID (RFC 7752 §3.3.3.4). 4-byte or 8-byte value.
+ * OSPF Forwarding Address (RFC 5250 §3, carried in the IANA
+ * BGP-LS prefix group). 4-byte or 16-byte value.
  */
-#define LR_BGP_LS_TLV_SOURCE_ROUTER_ID 1170
+#define LR_BGP_LS_TLV_FORWARDING_ADDRESS_PREFIX 1156
+
+/**
+ * Opaque Prefix Attribute (RFC 7752 §3.3.3). Variable-length.
+ */
+#define LR_BGP_LS_TLV_OPAQUE_PREFIX_ATTRIBUTE 1157
+
+/**
+ * Prefix Attribute Flags (RFC 9085 §2.3.2). 1-byte value.
+ */
+#define LR_BGP_LS_TLV_PREFIX_ATTRIBUTE_FLAGS 1170
+
+/**
+ * Source Router Identifier (RFC 9085 §2.3.3). 4-byte or 8-byte value.
+ */
+#define LR_BGP_LS_TLV_SOURCE_ROUTER_ID 1171
 
 /**
  * SRv6 Endpoint Behavior (RFC 9514 §7.1). 4-byte value.

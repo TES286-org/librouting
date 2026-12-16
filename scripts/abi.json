@@ -42409,24 +42409,20 @@
       "value": "7"
     },
     {
-      "name": "LR_BGP_UPDATE_INVALID_AS_PATH",
+      "name": "LR_BGP_UPDATE_INVALID_NEXT_HOP",
       "value": "8"
     },
     {
-      "name": "LR_BGP_UPDATE_INVALID_NEXT_HOP",
+      "name": "LR_BGP_UPDATE_OPTIONAL_ATTRIBUTE_ERROR",
       "value": "9"
     },
     {
-      "name": "LR_BGP_UPDATE_OPTIONAL_ATTRIBUTE_ERROR",
+      "name": "LR_BGP_UPDATE_INVALID_NETWORK_FIELD",
       "value": "10"
     },
     {
-      "name": "LR_BGP_UPDATE_INVALID_NETWORK_FIELD",
-      "value": "11"
-    },
-    {
       "name": "LR_BGP_UPDATE_MALFORMED_AS_PATH",
-      "value": "12"
+      "value": "11"
     },
     {
       "name": "LR_BGP_HDR_CONNECTION_NOT_SYNCHRONIZED",
@@ -42529,12 +42525,16 @@
       "value": "1093"
     },
     {
-      "name": "LR_BGP_LS_TLV_MPLS_MASK",
+      "name": "LR_BGP_LS_TLV_MPLS_PROTOCOL_MASK",
       "value": "1094"
     },
     {
       "name": "LR_BGP_LS_TLV_IGP_METRIC",
       "value": "1095"
+    },
+    {
+      "name": "LR_BGP_LS_TLV_SHARED_RISK_LINK_GROUP",
+      "value": "1096"
     },
     {
       "name": "LR_BGP_LS_TLV_IPV4_ROUTER_ID_REMOTE",
@@ -42549,12 +42549,24 @@
       "value": "1155"
     },
     {
-      "name": "LR_BGP_LS_TLV_PREFIX_FLAG_BITS",
+      "name": "LR_BGP_LS_TLV_IGP_FLAGS",
+      "value": "1152"
+    },
+    {
+      "name": "LR_BGP_LS_TLV_FORWARDING_ADDRESS_PREFIX",
       "value": "1156"
     },
     {
-      "name": "LR_BGP_LS_TLV_SOURCE_ROUTER_ID",
+      "name": "LR_BGP_LS_TLV_OPAQUE_PREFIX_ATTRIBUTE",
+      "value": "1157"
+    },
+    {
+      "name": "LR_BGP_LS_TLV_PREFIX_ATTRIBUTE_FLAGS",
       "value": "1170"
+    },
+    {
+      "name": "LR_BGP_LS_TLV_SOURCE_ROUTER_ID",
+      "value": "1171"
     },
     {
       "name": "LR_BGP_LS_TLV_SRV6_ENDPOINT_BEHAVIOR",

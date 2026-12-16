@@ -424,11 +424,11 @@ fn unreserved_bandwidth_round_trip() {
 
 #[test]
 fn igp_metric_round_trip() {
-    // RFC 7855 §2.1: type 1114, length 1-3 (1 for OSPF default metric).
+    // RFC 7752 §3.3.2: type 1095, length 1-3 (1 for OSPF default metric).
     let t = BgpLsAttrTlv::IgpMetric(vec![42]);
     let wire = encode_tlv(&t);
     assert_eq!(wire.len(), 5);
-    assert_eq!(u16::from_be_bytes([wire[0], wire[1]]), 1114);
+    assert_eq!(u16::from_be_bytes([wire[0], wire[1]]), 1095);
     assert_eq!(u16::from_be_bytes([wire[2], wire[3]]), 1);
     assert_eq!(wire[4], 42);
     assert_eq!(decode_tlv(&wire), t);
@@ -436,11 +436,11 @@ fn igp_metric_round_trip() {
 
 #[test]
 fn prefix_metric_round_trip() {
-    // RFC 7752 §3.3.3.3: type 1152, length 4.
+    // RFC 7752 §3.3.3: type 1155, length 4.
     let t = BgpLsAttrTlv::PrefixMetric(0x0000_1388);
     let wire = encode_tlv(&t);
     assert_eq!(wire.len(), 8);
-    assert_eq!(u16::from_be_bytes([wire[0], wire[1]]), 1152);
+    assert_eq!(u16::from_be_bytes([wire[0], wire[1]]), 1155);
     assert_eq!(u16::from_be_bytes([wire[2], wire[3]]), 4);
     assert_eq!(
         u32::from_be_bytes([wire[4], wire[5], wire[6], wire[7]]),
@@ -451,10 +451,10 @@ fn prefix_metric_round_trip() {
 
 #[test]
 fn prefix_attribute_flags_round_trip() {
-    // RFC 7752 §3.3.3.6: type 1155, length 1.
+    // RFC 9085 §2.3.2: type 1170, length 1.
     let t = BgpLsAttrTlv::PrefixAttributeFlags(0x01);
     let wire = encode_tlv(&t);
-    assert_eq!(wire, vec![0x04, 0x83, 0x00, 0x01, 0x01]);
+    assert_eq!(wire, vec![0x04, 0x92, 0x00, 0x01, 0x01]);
     assert_eq!(decode_tlv(&wire), t);
 }
 
