@@ -32,10 +32,10 @@
 //!   historical fail-open receive-side behaviour; the outbound hop
 //!   limit 255 is still set on every IPv6 session socket.
 //!   Outbound PDUs go through a per-session queue ([`Conn`]): a write
-//!   that stops at a full send buffer keeps its unsent tail for the next
-//!   pump pass, because RFC 5036 §1.2 requires reliable, in-order
-//!   delivery and the §3.1 framing cannot resynchronise after a torn
-//!   PDU.
+//!   that stops at a full send buffer keeps its unsent tail parked
+//!   under WRITABLE interest, because RFC 5036 §1.2 requires reliable,
+//!   in-order delivery and the §3.1 framing cannot resynchronise
+//!   after a torn PDU.
 //! - **Local bindings** — the configured `[[ldp.bind]]` FEC-label
 //!   pairs are advertised downstream-unsolicited to every peer that
 //!   becomes operational (and re-advertised on each new session, since
@@ -84,6 +84,8 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
+use mio::net::TcpStream as MioTcpStream;
+use mio::{Events, Interest, Poll, Registry, Token, Waker};
 use socket2::{Domain, Protocol, Socket, Type};
 
 use lr_core::addr::{IpAddr, Prefix, RouterId};
@@ -100,10 +102,31 @@ use lr_router::DefaultRouter;
 
 use crate::daemon_config::DaemonConfig;
 
-/// Loop cadence: also the hello/keepalive timer granularity. LDP timers
-/// are seconds-scale, so 100 ms keeps the loop cheap while staying
-/// precise against 2 s test keepalives.
-const LOOP_INTERVAL_MS: u64 = 100;
+/// Cap on a single event-loop sleep. LDP timers are seconds-scale, so
+/// the cap never clips a real deadline — it is the wall-clock guard
+/// against a quiet daemon sleeping through a bug (and the cadence the
+/// signal watcher below peeks at pending signals at).
+const POLL_CAP_MS: u64 = 1_000;
+
+/// Reserved token the `mio::Waker` fires (signals, dial completions,
+/// spurious wakes). The socket tokens sit below it.
+const WAKER_TOKEN: usize = usize::MAX;
+
+/// Token of the IPv4 UDP discovery receive socket.
+const UDP_V4_TOKEN: usize = 0;
+
+/// Token of the IPv6 UDP discovery receive socket.
+const UDP_V6_TOKEN: usize = 1;
+
+/// Token of the TCP session listener (readable = accept).
+const LISTENER_TOKEN: usize = 2;
+
+/// Session-stream tokens start here; the token is the index into the
+/// daemon's slot table (`LdpDaemon::conn_slots`). Freed slots keep
+/// their token retired — a new connection always appends — so an
+/// in-flight event for a torn-down connection can never be mistaken
+/// for the new one that reused its index.
+const CONN_TOKEN_BASE: usize = 3;
 
 /// IPv4 all-routers multicast group — the link Hello destination
 /// (RFC 5036 §3.5.2).
@@ -450,9 +473,9 @@ impl LdpCounters {
 /// whenever the peer's receive window closes mid-message (a large LIB
 /// announcement against a slow peer).
 ///
-/// The queue keeps the tail and [`Conn::flush`] retries it on the next
-/// pump iteration, so the byte stream stays exactly the concatenation of
-/// the PDUs the engine produced.
+/// The queue keeps the tail and [`Conn::flush`] retries it when the
+/// socket reports writable, so the byte stream stays exactly the
+/// concatenation of the PDUs the engine produced.
 struct Conn<S = TcpStream> {
     stream: S,
     /// Bytes the socket has not taken yet: the unsent tail of a
@@ -460,6 +483,14 @@ struct Conn<S = TcpStream> {
     pending: Vec<u8>,
     /// Next write offset into `pending`.
     off: usize,
+}
+
+impl<S> Conn<S> {
+    /// Give up the stream (the shutdown path converts it back to a
+    /// blocking std socket for the final flush).
+    fn into_stream(self) -> S {
+        self.stream
+    }
 }
 
 impl<S: Write> Conn<S> {
@@ -540,7 +571,17 @@ struct LdpDaemon {
     udp_rx_v6: Option<UdpSocket>,
     listener: TcpListener,
     interfaces: Vec<LdpInterface>,
-    conns: HashMap<u64, Conn>,
+    /// Live session transports. The stream is the mio-registered
+    /// socket: reads and writes both go through it (non-blocking;
+    /// a full send buffer parks the tail in the queue and adds
+    /// WRITABLE interest).
+    conns: HashMap<u64, Conn<MioTcpStream>>,
+    /// Engine connection id → mio token index. The reverse map is
+    /// [`Self::conn_slots`] (a retired slot carries `None`).
+    conn_tokens: HashMap<u64, usize>,
+    /// Token index → engine connection id; `None` for a retired
+    /// slot. Indices are append-only (see [`CONN_TOKEN_BASE`]).
+    conn_slots: Vec<Option<u64>>,
     next_conn: u64,
     /// The configured local bindings (the LIB half the daemon
     /// advertises downstream-unsolicited), keyed by FEC for O(log n)
@@ -620,6 +661,10 @@ struct LdpDaemon {
     dial_results: mpsc::Receiver<(LdpId, SocketAddr, std::io::Result<TcpStream>)>,
     /// The dial-result sender the helper threads hold.
     dial_tx: mpsc::Sender<(LdpId, SocketAddr, std::io::Result<TcpStream>)>,
+    /// The loop's waker. The dial threads wake the poll after handing
+    /// their result over, so a completed connect is adopted at the
+    /// next head instead of at the next timer deadline.
+    waker: Arc<Waker>,
 }
 
 /// Entry point from `daemon.rs`.
@@ -1087,6 +1132,40 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
     // The dial channel: helper threads hand completed active opens
     // back to the engine loop (drained once per pump iteration).
     let (dial_tx, dial_results) = mpsc::channel();
+
+    // ---- The event loop's poll (the ROADMAP async-I/O conversion). ----
+    //
+    // One `mio::Poll` drives every transport surface: both UDP
+    // discovery sockets, the TCP listener and every session stream
+    // registered readable (writable only while a partial write is
+    // parked). The poll timeout is the earliest timer deadline — the
+    // engine's own timers plus the per-interface link-Hello cadence —
+    // so an idle daemon sleeps in one `poll` until a datagram, a
+    // connection or a timer is due instead of waking ten times a
+    // second on the old 100 ms cadence. Created here so the daemon
+    // state below can hold the dial threads' waker.
+    let mut poll = match Poll::new() {
+        Ok(p) => p,
+        Err(e) => {
+            log_error!(Component::Ldp, "mio::Poll::new: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let registry = match poll.registry().try_clone() {
+        Ok(r) => r,
+        Err(e) => {
+            log_error!(Component::Ldp, "mio registry clone: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let waker = match Waker::new(&registry, Token(WAKER_TOKEN)) {
+        Ok(w) => Arc::new(w),
+        Err(e) => {
+            log_error!(Component::Ldp, "mio::Waker::new: {e}");
+            return ExitCode::from(1);
+        }
+    };
+
     let mut daemon = LdpDaemon {
         engine,
         udp_tx,
@@ -1096,6 +1175,8 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
         listener,
         interfaces,
         conns: HashMap::new(),
+        conn_tokens: HashMap::new(),
+        conn_slots: Vec::new(),
         next_conn: 1,
         binds,
         pending_rebinds,
@@ -1106,6 +1187,7 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
         dialing: BTreeSet::new(),
         dial_results,
         dial_tx,
+        waker: Arc::clone(&waker),
         #[cfg(target_os = "linux")]
         mpls,
         #[cfg(target_os = "linux")]
@@ -1130,7 +1212,55 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
         }
     }
 
+    // Readiness registration runs on clones of the receive endpoints;
+    // the send paths keep their socket2 sockets untouched (the Babel
+    // loop's arrangement — an event on the clone is an event on the
+    // socket the loop drains).
+    if let Ok(dup) = daemon.udp_rx.try_clone() {
+        let mut mio_udp = mio::net::UdpSocket::from_std(dup);
+        if let Err(e) = registry.register(&mut mio_udp, Token(UDP_V4_TOKEN), Interest::READABLE) {
+            log_error!(Component::Ldp, "mio register (udp v4): {e}");
+        }
+    }
+    if let Some(rx_v6) = daemon.udp_rx_v6.as_ref() {
+        if let Ok(dup) = rx_v6.try_clone() {
+            let mut mio_udp = mio::net::UdpSocket::from_std(dup);
+            if let Err(e) = registry.register(&mut mio_udp, Token(UDP_V6_TOKEN), Interest::READABLE)
+            {
+                log_error!(Component::Ldp, "mio register (udp v6): {e}");
+            }
+        }
+    }
+    if let Ok(dup) = daemon.listener.try_clone() {
+        let mut mio_listener = mio::net::TcpListener::from_std(dup);
+        if let Err(e) =
+            registry.register(&mut mio_listener, Token(LISTENER_TOKEN), Interest::READABLE)
+        {
+            log_error!(Component::Ldp, "mio register (listener): {e}");
+        }
+    }
+
     // ---- Main loop. ----
+    //
+    // Signal latency: the loop sleeps until a deadline, so the signal
+    // handler's flag needs a prod. This watcher thread peeks (never
+    // takes — `dispatch_signals` owns the consume) at the cadence
+    // every other daemon surface offers and wakes the poll, which
+    // dispatches and acts at its head.
+    {
+        let running = Arc::clone(&running);
+        let waker = Arc::clone(&waker);
+        let _ = std::thread::Builder::new()
+            .name("lr-ldp-waker".into())
+            .spawn(move || {
+                while running.load(Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_millis(100));
+                    if !running.load(Ordering::Relaxed) || crate::signal::peek_pending() {
+                        let _ = waker.wake();
+                    }
+                }
+            });
+    }
     let start = std::time::Instant::now();
     log_info!(
         Component::Ldp,
@@ -1145,21 +1275,72 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
             "off"
         }
     );
+    let mut events = Events::with_capacity(256);
     while running.load(Ordering::Relaxed) {
+        // Head of the loop: apply what arrived since the last pass
+        // (signals, reload ops, dial completions), originate the due
+        // link Hellos, service the engine's timers and push every
+        // queued byte out.
         crate::dispatch_signals(&runtime);
         if !running.load(Ordering::Relaxed) {
             break;
         }
         let now_ms = start.elapsed().as_millis() as u64;
         let now = Instant::from_millis(now_ms);
-        daemon.pump(now_ms, now);
-        std::thread::sleep(Duration::from_millis(LOOP_INTERVAL_MS));
+        daemon.pump(now_ms, now, &registry);
+        // Sleep until the earliest deadline or the next event.
+        let now_ms = start.elapsed().as_millis() as u64;
+        let timeout = daemon.poll_timeout(now_ms);
+        events.clear();
+        if let Err(e) = poll.poll(&mut events, Some(timeout)) {
+            log_warn!(Component::Ldp, "mio poll: {e}");
+        }
+        if !running.load(Ordering::Relaxed) {
+            break;
+        }
+        // The event burst: each readable socket is drained exactly
+        // (level-triggered registration re-reports what lands between
+        // the drain and the next poll); a writable event flushes the
+        // parked queue of a stalled send. The loop then returns to the
+        // head, which services the timers the input armed and flushes
+        // the output it produced.
+        let now_ms = start.elapsed().as_millis() as u64;
+        let now = Instant::from_millis(now_ms);
+        for event in events.iter() {
+            let token = event.token().0;
+            if token == WAKER_TOKEN {
+                // Signals or a dial completion; the head handles both.
+                continue;
+            }
+            if token == UDP_V4_TOKEN {
+                daemon.drain_udp_v4(now);
+            } else if token == UDP_V6_TOKEN {
+                daemon.drain_udp_v6(now);
+            } else if token == LISTENER_TOKEN {
+                daemon.accept_ready(&registry);
+            } else if let Some(idx) = token.checked_sub(CONN_TOKEN_BASE) {
+                daemon.conn_ready(
+                    idx,
+                    now,
+                    event.is_readable(),
+                    event.is_writable(),
+                    &registry,
+                );
+            }
+        }
+        if !events.is_empty() {
+            let now_ms = start.elapsed().as_millis() as u64;
+            let now = Instant::from_millis(now_ms);
+            daemon.handle_events(now, &registry);
+            daemon.flush_tcp(now, &registry);
+            daemon.flush_udp();
+        }
     }
 
     // Graceful shutdown: targeted Shutdown to every live session, then
     // deliver the queued bytes before the sockets go away.
     let now = Instant::from_millis(start.elapsed().as_millis() as u64);
-    daemon.shutdown(now);
+    daemon.shutdown(now, &registry);
     log_info!(Component::Daemon, "ldp shutdown complete");
     ExitCode::SUCCESS
 }
@@ -1288,26 +1469,78 @@ fn bind_ldp_udp_v6(
     Ok((Some(sock), Some(rx)))
 }
 
+/// The pure half of [`LdpDaemon::poll_timeout`]: the earliest of the
+/// one-second cap, the engine's next timer (reported as milliseconds
+/// from `now_ms`) and every interface's next link-Hello due time
+/// (v4 always; v6 on the interfaces the daemon originates v6 Hellos
+/// on). A deadline already elapsed yields 0 — the loop polls again
+/// immediately and services it at the head.
+fn ldp_poll_timeout(
+    engine_next_ms: Option<u64>,
+    link_interval_ms: u64,
+    ifaces: &[LdpInterface],
+    v6_hellos: bool,
+    now_ms: u64,
+) -> Duration {
+    let mut next = now_ms.saturating_add(POLL_CAP_MS);
+    if let Some(ms) = engine_next_ms {
+        next = next.min(now_ms.saturating_add(ms));
+    }
+    for iface in ifaces {
+        next = next.min(iface.last_hello_ms.saturating_add(link_interval_ms));
+        if v6_hellos && !iface.v6_addrs.is_empty() && iface.ifindex != 0 {
+            next = next.min(iface.last_v6_hello_ms.saturating_add(link_interval_ms));
+        }
+    }
+    Duration::from_millis(next.saturating_sub(now_ms))
+}
+
 impl LdpDaemon {
-    /// One main-loop pass: receive, originate, tick, log, transmit.
-    fn pump(&mut self, now_ms: u64, now: Instant) {
+    /// One head-of-loop pass: apply what arrived since the last pass
+    /// (reload ops, dial completions), originate the due link Hellos,
+    /// service the engine's timers, surface its events and push every
+    /// queued byte out. The receive side is event-driven — the loop's
+    /// poll burst drains the sockets that reported readiness and then
+    /// returns here, so the timers the input armed and the output it
+    /// produced are serviced without a sleep in between.
+    fn pump(&mut self, now_ms: u64, now: Instant, registry: &Registry) {
         // SIGHUP-driven reload: dispatch_signals already ran the
         // reload closure (which pushed [`RebindOp`]s to the queue)
         // before pump() was called. Drain the queue first so the
         // engine + kernel mirror reflect the freshly-reloaded binds
-        // before any packet pump iteration processes them — a
-        // session that comes up in `handle_events` below sees the
-        // new binds, not the stale ones, and a withdrawal that fires
-        // against an old label matches the engine's current state.
+        // before any packet processing sees them — a session that
+        // comes up in `handle_events` below sees the new binds, not
+        // the stale ones, and a withdrawal that fires against an old
+        // label matches the engine's current state.
         self.drain_rebinds();
-        self.drain_dials(now);
-        self.pump_udp(now);
-        self.pump_tcp(now);
+        self.drain_dials(now, registry);
         self.pump_link_hellos(now_ms);
         self.engine.tick(now);
-        self.handle_events(now);
-        self.flush_tcp(now);
+        self.handle_events(now, registry);
+        self.flush_tcp(now, registry);
         self.flush_udp();
+    }
+
+    /// The earliest deadline the loop must wake for, from `now_ms`:
+    /// the engine's own timer set plus the per-interface link-Hello
+    /// cadence the daemon originates (the engine schedules only the
+    /// targeted Hellos). Capped at [`POLL_CAP_MS`] so a quiet daemon
+    /// still re-checks the world once a second — the wall-clock guard
+    /// against a lost deadline.
+    fn poll_timeout(&self, now_ms: u64) -> Duration {
+        let hold_secs = match self.engine.config().link_hello_hold {
+            0 => lr_ldp::DEFAULT_LINK_HELLO_HOLD,
+            h => h,
+        };
+        let interval = (u64::from(hold_secs) * 1000 / 3).max(1);
+        let has_v6 = self.udp_tx_v6.is_some() && self.engine.config().transport_addr_v6.is_some();
+        ldp_poll_timeout(
+            self.engine.next_timer_ms(Instant::from_millis(now_ms)),
+            interval,
+            &self.interfaces,
+            has_v6,
+            now_ms,
+        )
     }
 
     /// Drain [`Self::pending_rebinds`] and apply each [`RebindOp`]
@@ -1385,15 +1618,11 @@ impl LdpDaemon {
         // `current_binds` and we applied the diff.
     }
 
-    /// Feed every pending UDP datagram into the engine (both address
-    /// families). IPv6 datagrams arrive with their hop limit and get
-    /// the RFC 7552 §5.1 GTSM check: a link Hello (link-local source —
-    /// §5.2 reserves link-local for link discovery) MUST carry hop
-    /// limit 255 and is dropped otherwise. The hop limit is only
-    /// known where the kernel exposes it (Linux); the portable
-    /// fallback reports `None` and the check degrades to the
-    /// source-address rules.
-    fn pump_udp(&mut self, now: Instant) {
+    /// Feed every pending IPv4 UDP datagram into the engine. The
+    /// socket reported readable; the drain loop stops at the first
+    /// WouldBlock (the level-triggered registration re-reports
+    /// anything that lands between the drain and the next poll).
+    fn drain_udp_v4(&mut self, now: Instant) {
         let mut buf = [0u8; 65535];
         loop {
             match self.udp_rx.recv_from(&mut buf) {
@@ -1411,6 +1640,16 @@ impl LdpDaemon {
                 }
             }
         }
+    }
+
+    /// The IPv6 twin, with the RFC 7552 §5.1 GTSM check: a link Hello
+    /// (link-local source — §5.2 reserves link-local for link
+    /// discovery) MUST carry hop limit 255 and is dropped otherwise.
+    /// The hop limit is only known where the kernel exposes it
+    /// (Linux); the portable fallback reports `None` and the check
+    /// degrades to the source-address rules.
+    fn drain_udp_v6(&mut self, now: Instant) {
+        let mut buf = [0u8; 65535];
         let Some(rx_v6) = self.udp_rx_v6.as_ref() else {
             return;
         };
@@ -1451,8 +1690,12 @@ impl LdpDaemon {
         }
     }
 
-    /// Accept passive connections, read active ones, detect closures.
-    fn pump_tcp(&mut self, now: Instant) {
+    /// Accept every passive connection the listener has queued. The
+    /// socket reported readable; the drain loop stops at the first
+    /// WouldBlock. Each accepted stream is registered readable under
+    /// its own token before the engine learns of it, so the first
+    /// bytes the peer sends cannot race the registration.
+    fn accept_ready(&mut self, registry: &Registry) {
         while let Ok((stream, peer)) = self.listener.accept() {
             log_info!(Component::Ldp, "accepted connection from {}", peer);
             let _ = stream.set_nonblocking(true);
@@ -1478,7 +1721,9 @@ impl LdpDaemon {
                     .unwrap_or(IpAddr::V4([0, 0, 0, 0]));
                 let conn = self.next_conn;
                 self.next_conn += 1;
-                self.conns.insert(conn, Conn::new(s));
+                self.conns
+                    .insert(conn, Conn::new(MioTcpStream::from_std(s)));
+                self.register_conn(conn, registry);
                 self.engine.on_accepted(conn, local);
                 continue;
             }
@@ -1494,44 +1739,127 @@ impl LdpDaemon {
                 .unwrap_or(IpAddr::V4([0, 0, 0, 0]));
             let conn = self.next_conn;
             self.next_conn += 1;
-            self.conns.insert(conn, Conn::new(stream));
+            self.conns
+                .insert(conn, Conn::new(MioTcpStream::from_std(stream)));
+            self.register_conn(conn, registry);
             self.engine.on_accepted(conn, local);
         }
-        let conns: Vec<u64> = self.conns.keys().copied().collect();
-        // One buffer for the whole sweep: the read scratch space does
-        // not belong to any connection, and a 64 KiB zeroed buffer per
-        // connection per pump iteration is pure overhead.
-        let mut buf = [0u8; 65535];
-        for conn in conns {
-            let mut dead = false;
-            if let Some(c) = self.conns.get_mut(&conn) {
-                loop {
-                    match c.stream.read(&mut buf) {
-                        Ok(0) => {
-                            dead = true;
-                            break;
-                        }
-                        Ok(n) => self.engine.feed_tcp(now, conn, &buf[..n]),
-                        Err(e)
-                            if e.kind() == std::io::ErrorKind::WouldBlock
-                                || e.kind() == std::io::ErrorKind::Interrupted =>
-                        {
-                            break
-                        }
-                        Err(_) => {
-                            dead = true;
-                            break;
-                        }
+    }
+
+    /// One readiness event on a session stream: a readable event
+    /// drains the receive queue into the engine (EOF and a hard read
+    /// error end the connection); a writable event pushes the parked
+    /// queue of a previously stalled send. A hard write error ends
+    /// the connection the same way — the FSM and the kernel mirror
+    /// unwind through the normal `SessionDown` path.
+    fn conn_ready(
+        &mut self,
+        idx: usize,
+        now: Instant,
+        readable: bool,
+        writable: bool,
+        registry: &Registry,
+    ) {
+        let Some(conn) = self.conn_slots.get(idx).copied().flatten() else {
+            // A retired slot: the connection was torn down between
+            // the event being queued and this pass. mio stops a
+            // deregistered fd's events after the deregister, so this
+            // window is one iteration wide at most.
+            return;
+        };
+        let Some(c) = self.conns.get_mut(&conn) else {
+            return;
+        };
+        let mut dead = false;
+        if readable {
+            let mut buf = [0u8; 65535];
+            loop {
+                match c.stream.read(&mut buf) {
+                    Ok(0) => {
+                        dead = true;
+                        break;
+                    }
+                    Ok(n) => self.engine.feed_tcp(now, conn, &buf[..n]),
+                    Err(e)
+                        if e.kind() == std::io::ErrorKind::WouldBlock
+                            || e.kind() == std::io::ErrorKind::Interrupted =>
+                    {
+                        break
+                    }
+                    Err(_) => {
+                        dead = true;
+                        break;
                     }
                 }
             }
-            if dead {
-                if let Some(c) = self.conns.remove(&conn) {
-                    let _ = c.stream.shutdown(std::net::Shutdown::Both);
-                }
-                self.engine.on_closed(now, conn);
+        }
+        if writable && !dead && c.flush().is_err() {
+            dead = true;
+        }
+        if dead {
+            self.close_conn(now, conn, registry);
+        } else {
+            self.arm_conn(conn, registry);
+        }
+    }
+
+    /// Register a fresh connection's stream readable under a new
+    /// token (append-only slot table — see [`CONN_TOKEN_BASE`]).
+    fn register_conn(&mut self, conn: u64, registry: &Registry) {
+        let idx = self.conn_slots.len();
+        self.conn_slots.push(Some(conn));
+        self.conn_tokens.insert(conn, idx);
+        if let Some(c) = self.conns.get_mut(&conn) {
+            let _ = registry.register(
+                &mut c.stream,
+                Token(CONN_TOKEN_BASE + idx),
+                Interest::READABLE,
+            );
+        }
+    }
+
+    /// Re-arm a connection's interest after a flush pass: a parked
+    /// queue needs WRITABLE (the send event flushes it); a drained
+    /// queue drops it. Reregistering with the same interest is a
+    /// no-op at the epoll level, so the call is unconditional — the
+    /// same posture the BGP reactor's flush path takes.
+    fn arm_conn(&mut self, conn: u64, registry: &Registry) {
+        let Some(idx) = self.conn_tokens.get(&conn).copied() else {
+            return;
+        };
+        let Some(c) = self.conns.get_mut(&conn) else {
+            return;
+        };
+        let interest = if c.queued() > 0 {
+            Interest::READABLE | Interest::WRITABLE
+        } else {
+            Interest::READABLE
+        };
+        let _ = registry.reregister(&mut c.stream, Token(CONN_TOKEN_BASE + idx), interest);
+    }
+
+    /// Tear a connection's socket down: retire its token, deregister
+    /// the stream, shut it down and drop it. No engine call — the
+    /// callers decide whether the engine learns (`close_conn`) or
+    /// already knows (the `CloseConnection` event it emitted itself).
+    fn drop_conn_socket(&mut self, conn: u64, registry: &Registry) {
+        if let Some(idx) = self.conn_tokens.remove(&conn) {
+            if let Some(slot) = self.conn_slots.get_mut(idx) {
+                *slot = None;
             }
         }
+        if let Some(mut c) = self.conns.remove(&conn) {
+            let _ = registry.deregister(&mut c.stream);
+            let stream = std::net::TcpStream::from(c.into_stream());
+            let _ = stream.shutdown(std::net::Shutdown::Both);
+        }
+    }
+
+    /// End a connection from the transport side: socket teardown plus
+    /// the `on_closed` the engine needs to unwind its session state.
+    fn close_conn(&mut self, now: Instant, conn: u64, registry: &Registry) {
+        self.drop_conn_socket(conn, registry);
+        self.engine.on_closed(now, conn);
     }
 
     /// Originate link Hellos on every interface whose hold-time third
@@ -1625,7 +1953,7 @@ impl LdpDaemon {
     /// Surface engine events: log, track counters, drive the transport
     /// (active connects on EstablishTransport; re-advertise bindings on
     /// SessionUp) and the shutdown path.
-    fn handle_events(&mut self, now: Instant) {
+    fn handle_events(&mut self, now: Instant, registry: &Registry) {
         let events = self.engine.take_events();
         for ev in events {
             match ev {
@@ -1757,11 +2085,9 @@ impl LdpDaemon {
                     // RFC 5036 §3.5.1.2.7) before the FIN. The queue may
                     // be parked behind a full send buffer, so the final
                     // step drains it blocking with a bounded timeout.
-                    self.flush_tcp(now);
-                    self.flush_conn_blocking(conn);
-                    if let Some(c) = self.conns.remove(&conn) {
-                        let _ = c.stream.shutdown(std::net::Shutdown::Both);
-                    }
+                    self.flush_tcp(now, registry);
+                    self.flush_conn_blocking(conn, registry);
+                    self.drop_conn_socket(conn, registry);
                 }
                 EngineEvent::MappingLearned {
                     peer_id,
@@ -1959,12 +2285,13 @@ impl LdpDaemon {
     /// Active role: open the TCP session transport to the peer's
     /// advertised transport address (§2.5.2). The blocking connect
     /// runs on a helper thread (`lr-ldp-dial`) — the 5 s connect
-    /// timeout must not stall the engine loop, which serves every
-    /// other peer's Hellos and keepalives on the same 100 ms pass. A
-    /// duplicate request for a peer already dialing is ignored (the
-    /// in-flight dial drives the next state either way); a failed
-    /// dial returns the peer to the engine so the next Hello
-    /// retries.
+    /// timeout must not stall the event loop, which serves every
+    /// other peer's Hellos and keepalives on the same poll. The
+    /// helper wakes the poll once the result is queued, so the
+    /// adoption at the loop's head is immediate. A duplicate request
+    /// for a peer already dialing is ignored (the in-flight dial
+    /// drives the next state either way); a failed dial returns the
+    /// peer to the engine so the next Hello retries.
     fn spawn_dial(&mut self, peer_id: LdpId, transport_addr: IpAddr) {
         if !self.dialing.insert(peer_id) {
             return;
@@ -1977,6 +2304,7 @@ impl LdpDaemon {
             .unwrap_or(self.port);
         let addr = std::net::SocketAddr::from((std_addr, port));
         let tx = self.dial_tx.clone();
+        let waker = Arc::clone(&self.waker);
         std::thread::Builder::new()
             .name("lr-ldp-dial".to_string())
             .spawn(move || {
@@ -1985,6 +2313,10 @@ impl LdpDaemon {
                 // daemon) is gone; dropping the socket closes the
                 // fresh connection, which is the only correct end.
                 let _ = tx.send((peer_id, addr, result));
+                // Hand the loop the result without waiting out its
+                // poll timeout — the session bring-up (or the retry)
+                // continues at the next head.
+                let _ = waker.wake();
             })
             .map(|_| ())
             .unwrap_or_else(|e| {
@@ -2002,7 +2334,14 @@ impl LdpDaemon {
 
     /// Adopt a dial the helper thread completed: hand the stream to
     /// the engine exactly as the synchronous path did.
-    fn finish_dial(&mut self, now: Instant, peer_id: LdpId, addr: SocketAddr, stream: TcpStream) {
+    fn finish_dial(
+        &mut self,
+        now: Instant,
+        peer_id: LdpId,
+        addr: SocketAddr,
+        stream: TcpStream,
+        registry: &Registry,
+    ) {
         let _ = stream.set_nonblocking(true);
         // RFC 7552 §9: an active IPv6 session connect sends with the
         // GTSM hop limit (the SYN must pass the peer's receive-side
@@ -2018,7 +2357,9 @@ impl LdpDaemon {
         let _ = stream.set_nonblocking(true);
         let conn = self.next_conn;
         self.next_conn += 1;
-        self.conns.insert(conn, Conn::new(stream));
+        self.conns
+            .insert(conn, Conn::new(MioTcpStream::from_std(stream)));
+        self.register_conn(conn, registry);
         self.engine.on_connected(now, conn, peer_id);
         log_info!(
             Component::Ldp,
@@ -2028,14 +2369,16 @@ impl LdpDaemon {
         );
     }
 
-    /// Drain the dial-result channel: one completed active open per
-    /// iteration (success adopts the stream, failure returns the
-    /// peer to the engine for the next Hello's retry).
-    fn drain_dials(&mut self, now: Instant) {
+    /// Drain the dial-result channel: every completed active open the
+    /// helper threads handed back since the last pass (success adopts
+    /// the stream, failure returns the peer to the engine for the next
+    /// Hello's retry). The dial threads wake the poll after their
+    /// send, so the head runs promptly instead of at the next timer.
+    fn drain_dials(&mut self, now: Instant, registry: &Registry) {
         while let Ok((peer_id, addr, result)) = self.dial_results.try_recv() {
             self.dialing.remove(&peer_id);
             match result {
-                Ok(stream) => self.finish_dial(now, peer_id, addr, stream),
+                Ok(stream) => self.finish_dial(now, peer_id, addr, stream, registry),
                 Err(e) => {
                     log_error!(
                         Component::Ldp,
@@ -2053,17 +2396,18 @@ impl LdpDaemon {
     /// queue into its socket.
     ///
     /// Queuing and flushing are separate steps: a write that fills the
-    /// send buffer leaves the unsent tail parked in [`Conn::pending`],
-    /// and the next pump retries it. Writing the drain straight to the
-    /// socket (`write_all` on a non-blocking stream) tore a PDU at the
-    /// would-block point and discarded the rest, which RFC 5036 §1.2
-    /// forbids — the peer cannot resynchronise a torn PDU.
+    /// send buffer leaves the unsent tail parked in [`Conn::pending`]
+    /// under WRITABLE interest, and the socket's send event flushes it.
+    /// Writing the drain straight to the socket (`write_all` on a
+    /// non-blocking stream) tore a PDU at the would-block point and
+    /// discarded the rest, which RFC 5036 §1.2 forbids — the peer
+    /// cannot resynchronise a torn PDU.
     ///
     /// A hard write error means the transport is gone; the connection is
     /// dropped and the engine told, so the session FSM and the kernel
     /// mirror unwind through the normal `SessionDown` path instead of
     /// waiting for a read that may never report the closure.
-    fn flush_tcp(&mut self, now: Instant) {
+    fn flush_tcp(&mut self, now: Instant, registry: &Registry) {
         for (conn, bytes) in self.engine.drain_tcp_all() {
             if let Some(c) = self.conns.get_mut(&conn) {
                 c.enqueue(&bytes);
@@ -2076,10 +2420,9 @@ impl LdpDaemon {
                 None => false,
             };
             if failed {
-                if let Some(c) = self.conns.remove(&conn) {
-                    let _ = c.stream.shutdown(std::net::Shutdown::Both);
-                }
-                self.engine.on_closed(now, conn);
+                self.close_conn(now, conn, registry);
+            } else {
+                self.arm_conn(conn, registry);
             }
         }
     }
@@ -2093,23 +2436,43 @@ impl LdpDaemon {
     /// deliberately rather than by failure. Switching each socket to
     /// blocking with a bounded write timeout delivers the queue, and a
     /// peer that stopped reading cannot stall exit past that bound.
-    fn flush_tcp_blocking(&mut self) {
+    fn flush_tcp_blocking(&mut self, registry: &Registry) {
         let conns: Vec<u64> = self.conns.keys().copied().collect();
         for conn in conns {
-            self.flush_conn_blocking(conn);
+            self.flush_conn_blocking(conn, registry);
         }
     }
 
     /// Blocking drain of one connection's queue, bounded by
-    /// [`FINAL_FLUSH_WRITE_TIMEOUT`].
-    fn flush_conn_blocking(&mut self, conn: u64) {
-        let Some(c) = self.conns.get_mut(&conn) else {
-            return;
+    /// [`FINAL_FLUSH_WRITE_TIMEOUT`]. A connection with nothing parked
+    /// keeps its registration (the caller decides its fate); one with
+    /// bytes to deliver is taken out whole — the std socket the
+    /// blocking flush needs and the mio registration are the same fd,
+    /// and only one side may own it.
+    fn flush_conn_blocking(&mut self, conn: u64, registry: &Registry) {
+        let queued = match self.conns.get(&conn) {
+            Some(c) => c.queued(),
+            None => return,
         };
-        if c.queued() == 0 {
+        if queued == 0 {
             return;
         }
-        if let Err(e) = c.stream.set_nonblocking(false) {
+        let Some(mut c) = self.conns.remove(&conn) else {
+            return;
+        };
+        if let Some(idx) = self.conn_tokens.remove(&conn) {
+            if let Some(slot) = self.conn_slots.get_mut(idx) {
+                *slot = None;
+            }
+        }
+        let _ = registry.deregister(&mut c.stream);
+        let Conn {
+            stream,
+            pending,
+            off,
+        } = c;
+        let stream = std::net::TcpStream::from(stream);
+        if let Err(e) = stream.set_nonblocking(false) {
             log_warn!(
                 Component::Ldp,
                 "ldp final flush: non-blocking switch: {}",
@@ -2117,14 +2480,21 @@ impl LdpDaemon {
             );
             return;
         }
-        if let Err(e) = c.stream.set_write_timeout(Some(FINAL_FLUSH_WRITE_TIMEOUT)) {
+        if let Err(e) = stream.set_write_timeout(Some(FINAL_FLUSH_WRITE_TIMEOUT)) {
             log_warn!(Component::Ldp, "ldp final flush: write timeout: {}", e);
         }
-        if let Err(e) = c.flush_blocking() {
+        // The blocking twin of the queued flush, on the std socket the
+        // timeout arms — the same `Conn` code path the unit tests pin.
+        let mut blocking = Conn {
+            stream,
+            pending,
+            off,
+        };
+        if let Err(e) = blocking.flush_blocking() {
             log_warn!(
                 Component::Ldp,
                 "ldp final flush left {} byte(s) queued: {}",
-                c.queued(),
+                blocking.queued(),
                 e
             );
         }
@@ -2146,7 +2516,7 @@ impl LdpDaemon {
     /// (§3.5.1.2.1.4), deliver the notifications, close the sockets,
     /// and undo the kernel mirror (the operator restarts into a clean
     /// dataplane instead of inheriting stale LSPs).
-    fn shutdown(&mut self, now: Instant) {
+    fn shutdown(&mut self, now: Instant, registry: &Registry) {
         let peers: Vec<LdpId> = std::mem::take(&mut self.peers_up).into_iter().collect();
         for peer in peers {
             self.engine.shutdown_peer(now, peer);
@@ -2154,8 +2524,15 @@ impl LdpDaemon {
         // Queue the Shutdown Notifications, try one non-blocking pass,
         // then give every parked queue a bounded blocking drain before
         // the sockets go away.
-        self.flush_tcp(now);
-        self.flush_tcp_blocking();
+        self.flush_tcp(now, registry);
+        self.flush_tcp_blocking(registry);
+        // Deregister what is left (the drained, parked-nothing
+        // connections) before the drop closes the fds — the same exit
+        // hygiene the BGP reactor's teardown runs.
+        let conns: Vec<u64> = self.conns.keys().copied().collect();
+        for conn in conns {
+            self.drop_conn_socket(conn, registry);
+        }
         self.conns.clear();
         #[cfg(target_os = "linux")]
         {

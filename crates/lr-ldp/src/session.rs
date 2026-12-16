@@ -33,7 +33,7 @@ use crate::message::{InitMsg, KeepAliveMsg, LdpMessage, NotificationMsg, RawMess
 use crate::pdu::{AdvertisementMode, LdpId, LDP_VERSION};
 use crate::tlv::{AddressList, SessionParams, Status, StatusCode};
 use alloc::vec::Vec;
-use lr_core::time::Instant;
+use lr_core::time::{Duration, Instant};
 
 /// The §2.5.4 session states.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -532,6 +532,42 @@ impl LdpSession {
                 }
             }
         }
+    }
+
+    /// Milliseconds from `now` until the earliest timer this session
+    /// services fires: the keepalive hold expiry (`last_rx` plus the
+    /// negotiated keepalive, §3.5.3) and the keepalive send cadence
+    /// (`last_tx` plus negotiated/3). `None` while the session is not
+    /// Operational — nothing ticks then. A value already elapsed is
+    /// reported as 0 (due now). The embedder's event loop sleeps until
+    /// this deadline instead of waking on a fixed cadence.
+    pub fn next_timer_ms(&self, now: Instant) -> Option<u64> {
+        if self.state != SessionState::Operational || self.down {
+            return None;
+        }
+        let mut next: Option<u64> = None;
+        let keepalive_ms = self
+            .negotiated
+            .map(|n| n.keepalive_time as u64 * 1000)
+            .unwrap_or(0);
+        if keepalive_ms > 0 {
+            if let Some(last) = self.last_rx {
+                let due = last
+                    .checked_add(Duration::from_millis(keepalive_ms))
+                    .map(|d| d.saturating_sub(now).as_millis())
+                    .unwrap_or(0);
+                next = Some(next.map_or(due, |n: u64| n.min(due)));
+            }
+        }
+        if self.keepalive_send_interval > 0 {
+            let due = self
+                .last_tx
+                .checked_add(Duration::from_millis(self.keepalive_send_interval))
+                .map(|d| d.saturating_sub(now).as_millis())
+                .unwrap_or(0);
+            next = Some(next.map_or(due, |n: u64| n.min(due)));
+        }
+        next
     }
 
     /// Drive the KeepAlive timer. Resets on any PDU receipt (§3.5.3)

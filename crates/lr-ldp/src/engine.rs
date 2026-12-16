@@ -1495,6 +1495,55 @@ impl LdpEngine {
     // Timers
     // ------------------------------------------------------------------
 
+    /// Milliseconds from `now` until the earliest timer the engine
+    /// services fires: discovery (adjacency expiry, the targeted
+    /// Hello cadence), the per-session keepalives, the §2.5.3
+    /// establishment windows, the awaiting-init closes and the
+    /// RFC 3478 reconnect/recovery deadlines. An accepted connection
+    /// not yet stamped is due immediately (the next tick stamps it).
+    /// `None` when nothing is scheduled; a value already elapsed is
+    /// reported as 0. The daemon's event loop sleeps until this
+    /// deadline instead of waking on a fixed cadence.
+    pub fn next_timer_ms(&self, now: Instant) -> Option<u64> {
+        let mut next: Option<u64> = self.discovery.next_timer_ms(now);
+        let fold = |due: u64, next: &mut Option<u64>| {
+            *next = Some(next.map_or(due, |n: u64| n.min(due)));
+        };
+        for st in self.sessions.values() {
+            if !st.session.is_operational() {
+                // The §2.5.3 establishment window anchor.
+                fold(
+                    st.since
+                        .checked_add(ESTABLISHMENT_TIMEOUT)
+                        .map(|d| d.saturating_sub(now).as_millis())
+                        .unwrap_or(0),
+                    &mut next,
+                );
+            }
+            if let Some(due) = st.session.next_timer_ms(now) {
+                fold(due, &mut next);
+            }
+        }
+        for (_, _, stamped) in self.awaiting_init.values() {
+            let due = match stamped {
+                // Not yet stamped: the next tick stamps it.
+                None => 0,
+                Some(t) => t
+                    .checked_add(ESTABLISHMENT_TIMEOUT)
+                    .map(|d| d.saturating_sub(now).as_millis())
+                    .unwrap_or(0),
+            };
+            fold(due, &mut next);
+        }
+        for st in self.gr_stale.values() {
+            fold(st.deadline.saturating_sub(now).as_millis(), &mut next);
+        }
+        for st in self.gr_recovering.values() {
+            fold(st.deadline.saturating_sub(now).as_millis(), &mut next);
+        }
+        next
+    }
+
     pub fn tick(&mut self, now: Instant) {
         // RFC 3478: reconnect/recovery window expiry.
         self.gr_tick(now);
@@ -2724,5 +2773,93 @@ mod tests {
         assert_eq!(rest.len(), 1);
         // And the queue is empty afterwards.
         assert!(engine.take_events().is_empty());
+    }
+
+    /// A quiet engine reports the targeted-Hello cadence as its
+    /// earliest deadline: a configured target starts unstamped, so
+    /// the first tick is due immediately, and after that tick the
+    /// next deadline is one cadence (hold/3) out.
+    #[test]
+    fn next_timer_ms_tracks_the_targeted_hello_cadence() {
+        let local = LdpId::new([5, 5, 5, 5], 0);
+        let mut cfg = LdpEngineConfig::new(local, IpAddr::V4([10, 0, 0, 5]));
+        cfg.targeted_hello_hold = 9; // cadence = 3000 ms
+        cfg.targeted_peers = alloc::vec::Vec::from([IpAddr::V4([10, 0, 0, 6])]);
+        let mut engine = LdpEngine::new(cfg);
+
+        // The unstamped target is due now.
+        assert_eq!(engine.next_timer_ms(Instant::from_millis(0)), Some(0));
+
+        // The tick originates the Hello and stamps the target: the
+        // next deadline is the full cadence away (minus elapsed time).
+        engine.tick(Instant::from_millis(0));
+        let _ = engine.drain_udp();
+        assert_eq!(engine.next_timer_ms(Instant::from_millis(0)), Some(3000));
+        assert_eq!(engine.next_timer_ms(Instant::from_millis(1000)), Some(2000));
+
+        // No targets and no adjacencies: nothing is scheduled.
+        let mut plain = LdpEngineConfig::new(local, IpAddr::V4([10, 0, 0, 5]));
+        plain.targeted_hello_hold = 9;
+        let quiet = LdpEngine::new(plain);
+        assert_eq!(quiet.next_timer_ms(Instant::from_millis(0)), None);
+    }
+
+    /// An adjacency's hold-time expiry is part of the deadline set:
+    /// a peer whose Hellos stop must expire exactly at `last_seen`
+    /// plus the negotiated hold time (§3.5.2.1), so the event loop
+    /// wakes for it instead of waiting out its sleep cap.
+    #[test]
+    fn next_timer_ms_tracks_adjacency_expiry() {
+        use crate::message::HelloMsg;
+        use crate::tlv::HelloParams;
+
+        let local = LdpId::new([5, 5, 5, 5], 0);
+        let mut cfg = LdpEngineConfig::new(local, IpAddr::V4([10, 0, 0, 5]));
+        cfg.targeted_hello_hold = 9;
+        cfg.link_hello_hold = 15;
+        cfg.targeted_peers = alloc::vec::Vec::from([IpAddr::V4([10, 0, 0, 7])]);
+        let mut engine = LdpEngine::new(cfg);
+
+        // A link Hello from a peer at t=1000 negotiating a 6 s hold.
+        let hello = LdpMessage::Hello(HelloMsg {
+            message_id: 1,
+            params: HelloParams {
+                targeted: false,
+                request_targeted: false,
+                hold_time: 6,
+            },
+            transport_addr: None,
+            transport_addr_v6: None,
+            config_seq: None,
+            dual_stack: None,
+            unknown_tlvs: alloc::vec::Vec::new(),
+        });
+        let peer = LdpId::new([6, 6, 6, 6], 0);
+        let pdu = LdpPdu {
+            version: 1,
+            sender: peer,
+            messages: alloc::vec::Vec::from([hello]),
+        };
+        let mut buf = alloc::vec![0u8; 4096];
+        let written = {
+            use lr_core::codec::Encoder;
+            let mut w = lr_core::buf::WriteBuf::new(&mut buf);
+            LdpCodec.encode(&pdu, &mut w).unwrap();
+            w.written().len()
+        };
+        buf.truncate(written);
+        engine.feed_udp(Instant::from_millis(1000), IpAddr::V4([10, 0, 0, 6]), &buf);
+        let _ = engine.take_events();
+
+        // The adjacency expires at 1000 + 6000; the targeted cadence
+        // (3000 ms, stamped at t=1000) dominates until its own next
+        // due time; from t=3500 the targeted Hello is 500 ms out and
+        // the adjacency 3500 ms.
+        engine.tick(Instant::from_millis(1000));
+        let _ = engine.drain_udp();
+        assert_eq!(engine.next_timer_ms(Instant::from_millis(1000)), Some(3000));
+        assert_eq!(engine.next_timer_ms(Instant::from_millis(3500)), Some(500));
+        // Elapsed past every deadline: due now.
+        assert_eq!(engine.next_timer_ms(Instant::from_millis(8000)), Some(0));
     }
 }

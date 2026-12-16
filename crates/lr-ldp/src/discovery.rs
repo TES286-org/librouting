@@ -353,6 +353,41 @@ impl LdpDiscovery {
         core::mem::take(&mut self.outgoing)
     }
 
+    /// Milliseconds from `now` until the earliest timer discovery
+    /// services fires: adjacency expiry (`last_seen` plus the
+    /// negotiated hold time, §3.5.2.1) and the targeted-Hello cadence
+    /// (hold/3 per target). A target never sent a Hello for is due
+    /// immediately. `None` when nothing is scheduled. A value already
+    /// elapsed is reported as 0. The embedder's event loop sleeps
+    /// until this deadline instead of waking on a fixed cadence.
+    pub fn next_timer_ms(&self, now: Instant) -> Option<u64> {
+        let mut next: Option<u64> = None;
+        for adj in &self.adjacencies {
+            let due = adj
+                .last_seen
+                .checked_add(adj.hold_time)
+                .map(|d| d.saturating_sub(now).as_millis())
+                .unwrap_or(0);
+            next = Some(next.map_or(due, |n: u64| n.min(due)));
+        }
+        let interval = Self::resolved_hold(DiscoveryKind::Targeted, self.cfg.targeted_hello_hold)
+            .as_millis()
+            / 3;
+        for (_, last) in &self.targeted_targets {
+            let due = match last {
+                // Never sent: due on the next tick (it stamps the
+                // entry and originates the first Hello).
+                None => 0,
+                Some(l) => l
+                    .checked_add(Duration::from_millis(interval))
+                    .map(|d| d.saturating_sub(now).as_millis())
+                    .unwrap_or(0),
+            };
+            next = Some(next.map_or(due, |n: u64| n.min(due)));
+        }
+        next
+    }
+
     /// Whether the local speaker runs dual-stack LDP (both transport
     /// addresses configured). Dual-stack LSRs carry the RFC 7552
     /// §6.1.1 Dual-Stack capability in every Hello.
