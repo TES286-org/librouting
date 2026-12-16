@@ -2,28 +2,39 @@
 //!
 //! OSPFv2 crypto auth ("AuType 2") appends an authentication trailer to
 //! every packet. The 64-bit `auth_data` field in the header carries the
-//! Key ID, the Auth Data Len and the cryptographic sequence number
-//! (RFC 2328 §D.3.1); the trailer carries the same three fields plus the
-//! MAC digest itself (RFC 5709 §3).
+//! reserved zeros, the Key ID, the Auth Data Len and the cryptographic
+//! sequence number (RFC 2328 §D.3, Figure 18); the trailer carries the
+//! MAC digest itself and nothing else (RFC 5709 §3.3 (4) — "the length
+//! of the Authentication Trailer is always identical to the message
+//! digest size").
 //!
 //! # Wire format
 //!
 //! ```text
 //!  OSPF header (24 bytes)
 //!    au_type = 2
-//!    auth_data = key_id(1) | auth_data_len(1) | crypto_seq(4) | 0(2)
+//!    auth_data (Figure 18):
+//!      +0  0                  (u16, reserved — must be zero)
+//!      +2  Key ID             (u8)
+//!      +3  Auth Data Len      (u8)  — the *digest length only* (20/32),
+//!                                      never the total trailer size
+//!      +4  Crypto Sequence    (u32, big-endian)
 //!  OSPF body
 //!  Authentication trailer (RFC 5709 §3, not counted in the OSPF length):
-//!    +0  Key ID            (u8)
-//!    +1  Auth Data Len     (u8)  — the *digest length only* (20/32),
-//!                                  never the total trailer size
-//!    +2  Crypto Sequence   (u32, big-endian)
-//!    +6  Digest            (variable, depends on algorithm)
+//!    +0  Digest            (variable, the algorithm's digest length)
 //! ```
 //!
+//! This is the field order FRR, BIRD and Wireshark all read: FRR's
+//! `struct ospf_header` (`ospfd/ospf_packet.h`) spells the union as
+//! `zero(2) | key_id | auth_data_len | crypt_seqnum`, BIRD's
+//! `ospf_pkt_finalize2` writes `auth->c32.{zero,keyid,len,csn}` in
+//! that order, and Wireshark dissects the Key ID at packet byte 18.
+//! The Key ID, Auth Data Len and Crypto Sequence Number live in the
+//! header only — the trailer after the body is the bare digest.
+//!
 //! RFC 5709 standardises two algorithms:
-//! - HMAC-SHA-1 (digest length 20 bytes, trailer length 26)
-//! - HMAC-SHA-256 (digest length 32 bytes, trailer length 38)
+//! - HMAC-SHA-1 (digest length 20 bytes)
+//! - HMAC-SHA-256 (digest length 32 bytes)
 //!
 //! # MAC computation (RFC 5709 §3.3)
 //!
@@ -54,9 +65,6 @@ use crate::packet::OspfHeader;
 pub const SHA1_DIGEST_LEN: usize = 20;
 /// HMAC-SHA-256 digest length (RFC 5709 §2.2).
 pub const SHA256_DIGEST_LEN: usize = 32;
-/// Trailer overhead beyond the digest: Key ID (1) + Auth Data Len (1) +
-/// Crypto Sequence Number (4).
-const TRAILER_OVERHEAD: usize = 6;
 
 /// The Apad value (RFC 5709 §3.3): `0x878FE1F3` repeated `L/4` times —
 /// always the same length as the digest. It fills the digest field of
@@ -86,10 +94,14 @@ impl CryptoAlgorithm {
         }
     }
 
-    /// The trailer length this algorithm produces: 6 bytes of overhead
-    /// plus the digest.
+    /// The trailer length this algorithm produces. RFC 5709 §3.3 (4):
+    /// "the length of the Authentication Trailer is always identical
+    /// to the message digest size" — the trailer is the bare digest,
+    /// because the Key ID, Auth Data Len and Crypto Sequence Number all
+    /// live in the OSPF header's auth_data field (RFC 2328 §D.3,
+    /// Figure 18).
     pub fn trailer_len(self) -> usize {
-        TRAILER_OVERHEAD + self.digest_len()
+        self.digest_len()
     }
 
     /// Hash `data` with the algorithm's raw hash (used to fold keys
@@ -197,30 +209,27 @@ impl CryptoAuth {
     ///
     /// `header_bytes` is the 24-byte OSPF header **as it will be
     /// transmitted** — the caller must have set `au_type = 2` and the
-    /// RFC 2328 §D.3.1 auth field (`key_id | auth_data_len |
-    /// crypto_seq`) so the MAC input matches what a peer sees;
-    /// `body_bytes` is the packet body.
+    /// RFC 2328 §D.3 (Figure 18) auth field (`0(2) | key_id |
+    /// auth_data_len | crypto_seq(4)`) so the MAC input matches what a
+    /// peer sees; `body_bytes` is the packet body.
     ///
-    /// The MAC is computed per RFC 5709 §3.3 over the header + body plus
-    /// the trailer with its digest field filled with Apad; the returned
-    /// trailer carries the real digest instead.
+    /// The MAC is computed per RFC 5709 §3.3 over the header + body
+    /// followed by the trailer's digest field filled with Apad; the
+    /// returned trailer is the real digest and nothing else (§3.3 (4)
+    /// — its length equals the digest size, because the Key ID, Auth
+    /// Data Len and Crypto Sequence Number already live in the
+    /// header's auth_data field).
     pub fn sign_trailer(&self, header_bytes: &[u8], body_bytes: &[u8]) -> Vec<u8> {
         let l = self.algorithm.digest_len();
-        let mut mac_input = Vec::with_capacity(header_bytes.len() + body_bytes.len() + 6 + l);
+        let mut mac_input = Vec::with_capacity(header_bytes.len() + body_bytes.len() + l);
         mac_input.extend_from_slice(header_bytes);
         mac_input.extend_from_slice(body_bytes);
-        mac_input.push(self.key_id);
-        mac_input.push(l as u8); // Auth Data Len = digest length only
-        mac_input.extend_from_slice(&self.crypto_seq.to_be_bytes());
+        // The trailer as transmitted: the digest field filled with
+        // Apad (RFC 5709 §3.3 (2) — the First-Hash covers "the OSPFv2
+        // Packet" including the Authentication Trailer containing the
+        // Apad value).
         mac_input.extend_from_slice(&apad(l));
-        let digest = self.compute_mac(&mac_input);
-
-        let mut trailer = Vec::with_capacity(TRAILER_OVERHEAD + digest.len());
-        trailer.push(self.key_id);
-        trailer.push(l as u8);
-        trailer.extend_from_slice(&self.crypto_seq.to_be_bytes());
-        trailer.extend_from_slice(&digest);
-        trailer
+        self.compute_mac(&mac_input)
     }
 
     /// Compute the RFC 5709 §3.3 MAC over the full MAC input (packet
@@ -250,7 +259,8 @@ impl CryptoAuth {
     /// keys the record by the sending neighbor.
     ///
     /// `packet` is the full OSPF packet (header + body, without the
-    /// trailer); `trailer` is the appended authentication trailer.
+    /// trailer); `trailer` is the appended authentication trailer (the
+    /// bare digest, RFC 5709 §3.3 (4)).
     pub fn verify(&mut self, packet: &[u8], trailer: &[u8]) -> bool {
         self.verify_from(packet, trailer, [0, 0, 0, 0])
     }
@@ -263,24 +273,33 @@ impl CryptoAuth {
     /// then authenticate every neighbor on a multi-access segment:
     /// neighbor A's sequence 100 no longer makes neighbor B's
     /// legitimate sequence 1 look like a replay.
+    ///
+    /// The Key ID, Auth Data Len and Crypto Sequence Number are read
+    /// from the header's `auth_data` field (RFC 2328 §D.3, Figure 18:
+    /// `0(2) | Key ID | Auth Data Len | Crypto Seq(4)`) — the trailer
+    /// after the body carries the digest only.
     pub fn verify_from(&mut self, packet: &[u8], trailer: &[u8], src: [u8; 4]) -> bool {
-        if trailer.len() < TRAILER_OVERHEAD {
+        if packet.len() < OspfHeader::LEN {
             return false;
         }
-        let key_id = trailer[0];
+        // RFC 2328 §D.5.3(1): locate the configured key by the Key ID
+        // the header carries (Figure 18: byte 2 of the auth_data field).
+        let key_id = packet[18];
         if key_id != self.key_id {
             return false;
         }
         // RFC 5709 §3.1: the Auth Data Len field is the digest length
         // only — never the total trailer size.
-        let auth_data_len = trailer[1] as usize;
+        let auth_data_len = packet[19] as usize;
         if auth_data_len != self.algorithm.digest_len() {
             return false;
         }
-        if trailer.len() != TRAILER_OVERHEAD + auth_data_len {
+        // RFC 5709 §3.3 (4): the trailer is the digest alone, so its
+        // length must equal the Auth Data Len the header names.
+        if trailer.len() != auth_data_len {
             return false;
         }
-        let peer_seq = u32::from_be_bytes([trailer[2], trailer[3], trailer[4], trailer[5]]);
+        let peer_seq = u32::from_be_bytes([packet[20], packet[21], packet[22], packet[23]]);
         // Anti-replay per RFC 2328 §D.5.3(2): the packet is discarded
         // only when the sequence number is LESS than the one recorded
         // for the sending neighbor. An equal sequence number is
@@ -296,20 +315,13 @@ impl CryptoAuth {
             }
         }
 
-        // Split the packet into header (24 bytes) + body and recompute
-        // the MAC over packet + trailer filled with Apad.
-        if packet.len() < OspfHeader::LEN {
-            return false;
-        }
+        // Recompute the MAC over the packet as received plus the
+        // trailer's digest field filled with Apad (RFC 5709 §3.3).
         let l = self.algorithm.digest_len();
         let mut mac_input = packet.to_vec();
-        mac_input.push(self.key_id);
-        mac_input.push(l as u8);
-        mac_input.extend_from_slice(&peer_seq.to_be_bytes());
         mac_input.extend_from_slice(&apad(l));
         let expected_mac = self.compute_mac(&mac_input);
-        let received_mac = &trailer[TRAILER_OVERHEAD..];
-        if received_mac != expected_mac.as_slice() {
+        if trailer != expected_mac.as_slice() {
             return false;
         }
         self.peer_seqs.insert(src, peer_seq);
@@ -345,32 +357,36 @@ mod tests {
         h
     }
 
-    /// Build the RFC 2328 §D.3.1 auth field contents (key_id(1) |
-    /// auth_data_len(1) | crypto_seq(4)) for a signer.
+    /// Build the RFC 2328 §D.3 Figure 18 auth field contents
+    /// (`0(2) | key_id(1) | auth_data_len(1) | crypto_seq(4)`) for a
+    /// signer.
     fn auth_field(key_id: u8, digest_len: u8, seq: u32) -> u64 {
         let mut v = [0u8; 8];
-        v[0] = key_id;
-        v[1] = digest_len;
-        v[2..6].copy_from_slice(&seq.to_be_bytes());
+        v[2] = key_id;
+        v[3] = digest_len;
+        v[4..8].copy_from_slice(&seq.to_be_bytes());
         u64::from_be_bytes(v)
     }
 
     #[test]
     fn sha1_digest_length() {
         assert_eq!(CryptoAlgorithm::HmacSha1.digest_len(), 20);
-        assert_eq!(CryptoAlgorithm::HmacSha1.trailer_len(), 26);
+        // RFC 5709 §3.3 (4): the trailer is the bare digest.
+        assert_eq!(CryptoAlgorithm::HmacSha1.trailer_len(), 20);
     }
 
     #[test]
     fn sha256_digest_length() {
         assert_eq!(CryptoAlgorithm::HmacSha256.digest_len(), 32);
-        assert_eq!(CryptoAlgorithm::HmacSha256.trailer_len(), 38);
+        // RFC 5709 §3.3 (4): the trailer is the bare digest.
+        assert_eq!(CryptoAlgorithm::HmacSha256.trailer_len(), 32);
     }
 
     #[test]
     fn auth_data_len_field_is_digest_length_not_trailer_size() {
         // RFC 5709 §3.1: "with NIST SHA-256, the Authentication Data
-        // Length is 32 bytes" — the digest length only.
+        // Length is 32 bytes" — the digest length only, carried in the
+        // header's auth_data field (Figure 18 byte 3).
         let auth = CryptoAuth::new(1, b"shared-secret".to_vec());
         let seq = 7u32;
         let header = make_header(2, auth_field(1, auth.algorithm.digest_len() as u8, seq));
@@ -379,18 +395,41 @@ mod tests {
         assert_eq!(
             trailer.len(),
             auth.algorithm.trailer_len(),
-            "38 for SHA-256"
+            "32 for SHA-256 — the trailer is the digest alone"
         );
-        assert_eq!(
-            trailer[1],
-            auth.algorithm.digest_len() as u8,
-            "field = 32, not 38"
-        );
-        // Verify against a trailer whose field were the full size.
-        let mut wrong = trailer.clone();
-        wrong[1] = wrong.len() as u8;
+        assert_eq!(header[19], auth.algorithm.digest_len() as u8, "field = 32");
+        // Verify against a header whose field were the full trailer
+        // size — rejected before the MAC check.
+        let mut wrong_header = header.clone();
+        wrong_header[19] = 38;
+        let mut wrong_packet = wrong_header.clone();
+        wrong_packet.extend_from_slice(&body);
         let mut verifier = CryptoAuth::new(1, b"shared-secret".to_vec());
-        assert!(!verifier.verify(&[&header[..], &body[..]].concat(), &wrong));
+        assert!(!verifier.verify(&wrong_packet, &trailer));
+    }
+
+    #[test]
+    fn figure18_field_order_frr_bird_wireshark() {
+        // RFC 2328 §D.3, Figure 18: `0(2) | Key ID | Auth Data Len |
+        // Crypto Seq(4)` — the Key ID sits at byte 2 of the auth field
+        // (packet byte 18), where FRR's `ospf_header.u.crypt`, BIRD's
+        // `ospf_auth2.c32` and Wireshark's dissector all read it.
+        let mut auth = CryptoAuth::new(7, b"shared-secret".to_vec());
+        auth.crypto_seq = 0x0102_0304;
+        let header = make_header(
+            2,
+            auth_field(7, auth.algorithm.digest_len() as u8, 0x0102_0304),
+        );
+        assert_eq!(&header[16..18], &[0u8, 0u8], "reserved zeros lead");
+        assert_eq!(header[18], 7, "Key ID at auth-field byte 2");
+        assert_eq!(header[19], 32, "Auth Data Len at auth-field byte 3");
+        assert_eq!(
+            u32::from_be_bytes([header[20], header[21], header[22], header[23]]),
+            0x0102_0304,
+            "Crypto Seq at auth-field bytes 4..8"
+        );
+        // The daemon's apply path writes this layout; this test pins
+        // the shared helper the daemon's assertions lean on.
     }
 
     #[test]
@@ -641,7 +680,44 @@ mod tests {
     #[test]
     fn malformed_trailer_rejected() {
         let mut verifier = CryptoAuth::new(1, b"key".to_vec());
-        assert!(!verifier.verify(&[0; 24], &[]), "empty trailer");
-        assert!(!verifier.verify(&[0; 24], &[1]), "truncated trailer");
+        // A header whose Key ID does not match is rejected before the
+        // trailer is even examined (RFC 2328 §D.5.3(1)).
+        let wrong = make_header(2, auth_field(2, 32, 0));
+        assert!(!verifier.verify(&wrong, &[0; 32]), "wrong Key ID");
+        // A trailer shorter than the digest the header names.
+        let short = make_header(2, auth_field(1, 32, 0));
+        assert!(!verifier.verify(&short, &[1]), "truncated trailer");
+        assert!(!verifier.verify(&short, &[]), "empty trailer");
+    }
+
+    #[test]
+    fn mac_input_is_packet_plus_apad() {
+        // RFC 5709 §3.3 (2): the First-Hash covers "the OSPFv2
+        // Packet" including the Authentication Trailer containing
+        // the Apad value — i.e. HMAC(header || body || Apad), with
+        // no Key-ID / length / sequence bytes between the body and
+        // the Apad. This pins that layout against the exact input
+        // FRR (`EVP_MAC_update(ospfh, length)` then `(apad,
+        // hash_length)`) and BIRD (`mac_fill(..., pkt, plen,
+        // auth_tail)`) feed, computed here through a direct HMAC
+        // instead of the implementation's own path.
+        use hmac::{Hmac, KeyInit, Mac};
+        use sha2::Sha256;
+        type HmacSha256 = Hmac<Sha256>;
+        let auth = CryptoAuth::new(3, b"shared-secret".to_vec());
+        let header = make_header(2, auth_field(3, auth.algorithm.digest_len() as u8, 99));
+        let body: Vec<u8> = vec![0xC0, 0xFF, 0xEE];
+        let trailer = auth.sign_trailer(&header, &body);
+
+        let mut packet = header.clone();
+        packet.extend_from_slice(&body);
+        packet.extend_from_slice(&apad(32));
+
+        let key = b"shared-secret";
+        let mut mac = HmacSha256::new_from_slice(key).unwrap();
+        mac.update(&packet);
+        let expected: Vec<u8> = mac.finalize().into_bytes().to_vec();
+        assert_eq!(trailer.len(), 32, "the trailer is the bare digest");
+        assert_eq!(trailer, expected, "HMAC(header || body || Apad)");
     }
 }

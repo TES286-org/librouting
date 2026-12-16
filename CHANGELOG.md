@@ -17,6 +17,59 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — OSPFv2 crypto auth carries the RFC 2328 §D.3 wire form
+(issue #101)
+
+The OSPFv2 cryptographic-authentication packets could never
+interoperate: the header's auth_data field was built as
+`key_id | auth_data_len | crypto_seq | 0(2)`, the reverse of RFC 2328
+§D.3 Figure 18's `0(2) | Key ID | Auth Data Len | Crypto Seq(4)` —
+FRR, BIRD and Wireshark read the Key ID at auth-field byte 2 and saw
+a Key ID of 0 for every packet — and the appended trailer carried the
+Key ID, Auth Data Len and Crypto Seq ahead of the digest, where RFC
+5709 §3.3 (4) puts the bare digest alone ("the length of the
+Authentication Trailer is always identical to the message digest
+size"). The MAC input likewise included the six invented trailer
+bytes. Both directions now carry the RFC form: the daemon writes the
+Figure 18 field order, appends the digest-only trailer, and verifies
+a received packet by reading the Key ID, Auth Data Len and Crypto
+Seq from the header, splitting the trailer where the OSPF length
+field says the packet ends (the FRR `plen + auth_data_len > len`
+gate), and checking the MAC over the packet plus Apad. The lab pair
+that hid this — two lr daemons both speaking the same wrong dialect,
+and the only crypto-auth e2e never wired into CI — is closed the
+same way: `tests/interop/ospf_auth.sh` now runs in the interop job.
+
+BREAKING CHANGE (Rust surface and C ABI, per the pre-2.0 semver debt
+the `api-surface` job tracks): `lr_ospf::auth::CryptoAuth::verify` /
+`verify_from` read the Key ID, Auth Data Len and Crypto Seq from the
+packet header and expect `trailer` to be the bare digest;
+`CryptoAlgorithm::trailer_len` now returns the digest length (20/32
+— `lr_ospf_crypto_algorithm_trailer_len` follows).
+
+### Fixed — BGP UPDATE error subcodes 8-12 were shifted by one
+(issue #101)
+
+RFC 4271 §4.5 / Appendix A assigns 8 = Invalid NEXT_HOP Attribute,
+9 = Optional Attribute Error, 10 = Invalid Network Field and
+11 = Malformed AS_PATH — subcode 7 is deprecated and nothing past
+11 is assigned. `BgpUpdateErrorSubcode` carried the whole block
+shifted by one (an invented `InvalidAsPath = 8`, and
+`MalformedAsPath = 12`, a value the registry never assigned), so a
+detected malformed AS_PATH answered the peer with the undefined
+subcode 12 and every received subcode in 8-12 was mislabelled. The
+invented `InvalidAsPath` variant and the
+`LR_BGP_UPDATE_INVALID_AS_PATH` C constant are gone; the Rust enum,
+the FFI constants and the regenerated header carry the registry
+values, and the decode path maps 12 to unknown.
+
+BREAKING CHANGE (Rust surface and C ABI, per the pre-2.0 semver debt
+the `api-surface` job tracks): `BgpUpdateErrorSubcode`'s variant
+values for 8-12 are renumbered to the RFC 4271 §4.5 registry, the
+invented `InvalidAsPath` variant is removed, and the
+`LR_BGP_UPDATE_*` C constants follow (`LR_BGP_UPDATE_INVALID_AS_PATH`
+is removed).
+
 ### Added — sessions are neighbours with names (issue #101)
 
 The `sessions` views reported one line per router session, and a

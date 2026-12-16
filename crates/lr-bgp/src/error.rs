@@ -95,7 +95,14 @@ impl BgpOpenErrorSubcode {
     }
 }
 
-/// UPDATE subcodes (RFC 4271 §6.3 + RFC 7606 revised handling).
+/// UPDATE subcodes (RFC 4271 §4.5 / §6.3, values 1-11; RFC 7606
+/// revises the handling of 1-5).
+///
+/// The registry order below mirrors RFC 4271 §4.5 exactly:
+/// 8 = Invalid NEXT_HOP, 9 = Optional Attribute Error,
+/// 10 = Invalid Network Field, 11 = Malformed AS_PATH. Subcode 7 is
+/// deprecated (RFC 4271 Appendix A); nothing beyond 11 is assigned,
+/// so `from_u8` maps those to `None`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum BgpUpdateErrorSubcode {
@@ -107,11 +114,10 @@ pub enum BgpUpdateErrorSubcode {
     InvalidOriginAttribute = 6,
     /// Deprecated by RFC 7606 §6.
     AttributeDiscontinuedDeprecated = 7,
-    InvalidAsPath = 8,
-    InvalidNextHop = 9,
-    OptionalAttributeError = 10,
-    InvalidNetworkField = 11,
-    MalformedAsPath = 12,
+    InvalidNextHop = 8,
+    OptionalAttributeError = 9,
+    InvalidNetworkField = 10,
+    MalformedAsPath = 11,
 }
 
 impl BgpUpdateErrorSubcode {
@@ -124,11 +130,10 @@ impl BgpUpdateErrorSubcode {
             5 => Self::AttributeLengthError,
             6 => Self::InvalidOriginAttribute,
             7 => Self::AttributeDiscontinuedDeprecated,
-            8 => Self::InvalidAsPath,
-            9 => Self::InvalidNextHop,
-            10 => Self::OptionalAttributeError,
-            11 => Self::InvalidNetworkField,
-            12 => Self::MalformedAsPath,
+            8 => Self::InvalidNextHop,
+            9 => Self::OptionalAttributeError,
+            10 => Self::InvalidNetworkField,
+            11 => Self::MalformedAsPath,
             _ => return None,
         })
     }

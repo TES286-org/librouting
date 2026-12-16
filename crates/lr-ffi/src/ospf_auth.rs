@@ -262,9 +262,11 @@ pub extern "C" fn lr_ospf_crypto_algorithm_digest_len(value: u8) -> usize {
     )
 }
 
-/// Return the trailer length a `CryptoAlgorithm` produces (RFC 5709):
-/// 6 bytes of overhead (Key ID + Auth Data Len + Crypto Seq Number) +
-/// the digest.
+/// Return the trailer length a `CryptoAlgorithm` produces (RFC 5709
+/// §3.3 (4)): the bare message digest — 20 for HMAC-SHA-1, 32 for
+/// HMAC-SHA-256. The Key ID, Auth Data Len and Crypto Sequence Number
+/// live in the OSPF header's auth_data field (RFC 2328 §D.3, Figure
+/// 18) and never appear in the trailer.
 #[no_mangle]
 pub extern "C" fn lr_ospf_crypto_algorithm_trailer_len(value: u8) -> usize {
     guarded(
@@ -784,11 +786,11 @@ mod tests {
         );
         assert_eq!(
             lr_ospf_crypto_algorithm_trailer_len(LR_OSPF_CRYPTO_ALG_HMAC_SHA1),
-            20 + 6
+            20
         );
         assert_eq!(
             lr_ospf_crypto_algorithm_trailer_len(LR_OSPF_CRYPTO_ALG_HMAC_SHA256),
-            32 + 6
+            32
         );
     }
 

@@ -635,18 +635,19 @@ fn finalize_ospf_auth_long_password_warns() {
 
 // ---------------------------------------------------------------------------
 // OSPFv2 Crypto auth — RFC 2328 §D.3 + RFC 5709 daemon wiring.
-// The daemon signs every outgoing packet with au_type = 2 + an RFC 5709
-// authentication trailer (Key ID + Auth Data Len + Crypto Seq + HMAC-SHA
-// digest) and verifies the trailer on every received packet, including
-// the §D.3.3 anti-replay crypto_seq check (strictly greater than the
-// last-seen value).
+// The daemon signs every outgoing packet with au_type = 2 + the
+// §D.3 Figure 18 auth_data field (0(2) | Key ID | Auth Data Len |
+// Crypto Seq) and the RFC 5709 §3.3 (4) trailer (the bare HMAC-SHA
+// digest), and verifies the trailer on every received packet, including
+// the §D.5.3 anti-replay crypto_seq check.
 // ---------------------------------------------------------------------------
 
-/// `apply_ospf_auth(Crypto, ...)` writes au_type = 2, the
-/// `(key_id | auth_data_len | crypto_seq | 0x0000)` auth_data field, and
-/// appends the RFC 5709 trailer (Key ID + Auth Data Len + Crypto Seq +
-/// HMAC-SHA-256 digest). The trailer length is 6 + 32 = 38 for SHA-256
-/// (RFC 5709 §2.2), so the packet grows by 38 bytes.
+/// `apply_ospf_auth(Crypto, ...)` writes au_type = 2, the RFC 2328
+/// §D.3 Figure 18 auth_data field (`0(2) | key_id | auth_data_len |
+/// crypto_seq(4)`), and appends the RFC 5709 §3.3 (4) trailer — the
+/// bare HMAC-SHA-256 digest. The trailer length is 32 for SHA-256
+/// (RFC 5709 §2.2 — the Key ID, Auth Data Len and Crypto Seq live in
+/// the header, not the trailer), so the packet grows by 32 bytes.
 ///
 /// RFC 2328 §D.4.3(2): the checksum field stays 0 on the wire — the FRR
 /// (`ospf_fill_header`) and BIRD (`ospf_pkt_finalize2`) form; the digest,
@@ -688,28 +689,22 @@ fn apply_ospf_auth_crypto_appends_trailer_and_sets_header_fields() {
         0,
         "checksum stays 0 on the wire (§D.4.3(2))"
     );
-    // Header auth_data: key_id (1) | auth_data_len (1, = 32 for SHA-256)
-    // | crypto_seq (4, big-endian) | zero (2).
-    assert_eq!(pkt[16], 7, "auth_data.key_id = 7");
-    assert_eq!(pkt[17], 32, "auth_data.auth_data_len = 32 (SHA-256 digest)");
-    let seq = u32::from_be_bytes([pkt[18], pkt[19], pkt[20], pkt[21]]);
+    // Header auth_data (RFC 2328 §D.3, Figure 18): 0(2) | key_id |
+    // auth_data_len (1, = 32 for SHA-256) | crypto_seq (4, big-endian).
+    assert_eq!(&pkt[16..18], &[0u8, 0u8], "auth_data reserved zeros lead");
+    assert_eq!(pkt[18], 7, "auth_data.key_id = 7 at field byte 2");
+    assert_eq!(pkt[19], 32, "auth_data.auth_data_len = 32 (SHA-256 digest)");
+    let seq = u32::from_be_bytes([pkt[20], pkt[21], pkt[22], pkt[23]]);
     assert_eq!(seq, 1, "first packet's crypto_seq = 1 (advance_seq ran)");
-    assert_eq!(&pkt[22..24], &[0u8, 0u8], "trailing 2 bytes zero");
-    // The trailer is appended after the body. Total trailer length
-    // is 6 (overhead) + 32 (SHA-256 digest) = 38 bytes.
-    let trailer_len = 6 + 32;
+    // The trailer is appended after the body: the bare digest, 32 bytes
+    // for SHA-256 (RFC 5709 §3.3 (4) — no Key ID / length / sequence
+    // bytes lead it; those live in the header field asserted above).
+    let trailer_len = 32;
     assert_eq!(pkt.len(), body_len + trailer_len, "trailer appended");
-    // The trailer's first byte is the Key ID; second is Auth Data Len
-    // (the digest length only); bytes 2..6 are the Crypto Seq.
-    let trailer = &pkt[body_len..];
-    assert_eq!(trailer[0], 7, "trailer.key_id = 7");
-    assert_eq!(trailer[1], 32, "trailer.auth_data_len = 32");
-    let trailer_seq = u32::from_be_bytes([trailer[2], trailer[3], trailer[4], trailer[5]]);
-    assert_eq!(trailer_seq, 1, "trailer.crypto_seq = 1 (matches header)");
-    // The trailing 32 bytes are the HMAC-SHA-256 digest — non-zero on
-    // any real input (an all-zero digest would be a hash collision
-    // coincidence we cannot engineer).
-    let digest = &trailer[6..];
+    let digest = &pkt[body_len..];
+    // The HMAC-SHA-256 digest is non-zero on any real input (an
+    // all-zero digest would be a hash collision coincidence we
+    // cannot engineer).
     assert_ne!(digest, &[0u8; 32], "digest is not all zeros");
     // The OSPF length field at offset 2..4 stays at the body length
     // (RFC 5709 §3 — the trailer is NOT counted in the OSPF length).
@@ -750,7 +745,7 @@ fn apply_ospf_auth_crypto_advances_seq_monotonically() {
     for _ in 0..3 {
         let mut pkt = build();
         apply_ospf_auth(&mut auth, &mut pkt);
-        let seq = u32::from_be_bytes([pkt[18], pkt[19], pkt[20], pkt[21]]);
+        let seq = u32::from_be_bytes([pkt[20], pkt[21], pkt[22], pkt[23]]);
         seqs.push(seq);
     }
     assert_eq!(
@@ -760,8 +755,8 @@ fn apply_ospf_auth_crypto_advances_seq_monotonically() {
     );
 }
 
-/// `apply_ospf_auth(Crypto, ...)` with HMAC-SHA-1 produces a 26-byte
-/// trailer (6 + 20-byte SHA-1 digest, per RFC 5709 §2.1).
+/// `apply_ospf_auth(Crypto, ...)` with HMAC-SHA-1 produces a 20-byte
+/// trailer (the bare SHA-1 digest, per RFC 5709 §3.3 (4) and §2.1).
 #[test]
 fn apply_ospf_auth_crypto_hmac_sha1_trailer_length() {
     let mut pkt = build_hello(
@@ -784,8 +779,12 @@ fn apply_ospf_auth_crypto_hmac_sha1_trailer_length() {
         lr_ospf::auth::CryptoAuth::new(1, b"shared-secret".to_vec()).with_sha1(),
     )));
     apply_ospf_auth(&mut auth, &mut pkt);
-    assert_eq!(pkt.len(), body_len + 6 + 20, "trailer = 6 + 20 (SHA-1)");
-    assert_eq!(pkt[17], 20, "auth_data_len = 20 (SHA-1 digest length)");
+    assert_eq!(
+        pkt.len(),
+        body_len + 20,
+        "trailer = the bare 20-byte SHA-1 digest"
+    );
+    assert_eq!(pkt[19], 20, "auth_data_len = 20 (SHA-1 digest length)");
 }
 
 /// `authenticated_ospf_packet(Crypto, ...)` round-trips: a packet signed by
@@ -1610,19 +1609,21 @@ fn signed_crypto_hello(seq: u32, key: &[u8]) -> Vec<u8> {
 }
 
 /// `authenticated_ospf_packet(Crypto, ...)` returns the packet without
-/// the RFC 5709 §3 trailer: the returned slice ends exactly at the
-/// OSPF length field's count, and the codec decodes the NEXT packet
+/// the RFC 5709 §3.3 (4) trailer: the returned slice ends exactly at
+/// the OSPF length field's count, and the codec decodes the NEXT packet
 /// after it. Feeding the un-stripped bytes instead wedges the codec's
 /// streaming carryover — the trailer's leading bytes are read as the
-/// next frame's length, and with a crypto sequence number at or above
-/// 0x270000 the peeked length exceeds the buffered bytes forever, so
+/// next frame's length, and whatever value the digest's leading bytes
+/// spell, the peeked length exceeds the buffered bytes forever, so
 /// every later packet returns `Ok(None)` and the adjacency stops
 /// processing input (RFC 5709 §3: the trailer is not counted in the
 /// OSPF length). Both halves are pinned here.
 #[test]
 fn authenticated_packet_strips_the_crypto_trailer_before_the_codec_sees_it() {
     let key = b"shared-secret".as_slice();
-    // 0x4000_0000 >> 16 = 0x4000 — far past the 0x270000 wedge line.
+    // Two consecutive crypto sequence numbers — the trailer bytes are
+    // the digest, whose leading half is what the codec would read as
+    // the next frame's length if the strip were missing.
     let first = signed_crypto_hello(0x4000_0000, key);
     let second = signed_crypto_hello(0x4000_0001, key);
 
@@ -1641,8 +1642,8 @@ fn authenticated_packet_strips_the_crypto_trailer_before_the_codec_sees_it() {
     );
     assert_eq!(
         first.len() - authed.len(),
-        38,
-        "the SHA-256 trailer is 6 + 32 bytes (RFC 5709 §2.2)"
+        32,
+        "the SHA-256 trailer is the bare 32-byte digest (RFC 5709 §3.3 (4))"
     );
 
     // A codec fed the verified slices decodes every packet: the slice
@@ -1662,8 +1663,8 @@ fn authenticated_packet_strips_the_crypto_trailer_before_the_codec_sees_it() {
     // The counterfactual that motivated the strip: a codec fed the
     // un-stripped datagrams (the pre-fix receive path) decodes the
     // first packet and then never decodes again — the carryover holds
-    // the trailer, the next length peek reads the crypto sequence's
-    // high half (0x4000) and waits for 16384 bytes that never arrive.
+    // the trailer, the next length peek reads the digest's leading
+    // bytes and waits for a frame that never arrives.
     let mut wedged = OspfCodec::v2();
     assert!(
         matches!(wedged.decode_slice(&first), Ok(Some(_))),
