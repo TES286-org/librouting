@@ -47,6 +47,12 @@
 //! privileges are required).
 
 mod daemon_logger;
+// The display escape is shared with the `lrctl` binary, which links
+// this file as its own crate root: the daemon renders (escape), lrctl
+// also decodes and highlights (unescape, next_escape_span). The
+// client-only helpers read as dead code under this root.
+#[allow(dead_code)]
+mod display_escape;
 
 // Keep every daemon console record atomic across transport and service
 // threads, including writes split between stdout and stderr. Defining these

@@ -730,10 +730,21 @@ mod imp {
                     let records = crate::write_mrt_rib_dump(&routes, &summaries, router_id, path);
                     match records {
                         Ok(n) => {
-                            let _ = writeln!(out, "mrt-dump {path} records={n}");
+                            let _ = writeln!(
+                                out,
+                                "mrt-dump {} records={n}",
+                                crate::display_escape::escape_display(path)
+                            );
                         }
                         Err(e) => {
-                            let _ = writeln!(out, "mrt-dump failed: {e}");
+                            // The IO error embeds the operator's path;
+                            // the display escape keeps the line intact
+                            // whatever bytes the path carried.
+                            let _ = writeln!(
+                                out,
+                                "mrt-dump failed: {}",
+                                crate::display_escape::escape_display(&e.to_string())
+                            );
                         }
                     }
                 }
@@ -864,7 +875,9 @@ mod imp {
                     let _ = writeln!(
                         out,
                         "config {}",
-                        deps.info.config_path.as_deref().unwrap_or("(none)")
+                        crate::display_escape::escape_display(
+                            deps.info.config_path.as_deref().unwrap_or("(none)")
+                        )
                     );
                     if let Some(d) = deps.info.config_dialect.as_deref() {
                         let _ = writeln!(out, "config-dialect {}", d);

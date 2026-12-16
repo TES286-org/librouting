@@ -589,10 +589,18 @@ fn serve_connection(stream: NamedPipeStream, deps: &ConnDeps<'_>) {
                 let records = crate::write_mrt_rib_dump(&routes, &summaries, router_id, path);
                 match records {
                     Ok(n) => {
-                        let _ = writeln!(out, "mrt-dump {path} records={n}");
+                        let _ = writeln!(
+                            out,
+                            "mrt-dump {} records={n}",
+                            crate::display_escape::escape_display(path)
+                        );
                     }
                     Err(e) => {
-                        let _ = writeln!(out, "mrt-dump failed: {e}");
+                        let _ = writeln!(
+                            out,
+                            "mrt-dump failed: {}",
+                            crate::display_escape::escape_display(&e.to_string())
+                        );
                     }
                 }
             }
@@ -714,7 +722,9 @@ fn serve_connection(stream: NamedPipeStream, deps: &ConnDeps<'_>) {
                 let _ = writeln!(
                     out,
                     "config {}",
-                    deps.info.config_path.as_deref().unwrap_or("(none)")
+                    crate::display_escape::escape_display(
+                        deps.info.config_path.as_deref().unwrap_or("(none)")
+                    )
                 );
                 let _ = writeln!(out, "uptime-secs {}", deps.started.elapsed().as_secs());
                 let _ = writeln!(out, "sessions {}", sessions);
