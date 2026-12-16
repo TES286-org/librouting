@@ -53,41 +53,41 @@ the binding, so it does not live in this repository.
 package main
 
 import (
-	"encoding/hex"
-	"fmt"
-	"os"
+        "encoding/hex"
+        "fmt"
+        "os"
 
-	lr "github.com/TES286-org/librouting/bindings/lr-go"
+        lr "github.com/TES286-org/librouting/bindings/lr-go"
 )
 
 func main() {
-	r, err := lr.NewRouter()
-	if err != nil {
-		panic(err)
-	}
-	// The native router is freed by a runtime finalizer.
+        r, err := lr.NewRouter()
+        if err != nil {
+                panic(err)
+        }
+        // The native router is freed by a runtime finalizer.
 
-	session, err := r.AddBGPSession(64512, 64513, 0x0A000001, 90, 0, true)
-	if err != nil {
-		panic(err)
-	}
-	if err := r.StartSession(session); err != nil {
-		panic(err)
-	}
+        session, err := r.AddBGPSession(64512, 64513, 0x0A000001, 90, 0, true)
+        if err != nil {
+                panic(err)
+        }
+        if err := r.StartSession(session); err != nil {
+                panic(err)
+        }
 
-	// Originate 203.0.113.0/24 with next-hop 192.0.2.1 (next-hop-self).
-	var prefix = [4]byte{203, 0, 113, 0}
-	var nextHop = [4]byte{192, 0, 2, 1}
-	if err := r.OriginateV4(prefix, 24, &nextHop); err != nil {
-		panic(err)
-	}
+        // Originate 203.0.113.0/24 with next-hop 192.0.2.1 (next-hop-self).
+        var prefix = [4]byte{203, 0, 113, 0}
+        var nextHop = [4]byte{192, 0, 2, 1}
+        if err := r.OriginateV4(prefix, 24, &nextHop); err != nil {
+                panic(err)
+        }
 
-	// Drain whatever the session wants on the wire and print it.
-	out, err := r.DrainOutput(session)
-	if err != nil {
-		panic(err)
-	}
-	fmt.Fprintln(os.Stderr, hex.EncodeToString(out))
+        // Drain whatever the session wants on the wire and print it.
+        out, err := r.DrainOutput(session)
+        if err != nil {
+                panic(err)
+        }
+        fmt.Fprintln(os.Stderr, hex.EncodeToString(out))
 }
 ```
 
@@ -142,6 +142,23 @@ another call is in flight
 you are still using the router through another reference is a
 use-after-free. Keep the `*Router` reachable for as long as any session
 handle is in use.
+
+### Same-handle returns and destructor spellings
+
+The `(*SessionConfig).With*` chainers (`WithAddPath`,
+`WithExtendedNextHop`, `WithMraiMs`, …) mutate the receiver and return
+the same C handle, so the returned wrapper carries no finalizer: the
+receiver's own finalizer stays the single owner. Chaining is safe —
+`cfg.WithAddPath().WithMraiMs(30000)` holds one handle — but only the
+wrapper you started from owns it; do not call `Free` on a chained
+wrapper.
+
+The generated layer resolves a handle's destructor by spelling as well
+as by name: `(*Osroute).Free` and `(*Osroute).Destroy` both release the
+backend (`lr_osroute_destroy`), and the alias handle
+`*OspfNssaRouteVec` frees through the external-route-vec destructor it
+typedefs. A `Free` or `Destroy` leaves the wrapper `Closed()`, so a
+later GC cannot release a second time.
 
 ## Running the tests
 

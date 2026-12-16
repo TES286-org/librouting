@@ -124,6 +124,21 @@ is in flight ([`../ffi_design.md`](../ffi_design.md) §5), so keep the
 router referenced while any session handle is live and let the `with`
 block, not the collector, close it.
 
+### Same-handle returns and destructor spellings
+
+The `SessionConfig.with_*` methods (`with_add_path`,
+`with_extended_next_hop`, `with_mrai_ms`, …) mutate the receiver and
+return the same C handle, so the returned wrapper adopts nothing: the
+receiver's own `__del__` stays the single owner. Chaining is safe, but
+only the wrapper you started from owns the handle — do not call
+`free()` on a chained wrapper.
+
+The generated layer resolves a handle's destructor by spelling as well
+as by name: `Osroute.free()` releases the backend
+(`lr_osroute_destroy`), and the alias handle `OspfNssaRouteVec` frees
+through the external-route-vec destructor it typedefs. A `free()`
+clears the pointer, so a later `__del__` cannot release a second time.
+
 ## Running the tests
 
 `bindings/lr-python/tests/test_librouting.py` exercises the same surface

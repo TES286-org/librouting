@@ -52,12 +52,17 @@ _EXCHANGE_PLANE_PREFIXES = (
 # wrapper must detach the Go-side handle (`ptr = nil`) right after the
 # call: the runtime finalizer would otherwise free the C-side handle a
 # second time. The detach is unconditional because every entry point
-# here moves the box before it can fail.
+# here moves the box before it can fail. `lr_osroute_destroy` is the
+# verb-method spelling of the same contract: the runtime `destroy()`
+# finalizer calls it too (its free symbol is `_destroy`, not `_free`),
+# so the method must clear the pointer or an explicit `Destroy()`
+# followed by GC would destroy the backend twice.
 CONSUMED_FIRST_HANDLE = frozenset({
     "lr_ldp_engine_new",
     "lr_mpls_label_stack_into_vec",
     "lr_mpls_label_with_tc",
     "lr_mpls_label_with_ttl",
+    "lr_osroute_destroy",
     "lr_ospf_lsa_new",
     "lr_roa_table_builder_build",
     "lr_safety_net_with_local_addr",
@@ -88,6 +93,23 @@ BORROWED_RETURNS: dict[str, str] = {
     "lr_ospf_external_route_vec_at": "the vec",
     "lr_ospf_external_route_v3_vec_at": "the vec",
     "lr_policy_chain": "the policy",
+    # The `lr_session_config_with_*` chainers mutate the receiver in
+    # place and return the SAME handle ("Returns the same handle" in
+    # include/lr_ffi.h). A finalizer on the returned wrapper would
+    # free the receiver's handle a second time once the receiver is
+    # collected — the receiver's own finalizer stays the only owner.
+    "lr_session_config_with_add_path": "the receiver",
+    "lr_session_config_with_extended_next_hop": "the receiver",
+    "lr_session_config_with_extended_next_hop_tuple": "the receiver",
+    "lr_session_config_with_graceful_restart": "the receiver",
+    "lr_session_config_with_llgr_max_stale_time": "the receiver",
+    "lr_session_config_with_long_lived_gr": "the receiver",
+    "lr_session_config_with_mp_families": "the receiver",
+    "lr_session_config_with_mrai_ms": "the receiver",
+    "lr_session_config_with_maximum_prefix": "the receiver",
+    "lr_session_config_with_maximum_prefix_restart_time": "the receiver",
+    "lr_session_config_with_maximum_prefix_threshold": "the receiver",
+    "lr_session_config_with_route_reflector_client": "the receiver",
 }
 
 
@@ -303,6 +325,15 @@ def to_free_fn_name(handle: str, methods: list[dict]) -> str | None:
                 and len(f["params"]) == 1
                 and f["params"][0].get("type", "") == handle
                 and f["name"].endswith("_free")):
+            return f["name"]
+    for f in methods:
+        # A destructor spelled `lr_<handle-prefix>_destroy` (the
+        # `lr_osroute_destroy` shape). Same contract as `_free`:
+        # consumes the handle, safe on NULL.
+        if (f["return_type"] == "void"
+                and len(f["params"]) == 1
+                and f["params"][0].get("type", "") == handle
+                and f["name"].endswith("_destroy")):
             return f["name"]
     return None
 
@@ -660,9 +691,22 @@ def render_constructor(f: dict, handle: str, free_standing: bool = False) -> str
     return doc + sig + "\n" + body + "\n}\n"
 
 
-def render_struct_and_free(handle: str, info: dict, methods: list[dict]) -> str:
+def render_struct_and_free(
+    handle: str,
+    info: dict,
+    methods: list[dict],
+    alias_methods: list[dict] | None = None,
+) -> str:
     struct_name = to_handle_struct_name(handle)
     free_fn = to_free_fn_name(handle, methods)
+    if free_fn is None and info.get("alias_of") and alias_methods is not None:
+        # An alias handle (a C typedef of another handle type, e.g.
+        # `lr_ospf_nssa_route_vec_t` is `lr_ospf_external_route_vec_t`)
+        # frees through the aliased type's destructor — the producer
+        # allocates the aliased type and hands the pointer over, so
+        # the alias's own method list carries no `_free` and the
+        # no-op fallback would leak every allocation.
+        free_fn = to_free_fn_name(info["alias_of"], alias_methods)
     out = []
     out.append(f"type {struct_name} struct {{")
     out.append(f"\tptr C.{handle}")
@@ -775,7 +819,9 @@ def main() -> int:
         if struct_name in existing_types:
             continue
         methods = abi["by_handle"].get(handle, [])
-        out_lines.append(render_struct_and_free(handle, info, methods))
+        alias = info.get("alias_of")
+        alias_methods = abi["by_handle"].get(alias, []) if alias else None
+        out_lines.append(render_struct_and_free(handle, info, methods, alias_methods))
         n_structs += 1
     n_ctors = 0
     for handle, info in sorted(abi["opaque_types"].items()):

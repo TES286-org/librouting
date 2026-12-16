@@ -1501,6 +1501,7 @@ type OspfNssaRouteVec struct {
 
 func (x *OspfNssaRouteVec) destroy() {
 	if x != nil && x.ptr != nil {
+		C.lr_ospf_external_route_vec_free(x.ptr)
 		x.ptr = nil
 	}
 }
@@ -1799,6 +1800,7 @@ type Osroute struct {
 
 func (x *Osroute) destroy() {
 	if x != nil && x.ptr != nil {
+		C.lr_osroute_destroy(x.ptr)
 		x.ptr = nil
 	}
 }
@@ -6264,8 +6266,11 @@ func (x *Osroute) HasRoute(prefix *C.lr_prefix_t) (int32, error) {
 	return int32(rc), nil
 }
 
+// Destroy: the C ABI consumes the passed handle(s) —
+// do not Free them or reuse them after this call.
 func (x *Osroute) Destroy() {
 	C.lr_osroute_destroy(x.ptr)
+	x.ptr = nil
 }
 
 func (x *Osroute) PrefixMask(prefix_len uint8) (uint32, error) {
@@ -7114,123 +7119,171 @@ func (x *SessionConfig) Babel(addr *C.uint8_t, addr_len uintptr) (*SessionConfig
 	return wrapped, nil
 }
 
+// WithMpFamilies returns a handle borrowed from the receiver — GC does
+// not free the underlying handle and callers must not call Free
+// on it; the receiver frees it.
 func (x *SessionConfig) WithMpFamilies(families *C.lr_afi_safi_t, count uintptr) (*SessionConfig, error) {
 	p := C.lr_session_config_with_mp_families(x.ptr, families, C.uintptr_t(count))
 	if p == nil {
 		return nil, fmt.Errorf("lr_session_config_with_mp_families: %s", LastError())
 	}
 	wrapped := &SessionConfig{ptr: p}
-	runtime.SetFinalizer(wrapped, (*SessionConfig).destroy)
+	// Borrowed from the C side — no finalizer here; the
+	// owner handle frees it. Do not call Free on the wrapper.
 	return wrapped, nil
 }
 
+// WithAddPath returns a handle borrowed from the receiver — GC does
+// not free the underlying handle and callers must not call Free
+// on it; the receiver frees it.
 func (x *SessionConfig) WithAddPath() (*SessionConfig, error) {
 	p := C.lr_session_config_with_add_path(x.ptr)
 	if p == nil {
 		return nil, fmt.Errorf("lr_session_config_with_add_path: %s", LastError())
 	}
 	wrapped := &SessionConfig{ptr: p}
-	runtime.SetFinalizer(wrapped, (*SessionConfig).destroy)
+	// Borrowed from the C side — no finalizer here; the
+	// owner handle frees it. Do not call Free on the wrapper.
 	return wrapped, nil
 }
 
+// WithExtendedNextHop returns a handle borrowed from the receiver — GC does
+// not free the underlying handle and callers must not call Free
+// on it; the receiver frees it.
 func (x *SessionConfig) WithExtendedNextHop() (*SessionConfig, error) {
 	p := C.lr_session_config_with_extended_next_hop(x.ptr)
 	if p == nil {
 		return nil, fmt.Errorf("lr_session_config_with_extended_next_hop: %s", LastError())
 	}
 	wrapped := &SessionConfig{ptr: p}
-	runtime.SetFinalizer(wrapped, (*SessionConfig).destroy)
+	// Borrowed from the C side — no finalizer here; the
+	// owner handle frees it. Do not call Free on the wrapper.
 	return wrapped, nil
 }
 
+// WithExtendedNextHopTuple returns a handle borrowed from the receiver — GC does
+// not free the underlying handle and callers must not call Free
+// on it; the receiver frees it.
 func (x *SessionConfig) WithExtendedNextHopTuple(nlri_afi uint16, nlri_safi uint8, nexthop_afi uint16) (*SessionConfig, error) {
 	p := C.lr_session_config_with_extended_next_hop_tuple(x.ptr, C.uint16_t(nlri_afi), C.uint8_t(nlri_safi), C.uint16_t(nexthop_afi))
 	if p == nil {
 		return nil, fmt.Errorf("lr_session_config_with_extended_next_hop_tuple: %s", LastError())
 	}
 	wrapped := &SessionConfig{ptr: p}
-	runtime.SetFinalizer(wrapped, (*SessionConfig).destroy)
+	// Borrowed from the C side — no finalizer here; the
+	// owner handle frees it. Do not call Free on the wrapper.
 	return wrapped, nil
 }
 
+// WithGracefulRestart returns a handle borrowed from the receiver — GC does
+// not free the underlying handle and callers must not call Free
+// on it; the receiver frees it.
 func (x *SessionConfig) WithGracefulRestart(restart_time_secs uint16) (*SessionConfig, error) {
 	p := C.lr_session_config_with_graceful_restart(x.ptr, C.uint16_t(restart_time_secs))
 	if p == nil {
 		return nil, fmt.Errorf("lr_session_config_with_graceful_restart: %s", LastError())
 	}
 	wrapped := &SessionConfig{ptr: p}
-	runtime.SetFinalizer(wrapped, (*SessionConfig).destroy)
+	// Borrowed from the C side — no finalizer here; the
+	// owner handle frees it. Do not call Free on the wrapper.
 	return wrapped, nil
 }
 
+// WithLongLivedGr returns a handle borrowed from the receiver — GC does
+// not free the underlying handle and callers must not call Free
+// on it; the receiver frees it.
 func (x *SessionConfig) WithLongLivedGr(stale_time_secs uint32) (*SessionConfig, error) {
 	p := C.lr_session_config_with_long_lived_gr(x.ptr, C.uint32_t(stale_time_secs))
 	if p == nil {
 		return nil, fmt.Errorf("lr_session_config_with_long_lived_gr: %s", LastError())
 	}
 	wrapped := &SessionConfig{ptr: p}
-	runtime.SetFinalizer(wrapped, (*SessionConfig).destroy)
+	// Borrowed from the C side — no finalizer here; the
+	// owner handle frees it. Do not call Free on the wrapper.
 	return wrapped, nil
 }
 
+// WithLlgrMaxStaleTime returns a handle borrowed from the receiver — GC does
+// not free the underlying handle and callers must not call Free
+// on it; the receiver frees it.
 func (x *SessionConfig) WithLlgrMaxStaleTime(cap_secs uint32) (*SessionConfig, error) {
 	p := C.lr_session_config_with_llgr_max_stale_time(x.ptr, C.uint32_t(cap_secs))
 	if p == nil {
 		return nil, fmt.Errorf("lr_session_config_with_llgr_max_stale_time: %s", LastError())
 	}
 	wrapped := &SessionConfig{ptr: p}
-	runtime.SetFinalizer(wrapped, (*SessionConfig).destroy)
+	// Borrowed from the C side — no finalizer here; the
+	// owner handle frees it. Do not call Free on the wrapper.
 	return wrapped, nil
 }
 
+// WithMraiMs returns a handle borrowed from the receiver — GC does
+// not free the underlying handle and callers must not call Free
+// on it; the receiver frees it.
 func (x *SessionConfig) WithMraiMs(mrai_ms uint64) (*SessionConfig, error) {
 	p := C.lr_session_config_with_mrai_ms(x.ptr, C.uint64_t(mrai_ms))
 	if p == nil {
 		return nil, fmt.Errorf("lr_session_config_with_mrai_ms: %s", LastError())
 	}
 	wrapped := &SessionConfig{ptr: p}
-	runtime.SetFinalizer(wrapped, (*SessionConfig).destroy)
+	// Borrowed from the C side — no finalizer here; the
+	// owner handle frees it. Do not call Free on the wrapper.
 	return wrapped, nil
 }
 
+// WithRouteReflectorClient returns a handle borrowed from the receiver — GC does
+// not free the underlying handle and callers must not call Free
+// on it; the receiver frees it.
 func (x *SessionConfig) WithRouteReflectorClient() (*SessionConfig, error) {
 	p := C.lr_session_config_with_route_reflector_client(x.ptr)
 	if p == nil {
 		return nil, fmt.Errorf("lr_session_config_with_route_reflector_client: %s", LastError())
 	}
 	wrapped := &SessionConfig{ptr: p}
-	runtime.SetFinalizer(wrapped, (*SessionConfig).destroy)
+	// Borrowed from the C side — no finalizer here; the
+	// owner handle frees it. Do not call Free on the wrapper.
 	return wrapped, nil
 }
 
+// WithMaximumPrefix returns a handle borrowed from the receiver — GC does
+// not free the underlying handle and callers must not call Free
+// on it; the receiver frees it.
 func (x *SessionConfig) WithMaximumPrefix(limit uint32, action int32) (*SessionConfig, error) {
 	p := C.lr_session_config_with_maximum_prefix(x.ptr, C.uint32_t(limit), C.int32_t(action))
 	if p == nil {
 		return nil, fmt.Errorf("lr_session_config_with_maximum_prefix: %s", LastError())
 	}
 	wrapped := &SessionConfig{ptr: p}
-	runtime.SetFinalizer(wrapped, (*SessionConfig).destroy)
+	// Borrowed from the C side — no finalizer here; the
+	// owner handle frees it. Do not call Free on the wrapper.
 	return wrapped, nil
 }
 
+// WithMaximumPrefixThreshold returns a handle borrowed from the receiver — GC does
+// not free the underlying handle and callers must not call Free
+// on it; the receiver frees it.
 func (x *SessionConfig) WithMaximumPrefixThreshold(pct uint8) (*SessionConfig, error) {
 	p := C.lr_session_config_with_maximum_prefix_threshold(x.ptr, C.uint8_t(pct))
 	if p == nil {
 		return nil, fmt.Errorf("lr_session_config_with_maximum_prefix_threshold: %s", LastError())
 	}
 	wrapped := &SessionConfig{ptr: p}
-	runtime.SetFinalizer(wrapped, (*SessionConfig).destroy)
+	// Borrowed from the C side — no finalizer here; the
+	// owner handle frees it. Do not call Free on the wrapper.
 	return wrapped, nil
 }
 
+// WithMaximumPrefixRestartTime returns a handle borrowed from the receiver — GC does
+// not free the underlying handle and callers must not call Free
+// on it; the receiver frees it.
 func (x *SessionConfig) WithMaximumPrefixRestartTime(secs uint32) (*SessionConfig, error) {
 	p := C.lr_session_config_with_maximum_prefix_restart_time(x.ptr, C.uint32_t(secs))
 	if p == nil {
 		return nil, fmt.Errorf("lr_session_config_with_maximum_prefix_restart_time: %s", LastError())
 	}
 	wrapped := &SessionConfig{ptr: p}
-	runtime.SetFinalizer(wrapped, (*SessionConfig).destroy)
+	// Borrowed from the C side — no finalizer here; the
+	// owner handle frees it. Do not call Free on the wrapper.
 	return wrapped, nil
 }
 
