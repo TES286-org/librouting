@@ -1135,7 +1135,11 @@ pub(crate) fn run_bgp_daemon(
         // peers as if learned from a session; the harness in
         // `tests/bench/real_data.sh` uses this to feed a real
         // public routing table to a reference implementation for
-        // cross-implementation comparison.
+        // cross-implementation comparison. A feed that fails to
+        // load is fatal at startup — the operator asked for the
+        // dump by name, so a daemon that keeps running without it
+        // silently voids the comparison the same way a failed API
+        // or metrics bind does (both return their own exit code 1).
         if let Some(mrt_path) = cfg.mrt_feed.as_deref() {
             match crate::mrt_feed::load(mrt_path, cfg.mrt_feed_cap, 1) {
                 Ok(feed) => {
@@ -1158,6 +1162,7 @@ pub(crate) fn run_bgp_daemon(
                         mrt_path,
                         e
                     );
+                    return ExitCode::from(1);
                 }
             }
         }
