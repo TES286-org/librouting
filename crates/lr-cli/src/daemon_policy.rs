@@ -146,6 +146,8 @@ pub(crate) fn build_policy_set(cfg: &DaemonConfig) -> Result<PolicySet, String> 
     }
 
     for spec in &cfg.as_path_lists {
+        lr_policy::as_path_filter::validate_pattern(&spec.pattern)
+            .map_err(|e| format!("as-path-list '{}': {e}", spec.name))?;
         set.add_as_path_list(
             spec.name.clone(),
             vec![AsPathFilter {

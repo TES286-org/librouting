@@ -2184,15 +2184,27 @@ fn translate_frr(text: &str) -> ConfigOut {
                 }
             }
             // `bgp as-path access-list NAME permit|deny PATTERN` —
-            // lr's [[as-path-list]] rows.
+            // lr's [[as-path-list]] rows. The pattern must fit lr's
+            // dialect (anchors, separators, decimal AS numbers); an
+            // FRR regex (`_6500[0-9]_`) cannot be mapped, so the row
+            // carries an UNMAPPED note instead of installing a
+            // filter that would silently never match.
             "bgp" if tokens.len() >= 6 && tokens[1] == "as-path" && tokens[2] == "access-list" => {
-                out.as_path_lists.push(AsPathListRow {
-                    name: tokens[3].to_string(),
-                    permit: tokens[4] == "permit",
-                    // The regex may contain spaces (`_65001 _65002_`)
-                    // — keep the tail verbatim.
-                    pattern: tokens[5..].join(" "),
-                });
+                // The regex may contain spaces (`_65001 _65002_`)
+                // — keep the tail verbatim.
+                let pattern = tokens[5..].join(" ");
+                if lr_policy::as_path_filter::validate_pattern(&pattern).is_err() {
+                    out.unmapped_global.push(format!(
+                        "{line} (as-path pattern '{pattern}' uses FRR regex operators \
+                         the lr dialect does not support)"
+                    ));
+                } else {
+                    out.as_path_lists.push(AsPathListRow {
+                        name: tokens[3].to_string(),
+                        permit: tokens[4] == "permit",
+                        pattern,
+                    });
+                }
             }
             // `bgp community-list standard NAME permit|deny C1 [C2 …]`.
             // `expanded` lists are regexes — no lr equivalent.

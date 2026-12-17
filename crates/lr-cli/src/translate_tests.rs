@@ -895,6 +895,32 @@ fn frr_network_and_route_map_set_clauses() {
 }
 
 #[test]
+fn frr_as_path_regex_pattern_carries_an_unmapped_note() {
+    // An FRR as-path regex (`_6500[0-9]_`) cannot be expressed in the
+    // lr dialect (anchors, separators, decimal AS numbers only): the
+    // row is dropped from the rendering with a note naming it, instead
+    // of installing a filter that would silently never match.
+    let dsl = render(translate_frr(
+        "router bgp 64512\n\
+             bgp as-path access-list ONLY-OURS permit _6500[0-9]_\n\
+             neighbor 192.168.1.2 remote-as 64513\n!",
+    ));
+    assert!(
+        dsl.contains("UNMAPPED"),
+        "the regex pattern is named in a note: {dsl}"
+    );
+    assert!(
+        dsl.contains("_6500[0-9]_"),
+        "the note quotes the pattern: {dsl}"
+    );
+    let cfg = roundtrip(&dsl);
+    assert!(
+        cfg.as_path_lists.is_empty(),
+        "the unmappable row is not rendered"
+    );
+}
+
+#[test]
 fn frr_as_path_and_community_lists_resolve() {
     let dsl = render(translate_frr(
         "router bgp 64512\n\

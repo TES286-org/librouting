@@ -27,6 +27,11 @@
 //! (`bgpd/bgp_regex.c`), so a set member is matchable exactly like a
 //! sequence member; the flattened space-joined view preserves that
 //! for every pattern of the dialect above.
+//!
+//! The dialect supports no other regex operators. [`validate_pattern`]
+//! rejects a pattern with any other character, so an FRR regex
+//! (`_6500[0-9]_`, `.*`) surfaces at configuration load instead of
+//! silently never matching.
 
 use lr_core::addr::Asn;
 use lr_core::rib::Route;
@@ -51,6 +56,30 @@ enum Tok {
     End,
 }
 
+/// The characters a pattern may carry: the anchors `^` and `$`, the
+/// separator `_`, the literal space, and decimal digits.
+const PATTERN_ALLOWED: &str = "^_$ 0123456789";
+
+/// Validate an AS-path access-list pattern against the supported
+/// dialect. Every other character — the FRR regex operators `.` `*`
+/// `+` `?` `[` `]` `(` `)` `|` `{` `}` `,` — makes the pattern
+/// unmatchable by this engine, so the configuration surface must
+/// reject it instead of installing a filter that silently never
+/// matches.
+pub fn validate_pattern(pattern: &str) -> Result<(), String> {
+    if let Some(bad) = pattern
+        .chars()
+        .find(|c| !c.is_ascii_digit() && !PATTERN_ALLOWED.contains(*c))
+    {
+        return Err(format!(
+            "as-path pattern '{pattern}' carries '{bad}', outside the supported dialect \
+             (anchors ^ $, separator _ or space, decimal AS numbers; \
+             FRR regex operators are not supported)"
+        ));
+    }
+    Ok(())
+}
+
 fn compile(pattern: &str) -> Vec<Tok> {
     let mut toks = Vec::new();
     let mut lit = String::new();
@@ -71,6 +100,12 @@ fn compile(pattern: &str) -> Vec<Tok> {
                 // them needs dedicated variants.
                 toks.push(if ch == '^' { Tok::Start } else { Tok::End });
             }
+            // Everything else — the decimal AS numbers and the
+            // literal space — joins the literal run. A space stays
+            // literal, exactly like FRR's regex: `65001 65002`
+            // matches adjacent members, while `_65001 _65002_`
+            // (a space and a separator class) would need two
+            // separators and never matches in FRR either.
             c => lit.push(c),
         }
     }
@@ -348,7 +383,39 @@ mod tests {
         );
     }
 
+    #[test]
+    fn space_is_a_literal_separator_like_frr() {
+        // A space in the pattern is a literal separator in FRR's
+        // regex, so `65001 65002` matches adjacent members and the
+        // `_… _…_` spelling (a space AND a separator class) does
+        // not — the flat path carries one space between members.
+        let p = path(&[65001, 65002, 65003]);
+        assert!(pattern_matches("65001 65002", &p), "adjacent members");
+        assert!(pattern_matches("^65001 65002 65003$", &p));
+        assert!(!pattern_matches("65001 65003", &p), "not adjacent");
+        assert!(
+            !pattern_matches("_65001 _65002_", &p),
+            "space + `_` needs two separators; FRR never matches this either"
+        );
+        assert!(pattern_matches("_65001_65002_", &p), "the `_` spelling");
+    }
 
+    #[test]
+    fn validate_pattern_accepts_the_dialect_and_rejects_the_rest() {
+        assert!(validate_pattern("^65001$").is_ok());
+        assert!(validate_pattern("_65001_").is_ok());
+        assert!(validate_pattern("_65001 _65002_").is_ok());
+        assert!(validate_pattern("65001").is_ok());
+
+        for regex in ["_6500.*_", "_6500[0-9]_", "^650(01|02)$", "65001+"] {
+            let err = validate_pattern(regex).unwrap_err();
+            assert!(
+                err.contains("outside the supported dialect"),
+                "error names the dialect: {err}"
+            );
+            assert!(err.contains(regex), "error names the pattern: {err}");
+        }
+    }
 }
 
 // ============================================================
