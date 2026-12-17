@@ -846,6 +846,23 @@ pub fn encode_attributes(attrs: &lr_core::attr::Attributes) -> Vec<u8> {
 /// caller that already stored a reduced form must not lose its next
 /// hop.
 fn reduce_mp_reach(value: &[u8]) -> Vec<u8> {
+    // The two shapes never overlap, so the already-reduced form is
+    // detectable: it is `[nh_len][next hops]` and ends exactly where
+    // those next hops end. The full UPDATE form always carries the
+    // four-octet AFI/SAFI/NH-length header before the next hops (plus
+    // the Reserved octet after them), so its first octet is an AFI
+    // high byte — never a plausible next-hop length — and its length
+    // can never equal `1 + nh_len`. Reading `value[3]` as the
+    // next-hop length of an already-reduced value instead treated a
+    // next-hop octet as the length and erased the next hop on a
+    // re-dump (`decode_attributes` keeps RIB-entry values verbatim,
+    // and the daemon's MRT writer re-encodes through this path).
+    if let Some(&nh_len) = value.first() {
+        let nh_len = usize::from(nh_len);
+        if matches!(nh_len, 4 | 16 | 32) && value.len() == 1 + nh_len {
+            return value.to_vec();
+        }
+    }
     if value.len() < 4 {
         return value.to_vec();
     }
