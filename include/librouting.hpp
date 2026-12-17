@@ -13861,6 +13861,12 @@ inline std::int32_t step_adj_ok(OspfNeighborHandle const& h, std::uint8_t procee
     return rc;
 }
 
+inline std::int32_t step_one_way(OspfNeighborHandle const& h) {
+    std::int32_t rc = lr_ospf_neighbor_step_one_way(h.get());
+    if (rc < 0) throw Error(std::string("lr_ospf_neighbor_step_one_way failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
+    return rc;
+}
+
 inline std::int32_t step_kill(OspfNeighborHandle const& h) {
     std::int32_t rc = lr_ospf_neighbor_step_kill(h.get());
     if (rc < 0) throw Error(std::string("lr_ospf_neighbor_step_kill failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));

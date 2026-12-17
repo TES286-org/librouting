@@ -972,3 +972,69 @@ func TestOspfLocatorRouteTypeConstantsMatchCABI(t *testing.T) {
 		t.Fatalf("NSSA_2 = %d, want 6", LR_OSPF_LOCATOR_ROUTE_TYPE_NSSA_2)
 	}
 }
+
+// The neighbor FSM step surface — the OneWay demotion (RFC 2328
+// §10.2 `1-WayReceived`) is new on the C ABI, so the generated
+// method gets a runtime check: the whole chain must round-trip
+// (Down → Init → 2-Way → ExStart → OneWay demotes to Init → Kill
+// returns to Down), with the states carrying the
+// LR_OSPF_NEIGHBOR_STATE_* wire values (1=Down, 3=Init, 4=2-Way,
+// 5=ExStart) and the name accessor agreeing at every step.
+func TestOspfNeighborStepOneWayDemotes(t *testing.T) {
+	const (
+		stateDown    = 1 // LR_OSPF_NEIGHBOR_STATE_DOWN
+		stateInit    = 3 // LR_OSPF_NEIGHBOR_STATE_INIT
+		stateTwoWay  = 4 // LR_OSPF_NEIGHBOR_STATE_TWO_WAY
+		stateExStart = 5 // LR_OSPF_NEIGHBOR_STATE_EX_START
+	)
+	n, err := NewOspfNeighbor(0x0a000001)
+	if err != nil {
+		t.Fatalf("NewOspfNeighbor: %v", err)
+	}
+	defer n.Free()
+
+	if st, _ := n.State(); st != stateDown {
+		t.Fatalf("State = %d, want %d (Down)", st, stateDown)
+	}
+	if name, err := OspfNeighborStateName(uint8(stateDown)); err != nil || name != "Down" {
+		t.Fatalf("StateName(%d) = %q, %v; want Down", stateDown, name, err)
+	}
+	if _, err := n.StepHelloSeen(0, 0, 1); err != nil {
+		t.Fatalf("StepHelloSeen: %v", err)
+	}
+	if st, _ := n.State(); st != stateInit {
+		t.Fatalf("State = %d, want %d (Init)", st, stateInit)
+	}
+	if _, err := n.StepHelloSeen(0, 0, 1); err != nil {
+		t.Fatalf("StepHelloSeen: %v", err)
+	}
+	if st, _ := n.State(); st != stateTwoWay {
+		t.Fatalf("State = %d, want %d (2-Way)", st, stateTwoWay)
+	}
+	if _, err := n.StepAdjOk(1); err != nil {
+		t.Fatalf("StepAdjOk: %v", err)
+	}
+	if st, _ := n.State(); st != stateExStart {
+		t.Fatalf("State = %d, want %d (ExStart)", st, stateExStart)
+	}
+	// OneWay demotes ExStart → Init (RFC 2328 §10.2).
+	if _, err := n.StepOneWay(); err != nil {
+		t.Fatalf("StepOneWay: %v", err)
+	}
+	if st, _ := n.State(); st != stateInit {
+		t.Fatalf("after StepOneWay State = %d, want %d (Init)", st, stateInit)
+	}
+	// OneWay in Init is a no-op (§10.2: no state change).
+	if _, err := n.StepOneWay(); err != nil {
+		t.Fatalf("StepOneWay: %v", err)
+	}
+	if st, _ := n.State(); st != stateInit {
+		t.Fatalf("second StepOneWay State = %d, want %d (Init, a no-op)", st, stateInit)
+	}
+	if _, err := n.StepKill(); err != nil {
+		t.Fatalf("StepKill: %v", err)
+	}
+	if st, _ := n.State(); st != stateDown {
+		t.Fatalf("after StepKill State = %d, want %d (Down)", st, stateDown)
+	}
+}

@@ -16,6 +16,9 @@
 //!   the `LR_OSPF_NEIGHBOR_STATE_*` constants.
 //! - `lr_ospf_neighbor_step_hello_seen` — drive the FSM with the
 //!   `HelloSeen` event (RFC 2328 §10.5).
+//! - `lr_ospf_neighbor_step_one_way` — drive with `OneWay` (§10.2
+//!   `1-WayReceived` — a Hello whose neighbour list omits us; the
+//!   adjacency demotes to Init).
 //! - `lr_ospf_neighbor_step_adj_ok` — drive with `AdjOk`
 //!   (§10.4 — decide whether to become adjacent).
 //! - `lr_ospf_neighbor_step_kill` — drive with `Kill` (§10.1 —
@@ -183,6 +186,32 @@ pub unsafe extern "C" fn lr_ospf_neighbor_step_adj_ok(r: lr_ospf_neighbor_t, pro
     )
 }
 
+/// Drive the FSM with `OneWay` (RFC 2328 §10.2 `1-WayReceived` — a
+/// Hello arrived whose neighbour list omits us). A neighbour at
+/// 2-Way or greater demotes to Init; Init and Down stay unchanged.
+/// The caller clears the exchange lists (the FSM cannot reach them
+/// — see the Rust `OspfRuntime::handle_packet` for the driver-side
+/// companion).
+///
+/// Returns the new state as one of the `LR_OSPF_NEIGHBOR_STATE_*`
+/// constants, or 0 on a NULL handle.
+///
+/// # Safety
+/// See [`lr_ospf_neighbor_step_hello_seen`].
+#[no_mangle]
+pub unsafe extern "C" fn lr_ospf_neighbor_step_one_way(r: lr_ospf_neighbor_t) -> i32 {
+    guarded(
+        || unsafe {
+            let Some(n) = borrow_neighbor_mut(r) else {
+                return LR_ERR_NULL;
+            };
+            let _ = n.step(NeighborEvent::OneWay);
+            neighbor_state_to_i32(n.state)
+        },
+        LR_ERR_PANIC,
+    )
+}
+
 /// Drive the FSM with `Kill` (RFC 2328 §10.1 — tear down the
 /// adjacency). The neighbor returns to Down.
 ///
@@ -226,6 +255,14 @@ mod tests {
         // AdjOk { proceed: true } transitions TwoWay → ExStart.
         let st = unsafe { lr_ospf_neighbor_step_adj_ok(n, 1) };
         assert_eq!(st, LR_OSPF_NEIGHBOR_STATE_EX_START);
+
+        // OneWay demotes ExStart → Init (RFC 2328 §10.2).
+        let st = unsafe { lr_ospf_neighbor_step_one_way(n) };
+        assert_eq!(st, LR_OSPF_NEIGHBOR_STATE_INIT);
+
+        // OneWay in Init is a no-op.
+        let st = unsafe { lr_ospf_neighbor_step_one_way(n) };
+        assert_eq!(st, LR_OSPF_NEIGHBOR_STATE_INIT);
 
         // Kill tears the adjacency back down.
         let st = unsafe { lr_ospf_neighbor_step_kill(n) };

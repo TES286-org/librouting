@@ -5560,6 +5560,13 @@ class OspfNeighbor:
             raise LrError(last_error())
         return rc
 
+    def step_one_way(self):
+        """Low-level wrapper for ``lr_ospf_neighbor_step_one_way``. See ``include/lr_ffi.h``."""
+        rc = _lib.lr_ospf_neighbor_step_one_way(self._ptr)
+        if rc < 0:
+            raise LrError(last_error())
+        return rc
+
     def step_kill(self):
         """Low-level wrapper for ``lr_ospf_neighbor_step_kill``. See ``include/lr_ffi.h``."""
         rc = _lib.lr_ospf_neighbor_step_kill(self._ptr)
