@@ -123,7 +123,7 @@ mod imp {
     // import as unused under `-D warnings`.
     #[cfg(feature = "exchange-plane")]
     use std::fmt::Write as _;
-    use std::io::{BufRead, BufReader, BufWriter, Write};
+    use std::io::{BufRead, BufReader, BufWriter, Read, Write};
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, RwLock};
@@ -144,10 +144,6 @@ mod imp {
         let stack = lr_mpls::LabelStack::decode_4octet(&attr.value).ok()?;
         stack.labels().first().map(|l| l.value)
     }
-
-    // `Read` is only needed by the test helper below.
-    #[cfg(test)]
-    use std::io::Read as _;
 
     use std::os::unix::fs::FileTypeExt as _;
     use std::os::unix::fs::MetadataExt as _;
@@ -1001,20 +997,26 @@ mod imp {
                     // unread data in the socket's receive queue makes
                     // the kernel send RST instead of FIN, and an RST
                     // can discard the reply the client has not read
-                    // yet. The drain is bounded twice over: the
-                    // connection's 250 ms read timeout ends it for an
-                    // idle client (one timeout, microseconds for a
-                    // pipelining one, EOF for a client that already
-                    // closed), and the line cap keeps a client that
-                    // streams data forever from stalling the shutdown
-                    // — the queue only needs a handful of lines.
-                    const DRAIN_LINE_CAP: usize = 1024;
-                    for _ in 0..DRAIN_LINE_CAP {
-                        let mut scratch = String::new();
-                        match reader.read_line(&mut scratch) {
-                            Ok(0) => break,    // EOF — the client closed its end
-                            Ok(_) => continue, // pipelined bytes: discard
-                            Err(_) => break,   // read timeout: the queue is empty
+                    // yet. The drain reads raw bytes into a fixed
+                    // buffer under a total byte cap — bounded twice
+                    // over: the connection's 250 ms read timeout
+                    // ends it for an idle client (one timeout,
+                    // microseconds for a pipelining one, EOF for a
+                    // client that already closed), and the byte cap
+                    // keeps a client that streams data forever (or
+                    // one endless unterminated line — a `read_line`
+                    // here would buffer that without any limit, since
+                    // the line cap only counts completed lines) from
+                    // stalling the shutdown — the queue only needs a
+                    // handful of bytes.
+                    const DRAIN_BYTE_CAP: usize = 64 * 1024;
+                    let mut drain_scratch = [0u8; 4096];
+                    let mut drained = 0usize;
+                    while drained < DRAIN_BYTE_CAP {
+                        match reader.read(&mut drain_scratch) {
+                            Ok(0) => break,        // EOF — the client closed its end
+                            Ok(n) => drained += n, // pipelined bytes: discard
+                            Err(_) => break,       // read timeout: the queue is empty
                         }
                     }
                     if let Some(path) = deps.socket_path {
