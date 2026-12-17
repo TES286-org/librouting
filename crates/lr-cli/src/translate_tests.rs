@@ -3396,3 +3396,223 @@ fn bird_next_hop_preserve_is_the_newer_spelling_of_keep() {
     let cfg = roundtrip(&dsl);
     assert_eq!(cfg.peers[0].next_hop_preserve, Some(true));
 }
+
+// -----------------------------------------------------------------------
+// BIRD include expansion (the reference implementation resolves the
+// directive lexically, before any parsing — conf/cf-lex.l)
+// -----------------------------------------------------------------------
+
+/// A scratch directory the test fills with BIRD include files; the
+/// `TempDir`-style guard removes it when the test ends.
+struct IncludeLab {
+    dir: std::path::PathBuf,
+}
+
+impl IncludeLab {
+    fn new(tag: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!(
+            "lr-include-lab-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).expect("mkdir lab");
+        Self { dir }
+    }
+
+    fn write(&self, rel: &str, body: &str) -> std::path::PathBuf {
+        let path = self.dir.join(rel);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).expect("mkdir include parent");
+        }
+        std::fs::write(&path, body).expect("write include file");
+        path
+    }
+}
+
+impl Drop for IncludeLab {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[test]
+fn bird_include_splices_the_referenced_files_at_the_directive() {
+    // The standing BIRD deployment shape: a top-level config that
+    // pulls its whole peer table from `include "peers/*.conf"` —
+    // alphabetical order, exactly as BIRD's glob(3) call delivers.
+    let lab = IncludeLab::new("glob");
+    lab.write(
+        "peers/b-second.conf",
+        "protocol bgp beta {\n neighbor 192.0.2.2 as 64513;\n}\n",
+    );
+    lab.write(
+        "peers/a-first.conf",
+        "protocol bgp alpha {\n neighbor 192.0.2.1 as 64513;\n}\n",
+    );
+    let main = lab.write(
+        "bird.conf",
+        "router id 10.0.0.1;\ninclude \"peers/*.conf\";\n",
+    );
+    let text = std::fs::read_to_string(&main).expect("read main");
+    let expanded = expand_bird_includes_source(&text, &lab.dir).expect("expand");
+    let cfg = roundtrip(&render(translate_bird(&expanded)));
+    // The glob's alphabetic order carries into the peer table.
+    assert_eq!(cfg.peers.len(), 2);
+    assert_eq!(cfg.peers[0].name.as_deref(), Some("alpha"));
+    assert_eq!(cfg.peers[1].name.as_deref(), Some("beta"));
+}
+
+#[test]
+fn bird_include_resolves_relative_to_the_including_file() {
+    // A nested include inside a subdirectory resolves against *that*
+    // file's directory (the BIRD lexer joins the including file's
+    // dirname), not against the top-level config's.
+    let lab = IncludeLab::new("nested");
+    lab.write(
+        "downstream/inner.conf",
+        "protocol bgp inner {\n neighbor 198.51.100.1 as 64515;\n}\n",
+    );
+    lab.write("downstream/peers.conf", "include \"inner.conf\";\n");
+    lab.write("bird.conf", "include \"downstream/peers.conf\";\n");
+    let text = std::fs::read_to_string(lab.dir.join("bird.conf")).expect("read");
+    let expanded = expand_bird_includes_source(&text, &lab.dir).expect("expand");
+    let cfg = roundtrip(&render(translate_bird(&expanded)));
+    assert_eq!(cfg.peers.len(), 1);
+    assert_eq!(cfg.peers[0].name.as_deref(), Some("inner"));
+}
+
+#[test]
+fn bird_include_missing_plain_file_is_an_error() {
+    // BIRD answers an unreadable non-glob include with a
+    // configuration error — the conversion must refuse rather than
+    // silently produce a daemon missing the included peers.
+    let lab = IncludeLab::new("missing");
+    let err = expand_bird_includes_source("include \"not-there.conf\";\n", &lab.dir)
+        .expect_err("missing plain include must fail");
+    assert!(err.contains("not-there.conf"), "names the file: {err}");
+}
+
+#[test]
+fn bird_include_glob_matching_nothing_stays_silent() {
+    // A glob with no matches is not an error in BIRD (the glob(3)
+    // path returns without complaint) — the conversion must keep
+    // loading, with nothing from the empty pattern.
+    let lab = IncludeLab::new("empty-glob");
+    lab.write(
+        "bird.conf",
+        "router id 10.0.0.1;\ninclude \"none/*.conf\";\n",
+    );
+    let text = std::fs::read_to_string(lab.dir.join("bird.conf")).expect("read");
+    let expanded = expand_bird_includes_source(&text, &lab.dir).expect("expand");
+    let cfg = roundtrip(&render(translate_bird(&expanded)));
+    assert!(cfg.peers.is_empty());
+}
+
+#[test]
+fn bird_include_cycle_is_an_error_at_the_depth_cap() {
+    let lab = IncludeLab::new("cycle");
+    lab.write("a.conf", "include \"b.conf\";\n");
+    lab.write("b.conf", "include \"a.conf\";\n");
+    let err = expand_bird_includes_source("include \"a.conf\";\n", &lab.dir)
+        .expect_err("an include cycle must fail, not hang");
+    assert!(
+        err.contains("depth"),
+        "the error names the depth cap: {err}"
+    );
+}
+
+#[test]
+fn bird_include_without_a_source_note_is_visible() {
+    // Inline text (no file to resolve against): the include line
+    // stays in the parse and surfaces as an unmapped note instead of
+    // vanishing — the operator must see that referenced content is
+    // absent from the conversion.
+    let dsl = render(translate_bird(
+        "router id 10.0.0.1;\ninclude \"peers/*.conf\";\n",
+    ));
+    assert!(
+        dsl.contains("include \"peers/*.conf\" — not expanded"),
+        "the note names the include: {dsl}"
+    );
+}
+
+#[test]
+fn bird_include_inside_a_stanza_notes_on_the_peer() {
+    // BIRD allows the directive anywhere a line starts, inside
+    // stanzas included. Without a source the per-peer note keeps the
+    // gap visible on the affected peer.
+    let dsl = render(translate_bird(
+        "protocol bgp uplink {\n\
+         local as 64512;\n\
+         include \"common.conf\";\n\
+         neighbor 192.0.2.2 as 64513;\n\
+         }\n",
+    ));
+    assert!(
+        dsl.contains("peer uplink: include \"common.conf\" — not expanded"),
+        "the note lands on the peer: {dsl}"
+    );
+}
+
+#[test]
+fn bird_include_ignores_comment_and_separator_noise() {
+    // The directive line needs its semicolon (the lexer rule ends in
+    // `;`). Comments are stripped before the pattern is read — the
+    // same `strip_comments` pass the expansion runs — so a comment
+    // before the semicolon leaves the directive unterminated, exactly
+    // as in BIRD's lexer.
+    assert_eq!(
+        parse_bird_include_line("include \"a.conf\";"),
+        Some("a.conf")
+    );
+    // The caller passes the trimmed line (strip_comments + trim);
+    // leading whitespace is gone before the pattern is read.
+    assert_eq!(
+        parse_bird_include_line("  include \"a.conf\";".trim()),
+        Some("a.conf")
+    );
+    assert_eq!(
+        parse_bird_include_line("include \"a.conf\" # comment ;"),
+        None,
+        "a comment between the quote and the semicolon is not the \
+         lexer's shape (BIRD: Unterminated include)"
+    );
+    assert_eq!(
+        parse_bird_include_line(strip_comments("include \"a.conf\"; # done")),
+        Some("a.conf"),
+        "a trailing comment after the semicolon is stripped first"
+    );
+    assert_eq!(
+        parse_bird_include_line("include \"a.conf\""),
+        None,
+        "the semicolon is mandatory"
+    );
+    assert_eq!(
+        parse_bird_include_line("include;"),
+        None,
+        "no quoted pattern"
+    );
+    assert_eq!(parse_bird_include_line("x include \"a.conf\";"), None);
+}
+
+#[test]
+fn bird_glob_matcher_covers_the_wildcard_shapes() {
+    // The glob(3) surface BIRD's include uses: `*`, `?`, classes
+    // with ranges and negation, no escapes, and the dot-file rule.
+    assert!(glob_match_bird("*.conf", "peers.conf"));
+    assert!(!glob_match_bird("*.conf", "peers.cfg"));
+    assert!(glob_match_bird("peer-?.conf", "peer-1.conf"));
+    assert!(!glob_match_bird("peer-?.conf", "peer-10.conf"));
+    assert!(glob_match_bird("peer-[0-9].conf", "peer-7.conf"));
+    assert!(!glob_match_bird("peer-[0-9].conf", "peer-x.conf"));
+    assert!(glob_match_bird("peer-[!0-9].conf", "peer-x.conf"));
+    assert!(!glob_match_bird("*.conf", ".hidden.conf"));
+    assert!(glob_match_bird(".*", ".hidden.conf"));
+    assert!(glob_match_bird("a*b*c", "abc"));
+    assert!(glob_match_bird("a*b*c", "axxbyyc"));
+    assert!(!glob_match_bird("a*b*c", "axy"));
+}
+

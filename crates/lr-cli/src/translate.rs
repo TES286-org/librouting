@@ -472,6 +472,27 @@ pub(super) fn translate(args: &[String]) -> ExitCode {
             return ExitCode::from(1);
         }
     };
+    // BIRD resolves `include` directives before parsing, against the
+    // including file's directory — a converter that skipped them
+    // would print a config missing every included peer table. An
+    // unreadable include is fatal, the same failure BIRD itself
+    // answers with.
+    let text = match dialect {
+        "bird" => {
+            let dir = std::path::Path::new(&args[1])
+                .parent()
+                .map(std::path::Path::to_path_buf)
+                .unwrap_or_else(|| std::path::PathBuf::from("."));
+            match expand_bird_includes_source(&text, &dir) {
+                Ok(expanded) => expanded,
+                Err(e) => {
+                    eprintln!("translate: {}", e);
+                    return ExitCode::from(1);
+                }
+            }
+        }
+        _ => text,
+    };
     let out = match dialect {
         "bird" => translate_bird(&text),
         "frr" => translate_frr(&text),
@@ -534,6 +555,11 @@ pub(super) fn render_config(out: &ConfigOut) -> Result<String, String> {
 /// the opening brace inline (`ipv4 { … };`) or on its own line, so
 /// per-keyword brace arms would leak depth; counting every `{`/`}`
 /// on the (comment-stripped) line keeps any nesting shape balanced.
+///
+/// The caller expands the config's `include` directives first when it
+/// knows where the text came from ([`expand_bird_includes_source`]);
+/// one that was not expanded keeps its include lines, and the include
+/// arm below notes each of them instead of dropping it silently.
 fn translate_bird(text: &str) -> ConfigOut {
     // BIRD's BGP admits every route a peer sends unless an explicit
     // filter says otherwise — there is no RFC 8212 default-deny gate.
@@ -1044,11 +1070,30 @@ fn translate_bird(text: &str) -> ConfigOut {
                     out.route_reflector_cluster_id = Some(value.to_string());
                 }
             }
+            // An unexpanded `include "…";` — the caller had no
+            // filesystem anchor to resolve it against (inline text).
+            // BIRD splices the referenced files at this line; the
+            // referenced content is absent from this conversion, and
+            // the note says so instead of the line vanishing silently
+            // (a `peers/*.conf` include silently missing is how a
+            // daemon starts without half its peers).
+            "include" if current.is_some() || tokens.len() >= 2 => {
+                let arg = tokens.get(1).map(|t| t.trim_end_matches(';')).unwrap_or("");
+                let note = format!(
+                    "include {arg} — not expanded (no source path to resolve \
+                     it against); the referenced content is absent from \
+                     this conversion"
+                );
+                match current.as_mut() {
+                    Some(peer) => peer.unmapped.push(note),
+                    None => out.unmapped_global.push(note),
+                }
+            }
             // Anything else inside the BGP stanza has no lr mapping —
             // keep it visible instead of dropping it silently. Lines
             // outside `protocol bgp { … }` (top-level filters, device
-            // protocols, includes) are out of scope by design, and
-            // bare block punctuation is counted below, not noted.
+            // protocols) are out of scope by design, and bare block
+            // punctuation is counted below, not noted.
             _ if current.is_some() && !is_brace_noise(line.trim()) => {
                 let peer = current.as_mut().unwrap();
                 peer.unmapped.push(line.trim().to_string());
@@ -3913,6 +3958,218 @@ fn strip_comments(line: &str) -> &str {
 /// Remove surrounding double quotes.
 fn unquote(s: &str) -> String {
     s.trim_matches('"').to_string()
+}
+
+// ---------------------------------------------------------------------------
+// BIRD `include` expansion
+// ---------------------------------------------------------------------------
+
+/// BIRD's include depth ceiling (`conf/cf-lex.l`: a deeper include is
+/// a configuration error, which also bounds include cycles).
+const BIRD_MAX_INCLUDE_DEPTH: usize = 8;
+
+/// Expand a BIRD config's `include "pattern";` directives against the
+/// directory the text was read from — the entry the `translate` CLI
+/// and the daemon's compat mode call before parsing. Every error is
+/// fatal for the caller (BIRD answers an unreadable include with a
+/// configuration error, and a daemon that started with a silent hole
+/// where a peer table should be would be worse than a failed start).
+pub(super) fn expand_bird_includes_source(
+    text: &str,
+    dir: &std::path::Path,
+) -> Result<String, String> {
+    let mut out = String::new();
+    expand_bird_includes(text, dir, 0, &mut out)?;
+    Ok(out)
+}
+
+/// Expand the `include "pattern";` directives of a BIRD config into
+/// the referenced files' content, spliced at the directive's line.
+///
+/// The reference implementation resolves includes lexically
+/// (`conf/cf-lex.l`): the directive must open its line, a relative
+/// pattern is joined with the *including* file's directory, a pattern
+/// containing a wildcard (`*`, `?` or `[`) expands to the matching
+/// files in alphabetic order, the nesting depth is capped at 8, and a
+/// plain (non-glob) include that cannot be read is a configuration
+/// error. A glob that matches nothing stays silent, matching BIRD.
+fn expand_bird_includes(
+    text: &str,
+    dir: &std::path::Path,
+    depth: usize,
+    out: &mut String,
+) -> Result<(), String> {
+    if depth > BIRD_MAX_INCLUDE_DEPTH {
+        return Err(format!(
+            "include depth exceeds {} levels — an include cycle?",
+            BIRD_MAX_INCLUDE_DEPTH
+        ));
+    }
+    for raw in text.lines() {
+        let line = strip_comments(raw).trim();
+        match parse_bird_include_line(line) {
+            Some(pattern) => {
+                for path in glob_expand_bird(dir, pattern)? {
+                    let included = std::fs::read_to_string(&path)
+                        .map_err(|e| format!("include {pattern:?}: {e}"))?;
+                    let parent = path
+                        .parent()
+                        .map(std::path::Path::to_path_buf)
+                        .unwrap_or_else(|| dir.to_path_buf());
+                    expand_bird_includes(&included, &parent, depth + 1, out)?;
+                }
+            }
+            None => {
+                out.push_str(raw);
+                out.push('\n');
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Recognise a BIRD include directive on its own line: `include
+/// "pattern";` — leading whitespace only, the quoted pattern, then
+/// the mandatory semicolon (the lexer rule ends in `;`). `None` for
+/// every other line.
+fn parse_bird_include_line(line: &str) -> Option<&str> {
+    let rest = line.strip_prefix("include")?;
+    let rest = rest.trim_start();
+    if !rest.starts_with('"') {
+        return None;
+    }
+    let close = rest[1..].find('"')? + 1;
+    let pattern = &rest[1..close];
+    if pattern.is_empty() {
+        // BIRD rejects the empty include argument outright.
+        return None;
+    }
+    let tail = rest[close + 1..].trim();
+    (tail == ";").then_some(pattern)
+}
+
+/// Expand one glob path pattern against the filesystem. Returns the
+/// matched paths in alphabetic order — the order BIRD's `glob(3)` call
+/// (no `GLOB_NOSORT`) includes files in. Walks the pattern one path
+/// component at a time: wildcard-free components are joined as-is,
+/// components with wildcards are matched against the directory
+/// entries. A read error on a directory being scanned is an error,
+/// the `GLOB_ERR` posture.
+fn glob_expand_bird(
+    dir: &std::path::Path,
+    pattern: &str,
+) -> Result<Vec<std::path::PathBuf>, String> {
+    let parts: Vec<&str> = pattern.split('/').filter(|p| !p.is_empty()).collect();
+    let mut paths = vec![dir.to_path_buf()];
+    for part in parts {
+        let mut next = Vec::new();
+        for base in &paths {
+            if !part.contains(['*', '?', '[']) {
+                next.push(base.join(part));
+                continue;
+            }
+            let entries = std::fs::read_dir(base);
+            let entries = match entries {
+                Ok(e) => e,
+                // A pattern component that names no directory simply
+                // matches nothing — glob(3) answers GLOB_NOMATCH, not
+                // an error, for a path whose directory is absent.
+                // Only a real read failure (permissions, I/O) is the
+                // GLOB_ERR abort.
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    continue;
+                }
+                Err(e) => {
+                    return Err(format!("include {pattern:?}: read_dir {base:?}: {e}"));
+                }
+            };
+            for entry in entries {
+                let entry =
+                    entry.map_err(|e| format!("include {pattern:?}: read_dir {base:?}: {e}"))?;
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                if glob_match_bird(part, &name) {
+                    next.push(base.join(entry.file_name()));
+                }
+            }
+        }
+        next.sort();
+        paths = next;
+        if paths.is_empty() {
+            // A glob that matches nothing stays silent in BIRD;
+            // nothing more to join deeper components onto anyway.
+            return Ok(paths);
+        }
+    }
+    Ok(paths)
+}
+
+/// Match one path component against a glob(3)-style pattern:
+/// `*` (any run), `?` (one char), `[...]` (class, ranges, `!`/`^`
+/// negation). No escapes — BIRD globs with `GLOB_NOESCAPE`, so a
+/// backslash is a literal. A leading `.` in the name matches only
+/// when the pattern starts with a literal `.` (the glob(3) default;
+/// `*` never sees dot-files).
+fn glob_match_bird(pattern: &str, name: &str) -> bool {
+    if name.starts_with('.') && !pattern.starts_with('.') {
+        return false;
+    }
+    fn go(p: &[u8], n: &[u8]) -> bool {
+        if p.is_empty() {
+            return n.is_empty();
+        }
+        match p[0] {
+            b'*' => {
+                // Collapsed stars: `**` behaves as `*` — glob(3)
+                // has no recursive-descent special case.
+                let mut rest = p;
+                while rest.first() == Some(&b'*') {
+                    rest = &rest[1..];
+                }
+                let mut i = 0;
+                loop {
+                    if go(rest, &n[i..]) {
+                        return true;
+                    }
+                    if i == n.len() {
+                        return false;
+                    }
+                    i += 1;
+                }
+            }
+            b'?' => !n.is_empty() && go(&p[1..], &n[1..]),
+            b'[' => {
+                let Some(close) = p.iter().position(|&c| c == b']') else {
+                    // An unterminated class is a literal '['.
+                    return !n.is_empty() && n[0] == b'[' && go(&p[1..], &n[1..]);
+                };
+                let (class, rest) = p.split_at(close + 1);
+                let (class, _) = class.split_at(class.len() - 1); // drop ']'
+                let class = &class[1..]; // drop '['
+                let (class, negated) = match class.first() {
+                    Some(b'!') | Some(b'^') => (&class[1..], true),
+                    _ => (class, false),
+                };
+                let Some(&c) = n.first() else {
+                    return false;
+                };
+                let mut hit = false;
+                let mut i = 0;
+                while i < class.len() {
+                    if i + 2 < class.len() && class[i + 1] == b'-' {
+                        hit |= class[i] <= c && c <= class[i + 2];
+                        i += 3;
+                    } else {
+                        hit |= class[i] == c;
+                        i += 1;
+                    }
+                }
+                hit != negated && go(rest, &n[1..])
+            }
+            c => !n.is_empty() && n[0] == c && go(&p[1..], &n[1..]),
+        }
+    }
+    go(pattern.as_bytes(), name.as_bytes())
 }
 
 // ---------------------------------------------------------------------------
