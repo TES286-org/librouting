@@ -1185,7 +1185,7 @@ fn v3_checksum_gate_rejects_malformed_framing() {
     // (the codec's framing rule rejects the same packet later).
     let mut bytes = minimal_v3_packet();
     bytes[2..4].copy_from_slice(&0xffffu16.to_be_bytes()); // length > buffer
-    assert!(bytes.len() < 0xffff as usize);
+    assert!(bytes.len() < 0xffff_usize);
     assert!(!v3_packet_checksum_gate_ok(
         &OspfV3AuthState::default(),
         &bytes,
