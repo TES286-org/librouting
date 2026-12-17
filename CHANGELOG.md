@@ -17,6 +17,78 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — FFI ownership holds on the refusal paths (issue #101)
+
+`lr_mpls_label_stack_from_vec` validated its handle array while
+consuming it: a NULL entry left the earlier slots already reclaimed
+inside the function, so a caller obeying the documented "every handle
+is consumed" contract double-freed the prefix, and a repeated handle
+freed the same box twice inside the call. The whole array is now
+validated (NULLs and duplicates) before the first handle is taken —
+the shape `lr_loc_rib_install_set` already pins — and on refusal
+nothing is consumed. The C++ RAII wrappers (`label_stack_push`,
+`BabelFrame::push`, `BabelFrame::from_tlvs`) released their handle
+into the call and checked the return code only afterwards, but the
+FFI entry points do not consume a handle they refuse: the wrappers
+re-take the raw pointer on the error path so the deleter frees it,
+the `bfd_packet_set_auth` pattern. The frame-array doc no longer
+teaches a double free — `lr_babel_frame_array_at` is a borrow, and
+`lr_babel_frame_array_free` frees every element itself.
+
+`parse_srv6_sid` / `parse_srv6_locator` passed `string_view::data()`
+to the C-string parsers: a view into a config line or a parser slice
+carries no terminating NUL, so the parser could read past the view's
+bytes. The wrappers copy the view into a `std::string` first.
+
+### Fixed — the best-path FFI separates its error channel from the
+ordering and returns a true permutation (issue #101)
+
+`lr_best_path_compare` / `lr_best_path_compare_multipath` returned
+`-1` both for "`a` is preferred" and for `LR_ERR_NULL`, so a C caller
+could not tell a won comparison from a refused call. The additive
+`lr_best_path_compare_out` / `_compare_multipath_out` write the
+ordering to a caller's out-slot and report the status separately.
+`lr_best_path_rank` / `lr_best_path_multipath` mapped routes back to
+handles by `PartialEq` without consumption tracking: two equal routes
+held in two handles both mapped to the first, so a caller freeing
+every returned handle double-freed it and leaked the second. Each
+input slot now matches at most once — the output is the permutation
+the docs promise.
+
+### Fixed — the BGP-LS attribute TLVs read through their own handle
+(issue #101)
+
+`lr_bgp_ls_attr_find`'s header doc directed the caller to read the
+found TLV through `lr_bgp_ls_tlv_vec_at` — an accessor for a
+different handle type; feeding it the attribute handle reinterprets
+one box as another and reads garbage memory. The typed read path now
+exists on the attribute handle itself (`lr_bgp_ls_attr_tlv_count`,
+`_tlv_type_at`, `_tlv_len_at`, `encode_tlv_at` — additive) and the
+doc names the trap. `lr_adj_rib_out_advertised_keys` also refuses an
+AFI above 255 before the first callback: `lr_route_key_t` packs the
+family into 16 bits, so a BGP-LS AFI (16388) would surface truncated
+as a silently wrong family.
+
+### Fixed — the Babel IHU address carries the v4-mapped layout
+(issue #101)
+
+The Babel FFI address family spoke two conventions: the route-key and
+next-hop accessors write an IPv4 address into the last 4 bytes of the
+16-byte buffer (the IPv4-mapped IPv6 layout), while
+`lr_babel_ihu_address` wrote it into the first 4 — a C caller
+reading the IHU with the route-key convention got fragments of
+`0.0.0.0`. The IHU accessor (and the Python reader) now use the
+mapped layout the rest of the family uses.
+
+### Fixed — a BSD no-reply route round-trip reports failure
+(issue #101)
+
+When the eight bounded reads on the `PF_ROUTE` socket expired without
+the matching `rtm_seq` echo, the round-trip returned errno 0 — which
+every caller of the backend reads as "the kernel confirmed the
+change": a rejected or lost `RTM_ADD` reported success and the FIB
+mirror believed a route the kernel never installed. The sentinel is
+`EIO` now, an error the callers surface.
 ### Fixed — AS-path filters match AS_SET members like FRR (issue #101)
 
 `lr_policy::bgp::as_sequence` documented a flat sequence with "sets

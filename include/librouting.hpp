@@ -2631,20 +2631,28 @@ inline std::vector<MplsLabelSpec> label_stack_labels(const MplsLabelStack& s) {
 }
 
 /// Push a label onto the top of the stack. The label handle is
-/// consumed and freed.
+/// consumed and freed — when the call succeeds. On refusal (a NULL
+/// stack) the FFI entry point does NOT consume the handle, so this
+/// wrapper re-takes ownership and lets the deleter free it before
+/// the error leaves the function.
 inline void label_stack_push(MplsLabelStack& s, MplsLabel& label) {
-    std::int32_t rc = lr_mpls_label_stack_push(s.get(), label.release());
+    lr_mpls_label_t raw = label.release();
+    std::int32_t rc = lr_mpls_label_stack_push(s.get(), raw);
     if (rc != 0) {
+        MplsLabel rebound(raw);
         const char* err = lr_last_error();
         throw Error("lr_mpls_label_stack_push failed: " + std::string(err ? err : "unknown"));
     }
 }
 
 /// Push a label onto the bottom of the stack. The label handle is
-/// consumed and freed.
+/// consumed and freed — with the same refusal-path ownership as
+/// [`label_stack_push`].
 inline void label_stack_push_bottom(MplsLabelStack& s, MplsLabel& label) {
-    std::int32_t rc = lr_mpls_label_stack_push_bottom(s.get(), label.release());
+    lr_mpls_label_t raw = label.release();
+    std::int32_t rc = lr_mpls_label_stack_push_bottom(s.get(), raw);
     if (rc != 0) {
+        MplsLabel rebound(raw);
         const char* err = lr_last_error();
         throw Error("lr_mpls_label_stack_push_bottom failed: " + std::string(err ? err : "unknown"));
     }
@@ -3338,9 +3346,16 @@ inline Srv6Sid make_srv6_sid_unspecified() {
 }
 
 /// Parse a SID from the canonical IPv6 textual form (RFC 5952 §4).
+///
+/// The string view is copied into a NUL-terminated buffer first:
+/// `lr_srv6_sid_from_str` reads a C string, and a `string_view`'s
+/// `data()` is not guaranteed to point at one (a view into a config
+/// line, a parser slice) — reading past the view's end would be an
+/// out-of-bounds read.
 inline Srv6Sid parse_srv6_sid(std::string_view s) {
     std::array<std::uint8_t, 16> out{};
-    std::int32_t rc = lr_srv6_sid_from_str(s.data(), out.data());
+    const std::string text(s);
+    std::int32_t rc = lr_srv6_sid_from_str(text.c_str(), out.data());
     if (rc == 0) {
         return make_srv6_sid(out);
     }
@@ -3442,10 +3457,14 @@ inline Srv6Locator make_srv6_locator_from_sid(const Srv6Sid& sid, std::uint8_t b
 }
 
 /// Parse "fcbb:bb00::/48" (RFC 5952 §4 + a /prefix suffix).
+///
+/// Same NUL-termination rule as [`parse_srv6_sid`]: the view is
+/// copied into a C string before the parser sees it.
 inline Srv6Locator parse_srv6_locator(std::string_view s) {
     std::array<std::uint8_t, 16> addr{};
     std::uint8_t bits = 0;
-    std::int32_t rc = lr_srv6_locator_from_str(s.data(), addr.data(), &bits);
+    const std::string text(s);
+    std::int32_t rc = lr_srv6_locator_from_str(text.c_str(), addr.data(), &bits);
     if (rc == 0) {
         return make_srv6_locator(addr, bits);
     }
@@ -6481,13 +6500,20 @@ public:
     /// Build an empty frame.
     static BabelFrame empty() { return BabelFrame(lr_babel_frame_new_empty()); }
     /// Build a frame from a flat list of TLVs. The TLV handles are
-    /// *consumed* — release() them before passing in.
+    /// *consumed* — release() them before passing in — when the call
+    /// succeeds; on refusal it consumes none, so every released handle
+    /// is re-taken and freed here.
     static BabelFrame from_tlvs(std::vector<BabelTlv> tlvs) {
         std::vector<lr_babel_tlv_t> raw;
         raw.reserve(tlvs.size());
         for (auto& t : tlvs) raw.push_back(t.release());
         lr_babel_frame_t p = lr_babel_frame_new_from_tlvs(raw.data(), raw.size());
-        if (!p) throw Error(std::string("lr_babel_frame_new_from_tlvs: ") + lr_last_error());
+        if (!p) {
+            for (auto h : raw) {
+                BabelTlv rebound(h);
+            }
+            throw Error(std::string("lr_babel_frame_new_from_tlvs: ") + lr_last_error());
+        }
         return BabelFrame(p);
     }
     /// Decode a raw Babel wire frame.
@@ -6502,10 +6528,17 @@ public:
         return decode(wire.data(), wire.size());
     }
 
-    /// Append one TLV (consumes the TLV handle).
+    /// Append one TLV. The TLV handle is consumed when the call
+    /// succeeds; on refusal (a NULL frame) the FFI entry point does
+    /// not consume it, so the wrapper re-takes ownership and lets the
+    /// deleter free it before the error leaves.
     void push(BabelTlv tlv) {
-        int rc = lr_babel_frame_push_tlv(ptr_.get(), tlv.release());
-        if (rc != 0) throw Error(std::string("lr_babel_frame_push_tlv: ") + lr_last_error());
+        lr_babel_tlv_t raw = tlv.release();
+        std::int32_t rc = lr_babel_frame_push_tlv(ptr_.get(), raw);
+        if (rc != 0) {
+            BabelTlv rebound(raw);
+            throw Error(std::string("lr_babel_frame_push_tlv: ") + lr_last_error());
+        }
     }
 
     std::size_t tlv_count() const noexcept { return lr_babel_frame_tlv_count(ptr_.get()); }
@@ -9356,6 +9389,18 @@ inline std::int32_t best_path_multipath(const lr_route_t* routes, std::uintptr_t
 inline std::int32_t best_path_compare_multipath(lr_route_t a, lr_route_t b, struct lr_best_path_config_t cfg) {
     std::int32_t rc = lr_best_path_compare_multipath(a, b, cfg);
     if (rc < 0) throw Error(std::string("lr_best_path_compare_multipath failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
+    return rc;
+}
+
+inline std::int32_t best_path_compare_out(lr_route_t a, lr_route_t b, struct lr_best_path_config_t cfg, std::int32_t* out) {
+    std::int32_t rc = lr_best_path_compare_out(a, b, cfg, out);
+    if (rc < 0) throw Error(std::string("lr_best_path_compare_out failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
+    return rc;
+}
+
+inline std::int32_t best_path_compare_multipath_out(lr_route_t a, lr_route_t b, struct lr_best_path_config_t cfg, std::int32_t* out) {
+    std::int32_t rc = lr_best_path_compare_multipath_out(a, b, cfg, out);
+    if (rc < 0) throw Error(std::string("lr_best_path_compare_multipath_out failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
     return rc;
 }
 
@@ -12319,6 +12364,24 @@ inline std::int32_t find(BgpLsAttrHandle const& h, std::uint16_t ty, std::uintpt
     return rc;
 }
 
+inline std::uintptr_t tlv_count(BgpLsAttrHandle const& h) {
+    return lr_bgp_ls_attr_tlv_count(h.get());
+}
+
+inline std::uint16_t tlv_type_at(BgpLsAttrHandle const& h, std::uintptr_t index) {
+    return lr_bgp_ls_attr_tlv_type_at(h.get(), index);
+}
+
+inline std::uintptr_t tlv_len_at(BgpLsAttrHandle const& h, std::uintptr_t index) {
+    return lr_bgp_ls_attr_tlv_len_at(h.get(), index);
+}
+
+inline std::int32_t encode_tlv_at(BgpLsAttrHandle const& h, std::uintptr_t index, struct lr_bytes_t* out) {
+    std::int32_t rc = lr_bgp_ls_attr_encode_tlv_at(h.get(), index, out);
+    if (rc < 0) throw Error(std::string("lr_bgp_ls_attr_encode_tlv_at failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
+    return rc;
+}
+
 inline std::uint16_t type(BgpLsTlvHandle const& h) {
     return lr_bgp_ls_tlv_type(h.get());
 }
@@ -14280,6 +14343,18 @@ inline std::int32_t best_path_compare(RouteHandle const& h, lr_route_t b, struct
 inline std::int32_t best_path_compare_multipath(RouteHandle const& h, lr_route_t b, struct lr_best_path_config_t cfg) {
     std::int32_t rc = lr_best_path_compare_multipath(h.get(), b, cfg);
     if (rc < 0) throw Error(std::string("lr_best_path_compare_multipath failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
+    return rc;
+}
+
+inline std::int32_t best_path_compare_out(RouteHandle const& h, lr_route_t b, struct lr_best_path_config_t cfg, std::int32_t* out) {
+    std::int32_t rc = lr_best_path_compare_out(h.get(), b, cfg, out);
+    if (rc < 0) throw Error(std::string("lr_best_path_compare_out failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
+    return rc;
+}
+
+inline std::int32_t best_path_compare_multipath_out(RouteHandle const& h, lr_route_t b, struct lr_best_path_config_t cfg, std::int32_t* out) {
+    std::int32_t rc = lr_best_path_compare_multipath_out(h.get(), b, cfg, out);
+    if (rc < 0) throw Error(std::string("lr_best_path_compare_multipath_out failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
     return rc;
 }
 

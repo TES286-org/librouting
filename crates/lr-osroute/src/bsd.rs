@@ -334,10 +334,12 @@ impl RouteSocket {
         // No matching reply after 8 reads (each bounded by SO_RCVTIMEO).
         // All four BSDs echo RTM_ADD/RTM_DELETE with rtm_errno, so silence
         // means the reply was lost or never sent (e.g. a queue flooded
-        // with notifications) — report it rather than swallowing
-        // EPERM/EEXIST/etc. and letting the caller believe the route was
-        // installed.
-        Err((0, "PF_ROUTE: no reply with matching rtm_seq"))
+        // with notifications). The errno is the EIO sentinel, not 0:
+        // every caller of this backend treats errno 0 as "the kernel
+        // confirmed the change", and a no-reply round-trip is exactly
+        // the case where nothing was confirmed — reporting 0 would let
+        // the caller believe a rejected route was installed.
+        Err((ERR_EIO, "PF_ROUTE: no reply with matching rtm_seq"))
     }
 }
 
@@ -761,6 +763,10 @@ unsafe fn libc_sysctl(
 const ERR_ESRCH: i32 = 3;
 // EEXIST: an identical route is already in the table.
 const ERR_EEXIST: i32 = 17;
+// EIO: the sentinel a no-reply round-trip reports — the reply that
+// would have carried the kernel's verdict never arrived, and "errno
+// 0" would read as a confirmed change in every caller above.
+const ERR_EIO: i32 = 5;
 
 #[allow(dead_code)]
 const UNUSED_RT_FLAGS_DOC: u32 = RTF_PROTO1;

@@ -138,10 +138,10 @@ pub unsafe extern "C" fn lr_babel_codec_free(c: lr_babel_codec_t) {
 /// An opaque handle to an array of `lr_babel_frame_t` returned by
 /// [`lr_babel_codec_pack_frames`]. The array is heap-allocated by
 /// the Rust allocator; free it with
-/// [`lr_babel_frame_array_free`] when the caller is done with every
-/// element (each element must also be freed with
-/// [`crate::babel::lr_babel_frame_free`] if it was taken out of the
-/// array via [`lr_babel_frame_array_at`]).
+/// [`lr_babel_frame_array_free`] when the caller is done — that call
+/// frees every element. [`lr_babel_frame_array_at`] returns a
+/// *borrow* of an element (the array keeps ownership), so elements
+/// are never freed individually.
 #[repr(C)]
 pub struct OpaqueBabelFrameArray {
     _private: [u8; 0],

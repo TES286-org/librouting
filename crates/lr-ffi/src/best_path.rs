@@ -167,6 +167,10 @@ pub fn best_path_config_from_c(c: lr_best_path_config_t) -> BestPathConfig {
 /// - `1` when `b` is preferred.
 /// - `LR_ERR_NULL` (-1) when either handle is NULL.
 ///
+/// The error code collides with the "`a` preferred" result — a
+/// caller that must tell them apart uses [`lr_best_path_compare_out`],
+/// which reports the status and the ordering separately.
+///
 /// # Safety
 /// Both handles must be valid (produced by `lr_route_new_v4` /
 /// `lr_route_new_v6` or another `lr_route_*` constructor).
@@ -178,21 +182,24 @@ pub unsafe extern "C" fn lr_best_path_compare(
 ) -> i32 {
     guarded(
         || unsafe {
-            if a.is_null() || b.is_null() {
+            let (Some(ra), Some(rb)) = (unsafe { borrow_route(a) }, unsafe { borrow_route(b) })
+            else {
                 return crate::error::LrError::Null as i32;
-            }
-            let ra = unsafe { &*(a as *const lr_core::rib::Route) };
-            let rb = unsafe { &*(b as *const lr_core::rib::Route) };
+            };
             let rust_cfg: BestPathConfig = cfg.into();
-            let ord = BestPath::compare(ra, rb, &rust_cfg);
-            match ord {
-                core::cmp::Ordering::Less => -1,
-                core::cmp::Ordering::Equal => 0,
-                core::cmp::Ordering::Greater => 1,
-            }
+            ordering_to_i32(BestPath::compare(ra, rb, &rust_cfg))
         },
         LR_ERR_PANIC,
     )
+}
+
+/// `Ordering` to the `-1` / `0` / `1` encoding the C ABI documents.
+fn ordering_to_i32(ord: core::cmp::Ordering) -> i32 {
+    match ord {
+        core::cmp::Ordering::Less => -1,
+        core::cmp::Ordering::Equal => 0,
+        core::cmp::Ordering::Greater => 1,
+    }
 }
 
 // ---- BestPath::select / rank / multipath / compare_multipath ----
@@ -389,12 +396,73 @@ pub unsafe extern "C" fn lr_best_path_compare_multipath(
                 return crate::error::LrError::Null as i32;
             };
             let rust_cfg: BestPathConfig = cfg.into();
-            let ord = BestPath::compare_multipath(ra, rb, &rust_cfg);
-            match ord {
-                core::cmp::Ordering::Less => -1,
-                core::cmp::Ordering::Equal => 0,
-                core::cmp::Ordering::Greater => 1,
+            ordering_to_i32(BestPath::compare_multipath(ra, rb, &rust_cfg))
+        },
+        LR_ERR_PANIC,
+    )
+}
+
+/// The error-code half of [`lr_best_path_compare`]'s return value
+/// collides with its "`a` preferred" result; this pair of entry points
+/// splits the two channels so a NULL-handle refusal is never mistaken
+/// for a comparison outcome.
+///
+/// [`lr_best_path_compare_out`] and [`lr_best_path_compare_multipath_out`]
+/// write `-1` (a preferred) / `0` (tie) / `1` (b preferred) to `*out`
+/// and return `0` on success, `LR_ERR_NULL` on a NULL handle or
+/// out-pointer. The ordering encoding matches [`lr_best_path_compare`].
+///
+/// # Safety
+/// Both route handles must be valid; `out` must point to a writable
+/// `int32_t`.
+#[no_mangle]
+pub unsafe extern "C" fn lr_best_path_compare_out(
+    a: lr_route_t,
+    b: lr_route_t,
+    cfg: lr_best_path_config_t,
+    out: *mut i32,
+) -> i32 {
+    guarded(
+        || unsafe {
+            if out.is_null() {
+                return crate::error::LrError::Null as i32;
             }
+            let (Some(ra), Some(rb)) = (unsafe { borrow_route(a) }, unsafe { borrow_route(b) })
+            else {
+                return crate::error::LrError::Null as i32;
+            };
+            let rust_cfg: BestPathConfig = cfg.into();
+            unsafe { *out = ordering_to_i32(BestPath::compare(ra, rb, &rust_cfg)) };
+            0
+        },
+        LR_ERR_PANIC,
+    )
+}
+
+/// Multipath-equality variant of [`lr_best_path_compare_out`] (the
+/// same split-of-channels contract over [`lr_best_path_compare_multipath`]).
+///
+/// # Safety
+/// See [`lr_best_path_compare_out`].
+#[no_mangle]
+pub unsafe extern "C" fn lr_best_path_compare_multipath_out(
+    a: lr_route_t,
+    b: lr_route_t,
+    cfg: lr_best_path_config_t,
+    out: *mut i32,
+) -> i32 {
+    guarded(
+        || unsafe {
+            if out.is_null() {
+                return crate::error::LrError::Null as i32;
+            }
+            let (Some(ra), Some(rb)) = (unsafe { borrow_route(a) }, unsafe { borrow_route(b) })
+            else {
+                return crate::error::LrError::Null as i32;
+            };
+            let rust_cfg: BestPathConfig = cfg.into();
+            unsafe { *out = ordering_to_i32(BestPath::compare_multipath(ra, rb, &rust_cfg)) };
+            0
         },
         LR_ERR_PANIC,
     )
@@ -403,14 +471,26 @@ pub unsafe extern "C" fn lr_best_path_compare_multipath(
 /// Map a slice of `&Route` references back to the input handles they
 /// came from, by PartialEq.
 ///
+/// Each input slot is matched at most once: two routes that are
+/// `PartialEq` equal (the same prefix, attributes and AS_PATH built
+/// through different handles) still map to two different handles —
+/// the output stays the permutation the entry points' docs promise,
+/// so a caller that frees every returned handle frees each input
+/// exactly once.
+///
 /// # Safety
 /// `slice` must be the same slice `routes` was built from.
 unsafe fn map_routes_back_by_eq(routes: &[&Route], slice: &[lr_route_t]) -> Vec<lr_route_t> {
+    let mut used = vec![false; slice.len()];
     let mut out = Vec::with_capacity(routes.len());
     'outer: for r in routes {
-        for &h in slice.iter() {
+        for (i, &h) in slice.iter().enumerate() {
+            if used[i] {
+                continue;
+            }
             if let Some(rr) = unsafe { borrow_route(h) } {
                 if rr == *r {
+                    used[i] = true;
                     out.push(h);
                     continue 'outer;
                 }
@@ -520,6 +600,59 @@ mod tests {
         assert_eq!(rc, crate::error::LrError::Null as i32);
     }
 
+    #[test]
+    fn ffi_compare_out_distinguishes_error_from_less() {
+        let cfg = lr_best_path_config_default();
+        // A NULL handle reports the error without writing *out, and a
+        // valid pair reports success with the ordering in *out — the
+        // two channels the plain `lr_best_path_compare` conflates.
+        let mut ord: i32 = 7;
+        let rc = unsafe {
+            lr_best_path_compare_out(std::ptr::null_mut(), std::ptr::null_mut(), cfg, &mut ord)
+        };
+        assert_eq!(rc, crate::error::LrError::Null as i32);
+        let r1 = build_route([10, 0, 0, 0], 24, &[65001, 65002]);
+        let r2 = build_route([10, 0, 0, 0], 24, &[65001]);
+        ord = 7;
+        let rc = unsafe { lr_best_path_compare_out(r1, r2, cfg, &mut ord) };
+        assert_eq!(rc, 0);
+        assert_eq!(ord, 1, "r1 (longer path) loses: b preferred");
+        ord = 7;
+        let rc = unsafe { lr_best_path_compare_out(r2, r1, cfg, &mut ord) };
+        assert_eq!(rc, 0);
+        assert_eq!(ord, -1, "r2 (shorter path) wins: a preferred");
+        unsafe {
+            crate::policy_objects::lr_route_free(r1);
+            crate::policy_objects::lr_route_free(r2);
+        }
+    }
+
+    #[test]
+    fn ffi_compare_multipath_out_reports_tie_as_zero() {
+        let cfg = lr_best_path_config_default();
+        // Two routes differing only in AS_PATH length are NOT
+        // multipath-equal — but two identical routes tie at 0.
+        let r1 = build_route([10, 0, 0, 0], 24, &[65001]);
+        let r2 = build_route([10, 0, 0, 0], 24, &[65001]);
+        let mut ord: i32 = 7;
+        let rc = unsafe { lr_best_path_compare_multipath_out(r1, r2, cfg, &mut ord) };
+        assert_eq!(rc, 0);
+        assert_eq!(ord, 0, "identical routes are multipath-equal");
+        unsafe {
+            crate::policy_objects::lr_route_free(r1);
+            crate::policy_objects::lr_route_free(r2);
+        }
+    }
+
+    #[test]
+    fn ffi_compare_out_null_out_pointer_is_err() {
+        let cfg = lr_best_path_config_default();
+        let r1 = build_route([10, 0, 0, 0], 24, &[65001]);
+        let rc = unsafe { lr_best_path_compare_out(r1, r1, cfg, std::ptr::null_mut()) };
+        assert_eq!(rc, crate::error::LrError::Null as i32);
+        unsafe { crate::policy_objects::lr_route_free(r1) };
+    }
+
     /// Helper: build a real `lr_route_t` for a v4 prefix with an
     /// AS_PATH of the given length.
     fn build_route(prefix: [u8; 4], plen: u8, as_path: &[u32]) -> lr_route_t {
@@ -601,6 +734,71 @@ mod tests {
         };
         let rc = unsafe { lr_best_path_rank(std::ptr::null(), 0, cfg, &mut out) };
         assert_eq!(rc, crate::error::LrError::Null as i32);
+    }
+
+    #[test]
+    fn ffi_rank_maps_equal_routes_to_distinct_handles() {
+        // Two routes that are `PartialEq` equal but live in two handles:
+        // the output must be the multiset permutation [r1, r2] (each
+        // handle exactly once), not [r1, r1] — a caller freeing every
+        // returned handle would otherwise double-free r1 and leak r2.
+        let r1 = build_route([10, 0, 0, 0], 24, &[65001]);
+        let r2 = build_route([10, 0, 0, 0], 24, &[65001]);
+        let routes = [r1, r2];
+        let cfg = lr_best_path_config_default();
+        let mut out = crate::handle::lr_bytes_t {
+            ptr: std::ptr::null_mut(),
+            len: 0,
+            cap: 0,
+        };
+        let rc = unsafe { lr_best_path_rank(routes.as_ptr(), 2, cfg, &mut out) };
+        assert_eq!(rc, 0);
+        assert_eq!(out.len, 2 * std::mem::size_of::<lr_route_t>());
+        let ptr = out.ptr as *const lr_route_t;
+        let (h1, h2) = unsafe { (*ptr, *ptr.add(1)) };
+        let is_permutation = (h1 == r1 && h2 == r2) || (h1 == r2 && h2 == r1);
+        assert!(
+            is_permutation,
+            "rank output must be a permutation of the inputs, got [{h1:?}, {h2:?}]"
+        );
+        assert!(!h1.is_null() && !h2.is_null());
+        let _ = unsafe { Vec::from_raw_parts(out.ptr, out.len, out.cap) };
+        unsafe {
+            crate::policy_objects::lr_route_free(r1);
+            crate::policy_objects::lr_route_free(r2);
+        }
+    }
+
+    #[test]
+    fn ffi_multipath_maps_equal_routes_to_distinct_handles() {
+        // Same property through the multipath entry point: two equal
+        // routes come back as both handles, once each. The default
+        // config caps the set at one member, so the test raises the
+        // cap to 2.
+        let r1 = build_route([10, 0, 0, 0], 24, &[65001]);
+        let r2 = build_route([10, 0, 0, 0], 24, &[65001]);
+        let routes = [r1, r2];
+        let cfg = lr_best_path_config_new(0, 0, 0, 0, 0, 2, 0, 0, 0, 0);
+        let mut out = crate::handle::lr_bytes_t {
+            ptr: std::ptr::null_mut(),
+            len: 0,
+            cap: 0,
+        };
+        let rc = unsafe { lr_best_path_multipath(routes.as_ptr(), 2, cfg, &mut out) };
+        assert_eq!(rc, 0);
+        assert_eq!(out.len, 2 * std::mem::size_of::<lr_route_t>());
+        let ptr = out.ptr as *const lr_route_t;
+        let (h1, h2) = unsafe { (*ptr, *ptr.add(1)) };
+        let is_permutation = (h1 == r1 && h2 == r2) || (h1 == r2 && h2 == r1);
+        assert!(
+            is_permutation,
+            "multipath output must be a permutation of the inputs, got [{h1:?}, {h2:?}]"
+        );
+        let _ = unsafe { Vec::from_raw_parts(out.ptr, out.len, out.cap) };
+        unsafe {
+            crate::policy_objects::lr_route_free(r1);
+            crate::policy_objects::lr_route_free(r2);
+        }
     }
 
     #[test]

@@ -2529,10 +2529,10 @@ typedef int32_t (*lr_babel_route_iter_cb)(lr_babel_route_t route, void *user);
  * An opaque handle to an array of `lr_babel_frame_t` returned by
  * [`lr_babel_codec_pack_frames`]. The array is heap-allocated by
  * the Rust allocator; free it with
- * [`lr_babel_frame_array_free`] when the caller is done with every
- * element (each element must also be freed with
- * [`crate::babel::lr_babel_frame_free`] if it was taken out of the
- * array via [`lr_babel_frame_array_at`]).
+ * [`lr_babel_frame_array_free`] when the caller is done — that call
+ * frees every element. [`lr_babel_frame_array_at`] returns a
+ * *borrow* of an element (the array keeps ownership), so elements
+ * are never freed individually.
  */
 typedef struct OpaqueBabelFrameArray {
   uint8_t _private[0];
@@ -3107,6 +3107,11 @@ typedef struct lr_route_key_t {
   struct lr_core_prefix_t prefix;
   /**
    * AFI/SAFI packed as `afi << 8 | safi`. See lr_core::nlri::NlriFamily.
+   * The 16-bit field caps the expressible AFI at 255 — an AFI
+   * above that (BGP-LS's 16388, RFC 7752 §3.1) would wrap to a
+   * silently wrong family, so key-surfacing entry points refuse it.
+   * Address such families through the entry points that take
+   * `afi` / `safi` as separate arguments.
    */
   uint16_t afi_safi;
   /**
@@ -5951,8 +5956,15 @@ uint16_t lr_babel_ihu_interval_cs(lr_babel_ihu_t h);
 uint8_t lr_babel_ihu_ae(lr_babel_ihu_t h);
 
 /**
- * Read the address as `(is_ipv6, octets_out[16], present_out)`.
+ * Read the address as `(octets_out[16], present_out)`.
  * Writes 1 to `*present` when an address is set, 0 otherwise.
+ *
+ * The 16-byte buffer layout matches the rest of the Babel FFI
+ * address family (`lr_babel_route_key_destination_addr`,
+ * `lr_babel_route_key_source_addr`, `lr_babel_route_next_hop`):
+ * an IPv6 address fills all 16 bytes, an IPv4 address sits in the
+ * **last 4 bytes** (the IPv4-mapped IPv6 layout) and the rest is
+ * zero.
  *
  * # Safety
  * `h` must be a valid handle; `octets_out` and `present_out` must
@@ -6427,6 +6439,10 @@ struct lr_best_path_config_t lr_best_path_config_new(uint8_t always_compare_med,
  * - `1` when `b` is preferred.
  * - `LR_ERR_NULL` (-1) when either handle is NULL.
  *
+ * The error code collides with the "`a` preferred" result — a
+ * caller that must tell them apart uses [`lr_best_path_compare_out`],
+ * which reports the status and the ordering separately.
+ *
  * # Safety
  * Both handles must be valid (produced by `lr_route_new_v4` /
  * `lr_route_new_v6` or another `lr_route_*` constructor).
@@ -6490,6 +6506,38 @@ int32_t lr_best_path_multipath(const lr_route_t *routes,
 int32_t lr_best_path_compare_multipath(lr_route_t a,
                                        lr_route_t b,
                                        struct lr_best_path_config_t cfg);
+
+/**
+ * The error-code half of [`lr_best_path_compare`]'s return value
+ * collides with its "`a` preferred" result; this pair of entry points
+ * splits the two channels so a NULL-handle refusal is never mistaken
+ * for a comparison outcome.
+ *
+ * [`lr_best_path_compare_out`] and [`lr_best_path_compare_multipath_out`]
+ * write `-1` (a preferred) / `0` (tie) / `1` (b preferred) to `*out`
+ * and return `0` on success, `LR_ERR_NULL` on a NULL handle or
+ * out-pointer. The ordering encoding matches [`lr_best_path_compare`].
+ *
+ * # Safety
+ * Both route handles must be valid; `out` must point to a writable
+ * `int32_t`.
+ */
+int32_t lr_best_path_compare_out(lr_route_t a,
+                                 lr_route_t b,
+                                 struct lr_best_path_config_t cfg,
+                                 int32_t *out);
+
+/**
+ * Multipath-equality variant of [`lr_best_path_compare_out`] (the
+ * same split-of-channels contract over [`lr_best_path_compare_multipath`]).
+ *
+ * # Safety
+ * See [`lr_best_path_compare_out`].
+ */
+int32_t lr_best_path_compare_multipath_out(lr_route_t a,
+                                           lr_route_t b,
+                                           struct lr_best_path_config_t cfg,
+                                           int32_t *out);
 
 /**
  * Decode one BFD Control packet from `data`. On success, writes a
@@ -7949,14 +7997,61 @@ int32_t lr_bgp_ls_attr_decode(const uint8_t *data, uintptr_t len, lr_bgp_ls_attr
  * (and writes the index to `*out_index`), 0 when the type is
  * absent, `LR_ERR_NULL` on a NULL handle.
  *
- * The C side reads the TLV via `lr_bgp_ls_tlv_vec_at` with the
- * returned index — the `BgpLsAttrTlv` itself is not re-boxed here.
+ * Read the found TLV through the same `lr_bgp_ls_attr_t` handle —
+ * [`lr_bgp_ls_attr_tlv_type_at`], [`lr_bgp_ls_attr_tlv_len_at`] and
+ * [`lr_bgp_ls_attr_encode_tlv_at`] all take the index this call
+ * writes. The `lr_bgp_ls_tlv_vec_at` accessor belongs to a different
+ * handle type (`lr_bgp_ls_tlv_vec_t`, a decoded TLV stream): feeding
+ * it an `lr_bgp_ls_attr_t` reinterprets one box as another and reads
+ * garbage memory.
  *
  * # Safety
  * `a` must be a live handle. `out_index` must point to a writable
  * `uintptr_t`.
  */
 int32_t lr_bgp_ls_attr_find(lr_bgp_ls_attr_t a, uint16_t ty, uintptr_t *out_index);
+
+/**
+ * Number of TLVs the attribute holds. Returns 0 on a NULL handle.
+ *
+ * # Safety
+ * `a` must be a live handle.
+ */
+uintptr_t lr_bgp_ls_attr_tlv_count(lr_bgp_ls_attr_t a);
+
+/**
+ * The type code of the TLV at `index`. Returns 0 on a NULL handle
+ * or an out-of-range `index` — the registered BGP-LS TLV type space
+ * starts at 256, so 0 names no real TLV. Compare against the
+ * `LR_BGP_LS_TLV_*` constants the header exports.
+ *
+ * # Safety
+ * `a` must be a live handle.
+ */
+uint16_t lr_bgp_ls_attr_tlv_type_at(lr_bgp_ls_attr_t a, uintptr_t index);
+
+/**
+ * The value length (bytes after the 4-byte TLV header) of the TLV
+ * at `index`. Returns 0 on a NULL handle or an out-of-range `index`.
+ *
+ * # Safety
+ * `a` must be a live handle.
+ */
+uintptr_t lr_bgp_ls_attr_tlv_len_at(lr_bgp_ls_attr_t a, uintptr_t index);
+
+/**
+ * Encode the TLV at `index` into its full wire form (the 4-byte
+ * type + length header followed by the value) as a freshly-allocated
+ * `lr_bytes_t`; the caller frees it with `lr_bytes_free`. Returns 0
+ * on success, `LR_ERR_NULL` on a NULL handle or out-pointer,
+ * `LR_ERR_OTHER` on an out-of-range `index` (the last-error string
+ * names the index).
+ *
+ * # Safety
+ * `a` must be a live handle. `out` must point to a writable
+ * `lr_bytes_t`.
+ */
+int32_t lr_bgp_ls_attr_encode_tlv_at(lr_bgp_ls_attr_t a, uintptr_t index, struct lr_bytes_t *out);
 
 /**
  * Construct an OPEN message (RFC 4271 §4.2). `version` is forced to
@@ -11963,6 +12058,14 @@ int64_t lr_adj_rib_out_paths_for(lr_adj_rib_out_t r,
  * Returns the number of keys visited, or `LR_ERR_NULL` (-1) on a
  * NULL handle / callback.
  *
+ * An `afi` above 255 is refused with the same `-1` and a
+ * last-error string naming the limit: `lr_route_key_t.afi_safi`
+ * packs `afi << 8 | safi` into 16 bits, so a wider AFI (BGP-LS's
+ * 16388) would surface a truncated — silently wrong — family in
+ * every key the callback received. The family-taking Loc-RIB and
+ * Adj-RIB-In entry points receive `afi` / `safi` as separate
+ * arguments and accept the full range.
+ *
  * The callback receives a *borrowed* `lr_route_key_t` pointer and a
  * *borrowed* `uint32_t` array; the underlying storage lives only for
  * the duration of one callback invocation. The callback MUST copy any
@@ -12009,6 +12112,12 @@ lr_mpls_label_t lr_mpls_label_try_new(uint32_t value);
  * Wrap an existing Vec of labels into a LabelStack. Takes ownership
  * of the array contents — the caller must not free the labels
  * afterwards.
+ *
+ * The whole array is validated before the first handle is consumed:
+ * a NULL entry (or the same handle twice — taking the same box twice
+ * would free it twice) makes the call return NULL with every input
+ * handle still live, so the caller either retries or frees them all
+ * by hand. Nothing is half-consumed.
  *
  * # Safety
  * `labels` must point to `count` readable `lr_mpls_label_t` handles

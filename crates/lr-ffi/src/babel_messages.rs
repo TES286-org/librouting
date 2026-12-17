@@ -251,8 +251,15 @@ pub unsafe extern "C" fn lr_babel_ihu_ae(h: lr_babel_ihu_t) -> u8 {
     guarded(|| unsafe { borrow_ihu(h).map(|x| x.ae).unwrap_or(0) }, 0)
 }
 
-/// Read the address as `(is_ipv6, octets_out[16], present_out)`.
+/// Read the address as `(octets_out[16], present_out)`.
 /// Writes 1 to `*present` when an address is set, 0 otherwise.
+///
+/// The 16-byte buffer layout matches the rest of the Babel FFI
+/// address family (`lr_babel_route_key_destination_addr`,
+/// `lr_babel_route_key_source_addr`, `lr_babel_route_next_hop`):
+/// an IPv6 address fills all 16 bytes, an IPv4 address sits in the
+/// **last 4 bytes** (the IPv4-mapped IPv6 layout) and the rest is
+/// zero.
 ///
 /// # Safety
 /// `h` must be a valid handle; `octets_out` and `present_out` must
@@ -274,7 +281,7 @@ pub unsafe extern "C" fn lr_babel_ihu_address(
             match &ihu.address {
                 Some(lr_core::addr::IpAddr::V4(b)) => {
                     let mut buf = [0u8; 16];
-                    buf[..4].copy_from_slice(b);
+                    buf[12..16].copy_from_slice(b);
                     unsafe {
                         std::ptr::copy_nonoverlapping(buf.as_ptr(), octets_out, 16);
                         *present_out = 1;
@@ -1307,6 +1314,47 @@ mod tests {
         let rc = unsafe { lr_babel_ihu_address(h, octets.as_mut_ptr(), &raw mut present) };
         assert_eq!(rc, 0);
         assert_eq!(present, 0);
+        unsafe { lr_babel_ihu_free(h) };
+    }
+
+    #[test]
+    fn ffi_ihu_address_writes_the_mapped_v4_layout() {
+        // An IPv4 address lands in the LAST 4 bytes of the 16-byte
+        // buffer — the same v4-mapped layout the route-key and
+        // next-hop accessors of this family use. Reading the first 4
+        // bytes (the old layout) would interoperate with none of
+        // them.
+        let mut m = lr_babel::message::Ihu::new(96, 200);
+        // AE 1 = IPv4 (RFC 8966 §4.1.2 Table 2).
+        m.ae = 1;
+        m.address = Some(lr_core::addr::IpAddr::V4([192, 0, 2, 1]));
+        let h = box_ihu(m);
+        let mut octets = [0u8; 16];
+        let mut present = 0u8;
+        let rc = unsafe { lr_babel_ihu_address(h, octets.as_mut_ptr(), &raw mut present) };
+        assert_eq!(rc, 0);
+        assert_eq!(present, 1);
+        assert_eq!(&octets[..12], &[0u8; 12]);
+        assert_eq!(&octets[12..16], &[192, 0, 2, 1]);
+        unsafe { lr_babel_ihu_free(h) };
+    }
+
+    #[test]
+    fn ffi_ihu_address_writes_v6_verbatim() {
+        let mut m = lr_babel::message::Ihu::new(96, 200);
+        // AE 2 = IPv6 (RFC 8966 §4.1.2 Table 2).
+        m.ae = 2;
+        m.address = Some(lr_core::addr::IpAddr::V6([
+            0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+        ]));
+        let h = box_ihu(m);
+        let mut octets = [0u8; 16];
+        let mut present = 0u8;
+        let rc = unsafe { lr_babel_ihu_address(h, octets.as_mut_ptr(), &raw mut present) };
+        assert_eq!(rc, 0);
+        assert_eq!(present, 1);
+        assert_eq!(octets[0], 0x20);
+        assert_eq!(octets[15], 1);
         unsafe { lr_babel_ihu_free(h) };
     }
 

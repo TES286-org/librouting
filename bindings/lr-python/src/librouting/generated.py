@@ -1789,6 +1789,25 @@ class BgpLsAttr:
             raise LrError(last_error())
         return rc
 
+    def tlv_count(self):
+        """Low-level wrapper for ``lr_bgp_ls_attr_tlv_count``. See ``include/lr_ffi.h``."""
+        return _lib.lr_bgp_ls_attr_tlv_count(self._ptr)
+
+    def tlv_type_at(self, index):
+        """Low-level wrapper for ``lr_bgp_ls_attr_tlv_type_at``. See ``include/lr_ffi.h``."""
+        return _lib.lr_bgp_ls_attr_tlv_type_at(self._ptr, index)
+
+    def tlv_len_at(self, index):
+        """Low-level wrapper for ``lr_bgp_ls_attr_tlv_len_at``. See ``include/lr_ffi.h``."""
+        return _lib.lr_bgp_ls_attr_tlv_len_at(self._ptr, index)
+
+    def encode_tlv_at(self, index, out):
+        """Low-level wrapper for ``lr_bgp_ls_attr_encode_tlv_at``. See ``include/lr_ffi.h``."""
+        rc = _lib.lr_bgp_ls_attr_encode_tlv_at(self._ptr, index, out)
+        if rc < 0:
+            raise LrError(last_error())
+        return rc
+
 
 class BgpLsTlv:
     """Low-level RAII wrapper around ``lr_bgp_ls_tlv_t``.

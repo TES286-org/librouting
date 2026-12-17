@@ -3222,6 +3222,76 @@
       ]
     },
     {
+      "name": "lr_best_path_compare_out",
+      "return_type": "int32_t",
+      "params": [
+        {
+          "name": "a",
+          "type": "lr_route_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        },
+        {
+          "name": "b",
+          "type": "lr_route_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        },
+        {
+          "name": "cfg",
+          "type": "struct lr_best_path_config_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": true
+        },
+        {
+          "name": "out",
+          "type": "int32_t *",
+          "is_const": false,
+          "is_ptr": true,
+          "is_struct": false,
+          "pointee": "int32_t"
+        }
+      ]
+    },
+    {
+      "name": "lr_best_path_compare_multipath_out",
+      "return_type": "int32_t",
+      "params": [
+        {
+          "name": "a",
+          "type": "lr_route_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        },
+        {
+          "name": "b",
+          "type": "lr_route_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        },
+        {
+          "name": "cfg",
+          "type": "struct lr_best_path_config_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": true
+        },
+        {
+          "name": "out",
+          "type": "int32_t *",
+          "is_const": false,
+          "is_ptr": true,
+          "is_struct": false,
+          "pointee": "int32_t"
+        }
+      ]
+    },
+    {
       "name": "lr_bfd_decode",
       "return_type": "int32_t",
       "params": [
@@ -6829,6 +6899,87 @@
           "is_ptr": true,
           "is_struct": false,
           "pointee": "uintptr_t"
+        }
+      ]
+    },
+    {
+      "name": "lr_bgp_ls_attr_tlv_count",
+      "return_type": "uintptr_t",
+      "params": [
+        {
+          "name": "a",
+          "type": "lr_bgp_ls_attr_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        }
+      ]
+    },
+    {
+      "name": "lr_bgp_ls_attr_tlv_type_at",
+      "return_type": "uint16_t",
+      "params": [
+        {
+          "name": "a",
+          "type": "lr_bgp_ls_attr_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        },
+        {
+          "name": "index",
+          "type": "uintptr_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        }
+      ]
+    },
+    {
+      "name": "lr_bgp_ls_attr_tlv_len_at",
+      "return_type": "uintptr_t",
+      "params": [
+        {
+          "name": "a",
+          "type": "lr_bgp_ls_attr_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        },
+        {
+          "name": "index",
+          "type": "uintptr_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        }
+      ]
+    },
+    {
+      "name": "lr_bgp_ls_attr_encode_tlv_at",
+      "return_type": "int32_t",
+      "params": [
+        {
+          "name": "a",
+          "type": "lr_bgp_ls_attr_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        },
+        {
+          "name": "index",
+          "type": "uintptr_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        },
+        {
+          "name": "out",
+          "type": "struct lr_bytes_t *",
+          "is_const": false,
+          "is_ptr": true,
+          "is_struct": true,
+          "pointee": "lr_bytes_t"
         }
       ]
     },
@@ -48158,6 +48309,76 @@
         ]
       },
       {
+        "name": "lr_best_path_compare_out",
+        "return_type": "int32_t",
+        "params": [
+          {
+            "name": "a",
+            "type": "lr_route_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
+          },
+          {
+            "name": "b",
+            "type": "lr_route_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
+          },
+          {
+            "name": "cfg",
+            "type": "struct lr_best_path_config_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": true
+          },
+          {
+            "name": "out",
+            "type": "int32_t *",
+            "is_const": false,
+            "is_ptr": true,
+            "is_struct": false,
+            "pointee": "int32_t"
+          }
+        ]
+      },
+      {
+        "name": "lr_best_path_compare_multipath_out",
+        "return_type": "int32_t",
+        "params": [
+          {
+            "name": "a",
+            "type": "lr_route_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
+          },
+          {
+            "name": "b",
+            "type": "lr_route_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
+          },
+          {
+            "name": "cfg",
+            "type": "struct lr_best_path_config_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": true
+          },
+          {
+            "name": "out",
+            "type": "int32_t *",
+            "is_const": false,
+            "is_ptr": true,
+            "is_struct": false,
+            "pointee": "int32_t"
+          }
+        ]
+      },
+      {
         "name": "lr_apply_set_checked",
         "return_type": "uint8_t",
         "params": [
@@ -54576,6 +54797,87 @@
             "is_ptr": true,
             "is_struct": false,
             "pointee": "uintptr_t"
+          }
+        ]
+      },
+      {
+        "name": "lr_bgp_ls_attr_tlv_count",
+        "return_type": "uintptr_t",
+        "params": [
+          {
+            "name": "a",
+            "type": "lr_bgp_ls_attr_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
+          }
+        ]
+      },
+      {
+        "name": "lr_bgp_ls_attr_tlv_type_at",
+        "return_type": "uint16_t",
+        "params": [
+          {
+            "name": "a",
+            "type": "lr_bgp_ls_attr_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
+          },
+          {
+            "name": "index",
+            "type": "uintptr_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
+          }
+        ]
+      },
+      {
+        "name": "lr_bgp_ls_attr_tlv_len_at",
+        "return_type": "uintptr_t",
+        "params": [
+          {
+            "name": "a",
+            "type": "lr_bgp_ls_attr_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
+          },
+          {
+            "name": "index",
+            "type": "uintptr_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
+          }
+        ]
+      },
+      {
+        "name": "lr_bgp_ls_attr_encode_tlv_at",
+        "return_type": "int32_t",
+        "params": [
+          {
+            "name": "a",
+            "type": "lr_bgp_ls_attr_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
+          },
+          {
+            "name": "index",
+            "type": "uintptr_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
+          },
+          {
+            "name": "out",
+            "type": "struct lr_bytes_t *",
+            "is_const": false,
+            "is_ptr": true,
+            "is_struct": true,
+            "pointee": "lr_bytes_t"
           }
         ]
       }
