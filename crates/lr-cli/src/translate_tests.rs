@@ -1475,16 +1475,45 @@ fn frr_ospf_unmapped_area_options_are_noted() {
 }
 
 #[test]
-fn frr_ospfv3_router_block_emits_version_note() {
-    // `router ospfv3` should produce the v3-specific note telling the
-    // operator to set `ospf_version = "v3"`.
+fn frr_ospfv3_router_block_sets_the_version_key() {
+    // `router ospfv3` maps onto the daemon's OSPF wire-version key
+    // directly — the converted config runs OSPFv3 without a manual
+    // `ospf_version` edit (the note the converter used to print told
+    // the operator to set the key by hand).
     let dsl = render(translate_frr(
         "router ospfv3\n\
          router-id 1.1.1.1\n\
          !\n",
     ));
-    assert!(dsl.contains("ospf_version"));
-    assert!(dsl.contains("v3"));
+    assert!(
+        dsl.contains("version v3;"),
+        "the ospf block carries the v3 wire version: {dsl}"
+    );
+    let cfg = roundtrip_ospf(&dsl);
+    assert_eq!(cfg.ospf_version, "v3");
+}
+
+#[test]
+fn frr_ospf_and_ospfv3_in_one_config_note_the_conflict() {
+    // lr runs one OSPF engine per process: the first version wins,
+    // the other stanza is noted so the operator knows to split the
+    // daemon instead of trusting the merged interfaces.
+    let dsl = render(translate_frr(
+        "router ospf\n\
+         router-id 1.1.1.1\n\
+         !\n\
+         router ospfv3\n\
+         router-id 1.1.1.1\n\
+         !\n",
+    ));
+    assert!(
+        dsl.contains("both OSPF wire versions"),
+        "the conflict is visible: {dsl}"
+    );
+    assert!(
+        !dsl.contains("version v3;"),
+        "the v2 engine (first stanza) wins: {dsl}"
+    );
 }
 
 #[test]
@@ -3616,3 +3645,186 @@ fn bird_glob_matcher_covers_the_wildcard_shapes() {
     assert!(!glob_match_bird("a*b*c", "axy"));
 }
 
+// -----------------------------------------------------------------------
+// BIRD template bgp / from inheritance (nest/proto/config.Y)
+// -----------------------------------------------------------------------
+
+#[test]
+fn bird_template_bpg_maps_to_peer_template_and_extends() {
+    // The standing BIRD idiom for many similarly configured peers:
+    // common keys in a `template bgp`, per-peer overrides in each
+    // `protocol bgp NAME from TEMPLATE`. The conversion keeps the
+    // structure — `peer-template` + `extends` — and the daemon's
+    // finalize performs the same most-specific-wins merge BIRD's
+    // proto_copy_config does.
+    let dsl = render(translate_bird(
+        "router id 10.0.0.1;\n\
+         template bgp customer {\n\
+         local as 64512;\n\
+         hold time 30;\n\
+         next hop self;\n\
+         }\n\
+         protocol bgp cust-a from customer {\n\
+         neighbor 198.51.100.2 as 64514;\n\
+         }\n\
+         protocol bgp cust-b from customer {\n\
+         neighbor 198.51.100.3 as 64514;\n\
+         hold time 120;\n\
+         }\n",
+    ));
+    assert!(
+        dsl.contains("peer-template customer"),
+        "the template renders as a peer-template block: {dsl}"
+    );
+    assert!(
+        dsl.matches("extends customer;").count() == 2,
+        "both peers reference the template: {dsl}"
+    );
+    let cfg = roundtrip(&dsl);
+    assert_eq!(cfg.peers.len(), 2);
+    for peer in &cfg.peers {
+        // The template's NEXT_HOP policy flows into both peers at
+        // finalize — the same merge BIRD's instantiation performs —
+        // and the inheritance is resolved away.
+        assert_eq!(peer.next_hop_self, Some(true));
+        assert_eq!(peer.extends, None, "finalize resolves the inheritance");
+    }
+    let cust_a = cfg
+        .peers
+        .iter()
+        .find(|p| p.name.as_deref() == Some("cust-a"))
+        .expect("cust-a present");
+    // The template's timer fills the unset peer.
+    assert_eq!(cust_a.hold_time, Some(30));
+    let cust_b = cfg
+        .peers
+        .iter()
+        .find(|p| p.name.as_deref() == Some("cust-b"))
+        .expect("cust-b present");
+    // The per-peer override survives the merge.
+    assert_eq!(cust_b.hold_time, Some(120));
+}
+
+#[test]
+fn bird_template_from_template_chains() {
+    let dsl = render(translate_bird(
+        "template bgp base {\n\
+         hold time 30;\n\
+         }\n\
+         template bgp derived from base {\n\
+         next hop self;\n\
+         }\n\
+         protocol bgp p from derived {\n\
+         local as 64512;\n\
+         neighbor 192.0.2.2 as 64513;\n\
+         }\n",
+    ));
+    let cfg = roundtrip(&dsl);
+    assert_eq!(cfg.peers.len(), 1);
+    assert_eq!(cfg.peers[0].next_hop_self, Some(true));
+    // The base template's timer flowed through the chain at
+    // finalize; a template default and an unset per-peer key merge
+    // into `hold_time 30` in the IR.
+    assert_eq!(cfg.peers[0].hold_time, Some(30));
+}
+
+#[test]
+fn bird_unnamed_template_carries_an_ignored_note() {
+    // `template bgp { … }` without a name gets a BIRD-generated name
+    // nothing in the file can reference — the conversion notes it
+    // instead of emitting a peer-template no peer can extend.
+    let dsl = render(translate_bird("template bgp {\n hold time 30;\n }\n"));
+    assert!(
+        dsl.contains("template bgp (unnamed"),
+        "the unnamed template is visible: {dsl}"
+    );
+    assert!(
+        !dsl.contains("peer-template"),
+        "no peer-template block for the unreferencable stanza: {dsl}"
+    );
+}
+
+#[test]
+fn bird_template_of_another_protocol_is_noted() {
+    let dsl = render(translate_bird("template rip rip-common {\n}\n"));
+    assert!(
+        dsl.contains("template rip rip-common"),
+        "the unsupported template is visible: {dsl}"
+    );
+}
+
+#[test]
+fn bird_from_reference_that_is_not_a_template_is_noted() {
+    // `from` may only name a mapped template in the conversion: a
+    // reference to anything else drops its extends (the generated
+    // DSL must stay loadable — finalize fails on unknown names) and
+    // notes the loss.
+    let dsl = render(translate_bird(
+        "protocol bgp weird from nowhere {\n\
+         local as 64512;\n\
+         neighbor 192.0.2.2 as 64513;\n\
+         }\n",
+    ));
+    assert!(
+        dsl.contains("from nowhere (not a mapped template)"),
+        "the dangling reference is visible: {dsl}"
+    );
+    // And the output still loads.
+    let cfg = roundtrip(&dsl);
+    assert_eq!(cfg.peers.len(), 1);
+    assert_eq!(cfg.peers[0].extends, None);
+}
+
+// -----------------------------------------------------------------------
+// BIRD protocol ospf v3 (proto/ospf/config.Y: `ospf_variant:
+// OSPF | OSPF V2 | OSPF V3`)
+// -----------------------------------------------------------------------
+
+#[test]
+fn bird_ospf_v3_header_sets_the_wire_version_key() {
+    // `protocol ospf v3` runs OSPFv3 in BIRD; the conversion sets
+    // the daemon's `ospf_version = "v3"` key directly instead of
+    // leaving the operator to set it by hand.
+    let dsl = render(translate_bird(
+        "protocol ospf v3 {\n\
+         area 0 {\n\
+         interface \"eth0\";\n\
+         };\n\
+         }\n",
+    ));
+    assert!(
+        dsl.contains("version v3;"),
+        "the ospf block carries the v3 wire version: {dsl}"
+    );
+    let cfg = roundtrip_ospf(&dsl);
+    assert_eq!(cfg.ospf_version, "v3");
+}
+
+#[test]
+fn bird_ospf_v2_marker_and_plain_form_stay_on_v2() {
+    let plain = render(translate_bird("protocol ospf {\n}\n"));
+    assert!(
+        !plain.contains("version v3;"),
+        "the unmarked form is BIRD's v2: {plain}"
+    );
+    let marked = render(translate_bird("protocol ospf v2 {\n}\n"));
+    assert!(
+        !marked.contains("version v3;"),
+        "the explicit v2 marker stays on v2: {marked}"
+    );
+}
+
+#[test]
+fn bird_ospf_v3_and_v2_in_one_config_note_the_conflict() {
+    // lr runs one OSPF engine per process: the first version wins
+    // and the mixed config is noted — the operator must split the
+    // daemon rather than trust the merged interface tables.
+    let dsl = render(translate_bird(
+        "protocol ospf v3 {\n}\nprotocol ospf v2 {\n}\n",
+    ));
+    assert!(
+        dsl.contains("both OSPF wire versions"),
+        "the conflict is visible: {dsl}"
+    );
+    assert!(dsl.contains("version v3;"), "the first stanza's v3 wins");
+}

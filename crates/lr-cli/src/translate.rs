@@ -260,6 +260,13 @@ struct PeerOut {
     /// BIRD `next hop keep` / FRR `neighbor X attribute-unchanged
     /// next-hop`: `Some(true)` becomes `next_hop_preserve = true`.
     next_hop_preserve: Option<bool>,
+    /// BIRD `protocol bgp NAME from TEMPLATE` / `template bgp NAME
+    /// from PARENT` (nest/proto/config.Y: `proto_name: … FROM
+    /// CF_SYM_KNOWN`) — the template the stanza inherits its options
+    /// from. Rendered as the peer's `extends` key: lr resolves the
+    /// inheritance at finalize with the same most-specific-wins merge
+    /// BIRD's `proto_copy_config` performs at instantiation.
+    extends: Option<String>,
     /// Source lines with no lr equivalent.
     unmapped: Vec<String>,
 }
@@ -379,6 +386,23 @@ pub(super) struct ConfigOut {
     /// silent.
     ospf_areas: Vec<(OspfAreaSpec, Vec<String>)>,
     ospf_ifaces: Vec<(OspfIfSpec, Vec<String>)>,
+    /// BIRD `template bgp NAME { … }` stanzas, in definition order.
+    /// A template is a peer whose keys the inheriting peer pulls in
+    /// through `extends` at finalize (most specific key wins — the
+    /// same merge BIRD's `proto_copy_config` performs at
+    /// instantiation); rendering emits each one as a
+    /// `peer-template` block. Templates of protocols other than BGP
+    /// carry an ignored note instead (BIRD itself has no template
+    /// inheritance for OSPF — nest/proto/config.Y's `proto_name`).
+    peer_templates: Vec<(String, PeerOut)>,
+    /// OSPF wire version the source config requests: `None` — the
+    /// source has no OSPF stanza (or only an unmarked v2 one);
+    /// `Some(false)` — BIRD `protocol ospf v2` / FRR `router ospf`;
+    /// `Some(true)` — BIRD `protocol ospf v3` / FRR `router ospfv3`.
+    /// The daemon runs one OSPF engine per process
+    /// (`ospf_version`), so a config carrying both versions notes
+    /// the conflict and keeps the first.
+    ospf_v3: Option<bool>,
     /// FRR `aggregate-address A.B.C.D/M [summary-only] [as-set]
     /// [route-map NAME]` (RFC 4271 §9.2.2.2) → `[[aggregate]]` rows.
     /// `summary-only` and `as-set` carry through to the row's
@@ -571,6 +595,10 @@ fn translate_bird(text: &str) -> ConfigOut {
     };
     let mut current: Option<PeerOut> = None;
     let mut depth_in_peer = 0usize;
+    // Discriminates whether the open `current` stanza is a
+    // `protocol bgp` (lands in `peers`) or a `template bgp` (lands in
+    // `peer_templates`) — the body mapping is shared.
+    let mut current_is_template = false;
     // `protocol static <name> { route PREFIX …; }` — the prefixes the
     // operator seeds for origination. lr's `networks` list has the
     // same role in the converted config, so they carry over.
@@ -742,6 +770,19 @@ fn translate_bird(text: &str) -> ConfigOut {
                 "protocol" if tokens.len() >= 3 && tokens[1] == "ospf" => {
                     // RFC 2328 §C / RFC 5340 §A.4 — area and interface
                     // blocks nested inside `protocol ospf NAME { … }`.
+                    // The `ospf_variant` grammar (proto/ospf/config.Y)
+                    // also carries an explicit `v2`/`v3` marker — the
+                    // version switches the daemon's one-per-process
+                    // engine (`ospf_version`), recorded here so the
+                    // rendered config runs the right wire format
+                    // instead of the operator reading a note and
+                    // setting the key by hand.
+                    let version = tokens.get(2).map(|t| t.trim_end_matches('{'));
+                    match version {
+                        Some("v2") => note_ospf_version(&mut out, false, "protocol ospf v2"),
+                        Some("v3") => note_ospf_version(&mut out, true, "protocol ospf v3"),
+                        _ => {}
+                    }
                     capture = Some(BirdCapture::new(
                         BirdCaptureKind::Ospf(Box::default()),
                         line,
@@ -770,11 +811,55 @@ fn translate_bird(text: &str) -> ConfigOut {
                 if let Some(finished) = current.take() {
                     out.peers.push(finished);
                 }
-                let name = tokens.get(2).map(|n| n.to_string());
+                let (name, from) = parse_bird_proto_header(&tokens[2..]);
                 current = Some(PeerOut {
-                    name,
+                    name: name.map(str::to_string),
+                    extends: from.map(str::to_string),
                     ..PeerOut::default()
                 });
+                current_is_template = false;
+            }
+            // BIRD `template bgp NAME [from PARENT] { … }` — the
+            // stanza body parses with the same per-line mapping a
+            // `protocol bgp` body uses (a template holds the same
+            // options); the finished PeerOut lands in the template
+            // table and the inheriting peers pull it in through
+            // `extends`. A template BIRD cannot name is useless (the
+            // auto-generated `bgpN` names are not referenceable), so
+            // it carries an ignored note; templates of other
+            // protocols are noted too (lr maps no template surface
+            // for them, and BIRD itself has none for OSPF).
+            "template" if tokens.len() >= 3 && tokens[1] == "bgp" => {
+                if let Some(finished) = current.take() {
+                    out.peers.push(finished);
+                }
+                let (name, from) = parse_bird_proto_header(&tokens[2..]);
+                match name {
+                    Some(name) => {
+                        current = Some(PeerOut {
+                            name: Some(name.to_string()),
+                            extends: from.map(str::to_string),
+                            ..PeerOut::default()
+                        });
+                        current_is_template = true;
+                    }
+                    None => {
+                        let from = from.map(|f| format!(" from {f}")).unwrap_or_default();
+                        out.ignored_protocols.push(format!(
+                            "template bgp{from} (unnamed — the generated BIRD \
+                             name cannot be referenced)"
+                        ));
+                    }
+                }
+            }
+            "template" if tokens.len() >= 3 => {
+                // `template <other protocol>` — nothing lr maps (and
+                // BIRD itself has no template inheritance for OSPF).
+                out.ignored_protocols.push(format!(
+                    "template {} {}",
+                    tokens[1],
+                    tokens.get(2).map(|n| n.trim_end_matches('{')).unwrap_or("")
+                ));
             }
             // Non-BGP routing protocols are reported as ignored instead
             // of vanishing silently — the converter covers the BGP
@@ -1101,17 +1186,19 @@ fn translate_bird(text: &str) -> ConfigOut {
             _ => {}
         }
         // Stanza boundary: the whole-line brace count decides when
-        // the opened `protocol bgp { … }` block closes again. Pushing
-        // only on a line that closed a brace keeps a brace-less
-        // `protocol bgp <name>` opener from ending the stanza early.
+        // the opened `protocol bgp { … }` (or `template bgp { … }`)
+        // block closes again. Pushing only on a line that closed a
+        // brace keeps a brace-less `protocol bgp <name>` opener from
+        // ending the stanza early.
         if current.is_some() {
             depth_in_peer += opens;
             if closes > 0 {
                 depth_in_peer = depth_in_peer.saturating_sub(closes);
                 if depth_in_peer == 0 {
                     if let Some(finished) = current.take() {
-                        out.peers.push(finished);
+                        finish_bird_stanza(&mut out, finished, current_is_template);
                     }
+                    current_is_template = false;
                 }
             }
         }
@@ -1127,7 +1214,7 @@ fn translate_bird(text: &str) -> ConfigOut {
         }
     }
     if let Some(finished) = current.take() {
-        out.peers.push(finished);
+        finish_bird_stanza(&mut out, finished, current_is_template);
     }
     // Drop peers that can never start: the daemon refuses a `[[peer]]`
     // without a usable remote/AS, so emitting one would break the
@@ -1151,7 +1238,16 @@ fn translate_bird(text: &str) -> ConfigOut {
     // - ipv4 + ipv6: keep the implicit v4 and list both families;
     // - ipv6 only: opt out of the implicit v4 activation and list v6
     //   (BIRD would never exchange IPv4 NLRI with this peer).
-    for peer in &mut out.peers {
+    //
+    // Templates take the same pass — a template carrying a channel
+    // definition is the default its inheriting peers start from (BIRD
+    // inherits channel definitions, and an inheriting peer's own
+    // channel lines re-map on top through `extends`).
+    for peer in out
+        .peers
+        .iter_mut()
+        .chain(out.peer_templates.iter_mut().map(|(_, p)| p))
+    {
         match (peer.channel_v4, peer.channel_v6) {
             (true, true) => {
                 peer.families = vec!["ipv4-unicast".into(), "ipv6-unicast".into()];
@@ -1161,6 +1257,30 @@ fn translate_bird(text: &str) -> ConfigOut {
                 peer.families = vec!["ipv6-unicast".into()];
             }
             _ => {}
+        }
+    }
+    // `from TEMPLATE` resolution: lr's `extends` may only name a
+    // `peer-template`, so a from-reference that is not a captured
+    // template (a name BIRD resolved against a non-template protocol,
+    // or a template of an untranslated protocol) drops its extends
+    // with an unmapped note — the generated DSL must stay loadable
+    // (finalize fails closed on unknown template names).
+    let template_names: Vec<String> = out
+        .peer_templates
+        .iter()
+        .map(|(name, _)| name.clone())
+        .collect();
+    for peer in out
+        .peers
+        .iter_mut()
+        .chain(out.peer_templates.iter_mut().map(|(_, p)| p))
+    {
+        if let Some(target) = peer.extends.clone() {
+            if !template_names.iter().any(|n| n == &target) {
+                peer.unmapped
+                    .push(format!("from {target} (not a mapped template)"));
+                peer.extends = None;
+            }
         }
     }
     // D14.1: translate the captured filter set, then resolve the
@@ -1594,8 +1714,11 @@ fn absorb_ospf_line(proto: &mut OspfProtoCapture, line: &str) {
     // Protocol-level statements: BIRD 2 OSPF has `rfc1583 yes;`,
     // `stub router yes;`, `ecmp yes;`, `tick N;`, `area …` (handled
     // above) and a few others. None of them have a per-instance lr
-    // equivalent — noted instead of silently dropped.
-    if !t0.is_empty() {
+    // equivalent — noted instead of silently dropped. The stanza
+    // header itself (`protocol ospf [v3] [NAME] {`) reaches this
+    // function too (the capture absorbs its opening line); it is not
+    // a statement, so it is skipped without a note.
+    if !t0.is_empty() && t0 != "protocol" {
         proto.proto_notes.push(format!(
             "protocol-level ospf statement `{t0}` — no lr equivalent"
         ));
@@ -1921,6 +2044,67 @@ fn is_brace_noise(line: &str) -> bool {
     !line.is_empty() && line.chars().all(|c| matches!(c, '{' | '}' | ';'))
 }
 
+/// File a finished `protocol bgp` / `template bgp` stanza: a protocol
+/// becomes a peer candidate (the incomplete-stanza drop applies to
+/// it after the scan), a template lands in the template table under
+/// its name.
+fn finish_bird_stanza(out: &mut ConfigOut, finished: PeerOut, is_template: bool) {
+    if is_template {
+        if let Some(name) = finished.name.clone() {
+            out.peer_templates.push((name, finished));
+        }
+    } else {
+        out.peers.push(finished);
+    }
+}
+
+/// Parse the header tail of a `protocol bgp …` / `template bgp …`
+/// stanza — the four shapes of BIRD's `proto_name` grammar
+/// (nest/proto/config.Y): bare, named, unnamed-with-from and
+/// named-with-from. An inline `{` may ride on the last token.
+/// Returns `(name, from)`; `from` names the inherited template.
+fn parse_bird_proto_header<'a>(tail: &[&'a str]) -> (Option<&'a str>, Option<&'a str>) {
+    let words: Vec<&str> = tail
+        .iter()
+        .map(|t| t.trim_end_matches('{'))
+        .filter(|t| !t.is_empty())
+        .collect();
+    match words.as_slice() {
+        [] => (None, None),
+        ["from", target] => (None, Some(target)),
+        [name] => (Some(name), None),
+        [name, "from", target] => (Some(name), Some(target)),
+        _ => {
+            // More words than the grammar allows (a typo, or a
+            // construct BIRD itself would reject). The first word
+            // still names the stanza so its unmapped lines surface
+            // under a label; nothing is inherited blindly.
+            (Some(words[0]), None)
+        }
+    }
+}
+
+/// Record an OSPF wire-version request (`v3` — false means v2) from
+/// a source stanza. The daemon runs one OSPF engine per process
+/// (`ospf_version`), so the first stanza's version wins and is
+/// carried into the rendered config; a later stanza of the other
+/// version is noted so the operator knows to split the daemon
+/// instead of trusting the merged areas/interfaces.
+fn note_ospf_version(out: &mut ConfigOut, v3: bool, label: &str) {
+    match out.ospf_v3 {
+        None => out.ospf_v3 = Some(v3),
+        Some(seen) if seen != v3 => {
+            out.unmapped_global.push(format!(
+                "{label}: this config runs both OSPF wire versions; lr runs one \
+                 OSPF engine per process, so every area and interface lands on the \
+                 v{} engine — split the daemon to run the other version",
+                if seen { 3 } else { 2 },
+            ));
+        }
+        _ => {}
+    }
+}
+
 /// A BIRD `local … as ASN` clause. lr carries one global `local_as`;
 /// a per-peer divergence cannot map and is noted on the peer.
 fn apply_bird_local_as(out: &mut ConfigOut, peer: &mut PeerOut, asn_text: &str) {
@@ -2100,12 +2284,12 @@ fn translate_frr(text: &str) -> ConfigOut {
                 // the stanza overrides the arm.
                 out.enforce_first_as = Some(true);
             }
-            "router" if tokens.len() >= 2 && (tokens[1] == "ospf" || tokens[1] == "ospfv3") => {
+                "router" if tokens.len() >= 2 && (tokens[1] == "ospf" || tokens[1] == "ospfv3") => {
                 // `router ospf [N]` / `router ospfv3 [N]`. The instance
                 // ID has no lr equivalent (lr runs one OSPF process per
-                // daemon); `ospfv3` switches the daemon's OSPF version
-                // to v3 — noted so the operator picks the right
-                // `ospf_version` key.
+                // daemon); `ospfv3` maps onto the daemon's
+                // `ospf_version = "v3"` key so the converted config
+                // runs the right wire format without a manual edit.
                 if iface_ctx.is_some() {
                     finish_frr_ospf_iface(&mut out, &iface_ctx);
                     iface_ctx = None;
@@ -2114,20 +2298,20 @@ fn translate_frr(text: &str) -> ConfigOut {
                 in_router_ospf = true;
                 in_router_bgp = false;
                 router_ospf_v3 = tokens[1] == "ospfv3";
-                if router_ospf_v3 {
-                    out.unmapped_global.push(
-                        "router ospfv3: set `ospf_version = \"v3\"` for the OSPFv3 wire format — \
-                         a daemon loading this config infers the protocol set from its content \
-                         (ospf areas/interfaces activate the ospf engine)"
-                            .to_string(),
-                    );
-                } else {
-                    out.unmapped_global.push(
-                        "router ospf: a daemon loading this config infers the protocol set \
-                         from its content (ospf areas/interfaces activate the ospf engine)"
-                            .to_string(),
-                    );
-                }
+                note_ospf_version(
+                    &mut out,
+                    router_ospf_v3,
+                    if router_ospf_v3 {
+                        "router ospfv3"
+                    } else {
+                        "router ospf"
+                    },
+                );
+                out.unmapped_global.push(format!(
+                    "router {}: a daemon loading this config infers the protocol set \
+                     from its content (ospf areas/interfaces activate the ospf engine)",
+                    tokens[1]
+                ));
             }
             // Non-BGP routing protocols other than OSPF (`router isis`,
             // `router rip`, …) are reported as ignored instead of
@@ -3844,76 +4028,142 @@ fn to_daemon_config(out: &ConfigOut) -> Result<(DaemonConfig, Vec<String>), Stri
     }
 
     for peer in &out.peers {
-        let mut spec = PeerSpec {
-            name: peer.name.clone(),
-            peer_as: peer.peer_as.unwrap_or(0),
-            local_address: peer.local_address.clone(),
-            md5_key: peer.md5_key.clone(),
-            bfd: peer.bfd,
-            default_ipv4_unicast: peer.default_ipv4_unicast,
-            import: peer.import.clone(),
-            export: peer.export.clone(),
-            import_filter: peer.import_filter.clone(),
-            export_filter: peer.export_filter.clone(),
-            // BIRD `rr client;` / FRR `neighbor ADDR
-            // route-reflector-client` — already validated at the parse
-            // site.
-            route_reflector_client: peer.route_reflector_client,
-            // FRR `neighbor X shutdown` / BIRD `disabled` (RFC 4486
-            // §3): `Some(false)` is the explicit un-shutdown and
-            // carries through.
-            shutdown: peer.shutdown,
-            // FRR `neighbor X next-hop-self [force]` / BIRD
-            // `next hop self` / `next hop keep` — the NEXT_HOP egress
-            // policy keys. `Some(false)` carries the explicit un-set.
-            next_hop_self: peer.next_hop_self,
-            next_hop_self_force: peer.next_hop_self_force,
-            next_hop_preserve: peer.next_hop_preserve,
-            ..Default::default()
-        };
-        if let Some(r) = &peer.remote {
-            // FRR `neighbor … port N` appends the connect port.
-            spec.remote = Some(match &peer.remote_port {
-                Some(p) => format!("{r}:{p}"),
-                None => r.clone(),
-            });
-        }
-        if let Some(h) = peer.hold_time {
-            // The IR stores seconds in a u16 (RFC 4271 §4.2 caps the
-            // Hold Time at 65535). A value past the ceiling fails the
-            // conversion loudly — the daemon's loader would reject it
-            // the same way, and substituting the default timer would
-            // silently change session semantics.
-            spec.hold_time = Some(u16::try_from(h).map_err(|_| {
-                format!(
-                    "peer {}: hold time {h} exceeds the 65535-second ceiling",
-                    peer_label(peer)
-                )
-            })?);
-        }
-        if !peer.families.is_empty() {
-            spec.mp_families = Some(peer.families.clone());
-        }
-        if !peer.tcp_ao_keys.is_empty() {
-            spec.tcp_ao_keys = Some(peer.tcp_ao_keys.clone());
-        }
+        let spec = peer_out_to_spec(peer)?;
         cfg.peers.push(spec);
         // Peer-scoped `lr:` directives resolve against the peer key
-        // schema through the shared dispatch; unknown keys or bad
-        // values stay visible as notes.
-        for d in &peer.ext {
-            if let Err(note) = directive_apply(&mut cfg, d, DirScope::Peer) {
-                notes.push(note);
-            }
-        }
-        for u in &peer.unmapped {
-            notes.push(format!("peer {}: {u}", peer_label(peer)));
-        }
+        // schema through the shared dispatch (which targets the last
+        // pushed peer); unknown keys or bad values stay visible as
+        // notes.
+        collect_peer_notes(&mut cfg, &mut notes, peer);
+    }
+    // BIRD `template bgp` stanzas render as `peer-template` blocks —
+    // peers reference them through `extends`, which the daemon's
+    // finalize resolves with the same most-specific-wins merge the
+    // BIRD-side `from` inheritance performs. The templates take the
+    // same unmapped-note surface as peers so a gap inside a template
+    // is as visible as one inside a peer.
+    for (name, peer) in &out.peer_templates {
+        let mut spec = peer_out_to_spec(peer)?;
+        // The template's own name key is the block identity, not a
+        // per-peer field.
+        spec.name = None;
+        let section = format!("peer-template.{name}");
+        cfg.peer_templates.insert(name.clone(), spec);
+        collect_template_notes(&mut cfg, &mut notes, &section, peer);
     }
     if !out.peers.is_empty() {
         cfg.explicit_peers = true;
     }
+    // The source config's OSPF wire version (`protocol ospf v3` /
+    // `router ospfv3`) — the daemon runs one OSPF engine per process,
+    // and the first recorded version decides which one.
+    if out.ospf_v3 == Some(true) {
+        cfg.ospf_version = "v3".to_string();
+    }
     Ok((cfg, notes))
+}
+
+/// Build the IR [`PeerSpec`] from one parsed peer-or-template stanza
+/// — shared by the peer loop and the `peer-template` loop so the two
+/// surfaces cannot drift apart.
+fn peer_out_to_spec(peer: &PeerOut) -> Result<PeerSpec, String> {
+    let mut spec = PeerSpec {
+        name: peer.name.clone(),
+        peer_as: peer.peer_as.unwrap_or(0),
+        local_address: peer.local_address.clone(),
+        md5_key: peer.md5_key.clone(),
+        bfd: peer.bfd,
+        default_ipv4_unicast: peer.default_ipv4_unicast,
+        import: peer.import.clone(),
+        export: peer.export.clone(),
+        import_filter: peer.import_filter.clone(),
+        export_filter: peer.export_filter.clone(),
+        // BIRD `rr client;` / FRR `neighbor ADDR
+        // route-reflector-client` — already validated at the parse
+        // site.
+        route_reflector_client: peer.route_reflector_client,
+        // FRR `neighbor X shutdown` / BIRD `disabled` (RFC 4486
+        // §3): `Some(false)` is the explicit un-shutdown and
+        // carries through.
+        shutdown: peer.shutdown,
+        // FRR `neighbor X next-hop-self [force]` / BIRD
+        // `next hop self` / `next hop keep` — the NEXT_HOP egress
+        // policy keys. `Some(false)` carries the explicit un-set.
+        next_hop_self: peer.next_hop_self,
+        next_hop_self_force: peer.next_hop_self_force,
+        next_hop_preserve: peer.next_hop_preserve,
+        // BIRD `protocol bgp NAME from TEMPLATE` — the inheritance
+        // resolves at the daemon's finalize (`merge_spec`: the
+        // per-peer key wins, unset keys fill from the template).
+        extends: peer.extends.clone(),
+        ..Default::default()
+    };
+    if let Some(r) = &peer.remote {
+        // FRR `neighbor … port N` appends the connect port.
+        spec.remote = Some(match &peer.remote_port {
+            Some(p) => format!("{r}:{p}"),
+            None => r.clone(),
+        });
+    }
+    if let Some(h) = peer.hold_time {
+        // The IR stores seconds in a u16 (RFC 4271 §4.2 caps the
+        // Hold Time at 65535). A value past the ceiling fails the
+        // conversion loudly — the daemon's loader would reject it
+        // the same way, and substituting the default timer would
+        // silently change session semantics.
+        spec.hold_time = Some(u16::try_from(h).map_err(|_| {
+            format!(
+                "peer {}: hold time {h} exceeds the 65535-second ceiling",
+                peer_label(peer)
+            )
+        })?);
+    }
+    if !peer.families.is_empty() {
+        spec.mp_families = Some(peer.families.clone());
+    }
+    if !peer.tcp_ao_keys.is_empty() {
+        spec.tcp_ao_keys = Some(peer.tcp_ao_keys.clone());
+    }
+    Ok(spec)
+}
+
+/// Surface one peer stanza's `lr:` directives and unmapped lines as
+/// config keys and render notes. The peer must already sit at the
+/// end of `cfg.peers` — the dispatch resolves peer-scoped keys
+/// against the last pushed peer.
+fn collect_peer_notes(cfg: &mut DaemonConfig, notes: &mut Vec<String>, peer: &PeerOut) {
+    for d in &peer.ext {
+        if let Err(note) = directive_apply(cfg, d, DirScope::Peer) {
+            notes.push(note);
+        }
+    }
+    for u in &peer.unmapped {
+        notes.push(format!("peer {}: {u}", peer_label(peer)));
+    }
+}
+
+/// The `peer-template` twin of [`collect_peer_notes`]: the `lr:`
+/// directives resolve against the same per-peer key schema, routed
+/// at the named template's section, and the unmapped lines surface
+/// under the template's label.
+fn collect_template_notes(
+    cfg: &mut DaemonConfig,
+    notes: &mut Vec<String>,
+    section: &str,
+    peer: &PeerOut,
+) {
+    for d in &peer.ext {
+        let applied = directive_resolve(d, DirScope::Peer).and_then(|(_, key, value)| {
+            daemon_config::apply_config_key(cfg, section, &key, &value, 0)
+                .map_err(|e| format!("lr: {e}"))
+        });
+        if let Err(note) = applied {
+            notes.push(note);
+        }
+    }
+    for u in &peer.unmapped {
+        notes.push(format!("peer {}: {u}", peer_label(peer)));
+    }
 }
 
 /// Render a converted config as the native `.lr` DSL: the review
