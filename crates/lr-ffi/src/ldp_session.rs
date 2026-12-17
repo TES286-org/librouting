@@ -211,6 +211,16 @@ pub unsafe extern "C" fn lr_ldp_session_start(r: lr_ldp_session_t, now_ms: u64) 
 /// writes a freshly-allocated `lr_bytes_t` to `*out`. The caller
 /// frees it via `lr_bytes_free`.
 ///
+/// Each drained message is wrapped in a single-message LDP PDU (the
+/// smallest unit an LDP peer can decode) sized to the session's
+/// negotiated Max PDU Length — the RFC 5036 §3.5.3 default of 4096
+/// before negotiation completes. A message that does not fit fails
+/// the whole call with the codec error (`LR_ERR_CODEC`, -5) and a
+/// diagnostic in `lr_last_error`: the peer would reject an oversized
+/// PDU with a fatal Notification (§3.5.3), so the bytes are withheld
+/// rather than silently dropped the way a fixed undersized buffer
+/// silently dropped them.
+///
 /// # Safety
 /// `r` must be a valid LdpSession handle. `out` must point to
 /// writable memory.
@@ -228,6 +238,15 @@ pub unsafe extern "C" fn lr_ldp_session_drain_outgoing(
                 return LR_ERR_NULL;
             };
             let messages = s.drain_outgoing();
+            // The PDU length field counts the octets after the
+            // 4-byte version+length header (the 6-byte LDP identifier
+            // plus the messages, §3.2), so a whole PDU occupies at
+            // most 4 + max_pdu_len bytes.
+            let effective_max_pdu = s
+                .negotiated()
+                .map(|n| n.max_pdu_len)
+                .unwrap_or(lr_ldp::pdu::DEFAULT_MAX_PDU_LEN);
+            let mut buf = vec![0u8; 4 + effective_max_pdu as usize];
             // Encode each LdpMessage via the LdpCodec — wrap each in
             // a single-message LdpPDU (the smallest unit an LDP peer
             // can decode) and concatenate the resulting bytes. An
@@ -246,10 +265,13 @@ pub unsafe extern "C" fn lr_ldp_session_drain_outgoing(
                     sender,
                     messages: vec![msg],
                 };
-                let mut buf = vec![0u8; 4096];
                 let mut wb = WriteBuf::new(&mut buf);
-                if let Ok(n) = codec.encode(&pdu, &mut wb) {
-                    bytes.extend_from_slice(&wb.written()[..n]);
+                match codec.encode(&pdu, &mut wb) {
+                    Ok(n) => bytes.extend_from_slice(&wb.written()[..n]),
+                    Err(e) => {
+                        set_last_error(format!("ldp session drain: PDU encode failed: {e:?}"));
+                        return LrError::Codec as i32;
+                    }
                 }
             }
             unsafe { *out = lr_bytes_t::from_vec(bytes) }
@@ -757,6 +779,36 @@ mod tests {
             "the PDU sender is the local LDP-ID (10.0.0.1:3), not the peer's"
         );
         unsafe { crate::bytes::lr_bytes_free(&raw mut out) };
+        unsafe { lr_ldp_session_free(s) };
+    }
+
+    /// RFC 5036 §3.5.3: the peer rejects a PDU above the negotiated
+    /// Max PDU Length with a fatal Notification. A drain carrying a
+    /// message that does not fit must fail the call with the codec
+    /// error instead of silently withholding the message the way the
+    /// fixed 4096-byte buffer did.
+    #[test]
+    fn ffi_ldp_session_drain_outgoing_reports_an_oversized_message() {
+        let s = lr_ldp_session_new(0x0a000001, 0, 0x0a000002, 0, 0, 0);
+        let _ = unsafe { lr_ldp_session_start(s, 0) };
+        // One address message larger than the 4096-octet default PDU
+        // cap: 1100 addresses x 4 octets + the message and TLV
+        // headers.
+        let addrs: Vec<u8> = (0..1100u32).flat_map(|i| i.to_be_bytes()).collect();
+        let rc = unsafe { lr_ldp_session_send_address_message(s, addrs.as_ptr(), 1100, 0) };
+        assert_eq!(rc, 0);
+        let mut out = lr_bytes_t {
+            ptr: std::ptr::null_mut(),
+            len: 0,
+            cap: 0,
+        };
+        let rc = unsafe { lr_ldp_session_drain_outgoing(s, &raw mut out) };
+        assert_eq!(
+            rc,
+            LrError::Codec as i32,
+            "an oversized PDU fails the drain, it is not silently dropped"
+        );
+        assert!(out.ptr.is_null(), "the error path does not write *out");
         unsafe { lr_ldp_session_free(s) };
     }
 
