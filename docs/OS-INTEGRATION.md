@@ -44,7 +44,7 @@ let routes = rt.list_routes()?;
 | Platform | Backend | How it is verified |
 | --- | --- | --- |
 | Linux | `lr-osroute::linux::RtNetlink` | end-to-end in CI: `tests/interop/bgp_kernel_install.sh`, plus the kernel-gated `route_kernel` tests in a rootless network namespace |
-| macOS | `lr-osroute::bsd::RouteSocket` | end-to-end in CI: the `macos-interop` job runs `bgp_kernel_install.sh` against the real FIB |
+| macOS | `lr-osroute::bsd::RouteSocket` | end-to-end in the nightly: the `macos-interop` job runs `bgp_kernel_install.sh` against the real FIB |
 | Windows | `lr-osroute::windows::IpHelper` | end-to-end in CI: the `windows-interop` job runs `bgp_kernel_install.sh` and the kernel-gated `windows_route_table` suite; `windows-fib-probe.yml` re-runs those tests one job per test |
 | FreeBSD, NetBSD, OpenBSD | `lr-osroute::bsd::RouteSocket` | compile-time layout constants pinned against each system's `sys/net/route.h`; no CI target builds them |
 | anything else | `lr-osroute::stub::StubRouteTable` | compile-only: `connect()` and every mutation return an error, `list_routes()` returns an empty table |
