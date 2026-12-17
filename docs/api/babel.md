@@ -144,7 +144,9 @@ feasible route for each destination and keeps the incumbent on a tie,
 matching BIRD's `babel_select_route`. A neighbour's IHU changes only that
 neighbour's routes, and a retraction removes only that neighbour's copy.
 `BabelRouteTable` stays available for single-neighbour embedders and the
-C ABI.
+C ABI, and keys its feasibility distance per source — destination,
+source prefix, router-id (RFC 8966 §3.5.2) — so two origins announcing
+one destination never price each other's updates infeasible.
 
 ### Link cost
 

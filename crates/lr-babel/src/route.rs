@@ -64,13 +64,21 @@ pub(crate) fn hold_ms(interval_cs: u16) -> u64 {
     (u64::from(interval_cs) * 60).max(30_000)
 }
 
+/// The key naming a source whose feasibility distance the table
+/// tracks: the destination prefix, the source prefix when the route
+/// is source-specific, and the router-id that originated the claim
+/// (RFC 8966 §3.5.2's source is the (router-id, prefix) pair — two
+/// origins announcing the same destination are two sources with
+/// independent feasibility distances).
+type SourceKey = (Prefix, Option<Prefix>, [u8; 8]);
+
 /// Babel route table: tracks routes per source-prefix tuple and selects
 /// feasible best routes.
 #[derive(Default)]
 pub struct BabelRouteTable {
     routes: BTreeMap<RouteKey, BabelRoute>,
-    /// Best-known feasible (seqno, metric) per destination+source.
-    feasible: BTreeMap<(Prefix, Option<Prefix>), (u16, u32)>,
+    /// Best-known feasible (seqno, metric) per source ([`SourceKey`]).
+    feasible: BTreeMap<SourceKey, (u16, u32)>,
     /// Expiry clock per route (RFC 8966 §3.2.5).
     timing: BTreeMap<RouteKey, RouteTiming>,
 }
@@ -111,7 +119,8 @@ impl BabelRouteTable {
         }
         let dst = route.key.destination;
         let src = route.key.source.as_ref().map(|s| s.prefix);
-        let feas = self.feasible.get(&(dst, src)).copied();
+        let fd_key: SourceKey = (dst, src, route.key.router_id);
+        let feas = self.feasible.get(&fd_key).copied();
         let is_feasible = match feas {
             Some((fs, fm)) => feasible(route.seqno, route.metric, fs, fm),
             None => true,
@@ -128,13 +137,12 @@ impl BabelRouteTable {
         }
         let mut r = route.clone();
         r.feasible = true;
-        let prev = self.feasible.get(&(dst, src)).copied();
+        let prev = self.feasible.get(&fd_key).copied();
         if prev.is_none_or(|(fs, fm)| {
             let s_cmp = (route.seqno as i16).wrapping_sub(fs as i16);
             s_cmp > 0 || (s_cmp == 0 && route.metric < fm)
         }) {
-            self.feasible
-                .insert((dst, src), (route.seqno, route.metric));
+            self.feasible.insert(fd_key, (route.seqno, route.metric));
         }
         self.routes.insert(r.key.clone(), r);
         self.timing.insert(route.key, timing);
@@ -158,10 +166,14 @@ impl BabelRouteTable {
             // RFC 8966 §3.5.1: an update from the currently selected
             // next-hop is feasible irrespective of the feasibility
             // distance. A table instance represents one neighbor, so after
-            // that successor retracts its route, forget this instance's FD;
-            // otherwise the same (seqno, metric) cannot return when a link
-            // flaps and the implementation spuriously starves forever.
-            self.feasible.remove(&(key.destination, source));
+            // that successor retracts its route, forget this instance's FD
+            // for the retracted claim's source; otherwise the same
+            // (seqno, metric) cannot return when a link flaps and the
+            // implementation spuriously starves forever. The FD belongs
+            // to the source — other origins' feasibility distances are
+            // not this origin's to lose.
+            self.feasible
+                .remove(&(key.destination, source, key.router_id));
         }
     }
 
@@ -255,18 +267,76 @@ mod tests {
         let mut t = BabelRouteTable::new();
         // First route with seqno 5 metric 100
         t.insert(make_route(5, 100, [1; 8]));
-        // Second route (different router-id) with seqno 4 metric 50 (older).
-        // Per RFC 8966 §3.5.2, this infeasible update MUST be ignored —
+        // The same source re-advertises with seqno 4 (older). Per
+        // RFC 8966 §3.5.2, this infeasible update MUST be ignored —
         // it must not displace the existing feasible route nor be stored
         // in the table as infeasible (the previous behaviour caused
         // `best_routes()` to skip it, producing a spurious withdrawal
         // with the misleading "best-path displacement" reason).
-        t.insert(make_route(4, 50, [2; 8]));
+        t.insert(make_route(4, 50, [1; 8]));
         let routes = t.iter().collect::<Vec<_>>();
         // Only the feasible route is retained.
         assert_eq!(routes.len(), 1);
         assert_eq!(routes[0].1.seqno, 5);
         assert!(routes[0].1.feasible);
+    }
+
+    /// RFC 8966 §3.5.2: the feasibility distance belongs to the
+    /// source — the (router-id, prefix) pair that originated the
+    /// claim. Two origins announcing the same destination prefix are
+    /// two sources with independent feasibility distances: a
+    /// high-seqno update from origin B must not price origin A's
+    /// later update infeasible, or A's route starves for up to half
+    /// the seqno space (babeld keys its source table the same way).
+    #[test]
+    fn feasibility_distance_is_per_source_router_id() {
+        let mut t = BabelRouteTable::new();
+        // Origin A claims seqno 5, metric 100 — feasible, FD(A) = (5, 100).
+        t.insert(make_route(5, 100, [1; 8]));
+        // Origin B claims the same destination with seqno 5000 —
+        // feasible (its first claim), FD(B) = (5000, 100).
+        t.insert(make_route(5000, 100, [2; 8]));
+        // Origin A advances to seqno 6. Measured against FD(A) = (5, 100)
+        // this is feasible; against the shared FD(B) = (5000, 100) it
+        // would starve.
+        t.insert(make_route(6, 100, [1; 8]));
+
+        let best = t.best_routes();
+        // The best route per destination is A's newer claim (the
+        // only (dst, source) bucket this table keeps in best_routes).
+        assert_eq!(best.len(), 1);
+        assert_eq!(best[0].key.router_id, [1; 8]);
+        assert_eq!(best[0].seqno, 6);
+        assert!(best[0].feasible);
+
+        // Origin B's route is still held too — withdrawing A's claim
+        // exposes it, not an empty table.
+        let a_key = make_route(5, 100, [1; 8]).key;
+        t.withdraw(&a_key);
+        let best = t.best_routes();
+        assert_eq!(best.len(), 1);
+        assert_eq!(best[0].key.router_id, [2; 8]);
+    }
+
+    /// A first claim from a source the table has never seen carries no
+    /// feasibility distance, so it is feasible whatever seqno other
+    /// origins for the same destination have reached — including an
+    /// older seqno (the source's own sequence starts wherever its
+    /// first observed Update says, RFC 8966 §3.5.2).
+    #[test]
+    fn a_new_sources_first_claim_is_feasible_at_any_seqno() {
+        let mut t = BabelRouteTable::new();
+        // Origin A has reached seqno 5000.
+        t.insert(make_route(5000, 100, [1; 8]));
+        // Origin B announces seqno 4 — an unknown source, so no FD
+        // prices it; the claim installs.
+        t.insert(make_route(4, 50, [2; 8]));
+        let routes = t.iter().collect::<Vec<_>>();
+        assert_eq!(routes.len(), 2, "both origins' claims are held");
+        assert!(routes.iter().all(|(_, r)| r.feasible));
+        // The lower metric wins the selection.
+        assert_eq!(t.best_routes().len(), 1);
+        assert_eq!(t.best_routes()[0].key.router_id, [2; 8]);
     }
 
     /// RFC 8966 §3.5.2: an infeasible update must not displace an
