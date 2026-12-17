@@ -1327,6 +1327,26 @@ jobs:
         # exits before its vty answers (EACCES on the pid lock file). The
         # helper is a no-op on images without the profiles.
         run: sudo ./tests/interop/_unconfine_frr.sh
+      - name: Lift the AppArmor unprivileged-userns restriction
+        # Ubuntu 23.10+ confines unprivileged user namespaces behind
+        # AppArmor: `kernel.apparmor_restrict_unprivileged_userns`
+        # defaults to 1 on the hosted images, and `unshare -Urn`
+        # fails with EPERM at the /proc/self/uid_map write. Every
+        # rootless netns lab in this job (the OSPF raw-socket family,
+        # the Babel family, the LDP family, mpls_lsp, the
+        # kernel-gated route/srv6 tests) then prints "SKIP:
+        # unprivileged user namespaces unavailable" instead of
+        # running — the labs are the point of the job, so lift the
+        # restriction for the job's lifetime on the disposable
+        # runner. Where the knob does not exist (older images,
+        # containers, non-Ubuntu) the step is a no-op and the labs'
+        # own graceful-skip paths stay as the fallback.
+        run: |
+          if sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 2>/dev/null; then
+            echo "apparmor_restrict_unprivileged_userns=0 — rootless netns labs enabled"
+          else
+            echo "kernel.apparmor_restrict_unprivileged_userns unavailable; rootless labs fall back to their skip paths"
+          fi
       - name: Build lr-daemon
         timeout-minutes: 15
         run: cargo build -p lr-cli
@@ -1424,7 +1444,12 @@ jobs:
           # ubuntu-latest (24.04) and recent AppArmor profiles ship
           # with `restrict-unprivileged-userns` enabled, which makes
           # `unshare -Urn` fail at `/proc/self/uid_map` write time
-          # with EPERM (run 117254538952, 2026-10-17). The kernel
+          # with EPERM (run 117254538952, 2026-10-17). This job's
+          # "Lift the AppArmor unprivileged-userns restriction" step
+          # turns the knob off on the hosted runner, so the userns
+          # branch is the one that runs here; the fallback stays for
+          # environments where the knob cannot be lifted (containers
+          # with read-only /proc/sys, other distros). The kernel
           # tests are gated to skip cleanly without CAP_NET_ADMIN, so
           # when unprivileged userns is unavailable we let the tests
           # run unprivileged and rely on their in-test skip paths
