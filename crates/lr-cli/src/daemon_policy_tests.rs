@@ -721,3 +721,21 @@ fn route_map_set_value_typo_fails_closed() {
         );
     }
 }
+
+/// An AS-path access-list pattern outside the supported dialect
+/// (anchors, separators, decimal AS numbers) fails the load with the
+/// pattern named, instead of installing a filter that silently never
+/// matches (FRR regexes like `_6500[0-9]_` are not translatable).
+#[test]
+fn as_path_list_pattern_outside_the_dialect_fails_the_load() {
+    let cfg = parse("[[as-path-list]]\nname = \"only-ours\"\npattern = \"_6500[0-9]_\"\n");
+    let err = build_policy_set(&cfg)
+        .err()
+        .expect("the pattern is rejected");
+    assert!(err.contains("as-path-list 'only-ours'"), "{err}");
+    assert!(err.contains("_6500[0-9]_"), "{err}");
+
+    // The dialect itself still loads.
+    let cfg = parse("[[as-path-list]]\nname = \"only-ours\"\npattern = \"^65001$\"\n");
+    build_policy_set(&cfg).unwrap();
+}

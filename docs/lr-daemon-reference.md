@@ -1144,8 +1144,16 @@ lowers it. An impossible window (`ge` or `le` below the prefix length,
 | Key | Type | Default | Notes |
 | --- | --- | --- | --- |
 | `name` | string | — | |
-| `pattern` | string | — | AS-path regex |
+| `pattern` | string | — | AS-path pattern (the dialect below) |
 | `permit` | bool | true | |
+
+The pattern dialect is the FRR/Cisco access-list subset: the anchors
+`^` and `$`, the separator `_` (start, the space between two ASes,
+end), a literal space, and decimal AS numbers — `_65001$` matches a
+route learned from 65001, `65001 65002` matches adjacent members. A
+pattern carrying any other character (an FRR regex like `_6500[0-9]_`)
+is a startup error naming the list and the pattern; the matcher is in
+`lr_policy::as_path_filter`.
 
 ### `[[community-list]]`
 

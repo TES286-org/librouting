@@ -118,9 +118,22 @@ pub fn med(route: &Route) -> Option<u32> {
     route.attributes.get_u32_be(AttrTag::raw(TAG_MED))
 }
 
-/// Flat AS sequence of the route's AS_PATH (sets flattened in order).
+/// Flat AS sequence of the route's AS_PATH: every segment member in
+/// wire order, AS_SET members included (`AsPath::as_all_ases`) — the
+/// view FRR's `bgp as-path access-list` regex and BIRD's `bgp_path`
+/// display both expose. The FFI's `lr_route_as_sequence_*` documents
+/// this same flattened view.
 pub fn as_sequence(route: &Route) -> Vec<Asn> {
-    as_path(route).map(|p| p.as_sequence()).unwrap_or_default()
+    as_path(route).map(|p| p.as_all_ases()).unwrap_or_default()
+}
+
+/// The route's origin AS for prefix-origin validation (RFC 6811 §2):
+/// the rightmost AS of the final AS_SEQUENCE, or `None` when the
+/// AS_PATH is empty or ends in an AS_SET (an aggregate's origin is a
+/// set, not a single AS — FRR `bgp_rpki.c` reports the same case as
+/// NOTFOUND). See [`AsPath::origin_as`].
+pub fn origin_as(route: &Route) -> Option<Asn> {
+    as_path(route).and_then(|p| p.origin_as())
 }
 
 fn put(route: &mut Route, tag: u8, flags: u8, value: Vec<u8>) {

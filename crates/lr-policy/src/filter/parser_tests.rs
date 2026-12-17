@@ -397,3 +397,34 @@ fn expr_equality_ignores_spans() {
     assert_eq!(v1, v2, "equal content at different spans must be equal");
     assert_ne!(v1.span(), v2.span(), "spans themselves differ");
 }
+
+#[test]
+fn prefix_set_range_above_le_is_rejected() {
+    // BIRD rejects this shape at parse time ("Invalid prefix set
+    // range"); a lower bound above the upper bound is a dead range.
+    let e = parse_err("if net ~ [ 10.0.0.0/8{24,16} ] then accept;");
+    assert!(
+        matches!(e.kind, ParseErrorKind::InvalidPrefixRange(_)),
+        "{e:?}"
+    );
+}
+
+#[test]
+fn prefix_set_range_past_family_max_is_rejected() {
+    let e = parse_err("if net ~ [ 10.0.0.0/8{16,40} ] then accept;");
+    assert!(
+        matches!(e.kind, ParseErrorKind::InvalidPrefixRange(_)),
+        "{e:?}"
+    );
+    let e = parse_err("if net ~ [ 2001:db8::/32{130,140} ] then accept;");
+    assert!(
+        matches!(e.kind, ParseErrorKind::InvalidPrefixRange(_)),
+        "{e:?}"
+    );
+}
+
+#[test]
+fn prefix_set_range_at_family_max_parses() {
+    parse_ok("if net ~ [ 10.0.0.0/8{16,32} ] then accept;");
+    parse_ok("if net ~ [ 2001:db8::/32{33,128} ] then accept;");
+}
