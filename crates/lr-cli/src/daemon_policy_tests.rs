@@ -18,6 +18,48 @@ fn community_syntaxes() {
     assert!(parse_community("garbage").is_err());
 }
 
+/// Every well-known name pins its library constant, so the config
+/// layer cannot drift from the codec again: `llgr-stale` once mapped
+/// onto `GRACEFUL_SHUTDOWN` (RFC 8326 §4) and `no-peer` onto
+/// `NO_EXPORT_SUBCONFED` — the opposite communities of what an
+/// operator writing those names means.
+#[test]
+fn well_known_community_names_carry_their_iana_values() {
+    use lr_bgp::path::communities::Community;
+    assert_eq!(
+        parse_community("no-export"),
+        Ok(Community::NO_EXPORT.as_u32())
+    );
+    assert_eq!(
+        parse_community("no-advertise"),
+        Ok(Community::NO_ADVERTISE.as_u32())
+    );
+    assert_eq!(parse_community("no-peer"), Ok(Community::NOPEER.as_u32()));
+    assert_eq!(
+        parse_community("llgr-stale"),
+        Ok(Community::LLGR_STALE.as_u32())
+    );
+    assert_eq!(parse_community("no-llgr"), Ok(Community::NO_LLGR.as_u32()));
+    // The registry values themselves, spelled out once so a change
+    // to the constants cannot pass unnoticed either (RFC 1997 §5,
+    // RFC 9494 §3.2/§3.3).
+    assert_eq!(Community::NO_EXPORT.as_u32(), 0xFFFF_FF01);
+    assert_eq!(Community::NO_ADVERTISE.as_u32(), 0xFFFF_FF02);
+    assert_eq!(Community::NO_EXPORT_SUBCONFED.as_u32(), 0xFFFF_FF03);
+    assert_eq!(Community::NOPEER.as_u32(), 0xFFFF_FF04);
+    assert_eq!(Community::LLGR_STALE.as_u32(), 0xFFFF_0006);
+    assert_eq!(Community::NO_LLGR.as_u32(), 0xFFFF_0007);
+    // The two communities a mis-mapped `llgr-stale` / `no-llgr` used
+    // to hand out instead (GRACEFUL_SHUTDOWN, ACCEPT_OWN) must stay
+    // distinct values, so the wrong mapping can never silently
+    // reappear as "correct".
+    assert_ne!(
+        Community::LLGR_STALE.as_u32(),
+        Community::GRACEFUL_SHUTDOWN.as_u32()
+    );
+    assert_ne!(Community::NO_LLGR.as_u32(), 0xFFFF_0001);
+}
+
 #[test]
 fn policy_tables_compile() {
     let cfg = parse(
