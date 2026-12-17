@@ -13366,6 +13366,16 @@ int32_t lr_ldp_session_start(lr_ldp_session_t r, uint64_t now_ms);
  * writes a freshly-allocated `lr_bytes_t` to `*out`. The caller
  * frees it via `lr_bytes_free`.
  *
+ * Each drained message is wrapped in a single-message LDP PDU (the
+ * smallest unit an LDP peer can decode) sized to the session's
+ * negotiated Max PDU Length — the RFC 5036 §3.5.3 default of 4096
+ * before negotiation completes. A message that does not fit fails
+ * the whole call with the codec error (`LR_ERR_CODEC`, -5) and a
+ * diagnostic in `lr_last_error`: the peer would reject an oversized
+ * PDU with a fatal Notification (§3.5.3), so the bytes are withheld
+ * rather than silently dropped the way a fixed undersized buffer
+ * silently dropped them.
+ *
  * # Safety
  * `r` must be a valid LdpSession handle. `out` must point to
  * writable memory.

@@ -1280,6 +1280,70 @@ fn exchange_plane_scope1_records_do_not_leak() {
         .any(|r| matches!(r, xp::Record::Origin(_))));
 }
 
+/// Design §6: the replay window advances only after the
+/// authentication tag verifies. A forged record — right nonce echo,
+/// huge sequence, no valid tag — must be dropped *without* parking
+/// its sequence in the tracker, so the next legitimate record with a
+/// smaller sequence still verifies and lands (an accept-then-verify
+/// order would let any unauthenticated sender freeze the record
+/// stream for the rest of the session).
+#[cfg(feature = "exchange-plane")]
+#[test]
+fn exchange_plane_forged_sequence_does_not_advance_the_window() {
+    use crate::extensions::exchange_plane as xp;
+
+    let (mut a, mut b) = establish_pair_with_plane(
+        Some(xp_config([1u8; 8], "alpha")),
+        Some(xp_config([2u8; 8], "alpha")),
+    );
+    let local_nonce = b.exchange_plane_session().unwrap().local_nonce;
+
+    // The forged record: our nonce echoed back (observable in the
+    // OPEN), key id 1 (negotiated), sequence near the top of the
+    // space, signed under a key that is not the negotiated one.
+    let mut forged = xp::ExchangeRecord::new(1, 1, local_nonce, 0xFFFF_FFF0);
+    forged.sign(&xp::ExchangeKey::hmac_sha256(1, "not-the-negotiated-key"));
+    let attr = crate::path::PathAttribute::new(
+        crate::path::PathAttrFlags(xp::ExchangeRecord::attribute_flags()),
+        AttrType::Other(xp::ATTRIBUTE_TYPE),
+        forged.encode(),
+    );
+    let mut actions = Vec::new();
+    assert!(
+        b.consume_exchange_plane(Some(&attr), &mut actions)
+            .is_none(),
+        "the forged record must be dropped"
+    );
+    assert!(
+        actions.iter().any(|a| matches!(
+            a,
+            BgpAction::Emit(lr_core::event::Event::Log(l))
+                if l.contains("authentication tag mismatch")
+        )),
+        "the drop names the failed check: {actions:?}"
+    );
+
+    // The legitimate flow still works: a's first record carries
+    // sequence 1, far below the forged 0xFFFFFFF0 — it only lands
+    // because the forged record never touched the window.
+    assert!(a.advertise(&local_route(2)));
+    let bytes = a.drain_outgoing();
+    let actions = b.feed_bytes(&bytes).unwrap();
+    let installed = actions
+        .iter()
+        .find_map(|a| match a {
+            BgpAction::InstallRoute(r) => Some(r.clone()),
+            _ => None,
+        })
+        .expect("route installed");
+    let bag: crate::path::PathAttributes = installed.attributes.into();
+    let stored = bag
+        .get(AttrType::LrExchangePlaneRecords)
+        .expect("record store parked — the window was not poisoned");
+    let (kind, _) = xp::load_store(&stored.value).unwrap();
+    assert_eq!(kind, xp::STORE_VERIFIED);
+}
+
 /// Flag off = byte-identical egress: with the peer not advertising
 /// the capability, a session with the plane configured emits exactly
 /// the bytes a session without the plane emits.

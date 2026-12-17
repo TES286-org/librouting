@@ -248,10 +248,13 @@ Every record carries `nonce-echo` — the receiver's own OPEN nonce — and
 
 1. drops any record whose nonce-echo does not match its OPEN nonce (a record
    captured from a different session instance replays into a dead corner);
-2. drops any record whose sequence is not strictly greater than the last
-   accepted sequence for that (key-id, session);
-3. verifies the authentication tag (class-3 TLV) over the common header plus all
-   non-tag TLVs before acting on any record.
+2. verifies the authentication tag (class-3 TLV) over the common header plus all
+   non-tag TLVs — a record that fails verification never reaches the sequence
+   window, so an unauthenticated sender cannot park a forged high sequence in
+   the tracker and starve every later legitimate record;
+3. drops any record whose sequence is not strictly greater than the last
+   accepted (verified) sequence for that (key-id, session) — the window
+   advances only at this step, for a fully verified record.
 
 Transport authentication (RFC 2385/5925, already implemented in lr) covers the
 session path; these fields cover the _records'_ lifetime, which is longer than

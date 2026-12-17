@@ -342,25 +342,85 @@ fn fmt_bgp_id(id: u32) -> String {
     std::net::Ipv4Addr::from(id).to_string()
 }
 
+/// Messages the BMP sender keeps queued between the router's sink
+/// callback and the writer thread. The bound caps the memory a
+/// disconnected or stalled monitoring station can pin: BMP
+/// monitoring tolerates gaps on the exporter side (RFC 7854 §9 has
+/// the station correlate and resolve what arrives), so overflow drops
+/// the newest message instead of growing the queue without limit — a
+/// full-table feed is roughly a million messages, which the pre-bound
+/// queue accumulated in RAM for as long as the station stayed
+/// unreachable.
+const BMP_SINK_QUEUE_CAPACITY: usize = 4096;
+
+/// The bounded sink queue the router's BMP callback feeds and the
+/// writer thread drains. [`BmpSinkQueue::deliver`] never blocks, so
+/// the router write lock the callback runs under is never held on
+/// the writer thread; a full queue drops the message and counts it
+/// (the counter logs at a log2-spaced cadence — the first drop, then
+/// every doubling — so a sustained overflow stays observable without
+/// flooding the log).
+struct BmpSinkQueue {
+    tx: std::sync::mpsc::SyncSender<Vec<u8>>,
+    dropped: std::sync::Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl BmpSinkQueue {
+    fn new() -> (Self, std::sync::mpsc::Receiver<Vec<u8>>) {
+        let (tx, rx) = std::sync::mpsc::sync_channel(BMP_SINK_QUEUE_CAPACITY);
+        (
+            Self {
+                tx,
+                dropped: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            },
+            rx,
+        )
+    }
+
+    /// Overflow count since the sender was spawned (test
+    /// observation; the running daemon surfaces drops through the
+    /// log2-spaced warn line).
+    #[cfg(test)]
+    fn dropped_count(&self) -> u64 {
+        self.dropped.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn deliver(&self, bytes: &[u8]) {
+        if self.tx.try_send(bytes.to_vec()).is_ok() {
+            return;
+        }
+        let n = self
+            .dropped
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            + 1;
+        if n.is_power_of_two() {
+            log_warn!(
+                Component::Bmp,
+                "bmp sink queue full ({} messages in flight): message \
+                 dropped ({} so far)",
+                BMP_SINK_QUEUE_CAPACITY,
+                n,
+            );
+        }
+    }
+}
+
 /// Spawn the BMP sender thread: connects to `target` (host:port) and
 /// forwards every BMP message the router emits. Reconnects with
-/// backoff; messages produced while disconnected are dropped (BMP is
-/// best-effort monitoring).
+/// backoff. A bounded queue carries the messages to the writer
+/// thread: while the station is unreachable (or too slow to drain
+/// its socket), the queue fills and further messages are dropped and
+/// counted — the log line reports the running total. What fitted in
+/// the queue is delivered after the reconnect, in order.
 pub(crate) fn spawn_bmp_sender(
     target: &str,
     router: &Arc<RwLock<DefaultRouter>>,
 ) -> Result<(), String> {
-    use std::sync::mpsc;
     let addr = resolve(target).ok_or_else(|| format!("invalid address: {target}"))?;
-    let (tx, rx) = mpsc::channel::<Vec<u8>>();
+    let (queue, rx) = BmpSinkQueue::new();
     {
         let mut r = router.write().unwrap();
-        r.set_bmp_sink(move |bytes| {
-            // Channel send is non-blocking enough for the router lock;
-            // unbounded queueing under a stuck collector is bounded by
-            // dropping when the receiver is gone.
-            let _ = tx.send(bytes.to_vec());
-        });
+        r.set_bmp_sink(move |bytes| queue.deliver(bytes));
     }
     thread::Builder::new()
         .name("lr-bmp-sender".into())
@@ -395,4 +455,35 @@ pub(crate) fn spawn_bmp_sender(
         })
         .map_err(|e| format!("spawn bmp sender: {e}"))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod sink_queue_tests {
+    use super::BmpSinkQueue;
+
+    /// The queue holds exactly the capacity, drops what arrives while
+    /// full, keeps FIFO order for what fitted, and counts every drop
+    /// — the pre-bound channel grew without limit instead and its
+    /// comment claimed the opposite.
+    #[test]
+    fn full_queue_drops_and_counts_instead_of_growing() {
+        let cap = super::BMP_SINK_QUEUE_CAPACITY as u32;
+        let (queue, rx) = BmpSinkQueue::new();
+        for i in 0..cap {
+            queue.deliver(&i.to_be_bytes());
+        }
+        assert_eq!(queue.dropped_count(), 0);
+        for _ in 0..3 {
+            queue.deliver(b"overflow");
+        }
+        assert_eq!(queue.dropped_count(), 3, "drops are counted, not queued");
+        // FIFO order: everything that fitted, in delivery order.
+        for i in 0..cap {
+            assert_eq!(rx.recv().unwrap(), i.to_be_bytes().to_vec());
+        }
+        // The queue drained: room again, still no drops.
+        queue.deliver(b"after-drain");
+        assert_eq!(queue.dropped_count(), 3);
+        assert_eq!(rx.recv().unwrap(), b"after-drain".to_vec());
+    }
 }

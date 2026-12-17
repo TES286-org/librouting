@@ -951,6 +951,46 @@ fn encode_attributes_reduces_mp_reach_to_rib_entry_form() {
 }
 
 #[test]
+fn encode_attributes_keeps_a_reduced_mp_reach_value_intact() {
+    // decode_attributes keeps a RIB entry's RFC 6396 §4.3.4 attribute
+    // values verbatim, so re-dumping a table built by decode_attributes
+    // feeds an ALREADY reduced MP_REACH value back through
+    // encode_attributes. The reducer must recognize its own output:
+    // reading value[3] (a next-hop octet) as the next-hop length turned
+    // [4][192.0.2.1] into [0] and erased the next hop from the re-dump.
+    use lr_core::attr::{AttrTag, Attribute};
+    for (reduced, expected_hop) in [
+        (vec![4, 192, 0, 2, 1], "192.0.2.1".parse().unwrap()),
+        (
+            {
+                let mut v = vec![16u8];
+                v.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+                v
+            },
+            "::1".parse().unwrap(),
+        ),
+    ] {
+        let mut attrs = lr_core::attr::Attributes::new();
+        attrs.insert(Attribute {
+            tag: AttrTag(14),
+            flags: 0x80,
+            value: reduced,
+        });
+        let wire = encode_attributes(&attrs);
+        // Byte-identical value: the reduced form passes through, the
+        // next hop intact.
+        assert_eq!(&wire[3..], attrs.get(AttrTag(14)).unwrap().value.as_slice());
+        let entry = RibEntry {
+            peer_index: 0,
+            originated_time: 0,
+            path_id: 0,
+            attributes: wire,
+        };
+        assert_eq!(walk_attributes(&entry).next_hop, Some(expected_hop));
+    }
+}
+
+#[test]
 fn encode_attributes_drops_all_private_tags_from_243() {
     // The private block starts at 243 (peer-health stale/tier, source
     // address, IGP metric, protocol router ids) — not at 254.
