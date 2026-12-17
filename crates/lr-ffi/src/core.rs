@@ -535,6 +535,11 @@ pub extern "C" fn lr_protocol_default_admin_distance(proto: u8) -> u32 {
 pub struct lr_route_key_t {
     pub prefix: lr_core_prefix_t,
     /// AFI/SAFI packed as `afi << 8 | safi`. See lr_core::nlri::NlriFamily.
+    /// The 16-bit field caps the expressible AFI at 255 — an AFI
+    /// above that (BGP-LS's 16388, RFC 7752 §3.1) would wrap to a
+    /// silently wrong family, so key-surfacing entry points refuse it.
+    /// Address such families through the entry points that take
+    /// `afi` / `safi` as separate arguments.
     pub afi_safi: u16,
     /// 1 when `source_prefix` carries a value, 0 otherwise.
     pub has_source: u8,

@@ -3107,6 +3107,11 @@ typedef struct lr_route_key_t {
   struct lr_core_prefix_t prefix;
   /**
    * AFI/SAFI packed as `afi << 8 | safi`. See lr_core::nlri::NlriFamily.
+   * The 16-bit field caps the expressible AFI at 255 — an AFI
+   * above that (BGP-LS's 16388, RFC 7752 §3.1) would wrap to a
+   * silently wrong family, so key-surfacing entry points refuse it.
+   * Address such families through the entry points that take
+   * `afi` / `safi` as separate arguments.
    */
   uint16_t afi_safi;
   /**
@@ -12045,6 +12050,14 @@ int64_t lr_adj_rib_out_paths_for(lr_adj_rib_out_t r,
  * full `(RouteKey, Vec<tx_path_id>)` pair, ascending by `RouteKey`.
  * Returns the number of keys visited, or `LR_ERR_NULL` (-1) on a
  * NULL handle / callback.
+ *
+ * An `afi` above 255 is refused with the same `-1` and a
+ * last-error string naming the limit: `lr_route_key_t.afi_safi`
+ * packs `afi << 8 | safi` into 16 bits, so a wider AFI (BGP-LS's
+ * 16388) would surface a truncated — silently wrong — family in
+ * every key the callback received. The family-taking Loc-RIB and
+ * Adj-RIB-In entry points receive `afi` / `safi` as separate
+ * arguments and accept the full range.
  *
  * The callback receives a *borrowed* `lr_route_key_t` pointer and a
  * *borrowed* `uint32_t` array; the underlying storage lives only for

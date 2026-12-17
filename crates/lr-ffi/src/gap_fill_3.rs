@@ -18,7 +18,7 @@ use lr_bgp::peer::PeerConfig;
 use lr_core::addr::{Asn, RouterId};
 
 use crate::core::{lr_route_key_t, lr_route_origin_t};
-use crate::error::{LrError, LR_ERR_PANIC};
+use crate::error::{set_last_error, LrError, LR_ERR_PANIC};
 use crate::guarded;
 use crate::handle::lr_route_t;
 use crate::rib::{lr_adj_rib_in_t, lr_adj_rib_out_t};
@@ -764,6 +764,14 @@ pub unsafe extern "C" fn lr_adj_rib_out_paths_for(
 /// Returns the number of keys visited, or `LR_ERR_NULL` (-1) on a
 /// NULL handle / callback.
 ///
+/// An `afi` above 255 is refused with the same `-1` and a
+/// last-error string naming the limit: `lr_route_key_t.afi_safi`
+/// packs `afi << 8 | safi` into 16 bits, so a wider AFI (BGP-LS's
+/// 16388) would surface a truncated — silently wrong — family in
+/// every key the callback received. The family-taking Loc-RIB and
+/// Adj-RIB-In entry points receive `afi` / `safi` as separate
+/// arguments and accept the full range.
+///
 /// The callback receives a *borrowed* `lr_route_key_t` pointer and a
 /// *borrowed* `uint32_t` array; the underlying storage lives only for
 /// the duration of one callback invocation. The callback MUST copy any
@@ -798,6 +806,16 @@ pub unsafe extern "C" fn lr_adj_rib_out_advertised_keys(
             let Some(rib) = crate::rib::borrow_adj_rib_out_pub(r) else {
                 return -1;
             };
+            // Fail closed before the first callback: the packed
+            // `afi_safi` field cannot carry an AFI above 255, so the
+            // walk would hand the callback truncated keys.
+            if afi > 255 {
+                set_last_error(format!(
+                    "lr_adj_rib_out_advertised_keys: afi {afi} exceeds the 255 ceiling \
+                     of the lr_route_key_t packed family field"
+                ));
+                return -1;
+            }
             let family = lr_core::nlri::NlriFamily { afi, safi };
             let entries = rib.advertised_keys(origin_to_rust(dest), family);
             let mut count: i64 = 0;
@@ -1195,6 +1213,23 @@ mod tests {
         let rc =
             unsafe { lr_adj_rib_out_advertised_keys(rib, dest, 1, 1, None, std::ptr::null_mut()) };
         assert_eq!(rc, -1);
+
+        // A BGP-LS-width AFI (16388) is refused before the first
+        // callback fires: the packed `afi_safi` field would truncate
+        // it to a silently wrong family in every key.
+        let mut seen: Vec<(Vec<u8>, u8, bool, Vec<u32>)> = Vec::new();
+        let rc = unsafe {
+            lr_adj_rib_out_advertised_keys(
+                rib,
+                dest,
+                16388, // AFI_BGP_LS (RFC 7752 §3.1)
+                71,    // SAFI_BGP_LS
+                Some(collector),
+                &raw mut seen as *mut core::ffi::c_void,
+            )
+        };
+        assert_eq!(rc, -1, "an AFI above the packing ceiling must refuse");
+        assert!(seen.is_empty(), "no callback may fire on refusal");
 
         unsafe { crate::rib::lr_adj_rib_out_free(rib) };
     }
