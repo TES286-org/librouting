@@ -1032,12 +1032,13 @@ pub(crate) fn v6_prefix_contains(p: &lr_core::addr::Prefix, addr: &[u8; 16]) -> 
     }
 }
 
-/// Daemon configuration (TOML or CLI flags). The global fields are
-/// the defaults every `PeerSpec` inherits from; `peers` carries the
-/// explicit per-peer entries.
+/// Daemon configuration (the `.lr` DSL or CLI flags). The global
+/// fields are the defaults every `PeerSpec` inherits from; `peers`
+/// carries the explicit per-peer entries.
 ///
 /// This struct is the typed configuration IR: every frontend — the
-/// TOML subset parser and the native DSL — resolves into exactly one
+/// native DSL, and the TOML subset parser the `config to-dsl`
+/// converter reads — resolves into exactly one
 /// `DaemonConfig` value, and two configs are semantically equivalent
 /// iff their IRs compare equal (`PartialEq`). That equality is the
 /// golden property `config check` and `config to-dsl` are validated
