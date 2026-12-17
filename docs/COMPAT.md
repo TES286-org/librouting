@@ -37,7 +37,9 @@ routes.
 | --- | --- |
 | `router id` (BIRD) / `bgp router-id` (FRR) | `bgp.router_id` |
 | `local as` (BIRD) / `router bgp <as>` (FRR) | `bgp.local_as` |
+| `include "…";` (BIRD) | the referenced files splice at the directive's line — resolved against the including file's directory, globs (`peers/*.conf`) expand in alphabetic order, nesting up to 8 levels; an unreadable include refuses the load |
 | `protocol bgp <name> { … }` (BIRD) | one `peer` block per stanza |
+| `template bgp <name> { … }` + `protocol bgp <name> from <template> { … }` (BIRD) | a `peer-template` block plus the peer's `extends` key — the daemon's finalize performs the same most-specific-wins merge BIRD's instantiation does; templates may extend other templates, a `from` that is not a mapped template is noted |
 | `neighbor … as` (BIRD) / `neighbor … remote-as` (FRR) | a `peer` block with `remote` and `peer_as` |
 | `neighbor … port N` (both) | the connect port, merged into `remote` |
 | `password` / `neighbor … password 0` | `md5_key`; FRR type-7 passwords are noted, not mapped |
@@ -52,6 +54,7 @@ routes.
 | `network PREFIX` (FRR), BIRD static `route` | `networks`, locally originated |
 | `network PREFIX route-map NAME` (FRR) | `networks` (prefix kept; route-map noted) |
 | BIRD `ipv4`/`ipv6` channels, FRR `address-family` plus `activate` | `mp_families` |
+| BIRD `protocol ospf v3` / FRR `router ospfv3` | `ospf_version = "v3"` — the converted config runs the OSPFv3 wire format directly; lr runs one OSPF engine per process, so a config carrying both versions is noted and keeps the first |
 | FRR `aggregate-address A.B.C.D/M [summary-only] [as-set] [route-map NAME]` | an `aggregate` block (`summary-only` / `as-set` carry through to `summary_only` / `as_set`; `route-map NAME` noted) |
 | FRR `redistribute <proto> [metric M] [route-map NAME]` (inside `router bgp`/`router ospf`/`router ospfv3`) | a `redistribute` block (`bgp`/`ospf`/`ospf3`/`babel`/`static`/`connected` sources map; `kernel`/`rip`/`isis` noted; `route-map NAME` lands on the pipe's `allow` list when it is a pure prefix-list allow, otherwise noted) |
 | FRR `[no] bgp enforce-first-as` (router level) | `bgp.enforce_first_as`; the `no` form wins over the stanza default (on) |
