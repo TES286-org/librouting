@@ -17,6 +17,25 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the Babel route table's feasibility distance belongs to
+the source, not the destination alone (issue #101)
+
+`BabelRouteTable` (the single-neighbour surface the C ABI exports)
+keyed its feasibility distance by destination and source prefix only.
+RFC 8966 §3.5.2 defines the feasibility distance per source — the
+(router-id, prefix) pair that originated the claim — so two origins
+announcing the same destination shared one distance: origin B's
+seqno-5000 update overwrote the distance origin A's seqno-5 claim had
+recorded, and A's next update (seqno 6) read as infeasible against
+B's distance and was silently dropped — A's route starved for up to
+half the seqno space. The sibling `BabelRouteCache` (the daemon's
+multi-neighbour path) and babeld's source table both key by router-id
+already; the table's key now includes the router-id, a first claim
+from a never-seen source is feasible at any seqno, and a successor's
+retraction forgets only the retracted claim's distance, not another
+origin's. `docs/api/babel.md` documents the keyed surface; no FFI
+signature changed.
+
 ### Fixed — FFI ownership holds on the refusal paths (issue #101)
 
 `lr_mpls_label_stack_from_vec` validated its handle array while
