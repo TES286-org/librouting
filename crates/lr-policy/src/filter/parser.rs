@@ -1504,9 +1504,12 @@ impl Parser {
                 Ok(Expr::RouteField(field, tok.span))
             }
             TokenKind::Underscore => {
-                // BIRD AS-path wildcard — appears in `[ 65000 _ ]`
-                // patterns. Lift to a `Var("_")` so the evaluator's
-                // AS-path matcher treats it as a separator wildcard.
+                // The AS-path wildcard token (both spellings, `_` and
+                // `?`, per the grammar doc §1.5). Lift to a `Var("_")`
+                // which evaluates to `true` (§3.4: the AS-path `~` is
+                // a flat membership test with no separator pattern,
+                // so a `_` element is accepted and skipped rather
+                // than erroring).
                 self.advance();
                 Ok(Expr::Var("_".to_string(), tok.span))
             }

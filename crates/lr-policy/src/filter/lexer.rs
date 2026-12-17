@@ -277,6 +277,14 @@ impl<'a> Lexer<'a> {
             return self.lex_string(start, line, col);
         }
 
+        // A bare `?` is the `_` synonym the grammar documents (§1.5):
+        // both spell the AS-path wildcard token, and neither carries
+        // regex meaning in the DSL.
+        if b == b'?' {
+            self.advance();
+            return Ok(self.token(TokenKind::Underscore, self.span_since(start), line, col));
+        }
+
         // Multi-char operators and single-char punctuation.
         self.lex_punctuation(start, line, col)
     }
@@ -1166,6 +1174,17 @@ mod tests {
         // parser can build AS-path patterns.
         let toks = kinds("_");
         assert_eq!(toks, vec![TokenKind::Underscore, TokenKind::Eof]);
+    }
+
+    #[test]
+    fn question_mark_is_the_underscore_synonym() {
+        // The grammar (§1.5) documents the bare `?` byte as the `_`
+        // synonym; before this arm it was a fatal UnexpectedChar and
+        // a filter using it reported a misleading EmptyFilterBody.
+        let toks = kinds("?");
+        assert_eq!(toks, vec![TokenKind::Underscore, TokenKind::Eof]);
+        // Both spellings inside one set literal lex identically.
+        assert_eq!(kinds("[ 65000 ? ]"), kinds("[ 65000 _ ]"));
     }
 
     #[test]
