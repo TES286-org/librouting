@@ -3222,6 +3222,76 @@
       ]
     },
     {
+      "name": "lr_best_path_compare_out",
+      "return_type": "int32_t",
+      "params": [
+        {
+          "name": "a",
+          "type": "lr_route_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        },
+        {
+          "name": "b",
+          "type": "lr_route_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        },
+        {
+          "name": "cfg",
+          "type": "struct lr_best_path_config_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": true
+        },
+        {
+          "name": "out",
+          "type": "int32_t *",
+          "is_const": false,
+          "is_ptr": true,
+          "is_struct": false,
+          "pointee": "int32_t"
+        }
+      ]
+    },
+    {
+      "name": "lr_best_path_compare_multipath_out",
+      "return_type": "int32_t",
+      "params": [
+        {
+          "name": "a",
+          "type": "lr_route_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        },
+        {
+          "name": "b",
+          "type": "lr_route_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        },
+        {
+          "name": "cfg",
+          "type": "struct lr_best_path_config_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": true
+        },
+        {
+          "name": "out",
+          "type": "int32_t *",
+          "is_const": false,
+          "is_ptr": true,
+          "is_struct": false,
+          "pointee": "int32_t"
+        }
+      ]
+    },
+    {
       "name": "lr_bfd_decode",
       "return_type": "int32_t",
       "params": [
@@ -48154,6 +48224,76 @@
             "is_const": false,
             "is_ptr": false,
             "is_struct": true
+          }
+        ]
+      },
+      {
+        "name": "lr_best_path_compare_out",
+        "return_type": "int32_t",
+        "params": [
+          {
+            "name": "a",
+            "type": "lr_route_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
+          },
+          {
+            "name": "b",
+            "type": "lr_route_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
+          },
+          {
+            "name": "cfg",
+            "type": "struct lr_best_path_config_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": true
+          },
+          {
+            "name": "out",
+            "type": "int32_t *",
+            "is_const": false,
+            "is_ptr": true,
+            "is_struct": false,
+            "pointee": "int32_t"
+          }
+        ]
+      },
+      {
+        "name": "lr_best_path_compare_multipath_out",
+        "return_type": "int32_t",
+        "params": [
+          {
+            "name": "a",
+            "type": "lr_route_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
+          },
+          {
+            "name": "b",
+            "type": "lr_route_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
+          },
+          {
+            "name": "cfg",
+            "type": "struct lr_best_path_config_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": true
+          },
+          {
+            "name": "out",
+            "type": "int32_t *",
+            "is_const": false,
+            "is_ptr": true,
+            "is_struct": false,
+            "pointee": "int32_t"
           }
         ]
       },

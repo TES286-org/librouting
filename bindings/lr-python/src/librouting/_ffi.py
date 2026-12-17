@@ -4994,6 +4994,18 @@ typedef struct lr_afi_safi_t lr_nlri_family_t;
    Source: scripts/gen_python.py + scripts/abi.json
    Re-run: python3 scripts/gen_python.py */
 
+int32_t lr_best_path_compare_out(
+    lr_route_t a,
+    lr_route_t b,
+    struct lr_best_path_config_t cfg,
+    int32_t * out
+);
+int32_t lr_best_path_compare_multipath_out(
+    lr_route_t a,
+    lr_route_t b,
+    struct lr_best_path_config_t cfg,
+    int32_t * out
+);
 int32_t lr_bgp_peer_advertise_reflected(
     lr_bgp_peer_t r,
     lr_route_t route,

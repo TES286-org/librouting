@@ -6606,6 +6606,22 @@ func (x *Route) BestPathCompareMultipath(b *Route, cfg C.lr_best_path_config_t) 
 	return int32(rc), nil
 }
 
+func (x *Route) BestPathCompareOut(b *Route, cfg C.lr_best_path_config_t, out *C.int32_t) (int32, error) {
+	rc := C.lr_best_path_compare_out(x.ptr, b.ptr, cfg, out)
+	if rc < -1 {
+		return 0, fmt.Errorf("lr_best_path_compare_out: %s", LastError())
+	}
+	return int32(rc), nil
+}
+
+func (x *Route) BestPathCompareMultipathOut(b *Route, cfg C.lr_best_path_config_t, out *C.int32_t) (int32, error) {
+	rc := C.lr_best_path_compare_multipath_out(x.ptr, b.ptr, cfg, out)
+	if rc < -1 {
+		return 0, fmt.Errorf("lr_best_path_compare_multipath_out: %s", LastError())
+	}
+	return int32(rc), nil
+}
+
 func (x *Route) Clone() (*Route, error) {
 	p := C.lr_route_clone(x.ptr)
 	if p == nil {

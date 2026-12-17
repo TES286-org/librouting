@@ -9359,6 +9359,18 @@ inline std::int32_t best_path_compare_multipath(lr_route_t a, lr_route_t b, stru
     return rc;
 }
 
+inline std::int32_t best_path_compare_out(lr_route_t a, lr_route_t b, struct lr_best_path_config_t cfg, std::int32_t* out) {
+    std::int32_t rc = lr_best_path_compare_out(a, b, cfg, out);
+    if (rc < 0) throw Error(std::string("lr_best_path_compare_out failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
+    return rc;
+}
+
+inline std::int32_t best_path_compare_multipath_out(lr_route_t a, lr_route_t b, struct lr_best_path_config_t cfg, std::int32_t* out) {
+    std::int32_t rc = lr_best_path_compare_multipath_out(a, b, cfg, out);
+    if (rc < 0) throw Error(std::string("lr_best_path_compare_multipath_out failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
+    return rc;
+}
+
 inline void bfd_session_event_array_free(lr_bfd_session_event_t* array, std::uintptr_t count) {
     lr_bfd_session_event_array_free(array, count);
 }
@@ -14280,6 +14292,18 @@ inline std::int32_t best_path_compare(RouteHandle const& h, lr_route_t b, struct
 inline std::int32_t best_path_compare_multipath(RouteHandle const& h, lr_route_t b, struct lr_best_path_config_t cfg) {
     std::int32_t rc = lr_best_path_compare_multipath(h.get(), b, cfg);
     if (rc < 0) throw Error(std::string("lr_best_path_compare_multipath failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
+    return rc;
+}
+
+inline std::int32_t best_path_compare_out(RouteHandle const& h, lr_route_t b, struct lr_best_path_config_t cfg, std::int32_t* out) {
+    std::int32_t rc = lr_best_path_compare_out(h.get(), b, cfg, out);
+    if (rc < 0) throw Error(std::string("lr_best_path_compare_out failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
+    return rc;
+}
+
+inline std::int32_t best_path_compare_multipath_out(RouteHandle const& h, lr_route_t b, struct lr_best_path_config_t cfg, std::int32_t* out) {
+    std::int32_t rc = lr_best_path_compare_multipath_out(h.get(), b, cfg, out);
+    if (rc < 0) throw Error(std::string("lr_best_path_compare_multipath_out failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
     return rc;
 }
 

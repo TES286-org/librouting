@@ -6427,6 +6427,10 @@ struct lr_best_path_config_t lr_best_path_config_new(uint8_t always_compare_med,
  * - `1` when `b` is preferred.
  * - `LR_ERR_NULL` (-1) when either handle is NULL.
  *
+ * The error code collides with the "`a` preferred" result — a
+ * caller that must tell them apart uses [`lr_best_path_compare_out`],
+ * which reports the status and the ordering separately.
+ *
  * # Safety
  * Both handles must be valid (produced by `lr_route_new_v4` /
  * `lr_route_new_v6` or another `lr_route_*` constructor).
@@ -6490,6 +6494,38 @@ int32_t lr_best_path_multipath(const lr_route_t *routes,
 int32_t lr_best_path_compare_multipath(lr_route_t a,
                                        lr_route_t b,
                                        struct lr_best_path_config_t cfg);
+
+/**
+ * The error-code half of [`lr_best_path_compare`]'s return value
+ * collides with its "`a` preferred" result; this pair of entry points
+ * splits the two channels so a NULL-handle refusal is never mistaken
+ * for a comparison outcome.
+ *
+ * [`lr_best_path_compare_out`] and [`lr_best_path_compare_multipath_out`]
+ * write `-1` (a preferred) / `0` (tie) / `1` (b preferred) to `*out`
+ * and return `0` on success, `LR_ERR_NULL` on a NULL handle or
+ * out-pointer. The ordering encoding matches [`lr_best_path_compare`].
+ *
+ * # Safety
+ * Both route handles must be valid; `out` must point to a writable
+ * `int32_t`.
+ */
+int32_t lr_best_path_compare_out(lr_route_t a,
+                                 lr_route_t b,
+                                 struct lr_best_path_config_t cfg,
+                                 int32_t *out);
+
+/**
+ * Multipath-equality variant of [`lr_best_path_compare_out`] (the
+ * same split-of-channels contract over [`lr_best_path_compare_multipath`]).
+ *
+ * # Safety
+ * See [`lr_best_path_compare_out`].
+ */
+int32_t lr_best_path_compare_multipath_out(lr_route_t a,
+                                           lr_route_t b,
+                                           struct lr_best_path_config_t cfg,
+                                           int32_t *out);
 
 /**
  * Decode one BFD Control packet from `data`. On success, writes a
