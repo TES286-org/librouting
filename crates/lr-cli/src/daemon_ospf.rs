@@ -739,6 +739,7 @@ fn plan_ospf_reload(fresh: &DaemonConfig, coord: &OspfReloadCoord) -> Result<Vec
 /// failure and a Hello mismatch.
 pub(super) const DROP_WARN_AUTH: u8 = 0;
 pub(super) const DROP_WARN_HELLO: u8 = 1;
+pub(super) const DROP_WARN_SOURCE: u8 = 2;
 
 /// One `warn` per (interface, peer, reason) per window.
 const DROP_WARN_WINDOW_MS: u64 = 60_000;
@@ -1840,6 +1841,40 @@ impl OspfInterface {
             .map(|a| prefix_mask(a.prefix_len))
             .unwrap_or(0xffff_ffff)
     }
+
+    /// RFC 2328 §8.2 (1): a same-area packet "has been sent over a
+    /// single hop", so its IP source must be on the receiving
+    /// interface's network — see [`source_is_on_link`], the free
+    /// function this interface's receive boundary calls.
+    fn source_is_on_link(&self, src: Ipv4Addr) -> bool {
+        source_is_on_link(&self.addrs, src)
+    }
+}
+
+/// RFC 2328 §8.2 (1): a same-area packet "has been sent over a single
+/// hop", so its IP source must be on the receiving interface's network
+/// — the source is accepted when it falls inside any configured
+/// prefix. BIRD applies this on every OSPFv2 interface
+/// (`ospf_ipa_local`: the source is in the instance's prefix, or the
+/// instance's own address is a host address — the `IA_HOST` case). A
+/// /32 address (an unnumbered point-to-point link) accepts any
+/// source, which is the §8.2 exemption the RFC spells out next: "on
+/// point-to-point networks, the interface addresses of each end of
+/// the link are assigned independently, if they are assigned at all".
+///
+/// A multi-prefix speaker runs one OSPF instance per prefix (BIRD:
+/// one `ospf_iface` per address) and each instance only accepts
+/// sources from its own prefix — BIRD's other instance drops our
+/// primary-sourced packets as "strange source address". Without the
+/// symmetric check here, that other instance's Hellos (whose
+/// neighbour list can never contain us — no adjacency lives there)
+/// reach this interface's neighbour FSM and read as `1-WayReceived`,
+/// tearing down the adjacency that formed over the real prefix.
+fn source_is_on_link(addrs: &[InterfaceV4Addr], src: Ipv4Addr) -> bool {
+    let src = u32::from(src);
+    addrs.iter().any(|a| {
+        a.prefix_len >= 32 || a.network() == Ipv4Addr::from(src & prefix_mask(a.prefix_len))
+    })
 }
 
 /// The RFC 2328 §10.5 receive-time Hello checks. `None` accepts the
@@ -2557,6 +2592,39 @@ impl OspfDaemon {
                                         "dbg-drop pre-hello checksum kind={} len={}",
                                         authed.get(1).copied().unwrap_or(0),
                                         authed.len()
+                                    );
+                                }
+                                continue;
+                            }
+                            // RFC 2328 §8.2 (1): a same-area packet
+                            // must originate on the receiving
+                            // interface's network. A multi-prefix
+                            // peer runs one OSPF instance per prefix
+                            // and only its primary instance's
+                            // packets belong to our adjacency — the
+                            // other instances' Hellos would otherwise
+                            // read as `1-WayReceived` and tear the
+                            // adjacency down (`source_is_on_link` has
+                            // the full story).
+                            if !iface.source_is_on_link(src) {
+                                let peer_rid = ospf_router_id(authed);
+                                if self.drop_warn_gate.should_warn(
+                                    (iface.transport.ifindex(), peer_rid, DROP_WARN_SOURCE),
+                                    now_ms,
+                                ) {
+                                    log_warn!(
+                                        Component::Ospf,
+                                        "ospf: dropping packet from {} on {} \
+                                         (source is outside every configured prefix)",
+                                        src,
+                                        iface.name
+                                    );
+                                } else if ospf_debug_enabled() {
+                                    log_debug!(
+                                        Component::Ospf,
+                                        "dbg-drop off-link source {} on {}",
+                                        src,
+                                        iface.name
                                     );
                                 }
                                 continue;
