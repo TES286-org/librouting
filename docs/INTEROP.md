@@ -173,6 +173,7 @@ portable ones.
 | `ospf6_gr.sh` | two lr-daemons, one restarting gracefully | RFC 5187 planned restart: Grace-LSA flood, helper entry, dead-interval retention, and §2.2 adjacency re-establishment |
 | `ospf6_gr_frr.sh` | restarting lr-daemon and an FRR ospf6d helper | ospf6d enters helper mode on lr's Grace-LSAs, retains the adjacency and route across the dead interval, and exits on lr's flush |
 | `ospf6_frr_srv6.sh` | lr originator, FRR ospf6d relay, lr receiver | RFC 9513 through a daemon with no SRv6 of its own: ospf6d stores and re-floods lr's Router Information and Locator LSAs, and the far end projects the SIDs |
+| `ospf6_checksum_drop.sh` | lr-daemon and a raw-socket packet injector | RFC 5340 §A.4.3.3 receive-side checksum gate: a Hello whose checksum does not verify is dropped at the boundary with the operator-visible warning and no neighbor session, while the byte-identical parameter-matched Hello with a correct checksum forms the neighbor |
 
 ## BGP-LS (RFC 7752)
 

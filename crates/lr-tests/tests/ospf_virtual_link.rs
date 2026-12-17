@@ -24,6 +24,8 @@ const TRANSIT_COST: u16 = 4; // R1 -- R2 through area 1
 const BACKBONE_COST: u16 = 3; // R2 -- R3 in area 0
 
 /// Router-LSA test constructor: `(link_id, link_data, link_type, metric)`.
+/// The returned instance is finalized — a wire-faithful peer LSA,
+/// which the RFC 2328 §13(1) receive gate requires.
 fn router_lsa(rid: u32, links: Vec<(u32, u32, u8, u16)>) -> Lsa {
     let mut body = Vec::new();
     body.extend_from_slice(&0u16.to_be_bytes()); // flags
@@ -35,7 +37,7 @@ fn router_lsa(rid: u32, links: Vec<(u32, u32, u8, u16)>) -> Lsa {
         body.push(0); // tos
         body.extend_from_slice(&metric.to_be_bytes());
     }
-    Lsa {
+    let mut lsa = Lsa {
         header: LsaHeader {
             ls_age: 0,
             options: 0x02,
@@ -44,10 +46,12 @@ fn router_lsa(rid: u32, links: Vec<(u32, u32, u8, u16)>) -> Lsa {
             advertising_router: rid,
             ls_sequence_number: 0x8000_0001,
             ls_checksum: 0,
-            length: (LsaHeader::LEN + body.len()) as u16,
+            length: 0,
         },
         body,
-    }
+    };
+    lsa.finalize();
+    lsa
 }
 
 fn lsu(sender: u32, area: u32, lsas: Vec<Lsa>) -> Vec<u8> {
@@ -90,7 +94,7 @@ fn transit_lsa_r1() -> Lsa {
     body.push(P2P);
     body.push(0);
     body.extend_from_slice(&TRANSIT_COST.to_be_bytes());
-    Lsa {
+    let mut lsa = Lsa {
         header: LsaHeader {
             ls_age: 0,
             options: 0x02,
@@ -102,7 +106,9 @@ fn transit_lsa_r1() -> Lsa {
             length: (LsaHeader::LEN + body.len()) as u16,
         },
         body,
-    }
+    };
+    lsa.finalize();
+    lsa
 }
 
 fn transit_lsa_r2() -> Lsa {
@@ -114,7 +120,7 @@ fn transit_lsa_r2() -> Lsa {
     body.push(P2P);
     body.push(0);
     body.extend_from_slice(&TRANSIT_COST.to_be_bytes());
-    Lsa {
+    let mut lsa = Lsa {
         header: LsaHeader {
             ls_age: 0,
             options: 0x02,
@@ -126,7 +132,9 @@ fn transit_lsa_r2() -> Lsa {
             length: (LsaHeader::LEN + body.len()) as u16,
         },
         body,
-    }
+    };
+    lsa.finalize();
+    lsa
 }
 
 /// R1's backbone router-LSA: only the virtual link to R2.

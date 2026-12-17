@@ -609,7 +609,7 @@ fn ospf_lsa_update_installs_stub_route() {
     body.push(link.tos);
     body.extend_from_slice(&link.metric.to_be_bytes());
 
-    let lsa = Lsa {
+    let mut lsa = Lsa {
         header: LsaHeader {
             ls_age: 1,
             options: 0x02,
@@ -622,6 +622,7 @@ fn ospf_lsa_update_installs_stub_route() {
         },
         body,
     };
+    lsa.finalize();
 
     let pkt = OspfPacket {
         header: OspfHeader {

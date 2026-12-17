@@ -1570,6 +1570,16 @@ jobs:
       - name: OSPFv3 SRv6 interop (RFC 9513, lr x FRR relay x lr)
         timeout-minutes: 10
         run: ./tests/interop/ospf6_frr_srv6.sh
+      - name: OSPFv3 receive checksum gate (RFC 5340 A.4.3.3, injector x lr)
+        # The only lab that drives the v3 receive-side packet checksum
+        # gate with a deliberately corrupted datagram: an injected
+        # Hello fails the pseudo-header verification, names the drop in
+        # the log and never creates a neighbor; the identical Hello
+        # with a correct checksum forms one. The daemon's own egress
+        # always finalizes a correct checksum, so the stimulus must
+        # come from a raw-socket injector.
+        timeout-minutes: 10
+        run: ./tests/interop/ospf6_checksum_drop.sh
       - name: MRT interop (BIRD dump -> lr parse; daemon Loc-RIB round-trip)
         timeout-minutes: 10
         run: ./tests/interop/mrt.sh

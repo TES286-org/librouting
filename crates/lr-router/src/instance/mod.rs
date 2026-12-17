@@ -7974,7 +7974,7 @@ impl DefaultRouter {
     /// pinned (see [`SessionConfig::with_ospf_area_type`]). The
     /// reader exists so an embedder can inspect the live router state
     /// — for the daemon's reload path to diff the configured area
-    /// kind against the configured TOML, for a BGP-LS driver to gate
+    /// kind against the live one, for a BGP-LS driver to gate
     /// AS-external projection on stub areas, and for the C ABI to
     /// surface the same struct-value the Rust API sees. Returns
     /// `None` for unknown areas (an area not yet attached or already

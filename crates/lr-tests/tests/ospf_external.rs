@@ -33,6 +33,8 @@ const Z_STUB_NET: u32 = 0x0a09_0900;
 const Z_STUB_MASK: u32 = 0xffff_ff00;
 
 /// Router-LSA test constructor: `(link_id, link_data, link_type, metric)`.
+/// The returned instance is finalized — a wire-faithful peer LSA,
+/// which the RFC 2328 §13(1) receive gate requires.
 fn router_lsa(rid: u32, links: Vec<(u32, u32, u8, u16)>) -> Lsa {
     let mut body = Vec::new();
     body.extend_from_slice(&0u16.to_be_bytes()); // flags
@@ -44,7 +46,7 @@ fn router_lsa(rid: u32, links: Vec<(u32, u32, u8, u16)>) -> Lsa {
         body.push(0); // tos
         body.extend_from_slice(&metric.to_be_bytes());
     }
-    Lsa {
+    let mut lsa = Lsa {
         header: LsaHeader {
             ls_age: 0,
             options: 0x02,
@@ -53,10 +55,12 @@ fn router_lsa(rid: u32, links: Vec<(u32, u32, u8, u16)>) -> Lsa {
             advertising_router: rid,
             ls_sequence_number: 0x8000_0001,
             ls_checksum: 0,
-            length: (LsaHeader::LEN + body.len()) as u16,
+            length: 0,
         },
         body,
-    }
+    };
+    lsa.finalize();
+    lsa
 }
 
 /// Encode one LS-Update carrying `lsas` as if sent by `sender` in `area`.

@@ -16,6 +16,8 @@ const P2P: u8 = 1;
 const STUB: u8 = 3;
 
 /// Router-LSA test constructor: `(link_id, link_data, link_type, metric)`.
+/// The returned instance is finalized — a wire-faithful peer LSA,
+/// which the RFC 2328 §13(1) receive gate requires.
 fn router_lsa(rid: u32, links: Vec<(u32, u32, u8, u16)>) -> Lsa {
     let mut body = Vec::new();
     body.extend_from_slice(&0u16.to_be_bytes()); // flags
@@ -27,7 +29,7 @@ fn router_lsa(rid: u32, links: Vec<(u32, u32, u8, u16)>) -> Lsa {
         body.push(0); // tos
         body.extend_from_slice(&metric.to_be_bytes());
     }
-    Lsa {
+    let mut lsa = Lsa {
         header: LsaHeader {
             ls_age: 0,
             options: 0x02,
@@ -36,10 +38,12 @@ fn router_lsa(rid: u32, links: Vec<(u32, u32, u8, u16)>) -> Lsa {
             advertising_router: rid,
             ls_sequence_number: 0x8000_0001,
             ls_checksum: 0,
-            length: (LsaHeader::LEN + body.len()) as u16,
+            length: 0,
         },
         body,
-    }
+    };
+    lsa.finalize();
+    lsa
 }
 
 /// Encode one LS-Update carrying `lsas` as if sent by `sender` in `area`.
@@ -130,6 +134,7 @@ fn ospf_installs_and_withdraws_the_stub_route_as_the_backlink_changes() {
 
     let mut reciprocal = router_lsa(neighbor, vec![(ROOT, 0x0a00_0002, P2P, 7), stub]);
     reciprocal.header.ls_sequence_number += 1;
+    reciprocal.finalize();
     router
         .feed_input(area, &lsu(neighbor, 1, vec![reciprocal]))
         .unwrap();
@@ -143,6 +148,7 @@ fn ospf_installs_and_withdraws_the_stub_route_as_the_backlink_changes() {
     assert_eq!(route.next_hop, Some(IpAddr::V4([10, 0, 0, 2])));
 
     one_way.header.ls_sequence_number += 2;
+    one_way.finalize();
     router
         .feed_input(area, &lsu(neighbor, 1, vec![one_way]))
         .unwrap();
@@ -398,6 +404,7 @@ fn ospf_summary_flush_lifecycle_e2e() {
     let mut r2 = area1_lsas().remove(1);
     r2.header.ls_age = lr_ospf::lsdb::MAX_AGE_SECS;
     r2.header.ls_sequence_number += 1;
+    r2.finalize();
     r.feed_input(area1, &lsu(0x0202_0202, 1, vec![r2])).unwrap();
 
     let updates = decode_lsus(&r.drain_output(backbone));

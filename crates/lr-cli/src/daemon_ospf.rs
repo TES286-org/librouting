@@ -4591,9 +4591,12 @@ fn apply_ospf_auth(auth: &mut OspfAuthState, bytes: &mut Vec<u8>) -> bool {
 /// path.
 ///
 /// Returns `None` when the packet's auth does not match the configured
-/// strategy: the au_type, password, key id, digest length or digest
-/// differ, or the anti-replay `crypto_seq` is less than the last-seen
-/// value (RFC 2328 §D.5.3(2)).
+/// strategy: the au_type (a packet declaring any authentication type
+/// the interface did not configure is a §D.5 mismatch — under NullAuth
+/// an AuType-2 declaration is rejected here, not merely exempted from
+/// the checksum gate), the password, the key id, the digest length or
+/// the digest differ, or the anti-replay `crypto_seq` is less than the
+/// last-seen value (RFC 2328 §D.5.3(2)).
 ///
 /// For NullAuth and SimplePassword the whole input is the packet.
 /// For crypto auth (AuType 2) the RFC 5709 §3.3 (4) trailer — the bare
@@ -4611,7 +4614,23 @@ fn authenticated_ospf_packet<'a>(
     src: Ipv4Addr,
 ) -> Option<&'a [u8]> {
     match auth {
-        OspfAuthState::None => Some(bytes), // NullAuth: accept all
+        OspfAuthState::None => {
+            // RFC 2328 §D.5: the packet's Autype "matches the setting
+            // of Autype for the receiving OSPF interface". A NullAuth
+            // interface accepts AuType 0 — a packet declaring any
+            // other authentication type is a mismatch and is discarded
+            // (BIRD's `ospf_pkt_checkauth2` holds the same gate before
+            // its strategy switch). Without the check, a packet
+            // declaring AuType 2 slipped through NullAuth AND the
+            // checksum gate's crypto exemption with zero integrity
+            // verification — the one path into the LSDB with no
+            // checksum and no digest.
+            if bytes.len() < lr_ospf::packet::OspfHeader::LEN {
+                return None;
+            }
+            let au_type = u16::from_be_bytes([bytes[14], bytes[15]]);
+            (au_type == lr_ospf::auth::AuType::Null as u16).then_some(bytes)
+        }
         OspfAuthState::Simple(simple) => {
             if bytes.len() < lr_ospf::packet::OspfHeader::LEN {
                 return None;

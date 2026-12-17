@@ -17,6 +17,7 @@
 
 #![cfg(target_os = "linux")]
 
+use core::net::Ipv6Addr;
 use lr_core::addr::RouterId;
 use lr_ospf::packet::{
     HelloBody, OspfBody, OspfHeader, OspfPacket, OspfPacketType, OspfVersion,
@@ -86,16 +87,25 @@ fn ospf6_transport_multicast_roundtrip_on_lo() {
 
     // Receive it back: Linux AF_INET6 raw sockets deliver the OSPF
     // packet starting at the 16-byte OSPF header (no IPv6 header).
+    // The transport also reports the datagram's destination from the
+    // IPV6_PKTINFO ancillary data (armed at bind) — for this loopback
+    // multicast send it must be AllSPFRouters, the group the checksum
+    // pseudo-header folds.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
     let mut received = false;
     while std::time::Instant::now() < deadline {
         let mut buf = [0u8; 1500];
         match sock.recv_from(&mut buf) {
-            Ok(Some((len, src_addr))) => {
+            Ok(Some((len, src_addr, dst_addr))) => {
                 // The payload must parse as the exact Hello we sent.
                 assert_eq!(len, bytes.len(), "OSPF packet delivered header-less");
                 assert_eq!(&buf[..len], &bytes[..], "roundtrip payload identical");
                 assert!(src_addr.is_unicast_link_local() || src_addr.is_loopback());
+                assert_eq!(
+                    dst_addr,
+                    Some(Ipv6Addr::from(ALL_SPF_ROUTERS_V6)),
+                    "the kernel reports the multicast destination (IPV6_PKTINFO)"
+                );
                 received = true;
                 break;
             }

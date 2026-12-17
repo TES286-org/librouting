@@ -227,7 +227,7 @@ fn network_lsa_derives_transit_prefix_route() {
     body.extend_from_slice(&0xffff_ff00u32.to_be_bytes()); // mask
     body.extend_from_slice(&u32::from_be_bytes([2, 2, 2, 2]).to_be_bytes());
     body.extend_from_slice(&u32::from_be_bytes([1, 1, 1, 1]).to_be_bytes());
-    let lsa = Lsa {
+    let mut lsa = Lsa {
         header: LsaHeader {
             ls_age: 1,
             options: 0x02,
@@ -240,6 +240,7 @@ fn network_lsa_derives_transit_prefix_route() {
         },
         body,
     };
+    lsa.finalize();
     // A transit link from our own (stub-described) router-LSA into the
     // segment so the Network vertex is reachable in SPF.
     let rlsa = lr_ospf::origination::originate_router_lsa(

@@ -1079,3 +1079,117 @@ fn v3_hello_intervals_match_accepts_and_rejects() {
         "an unclamped comparison would drop every Hello from that interface"
     );
 }
+
+// ----- RFC 5340 §A.4.3.3: the receive-side packet checksum gate -----
+
+const GATE_SRC: &str = "fe80::1:2:3:4"; // the peer's link-local
+const GATE_DST: &str = "ff02::5"; // AllSPFRouters
+
+/// One finalized v3 Hello — the exact wire bytes the daemon's egress
+/// produces (codec output + `finalize_v3_packet` patch over the
+/// pseudo-header).
+fn checksummed_v3_packet() -> Vec<u8> {
+    let mut bytes = minimal_v3_packet();
+    let src = v6_octets(GATE_SRC);
+    let dst = v6_octets(GATE_DST);
+    assert!(lr_ospf::origination::finalize_v3_packet(
+        &mut bytes, &src, &dst
+    ));
+    bytes
+}
+
+#[test]
+fn v3_checksum_gate_passes_a_finalized_packet() {
+    let bytes = checksummed_v3_packet();
+    assert!(v3_packet_checksum_gate_ok(
+        &OspfV3AuthState::default(),
+        &bytes,
+        GATE_SRC.parse().expect("src"),
+        Some(GATE_DST.parse().expect("dst")),
+    ));
+}
+
+#[test]
+fn v3_checksum_gate_drops_a_corrupted_packet() {
+    // A single flipped body byte — the wire form a bit error or an
+    // injection produces. The checksum must not verify.
+    let mut bytes = checksummed_v3_packet();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 0x01;
+    assert!(!v3_packet_checksum_gate_ok(
+        &OspfV3AuthState::default(),
+        &bytes,
+        GATE_SRC.parse().expect("src"),
+        Some(GATE_DST.parse().expect("dst")),
+    ));
+}
+
+#[test]
+fn v3_checksum_gate_drops_a_wrong_pseudo_header() {
+    // The packet verifies against (fe80::1:2:3:4 → ff02::5); reading
+    // it as sent to a different destination (the neighbor's unicast
+    // link-local) must fail — the destination is part of the
+    // pseudo-header, and treating any destination as valid would
+    // void the check.
+    let bytes = checksummed_v3_packet();
+    assert!(!v3_packet_checksum_gate_ok(
+        &OspfV3AuthState::default(),
+        &bytes,
+        GATE_SRC.parse().expect("src"),
+        Some("fe80::9:9:9:9".parse().expect("dst")),
+    ));
+}
+
+#[test]
+fn v3_checksum_gate_skips_crypto_auth() {
+    // RFC 7166 §4.2: an authenticated packet carries checksum 0 — the
+    // digest carries its integrity — so the gate does not apply (FRR
+    // ospf6d gates on `oi->at_data.flags == 0` the same way).
+    let bytes = minimal_v3_packet(); // checksum field zero, never finalized
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.protocol = "ospf".to_string();
+    cfg.ospf_version = "v3".to_string();
+    cfg.ospf_auth.auth_type = Some("crypto".to_string());
+    cfg.ospf_auth.key = Some("secret".to_string());
+    let auth = build_ospf_v3_auth(&cfg);
+    assert!(matches!(auth, OspfV3AuthState::Crypto(_)));
+    assert!(v3_packet_checksum_gate_ok(
+        &auth,
+        &bytes,
+        GATE_SRC.parse().expect("src"),
+        Some(GATE_DST.parse().expect("dst")),
+    ));
+}
+
+#[test]
+fn v3_checksum_gate_without_a_reported_dst_degrades_open() {
+    // A transport that reports no IPV6_PKTINFO destination cannot
+    // reconstruct the pseudo-header; the packet keeps the remaining
+    // receive gates (auth, hello agreement, source identity) — the
+    // same degradation the LDP hop-limit check takes.
+    let mut bytes = minimal_v3_packet(); // checksum zero: unverifiable bytes
+    let last = bytes.len() - 1;
+    bytes[last] = 0x7f;
+    assert!(v3_packet_checksum_gate_ok(
+        &OspfV3AuthState::default(),
+        &bytes,
+        GATE_SRC.parse().expect("src"),
+        None,
+    ));
+}
+
+#[test]
+fn v3_checksum_gate_rejects_malformed_framing() {
+    // A declared OSPF length that does not fit the datagram is not a
+    // checksum case: the gate refuses before reading past the buffer
+    // (the codec's framing rule rejects the same packet later).
+    let mut bytes = minimal_v3_packet();
+    bytes[2..4].copy_from_slice(&0xffffu16.to_be_bytes()); // length > buffer
+    assert!(bytes.len() < 0xffff_usize);
+    assert!(!v3_packet_checksum_gate_ok(
+        &OspfV3AuthState::default(),
+        &bytes,
+        GATE_SRC.parse().expect("src"),
+        Some(GATE_DST.parse().expect("dst")),
+    ));
+}

@@ -251,9 +251,16 @@ fn apply_ospf_auth_then_finalize_produces_valid_checksum() {
     );
 }
 
-/// `authenticated_ospf_packet(None, ...)` accepts every packet (NullAuth).
+/// `authenticated_ospf_packet(None, ...)` accepts an AuType-0 packet
+/// (NullAuth) and rejects one declaring any other authentication type:
+/// RFC 2328 §D.5 requires the packet's Autype to match the receiving
+/// interface's setting — BIRD's `ospf_pkt_checkauth2` holds the same
+/// gate ("authentication method mismatch"). The AuType-2 case is the
+/// security-relevant one: without the check, a packet declaring
+/// crypto-auth slips through NullAuth AND the checksum gate's crypto
+/// exemption with zero integrity verification.
 #[test]
-fn authenticated_ospf_packet_null_accepts_everything() {
+fn authenticated_ospf_packet_null_requires_matching_au_type() {
     let pkt = build_hello(
         RouterId::from_u32(0x0a00_0001),
         0,
@@ -272,17 +279,24 @@ fn authenticated_ospf_packet_null_accepts_everything() {
     let mut auth = OspfAuthState::None;
     assert!(
         authenticated_ospf_packet(&mut auth, &pkt, Ipv4Addr::from([10, 0, 0, 1])).is_some(),
-        "NullAuth accepts"
+        "NullAuth accepts an AuType-0 packet"
     );
-    // Even a packet with au_type = 1 is accepted under NullAuth (the
-    // RFC says AuType 0 is "no authentication" — the auth_data field is
-    // ignored). The receive path's gate is the configured auth, not
-    // the wire au_type.
+    // AuType 1 under NullAuth: a §D.5 method mismatch, discarded.
     let mut au1 = pkt.clone();
     au1[14..16].copy_from_slice(&1u16.to_be_bytes());
     assert!(
-        authenticated_ospf_packet(&mut auth, &au1, Ipv4Addr::from([10, 0, 0, 1])).is_some(),
-        "NullAuth ignores wire au_type"
+        authenticated_ospf_packet(&mut auth, &au1, Ipv4Addr::from([10, 0, 0, 1])).is_none(),
+        "an AuType-1 packet on a NullAuth interface is a method mismatch (RFC 2328 §D.5)"
+    );
+    // AuType 2 under NullAuth: the path that used to reach the LSDB
+    // with no checksum and no digest — the crypto exemption in
+    // `v2_packet_checksum_gate_ok` must not open under a strategy
+    // that never verifies a digest.
+    let mut au2 = pkt.clone();
+    au2[14..16].copy_from_slice(&2u16.to_be_bytes());
+    assert!(
+        authenticated_ospf_packet(&mut auth, &au2, Ipv4Addr::from([10, 0, 0, 1])).is_none(),
+        "an AuType-2 packet on a NullAuth interface is a method mismatch (RFC 2328 §D.5)"
     );
 }
 
