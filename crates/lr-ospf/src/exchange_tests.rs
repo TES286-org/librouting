@@ -1315,22 +1315,28 @@ fn slave_loading_with(total: usize) -> (DbExchange, OspfNeighbor, ExchangeStep) 
 }
 
 /// The LSAs whose headers a page carried, as `Lsa` values an
-/// LS-Update could deliver.
+/// LS-Update could deliver. Every instance is finalized — a real
+/// peer's LSU carries a valid §C.4 checksum, and the receive path
+/// (§13 step 1) discards an LSA whose checksum does not verify.
 fn lsas_for(page: &LsRequestBody) -> Vec<Lsa> {
     page.entries
         .iter()
-        .map(|e| Lsa {
-            header: LsaHeader {
-                ls_age: 0,
-                options: 0x02,
-                ls_type: e.ls_type,
-                link_state_id: e.ls_id,
-                advertising_router: e.adv_router,
-                ls_sequence_number: 0x8000_0001,
-                ls_checksum: 0,
-                length: 20,
-            },
-            body: Vec::new(),
+        .map(|e| {
+            let mut lsa = Lsa {
+                header: LsaHeader {
+                    ls_age: 0,
+                    options: 0x02,
+                    ls_type: e.ls_type,
+                    link_state_id: e.ls_id,
+                    advertising_router: e.adv_router,
+                    ls_sequence_number: 0x8000_0001,
+                    ls_checksum: 0,
+                    length: 20,
+                },
+                body: Vec::new(),
+            };
+            lsa.finalize();
+            lsa
         })
         .collect()
 }
@@ -1461,9 +1467,13 @@ fn ls_update_ack_pages_by_mtu() {
     let total = 3 * LSACK_PAGE - 16; // 200
     let (mut us, mut us_nbr, _step) = slave_loading_with(LSR_PAGE);
     let batch: Vec<Lsa> = (0..total as u32)
-        .map(|i| Lsa {
-            header: header_i(i),
-            body: Vec::new(),
+        .map(|i| {
+            let mut lsa = Lsa {
+                header: header_i(i),
+                body: Vec::new(),
+            };
+            lsa.finalize();
+            lsa
         })
         .collect();
     let step = us.on_ls_update(&batch, &mut us_nbr);
@@ -1484,4 +1494,128 @@ fn ls_update_ack_pages_by_mtu() {
     seen.sort_unstable();
     seen.dedup();
     assert_eq!(seen.len(), total);
+}
+
+// ----- RFC 2328 §13 step (1): the receive-side LS checksum gate -----
+
+/// A finalized Router-LSA whose checksum was corrupted after the
+/// fact — the wire form a bit flip or an injection produces.
+fn corrupted_lsa(i: u32) -> Lsa {
+    let mut lsa = Lsa {
+        header: header_i(i),
+        body: Vec::new(),
+    };
+    lsa.finalize();
+    lsa.header.ls_checksum = lsa.header.ls_checksum.wrapping_add(1);
+    lsa
+}
+
+#[test]
+fn ls_update_discards_a_checksum_invalid_lsa() {
+    // §13 step (1): "Validate the LSA's LS checksum. If the checksum
+    // turns out to be invalid, discard the LSA and get the next one
+    // from the Link State Update packet." The corrupted instance is
+    // not handed to the caller, is not acknowledged, and the drop is
+    // named on the Log surface; the valid sibling in the same packet
+    // is unaffected.
+    let our_lsdb = lsdb_with(US, &[]);
+    let mut us = exchange(US, &our_lsdb);
+    let mut us_nbr = neighbor_at_exstart(US);
+    us.restart(1);
+    let _ = us.initial_db_desc(1, NOW);
+    let mut them = exchange(THEM, &our_lsdb);
+    let them_init = them.initial_db_desc(3, NOW);
+    us.on_db_desc(body_db_desc(&them_init), THEM, &our_lsdb, &mut us_nbr, NOW);
+
+    let mut good = Lsa {
+        header: header_i(1),
+        body: Vec::new(),
+    };
+    good.finalize();
+    let bad = corrupted_lsa(2);
+    assert!(!bad.checksum_ok());
+    assert!(good.checksum_ok());
+
+    let step = us.on_ls_update(&[good.clone(), bad.clone()], &mut us_nbr);
+    assert_eq!(step.lsas.len(), 1, "the corrupted instance is discarded");
+    assert_eq!(
+        step.lsas[0].header.link_state_id, good.header.link_state_id,
+        "the valid sibling instance survives"
+    );
+    let acked: Vec<u32> = step
+        .outbound
+        .iter()
+        .flat_map(|p| body_ack(p).lsa_headers.iter().map(|h| h.link_state_id))
+        .collect();
+    assert!(
+        !acked.contains(&bad.header.link_state_id),
+        "a checksum-invalid LSA is never acknowledged"
+    );
+    assert!(
+        acked.contains(&good.header.link_state_id),
+        "the valid sibling is acknowledged normally"
+    );
+    assert!(
+        step.actions.iter().any(|a| matches!(
+            a,
+            Action::EmitEvent(lr_core::event::Event::Log(msg))
+                if msg.contains("LS checksum invalid")
+        )),
+        "the drop is observable on the Log action surface: {:?}",
+        step.actions
+    );
+}
+
+#[test]
+fn ls_update_corrupt_answer_does_not_satisfy_the_request_queue() {
+    // The peer answers our LS-Request with an instance whose checksum
+    // does not verify. The request entry stays queued (§13 step (1)
+    // discards before the §10.9 queue match), so the retransmit
+    // ladder keeps asking and the adjacency does not advance to Full
+    // on a corrupted answer.
+    let total = LSR_PAGE;
+    let (mut us, mut us_nbr, step) = slave_loading_with(total);
+    let first = step
+        .outbound
+        .iter()
+        .find(|p| p.header.kind == OspfPacketType::LinkStateRequest as u8)
+        .expect("the first LSR page leaves with the exchange completion");
+    let page = body_ls_request(first);
+
+    // Answer every entry of the page, but corrupt the last one.
+    let mut answers: Vec<Lsa> = page
+        .entries
+        .iter()
+        .map(|e| {
+            let mut lsa = Lsa {
+                header: LsaHeader {
+                    ls_age: 0,
+                    options: 0x02,
+                    ls_type: e.ls_type,
+                    link_state_id: e.ls_id,
+                    advertising_router: e.adv_router,
+                    ls_sequence_number: 0x8000_0001,
+                    ls_checksum: 0,
+                    length: 20,
+                },
+                body: Vec::new(),
+            };
+            lsa.finalize();
+            lsa
+        })
+        .collect();
+    let last = answers.last_mut().expect("a non-empty page");
+    last.header.ls_checksum = last.header.ls_checksum.wrapping_add(1);
+
+    let step = us.on_ls_update(&answers, &mut us_nbr);
+    assert_eq!(
+        us.pending_requests(),
+        1,
+        "only the uncorrupted answers leave the queue"
+    );
+    assert_eq!(us.phase(), Phase::Loading, "a corrupted answer is no Full");
+    assert!(
+        !step.newly_full,
+        "the adjacency must not advance on a corrupted answer"
+    );
 }

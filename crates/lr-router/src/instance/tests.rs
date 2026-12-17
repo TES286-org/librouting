@@ -239,6 +239,7 @@ fn ospf_topology_version_bumps_on_content_change_only() {
     let mut refresh = router_lsa(peer, vec![(0x03030303, 0xc0a80101, P2P, 10)]);
     refresh.header.ls_sequence_number = seq + 1;
     refresh.header.ls_age = 0;
+    refresh.finalize();
     r.feed_input(a, &ospf_lsu_bytes(peer, 0, vec![refresh]))
         .unwrap();
     assert_eq!(
@@ -251,6 +252,7 @@ fn ospf_topology_version_bumps_on_content_change_only() {
     let changed = {
         let mut c = changed;
         c.header.ls_sequence_number = seq + 2;
+        c.finalize();
         c
     };
     r.feed_input(a, &ospf_lsu_bytes(peer, 0, vec![changed]))
@@ -305,18 +307,10 @@ fn ospf_self_lsa_refresh_emits_new_lsu() {
 }
 
 /// Router-LSA test constructor: `(link_id, link_data, link_type, metric)`.
+/// The returned instance is finalized (RFC 2328 §C.4 checksum computed)
+/// — a wire-faithful peer LSA, which the §13(1) receive gate requires.
 fn router_lsa(rid: u32, links: Vec<(u32, u32, u8, u16)>) -> Lsa {
-    let mut body = Vec::new();
-    body.extend_from_slice(&0u16.to_be_bytes()); // flags
-    body.extend_from_slice(&(links.len() as u16).to_be_bytes());
-    for (lid, ldata, ltype, metric) in links {
-        body.extend_from_slice(&lid.to_be_bytes());
-        body.extend_from_slice(&ldata.to_be_bytes());
-        body.push(ltype);
-        body.push(0); // tos
-        body.extend_from_slice(&metric.to_be_bytes());
-    }
-    Lsa {
+    let mut lsa = Lsa {
         header: lr_ospf::lsa::LsaHeader {
             ls_age: 0,
             options: 0x02,
@@ -325,10 +319,12 @@ fn router_lsa(rid: u32, links: Vec<(u32, u32, u8, u16)>) -> Lsa {
             advertising_router: rid,
             ls_sequence_number: 0x80000001,
             ls_checksum: 0,
-            length: (lr_ospf::lsa::LsaHeader::LEN + body.len()) as u16,
+            length: 0,
         },
-        body,
-    }
+        body: router_lsa_body(links),
+    };
+    lsa.finalize();
+    lsa
 }
 
 const P2P: u8 = 1; // RouterLinkType::PointToPoint
@@ -556,6 +552,7 @@ fn ospf_summary_flushed_when_net_disappears() {
     // Flush R2's LSA with a MaxAge instance (seq advanced).
     r2.header.ls_age = 3600;
     r2.header.ls_sequence_number += 1;
+    r2.finalize();
     r.feed_input(h1, &ospf_lsu_bytes(0x02020202, 1, vec![r2]))
         .unwrap();
 
@@ -5508,6 +5505,7 @@ fn ospf_v3_srv6_db_cache_invalidated_on_sequence_only_reinstall() {
         .ls_sequence_number
         .wrapping_add(1);
     refreshed_locator_lsa.header.ls_age = 0;
+    refreshed_locator_lsa.finalize();
     let bytes = ospf3_lsu_bytes(r2, 0, vec![refreshed_locator_lsa]);
     r.feed_input(h, &bytes).expect("feed refreshed v3 LSU");
     let _ = r.drain_output(h);
@@ -6472,6 +6470,7 @@ fn flush_direct_ospf_route(a: &mut DefaultRouter, ospf: SessionHandle) {
     let mut r2 = neighbour_lsa();
     r2.header.ls_age = 3600;
     r2.header.ls_sequence_number += 1;
+    r2.finalize();
     a.feed_input(ospf, &ospf_lsu_bytes(0x02020202, 0, vec![r2]))
         .unwrap();
 }
@@ -7644,7 +7643,7 @@ fn ospf_partial_ack_leaves_other_lsas_pending() {
     // Two distinct Router-LSAs from the peer (different LS-IDs).
     let peer_rid = 0x02020202u32;
     let lsa1 = router_lsa(peer_rid, vec![(0x0a0a0a00, 0xffff_ff00, STUB, 10)]);
-    let lsa2 = Lsa {
+    let mut lsa2 = Lsa {
         header: LsaHeader {
             ls_age: 0,
             options: 0,
@@ -7658,6 +7657,7 @@ fn ospf_partial_ack_leaves_other_lsas_pending() {
         },
         body: router_lsa_body(vec![(0x0b0b0b00, 0xffff_ff00, STUB, 10)]),
     };
+    lsa2.finalize();
     r.feed_input(
         a,
         &ospf_lsu_bytes(peer_rid, 0, vec![lsa1.clone(), lsa2.clone()]),
@@ -7693,7 +7693,7 @@ fn ospf_partial_ack_leaves_other_lsas_pending() {
 fn router_lsa_body(links: Vec<(u32, u32, u8, u16)>) -> Vec<u8> {
     let mut body = Vec::new();
     body.extend_from_slice(&0u16.to_be_bytes()); // flags
-    body.extend_from_slice(&0u16.to_be_bytes()); // # links
+    body.extend_from_slice(&(links.len() as u16).to_be_bytes()); // # links
     for (link_id, link_data, link_type, metric) in links {
         body.extend_from_slice(&link_id.to_be_bytes());
         body.extend_from_slice(&link_data.to_be_bytes());
