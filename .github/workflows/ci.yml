@@ -635,30 +635,6 @@ jobs:
           CARGO_TARGET_POWERPC64LE_UNKNOWN_LINUX_GNU_LINKER: powerpc64le-linux-gnu-gcc
           CARGO_TARGET_S390X_UNKNOWN_LINUX_GNU_LINKER: s390x-linux-gnu-gcc
 
-  # Intel macOS coverage now that the macos-13 (Intel) native job is
-  # retired (see cross-platform job). The macos-14 (Apple Silicon)
-  # runner ships the universal Apple clang that can target both
-  # arches; cross-compile to x86_64-apple-darwin from there. This
-  # verifies the Intel macOS code path (the lr-osroute BSD backend
-  # has no Intel/Apple-Silicon conditional — the route(4) socket
-  # ABI is the same — so a build check is sufficient coverage).
-  cross-macos-intel:
-    name: Cross-build (x86_64-apple-darwin, from macos-14)
-    runs-on: macos-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-apple-darwin
-      - name: Cache cargo registry + target
-        uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: "cross-x86_64-apple-darwin"
-      - name: cargo build (x86_64-apple-darwin)
-        timeout-minutes: 20
-        run: cargo build --workspace --target x86_64-apple-darwin --all-features
-
   # Native RISC-V build + test on real hardware. RISE Project provides
   # free ephemeral RISC-V GitHub Actions runners (issue #65,
   # https://riscv-runners.riseproject.dev/). The `ubuntu-24.04-riscv`
@@ -787,15 +763,16 @@ jobs:
         # Architecture smoke test #1: two lr-daemons on loopback TCP,
         # BGP OPEN/KEEPALIVE/UPDATE exchange, route install + withdrawal
         # on session loss. Pure userspace, no privileges, no external
-        # daemons. Same script the windows-interop and macos-interop
-        # jobs run — keeps the non-x86_64 coverage shape consistent.
+        # daemons. Same script the windows-interop job and the nightly
+        # macos-interop job run — keeps the non-x86_64 coverage shape
+        # consistent.
         timeout-minutes: 5
         run: ./tests/interop/two_daemon.sh
       - name: RFC 8277 labelled-unicast interop (lr ↔ lr)
         # Architecture smoke test #2: MP-BGP labelled-unicast (AFI=1,
         # SAFI=4) route exchange between two lr-daemons. Exercises the
         # MPLS label-stack path end-to-end. Same script the windows-
-        # interop and macos-interop jobs run.
+        # interop job and the nightly macos-interop job run.
         timeout-minutes: 5
         run: ./tests/interop/labeled_unicast.sh
 
@@ -879,16 +856,17 @@ jobs:
         # Architecture smoke test #1: two lr-daemons on loopback TCP,
         # BGP OPEN/KEEPALIVE/UPDATE exchange, route install + withdrawal
         # on session loss. Pure userspace, no privileges, no external
-        # daemons. Same script the windows-interop, macos-interop and
-        # riscv-native jobs run — keeps the non-x86_64 coverage shape
-        # consistent.
+        # daemons. Same script the windows-interop and riscv-native
+        # jobs and the nightly macos-interop job run — keeps the
+        # non-x86_64 coverage shape consistent.
         timeout-minutes: 5
         run: ./tests/interop/two_daemon.sh
       - name: RFC 8277 labelled-unicast interop (lr ↔ lr)
         # Architecture smoke test #2: MP-BGP labelled-unicast (AFI=1,
         # SAFI=4) route exchange between two lr-daemons. Exercises the
         # MPLS label-stack path end-to-end. Same script the windows-
-        # interop, macos-interop and riscv-native jobs run.
+        # interop and riscv-native jobs and the nightly macos-interop
+        # job run.
         timeout-minutes: 5
         run: ./tests/interop/labeled_unicast.sh
 
@@ -911,17 +889,16 @@ jobs:
   # clippy stays: platform-conditional code (windows/bsd backends)
   # only compiles on its own OS, so per-OS lints are NOT redundant.
   #
-  # macOS coverage is Apple Silicon only (macos-14). GitHub Actions
-  # retired the Intel macos-13 runner pool in 2025; the runner has
-  # been queued-for-hours (sometimes days) every CI run since the
-  # Phase 4 matrix landed, blocking the cross-platform signal while
-  # the same code paths ran green on macos-14. Intel macOS
-  # compilation is still covered by the cross-build matrix below
-  # (x86_64-apple-darwin target via the cross job); only the native
-  # test execution is dropped. The `lr-osroute` BSD backend is
-  # shared between Intel and Apple Silicon macOS (the route(4)
-  # socket ABI is the same), so dropping macos-13 loses no
-  # platform-conditional code path.
+  # macOS moved out of the per-push matrix entirely: the native
+  # pass, the lr-vs-lr interop labs and the Intel cross-build all
+  # run in the nightly workflow (`macos-native`, `macos-interop`,
+  # `cross-macos-intel`) — one daily pass covering the day's
+  # commits instead of a leg on every push, the same trade the
+  # IBM Power-Z nightly-native matrix makes. A macOS break
+  # therefore surfaces within a day instead of on the push that
+  # caused it; the release workflow still builds both macOS
+  # architectures on every tag, so a release never ships past a
+  # macOS regression the nightly did not already catch.
   cross-platform:
     name: Native (${{ matrix.os }})
     timeout-minutes: 60
@@ -929,7 +906,6 @@ jobs:
       fail-fast: false
       matrix:
         os:
-          - macos-latest   # Apple Silicon (Intel macOS retired by GitHub Actions)
           - windows-latest
     runs-on: ${{ matrix.os }}
     steps:
@@ -1163,7 +1139,8 @@ jobs:
         # Architecture smoke test #1: two lr-daemons on loopback TCP,
         # BGP OPEN/KEEPALIVE/UPDATE exchange, route install +
         # withdrawal on session loss. Same script the windows-interop,
-        # macos-interop, arm-native and riscv-native jobs run.
+        # arm-native and riscv-native jobs and the nightly
+        # macos-interop job run.
         timeout-minutes: 10
         shell: bash
         run: ./tests/interop/two_daemon.sh
@@ -1176,46 +1153,10 @@ jobs:
         shell: bash
         run: ./tests/interop/labeled_unicast.sh
 
-  # macOS lr-vs-lr interop + the BSD route(4) backend end-to-end.
-  # This is the macOS half of the "CI reflects real usage" goal:
-  # before this job the BSD backend was only ever cross-compiled
-  # (cross-macos-intel), never executed. The macos-14 runner has
-  # passwordless sudo, so bgp_kernel_install.sh runs its daemons
-  # elevated (the PF_ROUTE socket needs root) and asserts the
-  # learn → install → decide → teardown chain against the real macOS
-  # kernel FIB via netstat/route. two_daemon + labeled_unicast cover
-  # the plain control-plane path without sudo.
-  macos-interop:
-    name: macOS interop (lr ↔ lr, BSD route socket)
-    runs-on: macos-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Cache cargo registry + target
-        uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: "macos-interop"
-      - name: Build lr-daemon (debug)
-        timeout-minutes: 25
-        run: cargo build -p lr-cli
-      - name: Two-daemon TCP interop (lr ↔ lr)
-        timeout-minutes: 10
-        shell: bash
-        run: ./tests/interop/two_daemon.sh
-      - name: RFC 8277 labelled-unicast interop (lr ↔ lr)
-        timeout-minutes: 10
-        shell: bash
-        run: ./tests/interop/labeled_unicast.sh
-      - name: BGP kernel-route install interop (BSD route(4) backend)
-        # sudo is passwordless on GitHub macOS runners; the script
-        # elevates the daemons itself (pidfile-tracked real pids) and
-        # verifies netstat -rn / route -n get / teardown. Prefixes are
-        # RFC 5737 documentation blocks, so a stale route on the shared
-        # runner cannot hijack real traffic.
-        timeout-minutes: 10
-        shell: bash
-        run: ./tests/interop/bgp_kernel_install.sh
+  # macOS lr-vs-lr interop + the BSD route(4) backend end-to-end moved
+  # to the nightly workflow (`macos-interop`) — one daily pass covering
+  # the day's commits instead of a leg on every push, the same trade the
+  # IBM Power-Z nightly-native matrix makes.
 
   # Windows lr-vs-BIRD interop via WSL2. The Windows runner ships
   # WSL2 + Ubuntu 22.04 by default; the bird_wsl.sh script installs
@@ -1327,6 +1268,26 @@ jobs:
         # exits before its vty answers (EACCES on the pid lock file). The
         # helper is a no-op on images without the profiles.
         run: sudo ./tests/interop/_unconfine_frr.sh
+      - name: Lift the AppArmor unprivileged-userns restriction
+        # Ubuntu 23.10+ confines unprivileged user namespaces behind
+        # AppArmor: `kernel.apparmor_restrict_unprivileged_userns`
+        # defaults to 1 on the hosted images, and `unshare -Urn`
+        # fails with EPERM at the /proc/self/uid_map write. Every
+        # rootless netns lab in this job (the OSPF raw-socket family,
+        # the Babel family, the LDP family, mpls_lsp, the
+        # kernel-gated route/srv6 tests) then prints "SKIP:
+        # unprivileged user namespaces unavailable" instead of
+        # running — the labs are the point of the job, so lift the
+        # restriction for the job's lifetime on the disposable
+        # runner. Where the knob does not exist (older images,
+        # containers, non-Ubuntu) the step is a no-op and the labs'
+        # own graceful-skip paths stay as the fallback.
+        run: |
+          if sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 2>/dev/null; then
+            echo "apparmor_restrict_unprivileged_userns=0 — rootless netns labs enabled"
+          else
+            echo "kernel.apparmor_restrict_unprivileged_userns unavailable; rootless labs fall back to their skip paths"
+          fi
       - name: Build lr-daemon
         timeout-minutes: 15
         run: cargo build -p lr-cli
@@ -1424,7 +1385,12 @@ jobs:
           # ubuntu-latest (24.04) and recent AppArmor profiles ship
           # with `restrict-unprivileged-userns` enabled, which makes
           # `unshare -Urn` fail at `/proc/self/uid_map` write time
-          # with EPERM (run 117254538952, 2026-10-17). The kernel
+          # with EPERM (run 117254538952, 2026-10-17). This job's
+          # "Lift the AppArmor unprivileged-userns restriction" step
+          # turns the knob off on the hosted runner, so the userns
+          # branch is the one that runs here; the fallback stays for
+          # environments where the knob cannot be lifted (containers
+          # with read-only /proc/sys, other distros). The kernel
           # tests are gated to skip cleanly without CAP_NET_ADMIN, so
           # when unprivileged userns is unavailable we let the tests
           # run unprivileged and rely on their in-test skip paths
