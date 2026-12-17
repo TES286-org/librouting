@@ -2529,10 +2529,10 @@ typedef int32_t (*lr_babel_route_iter_cb)(lr_babel_route_t route, void *user);
  * An opaque handle to an array of `lr_babel_frame_t` returned by
  * [`lr_babel_codec_pack_frames`]. The array is heap-allocated by
  * the Rust allocator; free it with
- * [`lr_babel_frame_array_free`] when the caller is done with every
- * element (each element must also be freed with
- * [`crate::babel::lr_babel_frame_free`] if it was taken out of the
- * array via [`lr_babel_frame_array_at`]).
+ * [`lr_babel_frame_array_free`] when the caller is done — that call
+ * frees every element. [`lr_babel_frame_array_at`] returns a
+ * *borrow* of an element (the array keeps ownership), so elements
+ * are never freed individually.
  */
 typedef struct OpaqueBabelFrameArray {
   uint8_t _private[0];
@@ -5956,8 +5956,15 @@ uint16_t lr_babel_ihu_interval_cs(lr_babel_ihu_t h);
 uint8_t lr_babel_ihu_ae(lr_babel_ihu_t h);
 
 /**
- * Read the address as `(is_ipv6, octets_out[16], present_out)`.
+ * Read the address as `(octets_out[16], present_out)`.
  * Writes 1 to `*present` when an address is set, 0 otherwise.
+ *
+ * The 16-byte buffer layout matches the rest of the Babel FFI
+ * address family (`lr_babel_route_key_destination_addr`,
+ * `lr_babel_route_key_source_addr`, `lr_babel_route_next_hop`):
+ * an IPv6 address fills all 16 bytes, an IPv4 address sits in the
+ * **last 4 bytes** (the IPv4-mapped IPv6 layout) and the rest is
+ * zero.
  *
  * # Safety
  * `h` must be a valid handle; `octets_out` and `present_out` must

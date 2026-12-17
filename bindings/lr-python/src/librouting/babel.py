@@ -1211,7 +1211,10 @@ class Ihu:
         is_v6 = self.ae == AE_IPV6 or self.ae == AE_IPV6_LINK_LOCAL
         if is_v6:
             return bytes(out[i] for i in range(16))
-        return bytes(out[i] for i in range(4))
+        # IPv4 rides the last 4 bytes of the 16-byte buffer — the
+        # same v4-mapped layout the route-key / next-hop accessors
+        # use (_addr_to_py).
+        return bytes(out[12 + i] for i in range(4))
 
     def encode(self) -> bytes:
         b = ffi.new("lr_bytes_t*")
