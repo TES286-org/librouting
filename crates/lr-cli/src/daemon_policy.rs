@@ -254,14 +254,22 @@ pub(crate) fn build_policy_set(cfg: &DaemonConfig) -> Result<PolicySet, String> 
 /// Parse `asn:value`, a plain decimal u32 or the well-known RFC 1997
 /// names (`no-export`, `no-advertise`, `no-peer`, plus the lr
 /// RFC 9494 names `llgr-stale` / `no-llgr`).
+///
+/// The names resolve through the library's own constants
+/// (`lr_bgp::path::communities::Community`), never through a literal
+/// written here twice: a literal drifted once and mapped
+/// `llgr-stale` onto `GRACEFUL_SHUTDOWN` and `no-peer` onto
+/// `NO_EXPORT_SUBCONFED` — each name the exact community it must
+/// never be.
 pub(crate) fn parse_community(text: &str) -> Result<u32, String> {
     let t = text.trim();
+    use lr_bgp::path::communities::Community;
     match t {
-        "no-export" => return Ok(0xFFFFFF01),
-        "no-advertise" => return Ok(0xFFFFFF02),
-        "no-peer" => return Ok(0xFFFFFF03),
-        "llgr-stale" => return Ok(0xFFFF0000),
-        "no-llgr" => return Ok(0xFFFF0001),
+        "no-export" => return Ok(Community::NO_EXPORT.as_u32()),
+        "no-advertise" => return Ok(Community::NO_ADVERTISE.as_u32()),
+        "no-peer" => return Ok(Community::NOPEER.as_u32()),
+        "llgr-stale" => return Ok(Community::LLGR_STALE.as_u32()),
+        "no-llgr" => return Ok(Community::NO_LLGR.as_u32()),
         _ => {}
     }
     if let Some((asn, value)) = t.split_once(':') {

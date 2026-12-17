@@ -1481,7 +1481,14 @@ pub(super) fn run_ospf_daemon(
                         };
                         // Re-parse through the same dialect path the
                         // startup used (a BIRD/FRR-loaded daemon
-                        // re-parses as BIRD/FRR).
+                        // re-parses as BIRD/FRR). No stamped dialect
+                        // means detection, exactly like a startup
+                        // without `--config-dialect` — the same
+                        // contract the BGP/Babel and supervisor
+                        // reloads follow. (This arm once forced the
+                        // TOML dialect; with TOML removed it would
+                        // answer every unstamped reload with the
+                        // migration error instead of reloading.)
                         let forced = match config_dialect.as_deref() {
                             Some(name) => match crate::compat::Dialect::from_flag(name) {
                                 Ok(d) => Some(d),
@@ -1490,7 +1497,7 @@ pub(super) fn run_ospf_daemon(
                                     return lines;
                                 }
                             },
-                            None => Some(crate::compat::Dialect::Toml),
+                            None => None,
                         };
                         let mut fresh = DaemonConfig::with_defaults();
                         if let Err(e) = crate::daemon_config::load_config_file(
@@ -1733,7 +1740,7 @@ fn resolve_interface(cfg: &DaemonConfig, spec: &OspfIfSpec) -> Result<OspfInterf
     // millisecond-grained so multiply by 1_000. A 0 s value is clamped
     // to 1 ms inside `DbExchange::with_rxmt_interval` (matches the
     // `SessionConfig::with_ospf_rxmt_interval` contract) so the poll
-    // loop never busy-spins; the TOML / CLI parser rejects 0 s
+    // loop never busy-spins; the config / CLI parser rejects 0 s
     // upstream so this is defense-in-depth only.
     let rxmt_secs = spec.rxmt_interval.unwrap_or(cfg.ospf_rxmt_interval).max(1);
     let rxmt_interval_ms = u64::from(rxmt_secs) * 1_000;

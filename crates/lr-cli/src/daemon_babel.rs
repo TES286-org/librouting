@@ -259,7 +259,10 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
         // startup path carries the canonical install site; the Babel
         // daemon shares the same `--mrt-feed` flag through
         // `crate::mrt_feed` but installs here when running in
-        // standalone Babel mode.
+        // standalone Babel mode. A feed that fails to load is fatal
+        // at startup — the operator asked for the dump by name, so a
+        // daemon that keeps running without it silently voids the
+        // benchmark the same way the BGP daemon's failed feed does.
         if let Some(mrt_path) = cfg.mrt_feed.as_deref() {
             match crate::mrt_feed::load(mrt_path, cfg.mrt_feed_cap, 1) {
                 Ok(feed) => {
@@ -282,6 +285,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
                         mrt_path,
                         e
                     );
+                    return ExitCode::from(1);
                 }
             }
         }

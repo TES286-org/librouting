@@ -1135,7 +1135,11 @@ pub(crate) fn run_bgp_daemon(
         // peers as if learned from a session; the harness in
         // `tests/bench/real_data.sh` uses this to feed a real
         // public routing table to a reference implementation for
-        // cross-implementation comparison.
+        // cross-implementation comparison. A feed that fails to
+        // load is fatal at startup — the operator asked for the
+        // dump by name, so a daemon that keeps running without it
+        // silently voids the comparison the same way a failed API
+        // or metrics bind does (both return their own exit code 1).
         if let Some(mrt_path) = cfg.mrt_feed.as_deref() {
             match crate::mrt_feed::load(mrt_path, cfg.mrt_feed_cap, 1) {
                 Ok(feed) => {
@@ -1158,6 +1162,7 @@ pub(crate) fn run_bgp_daemon(
                         mrt_path,
                         e
                     );
+                    return ExitCode::from(1);
                 }
             }
         }
@@ -3404,6 +3409,10 @@ pub(crate) fn spawn_connector(
     let connector_gen = Arc::clone(&entry.connector_gen);
     let connector_exited = Arc::clone(&entry.connector_exited);
     let this_generation = connector_gen.fetch_add(1, Ordering::Relaxed) + 1;
+    // Kept for the spawn-failure arm: the closure below moves
+    // `connector_exited` into the thread, so the outer error path
+    // needs its own Arc to latch the generation with.
+    let exited_on_spawn_fail = Arc::clone(&connector_exited);
     // RFC 4271 §6.8 churn guard: a bidirectional peer holds one transport
     // at a time once its inbound challenger session is Established — the
     // remote's resolver (or ours) has already picked a winner, so a fresh
@@ -3443,7 +3452,8 @@ pub(crate) fn spawn_connector(
         .map(|ip| std::net::SocketAddr::new(to_std_ip(ip), 0));
     let local_v6 = dial_local_address(cfg, &entry.spec, true)
         .map(|ip| std::net::SocketAddr::new(to_std_ip(ip), 0));
-    let _ = thread::Builder::new()
+    let connector_label = label.clone();
+    if let Err(e) = thread::Builder::new()
         .name(format!("lr-connect-{}", label))
         .spawn(move || {
             // Latch this connector's generation on exit — every path,
@@ -3772,7 +3782,22 @@ pub(crate) fn spawn_connector(
                     }
                 }
             }
-        });
+        })
+    {
+        // The thread never left the ground (thread-limit / resource
+        // exhaustion — not a dial failure): the peer stays silent
+        // with nothing in the log unless this says so. Latch the
+        // generation's exit so the reload path's replacement wait
+        // does not wait out its window on a thread that never
+        // existed — the same every-path discipline the
+        // `ConnectorExitAck` guard applies to a thread that did
+        // (same ordering: Relaxed pairs with the reload's load).
+        exited_on_spawn_fail.store(this_generation, Ordering::Relaxed);
+        log_error!(
+            Component::Bgp,
+            "peer {connector_label}: connector thread could not start: {e}"
+        );
+    }
 }
 
 /// Unit tests for the §6.8 collision-loss backoff decision

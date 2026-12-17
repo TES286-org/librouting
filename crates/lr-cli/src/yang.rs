@@ -46,11 +46,11 @@ fn parse_model(value: &str) -> Option<YangModel> {
 }
 
 /// The multicast group the daemon would actually use for the rendered
-/// config (the TOML value, or the RFC 9647 default). A family-dependent
-/// default cannot be chosen without the local address (daemon runtime
-/// input); the RFC 9647 IPv6 default is used and the README documents
-/// the IPv4 deviation (224.0.0.111) that applies when the daemon picks
-/// a v4 local address at runtime.
+/// config (the config file's value, or the RFC 9647 default). A
+/// family-dependent default cannot be chosen without the local address
+/// (daemon runtime input); the RFC 9647 IPv6 default is used and the
+/// README documents the IPv4 deviation (224.0.0.111) that applies when
+/// the daemon picks a v4 local address at runtime.
 fn effective_group(cfg: &DaemonConfig) -> String {
     match cfg.babel_group.as_deref() {
         Some(g) if g.parse::<std::net::IpAddr>().is_ok() => g.to_string(),

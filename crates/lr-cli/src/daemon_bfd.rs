@@ -495,17 +495,28 @@ impl BfdSupervisor {
         let running = Arc::clone(&self.running);
         #[cfg(target_family = "unix")]
         let waker_for_thread = Arc::clone(&waker);
-        let _ = thread::Builder::new().name("lr-bfd".into()).spawn(move || {
-            supervisor_main(
-                state,
-                rx,
-                running,
-                #[cfg(target_family = "unix")]
-                poll,
-                #[cfg(target_family = "unix")]
-                waker_for_thread,
-            );
-        });
+        // A failed spawn is an Err from here, not a silent half-open
+        // handle: recording the channel as live would send every later
+        // `add_peer` into it with nobody consuming — each paying the
+        // 5 s command-reply timeout and reporting "did not answer in
+        // time" while the real cause is that the loop never started.
+        // Leaving `self.tx` None keeps `ensure_thread` re-runnable:
+        // the next command tries a fresh spawn instead of hanging on
+        // the dead channel forever.
+        thread::Builder::new()
+            .name("lr-bfd".into())
+            .spawn(move || {
+                supervisor_main(
+                    state,
+                    rx,
+                    running,
+                    #[cfg(target_family = "unix")]
+                    poll,
+                    #[cfg(target_family = "unix")]
+                    waker_for_thread,
+                );
+            })
+            .map_err(|e| format!("bfd supervisor thread could not start: {e}"))?;
         self.tx = Some(tx);
         #[cfg(target_family = "unix")]
         {

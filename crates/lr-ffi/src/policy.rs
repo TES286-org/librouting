@@ -3,7 +3,7 @@
 //! 2439 route damping.
 //!
 //! These entry points give C/C++/Go/Python embedders the same
-//! capabilities the TOML daemon surface (`[[redistribute]]`,
+//! capabilities the daemon config surface (`[[redistribute]]`,
 //! `[[aggregate]]`, `[damping]`) wires at start-up:
 //!
 //! * [`lr_router_add_redistribution_pipe`] — install a

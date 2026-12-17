@@ -251,7 +251,7 @@ pub struct SessionConfig {
     /// Database Description, LS-Request or LSA-Update is retransmitted
     /// to this neighbour. Stored in milliseconds because the
     /// underlying `DbExchange::poll` clock is millisecond-grained; the
-    /// daemon converts the operator's seconds-grained TOML / argv
+    /// daemon converts the operator's seconds-grained config / argv
     /// value to ms at session-build time. The default 5_000 matches
     /// BIRD/FRR (and [`lr_ospf::exchange::RXMT_INTERVAL_MS`]); the
     /// field is per-session so a noisy satellite link can sit at 30 s

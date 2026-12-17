@@ -102,20 +102,25 @@ const MAX_BODY_BYTES: usize = 256 * 1024 * 1024;
 /// One ROA source — a file on disk or a URL fetched periodically.
 ///
 /// The schema mirrors the `bgp.roa_source { … }` block in the LR
-/// config DSL (and the legacy `[[bgp.roa_source]]` TOML table):
+/// config DSL:
 ///
 /// ```text
-/// # Legacy TOML (deprecated; use the .lr DSL instead):
-/// [[bgp.roa_source]]
-/// path = "/etc/lr/roas.bird"
-/// format = "bird"
+/// bgp.roa_source {
+///     path "/etc/lr/roas.bird";
+///     format "bird";
+/// }
 ///
-/// [[bgp.roa_source]]
-/// url = "https://rpki.example.com/roas.json"
-/// format = "jq"
-/// program = ".roas[] | \"roa \\(.prefix) max \\(.maxLength) as \\(.asn);\""
-/// interval = 3600
+/// bgp.roa_source {
+///     url "https://rpki.example.com/roas.json";
+///     format "jq";
+///     program ".roas[] | \"roa \\(.prefix) max \\(.maxLength) as \\(.asn);\"";
+///     interval 3600;
+/// }
 /// ```
+///
+/// The one-way `config to-dsl` converter accepts the same keys spelled
+/// as the legacy `[[bgp.roa_source]]` TOML table; the loadable
+/// dialects are the `.lr` DSL, BIRD 2 and FRR.
 #[derive(Debug, Clone)]
 pub(crate) struct RoaSourceSpec {
     /// A local path. Mutually exclusive with `url`.
@@ -412,8 +417,8 @@ impl RoaLayerRegistry {
         self.apply(store);
     }
 
-    /// Replace the inline-table layer (SIGHUP reload of `[[roa]]`
-    /// TOML tables). Recomputes the union.
+    /// Replace the inline-table layer (SIGHUP reload of the inline
+    /// `roa { … }` config block). Recomputes the union.
     pub(crate) fn replace_inline(&mut self, inline: Vec<RoaEntry>, store: &RoaStore) {
         self.inline = inline;
         self.apply(store);

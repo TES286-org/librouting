@@ -1890,7 +1890,6 @@ fn reload_config(
             .iter()
             .map(|w| format!("reload: config warning: {}", w)),
     );
-    // TOML deprecation window: the reload reports
     // SIGHUP-driven log rotation (issue #92 defects.txt
     // daemon_logger.rs:L272 future-work item): re-finalise the fresh
     // `[logging]` block and re-open the file destination so the

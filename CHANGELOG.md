@@ -17,6 +17,43 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the well-known community names carry their registry
+values (issue #101)
+
+The config layer hand-wrote the wire values for the well-known
+community names, and three of the five literals were the wrong
+communities: `llgr-stale` mapped onto `GRACEFUL_SHUTDOWN`
+(RFC 8326 §4) — a route-map tagging `llgr-stale` handed its routes
+to the graceful-shutdown pipeline instead of the long-lived-stale
+marking — `no-llgr` mapped onto `ACCEPT_OWN` (RFC 7611), and
+`no-peer` mapped onto `NO_EXPORT_SUBCONFED` instead of `NOPEER`
+(RFC 1997 §5, RFC 9494 §3.2/§3.3). The names now resolve through
+`lr_bgp::path::communities::Community`, and the full name table is
+pinned against both the constants and the registry values.
+
+### Fixed — daemon failure surfaces that used to be silent
+(issue #101)
+
+- A `--mrt-feed` that fails to load is fatal at startup (exit 1,
+  standalone and embedded): the feed names the file the whole
+  benchmark run replays, and a daemon that kept running without it
+  silently voided the comparison.
+- A BGP connector thread or BFD supervisor thread that could not be
+  spawned no longer disappears silently. The connector latches its
+  generation and logs why the peer is quiet; the BFD supervisor
+  returns the real error instead of pinning a dead channel that made
+  every later `add_peer` pay the 5 s reply timeout and report
+  "did not answer in time".
+- The runtime API's pre-exit drain after a `shutdown` reply caps
+  total bytes (64 KiB through a fixed 4 KiB buffer) instead of
+  completed lines: one endlessly streamed unterminated line could
+  previously stall the shutdown and buffer without any limit.
+- An unstamped standalone-engine reload (OSPF, OSPFv3, LDP)
+  re-detects the config file's dialect instead of forcing the
+  removed TOML dialect, matching the BGP/Babel and supervisor reload
+  contract; the LDP reload grows a regression test for the
+  unstamped-`.lr` shape.
+
 ### Fixed — the OSPF neighbour view names the peer the Hello named
 (issue #101)
 
