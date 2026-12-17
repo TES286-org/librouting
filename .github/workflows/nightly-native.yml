@@ -7,18 +7,19 @@ name: Nightly-native
 #
 # The runners come from the IBM Power-Z GitHub App runner labels
 # (https://github.com/marketplace/power-z-gha-runner,
-# https://github.com/IBM/actionspz). Until the repository is enabled
-# for the Power-Z App images (issue #95), a job whose label matches
-# no runner does not fail fast: it sits queued, and GitHub cancels it
-# 24 hours later. A queued job holds the whole workflow run in the
-# "queued" state for that day, so a matrix inside the main nightly
-# held its every other result hostage — every job green, no
-# conclusion until the next evening. Running the native matrix in its
-# own workflow gives the main nightly a same-day red/green signal;
-# this workflow's badge stays queued for as long as the hardware is
-# unavailable, which is the honest state for "no native coverage
-# yet", and goes green the night the App is enabled without any
-# change here.
+# https://github.com/IBM/actionspz). The repository is approved for
+# the `ubuntu-26.04-s390x` and `ubuntu-26.04-ppc64le-p10` images
+# (issue #95); any other Power-Z label matches no runner, and a job
+# whose label matches no runner does not fail fast: it sits queued,
+# and GitHub cancels it 24 hours later. A queued job holds the whole
+# workflow run in the "queued" state for that day, so the native
+# matrix runs in its own workflow and the main nightly keeps its
+# same-day red/green signal; a future label GitHub cannot serve
+# queues only this workflow's badge, never the nightly's results.
+# (The POWER9 `ubuntu-26.04-ppc64le` label was part of the matrix
+# while the approval was pending; the approval covers the POWER10
+# image only, so the unmatched entry was removed instead of sitting
+# queued forever.)
 #
 # Per the onboarding agreement with the Power-Z service the two
 # architectures run here — one daily pass covering the day's commits —
@@ -84,7 +85,6 @@ jobs:
       matrix:
         runner:
           - ubuntu-26.04-s390x
-          - ubuntu-26.04-ppc64le
           - ubuntu-26.04-ppc64le-p10
     steps:
       - uses: actions/checkout@v7

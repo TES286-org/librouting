@@ -146,7 +146,6 @@ mod imp {
     }
 
     use std::os::unix::fs::FileTypeExt as _;
-    use std::os::unix::fs::MetadataExt as _;
 
     extern "C" {
         fn chmod(path: *const std::ffi::c_char, mode: u32) -> i32;
@@ -278,10 +277,12 @@ mod imp {
     ///   refused) is unlinked, then the socket is bound owner-only
     ///   (see [`bind_owner_only`]).
     ///
-    /// Returns the listener and the file owner's uid — the
-    /// credential the peer gate compares against, so a daemon that
-    /// bound its sockets as root and dropped privileges still serves
-    /// the pre-drop owner.
+    /// Returns the listener and the owner credential the peer gate
+    /// compares against: the peer credential the kernel reports for
+    /// a probe connection this process makes to its own listener
+    /// (see [`own_peer_uid`]) — so a daemon that bound its sockets
+    /// as root and dropped privileges still serves the pre-drop
+    /// owner.
     fn bind_api_socket(path: &str) -> Result<(UnixListener, u32), String> {
         match std::fs::metadata(path) {
             Ok(md) => {
@@ -299,10 +300,50 @@ mod imp {
             Err(e) => return Err(format!("api socket {path}: {e}")),
         }
         let listener = bind_owner_only(path)?;
-        let owner = std::fs::metadata(path)
-            .map(|m| m.uid())
-            .unwrap_or_else(|_| unsafe { geteuid() });
+        let owner = own_peer_uid(&listener, path);
         Ok((listener, owner))
+    }
+
+    /// The owner credential the peer gate admits: the peer credential
+    /// the kernel reports for a probe connection this process makes
+    /// to its own freshly bound listener, falling back to the
+    /// effective uid when the probe cannot run.
+    ///
+    /// Reading the socket file's owner through `stat` answers the
+    /// same uid on a conventional system, but the two reads cross
+    /// different kernel surfaces: `stat` walks the mount's idmapping
+    /// before the uid view, while `SO_PEERCRED` /
+    /// `LOCAL_PEERCRED` report the connecting task's credential
+    /// translated into the reading process's user namespace alone.
+    /// An environment that shifts one view and not the other (a
+    /// container image with an idmapped `/tmp`, a runner whose user
+    /// namespace does not round-trip its own file ownership) then
+    /// rejects the daemon's own clients without any attacker — the
+    /// gate compares a stat uid the kernel's peer-credential answer
+    /// can never produce. Anchoring the gate on the credential the
+    /// kernel itself reports for the daemon's identity makes the
+    /// comparison self-consistent on every such environment while
+    /// keeping its discriminating power: a connection from a foreign
+    /// identity still carries a peer credential the probe did not
+    /// produce.
+    fn own_peer_uid(listener: &UnixListener, path: &str) -> u32 {
+        // Probe: connect this process to its own listener, accept,
+        // read the credential of the accepted end — the same surface
+        // `owner_peer` later reads for every real connection.
+        if let Ok(probe) = UnixStream::connect(path) {
+            if let Ok((accepted, _)) = listener.accept() {
+                if let Some(uid) = peer_uid::imp::of(&accepted) {
+                    return uid;
+                }
+            }
+            drop(probe);
+        }
+        // No probe answer: either the platform names no credential
+        // for a connected peer — the gate then stands on the file
+        // mode alone, whatever this returns — or the probe could not
+        // complete; the effective uid is the best remaining answer
+        // for this process's identity.
+        unsafe { geteuid() }
     }
 
     /// The kernel-supplied effective uid of a connected Unix stream
@@ -441,9 +482,11 @@ mod imp {
     }
 
     /// A connection is authorized when its kernel-supplied peer
-    /// credential shows the socket file's owner uid. The 0600 mode
-    /// already keeps every other user off the path; the credential
-    /// gate stays mode-independent so a loosened mode (an operator
+    /// credential matches the owner credential recorded at bind
+    /// time ([`own_peer_uid`]): the peer credential the kernel
+    /// reports for the daemon's own identity. The 0600 mode already
+    /// keeps every other user off the path; the credential gate
+    /// stays mode-independent so a loosened mode (an operator
     /// `chmod` sharing the file with a group) cannot re-open the
     /// management surface — the API's commands include `shutdown`,
     /// `reload` and `mrt <path>`, a file write as the daemon user.
@@ -2002,9 +2045,16 @@ mod imp {
         }
 
         /// The peer-credential gate compares the kernel-supplied peer
-        /// uid against the socket file's owner: the same uid passes,
-        /// any other uid is refused — the mode-independent second
-        /// gate on the management surface.
+        /// uid against the owner credential the bind-time probe
+        /// recorded: a connection from this identity passes, any
+        /// other uid is refused — the mode-independent second gate on
+        /// the management surface. The gate pins the probe's own
+        /// answer rather than the effective uid because the two can
+        /// legitimately differ on an environment whose peer-
+        /// credential view does not round-trip its file-ownership
+        /// view (see `own_peer_uid`); what must hold everywhere is
+        /// that the probe credential and a live connection's peer
+        /// credential agree.
         #[test]
         fn api_socket_peer_gate_matches_the_socket_owner() {
             let dir =
@@ -2014,11 +2064,10 @@ mod imp {
             let path_str = path.to_str().unwrap().to_string();
 
             let (listener, owner) = bind_api_socket(&path_str).expect("the socket binds");
-            // The freshly bound socket's owner is this process.
-            assert_eq!(owner, unsafe { geteuid() });
 
             // A queued connection's peer credential carries the
-            // connecting uid — the gate's allowed side.
+            // same identity the bind-time probe recorded — the
+            // gate's allowed side.
             let conn = UnixStream::connect(&path_str).expect("the owner connects");
             assert!(owner_peer(&conn, owner), "the owner passes the gate");
             assert!(
