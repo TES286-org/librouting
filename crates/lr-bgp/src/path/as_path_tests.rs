@@ -103,6 +103,101 @@ fn roundtrip_4byte() {
 }
 
 #[test]
+fn encode_splits_over_long_sequences_at_the_one_octet_bound() {
+    // RFC 4271 §4.3: the Path Segment Length field is one octet. A
+    // 256-AS path written with a bare `as u8` count produced a
+    // zero-length segment — RFC 7606 §7.2 malformed, so the receiver
+    // treat-as-withdrew the entire UPDATE. The encoder splits at 255.
+    let ases: Vec<Asn> = (1..=256).map(Asn).collect();
+    let p = AsPath::from_sequence(ases.iter().copied());
+    let cases = [
+        (
+            p.encode_2(),
+            2usize,
+            AsPath::decode as fn(&[u8]) -> Option<AsPath>,
+        ),
+        (
+            p.encode_4(),
+            4usize,
+            AsPath::decode_4 as fn(&[u8]) -> Option<AsPath>,
+        ),
+    ];
+    for (enc, as_width, decode) in cases {
+        // Wire shape: 255 then 1, every length byte non-zero.
+        let mut lengths = Vec::new();
+        let mut i = 0;
+        while i < enc.len() {
+            assert_eq!(enc[i], AsPathType::Sequence as u8);
+            lengths.push(enc[i + 1]);
+            i += 2 + usize::from(enc[i + 1]) * as_width;
+        }
+        assert_eq!(lengths, vec![255, 1]);
+        let dec = decode(&enc).expect("split path stays decodable");
+        // Consecutive same-kind segments concatenate back to the
+        // original sequence.
+        assert_eq!(dec.as_sequence(), ases);
+        assert_eq!(dec.length(), 256);
+        assert!(dec.loop_check(Asn(256)));
+    }
+
+    // 255 exactly still encodes as one segment.
+    let exact: Vec<Asn> = (1..=255).map(Asn).collect();
+    let enc = AsPath::from_sequence(exact.iter().copied()).encode_4();
+    assert_eq!(enc[1], 255);
+    assert_eq!(enc.len(), 2 + 255 * 4);
+}
+
+#[test]
+fn encode_splits_over_long_sets() {
+    // An AS_SET over the bound becomes consecutive AS_SETs — the
+    // union is the same set (RFC 4271 §4.3 unordered semantics), and
+    // the loop check still sees every member.
+    let members: Vec<Asn> = (1..=300).map(Asn).collect();
+    let p = AsPath {
+        segments: vec![AsPathSegment {
+            kind: AsPathType::Set,
+            ases: members.clone(),
+        }],
+    };
+    let cases = [
+        (
+            p.encode_2(),
+            2usize,
+            AsPath::decode as fn(&[u8]) -> Option<AsPath>,
+        ),
+        (
+            p.encode_4(),
+            4usize,
+            AsPath::decode_4 as fn(&[u8]) -> Option<AsPath>,
+        ),
+    ];
+    for (enc, as_width, decode) in cases {
+        // Wire shape: 255 then 45, both AS_SET, no zero length byte.
+        let mut segs = Vec::new();
+        let mut i = 0;
+        while i < enc.len() {
+            segs.push((enc[i], enc[i + 1]));
+            i += 2 + usize::from(enc[i + 1]) * as_width;
+        }
+        assert_eq!(
+            segs,
+            vec![(AsPathType::Set as u8, 255), (AsPathType::Set as u8, 45)]
+        );
+        let dec = decode(&enc).expect("split set stays decodable");
+        // Consecutive same-kind segments union back to the same
+        // members.
+        assert!(dec.loop_check(Asn(1)));
+        assert!(dec.loop_check(Asn(300)));
+        assert!(!dec.loop_check(Asn(301)));
+        assert_eq!(
+            dec.segments.iter().map(|s| s.ases.len()).sum::<usize>(),
+            300
+        );
+        assert!(dec.segments.iter().all(|s| s.kind == AsPathType::Set));
+    }
+}
+
+#[test]
 fn set_and_sequence() {
     let p = AsPath {
         segments: vec![
