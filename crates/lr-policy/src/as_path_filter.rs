@@ -7,23 +7,26 @@
 //! | `^`     | start of the AS path                           |
 //! | `$`     | end of the AS path                             |
 //! | `_`     | any separator: start, space between ASes, end  |
+//! | space   | one literal space (a separator, FRR regex form) |
 //! | `N..N`  | an AS number, matched literally                |
 //!
 //! Examples: `^65001$` (exactly this path), `_65001$` (learned from
 //! 65001), `^65001_` (adjacent on ingress), `_65001_` (transits
-//! 65001 anywhere). A bare AS number is a substring match, exactly
-//! like FRR's underlying regex — note the classic footgun that a bare
-//! `5001` also matches inside `65001`; anchor with `_` (as in
-//! `_5001_`) to match whole AS numbers only.
+//! 65001 anywhere), `65001 65002` (adjacent members, the literal
+//! space form — `_` between them is the general spelling). Note the
+//! classic footgun that a bare `5001` also matches inside `65001`;
+//! anchor with `_` (as in `_5001_`) to match whole AS numbers only.
 //!
 //! Patterns are evaluated per filter in list order; the first match
 //! decides with its `permit`, and no match is an implicit deny.
 //!
-//! The path is flattened to its canonical sequence (`AS_SEQUENCE`
-//! and `AS_SET` members in wire order) — the same view BIRD's `bgp_path`
-//! and FRR's `as-path` displays show. Matching runs over the
-//! space-joined decimal representation with a small backtracking
-//! matcher (no regex engine dependency).
+//! The path is flattened to every segment member in wire order —
+//! AS_SEQUENCE and AS_SET alike (`AsPath::as_all_ases`) — joined by
+//! single spaces. FRR's `bgp as-path access-list` runs the pattern
+//! over the rendered path with `_` expanded to `(^|[,{}() ]|$)`
+//! (`bgpd/bgp_regex.c`), so a set member is matchable exactly like a
+//! sequence member; the flattened space-joined view preserves that
+//! for every pattern of the dialect above.
 
 use lr_core::addr::Asn;
 use lr_core::rib::Route;
@@ -279,6 +282,73 @@ mod tests {
         assert!(!bank.evaluate(7, &route), "unknown id -> deny");
         let _ = bgp::as_sequence(&route);
     }
+
+    #[cfg(feature = "bgp")]
+    #[test]
+    fn bank_matches_as_set_members() {
+        use lr_core::addr::Prefix;
+        use lr_core::attr::{AttrTag, Attribute};
+        use lr_core::nlri::NlriFamily;
+        use lr_core::rib::{Preference, Protocol, Route, RouteKey, RouteOrigin};
+
+        // The aggregate form of RFC 4271 §9.2.4.2: a sequence followed
+        // by an AS_SET. FRR's `_` expands to `(^|[,{}() ]|$)` over the
+        // rendered path, so `_65002_` matches a set member; the lr
+        // bank must see the same flattened view.
+        let aggregate = lr_bgp::path::as_path::AsPath {
+            segments: vec![
+                lr_bgp::path::as_path::AsPathSegment {
+                    kind: lr_bgp::path::as_path::AsPathType::Sequence,
+                    ases: vec![Asn(65001)],
+                },
+                lr_bgp::path::as_path::AsPathSegment {
+                    kind: lr_bgp::path::as_path::AsPathType::Set,
+                    ases: vec![Asn(65002), Asn(65003)],
+                },
+            ],
+        };
+        let wire = aggregate.encode_4();
+
+        let mut route = Route {
+            key: RouteKey::new(
+                Prefix::new_v4([203, 0, 113, 0], 24),
+                NlriFamily::IPV4_UNICAST,
+            ),
+            origin: RouteOrigin { proto: 0, peer: 0 },
+            protocol: Protocol::Bgp,
+            preference: Preference::new(20, 100),
+            next_hop: None,
+            attributes: lr_core::attr::Attributes::new(),
+            age_ms: 0,
+            path_id: 0,
+            tag: None,
+        };
+        route.attributes.insert(Attribute {
+            tag: AttrTag::raw(2),
+            flags: 0x40,
+            value: wire,
+        });
+
+        let mut bank = AsPathFilterBank::new();
+        bank.add(vec![AsPathFilter {
+            pattern: "_65002_".into(),
+            permit: true,
+        }]);
+        bank.add(vec![AsPathFilter {
+            pattern: "_65003$".into(),
+            permit: true,
+        }]);
+        assert!(
+            bank.evaluate(0, &route),
+            "an AS_SET member matches `_65002_` (FRR parity)"
+        );
+        assert!(
+            bank.evaluate(1, &route),
+            "an AS_SET member matches `_65003$`"
+        );
+    }
+
+
 }
 
 // ============================================================

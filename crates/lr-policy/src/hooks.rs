@@ -925,11 +925,12 @@ impl ImportHook for RoaValidationImportHook {
 
     fn on_import(&self, route: &mut Route) -> HookVerdict {
         // RFC 6811 §2: Validity is a function of (prefix, origin AS).
-        // A route with no origin AS (empty AS_PATH or a confed-only
-        // sequence that did not escape its confederation) is
-        // `NotFound` and stays admissible — the daemon's filter
-        // surface treats it the same way (see DaemonFilterContext).
-        let origin = crate::bgp::as_sequence(route).last().copied();
+        // A route with no single origin AS (empty AS_PATH, or an
+        // AS_PATH ending in an AS_SET — an aggregate's origin is the
+        // set, not a member) is `NotFound` and stays admissible —
+        // the daemon's filter surface treats it the same way (see
+        // DaemonFilterContext).
+        let origin = crate::bgp::origin_as(route);
         let snapshot = self.store.load();
         match snapshot.validate(&route.key.prefix, origin) {
             lr_bgp::RoaState::Invalid => HookVerdict::Drop,
@@ -2297,5 +2298,71 @@ mod tests {
         // not panic and returns an ordering (peer 1 wins by lower
         // peer-id after the tiebreakers).
         let _ = BestPath::compare(&a, &b, &BestPathConfig::default());
+    }
+
+    #[cfg(feature = "bgp")]
+    #[test]
+    fn roa_hook_validates_the_rightmost_sequence_as() {
+        let mut builder = lr_bgp::RoaTableBuilder::new();
+        builder.add("203.0.113.0/24", Some(24), 65002).unwrap();
+        let hook = RoaValidationImportHook::new(std::sync::Arc::new(lr_bgp::RoaStore::from_table(
+            builder.build(),
+        )));
+
+        let mut r = route([203, 0, 113, 0], 24, 1);
+        crate::bgp::set_as_sequence(
+            &mut r,
+            vec![lr_core::addr::Asn(65001), lr_core::addr::Asn(65002)],
+        );
+        assert!(matches!(hook.on_import(&mut r), HookVerdict::Keep));
+    }
+
+    #[cfg(feature = "bgp")]
+    #[test]
+    fn roa_hook_aggregate_ending_in_a_set_is_notfound() {
+        // RFC 6811 §2: an AS_PATH ending in an AS_SET carries no
+        // single origin AS. The aggregate must not validate against a
+        // member's ROA (a false Valid) nor invalidate against one (a
+        // false Invalid — both verdicts a `.last()` on the sequence
+        // view produced before); it stays admissible as NotFound,
+        // matching FRR `bgp_rpki.c`.
+        let mut builder = lr_bgp::RoaTableBuilder::new();
+        builder.add("203.0.113.0/24", Some(24), 65001).unwrap();
+        let hook = RoaValidationImportHook::new(std::sync::Arc::new(lr_bgp::RoaStore::from_table(
+            builder.build(),
+        )));
+
+        let mut r = route([203, 0, 113, 0], 24, 1);
+        let aggregate = lr_bgp::path::as_path::AsPath {
+            segments: vec![
+                lr_bgp::path::as_path::AsPathSegment {
+                    kind: lr_bgp::path::as_path::AsPathType::Sequence,
+                    ases: vec![lr_core::addr::Asn(65001)],
+                },
+                lr_bgp::path::as_path::AsPathSegment {
+                    kind: lr_bgp::path::as_path::AsPathType::Set,
+                    ases: vec![lr_core::addr::Asn(65002), lr_core::addr::Asn(65003)],
+                },
+            ],
+        };
+        r.attributes.insert(lr_core::attr::Attribute {
+            tag: lr_core::attr::AttrTag::raw(2),
+            flags: 0x40,
+            value: aggregate.encode_4(),
+        });
+        assert!(matches!(hook.on_import(&mut r), HookVerdict::Keep));
+    }
+
+    #[cfg(feature = "bgp")]
+    #[test]
+    fn roa_hook_no_as_path_is_notfound() {
+        let mut builder = lr_bgp::RoaTableBuilder::new();
+        builder.add("203.0.113.0/24", Some(24), 65001).unwrap();
+        let hook = RoaValidationImportHook::new(std::sync::Arc::new(lr_bgp::RoaStore::from_table(
+            builder.build(),
+        )));
+
+        let mut r = route([203, 0, 113, 0], 24, 1);
+        assert!(matches!(hook.on_import(&mut r), HookVerdict::Keep));
     }
 }

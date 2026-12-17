@@ -427,7 +427,10 @@ impl FilterContext for DaemonFilterContext {
     }
     fn roa_state(&self, route: &lr_core::rib::Route) -> lr_policy::filter::RoaStateLit {
         use lr_policy::filter::RoaStateLit;
-        let origin = lr_policy::bgp::as_sequence(route).last().copied();
+        // RFC 6811 §2: the origin is the rightmost AS of the final
+        // AS_SEQUENCE; a path ending in an AS_SET (an aggregate) has
+        // no single origin and validates as NotFound.
+        let origin = lr_policy::bgp::origin_as(route);
         // Snapshot once per evaluation: every `roa.state` access in
         // one filter run sees the same table version, and the load is
         // a single `Arc` clone under a read lock.
