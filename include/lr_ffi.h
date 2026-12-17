@@ -12010,6 +12010,12 @@ lr_mpls_label_t lr_mpls_label_try_new(uint32_t value);
  * of the array contents — the caller must not free the labels
  * afterwards.
  *
+ * The whole array is validated before the first handle is consumed:
+ * a NULL entry (or the same handle twice — taking the same box twice
+ * would free it twice) makes the call return NULL with every input
+ * handle still live, so the caller either retries or frees them all
+ * by hand. Nothing is half-consumed.
+ *
  * # Safety
  * `labels` must point to `count` readable `lr_mpls_label_t` handles
  * produced by `lr_mpls_label_new` / `_new_value` / `_try_new`. Each

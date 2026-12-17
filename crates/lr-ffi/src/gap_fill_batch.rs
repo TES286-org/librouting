@@ -88,6 +88,12 @@ pub extern "C" fn lr_mpls_label_try_new(value: u32) -> lr_mpls_label_t {
 /// of the array contents — the caller must not free the labels
 /// afterwards.
 ///
+/// The whole array is validated before the first handle is consumed:
+/// a NULL entry (or the same handle twice — taking the same box twice
+/// would free it twice) makes the call return NULL with every input
+/// handle still live, so the caller either retries or frees them all
+/// by hand. Nothing is half-consumed.
+///
 /// # Safety
 /// `labels` must point to `count` readable `lr_mpls_label_t` handles
 /// produced by `lr_mpls_label_new` / `_new_value` / `_try_new`. Each
@@ -107,12 +113,24 @@ pub unsafe extern "C" fn lr_mpls_label_stack_from_vec(
             } else {
                 unsafe { std::slice::from_raw_parts(labels, count) }
             };
-            let mut v = Vec::with_capacity(count);
+            // Validate the whole array before consuming the first
+            // handle, so the doc's ownership contract holds: on NULL
+            // nothing is consumed, and a duplicate never reaches the
+            // second `Box::from_raw` (which would free the box twice
+            // in one call).
+            let mut seen = std::collections::HashSet::with_capacity(slice.len());
             for &ptr in slice {
                 if ptr.is_null() {
                     set_last_error("NULL label in from_vec input".into());
                     return std::ptr::null_mut();
                 }
+                if !seen.insert(ptr) {
+                    set_last_error("duplicate label handle in from_vec input".into());
+                    return std::ptr::null_mut();
+                }
+            }
+            let mut v = Vec::with_capacity(count);
+            for &ptr in slice {
                 // Reclaim the boxed Label and move it into our Vec.
                 let boxed: Box<Label> = unsafe { Box::from_raw(ptr as *mut Label) };
                 v.push(*boxed);
@@ -1341,6 +1359,7 @@ unsafe fn borrow_route(r: lr_route_t) -> Option<&'static Route> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mpls::lr_mpls_label_stack_free;
 
     #[test]
     fn ffi_mpls_label_new_value_round_trip() {
@@ -1359,6 +1378,40 @@ mod tests {
     fn ffi_mpls_label_try_new_rejects_oversize() {
         let l = lr_mpls_label_try_new(0x100000);
         assert!(l.is_null());
+    }
+
+    #[test]
+    fn ffi_mpls_label_stack_from_vec_null_entry_consumes_nothing() {
+        // [good, NULL]: the call must refuse before taking the first
+        // handle, so `good` stays live and is freed exactly once here.
+        let good = lr_mpls_label_new_value(16);
+        assert!(!good.is_null());
+        let input = [good, std::ptr::null_mut()];
+        let s = unsafe { lr_mpls_label_stack_from_vec(input.as_ptr(), input.len()) };
+        assert!(s.is_null(), "a NULL entry must refuse the call");
+        unsafe { drop(Box::from_raw(good)) };
+    }
+
+    #[test]
+    fn ffi_mpls_label_stack_from_vec_duplicate_handle_consumes_nothing() {
+        // [a, a]: taking the box twice would free it twice — the call
+        // must refuse while both slots still name one live handle.
+        let a = lr_mpls_label_new_value(16);
+        assert!(!a.is_null());
+        let input = [a, a];
+        let s = unsafe { lr_mpls_label_stack_from_vec(input.as_ptr(), input.len()) };
+        assert!(s.is_null(), "a duplicate handle must refuse the call");
+        unsafe { drop(Box::from_raw(a)) };
+    }
+
+    #[test]
+    fn ffi_mpls_label_stack_from_vec_consumes_all_handles() {
+        let a = lr_mpls_label_new_value(16);
+        let b = lr_mpls_label_new_value(17);
+        let input = [a, b];
+        let s = unsafe { lr_mpls_label_stack_from_vec(input.as_ptr(), input.len()) };
+        assert!(!s.is_null());
+        unsafe { lr_mpls_label_stack_free(s) };
     }
 
     #[test]
