@@ -17,6 +17,69 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — AS-path filters match AS_SET members like FRR (issue #101)
+
+`lr_policy::bgp::as_sequence` documented a flat sequence with "sets
+flattened in order" but delegated to the sequence-only view, so every
+AS-path access-list silently dropped AS_SET and AS_CONFED_SET members:
+`_65002_` did not match the aggregate form `65001 {65002 65003}`
+(RFC 4271 §9.2.4.2) — the opposite of FRR, whose `_` expands to
+`(^|[,{}() ]|$)` (`bgpd/bgp_regex.c`) and matches set members. The
+route-level accessor now flattens every segment member in wire order
+(the frozen `lr_bgp_as_path_as_sequence` view keeps its sequence-only
+contract), and the same flattened view feeds the filter DSL's
+`bgp.as_path`.
+
+### Fixed — an aggregate validates as NotFound against a ROA
+(issue #101)
+
+ROA origin validation took the last AS of the flattened view, so a
+route whose AS_PATH ends in an AS_SET — an aggregate — validated
+against a member of the set: a false Valid against a member's ROA, or
+a false Invalid that dropped the route when the member was not
+authorized. The origin is now the rightmost AS of the final
+AS_SEQUENCE, and an empty or AS_SET-terminated path carries no origin
+and validates as NotFound (RFC 6811 §2; FRR `bgp_rpki.c`
+`rpki_validate_prefix` takes the same branch for the NONE origin).
+
+### Fixed — an AS-path pattern outside the dialect fails the load
+(issue #101)
+
+A `[[as-path-list]]` pattern carrying FRR regex operators
+(`_6500[0-9]_`, `.*`) was accepted and installed a filter that
+silently never matched — the engine treats every character outside
+`^`, `$`, `_`, spaces and decimal digits as literal text. The load now
+rejects such a pattern with an error naming the list and the supported
+tokens, and `lr-daemon translate frr` renders the row as an UNMAPPED
+note instead of emitting a dead filter. The space stays a literal
+separator, exactly like FRR's regex: `65001 65002` matches adjacent
+members while `_65001 _65002_` needs two separators and never matches
+in FRR either.
+
+### Fixed — an impossible prefix-set range fails the parse (issue #101)
+
+A `{ge,le}` range with `ge` above `le` (or either bound past the
+family maximum) parsed fine and produced a set that could never match.
+The parser now rejects it at parse time, matching BIRD's "Invalid
+prefix set range" error.
+
+### Fixed — the bare `?` lexes as the `_` synonym the grammar
+documents (issue #101)
+
+The filter grammar documented the bare `?` byte as the `_` synonym,
+but the lexer had no arm for it: a filter using `?` failed with a
+misleading `EmptyFilterBody` double error. The lexer now produces the
+`Underscore` token for both spellings.
+
+### Fixed — the last stale TOML wordings in the translator and the
+usage text (issue #101)
+
+Four `translate.rs` comments still described the converter's rendered
+output as TOML (it renders the `.lr` DSL), the `yang render` usage
+line called its input "a daemon TOML" (any dialect loads), and the
+`--config` usage line listed TOML among the auto-detected dialects
+without saying it no longer loads.
+
 ### Fixed — the LRXP replay window advances only for a verified
 record (issue #101)
 

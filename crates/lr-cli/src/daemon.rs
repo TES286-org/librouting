@@ -277,14 +277,15 @@ fn print_usage() {
          daemon (check passes exactly when a daemon would accept it)\n  \
          config to-dsl FILE    Convert an old TOML config into the\n  \
          .lr DSL (the TOML dialect no longer loads)\n  \
-         yang render FILE   Render the Babel subset of a daemon TOML\n  \
+         yang render FILE   Render the Babel subset of a daemon\n  \
          config as XML instance data for the YANG models in yang/\n  \
          (RFC 9647 ietf-babel, RFC 8177 ietf-key-chain; NETCONF-style\n  \
          <config> wrapper with --model all, the default)\n\n\
          OPTIONS:\n  \
-         --config PATH            Load configuration; the dialect (lr\n  \
-         TOML, BIRD 2, FRR) is auto-detected, so a BIRD or FRR file\n  \
-         runs directly in the compatible form (see docs/COMPAT.md)\n  \
+         --config PATH            Load configuration; the dialect (.lr,\n  \
+         BIRD 2, FRR) is auto-detected, so a BIRD or FRR file\n  \
+         runs directly in the compatible form (see docs/COMPAT.md);\n  \
+         a TOML file is refused with the to-dsl migration error\n  \
          --config-dialect D       Force the config dialect: lr | bird |\n  \
          toml (BIRD/FRR files support the lr: comment directives as\n  \
          the lr-specific extension channel)\n  \

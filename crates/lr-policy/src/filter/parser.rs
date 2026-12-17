@@ -1383,6 +1383,34 @@ impl Parser {
                     let (ge, le) = parse_range_from_tokens(&range_tokens).map_err(|e| {
                         self.err(brace_tok.span, ParseErrorKind::InvalidPrefixRange(e))
                     })?;
+                    // BIRD rejects an impossible range at parse time
+                    // ("Invalid prefix set range"): a lower bound above
+                    // the upper bound can never match, and a bound past
+                    // the family's maximum prefix length is the same
+                    // dead range wearing a wider number.
+                    let family_max = if p.is_ipv4() { 32 } else { 128 };
+                    for (label, bound) in [("ge", ge), ("le", le)] {
+                        if let Some(b) = bound {
+                            if b > family_max {
+                                return Err(self.err(
+                                    brace_tok.span,
+                                    ParseErrorKind::InvalidPrefixRange(format!(
+                                        "{label} {b} exceeds the family maximum {family_max}"
+                                    )),
+                                ));
+                            }
+                        }
+                    }
+                    if let (Some(lo), Some(hi)) = (ge, le) {
+                        if lo > hi {
+                            return Err(self.err(
+                                brace_tok.span,
+                                ParseErrorKind::InvalidPrefixRange(format!(
+                                    "ge {lo} is above le {hi}"
+                                )),
+                            ));
+                        }
+                    }
                     self.expect(TokenKind::RBrace, "`}`")?;
                     let span = tok.span.merge(self.last_consumed_span());
                     Ok(Expr::PrefixSet {
@@ -1476,9 +1504,12 @@ impl Parser {
                 Ok(Expr::RouteField(field, tok.span))
             }
             TokenKind::Underscore => {
-                // BIRD AS-path wildcard — appears in `[ 65000 _ ]`
-                // patterns. Lift to a `Var("_")` so the evaluator's
-                // AS-path matcher treats it as a separator wildcard.
+                // The AS-path wildcard token (both spellings, `_` and
+                // `?`, per the grammar doc §1.5). Lift to a `Var("_")`
+                // which evaluates to `true` (§3.4: the AS-path `~` is
+                // a flat membership test with no separator pattern,
+                // so a `_` element is accepted and skipped rather
+                // than erroring).
                 self.advance();
                 Ok(Expr::Var("_".to_string(), tok.span))
             }

@@ -244,7 +244,7 @@ struct PeerOut {
     /// FRR `neighbor X shutdown` / BIRD `disabled`: administratively
     /// down the peer. `None` (the default) means neither source
     /// dialect set the flag for this peer. `Some(true)` becomes
-    /// `shutdown = true` in the rendered TOML; `Some(false)`
+    /// `shutdown = true` in the rendered DSL; `Some(false)`
     /// becomes `shutdown = false` (FRR `no neighbor X shutdown`,
     /// BIRD `disabled no` — explicit un-shutdown).
     shutdown: Option<bool>,
@@ -1086,7 +1086,7 @@ fn translate_bird(text: &str) -> ConfigOut {
     }
     // Drop peers that can never start: the daemon refuses a `[[peer]]`
     // without a usable remote/AS, so emitting one would break the
-    // "generated TOML is always loadable" guarantee. Degenerate input
+    // "generated DSL is always loadable" guarantee. Degenerate input
     // (e.g. a whole stanza on one line) surfaces here as a note.
     let mut dropped: Vec<String> = Vec::new();
     out.peers.retain(|p| match (&p.remote, p.peer_as) {
@@ -2103,7 +2103,7 @@ fn translate_frr(text: &str) -> ConfigOut {
             // Used for `ip ospf …`, `ip address …`, `ipv6 …`,
             // `bfd …` directives. Only the OSPF subset is captured;
             // the rest are ignored (lr has no per-interface BGP/BFD
-            // config in the TOML schema — those are peer-scoped).
+            // config — those are peer-scoped).
             "interface" if tokens.len() >= 2 => {
                 if iface_ctx.is_some() {
                     finish_frr_ospf_iface(&mut out, &iface_ctx);
@@ -2184,15 +2184,27 @@ fn translate_frr(text: &str) -> ConfigOut {
                 }
             }
             // `bgp as-path access-list NAME permit|deny PATTERN` —
-            // lr's [[as-path-list]] rows.
+            // lr's [[as-path-list]] rows. The pattern must fit lr's
+            // dialect (anchors, separators, decimal AS numbers); an
+            // FRR regex (`_6500[0-9]_`) cannot be mapped, so the row
+            // carries an UNMAPPED note instead of installing a
+            // filter that would silently never match.
             "bgp" if tokens.len() >= 6 && tokens[1] == "as-path" && tokens[2] == "access-list" => {
-                out.as_path_lists.push(AsPathListRow {
-                    name: tokens[3].to_string(),
-                    permit: tokens[4] == "permit",
-                    // The regex may contain spaces (`_65001 _65002_`)
-                    // — keep the tail verbatim.
-                    pattern: tokens[5..].join(" "),
-                });
+                // The regex may contain spaces (`_65001 _65002_`)
+                // — keep the tail verbatim.
+                let pattern = tokens[5..].join(" ");
+                if lr_policy::as_path_filter::validate_pattern(&pattern).is_err() {
+                    out.unmapped_global.push(format!(
+                        "{line} (as-path pattern '{pattern}' uses FRR regex operators \
+                         the lr dialect does not support)"
+                    ));
+                } else {
+                    out.as_path_lists.push(AsPathListRow {
+                        name: tokens[3].to_string(),
+                        permit: tokens[4] == "permit",
+                        pattern,
+                    });
+                }
             }
             // `bgp community-list standard NAME permit|deny C1 [C2 …]`.
             // `expanded` lists are regexes — no lr equivalent.
@@ -2798,7 +2810,7 @@ fn apply_frr_ospf_iface(prefix: &str, iface_name: &str, tokens: &[&str], out: &m
         // `ipv6 ospf retransmit-interval N` (RFC 2328 Appendix B
         // `RxmtInterval`): whole seconds, mirroring lr's
         // `[[ospf.interface]] rxmt_interval`. A 0 s value carries an
-        // unmapped note (lr rejects it as a typo at TOML parse time);
+        // unmapped note (lr rejects it as a typo at parse time);
         // a non-numeric value also carries a note so a typo stays
         // visible.
         "retransmit-interval" => match tokens.get(1).and_then(|v| v.parse::<u32>().ok()) {
