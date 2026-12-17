@@ -80,17 +80,18 @@ jobs:
 # hardware lives in `nightly-native.yml`. The jobs run on the IBM
 # Power-Z GitHub App runner labels
 # (https://github.com/marketplace/power-z-gha-runner,
-# https://github.com/IBM/actionspz) and used to run here, but a
-# matrix entry whose label matches no runner does not fail fast: it
-# queues, GitHub cancels it 24 hours later, and the whole nightly
-# run sat without a conclusion for that day — every other job green,
-# no red/green signal. The native matrix got its own workflow
+# https://github.com/IBM/actionspz) — the repository is approved
+# for the `ubuntu-26.04-s390x` and `ubuntu-26.04-ppc64le-p10`
+# images (issue #95) — and used to run here, but a matrix entry
+# whose label matches no runner does not fail fast: it queues,
+# GitHub cancels it 24 hours later, and the whole nightly run sat
+# without a conclusion for that day — every other job green, no
+# red/green signal. The native matrix got its own workflow
 # (scheduled 15 minutes after this one) so this workflow always
-# concludes the same day, and the native workflow's badge is the
-# honest "queued" state for as long as the Power-Z App images are
-# not enabled for the repository (issue #95). The per-push `cross`
-# matrix entry (cross-build, link-only) remains the in-CI safety
-# net for those architectures.
+# concludes the same day; a Power-Z label GitHub cannot serve queues
+# only that workflow's badge, never this workflow's results. The
+# per-push `cross` matrix entry (cross-build, link-only) remains
+# the in-CI safety net for those architectures.
 
 # Self-test of the tests/vm harness: boot a minimal initramfs VM with
   # the runner's own kernel (6.8+ has TCP-AO + the MPLS modules) and run
@@ -471,4 +472,117 @@ jobs:
           path: target/criterion/
           if-no-files-found: ignore
           retention-days: 30
+
+  # macOS moved from the per-push CI to the nightly — the same trade
+  # the IBM Power-Z nightly-native matrix makes: one daily pass
+  # covering the day's commits instead of a leg on every push. The
+  # three jobs carry over unchanged:
+  #
+  #   * macos-native — the per-OS clippy/build/nextest/doctest pass
+  #     the `cross-platform` matrix used to run (platform-conditional
+  #     code — the BSD route-socket backend — only compiles on its
+  #     own OS, so clippy keeps running per-OS here).
+  #   * macos-interop — the lr-vs-lr labs plus bgp_kernel_install.sh
+  #     against the real BSD route(4) socket: sudo is passwordless on
+  #     GitHub macOS runners, so the script elevates the daemons
+  #     itself and asserts the learn -> install -> decide -> teardown
+  #     chain against the real macOS kernel FIB.
+  #   * cross-macos-intel — the x86_64-apple-darwin cross-build (the
+  #     universal Apple clang on the Apple Silicon runner targets
+  #     both arches; the lr-osroute BSD backend has no
+  #     Intel/Apple-Silicon conditional, so a build check covers the
+  #     Intel path).
+  #
+  # A macOS break therefore surfaces within a day instead of on the
+  # push that caused it; the release workflow still builds both macOS
+  # architectures on every tag, so a release never ships past a macOS
+  # regression the nightly did not already catch.
+  macos-native:
+    name: Native (macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Cache cargo registry + target
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "native-macos-latest"
+      - name: Install cargo-nextest
+        timeout-minutes: 5
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - name: cargo clippy
+        # fmt is NOT run here: the lint job (ubuntu) gates formatting
+        # on every push and rustfmt output is platform-independent.
+        # clippy IS per-OS: the BSD cfg-gated backend only compiles
+        # on its own platform.
+        timeout-minutes: 30
+        run: cargo clippy --workspace --all-features --all-targets -- -D warnings
+      - name: cargo build (workspace)
+        timeout-minutes: 30
+        run: cargo build --workspace --all-features
+      - name: cargo nextest (workspace, unit + integration)
+        # nextest + .config/nextest.toml's slow-timeout is the
+        # per-test layer of the hang defense — see the per-push
+        # cross-platform job's copy of this step for the history.
+        timeout-minutes: 30
+        run: cargo nextest run --workspace --all-features
+      - name: cargo test --doc (workspace)
+        # nextest's doctest support is still unstable; the stable
+        # path is cargo test --doc.
+        timeout-minutes: 10
+        run: cargo test --doc --workspace --all-features
+
+  macos-interop:
+    name: macOS interop (lr ↔ lr, BSD route socket)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo registry + target
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "macos-interop"
+      - name: Build lr-daemon (debug)
+        timeout-minutes: 25
+        run: cargo build -p lr-cli
+      - name: Two-daemon TCP interop (lr ↔ lr)
+        timeout-minutes: 10
+        shell: bash
+        run: ./tests/interop/two_daemon.sh
+      - name: RFC 8277 labelled-unicast interop (lr ↔ lr)
+        timeout-minutes: 10
+        shell: bash
+        run: ./tests/interop/labeled_unicast.sh
+      - name: BGP kernel-route install interop (BSD route(4) backend)
+        # sudo is passwordless on GitHub macOS runners; the script
+        # elevates the daemons itself (pidfile-tracked real pids) and
+        # verifies netstat -rn / route -n get / teardown. Prefixes are
+        # RFC 5737 documentation blocks, so a stale route on the shared
+        # runner cannot hijack real traffic.
+        timeout-minutes: 10
+        shell: bash
+        run: ./tests/interop/bgp_kernel_install.sh
+
+  cross-macos-intel:
+    name: Cross-build (x86_64-apple-darwin, from Apple Silicon)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin
+      - name: Cache cargo registry + target
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "cross-x86_64-apple-darwin"
+      - name: cargo build (x86_64-apple-darwin)
+        timeout-minutes: 20
+        run: cargo build --workspace --target x86_64-apple-darwin --all-features
 

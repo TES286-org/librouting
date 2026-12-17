@@ -102,12 +102,17 @@ The CI matrix in `.github/workflows/ci.yml` must cover:
   release-blocking; the runner label needs no third-party App, so it
   is always available.
 - **macOS** (Apple Silicon, `macos-latest`) — `cargo build --workspace`,
-  `cargo test --workspace`, `cargo clippy -D warnings`. The native job is Apple
-  Silicon only. Intel macOS is covered by the `cross-macos-intel` job, which
-  cross-compiles `x86_64-apple-darwin` from the Apple Silicon runner (GitHub
+  `cargo test --workspace`, `cargo clippy -D warnings`, moved to the
+  nightly workflow (`macos-native`, `macos-interop`, `cross-macos-intel`)
+  — one daily pass covering the day's commits instead of a leg on
+  every push. The native job is Apple Silicon only. Intel macOS is
+  covered by the `cross-macos-intel` job, which cross-compiles
+  `x86_64-apple-darwin` from the Apple Silicon runner (GitHub
   Actions retired the Intel `macos-13` runner pool, and the `lr-osroute` BSD
   backend is shared between Intel and Apple Silicon macOS, so a cross-build
-  covers the Intel path).
+  covers the Intel path). A macOS break therefore surfaces within a
+  day instead of on the push that caused it; the release workflow
+  still builds both macOS architectures on every tag.
 - **Windows** (x86_64 MSVC and ARM64 MSVC) — `cargo build --workspace`,
   `cargo test --workspace`, `cargo clippy -D warnings`: the
   `cross-platform` matrix entry on `windows-latest` covers x86_64, and
@@ -128,8 +133,9 @@ The CI matrix in `.github/workflows/ci.yml` must cover:
   every push (always available, no third-party runner required), and
   the nightly `ibm-pz-native` job runs `cargo nextest`, doctests and
   per-arch clippy on the IBM Power-Z App runners
-  (`ubuntu-26.04-s390x`, `ubuntu-26.04-ppc64le`,
-  `ubuntu-26.04-ppc64le-p10`) — one daily pass covering the day's
+  (`ubuntu-26.04-s390x`, `ubuntu-26.04-ppc64le-p10` — the images the
+  Power-Z service approved for this repository) — one daily pass
+  covering the day's
   commits, per the Power-Z service's capacity arrangement. The
   cross-build is release-blocking; the nightly native
   job is checked at the cut but is exempt when no runner with the
@@ -201,7 +207,7 @@ One PR performs the cut:
 | 2.1 RFC coverage | The capability tables in [`STATUS.md`](STATUS.md) |
 | 2.2 Cross-vendor interop | The `interop` and `interop-auth` jobs in `.github/workflows/ci.yml` |
 | 2.3 Wire-level parity | `tests/interop/parity.sh`, run by the `interop` job |
-| 2.4 Cross-platform build and test | The `lint`, `unit-tests`, `cross`, `cross-macos-intel`, `cross-platform`, `riscv-native`, `arm-native`, `windows-arm-native`, `msrv` and `coverage` jobs in ci.yml, plus the nightly `ibm-pz-native` job |
+| 2.4 Cross-platform build and test | The `lint`, `unit-tests`, `cross`, `cross-platform`, `riscv-native`, `arm-native`, `windows-arm-native`, `msrv` and `coverage` jobs in ci.yml, plus the nightly `ibm-pz-native`, `macos-native`, `macos-interop` and `cross-macos-intel` jobs |
 | 2.5 ABI version pinned | The `abi-freeze` job |
 | 2.6 Documentation set | `tests/lint_docs.sh` and `tests/lint_interop_doc.sh`, run by the `lint` job |
 | 2.7 The cut PR | The `publish-release` job in `.github/workflows/release.yml` |

@@ -36,6 +36,63 @@ retraction forgets only the retracted claim's distance, not another
 origin's. `docs/api/babel.md` documents the keyed surface; no FFI
 signature changed.
 
+### Fixed — the API socket's owner gate calibrates to the kernel's
+peer-credential view (issue #101)
+
+The runtime API's peer-credential gate compared each connection's
+`SO_PEERCRED` / `LOCAL_PEERCRED` answer against the uid `stat`
+reported for the socket file. The two reads cross different kernel
+surfaces: `stat` walks the mount's idmapping, the peer credential
+does not. On an environment whose views diverge (a container image
+with an idmapped `/tmp`, a runner whose user namespace does not
+round-trip its own file ownership), the gate rejected the daemon's
+own clients — every daemon that exposes an API socket refused its
+owner with "api socket is restricted to the socket owner", and the
+tests caught it on one such runner (the IBM Power-Z ppc64le-p10
+nightly leg, red on every completed run since the runners went
+live).
+The gate now records the peer credential the kernel reports for a
+probe connection the daemon makes to its own listener at bind time
+and compares every real connection against that value: on a
+conventional system it equals the file owner's uid and the effective
+uid, so the gate's behaviour is unchanged; on a divergent view the
+comparison is self-consistent, and a connection from a foreign
+identity still carries a peer credential the probe did not produce,
+so the gate keeps refusing it. The 0600 file mode stays the first
+gate.
+
+### Changed — the Power-Z nightly runs on the approved images, macOS
+moves to the nightly, and the interop labs run rootless again
+(issues #95, #101)
+
+Three changes to where the checks run:
+
+- **The Power-Z matrix drops the POWER9 label.** The Power-Z service
+  approved this repository for the `ubuntu-26.04-s390x` and
+  `ubuntu-26.04-ppc64le-p10` images only; the `ubuntu-26.04-ppc64le`
+  (POWER9) matrix entry matched no runner and sat queued until
+  GitHub cancelled it, holding the nightly-native workflow without a
+  conclusion. The two approved legs run: s390x has been green on
+  both nights since the approval; the ppc64le-p10 leg's failure is
+  the API-socket gate fix above.
+- **macOS runs in the nightly workflow.** The native pass
+  (`macos-native`), the lr-vs-lr labs with the BSD route-socket
+  install (`macos-interop`) and the Intel cross-build
+  (`cross-macos-intel`) move from the per-push CI to the nightly —
+  one daily pass covering the day's commits, the same trade the
+  Power-Z matrix makes. The release workflow still builds both macOS
+  architectures on every tag.
+- **The interop job lifts Ubuntu's AppArmor unprivileged-userns
+  restriction.** `kernel.apparmor_restrict_unprivileged_userns`
+  defaults to 1 on the hosted Ubuntu images, `unshare -Urn` fails
+  with EPERM, and every rootless netns lab in the job — the OSPF
+  raw-socket family, the Babel family, the LDP family, `mpls_lsp.sh`
+  and the kernel-gated route/srv6 tests — printed "SKIP: unprivileged
+  user namespaces unavailable" instead of running. The job turns the
+  knob off on the disposable runner; where the knob does not exist
+  the labs keep their graceful-skip paths.
+origin/main
+
 ### Fixed — FFI ownership holds on the refusal paths (issue #101)
 
 `lr_mpls_label_stack_from_vec` validated its handle array while
