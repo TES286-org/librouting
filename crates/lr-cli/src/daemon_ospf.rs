@@ -2894,9 +2894,20 @@ impl OspfDaemon {
     }
 
     /// Watch for sessions reaching Full — each one adds a p2p link to
-    /// the area's Router-LSA (RFC 2328 §12.4.1).
+    /// the area's Router-LSA (RFC 2328 §12.4.1). Sessions leaving
+    /// Full (an adjacency demoted by `1-WayReceived` §10.2, a
+    /// sequence-mismatch restart that never re-formed, a BFD-driven
+    /// reset) drop the p2p link the same way — the v3 driver
+    /// (`daemon_ospf3.rs::pump_adjacency`) has always demoted; the
+    /// v2 side only latched the up-edge, so every downstream
+    /// consumer read a stale Full: the Router-LSA kept the link,
+    /// the Network-LSA kept the attached router, the SR Extended
+    /// Link LSA kept its adjacency TLV and the graceful-restart
+    /// helper kept granting grace to a neighbour whose adjacency
+    /// was long gone.
     fn pump_adjacency(&mut self, now_ms: u64) {
         let mut newly_full: Vec<(u32, u32)> = Vec::new(); // (area, rid)
+        let mut dropped_full: Vec<(u32, u32)> = Vec::new();
         {
             let router_arc = Arc::clone(&self.router);
             let router = router_arc.read().unwrap();
@@ -2910,6 +2921,10 @@ impl OspfDaemon {
                     n.established = true;
                     changed_areas.push(*area);
                     newly_full.push((*area, *rid));
+                } else if !est && n.established {
+                    n.established = false;
+                    changed_areas.push(*area);
+                    dropped_full.push((*area, *rid));
                 }
             }
             for area in changed_areas {
@@ -2920,6 +2935,14 @@ impl OspfDaemon {
             log_info!(
                 Component::Ospf,
                 "ospf neighbor {} Full (area {})",
+                fmt_rid(rid),
+                area_label(area)
+            );
+        }
+        for (area, rid) in dropped_full {
+            log_info!(
+                Component::Ospf,
+                "ospf neighbor {} left Full (area {}) — adjacency demoted",
                 fmt_rid(rid),
                 area_label(area)
             );
