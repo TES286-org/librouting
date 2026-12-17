@@ -733,6 +733,13 @@ const IPV6_MULTICAST_IF: i32 = 17;
 const IPV6_MULTICAST_HOPS: i32 = 18;
 const IPV6_MULTICAST_LOOP: i32 = 19;
 const IPV6_ADD_MEMBERSHIP: i32 = 20;
+/// Ask the kernel to attach the received destination address to every
+/// datagram as ancillary data (ipv6(7) `IPV6_RECVPKTINFO`).
+const IPV6_RECVPKTINFO: i32 = 49;
+/// The ancillary-message type the armed `IPV6_RECVPKTINFO` produces
+/// (`struct in6_pktinfo`; the cmsg payload is 16 address bytes followed
+/// by the interface index).
+const IPV6_PKTINFO: i32 = 50;
 
 /// `struct ipv6_mreq` (RFC 3493 §5.3).
 #[repr(C)]
@@ -768,15 +775,64 @@ extern "C" {
         addr: *const SockaddrIn6,
         addrlen: u32,
     ) -> isize;
-    #[link_name = "recvfrom"]
-    fn recvfrom6(
-        fd: i32,
-        buf: *mut core::ffi::c_void,
-        len: usize,
-        flags: i32,
-        addr: *mut SockaddrIn6,
-        addrlen: *mut u32,
-    ) -> isize;
+    fn recvmsg(fd: i32, msg: *mut Msghdr6, flags: i32) -> isize;
+}
+
+/// `struct iovec` for the recvmsg call.
+#[repr(C)]
+struct Iovec {
+    iov_base: *mut u8,
+    iov_len: usize,
+}
+
+/// `struct msghdr` (recvmsg(2)).
+#[repr(C)]
+struct Msghdr6 {
+    msg_name: *mut core::ffi::c_void,
+    msg_namelen: u32,
+    msg_iov: *mut Iovec,
+    msg_iovlen: usize,
+    msg_control: *mut core::ffi::c_void,
+    msg_controllen: usize,
+    msg_flags: i32,
+}
+
+/// `struct cmsghdr` — the header of one ancillary-data message.
+#[repr(C)]
+struct Cmsghdr6 {
+    cmsg_len: usize,
+    cmsg_level: i32,
+    cmsg_type: i32,
+}
+
+/// Walk the ancillary-data chain for the `IPV6_PKTINFO` message and
+/// return the datagram's destination address. Returns `None` when no
+/// such message is present — a kernel that ignores the armed
+/// `IPV6_RECVPKTINFO` option — leaving the verdict to the caller.
+fn parse_dst_cmsg(control: &[u8]) -> Option<Ipv6Addr> {
+    const CMSGHDR_LEN: usize = core::mem::size_of::<Cmsghdr6>();
+    let mut off = 0usize;
+    while off + CMSGHDR_LEN <= control.len() {
+        let len = usize::from_ne_bytes(control[off..off + 8].try_into().ok()?);
+        let level = i32::from_ne_bytes(control[off + 8..off + 12].try_into().ok()?);
+        let ctype = i32::from_ne_bytes(control[off + 12..off + 16].try_into().ok()?);
+        if len < CMSGHDR_LEN || len > control.len() - off {
+            return None; // a corrupt chain stops the walk
+        }
+        if level == IPPROTO_IPV6 && ctype == IPV6_PKTINFO {
+            // `struct in6_pktinfo`: the 16-byte address first, then the
+            // interface index. 16 bytes are enough for the address.
+            let data = &control[off + CMSGHDR_LEN..len];
+            if data.len() >= 16 {
+                let mut addr = [0u8; 16];
+                addr.copy_from_slice(&data[..16]);
+                return Some(Ipv6Addr::from(addr));
+            }
+            return None;
+        }
+        off += (len + 7) & !7; // CMSG_NXTHDR alignment
+    }
+    None
 }
 
 /// One raw OSPFv3 socket bound to a single interface. OSPFv3 packets
@@ -832,6 +888,13 @@ impl OspfV6Transport {
             IPV6_MULTICAST_LOOP,
             if multicast_loop { 1 } else { 0 },
         )?;
+        // RFC 5340 §A.4.3.3: the packet checksum folds in the IPv6
+        // pseudo-header, and the destination half of it is only
+        // observable through the kernel's ancillary data. Arm
+        // `IPV6_RECVPKTINFO` so `recv_from` can report the address the
+        // datagram actually carried — the receive-side checksum gate
+        // (FRR's `ospf6_recvmsg` shape) needs it.
+        transport.set_sockopt_i32(IPPROTO_IPV6, IPV6_RECVPKTINFO, 1)?;
         for group in [ALL_SPF_ROUTERS_V6, ALL_D_ROUTERS_V6] {
             let mreq = Ipv6Mreq {
                 ipv6mr_multiaddr: group,
@@ -922,36 +985,48 @@ impl OspfV6Transport {
     /// (non-blocking mode). Returns the source address — a link-local
     /// for every peer packet, RFC 5340 §4.2.2 requires it — which the
     /// daemon records as the neighbor's link-local for unicast egress
-    /// and next-hop bookkeeping.
+    /// and next-hop bookkeeping, plus the destination address the
+    /// kernel reported for the datagram (`IPV6_PKTINFO` ancillary
+    /// data, armed at [`bind`](Self::bind); the destination of the
+    /// IPv6 pseudo-header, which the RFC 5340 §A.4.3.3 checksum
+    /// verification needs). `None` for the destination means the
+    /// kernel attached no `IPV6_PKTINFO` message — the caller cannot
+    /// verify the checksum and falls back to the remaining checks.
     pub fn recv_from(
         &self,
         buf: &mut [u8],
-    ) -> Result<Option<(usize, Ipv6Addr)>, OspfTransportError> {
+    ) -> Result<Option<(usize, Ipv6Addr, Option<Ipv6Addr>)>, OspfTransportError> {
         let mut src = SockaddrIn6::new([0; 16], 0);
-        let mut srclen = std::mem::size_of::<SockaddrIn6>() as u32;
-        // SAFETY: buf and src outlive the call; both are plain memory.
-        let n = unsafe {
-            recvfrom6(
-                self.fd,
-                buf.as_mut_ptr() as *mut core::ffi::c_void,
-                buf.len(),
-                0,
-                &mut src,
-                &mut srclen,
-            )
+        let mut control = [0u8; 128];
+        let mut iov = Iovec {
+            iov_base: buf.as_mut_ptr(),
+            iov_len: buf.len(),
         };
+        let mut msg = Msghdr6 {
+            msg_name: (&mut src as *mut SockaddrIn6).cast(),
+            msg_namelen: std::mem::size_of::<SockaddrIn6>() as u32,
+            msg_iov: &mut iov,
+            msg_iovlen: 1,
+            msg_control: control.as_mut_ptr().cast(),
+            msg_controllen: control.len(),
+            msg_flags: 0,
+        };
+        // SAFETY: buf, src and control outlive the call; all are
+        // plain memory the kernel writes through the msghdr.
+        let n = unsafe { recvmsg(self.fd, &mut msg, 0) };
         if n < 0 {
             let e = errno();
             return if e == EAGAIN {
                 Ok(None) // nothing pending
             } else {
                 Err(OspfTransportError::Os {
-                    context: "recvfrom6",
+                    context: "recvmsg6",
                     errno: e,
                 })
             };
         }
-        Ok(Some((n as usize, Ipv6Addr::from(src.sin6_addr))))
+        let dst = parse_dst_cmsg(&control[..msg.msg_controllen]);
+        Ok(Some((n as usize, Ipv6Addr::from(src.sin6_addr), dst)))
     }
 
     /// Multicast `bytes` to AllSPFRouters (ff02::5) on the bound

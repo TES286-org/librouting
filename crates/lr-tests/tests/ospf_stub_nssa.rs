@@ -35,7 +35,7 @@ fn router_lsa(rid: u32, flags: u8, links: Vec<(u32, u32, u8, u16)>) -> Lsa {
         body.push(0); // tos
         body.extend_from_slice(&metric.to_be_bytes());
     }
-    Lsa {
+    let mut lsa = Lsa {
         header: LsaHeader {
             ls_age: 0,
             options: 0x02,
@@ -47,7 +47,9 @@ fn router_lsa(rid: u32, flags: u8, links: Vec<(u32, u32, u8, u16)>) -> Lsa {
             length: (LsaHeader::LEN + body.len()) as u16,
         },
         body,
-    }
+    };
+    lsa.finalize();
+    lsa
 }
 
 /// Encode one LS-Update carrying `lsas` as if sent by `sender` in `area`.

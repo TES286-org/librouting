@@ -132,6 +132,35 @@ pinned against both the constants and the registry values.
   contract; the LDP reload grows a regression test for the
   unstamped-`.lr` shape.
 
+### Fixed — the OSPF receive path validates its checksums (issue #101)
+
+Three reception-side integrity gates that the wire forms imply but
+the code never held:
+
+- The received-LSA Fletcher checksum is verified before anything
+  else (RFC 2328 §13 step 1): a corrupted LSA in an LS-Update is
+  discarded without an ack, does not satisfy the request queue, and
+  surfaces a `Log` action — previously it installed, flooded and
+  took part in SPF like any valid instance, on v2 and v3 alike.
+- The OSPFv3 daemon verifies the IPv6 upper-layer checksum against
+  the observed pseudo-header (RFC 5340 §A.4.3.3, FRR ospf6d
+  parity — the verifying decoder existed but had no production
+  caller). The v6 transport arms `IPV6_RECVPKTINFO` and reports the
+  datagram's destination beside the source; an authenticated packet
+  (RFC 7166 §4.2) carries checksum 0 and keeps the digest as its
+  integrity. The drop is named in the once-per-minute warning like
+  every other receive gate.
+- A packet declaring an authentication type the interface did not
+  configure is discarded (RFC 2328 §D.5, BIRD parity). Under
+  NullAuth an AuType-2 declaration used to skip both the auth check
+  and the checksum gate's crypto exemption — the one receive path
+  with neither a verified checksum nor a verified digest.
+
+The new `ospf6_checksum_drop.sh` lab drives the v3 gate from a raw
+socket: a checksum-corrupted Hello is dropped and named, the
+parameter-identical Hello with a correct checksum forms the
+neighbour.
+
 ### Fixed — the OSPF neighbour view names the peer the Hello named
 (issue #101)
 

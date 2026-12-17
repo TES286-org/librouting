@@ -567,15 +567,39 @@ impl DbExchange {
     /// larger than one page (an oversized or fed-through LSU) leaves
     /// as several acks, never one that RFC 5340 §A.1 would drop whole
     /// on the v3 wire.
+    ///
+    /// §13 step (1) runs first: an LSA whose Fletcher checksum does
+    /// not verify is discarded before anything else — it is not
+    /// acked, it does not satisfy the request queue, and the caller
+    /// never sees it. Discarding without acking is the RFC's own
+    /// shape (a corrupted instance cannot be acknowledged, so the
+    /// sender's retransmit ladder runs and eventually resets the
+    /// adjacency); each drop surfaces as a `Log` action so the
+    /// embedder can count it.
     pub fn on_ls_update(&mut self, lsas: &[Lsa], neighbor: &mut OspfNeighbor) -> ExchangeStep {
-        let mut step = ExchangeStep {
-            lsas: lsas.to_vec(),
-            ..ExchangeStep::default()
-        };
+        let mut step = ExchangeStep::default();
+        let mut valid = Vec::with_capacity(lsas.len());
+        for lsa in lsas {
+            if !lsa.checksum_ok() {
+                step.actions
+                    .push(Action::EmitEvent(lr_core::event::Event::Log(format!(
+                        "OSPF LSA type {} id {:#010x} adv {:#010x} seq {:#010x} discarded: \
+                         LS checksum invalid (RFC 2328 §13(1))",
+                        lsa.header.ls_type,
+                        lsa.header.link_state_id,
+                        lsa.header.advertising_router,
+                        lsa.header.ls_sequence_number
+                    ))));
+                continue;
+            }
+            valid.push(lsa.clone());
+        }
+        let lsas = &valid;
         if self.phase == Phase::ExStart {
             // Not yet exchanging: still ack (harmless) and hand the
             // LSAs over — early flooding data is legal to process.
             self.push_paged_acks(lsas.iter().map(|l| l.header).collect(), &mut step);
+            step.lsas = valid;
             return step;
         }
         let mut satisfied = false;
@@ -618,6 +642,7 @@ impl DbExchange {
             self.last_lsr = Some(body.clone());
             step.outbound.push(self.ls_request_packet(body));
         }
+        step.lsas = valid;
         step
     }
 

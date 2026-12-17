@@ -134,6 +134,12 @@ use crate::daemon_ospf::{
     GRACE_FLOOD_REPEATS, GRACE_PUMP_SLICE_MS,
 };
 
+/// The v3 daemon's own drop reason on the shared [`DropWarnGate`]:
+/// a packet whose RFC 5340 §A.4.3.3 checksum did not verify. The
+/// numbers live in the v2 daemon's gate namespace (0 auth, 1 hello,
+/// 2 source); this one is v3-only and uses the v3-local slot.
+const DROP_WARN_CHECKSUM: u8 = 3;
+
 /// Delay before an adjacency-driven Router-LSA re-origination:
 /// receivers throttle new LSA instances by MinLSArrival (RFC 2328
 /// §14, 1 s) — mirrored from the v2 daemon.
@@ -2599,21 +2605,22 @@ impl Ospf3Daemon {
 
     /// Receive every pending datagram and feed it into the matching
     /// neighbor session, creating sessions for unknown routers. v6 raw
-    /// sockets deliver the OSPF packet without the IPv6 header, and
-    /// receive-side checksum verification is skipped (FRR ospf6d
-    /// parity — the RFC 5340 §4.2.2 checks the daemon enforces are
-    /// version, area and source identity). When RFC 7166
-    /// authentication is configured, the trailer is verified before
-    /// any further processing (Hello tracking or router feed_input);
-    /// a packet whose trailer is missing, malformed, fails the MAC
-    /// check or fails the anti-replay check is dropped at the
-    /// receive boundary (RFC 7166 §4.6).
+    /// sockets deliver the OSPF packet without the IPv6 header. The
+    /// receive boundary holds three integrity gates before any
+    /// protocol processing (Hello tracking, router feed_input):
+    /// RFC 7166 authentication (when configured, the trailer is
+    /// verified first — §4.5), the RFC 5340 §A.4.3.3 IPv6
+    /// upper-layer checksum against the pseudo-header the kernel
+    /// observed, and the per-interface Hello interval agreement
+    /// (Appendix C.3). A packet failing a gate is dropped with the
+    /// once-per-minute warning so the operator can correlate a
+    /// misconfigured or corrupting peer with the silent adjacency.
     fn pump_inbound(&mut self, recv_buf: &mut [u8], now_ms: u64) {
         let mut datagrams: Vec<(u32, u32, Vec<u8>, Ipv6Addr)> = Vec::new();
         for iface in &mut self.interfaces {
             loop {
                 match iface.transport.recv_from(recv_buf) {
-                    Ok(Some((n, src))) => {
+                    Ok(Some((n, src, dst))) => {
                         let ospf = &recv_buf[..n];
                         if ospf.len() < lr_ospf::packet::OspfHeader::LEN_V3 {
                             continue;
@@ -2669,6 +2676,46 @@ impl Ospf3Daemon {
                             }
                             continue;
                         };
+                        // RFC 5340 §A.4.3.3 (carried from RFC 2328
+                        // §8.2): the OSPFv3 checksum is the standard
+                        // IPv6 upper-layer checksum over the
+                        // pseudo-header the kernel observed (source
+                        // from the datagram, destination from the
+                        // IPV6_PKTINFO report the transport arms).
+                        // FRR ospf6d holds the same gate
+                        // (`ospf6_packet_checksum`, with a zlog_warn
+                        // per failed packet); an authenticated packet
+                        // carries checksum 0 (RFC 7166 §4.2 — the
+                        // digest carries its integrity) and skips
+                        // the check. A datagram without a reported
+                        // destination cannot be verified and keeps
+                        // the remaining receive gates only (the same
+                        // degradation the LDP hop-limit check takes).
+                        // The drop log follows the auth-gate pattern:
+                        // once per peer per minute, with the
+                        // per-packet view on LR_OSPF_DEBUG.
+                        if !v3_packet_checksum_gate_ok(&self.auth, authed, src, dst) {
+                            let peer_rid =
+                                u32::from_be_bytes([authed[4], authed[5], authed[6], authed[7]]);
+                            if self.drop_warn_gate.should_warn(
+                                (iface.interface_id, peer_rid, DROP_WARN_CHECKSUM),
+                                now_ms,
+                            ) {
+                                log_warn!(
+                                    Component::Ospfv3,
+                                    "ospf3 checksum: dropping packet from {src} on {} \
+                                     (RFC 5340 §A.4.3.3 verify failed)",
+                                    iface.name
+                                );
+                            } else if ospf_debug_enabled() {
+                                log_debug!(
+                                    Component::Ospfv3,
+                                    "ospf3 checksum drop from {src} on {}",
+                                    iface.name
+                                );
+                            }
+                            continue;
+                        }
                         if authed.get(1).copied() == Some(OspfPacketType::Hello as u8)
                             && authed.len() >= 12
                         {
@@ -4516,6 +4563,43 @@ fn fmt_rid(rid: u32) -> String {
 fn v3_hello_intervals_match(body: &HelloBody, hello_interval: u16, dead_interval: u32) -> bool {
     body.hello_interval == hello_interval
         && body.dead_interval == dead_interval.min(u32::from(u16::MAX))
+}
+
+/// RFC 5340 §A.4.3.3 receive-side checksum gate: verify the IPv6
+/// upper-layer checksum of a received packet against the
+/// pseudo-header observed on the wire — the source the datagram
+/// arrived from plus the destination the kernel's `IPV6_PKTINFO`
+/// ancillary data reported.
+///
+/// An authenticated packet (RFC 7166) carries checksum 0 by §4.2 — the
+/// MAC carries its integrity — and passes without a checksum check
+/// (FRR ospf6d gates the same way, `oi->at_data.flags == 0`). A
+/// `None` destination (a transport that reported no `IPV6_PKTINFO`)
+/// cannot be verified: the packet keeps the remaining receive gates
+/// only, the same degradation the LDP hop-limit check takes on
+/// platforms where the kernel reports no hop limit. The checksum
+/// covers the OSPF length the header declares (`pkt[..ospf_len]`,
+/// trailer excluded), matching the codec's framing rule.
+fn v3_packet_checksum_gate_ok(
+    auth: &OspfV3AuthState,
+    pkt: &[u8],
+    src: Ipv6Addr,
+    dst: Option<Ipv6Addr>,
+) -> bool {
+    if !matches!(auth, OspfV3AuthState::None) {
+        return true;
+    }
+    let Some(dst) = dst else {
+        return true;
+    };
+    if pkt.len() < lr_ospf::packet::OspfHeader::LEN_V3 {
+        return false;
+    }
+    let ospf_len = u16::from_be_bytes([pkt[2], pkt[3]]) as usize;
+    if ospf_len < lr_ospf::packet::OspfHeader::LEN_V3 || ospf_len > pkt.len() {
+        return false;
+    }
+    lr_ospf::origination::v3_packet_checksum_ok(&pkt[..ospf_len], &src.octets(), &dst.octets())
 }
 
 // ---------------------------------------------------------------------------
