@@ -153,4 +153,13 @@ pub enum OspfNeighborResetKind {
     /// peer is reset; the offending LSA is dropped from the LSDB
     /// and the adjacency re-floods from `ExStart`.
     BadLsa = 2,
+    /// RFC 2328 §10.2 — `1-WayReceived`: a Hello arrived whose
+    /// neighbour list omits us, so the neighbour no longer reports
+    /// two-way communication. Every state from 2-Way up demotes to
+    /// `Init`; the exchange driver and the retransmission list are
+    /// cleared, and the adjacency re-forms through a fresh exchange
+    /// once the peer lists us again. The neighbour stays alive
+    /// (its Hellos still arrive), which is what separates this
+    /// from `Kill`.
+    OneWay = 3,
 }

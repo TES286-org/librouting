@@ -51,6 +51,14 @@ impl fmt::Display for NeighborState {
 pub enum NeighborEvent {
     /// Received a Hello that lists us as seen.
     HelloSeen { dr: u32, bdr: u32, priority: u8 },
+    /// Received a Hello that does NOT list us as seen (RFC 2328
+    /// §10.2 `1-WayReceived` — the neighbour no longer reports
+    /// two-way communication). A neighbour at 2-Way or greater
+    /// demotes to Init; the adjacency restarts from a fresh
+    /// exchange when bidirectionality returns. In Init and Down
+    /// the event is a no-op (the neighbour never had, or has
+    /// already lost, two-way state).
+    OneWay,
     /// Adjacency should start (decided we are DR/BDR or we're on a P2P link).
     AdjOk { proceed: bool },
     /// DD exchange negotiation done.
@@ -116,6 +124,36 @@ impl StateMachine for OspfNeighbor {
                 // Peer has seen us; transition to 2-Way.
                 NeighborState::TwoWay
             }
+            // RFC 2328 §10.2 `1-WayReceived` — the neighbour's
+            // Hellos no longer list us, so the two-way
+            // communication the adjacency was built on is gone.
+            // Every state from 2-Way up demotes to Init (Fig. 10);
+            // the exchange driver and the retransmission list are
+            // cleared by the caller (the FSM cannot reach them).
+            // The structured `OspfNeighborReset` lets the router
+            // record the RFC 2328 cause on the operator-visible
+            // `show sessions` surface, the same way Kill /
+            // SeqMismatch / BadLsa do.
+            (
+                NeighborState::TwoWay
+                | NeighborState::ExStart
+                | NeighborState::Exchange
+                | NeighborState::Loading
+                | NeighborState::Full,
+                NeighborEvent::OneWay,
+            ) => {
+                actions.push(Action::EmitEvent(
+                    lr_core::event::Event::OspfNeighborReset {
+                        router_id: self.router_id.as_u32(),
+                        kind: lr_core::event::OspfNeighborResetKind::OneWay,
+                    },
+                ));
+                NeighborState::Init
+            }
+            // Init + `1-WayReceived` keeps Init (RFC 2328 §10.2:
+            // no state change); Down never has the event driven
+            // against it. The catch-all below returns the state
+            // unchanged for both.
             (NeighborState::TwoWay, NeighborEvent::AdjOk { proceed: true }) => {
                 NeighborState::ExStart
             }
@@ -363,6 +401,118 @@ mod tests {
             kind,
             OspfNeighborResetKind::BadLsa,
             "BadLsa maps to the BadLsa variant (distinct from SeqMismatch)"
+        );
+    }
+
+    /// RFC 2328 §10.2 `1-WayReceived` — a Hello whose neighbour list
+    /// omits us. Every state from 2-Way up demotes to Init (Fig. 10)
+    /// and the FSM surfaces `OspfNeighborResetKind::OneWay` so the
+    /// router records the RFC 2328 cause on `show sessions`. The
+    /// exchange lists themselves live in the driver (`DbExchange` +
+    /// the session's retransmission list) and are cleared there —
+    /// the FSM cannot reach them.
+    #[test]
+    fn one_way_demotes_two_way_or_greater_to_init() {
+        use lr_core::event::{Event, OspfNeighborResetKind};
+        use lr_core::fsm::Action;
+
+        fn drive_to(state: NeighborState) -> OspfNeighbor {
+            let mut n = OspfNeighbor::new(RouterId::from_u32(0x0A000005));
+            n.step(NeighborEvent::HelloSeen {
+                dr: 0,
+                bdr: 0,
+                priority: 1,
+            });
+            n.step(NeighborEvent::HelloSeen {
+                dr: 0,
+                bdr: 0,
+                priority: 1,
+            });
+            assert_eq!(n.state, NeighborState::TwoWay);
+            if state == NeighborState::TwoWay {
+                return n;
+            }
+            n.step(NeighborEvent::AdjOk { proceed: true });
+            assert_eq!(n.state, NeighborState::ExStart);
+            if state == NeighborState::ExStart {
+                return n;
+            }
+            n.step(NeighborEvent::NegotiationDone);
+            assert_eq!(n.state, NeighborState::Exchange);
+            if state == NeighborState::Exchange {
+                return n;
+            }
+            n.step(NeighborEvent::ExchangeDone);
+            assert_eq!(n.state, NeighborState::Loading);
+            if state == NeighborState::Loading {
+                return n;
+            }
+            n.step(NeighborEvent::LsaUpdateArrived);
+            assert_eq!(n.state, NeighborState::Full);
+            n
+        }
+
+        for from in [
+            NeighborState::TwoWay,
+            NeighborState::ExStart,
+            NeighborState::Exchange,
+            NeighborState::Loading,
+            NeighborState::Full,
+        ] {
+            let mut n = drive_to(from);
+            let actions = n.step(NeighborEvent::OneWay);
+            assert_eq!(
+                n.state,
+                NeighborState::Init,
+                "{from} demotes to Init on 1-WayReceived"
+            );
+            let reset = actions.iter().find_map(|a| match a {
+                Action::EmitEvent(Event::OspfNeighborReset { router_id, kind }) => {
+                    Some((*router_id, *kind))
+                }
+                _ => None,
+            });
+            let (router_id, kind) = reset.expect("1-WayReceived emits an OspfNeighborReset event");
+            assert_eq!(router_id, 0x0A000005);
+            assert_eq!(
+                kind,
+                OspfNeighborResetKind::OneWay,
+                "{from} maps to the OneWay variant"
+            );
+            // The demotion is observable: the state change surfaces
+            // as a PeerStateChange so the embedder's session status
+            // drops with it.
+            assert!(
+                actions
+                    .iter()
+                    .any(|a| matches!(a, Action::EmitEvent(Event::PeerStateChange { .. }))),
+                "{from} surfaces the Init demotion as a PeerStateChange"
+            );
+        }
+    }
+
+    /// RFC 2328 §10.2: `1-WayReceived` in Init is a no state change —
+    /// the neighbour never reached two-way communication, so there is
+    /// nothing to demote. No reset event fires (an Init neighbour has
+    /// no adjacency to report losing).
+    #[test]
+    fn one_way_in_init_is_a_no_op() {
+        use lr_core::event::Event;
+        use lr_core::fsm::Action;
+        let mut n = OspfNeighbor::new(RouterId::from_u32(0x0A000006));
+        n.step(NeighborEvent::HelloSeen {
+            dr: 0,
+            bdr: 0,
+            priority: 1,
+        });
+        assert_eq!(n.state, NeighborState::Init);
+        let actions = n.step(NeighborEvent::OneWay);
+        assert_eq!(n.state, NeighborState::Init);
+        assert!(
+            actions
+                .iter()
+                .all(|a| !matches!(a, Action::EmitEvent(Event::OspfNeighborReset { .. }))),
+            "Init + 1-WayReceived emits no reset event"
         );
     }
 

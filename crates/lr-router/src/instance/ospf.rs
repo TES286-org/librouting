@@ -713,6 +713,39 @@ impl OspfRuntime {
                 // session restarted with a new ID (the FSM restarts
                 // through the inactivity path either way).
                 self.neighbor.router_id = RouterId::from_u32(pkt.header.router_id);
+
+                // RFC 2328 §10.5: a Hello whose neighbour list omits us
+                // fires `1-WayReceived` and the processing of the
+                // packet stops. §10.2: a neighbour at 2-Way or
+                // greater demotes to Init, and the link state
+                // retransmission list, the database summary list
+                // and the link state request list are cleared. The
+                // demotion used to be swallowed here — the session
+                // kept the stale 2-Way-or-greater state forever
+                // while the peer silently dropped us from its
+                // Hellos, so a one-way-link failure left the
+                // adjacency (and every LSA derived from it)
+                // believing a neighbour that had long demoted us.
+                if !h.neighbors.contains(&self.router_id)
+                    && self.neighbor.state >= NeighborState::TwoWay
+                {
+                    let mut step = OspfStep::default();
+                    step.actions
+                        .extend(self.neighbor.step(NeighborEvent::OneWay));
+                    // The exchange driver owns the database summary
+                    // cursor and the link state request queue; `abandon`
+                    // clears them and drops the started flag, so a later
+                    // 2-Way → ExStart transition emits a fresh initial
+                    // DBD (§10.3) instead of resuming the abandoned
+                    // exchange.
+                    self.exchange.abandon();
+                    // The retransmission list is the session's — the
+                    // FSM cannot reach it, so the driver clears it here
+                    // (§10.2 `1-WayReceived` action).
+                    self.retransmit.clear();
+                    return step;
+                }
+
                 // If our router-id appears in the neighbor list, the remote
                 // side has seen us → 2-Way eligibility.
                 let seen_us = h.neighbors.contains(&self.router_id);
@@ -723,7 +756,9 @@ impl OspfRuntime {
                         priority: h.priority,
                     }
                 } else {
-                    // Hello without us in it — just refresh timers.
+                    // Init + Hello that omits us: §10.2 keeps Init
+                    // (no state change, no lists to clear — the
+                    // exchange has not started at Init).
                     return OspfStep::default();
                 };
                 let mut step = OspfStep::default();

@@ -840,6 +840,115 @@ fn ospf_seq_mismatch_records_dedicated_session_error_kind() {
     );
 }
 
+/// RFC 2328 §10.2 / §10.5 — a Hello whose neighbour list omits us
+/// fires `1-WayReceived` and stops the packet's processing; a
+/// neighbour at 2-Way or greater demotes to Init and the exchange
+/// lists clear. The session driver used to swallow the demotion —
+/// the FSM kept the stale state forever, so a peer that silently
+/// dropped us from its Hellos left a Full adjacency (and every LSA
+/// derived from it) standing on a one-way link.
+///
+/// The demotion must surface as the dedicated
+/// `SessionErrorKind::OspfOneWay`, and the abandoned exchange must
+/// restart from scratch: a later Hello that lists us again drives
+/// the FSM back through 2-Way → ExStart and emits a fresh initial
+/// DBD (the `started` flag was dropped with the demotion), instead
+/// of resuming the pre-demotion conversation mid-flight.
+#[test]
+fn ospf_one_way_hello_demotes_the_adjacency_and_restarts_the_exchange() {
+    use crate::session::SessionErrorKind;
+    let mut r = DefaultRouter::new();
+    let our_rid: u32 = 0x0A000003;
+    let peer_rid: u32 = 0x0A000004; // higher router-id → peer is master
+    let h = r
+        .add_session(SessionConfig::ospfv2(RouterId::from_u32(our_rid), 0))
+        .unwrap();
+
+    // 1. Hello listing us: the FSM leaves Down for Init (the
+    //    2-Way transition needs the Hello's seen-list; the DBD in
+    //    step 2 carries it further).
+    r.feed_input(h, &ospf_hello_bytes(peer_rid, 0, vec![our_rid]))
+        .unwrap();
+    let _ = r.drain_output(h);
+    let _ = r.poll_events();
+    let summary = r
+        .session_summaries()
+        .into_iter()
+        .find(|s| s.handle == h)
+        .expect("session exists");
+    assert_eq!(summary.state, "Init");
+
+    // 2. The peer's initial DBD — the local side becomes slave and
+    //    the exchange reaches its conversation phase (`started`
+    //    latches: a plain Hello no longer re-emits the initial DBD).
+    let peer_init_seq: u32 = 0x2000_0000;
+    r.feed_input(
+        h,
+        &ospf_dbd_bytes(
+            peer_rid,
+            0,
+            lr_ospf::exchange::DD_I | lr_ospf::exchange::DD_M | lr_ospf::exchange::DD_MS,
+            peer_init_seq,
+            Vec::new(),
+        ),
+    )
+    .unwrap();
+    let _ = r.drain_output(h);
+    let _ = r.poll_events();
+    let summary = r
+        .session_summaries()
+        .into_iter()
+        .find(|s| s.handle == h)
+        .expect("session exists");
+    assert_eq!(summary.state, "Exchange");
+    assert_eq!(
+        summary.stats.last_error,
+        SessionErrorKind::None,
+        "the healthy exchange records no error yet"
+    );
+
+    // 3. A Hello that does NOT list us: `1-WayReceived`. The FSM
+    //    demotes Exchange → Init, the router records the dedicated
+    //    `OspfOneWay` cause, and the exchange lists clear.
+    r.feed_input(h, &ospf_hello_bytes(peer_rid, 0, vec![0x0B000009]))
+        .unwrap();
+    let _ = r.drain_output(h);
+    let _ = r.poll_events();
+    let summary = r
+        .session_summaries()
+        .into_iter()
+        .find(|s| s.handle == h)
+        .expect("session exists");
+    assert_eq!(summary.state, "Init");
+    assert_eq!(
+        summary.stats.last_error,
+        SessionErrorKind::OspfOneWay,
+        "the 1-WayReceived demotion must surface as the dedicated \
+         OspfOneWay (not the generic Other)"
+    );
+
+    // 4. A Hello that lists us again → 2-Way → ExStart, and the
+    //    driver emits a fresh initial DBD: the demotion abandoned
+    //    the exchange, so the new adjacency starts a new negotiation
+    //    rather than resuming the old one mid-flight. The v2 wire
+    //    form leads with version=2, type=2 (Database Description).
+    r.feed_input(h, &ospf_hello_bytes(peer_rid, 0, vec![our_rid]))
+        .unwrap();
+    let out = r.drain_output(h);
+    let _ = r.poll_events();
+    let summary = r
+        .session_summaries()
+        .into_iter()
+        .find(|s| s.handle == h)
+        .expect("session exists");
+    assert_eq!(summary.state, "ExStart");
+    assert!(
+        out.len() >= 2 && out[0] == 2 && out[1] == 2,
+        "the re-opened adjacency emits a fresh initial DBD \
+         (version 2, packet type 2), got output: {out:?}"
+    );
+}
+
 /// RFC 2328 §10.6 / §10.1 — an OSPF neighbour killed by an
 /// unrecoverable mismatch (Hello parameter mismatch, inactivity
 /// timer expiry, manual reset) is the OSPF equivalent of BGP's
