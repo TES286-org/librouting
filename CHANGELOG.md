@@ -91,7 +91,6 @@ Three changes to where the checks run:
   user namespaces unavailable" instead of running. The job turns the
   knob off on the disposable runner; where the knob does not exist
   the labs keep their graceful-skip paths.
-origin/main
 
 ### Fixed — FFI ownership holds on the refusal paths (issue #101)
 
