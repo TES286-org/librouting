@@ -6359,6 +6359,9 @@ impl RouterInstance for DefaultRouter {
                                             lr_core::event::OspfNeighborResetKind::BadLsa => {
                                                 SessionErrorKind::OspfBadLsa
                                             }
+                                            lr_core::event::OspfNeighborResetKind::OneWay => {
+                                                SessionErrorKind::OspfOneWay
+                                            }
                                             // `OspfNeighborResetKind` is
                                             // `#[non_exhaustive]` so future
                                             // variants (e.g. OSPFv3-specific

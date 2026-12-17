@@ -1960,3 +1960,156 @@ fn drop_warn_gate_caps_its_memory_under_spoofed_ids() {
     );
     assert!(gate.should_warn((1, 0, DROP_WARN_AUTH), 60_000), "re-arms");
 }
+
+// ---------------------------------------------------------------------
+// Adjacency latching — pump_adjacency's down-edge. The v2 driver
+// latched the up-edge only: once a neighbour reached Full, the
+// daemon's `established` flag was never cleared, so every consumer
+// downstream (the Router-LSA's p2p links, the Network-LSA's attached
+// routers, the SR Extended-Link TLV and the graceful-restart helper
+// decision) kept reading a stale Full after the session demoted. The
+// v3 driver (`daemon_ospf3.rs::pump_adjacency`) has always demoted;
+// this pins the v2 mirror.
+
+/// A neighbour whose session no longer reports established loses the
+/// daemon-side `established` latch, and the area is scheduled for a
+/// Router-LSA re-origination (the p2p link must leave the LSA).
+#[test]
+fn pump_adjacency_demotes_a_session_that_left_full() {
+    let mut daemon = gr_status_test_daemon(BTreeMap::new(), BTreeMap::new());
+    // A real session handle so the summary lookup matches: the
+    // session sits in Down (never driven), which is exactly the
+    // "no longer established" half of the demotion.
+    let h = {
+        let mut router = daemon.router.write().unwrap();
+        router
+            .add_session(lr_router::session::SessionConfig::ospfv2(
+                RouterId::from_u32(0),
+                0,
+            ))
+            .unwrap()
+    };
+    daemon.neighbors = BTreeMap::from([(
+        (0u32, 0x0a00_0001u32),
+        Neighbor {
+            handle: h,
+            ifindex: 1,
+            established: true,
+            helper: lr_ospf::gr::HelperEntry::default(),
+        },
+    )]);
+    assert!(
+        daemon.neighbors.get(&(0, 0x0a00_0001)).unwrap().established,
+        "precondition: the neighbour is latched Full"
+    );
+    assert!(daemon.pending_reorig.is_empty());
+
+    daemon.pump_adjacency(1_000);
+
+    assert!(
+        !daemon.neighbors.get(&(0, 0x0a00_0001)).unwrap().established,
+        "a session that left Full clears the latch"
+    );
+    assert!(
+        daemon.pending_reorig.contains_key(&0),
+        "the Router-LSA re-origination is scheduled so the p2p link \
+         leaves the area's LSA"
+    );
+
+    // The second pump is stable: no oscillation, no re-scheduling.
+    daemon.pump_adjacency(2_000);
+    assert_eq!(
+        daemon.pending_reorig.len(),
+        1,
+        "the demoted neighbour does not re-schedule endlessly"
+    );
+}
+
+/// The up-edge itself (the 2-Way handshake, the DBD exchange, the
+/// route table) is exercised end-to-end against BIRD and FRR in
+/// `tests/interop/`. What this test pins is the guard rail around
+/// the new demotion arm: a session that never reached Full neither
+/// latches `established` nor schedules a re-origination — a naive
+/// demotion implementation that scheduled unconditionally would
+/// churn the Router-LSA for every not-yet-adjacent neighbour.
+#[test]
+fn pump_adjacency_leaves_a_down_session_unlatched() {
+    let mut daemon = gr_status_test_daemon(BTreeMap::new(), BTreeMap::new());
+    let h = {
+        let mut router = daemon.router.write().unwrap();
+        router
+            .add_session(lr_router::session::SessionConfig::ospfv2(
+                RouterId::from_u32(0x0a00_0001),
+                0,
+            ))
+            .unwrap()
+    };
+    daemon.neighbors = BTreeMap::from([(
+        (0u32, 0x0a00_0002u32),
+        Neighbor {
+            handle: h,
+            ifindex: 1,
+            established: false,
+            helper: lr_ospf::gr::HelperEntry::default(),
+        },
+    )]);
+    assert!(daemon.pending_reorig.is_empty());
+
+    daemon.pump_adjacency(1_000);
+
+    // The session is Down (never driven), so the latch must stay
+    // off — the pump schedules nothing for a neighbour that never
+    // reached Full.
+    assert!(
+        !daemon.neighbors.get(&(0, 0x0a00_0002)).unwrap().established,
+        "a Down session does not latch Full"
+    );
+    assert!(
+        daemon.pending_reorig.is_empty(),
+        "a neighbour that never reached Full schedules no re-origination"
+    );
+}
+
+// ---------------------------------------------------------------------
+// RFC 2328 §8.2 (1) — the packet-source-on-network gate.
+
+/// The §8.2 (1) source check: a same-area packet is only accepted
+/// when its IP source falls inside one of the receiving interface's
+/// prefixes; a /32 address (unnumbered ptp) exempts the check. A
+/// multi-prefix peer (BIRD runs one OSPF instance per address) sends
+/// Hellos from *every* prefix — those from the prefixes this
+/// interface does not carry carry an empty neighbour list and must
+/// not reach the neighbour FSM as `1-WayReceived`.
+#[test]
+fn source_is_on_link_follows_the_configured_prefixes() {
+    use std::net::Ipv4Addr;
+
+    let v4 = |a: u32| Ipv4Addr::from(a);
+    let iface_addr = |addr: u32, prefix_len: u8| InterfaceV4Addr {
+        addr: Ipv4Addr::from(addr),
+        prefix_len,
+    };
+    // veth0 in the BIRD lab shape: 10.99.1.1/24 (primary) + 10.99.2.1/24.
+    let addrs = vec![iface_addr(0x0a63_0101, 24), iface_addr(0x0a63_0201, 24)];
+    // BIRD's primary instance — inside the first prefix.
+    assert!(source_is_on_link(&addrs, v4(0x0a63_0102)));
+    // Our own secondary prefix — inside the second prefix.
+    assert!(source_is_on_link(&addrs, v4(0x0a63_0202)));
+    // BIRD's *other* prefix instance (10.99.3.0/24): outside every
+    // configured prefix — its Hellos must never reach the FSM.
+    assert!(!source_is_on_link(&addrs, v4(0x0a63_0301)));
+    // A same-/24 neighbour of the third prefix — still outside.
+    assert!(!source_is_on_link(&addrs, v4(0x0a63_03ff)));
+
+    // An unnumbered point-to-point link (a /32 address): §8.2 exempts
+    // the comparison, any source is accepted.
+    let unnumbered = vec![iface_addr(0x0a00_0001, 32)];
+    assert!(source_is_on_link(&unnumbered, v4(0x0a63_0102)));
+    assert!(source_is_on_link(&unnumbered, v4(0x7f00_0001)));
+
+    // A prefix shorter than /32 still gates — only the /32
+    // (host-address / IA_HOST) exemption applies.
+    let wide = vec![iface_addr(0x0a00_0000, 8)];
+    assert!(source_is_on_link(&wide, v4(0x0aff_ffff)));
+    assert!(!source_is_on_link(&wide, v4(0x0b00_0001)));
+}

@@ -694,3 +694,37 @@ def test_ospf_locator_route_type_constants_match_c_abi():
     assert lib.LR_OSPF_LOCATOR_ROUTE_TYPE_AS_EXTERNAL_2 == 4
     assert lib.LR_OSPF_LOCATOR_ROUTE_TYPE_NSSA_1 == 5
     assert lib.LR_OSPF_LOCATOR_ROUTE_TYPE_NSSA_2 == 6
+
+
+class TestOspfNeighborStepOneWay:
+    """The neighbor FSM step surface — the OneWay demotion (RFC 2328
+    §10.2 `1-WayReceived`) is new on the C ABI, so the generated
+    method gets a runtime check: the chain Down → Init → 2-Way →
+    ExStart must demote to Init on OneWay, OneWay in Init is a
+    no-op, and Kill still returns to Down. The states carry the
+    LR_OSPF_NEIGHBOR_STATE_* wire values (1=Down, 3=Init, 4=2-Way,
+    5=ExStart)."""
+
+    def test_demotes_and_round_trips(self):
+        from librouting import generated as gen
+
+        n = gen.OspfNeighbor.new(0x0A000001)
+        assert n.state() == 1  # Down
+        n.step_hello_seen(0, 0, 1)
+        assert n.state() == 3  # Init
+        n.step_hello_seen(0, 0, 1)
+        assert n.state() == 4  # 2-Way
+        n.step_adj_ok(1)
+        assert n.state() == 5  # ExStart
+
+        # OneWay demotes ExStart → Init (RFC 2328 §10.2).
+        n.step_one_way()
+        assert n.state() == 3  # Init
+
+        # OneWay in Init is a no-op (§10.2: no state change).
+        n.step_one_way()
+        assert n.state() == 3  # Init
+
+        n.step_kill()
+        assert n.state() == 1  # Down
+        n.free()

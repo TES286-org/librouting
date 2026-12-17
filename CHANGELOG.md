@@ -49,6 +49,54 @@ the same key as `10.0.0.0/8`, while the address half of the same
 grammar (`parse_ipv4_octet`, `parse_hextet`) explicitly refuses a
 `+`. The length parser now applies the same rejection.
 
+### Fixed — an OSPF adjacency demotes on a 1-Way Hello, and the v2
+daemon's neighbour view can leave Full (issue #101)
+
+Two halves of one defect: a peer that stopped listing us in its
+Hellos kept a live adjacency standing on a one-way link, and even
+after a session left Full the v2 daemon kept every consumer reading
+a stale Full.
+
+- The neighbour FSM gained the missing RFC 2328 §10.2
+  `1-WayReceived` event (§10.5: a Hello whose neighbour list omits us
+  fires it and the processing of the packet stops). Every state from
+  2-Way up demotes to Init; the router records the dedicated
+  `SessionErrorKind::OspfOneWay` (`ospf-one-way` on `show sessions`)
+  instead of the generic `Other`. The three exchange lists clear with
+  the demotion — the exchange driver's summary cursor and request
+  queue through the new `DbExchange::abandon`, the session's
+  retransmission list — so the adjacency that re-forms once the peer
+  lists us again starts a fresh negotiation instead of resuming the
+  abandoned one mid-flight. The FFI gained
+  `lr_ospf_neighbor_step_one_way`; the C, C++, Go and Python
+  surfaces grew additively.
+- The v2 daemon's `pump_adjacency` only latched the up-edge: once a
+  neighbour reached Full the `established` flag was never cleared,
+  so the Router-LSA kept the p2p link, the Network-LSA the attached
+  router, the SR Extended-Link LSA its adjacency TLV and the
+  graceful-restart helper its grant long after the session demoted.
+  The v3 driver has always carried the down-edge; the v2 side now
+  mirrors it — a session that left Full clears the latch,
+  re-originates the area's Router-LSA and logs `left Full`.
+- The demotion exposed a missing RFC 2328 §8.2 (1) gate at the v2
+  receive boundary. A multi-prefix speaker runs one OSPF instance
+  per address (BIRD) and its other instance's Hellos — whose
+  neighbour list can never contain us — arrive on the same wire;
+  they read as a 1-Way every second and cycled the adjacency through
+  an endless Full/demote loop. The receive boundary now drops a
+  same-area packet whose IP source is outside every configured
+  prefix, the rule BIRD's `ospf_ipa_local` applies on its side; a
+  /32 address (an unnumbered point-to-point link) exempts the
+  check, as §8.2 directs for point-to-point links. The drop warns
+  once per peer per minute like the auth and Hello-mismatch gates.
+
+Each half carries its regression: the FSM arms, the session-level
+demotion with the fresh re-negotiation, the daemon down-edge and the
+source gate all have tests, and the BIRD and FRR OSPF labs pass
+end-to-end — the BIRD lab topology is exactly the multi-prefix shape
+that exposed the missing gate.
+
+
 ### Fixed — the Go and Python generated layers free what they should,
 and only that (issue #101)
 

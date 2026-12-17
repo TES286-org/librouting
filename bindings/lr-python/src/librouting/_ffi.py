@@ -5069,6 +5069,7 @@ int32_t lr_ospf_external_route_next_hop(
     uint8_t * octets_out,
     uint8_t * present_out
 );
+int32_t lr_ospf_neighbor_step_one_way(lr_ospf_neighbor_t r);
 lr_route_t lr_route_clone(lr_route_t route);
 int32_t lr_router_reset_session(lr_router_t r, uint64_t session);
 int32_t lr_router_deconfigure_session(lr_router_t r, uint64_t session);

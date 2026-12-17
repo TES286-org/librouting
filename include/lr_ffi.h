@@ -16589,6 +16589,22 @@ int32_t lr_ospf_neighbor_step_hello_seen(lr_ospf_neighbor_t r,
 int32_t lr_ospf_neighbor_step_adj_ok(lr_ospf_neighbor_t r, uint8_t proceed);
 
 /**
+ * Drive the FSM with `OneWay` (RFC 2328 §10.2 `1-WayReceived` — a
+ * Hello arrived whose neighbour list omits us). A neighbour at
+ * 2-Way or greater demotes to Init; Init and Down stay unchanged.
+ * The caller clears the exchange lists (the FSM cannot reach them
+ * — see the Rust `OspfRuntime::handle_packet` for the driver-side
+ * companion).
+ *
+ * Returns the new state as one of the `LR_OSPF_NEIGHBOR_STATE_*`
+ * constants, or 0 on a NULL handle.
+ *
+ * # Safety
+ * See [`lr_ospf_neighbor_step_hello_seen`].
+ */
+int32_t lr_ospf_neighbor_step_one_way(lr_ospf_neighbor_t r);
+
+/**
  * Drive the FSM with `Kill` (RFC 2328 §10.1 — tear down the
  * adjacency). The neighbor returns to Down.
  *

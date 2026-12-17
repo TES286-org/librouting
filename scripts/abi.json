@@ -26069,6 +26069,19 @@
       ]
     },
     {
+      "name": "lr_ospf_neighbor_step_one_way",
+      "return_type": "int32_t",
+      "params": [
+        {
+          "name": "r",
+          "type": "lr_ospf_neighbor_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        }
+      ]
+    },
+    {
       "name": "lr_ospf_neighbor_step_kill",
       "return_type": "int32_t",
       "params": [
@@ -72160,6 +72173,19 @@
           {
             "name": "proceed",
             "type": "uint8_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
+          }
+        ]
+      },
+      {
+        "name": "lr_ospf_neighbor_step_one_way",
+        "return_type": "int32_t",
+        "params": [
+          {
+            "name": "r",
+            "type": "lr_ospf_neighbor_t",
             "is_const": false,
             "is_ptr": false,
             "is_struct": false

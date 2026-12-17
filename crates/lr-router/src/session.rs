@@ -1030,6 +1030,13 @@ pub enum SessionErrorKind {
     /// the forwarding path failed, so keeping them would blackhole
     /// traffic (draft-ietf-idr-bgp-bfd-strict-mode-19 §8.7.2).
     BfdDown = 10,
+    /// OSPF `1-WayReceived` (RFC 2328 §10.2): the neighbour's Hellos
+    /// no longer list us, so the two-way communication the adjacency
+    /// was built on is gone. The neighbour FSM demotes from 2-Way or
+    /// greater to `Init` and the exchange lists are cleared; the
+    /// session stays open and the adjacency re-forms through a fresh
+    /// exchange once the peer lists us again.
+    OspfOneWay = 11,
 }
 
 impl SessionErrorKind {
@@ -1049,6 +1056,7 @@ impl SessionErrorKind {
             Self::OspfSeqMismatch => "ospf-seq-mismatch",
             Self::OspfBadLsa => "ospf-bad-lsa",
             Self::BfdDown => "bfd-down",
+            Self::OspfOneWay => "ospf-one-way",
         }
     }
 }

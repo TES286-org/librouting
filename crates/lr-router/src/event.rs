@@ -162,6 +162,7 @@ impl From<Event> for RouterEvent {
                     lr_core::event::OspfNeighborResetKind::Kill => "ospf-kill",
                     lr_core::event::OspfNeighborResetKind::SeqMismatch => "ospf-seq-mismatch",
                     lr_core::event::OspfNeighborResetKind::BadLsa => "ospf-bad-lsa",
+                    lr_core::event::OspfNeighborResetKind::OneWay => "ospf-one-way",
                     // `OspfNeighborResetKind` is `#[non_exhaustive]` so
                     // future variants (e.g. OSPFv3-specific reset causes)
                     // compile against this match without forcing a

@@ -5912,6 +5912,14 @@ func (x *OspfNeighbor) StepAdjOk(proceed uint8) (int32, error) {
 	return int32(rc), nil
 }
 
+func (x *OspfNeighbor) StepOneWay() (int32, error) {
+	rc := C.lr_ospf_neighbor_step_one_way(x.ptr)
+	if rc < 0 {
+		return 0, fmt.Errorf("lr_ospf_neighbor_step_one_way: %s", LastError())
+	}
+	return int32(rc), nil
+}
+
 func (x *OspfNeighbor) StepKill() (int32, error) {
 	rc := C.lr_ospf_neighbor_step_kill(x.ptr)
 	if rc < 0 {

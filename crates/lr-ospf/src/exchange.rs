@@ -315,6 +315,29 @@ impl DbExchange {
         self.last_dd_rx = None;
     }
 
+    /// Abandon the exchange after the adjacency demoted below ExStart
+    /// (RFC 2328 §10.2 `1-WayReceived` — the neighbour FSM dropped to
+    /// Init). Clears the database summary cursor and the link state
+    /// request queue, and drops the `started` flag so a later
+    /// 2-Way → ExStart transition emits a fresh initial DBD (§10.3)
+    /// rather than resuming the abandoned exchange. The duplicate
+    /// DBD echo state goes too — a fresh negotiation re-learns it
+    /// (§10.6). Unlike [`DbExchange::restart`]` no sequence seed is
+    /// taken: the neighbour FSM is below ExStart, so nothing echoes
+    /// until a new negotiation picks its own sequence (§10.3).
+    pub fn abandon(&mut self) {
+        self.phase = Phase::ExStart;
+        self.master_role = false;
+        self.started = false;
+        self.our_cursor = 0;
+        self.our_more = true;
+        self.their_more = true;
+        self.lsr_queue.clear();
+        self.last_lsr = None;
+        self.last_dd = None;
+        self.last_dd_rx = None;
+    }
+
     /// The initial DBD: I|M|MS set, empty, sequence chosen by us
     /// (§10.3). Idempotent per negotiation round.
     pub fn initial_db_desc(&mut self, seq: u32, now_ms: u64) -> OspfPacket {
