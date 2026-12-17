@@ -17,6 +17,84 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the LRXP replay window advances only for a verified
+record (issue #101)
+
+The exchange plane's receive path committed a record's sequence into
+the per-session replay tracker before it checked the authentication
+tag. An unauthenticated sender that echoed the OPEN nonce (the nonce
+travels in the clear inside the OPEN capability) and named a huge
+sequence number parked the window at that high-water mark, and every
+later legitimate record with a smaller sequence was dropped as stale
+for the rest of the session — no key required. The receive order is
+now nonce echo, key lookup, tag verification, sequence window
+(`docs/research/EXCHANGE-PLANE.md` §6 documents the corrected order);
+a forged record is dropped with the tag-mismatch diagnostic and never
+touches the window.
+
+### Fixed — an AS_PATH longer than the one-octet segment bound splits
+instead of wrapping (issue #101)
+
+RFC 4271 §4.3's Path Segment Length field is one octet, and both
+`AsPath` encoders wrote the member count with a bare `as u8`: a path
+with 256 or more ASes put 0 in the length byte, a malformed segment
+under RFC 7606 §7.2 that made a compliant receiver treat the whole
+UPDATE as withdrawn. `AsPath::encode_2` / `AsPath::encode_4` now split
+a longer segment into consecutive segments of the same kind at the
+255 bound — concatenation preserves an AS_SEQUENCE exactly, and
+consecutive AS_SETs union to the original set.
+
+### Fixed — a re-dumped RIB entry keeps its MP_REACH next hop
+(issue #101)
+
+`encode_attributes` reduces a full RFC 4760 MP_REACH_NLRI value to
+the RFC 6396 §4.3.4 RIB-entry form. A value that was already in the
+reduced form — the shape `decode_attributes` keeps verbatim when an
+MRT feed builds its Loc-RIB — was misparsed: `value[3]` holds a
+next-hop octet there, so `[4][192.0.2.1]` reduced to `[0]` and the
+daemon's MRT RIB writer erased the next hop of every re-dumped route.
+The reducer now recognizes its own output — a reduced value ends
+exactly where its next hops end, while the full form always carries
+the four-octet AFI/SAFI/NH-length header first — and passes it
+through unchanged.
+
+### Fixed — `lr_ldp_session_drain_outgoing` reports an oversized PDU
+(issue #101)
+
+The FFI drain encoded each drained message through a fixed 4096-byte
+buffer and silently dropped the ones that did not fit — including
+messages the negotiated Max PDU Length permits (RFC 5036 §3.5.3
+allows up to 65535 octets), so a peer could wait forever for a
+mapping the session had generated. The buffer is now sized to the
+session's negotiated Max PDU Length (the 4096 default before
+negotiation completes), and a message that does not fit fails the
+call with `LR_ERR_CODEC` (-5) plus a diagnostic in `lr_last_error`:
+the peer would reject an oversized PDU with a fatal Notification, so
+withholding the bytes behind an error is the honest outcome.
+
+### Fixed — the BMP sender queue is bounded (issue #101)
+
+The BMP exporter queued every message the router emitted on an
+unbounded channel while its monitoring station was unreachable — a
+full-table feed is roughly a million messages, and they accumulated
+in RAM for as long as the station stayed down, while the queue's
+comment claimed the opposite ("bounded by dropping when the receiver
+is gone"; the receiver lives for the daemon's lifetime). The queue
+now holds 4096 messages. Overflow drops the newest message and
+counts it, with a warn log at a log2-spaced cadence so a sustained
+drop period stays observable without flooding the log; what fitted
+is delivered after the reconnect, in order.
+
+### Documentation — the last TOML-remnant comments (issue #101)
+
+Two comments still described the configuration surface as TOML: the
+OSPF area-type reader's doc named "the configured TOML" as what the
+reload path diffs against, and the policy import bench waited for a
+TOML→DSL migration that has since landed. Both describe the DSL
+configuration now, and `DaemonConfig`'s header leads with the `.lr`
+DSL as the loadable frontend, leaving the TOML subset in the role it
+has — the input of the `config to-dsl` converter.
+
 ### Fixed — the well-known community names carry their registry
 values (issue #101)
 

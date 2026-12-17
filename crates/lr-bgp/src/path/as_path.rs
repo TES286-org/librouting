@@ -8,6 +8,17 @@ use lr_core::addr::Asn;
 /// two-octet AS numbers.
 pub const AS_TRANS: u32 = 23_456;
 
+/// RFC 4271 §4.3: the Path Segment Length field is one octet, so a
+/// wire segment carries at most 255 AS numbers. `encode_2` /
+/// `encode_4` split a longer segment into consecutive segments of the
+/// same kind — concatenation preserves an AS_SEQUENCE exactly, and
+/// consecutive AS_SETs union to the original set (the unordered
+/// semantics of §4.3 are unchanged). Writing the count with a bare
+/// `as u8` instead wrapped: a 256-AS path produced a zero-length
+/// segment, which RFC 7606 §7.2 makes malformed — the receiver
+/// treat-as-withdrew the whole UPDATE.
+pub const MAX_SEGMENT_ASES: usize = 255;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum AsPathType {
@@ -130,7 +141,7 @@ impl AsPath {
 
     fn prepend_to_path(&mut self, kind: AsPathType, asn: Asn) {
         if let Some(first) = self.segments.first_mut() {
-            if first.kind == kind && first.ases.len() < usize::from(u8::MAX) {
+            if first.kind == kind && first.ases.len() < MAX_SEGMENT_ASES {
                 first.ases.insert(0, asn);
                 return;
             }
@@ -219,11 +230,13 @@ impl AsPath {
     pub fn encode_2(&self) -> Vec<u8> {
         let mut out = Vec::new();
         for seg in &self.segments {
-            out.push(seg.kind as u8);
-            out.push(seg.ases.len() as u8);
-            for a in &seg.ases {
-                let v = if a.0 > 0xffff { AS_TRANS } else { a.0 } as u16;
-                out.extend_from_slice(&v.to_be_bytes());
+            for chunk in seg.ases.chunks(MAX_SEGMENT_ASES) {
+                out.push(seg.kind as u8);
+                out.push(chunk.len() as u8);
+                for a in chunk {
+                    let v = if a.0 > 0xffff { AS_TRANS } else { a.0 } as u16;
+                    out.extend_from_slice(&v.to_be_bytes());
+                }
             }
         }
         out
@@ -233,10 +246,12 @@ impl AsPath {
     pub fn encode_4(&self) -> Vec<u8> {
         let mut out = Vec::new();
         for seg in &self.segments {
-            out.push(seg.kind as u8);
-            out.push(seg.ases.len() as u8);
-            for a in &seg.ases {
-                out.extend_from_slice(&a.0.to_be_bytes());
+            for chunk in seg.ases.chunks(MAX_SEGMENT_ASES) {
+                out.push(seg.kind as u8);
+                out.push(chunk.len() as u8);
+                for a in chunk {
+                    out.extend_from_slice(&a.0.to_be_bytes());
+                }
             }
         }
         out

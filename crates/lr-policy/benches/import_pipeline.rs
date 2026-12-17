@@ -38,8 +38,8 @@
 //! calls for it to outlive the #18 config-format migration (route in
 //! → verdict + mutated route out, regardless of how the filter was
 //! configured) — so the filter body is a string literal, not a
-//! config fragment, and the bench can be reused unchanged after
-//! the TOML→DSL migration lands.
+//! config fragment, and the bench survived the TOML→DSL migration
+//! unchanged.
 
 use criterion::{criterion_group, criterion_main, Criterion, Throughput};
 use lr_bgp::path::communities::ExtendedCommunity;
