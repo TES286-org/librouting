@@ -1475,16 +1475,45 @@ fn frr_ospf_unmapped_area_options_are_noted() {
 }
 
 #[test]
-fn frr_ospfv3_router_block_emits_version_note() {
-    // `router ospfv3` should produce the v3-specific note telling the
-    // operator to set `ospf_version = "v3"`.
+fn frr_ospfv3_router_block_sets_the_version_key() {
+    // `router ospfv3` maps onto the daemon's OSPF wire-version key
+    // directly — the converted config runs OSPFv3 without a manual
+    // `ospf_version` edit (the note the converter used to print told
+    // the operator to set the key by hand).
     let dsl = render(translate_frr(
         "router ospfv3\n\
          router-id 1.1.1.1\n\
          !\n",
     ));
-    assert!(dsl.contains("ospf_version"));
-    assert!(dsl.contains("v3"));
+    assert!(
+        dsl.contains("version v3;"),
+        "the ospf block carries the v3 wire version: {dsl}"
+    );
+    let cfg = roundtrip_ospf(&dsl);
+    assert_eq!(cfg.ospf_version, "v3");
+}
+
+#[test]
+fn frr_ospf_and_ospfv3_in_one_config_note_the_conflict() {
+    // lr runs one OSPF engine per process: the first version wins,
+    // the other stanza is noted so the operator knows to split the
+    // daemon instead of trusting the merged interfaces.
+    let dsl = render(translate_frr(
+        "router ospf\n\
+         router-id 1.1.1.1\n\
+         !\n\
+         router ospfv3\n\
+         router-id 1.1.1.1\n\
+         !\n",
+    ));
+    assert!(
+        dsl.contains("both OSPF wire versions"),
+        "the conflict is visible: {dsl}"
+    );
+    assert!(
+        !dsl.contains("version v3;"),
+        "the v2 engine (first stanza) wins: {dsl}"
+    );
 }
 
 #[test]
@@ -3395,4 +3424,407 @@ fn bird_next_hop_preserve_is_the_newer_spelling_of_keep() {
     ));
     let cfg = roundtrip(&dsl);
     assert_eq!(cfg.peers[0].next_hop_preserve, Some(true));
+}
+
+// -----------------------------------------------------------------------
+// BIRD include expansion (the reference implementation resolves the
+// directive lexically, before any parsing — conf/cf-lex.l)
+// -----------------------------------------------------------------------
+
+/// A scratch directory the test fills with BIRD include files; the
+/// `TempDir`-style guard removes it when the test ends.
+struct IncludeLab {
+    dir: std::path::PathBuf,
+}
+
+impl IncludeLab {
+    fn new(tag: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!(
+            "lr-include-lab-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).expect("mkdir lab");
+        Self { dir }
+    }
+
+    fn write(&self, rel: &str, body: &str) -> std::path::PathBuf {
+        let path = self.dir.join(rel);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).expect("mkdir include parent");
+        }
+        std::fs::write(&path, body).expect("write include file");
+        path
+    }
+}
+
+impl Drop for IncludeLab {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[test]
+fn bird_include_splices_the_referenced_files_at_the_directive() {
+    // The standing BIRD deployment shape: a top-level config that
+    // pulls its whole peer table from `include "peers/*.conf"` —
+    // alphabetical order, exactly as BIRD's glob(3) call delivers.
+    let lab = IncludeLab::new("glob");
+    lab.write(
+        "peers/b-second.conf",
+        "protocol bgp beta {\n neighbor 192.0.2.2 as 64513;\n}\n",
+    );
+    lab.write(
+        "peers/a-first.conf",
+        "protocol bgp alpha {\n neighbor 192.0.2.1 as 64513;\n}\n",
+    );
+    let main = lab.write(
+        "bird.conf",
+        "router id 10.0.0.1;\ninclude \"peers/*.conf\";\n",
+    );
+    let text = std::fs::read_to_string(&main).expect("read main");
+    let expanded = expand_bird_includes_source(&text, &lab.dir).expect("expand");
+    let cfg = roundtrip(&render(translate_bird(&expanded)));
+    // The glob's alphabetic order carries into the peer table.
+    assert_eq!(cfg.peers.len(), 2);
+    assert_eq!(cfg.peers[0].name.as_deref(), Some("alpha"));
+    assert_eq!(cfg.peers[1].name.as_deref(), Some("beta"));
+}
+
+#[test]
+fn bird_include_resolves_relative_to_the_including_file() {
+    // A nested include inside a subdirectory resolves against *that*
+    // file's directory (the BIRD lexer joins the including file's
+    // dirname), not against the top-level config's.
+    let lab = IncludeLab::new("nested");
+    lab.write(
+        "downstream/inner.conf",
+        "protocol bgp inner {\n neighbor 198.51.100.1 as 64515;\n}\n",
+    );
+    lab.write("downstream/peers.conf", "include \"inner.conf\";\n");
+    lab.write("bird.conf", "include \"downstream/peers.conf\";\n");
+    let text = std::fs::read_to_string(lab.dir.join("bird.conf")).expect("read");
+    let expanded = expand_bird_includes_source(&text, &lab.dir).expect("expand");
+    let cfg = roundtrip(&render(translate_bird(&expanded)));
+    assert_eq!(cfg.peers.len(), 1);
+    assert_eq!(cfg.peers[0].name.as_deref(), Some("inner"));
+}
+
+#[test]
+fn bird_include_missing_plain_file_is_an_error() {
+    // BIRD answers an unreadable non-glob include with a
+    // configuration error — the conversion must refuse rather than
+    // silently produce a daemon missing the included peers.
+    let lab = IncludeLab::new("missing");
+    let err = expand_bird_includes_source("include \"not-there.conf\";\n", &lab.dir)
+        .expect_err("missing plain include must fail");
+    assert!(err.contains("not-there.conf"), "names the file: {err}");
+}
+
+#[test]
+fn bird_include_glob_matching_nothing_stays_silent() {
+    // A glob with no matches is not an error in BIRD (the glob(3)
+    // path returns without complaint) — the conversion must keep
+    // loading, with nothing from the empty pattern.
+    let lab = IncludeLab::new("empty-glob");
+    lab.write(
+        "bird.conf",
+        "router id 10.0.0.1;\ninclude \"none/*.conf\";\n",
+    );
+    let text = std::fs::read_to_string(lab.dir.join("bird.conf")).expect("read");
+    let expanded = expand_bird_includes_source(&text, &lab.dir).expect("expand");
+    let cfg = roundtrip(&render(translate_bird(&expanded)));
+    assert!(cfg.peers.is_empty());
+}
+
+#[test]
+fn bird_include_cycle_is_an_error_at_the_depth_cap() {
+    let lab = IncludeLab::new("cycle");
+    lab.write("a.conf", "include \"b.conf\";\n");
+    lab.write("b.conf", "include \"a.conf\";\n");
+    let err = expand_bird_includes_source("include \"a.conf\";\n", &lab.dir)
+        .expect_err("an include cycle must fail, not hang");
+    assert!(
+        err.contains("depth"),
+        "the error names the depth cap: {err}"
+    );
+}
+
+#[test]
+fn bird_include_without_a_source_note_is_visible() {
+    // Inline text (no file to resolve against): the include line
+    // stays in the parse and surfaces as an unmapped note instead of
+    // vanishing — the operator must see that referenced content is
+    // absent from the conversion.
+    let dsl = render(translate_bird(
+        "router id 10.0.0.1;\ninclude \"peers/*.conf\";\n",
+    ));
+    assert!(
+        dsl.contains("include \"peers/*.conf\" — not expanded"),
+        "the note names the include: {dsl}"
+    );
+}
+
+#[test]
+fn bird_include_inside_a_stanza_notes_on_the_peer() {
+    // BIRD allows the directive anywhere a line starts, inside
+    // stanzas included. Without a source the per-peer note keeps the
+    // gap visible on the affected peer.
+    let dsl = render(translate_bird(
+        "protocol bgp uplink {\n\
+         local as 64512;\n\
+         include \"common.conf\";\n\
+         neighbor 192.0.2.2 as 64513;\n\
+         }\n",
+    ));
+    assert!(
+        dsl.contains("peer uplink: include \"common.conf\" — not expanded"),
+        "the note lands on the peer: {dsl}"
+    );
+}
+
+#[test]
+fn bird_include_ignores_comment_and_separator_noise() {
+    // The directive line needs its semicolon (the lexer rule ends in
+    // `;`). Comments are stripped before the pattern is read — the
+    // same `strip_comments` pass the expansion runs — so a comment
+    // before the semicolon leaves the directive unterminated, exactly
+    // as in BIRD's lexer.
+    assert_eq!(
+        parse_bird_include_line("include \"a.conf\";"),
+        Some("a.conf")
+    );
+    // The caller passes the trimmed line (strip_comments + trim);
+    // leading whitespace is gone before the pattern is read.
+    assert_eq!(
+        parse_bird_include_line("  include \"a.conf\";".trim()),
+        Some("a.conf")
+    );
+    assert_eq!(
+        parse_bird_include_line("include \"a.conf\" # comment ;"),
+        None,
+        "a comment between the quote and the semicolon is not the \
+         lexer's shape (BIRD: Unterminated include)"
+    );
+    assert_eq!(
+        parse_bird_include_line(strip_comments("include \"a.conf\"; # done")),
+        Some("a.conf"),
+        "a trailing comment after the semicolon is stripped first"
+    );
+    assert_eq!(
+        parse_bird_include_line("include \"a.conf\""),
+        None,
+        "the semicolon is mandatory"
+    );
+    assert_eq!(
+        parse_bird_include_line("include;"),
+        None,
+        "no quoted pattern"
+    );
+    assert_eq!(parse_bird_include_line("x include \"a.conf\";"), None);
+}
+
+#[test]
+fn bird_glob_matcher_covers_the_wildcard_shapes() {
+    // The glob(3) surface BIRD's include uses: `*`, `?`, classes
+    // with ranges and negation, no escapes, and the dot-file rule.
+    assert!(glob_match_bird("*.conf", "peers.conf"));
+    assert!(!glob_match_bird("*.conf", "peers.cfg"));
+    assert!(glob_match_bird("peer-?.conf", "peer-1.conf"));
+    assert!(!glob_match_bird("peer-?.conf", "peer-10.conf"));
+    assert!(glob_match_bird("peer-[0-9].conf", "peer-7.conf"));
+    assert!(!glob_match_bird("peer-[0-9].conf", "peer-x.conf"));
+    assert!(glob_match_bird("peer-[!0-9].conf", "peer-x.conf"));
+    assert!(!glob_match_bird("*.conf", ".hidden.conf"));
+    assert!(glob_match_bird(".*", ".hidden.conf"));
+    assert!(glob_match_bird("a*b*c", "abc"));
+    assert!(glob_match_bird("a*b*c", "axxbyyc"));
+    assert!(!glob_match_bird("a*b*c", "axy"));
+}
+
+// -----------------------------------------------------------------------
+// BIRD template bgp / from inheritance (nest/proto/config.Y)
+// -----------------------------------------------------------------------
+
+#[test]
+fn bird_template_bpg_maps_to_peer_template_and_extends() {
+    // The standing BIRD idiom for many similarly configured peers:
+    // common keys in a `template bgp`, per-peer overrides in each
+    // `protocol bgp NAME from TEMPLATE`. The conversion keeps the
+    // structure — `peer-template` + `extends` — and the daemon's
+    // finalize performs the same most-specific-wins merge BIRD's
+    // proto_copy_config does.
+    let dsl = render(translate_bird(
+        "router id 10.0.0.1;\n\
+         template bgp customer {\n\
+         local as 64512;\n\
+         hold time 30;\n\
+         next hop self;\n\
+         }\n\
+         protocol bgp cust-a from customer {\n\
+         neighbor 198.51.100.2 as 64514;\n\
+         }\n\
+         protocol bgp cust-b from customer {\n\
+         neighbor 198.51.100.3 as 64514;\n\
+         hold time 120;\n\
+         }\n",
+    ));
+    assert!(
+        dsl.contains("peer-template customer"),
+        "the template renders as a peer-template block: {dsl}"
+    );
+    assert!(
+        dsl.matches("extends customer;").count() == 2,
+        "both peers reference the template: {dsl}"
+    );
+    let cfg = roundtrip(&dsl);
+    assert_eq!(cfg.peers.len(), 2);
+    for peer in &cfg.peers {
+        // The template's NEXT_HOP policy flows into both peers at
+        // finalize — the same merge BIRD's instantiation performs —
+        // and the inheritance is resolved away.
+        assert_eq!(peer.next_hop_self, Some(true));
+        assert_eq!(peer.extends, None, "finalize resolves the inheritance");
+    }
+    let cust_a = cfg
+        .peers
+        .iter()
+        .find(|p| p.name.as_deref() == Some("cust-a"))
+        .expect("cust-a present");
+    // The template's timer fills the unset peer.
+    assert_eq!(cust_a.hold_time, Some(30));
+    let cust_b = cfg
+        .peers
+        .iter()
+        .find(|p| p.name.as_deref() == Some("cust-b"))
+        .expect("cust-b present");
+    // The per-peer override survives the merge.
+    assert_eq!(cust_b.hold_time, Some(120));
+}
+
+#[test]
+fn bird_template_from_template_chains() {
+    let dsl = render(translate_bird(
+        "template bgp base {\n\
+         hold time 30;\n\
+         }\n\
+         template bgp derived from base {\n\
+         next hop self;\n\
+         }\n\
+         protocol bgp p from derived {\n\
+         local as 64512;\n\
+         neighbor 192.0.2.2 as 64513;\n\
+         }\n",
+    ));
+    let cfg = roundtrip(&dsl);
+    assert_eq!(cfg.peers.len(), 1);
+    assert_eq!(cfg.peers[0].next_hop_self, Some(true));
+    // The base template's timer flowed through the chain at
+    // finalize; a template default and an unset per-peer key merge
+    // into `hold_time 30` in the IR.
+    assert_eq!(cfg.peers[0].hold_time, Some(30));
+}
+
+#[test]
+fn bird_unnamed_template_carries_an_ignored_note() {
+    // `template bgp { … }` without a name gets a BIRD-generated name
+    // nothing in the file can reference — the conversion notes it
+    // instead of emitting a peer-template no peer can extend.
+    let dsl = render(translate_bird("template bgp {\n hold time 30;\n }\n"));
+    assert!(
+        dsl.contains("template bgp (unnamed"),
+        "the unnamed template is visible: {dsl}"
+    );
+    assert!(
+        !dsl.contains("peer-template"),
+        "no peer-template block for the unreferencable stanza: {dsl}"
+    );
+}
+
+#[test]
+fn bird_template_of_another_protocol_is_noted() {
+    let dsl = render(translate_bird("template rip rip-common {\n}\n"));
+    assert!(
+        dsl.contains("template rip rip-common"),
+        "the unsupported template is visible: {dsl}"
+    );
+}
+
+#[test]
+fn bird_from_reference_that_is_not_a_template_is_noted() {
+    // `from` may only name a mapped template in the conversion: a
+    // reference to anything else drops its extends (the generated
+    // DSL must stay loadable — finalize fails on unknown names) and
+    // notes the loss.
+    let dsl = render(translate_bird(
+        "protocol bgp weird from nowhere {\n\
+         local as 64512;\n\
+         neighbor 192.0.2.2 as 64513;\n\
+         }\n",
+    ));
+    assert!(
+        dsl.contains("from nowhere (not a mapped template)"),
+        "the dangling reference is visible: {dsl}"
+    );
+    // And the output still loads.
+    let cfg = roundtrip(&dsl);
+    assert_eq!(cfg.peers.len(), 1);
+    assert_eq!(cfg.peers[0].extends, None);
+}
+
+// -----------------------------------------------------------------------
+// BIRD protocol ospf v3 (proto/ospf/config.Y: `ospf_variant:
+// OSPF | OSPF V2 | OSPF V3`)
+// -----------------------------------------------------------------------
+
+#[test]
+fn bird_ospf_v3_header_sets_the_wire_version_key() {
+    // `protocol ospf v3` runs OSPFv3 in BIRD; the conversion sets
+    // the daemon's `ospf_version = "v3"` key directly instead of
+    // leaving the operator to set it by hand.
+    let dsl = render(translate_bird(
+        "protocol ospf v3 {\n\
+         area 0 {\n\
+         interface \"eth0\";\n\
+         };\n\
+         }\n",
+    ));
+    assert!(
+        dsl.contains("version v3;"),
+        "the ospf block carries the v3 wire version: {dsl}"
+    );
+    let cfg = roundtrip_ospf(&dsl);
+    assert_eq!(cfg.ospf_version, "v3");
+}
+
+#[test]
+fn bird_ospf_v2_marker_and_plain_form_stay_on_v2() {
+    let plain = render(translate_bird("protocol ospf {\n}\n"));
+    assert!(
+        !plain.contains("version v3;"),
+        "the unmarked form is BIRD's v2: {plain}"
+    );
+    let marked = render(translate_bird("protocol ospf v2 {\n}\n"));
+    assert!(
+        !marked.contains("version v3;"),
+        "the explicit v2 marker stays on v2: {marked}"
+    );
+}
+
+#[test]
+fn bird_ospf_v3_and_v2_in_one_config_note_the_conflict() {
+    // lr runs one OSPF engine per process: the first version wins
+    // and the mixed config is noted — the operator must split the
+    // daemon rather than trust the merged interface tables.
+    let dsl = render(translate_bird(
+        "protocol ospf v3 {\n}\nprotocol ospf v2 {\n}\n",
+    ));
+    assert!(
+        dsl.contains("both OSPF wire versions"),
+        "the conflict is visible: {dsl}"
+    );
+    assert!(dsl.contains("version v3;"), "the first stanza's v3 wins");
 }

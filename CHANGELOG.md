@@ -17,6 +17,33 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the BIRD compat surface resolves includes, templates and
+the OSPFv3 marker instead of dropping them (issue #101)
+
+A BIRD configuration using the deployment shapes the reference
+implementation runs with loaded as a silently smaller daemon:
+`include "peers/*.conf"` vanished with every included peer, a
+`template bgp` stanza and the inheriting `protocol bgp … from
+TEMPLATE` were dropped whole, and `protocol ospf v3` landed its
+areas and interfaces on the OSPFv2 engine. The converter now
+resolves `include` lexically the way BIRD does (`conf/cf-lex.l`:
+relative to the including file's directory, globs in alphabetic
+order, nesting capped at 8, an unreadable plain include refuses the
+load — both `lr translate` and the daemon's compat mode), maps
+`template bgp` onto the `peer-template` + `extends` pair (the
+daemon's finalize performs the same most-specific-wins merge BIRD's
+`proto_copy_config` does; templates may extend other templates, a
+`from` that names no mapped template is noted), and records the
+`v3` marker as the daemon's `ospf_version` key directly (the FRR
+`router ospfv3` arm maps too; a config carrying both wire versions
+is noted and keeps the first, since one daemon runs one OSPF
+engine). An include the caller cannot resolve — inline text without
+a source path — stays visible as an unmapped note instead of
+vanishing. The OSPF stanza header itself no longer surfaces as an
+unmapped "protocol" statement. `docs/COMPAT.md` documents the three
+mappings; the conversion corpus gained `bird/bgp-template.conf`
+and `bird/ospf-v3.conf` golden cases.
+
 ### Fixed — the Babel route table's feasibility distance belongs to
 the source, not the destination alone (issue #101)
 

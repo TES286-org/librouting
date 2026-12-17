@@ -2,7 +2,6 @@
 # Lines the converter could not map are kept as UNMAPPED comments.
 # Review the result before pointing lr-daemon at it.
 # UNMAPPED: protocol ospf: the area/interface blocks carry over; a daemon loading this config infers the protocol set from its content (ospf areas/interfaces activate the ospf engine)
-# UNMAPPED: protocol ospf: protocol-level ospf statement `protocol` — no lr equivalent
 
 bgp {
     router_id "10.0.0.1";

@@ -239,10 +239,26 @@ fn lr_protocol_set_statement(line: &str) -> bool {
 /// `lr-daemon translate <dialect>` prints — feeding it through the
 /// regular `.lr` loader keeps compat mode on the round-trip-tested
 /// path.
-pub(super) fn load_native(dialect: Dialect, text: &str) -> Result<(String, Vec<String>), String> {
+///
+/// `src_dir` is the directory the BIRD/FRR text was read from. A
+/// BIRD config's `include` directives resolve against it (the same
+/// expansion `lr-daemon translate bird` runs — BIRD splices the
+/// referenced files at the directive's line, and a daemon that
+/// started without its included peer tables would be running a
+/// silently smaller config); FRR has no include directive, so the
+/// directory is unused for it.
+pub(super) fn load_native(
+    dialect: Dialect,
+    text: &str,
+    src_dir: Option<&std::path::Path>,
+) -> Result<(String, Vec<String>), String> {
+    let text = match (dialect, src_dir) {
+        (Dialect::Bird, Some(dir)) => crate::translate::expand_bird_includes_source(text, dir)?,
+        _ => text.to_string(),
+    };
     let out = match dialect {
-        Dialect::Bird => crate::translate::parse_bird_config(text),
-        Dialect::Frr => crate::translate::parse_frr_config(text),
+        Dialect::Bird => crate::translate::parse_bird_config(&text),
+        Dialect::Frr => crate::translate::parse_frr_config(&text),
         Dialect::Toml | Dialect::Lr => {
             return Err("load_native is only for the bird/frr dialects".into())
         }
@@ -340,7 +356,7 @@ pub(super) fn load_config_text(
         crate::daemon_config::parse_toml_subset(text, cfg)?;
         return Ok(());
     }
-    let (dsl, warnings) = load_native(dialect, text)?;
+    let (dsl, warnings) = load_native(dialect, text, source.and_then(|(_, p)| p.parent()))?;
     for w in &warnings {
         cfg.warnings.push(w.clone());
     }
@@ -441,6 +457,82 @@ mod tests {
         // (assignments) or anything else.
         let text = "# librouting test config\n# just comments\n";
         assert_eq!(detect_dialect(text), None);
+    }
+
+    #[test]
+    fn native_bird_config_resolves_includes_against_its_source() {
+        // A BIRD config whose peer table lives in `include`d files
+        // (the standing deployment shape) loads with every included
+        // peer present: the include resolves against the file's own
+        // directory, the same way BIRD's lexer does. The daemon must
+        // not start from a silently smaller config.
+        let dir = std::env::temp_dir().join(format!(
+            "lr-bird-include-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(dir.join("peers")).expect("mkdir");
+        std::fs::write(
+            dir.join("bird.conf"),
+            "router id 10.0.0.1;\ninclude \"peers/*.conf\";\n",
+        )
+        .expect("write main");
+        std::fs::write(
+            dir.join("peers/alpha.conf"),
+            "protocol bgp alpha {\n local as 64512;\n neighbor 192.0.2.1 as 64513;\n }\n",
+        )
+        .expect("write alpha");
+        let path = dir.join("bird.conf");
+        let mut cfg = DaemonConfig::with_defaults();
+        load_config_text(
+            &std::fs::read_to_string(&path).expect("read"),
+            Some(Dialect::Bird),
+            Some(("bird.conf", &path)),
+            &mut cfg,
+            TomlLoad::Reject,
+        )
+        .expect("compat load");
+        cfg.finalize().expect("finalize");
+        assert_eq!(cfg.peers.len(), 1);
+        assert_eq!(cfg.peers[0].name.as_deref(), Some("alpha"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn native_bird_config_missing_include_fails_the_load() {
+        // BIRD answers an unreadable plain include with a
+        // configuration error; the compat surface must refuse the
+        // start instead of bringing the daemon up without the
+        // included peers.
+        let dir = std::env::temp_dir().join(format!(
+            "lr-bird-include-missing-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let path = dir.join("bird.conf");
+        std::fs::write(&path, "router id 10.0.0.1;\ninclude \"not-there.conf\";\n")
+            .expect("write main");
+        let mut cfg = DaemonConfig::with_defaults();
+        let err = load_config_text(
+            &std::fs::read_to_string(&path).expect("read"),
+            Some(Dialect::Bird),
+            Some(("bird.conf", &path)),
+            &mut cfg,
+            TomlLoad::Reject,
+        )
+        .expect_err("a missing include must fail the load");
+        assert!(
+            err.contains("not-there.conf"),
+            "the error names the missing file: {err}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -606,7 +698,7 @@ protocol bgp uplink {
                      bgp router-id 10.0.0.2\n\
                      neighbor 192.0.2.2 remote-as 64513\n\
                      neighbor 192.0.2.2 update-source 10.9.9.9\n";
-        let (dsl, _) = load_native(Dialect::Frr, text).expect("load_native");
+        let (dsl, _) = load_native(Dialect::Frr, text, None).expect("load_native");
         let converted = crate::translate::render_config(&crate::translate::parse_frr_config(text))
             .expect("render_config");
         assert_eq!(dsl, converted);
