@@ -428,3 +428,111 @@ fn loop_check_scans_set_members() {
         "an AS_CONFED_SET member is a loop"
     );
 }
+
+#[test]
+fn as_all_ases_flattens_every_segment_kind_in_wire_order() {
+    let path = AsPath {
+        segments: vec![
+            AsPathSegment {
+                kind: AsPathType::Sequence,
+                ases: vec![Asn(65001), Asn(65002)],
+            },
+            AsPathSegment {
+                kind: AsPathType::Set,
+                ases: vec![Asn(65003), Asn(65004)],
+            },
+            AsPathSegment {
+                kind: AsPathType::ConfedSequence,
+                ases: vec![Asn(65005)],
+            },
+            AsPathSegment {
+                kind: AsPathType::ConfedSet,
+                ases: vec![Asn(65006)],
+            },
+        ],
+    };
+    // FRR's as-path access-list regex runs over the rendered path,
+    // where `_` expands to `(^|[,{}() ]|$)` (bgpd/bgp_regex.c): every
+    // member of every segment kind is matchable. The flat wire-order
+    // view preserves that.
+    assert_eq!(
+        path.as_all_ases(),
+        vec![
+            Asn(65001),
+            Asn(65002),
+            Asn(65003),
+            Asn(65004),
+            Asn(65005),
+            Asn(65006)
+        ]
+    );
+    // The frozen FFI view (`lr_bgp_as_path_as_sequence`) stays
+    // sequence-only: AS_SET and AS_CONFED_SET members stay out.
+    assert_eq!(path.as_sequence(), vec![Asn(65001), Asn(65002), Asn(65005)]);
+}
+
+#[test]
+fn origin_as_is_the_rightmost_as_of_the_final_sequence() {
+    let plain = AsPath {
+        segments: vec![AsPathSegment {
+            kind: AsPathType::Sequence,
+            ases: vec![Asn(65001), Asn(65002)],
+        }],
+    };
+    assert_eq!(plain.origin_as(), Some(Asn(65002)));
+
+    let set_then_seq = AsPath {
+        segments: vec![
+            AsPathSegment {
+                kind: AsPathType::Set,
+                ases: vec![Asn(65001), Asn(65002)],
+            },
+            AsPathSegment {
+                kind: AsPathType::Sequence,
+                ases: vec![Asn(65003)],
+            },
+        ],
+    };
+    assert_eq!(set_then_seq.origin_as(), Some(Asn(65003)));
+}
+
+#[test]
+fn origin_as_is_none_for_an_aggregate_ending_in_a_set() {
+    // RFC 6811 §2 validates (prefix, origin AS); an aggregate whose
+    // path ends in an AS_SET has no single origin. FRR's
+    // `bgp_rpki.c` `rpki_validate_prefix` takes the same branch
+    // ("Take distinguished value NONE as asn") and reports NOTFOUND.
+    let aggregate = AsPath {
+        segments: vec![
+            AsPathSegment {
+                kind: AsPathType::Sequence,
+                ases: vec![Asn(65001)],
+            },
+            AsPathSegment {
+                kind: AsPathType::Set,
+                ases: vec![Asn(65002), Asn(65003)],
+            },
+        ],
+    };
+    assert_eq!(aggregate.origin_as(), None);
+
+    let empty = AsPath { segments: vec![] };
+    assert_eq!(empty.origin_as(), None);
+}
+
+#[test]
+fn origin_as_is_none_for_a_confed_terminated_path() {
+    let confed = AsPath {
+        segments: vec![
+            AsPathSegment {
+                kind: AsPathType::Sequence,
+                ases: vec![Asn(65001)],
+            },
+            AsPathSegment {
+                kind: AsPathType::ConfedSet,
+                ases: vec![Asn(65002), Asn(65003)],
+            },
+        ],
+    };
+    assert_eq!(confed.origin_as(), None);
+}

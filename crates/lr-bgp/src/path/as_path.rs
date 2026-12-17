@@ -91,13 +91,46 @@ impl AsPath {
     }
 
     /// The sequence of ASes (flattening only sequence segments). Useful for
-    /// loop detection.
+    /// loop detection. The FFI surface
+    /// (`lr_bgp_as_path_as_sequence`) freezes this sequence-only view.
     pub fn as_sequence(&self) -> Vec<Asn> {
         self.segments
             .iter()
             .filter(|s| s.kind == AsPathType::Sequence || s.kind == AsPathType::ConfedSequence)
             .flat_map(|s| s.ases.clone())
             .collect()
+    }
+
+    /// Every AS number in the path, in wire order, every segment kind
+    /// flattened — AS_SET and AS_CONFED_SET members each become one
+    /// element. This is the view an AS-path filter matches against:
+    /// FRR's `bgp as-path access-list` translates `_` into
+    /// `(^|[,{}() ]|$)` (`bgpd/bgp_regex.c`) and runs the regex over the
+    /// rendered path, so a set member is matchable exactly like a
+    /// sequence member; a space-joined flat list of `as_all_ases`
+    /// preserves that for `_`-separated patterns.
+    pub fn as_all_ases(&self) -> Vec<Asn> {
+        self.segments
+            .iter()
+            .flat_map(|s| s.ases.iter().copied())
+            .collect()
+    }
+
+    /// The route's origin AS for prefix-origin validation (RFC 6811):
+    /// the rightmost AS of the final AS_SEQUENCE, or `None` when the
+    /// path is empty or ends in an AS_SET — an aggregate's origin is
+    /// a set, not a single AS, so no origin can be validated
+    /// (FRR `bgp_rpki.c` `rpki_validate_prefix` returns NOTFOUND for
+    /// the same case). A path ending in AS_CONFED_* is likewise not
+    /// externally originated; FRR falls back to the local AS there,
+    /// which the caller must know — this method returns `None` and
+    /// the caller decides.
+    pub fn origin_as(&self) -> Option<Asn> {
+        let last = self.segments.last()?;
+        if last.kind != AsPathType::Sequence {
+            return None;
+        }
+        last.ases.last().copied()
     }
 
     /// True if `my_as` appears anywhere in the path (AS loop): any
