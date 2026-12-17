@@ -343,6 +343,50 @@ fn reload_ldp_binds_same_config_zero_ops() {
     assert!(pending.lock().unwrap().is_empty(), "no ops queued");
 }
 
+/// A daemon whose startup never stamped a dialect name re-detects
+/// the file's dialect on reload instead of being forced onto one —
+/// the same contract as a startup without `--config-dialect`. This
+/// path once forced the TOML dialect, which the removal turned into
+/// "every unstamped SIGHUP answers with the migration error", so the
+/// test pins that an unstamped `.lr` reload actually reloads.
+#[test]
+fn reload_ldp_binds_unstamped_dialect_detects() {
+    let tmp = std::env::temp_dir().join(format!(
+        "lr-ldp-reload-detect-{}-{}.lr",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    std::fs::write(
+        &tmp,
+        "ldp {\n    interface lo {\n    }\n    bind \"10.0.0.0/24\" {\n        label 100;\n    }\n}\n",
+    )
+    .expect("write tmp config");
+    let pending = Arc::new(Mutex::new(Vec::<RebindOp>::new()));
+    let mut current = BTreeMap::new();
+    current.insert(p([10, 0, 0, 0], 24), lbl(100));
+    let current = Arc::new(Mutex::new(current));
+    // `None`: no `--config-dialect` flag, no stamp from a detected
+    // startup — the reload must detect the `.lr` DSL itself.
+    let lines = reload_ldp_binds(tmp.to_str(), None, ldp_identity(), &pending, &current);
+    let _ = std::fs::remove_file(&tmp);
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("0 op(s) queued") || l.contains("0 ops queued")),
+        "unstamped reload re-detects the .lr dialect: {lines:?}"
+    );
+    assert!(
+        !lines
+            .iter()
+            .any(|l| l.contains("TOML configuration dialect is no longer loadable")),
+        "an unstamped .lr reload must not hit the TOML migration error: {lines:?}"
+    );
+    assert!(pending.lock().unwrap().is_empty(), "no ops queued");
+}
+
 /// A SIGHUP that adds a new `ldp.bind` entry to the running
 /// config pushes exactly one `Advertise` op onto the queue and
 /// updates `current_binds` to the new target.

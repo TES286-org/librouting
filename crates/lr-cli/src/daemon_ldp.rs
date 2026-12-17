@@ -280,8 +280,8 @@ fn compute_rebind_diff(
 /// SIGHUP-driven reload of the LDP daemon's `[[ldp.bind]]` table.
 ///
 /// Re-parses the config file `path` (using the same `load_config_file`
-/// startup uses, so a BIRD / FRR / TOML-loaded daemon re-parses
-/// through the same dialect path), finalises it (which validates the
+/// startup uses, so a BIRD / FRR-loaded daemon re-parses through
+/// the same dialect path), finalises it (which validates the
 /// `[[ldp.bind]]` prefixes and label range), computes the diff
 /// against the live `current_binds` set, pushes one [`RebindOp`] per
 /// change onto `pending_rebinds`, and updates `current_binds` to the
@@ -340,7 +340,12 @@ fn reload_ldp_binds(
     // Resolve the dialect the daemon was started with through the
     // same `Dialect::from_flag` parser the BGP daemon's reload path
     // uses, so a `--config-dialect bird` daemon re-parses through
-    // the BIRD path (and not the TOML fallback).
+    // the BIRD path. No stamped dialect means detection, exactly
+    // like a startup without `--config-dialect` — the same contract
+    // the BGP/Babel and supervisor reloads follow. (This arm once
+    // forced the TOML dialect; with TOML removed it would answer
+    // every unstamped reload with the migration error instead of
+    // reloading.)
     let forced = match dialect {
         Some(name) => match crate::compat::Dialect::from_flag(name) {
             Ok(d) => Some(d),
@@ -349,7 +354,7 @@ fn reload_ldp_binds(
                 return lines;
             }
         },
-        None => Some(crate::compat::Dialect::Toml),
+        None => None,
     };
 
     let mut fresh = DaemonConfig::with_defaults();
@@ -1011,7 +1016,7 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
     // The closure captures the shared queue + current-binds set plus
     // the config path and dialect the daemon was started with
     // (mirroring the BGP daemon's `reload_config` shape) so a BIRD/
-    // FRR/TOML-loaded daemon re-parses through the same dialect path
+    // FRR-loaded daemon re-parses through the same dialect path
     // startup used. A parse or finalize failure aborts the reload
     // (the operator's existing config keeps running) and surfaces in
     // the daemon's log stream and the API `reload` reply.
