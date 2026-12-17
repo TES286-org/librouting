@@ -1871,12 +1871,12 @@ mod tests {
         );
     }
 
-    /// `show status` surfaces the deprecation notice when
-    /// the daemon is running on the deprecated TOML dialect, so an
-    /// operator's `lrctl show status` does not hide the window the
-    /// startup banner already named. The DSL, BIRD and FRR dialects
-    /// stamp themselves without a notice — only the TOML subset is in
-    /// its deprecation window.
+    /// `show status` stamps the resolved dialect of the loaded config
+    /// so an operator inspecting a running daemon sees which dialect
+    /// it is running on. The TOML deprecation window closed when the
+    /// dialect stopped loading, so the stamp never carries a
+    /// deprecation note with it — the assertions below pin that
+    /// absence as well as the stamp itself.
     #[test]
     fn show_status_stamps_the_dialect() {
         let router = make_router_with_session();

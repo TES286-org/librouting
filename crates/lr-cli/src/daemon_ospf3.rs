@@ -1744,7 +1744,7 @@ fn resolve_interface(cfg: &DaemonConfig, spec: &OspfIfSpec) -> Result<Ospf3Inter
     // multiply by 1_000. A 0 s value is clamped to 1 ms inside
     // `DbExchange::with_rxmt_interval` (matches the
     // `SessionConfig::with_ospf_rxmt_interval` contract) so the poll
-    // loop never busy-spins; the TOML / CLI parser rejects 0 s
+    // loop never busy-spins; the config / CLI parser rejects 0 s
     // upstream so this is defense-in-depth only.
     let rxmt_secs = spec.rxmt_interval.unwrap_or(cfg.ospf_rxmt_interval).max(1);
     let rxmt_interval_ms = u64::from(rxmt_secs) * 1_000;

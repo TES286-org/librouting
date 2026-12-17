@@ -49,10 +49,10 @@ pub struct DaemonInfo {
     pub peer_as: u32,
     pub router_id: String,
     pub config_path: Option<String>,
-    /// Resolved config dialect (`lr`, `toml`, `bird`, `frr`); `None`
-    /// when the daemon was started without a config file. Surfaced so
-    /// the runtime API can echo the deprecation notice for dialects in
-    /// their deprecation window.
+    /// Resolved config dialect (`lr`, `bird`, `frr` — the TOML
+    /// dialect no longer loads, so a running daemon never carries
+    /// it); `None` when the daemon was started without a config
+    /// file.
     pub config_dialect: Option<String>,
 }
 
@@ -881,9 +881,6 @@ mod imp {
                     );
                     if let Some(d) = deps.info.config_dialect.as_deref() {
                         let _ = writeln!(out, "config-dialect {}", d);
-                        // surface the deprecation notice for
-                        // dialects in their window (the native TOML subset)
-                        // so an operator inspecting a running daemon via
                     }
                     let _ = writeln!(out, "uptime-secs {}", deps.started.elapsed().as_secs());
                     let _ = writeln!(out, "sessions {}", sessions);
