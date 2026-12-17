@@ -13,24 +13,25 @@ longer exists. The CI `lint` job runs it.
 
 ## Where the labs run
 
-Per-push CI jobs and the nightly IBM Power-Z matrix run lab scripts
-directly:
+Per-push CI jobs and the nightly legs (macOS, IBM Power-Z) run lab
+scripts directly:
 
 | Job | Where | Runner | Labs |
 | --- | --- | --- | --- |
 | `interop` | CI | Ubuntu, BIRD and FRR installed | every reference-daemon lab |
 | `interop-auth` | CI | Ubuntu | `md5.sh`, `tcp_ao.sh` |
 | `windows-interop` | CI | Windows | `two_daemon.sh`, `labeled_unicast.sh`, `bgp_kernel_install.sh` |
-| `macos-interop` | CI | macOS | `two_daemon.sh`, `labeled_unicast.sh`, `bgp_kernel_install.sh` |
+| `macos-interop` | Nightly | macOS | `two_daemon.sh`, `labeled_unicast.sh`, `bgp_kernel_install.sh` |
 | `windows-bird-interop` | CI | Windows | `bird_wsl.sh` |
 | `riscv-native` | CI | Ubuntu 24.04 on RISC-V (`ubuntu-24.04-riscv`, RISE Project) | `two_daemon.sh`, `labeled_unicast.sh` |
 | `arm-native` | CI | Ubuntu 24.04 on ARM64 (`ubuntu-24.04-arm`, GitHub-hosted) | `two_daemon.sh`, `labeled_unicast.sh` |
 | `windows-arm-native` | CI | Windows 11 on ARM64 (`windows-11-arm`, GitHub-hosted) | `two_daemon.sh`, `labeled_unicast.sh` |
-| `ibm-pz-native` | Nightly | IBM Power-Z App (`ubuntu-26.04-s390x`, `ubuntu-26.04-ppc64le`, `ubuntu-26.04-ppc64le-p10`) | `two_daemon.sh`, `labeled_unicast.sh` |
+| `ibm-pz-native` | Nightly | IBM Power-Z App (`ubuntu-26.04-s390x`, `ubuntu-26.04-ppc64le-p10`) | `two_daemon.sh`, `labeled_unicast.sh` |
 
-The `riscv-native`, `arm-native`, `windows-arm-native` and
-`ibm-pz-native` jobs run the same two lr-vs-lr loopback labs as the
-Windows and macOS interop jobs — a deliberately small subset. The two
+The `riscv-native`, `arm-native` and `windows-arm-native` jobs and
+the nightly `ibm-pz-native` matrix run the same two lr-vs-lr loopback
+labs as the Windows interop job and the nightly `macos-interop` job
+— a deliberately small subset. The two
 labs verify the daemon binary actually exchanges BGP routes
 end-to-end on the target architecture, not just that it compiles; the
 shared RISC-V and Power-Z hardware (roughly 3-5x slower than x86_64)
@@ -39,10 +40,13 @@ better spent on the native test pass than on repeating what the
 x86_64 `interop` job already runs. The heavier labs (BIRD, FRR,
 kernel-route install, network namespaces) stay on the `interop` job.
 
-The IBM Power-Z architectures run in the nightly workflow rather than
-on every push: the Power-Z service provides the runner capacity for one
-daily pass covering the day's commits, and the per-push `cross` matrix
-entry (cross-build, no test) is the always-available safety net. The
+The IBM Power-Z architectures and macOS run in the nightly workflows
+rather than on every push: the Power-Z service provides its runner
+capacity for one daily pass covering the day's commits, and the macOS
+legs make the same trade — the per-push `cross` matrix entry
+(cross-build, no test) is the always-available safety net for the
+Power-Z architectures, and the release workflow builds both macOS
+architectures on every tag. The
 s390x leg is the only matrix entry that exercises a big-endian target
 (`s390x`); the same wire-format discipline the codecs already follow
 (`to_be_bytes` / `from_be_bytes` everywhere, never native endianness) is

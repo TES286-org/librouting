@@ -52,8 +52,8 @@ jobs:
           # GitHub Actions retired the macos-13 (Intel) runner pool
           # during 2025; the universal Apple clang on macos-14 targets
           # both arches natively, so x86_64-apple-darwin builds fine
-          # there. See the cross-macos-intel job in ci.yml for the
-          # same pattern.
+          # there. See the cross-macos-intel job in the nightly
+          # workflow for the same pattern.
           - os: macos-latest
             target: x86_64-apple-darwin
             archive: librouting-macos-x86_64.tar.gz
