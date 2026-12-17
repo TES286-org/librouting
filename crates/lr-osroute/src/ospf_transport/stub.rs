@@ -104,7 +104,8 @@ impl OspfV6Transport {
     pub fn recv_from(
         &self,
         _buf: &mut [u8],
-    ) -> Result<Option<(usize, std::net::Ipv6Addr)>, OspfTransportError> {
+    ) -> Result<Option<(usize, std::net::Ipv6Addr, Option<std::net::Ipv6Addr>)>, OspfTransportError>
+    {
         Err(OspfTransportError::Unsupported(
             "OSPF raw sockets exist only on Linux in librouting",
         ))
