@@ -1006,7 +1006,10 @@ impl BgpPeer {
     /// store attribute to ride the route bag (`None` = drop the
     /// records; the route's standard content always survives — design
     /// §8 fail-open for route data). Verification order per design §6:
-    /// nonce echo, then sequence, then the authentication tag.
+    /// nonce echo, then the authentication tag, then the sequence
+    /// window — the window advances only for a fully verified record,
+    /// so an unauthenticated sender cannot freeze the record stream
+    /// with a forged high sequence.
     ///
     /// `actions` collects `Event::Log` lines for verification failures
     /// so embedders can see tampering/replay attempts without the
@@ -1053,25 +1056,15 @@ impl BgpPeer {
         };
         // Design §6 order: (1) the nonce echo must match our OPEN nonce
         // (a record captured from another session instance replays into
-        // a dead corner); (2) the sequence must be strictly greater than
-        // the last accepted one for this key id; (3) the tag must verify.
+        // a dead corner); (2) the tag must verify under a negotiated key;
+        // (3) the sequence window advances — only now, on a fully
+        // verified record, because committing the window before the tag
+        // check would let an unauthenticated sender park a huge sequence
+        // in the tracker and starve every later legitimate record.
         if record.nonce_echo != session.local_nonce {
             actions.push(BgpAction::Emit(lr_core::event::Event::Log(format!(
                 "exchange-plane: dropped record with foreign-session nonce on session {}",
                 self.cfg.peer_id
-            ))));
-            return None;
-        }
-        if self.exchange_plane_replay.accept(
-            record.key_id,
-            record.sequence,
-            &record.nonce_echo,
-            &session.local_nonce,
-        ) != xp::ReplayDecision::Accept
-        {
-            actions.push(BgpAction::Emit(lr_core::event::Event::Log(format!(
-                "exchange-plane: dropped stale sequence {} (replay?) on session {}",
-                record.sequence, self.cfg.peer_id
             ))));
             return None;
         }
@@ -1086,6 +1079,19 @@ impl BgpPeer {
             actions.push(BgpAction::Emit(lr_core::event::Event::Log(format!(
                 "exchange-plane: authentication tag mismatch on session {} (tampering?)",
                 self.cfg.peer_id
+            ))));
+            return None;
+        }
+        if self.exchange_plane_replay.accept(
+            record.key_id,
+            record.sequence,
+            &record.nonce_echo,
+            &session.local_nonce,
+        ) != xp::ReplayDecision::Accept
+        {
+            actions.push(BgpAction::Emit(lr_core::event::Event::Log(format!(
+                "exchange-plane: dropped stale sequence {} (replay?) on session {}",
+                record.sequence, self.cfg.peer_id
             ))));
             return None;
         }
