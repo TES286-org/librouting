@@ -3441,6 +3441,29 @@ func (x *BgpLsAttr) Find(ty uint16, out_index *C.uintptr_t) (int32, error) {
 	return int32(rc), nil
 }
 
+func (x *BgpLsAttr) TlvCount() (uintptr, error) {
+	res := C.lr_bgp_ls_attr_tlv_count(x.ptr)
+	return uintptr(res), nil
+}
+
+func (x *BgpLsAttr) TlvTypeAt(index uintptr) (uint16, error) {
+	res := C.lr_bgp_ls_attr_tlv_type_at(x.ptr, C.uintptr_t(index))
+	return uint16(res), nil
+}
+
+func (x *BgpLsAttr) TlvLenAt(index uintptr) (uintptr, error) {
+	res := C.lr_bgp_ls_attr_tlv_len_at(x.ptr, C.uintptr_t(index))
+	return uintptr(res), nil
+}
+
+func (x *BgpLsAttr) EncodeTlvAt(index uintptr, out *C.lr_bytes_t) (int32, error) {
+	rc := C.lr_bgp_ls_attr_encode_tlv_at(x.ptr, C.uintptr_t(index), out)
+	if rc < 0 {
+		return 0, fmt.Errorf("lr_bgp_ls_attr_encode_tlv_at: %s", LastError())
+	}
+	return int32(rc), nil
+}
+
 func (x *BgpLsTlv) ArrayFree(arr *C.lr_bgp_ls_tlv_entry_t, count uintptr) {
 	C.lr_bgp_ls_tlv_array_free(arr, C.uintptr_t(count))
 }

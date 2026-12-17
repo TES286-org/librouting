@@ -12331,6 +12331,24 @@ inline std::int32_t find(BgpLsAttrHandle const& h, std::uint16_t ty, std::uintpt
     return rc;
 }
 
+inline std::uintptr_t tlv_count(BgpLsAttrHandle const& h) {
+    return lr_bgp_ls_attr_tlv_count(h.get());
+}
+
+inline std::uint16_t tlv_type_at(BgpLsAttrHandle const& h, std::uintptr_t index) {
+    return lr_bgp_ls_attr_tlv_type_at(h.get(), index);
+}
+
+inline std::uintptr_t tlv_len_at(BgpLsAttrHandle const& h, std::uintptr_t index) {
+    return lr_bgp_ls_attr_tlv_len_at(h.get(), index);
+}
+
+inline std::int32_t encode_tlv_at(BgpLsAttrHandle const& h, std::uintptr_t index, struct lr_bytes_t* out) {
+    std::int32_t rc = lr_bgp_ls_attr_encode_tlv_at(h.get(), index, out);
+    if (rc < 0) throw Error(std::string("lr_bgp_ls_attr_encode_tlv_at failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
+    return rc;
+}
+
 inline std::uint16_t type(BgpLsTlvHandle const& h) {
     return lr_bgp_ls_tlv_type(h.get());
 }

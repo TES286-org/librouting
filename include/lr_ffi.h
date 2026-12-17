@@ -7985,14 +7985,61 @@ int32_t lr_bgp_ls_attr_decode(const uint8_t *data, uintptr_t len, lr_bgp_ls_attr
  * (and writes the index to `*out_index`), 0 when the type is
  * absent, `LR_ERR_NULL` on a NULL handle.
  *
- * The C side reads the TLV via `lr_bgp_ls_tlv_vec_at` with the
- * returned index — the `BgpLsAttrTlv` itself is not re-boxed here.
+ * Read the found TLV through the same `lr_bgp_ls_attr_t` handle —
+ * [`lr_bgp_ls_attr_tlv_type_at`], [`lr_bgp_ls_attr_tlv_len_at`] and
+ * [`lr_bgp_ls_attr_encode_tlv_at`] all take the index this call
+ * writes. The `lr_bgp_ls_tlv_vec_at` accessor belongs to a different
+ * handle type (`lr_bgp_ls_tlv_vec_t`, a decoded TLV stream): feeding
+ * it an `lr_bgp_ls_attr_t` reinterprets one box as another and reads
+ * garbage memory.
  *
  * # Safety
  * `a` must be a live handle. `out_index` must point to a writable
  * `uintptr_t`.
  */
 int32_t lr_bgp_ls_attr_find(lr_bgp_ls_attr_t a, uint16_t ty, uintptr_t *out_index);
+
+/**
+ * Number of TLVs the attribute holds. Returns 0 on a NULL handle.
+ *
+ * # Safety
+ * `a` must be a live handle.
+ */
+uintptr_t lr_bgp_ls_attr_tlv_count(lr_bgp_ls_attr_t a);
+
+/**
+ * The type code of the TLV at `index`. Returns 0 on a NULL handle
+ * or an out-of-range `index` — the registered BGP-LS TLV type space
+ * starts at 256, so 0 names no real TLV. Compare against the
+ * `LR_BGP_LS_TLV_*` constants the header exports.
+ *
+ * # Safety
+ * `a` must be a live handle.
+ */
+uint16_t lr_bgp_ls_attr_tlv_type_at(lr_bgp_ls_attr_t a, uintptr_t index);
+
+/**
+ * The value length (bytes after the 4-byte TLV header) of the TLV
+ * at `index`. Returns 0 on a NULL handle or an out-of-range `index`.
+ *
+ * # Safety
+ * `a` must be a live handle.
+ */
+uintptr_t lr_bgp_ls_attr_tlv_len_at(lr_bgp_ls_attr_t a, uintptr_t index);
+
+/**
+ * Encode the TLV at `index` into its full wire form (the 4-byte
+ * type + length header followed by the value) as a freshly-allocated
+ * `lr_bytes_t`; the caller frees it with `lr_bytes_free`. Returns 0
+ * on success, `LR_ERR_NULL` on a NULL handle or out-pointer,
+ * `LR_ERR_OTHER` on an out-of-range `index` (the last-error string
+ * names the index).
+ *
+ * # Safety
+ * `a` must be a live handle. `out` must point to a writable
+ * `lr_bytes_t`.
+ */
+int32_t lr_bgp_ls_attr_encode_tlv_at(lr_bgp_ls_attr_t a, uintptr_t index, struct lr_bytes_t *out);
 
 /**
  * Construct an OPEN message (RFC 4271 §4.2). `version` is forced to

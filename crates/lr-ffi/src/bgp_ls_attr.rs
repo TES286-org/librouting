@@ -9,7 +9,7 @@
 
 #![allow(unused_unsafe)]
 
-use lr_bgp::path::bgp_ls_attr::BgpLsAttr;
+use lr_bgp::path::bgp_ls_attr::{BgpLsAttr, BgpLsAttrTlv};
 
 use crate::error::{set_last_error, LrError, LR_ERR_PANIC};
 use crate::guarded;
@@ -173,8 +173,13 @@ pub unsafe extern "C" fn lr_bgp_ls_attr_decode(
 /// (and writes the index to `*out_index`), 0 when the type is
 /// absent, `LR_ERR_NULL` on a NULL handle.
 ///
-/// The C side reads the TLV via `lr_bgp_ls_tlv_vec_at` with the
-/// returned index — the `BgpLsAttrTlv` itself is not re-boxed here.
+/// Read the found TLV through the same `lr_bgp_ls_attr_t` handle —
+/// [`lr_bgp_ls_attr_tlv_type_at`], [`lr_bgp_ls_attr_tlv_len_at`] and
+/// [`lr_bgp_ls_attr_encode_tlv_at`] all take the index this call
+/// writes. The `lr_bgp_ls_tlv_vec_at` accessor belongs to a different
+/// handle type (`lr_bgp_ls_tlv_vec_t`, a decoded TLV stream): feeding
+/// it an `lr_bgp_ls_attr_t` reinterprets one box as another and reads
+/// garbage memory.
 ///
 /// # Safety
 /// `a` must be a live handle. `out_index` must point to a writable
@@ -195,7 +200,7 @@ pub unsafe extern "C" fn lr_bgp_ls_attr_find(
             }
             // The Rust API returns `Option<&BgpLsAttrTlv>`; the C side
             // surfaces the index so the caller can fetch the TLV via
-            // the existing `lr_bgp_ls_tlv_vec_at` accessor.
+            // the attr-handle accessors below.
             for (i, t) in x.tlvs.iter().enumerate() {
                 if t.ty() == ty {
                     unsafe { *out_index = i }
@@ -203,6 +208,102 @@ pub unsafe extern "C" fn lr_bgp_ls_attr_find(
                 }
             }
             0
+        },
+        LR_ERR_PANIC,
+    )
+}
+
+/// Number of TLVs the attribute holds. Returns 0 on a NULL handle.
+///
+/// # Safety
+/// `a` must be a live handle.
+#[no_mangle]
+pub unsafe extern "C" fn lr_bgp_ls_attr_tlv_count(a: lr_bgp_ls_attr_t) -> usize {
+    guarded(
+        || unsafe { borrow_attr(a).map(|x| x.tlvs.len()).unwrap_or(0) },
+        0,
+    )
+}
+
+/// The type code of the TLV at `index`. Returns 0 on a NULL handle
+/// or an out-of-range `index` — the registered BGP-LS TLV type space
+/// starts at 256, so 0 names no real TLV. Compare against the
+/// `LR_BGP_LS_TLV_*` constants the header exports.
+///
+/// # Safety
+/// `a` must be a live handle.
+#[no_mangle]
+pub unsafe extern "C" fn lr_bgp_ls_attr_tlv_type_at(a: lr_bgp_ls_attr_t, index: usize) -> u16 {
+    guarded(
+        || unsafe {
+            borrow_attr(a)
+                .and_then(|x| x.tlvs.get(index))
+                .map(BgpLsAttrTlv::ty)
+                .unwrap_or(0)
+        },
+        0,
+    )
+}
+
+/// The value length (bytes after the 4-byte TLV header) of the TLV
+/// at `index`. Returns 0 on a NULL handle or an out-of-range `index`.
+///
+/// # Safety
+/// `a` must be a live handle.
+#[no_mangle]
+pub unsafe extern "C" fn lr_bgp_ls_attr_tlv_len_at(a: lr_bgp_ls_attr_t, index: usize) -> usize {
+    guarded(
+        || unsafe {
+            borrow_attr(a)
+                .and_then(|x| x.tlvs.get(index))
+                .map(BgpLsAttrTlv::value_len)
+                .unwrap_or(0)
+        },
+        0,
+    )
+}
+
+/// Encode the TLV at `index` into its full wire form (the 4-byte
+/// type + length header followed by the value) as a freshly-allocated
+/// `lr_bytes_t`; the caller frees it with `lr_bytes_free`. Returns 0
+/// on success, `LR_ERR_NULL` on a NULL handle or out-pointer,
+/// `LR_ERR_OTHER` on an out-of-range `index` (the last-error string
+/// names the index).
+///
+/// # Safety
+/// `a` must be a live handle. `out` must point to a writable
+/// `lr_bytes_t`.
+#[no_mangle]
+pub unsafe extern "C" fn lr_bgp_ls_attr_encode_tlv_at(
+    a: lr_bgp_ls_attr_t,
+    index: usize,
+    out: *mut lr_bytes_t,
+) -> i32 {
+    guarded(
+        || unsafe {
+            let Some(x) = borrow_attr(a) else {
+                return LR_ERR_NULL;
+            };
+            if out.is_null() {
+                return LR_ERR_NULL;
+            }
+            let Some(t) = x.tlvs.get(index) else {
+                set_last_error(format!("bgp-ls-attr tlv index {index} out of range"));
+                return LR_ERR_OTHER;
+            };
+            let mut bytes = vec![0u8; t.wire_len()];
+            use lr_core::buf::WriteBuf;
+            let mut buf = WriteBuf::new(&mut bytes);
+            match t.encode(&mut buf) {
+                Ok(_n) => {
+                    unsafe { *out = lr_bytes_t::from_vec(bytes) };
+                    0
+                }
+                Err(e) => {
+                    set_last_error(e.to_string());
+                    LR_ERR_OTHER
+                }
+            }
         },
         LR_ERR_PANIC,
     )
@@ -274,6 +375,42 @@ mod tests {
         let found = unsafe { lr_bgp_ls_attr_find(decoded, OPAQUE_NODE_ATTRIBUTE, &raw mut idx) };
         assert_eq!(found, 1);
         assert_eq!(idx, 0);
+
+        // The typed-attribute read path the find's doc names:
+        // type code, value length and the full wire form of the found
+        // TLV, all read through the same `lr_bgp_ls_attr_t` handle.
+        assert_eq!(unsafe { lr_bgp_ls_attr_tlv_count(decoded) }, 1);
+        assert_eq!(
+            unsafe { lr_bgp_ls_attr_tlv_type_at(decoded, idx) },
+            OPAQUE_NODE_ATTRIBUTE
+        );
+        assert_eq!(unsafe { lr_bgp_ls_attr_tlv_len_at(decoded, idx) }, 2);
+        let mut tlv_wire = lr_bytes_t {
+            ptr: std::ptr::null_mut(),
+            len: 0,
+            cap: 0,
+        };
+        let rc = unsafe { lr_bgp_ls_attr_encode_tlv_at(decoded, idx, &raw mut tlv_wire) };
+        assert_eq!(rc, 0);
+        let wire = unsafe { bytes_to_vec(&mut tlv_wire) };
+        // 4-byte TLV header (type 1025, length 2) + the 2 value bytes.
+        assert_eq!(wire, vec![0x04, 0x01, 0x00, 0x02, 0xab, 0xcd]);
+        // Out-of-range and NULL-handle reads report the sentinel, and
+        // an out-of-range encode is the OTHER error.
+        assert_eq!(unsafe { lr_bgp_ls_attr_tlv_type_at(decoded, 99) }, 0);
+        assert_eq!(unsafe { lr_bgp_ls_attr_tlv_len_at(decoded, 99) }, 0);
+        assert_eq!(
+            unsafe { lr_bgp_ls_attr_tlv_type_at(std::ptr::null_mut(), 0) },
+            0
+        );
+        assert_eq!(unsafe { lr_bgp_ls_attr_tlv_count(std::ptr::null_mut()) }, 0);
+        let mut scratch = lr_bytes_t {
+            ptr: std::ptr::null_mut(),
+            len: 0,
+            cap: 0,
+        };
+        let rc = unsafe { lr_bgp_ls_attr_encode_tlv_at(decoded, 99, &raw mut scratch) };
+        assert_eq!(rc, LR_ERR_OTHER);
 
         // Find for an absent type.
         let mut idx2 = 0usize;
