@@ -180,7 +180,10 @@ fn fatal_notification_during_handshake_is_a_reject_not_a_nak() {
     );
     match &events[0] {
         SessionEvent::NotificationReceived(status) => {
-            assert_eq!(status.code, StatusCode::SESSION_REJECTED_PARAMETERS_ADV_MODE)
+            assert_eq!(
+                status.code,
+                StatusCode::SESSION_REJECTED_PARAMETERS_ADV_MODE
+            )
         }
         other => panic!("the peer's status surfaces first, got {other:?}"),
     }

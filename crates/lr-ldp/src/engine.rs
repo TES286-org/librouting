@@ -227,6 +227,18 @@ pub enum EngineEvent {
         peer_id: LdpId,
         transport_addr: IpAddr,
     },
+    /// RFC 5036 §2.5.3: the peer rejected the Initialization message
+    /// (a fatal Notification arrived while the session was OPENSENT),
+    /// so the next transport-establishment attempt for this peer is
+    /// held back `retry_ms` — 15 s after the first NAK, doubling up to
+    /// the 2-minute maximum. No action is owed: the engine re-runs the
+    /// §2.5.2 decision itself once the backoff expires (the Hello
+    /// cadence drives it), and the event exists so the embedder can
+    /// surface why a peer with a live adjacency is not being dialled.
+    EstablishmentBackoff {
+        peer_id: LdpId,
+        retry_ms: u64,
+    },
     SessionUp {
         peer_id: LdpId,
         conn: u64,
@@ -444,10 +456,40 @@ pub struct LdpEngine {
     /// re-advertisements; whatever is still stale when the recovery
     /// window expires is deleted.
     gr_recovering: BTreeMap<LdpId, GrRecoveryState>,
+    /// RFC 5036 §2.5.3 establishment backoff: peers whose
+    /// Initialization message was NAK'd, with the exponential retry
+    /// state. The first retry waits no less than 15 seconds and the
+    /// delays double up to 2 minutes (the values FRR ldpd's
+    /// `nbr_start_idtimer` runs with `INIT_DELAY_TMR` / `MAX_DELAY_TMR`).
+    establish_backoff: BTreeMap<LdpId, EstablishBackoff>,
     out_udp: Vec<(IpAddr, Vec<u8>)>,
     events: VecDeque<EngineEvent>,
     codec: LdpCodec,
     next_message_id: u32,
+}
+
+/// The §2.5.3 session-establishment backoff for one peer: how many
+/// NAK'd attempts precede this one (the delay doubles per attempt, so
+/// the first retry after a NAK waits 15 s, then 30 s, then 60 s, then
+/// 120 s for every further attempt) and the instant the next transport
+/// establishment attempt may leave.
+#[derive(Debug, Clone, Copy)]
+struct EstablishBackoff {
+    attempts: u32,
+    ready: Instant,
+}
+
+impl EstablishBackoff {
+    /// The §2.5.3 schedule: 15 s after the first NAK, doubling per
+    /// attempt, capped at the 2-minute maximum.
+    fn next_delay(attempts: u32) -> u64 {
+        match attempts {
+            0 => 15,
+            1 => 30,
+            2 => 60,
+            _ => 120,
+        }
+    }
 }
 
 impl LdpEngine {
@@ -483,6 +525,7 @@ impl LdpEngine {
             transit_seq: 0,
             gr_stale: BTreeMap::new(),
             gr_recovering: BTreeMap::new(),
+            establish_backoff: BTreeMap::new(),
             out_udp: Vec::new(),
             events: VecDeque::new(),
             codec: LdpCodec,
@@ -551,7 +594,7 @@ impl LdpEngine {
                 }
             }
             // A new adjacency may enable session establishment.
-            self.establish_sessions();
+            self.establish_sessions(now);
         }
     }
 
@@ -576,6 +619,12 @@ impl LdpEngine {
                     // Adjacencies").
                     if self.discovery.adjacency_for_peer(peer_id).is_none() {
                         self.noncompliant_peers.retain(|p| *p != peer_id);
+                        // A peer that went away entirely ends any
+                        // §2.5.3 establishment backoff it carried — the
+                        // next adjacency is a fresh peer situation, and
+                        // the RFC's throttle exists to protect a peer
+                        // still saying "no" on a live adjacency.
+                        self.establish_backoff.remove(&peer_id);
                         if let Some(st) = self.sessions.remove(&peer_id) {
                             let conn = st.conn;
                             let mut session = st.session;
@@ -639,7 +688,7 @@ impl LdpEngine {
     /// §2.5.2 comparison runs within that family, and a peer heard in
     /// both families without the Dual-Stack capability is noncompliant
     /// (§6.1.1 rule 3c) and gets no session at all.
-    fn establish_sessions(&mut self) {
+    fn establish_sessions(&mut self, now: Instant) {
         // One decision per peer, not per adjacency.
         let mut peers: Vec<LdpId> = Vec::new();
         for adj in self.discovery.adjacencies() {
@@ -651,6 +700,19 @@ impl LdpEngine {
             if self.sessions.contains_key(&peer_id)
                 || self.pending_connect.contains(&peer_id)
                 || self.noncompliant_peers.contains(&peer_id)
+            {
+                continue;
+            }
+            // RFC 5036 §2.5.3: "An LSR MUST throttle its session setup
+            // retry attempts with an exponential backoff in situations
+            // where Initialization messages are being NAK'd." A peer
+            // whose Initialization was rejected stays off the dial
+            // until its backoff expires; the Hello cadence keeps
+            // re-running this decision, so no timer is needed.
+            if self
+                .establish_backoff
+                .get(&peer_id)
+                .is_some_and(|b| now < b.ready)
             {
                 continue;
             }
@@ -1065,6 +1127,9 @@ impl LdpEngine {
         for ev in events {
             match ev {
                 SessionEvent::SessionUp(params) => {
+                    // §2.5.3: a session that reached OPERATIONAL ends
+                    // any establishment backoff the peer carried.
+                    self.establish_backoff.remove(&peer);
                     self.events.push_back(EngineEvent::SessionUp {
                         peer_id: peer,
                         conn,
@@ -1176,6 +1241,37 @@ impl LdpEngine {
                         .get(&peer)
                         .and_then(|st| st.session.negotiated())
                         .and_then(|n| n.peer_graceful_restart);
+                    // RFC 5036 §2.5.3: an Initialization NAK'd by a
+                    // fatal Notification while the session was OPENSENT
+                    // (the active role awaiting the peer's acceptance)
+                    // throttles the next transport-establishment attempt
+                    // with the exponential backoff — any fatal verdict,
+                    // a Shutdown included (FRR ldpd's notification.c
+                    // arms `nbr_start_idtimer` for every fatal code).
+                    // Every other failure keeps its old cadence — the
+                    // Hello-driven re-dial.
+                    if self.sessions.get(&peer).is_some_and(|st| {
+                        st.session.last_down_state() == Some(crate::session::SessionState::OpenSent)
+                    }) {
+                        let attempts = self
+                            .establish_backoff
+                            .remove(&peer)
+                            .map(|b| b.attempts)
+                            .unwrap_or(0);
+                        let delay = EstablishBackoff::next_delay(attempts);
+                        let ready = Instant::from_millis(now.as_millis() + delay * 1000);
+                        self.establish_backoff.insert(
+                            peer,
+                            EstablishBackoff {
+                                attempts: attempts + 1,
+                                ready,
+                            },
+                        );
+                        self.events.push_back(EngineEvent::EstablishmentBackoff {
+                            peer_id: peer,
+                            retry_ms: delay * 1000,
+                        });
+                    }
                     // RFC 3478 §3.3: retain the bindings (marked
                     // stale) for an unexpected failure of a
                     // graceful-restart-capable peer. A deliberate
@@ -2861,5 +2957,237 @@ mod tests {
         assert_eq!(engine.next_timer_ms(Instant::from_millis(3500)), Some(500));
         // Elapsed past every deadline: due now.
         assert_eq!(engine.next_timer_ms(Instant::from_millis(8000)), Some(0));
+    }
+    /// RFC 5036 §2.5.3: "An LSR MUST throttle its session setup retry
+    /// attempts with an exponential backoff in situations where
+    /// Initialization messages are being NAK'd. ... The session
+    /// establishment setup attempt following a NAK'd Initialization
+    /// message MUST be delayed no less than 15 seconds, and subsequent
+    /// delays MUST grow to a maximum delay of no less than 2 minutes."
+    /// The schedule is FRR ldpd's (`nbr_start_idtimer` over
+    /// `INIT_DELAY_TMR`/`MAX_DELAY_TMR`): 15 s, 30 s, 60 s, then 120 s
+    /// for every further attempt.
+    #[test]
+    fn establish_backoff_schedule_matches_the_rfc_floor() {
+        assert_eq!(EstablishBackoff::next_delay(0), 15);
+        assert_eq!(EstablishBackoff::next_delay(1), 30);
+        assert_eq!(EstablishBackoff::next_delay(2), 60);
+        assert_eq!(EstablishBackoff::next_delay(3), 120);
+        assert_eq!(EstablishBackoff::next_delay(9), 120);
+    }
+
+    /// A NAK'd Initialization throttles the re-dial: while the backoff
+    /// window is open the Hello cadence re-runs the §2.5.2 decision but
+    /// no `EstablishTransport` is emitted, the window doubles per NAK,
+    /// and a session that reaches OPERATIONAL clears the throttle.
+    #[test]
+    fn init_rejection_backs_off_the_next_dial() {
+        use crate::message::{HelloMsg, NotificationMsg};
+        use crate::tlv::{HelloParams, Status};
+
+        // The speaker under test owns the higher transport address, so
+        // the §2.5.2 role decision makes it the active (dialing) side.
+        let local = LdpId::new([9, 9, 9, 9], 0);
+        let peer = LdpId::new([1, 1, 1, 1], 0);
+        let local_addr = IpAddr::V4([10, 0, 0, 9]);
+        let peer_addr = IpAddr::V4([10, 0, 0, 2]);
+        let mut cfg = LdpEngineConfig::new(local, local_addr);
+        cfg.targeted_peers = alloc::vec::Vec::from([peer_addr]);
+        cfg.accept_targeted = true;
+        cfg.keepalive_time = 2;
+        cfg.targeted_hello_hold = 9;
+        let mut engine = LdpEngine::new(cfg);
+
+        // A targeted Hello from the peer establishes the adjacency; the
+        // engine immediately dials (§2.5.2: the higher address is ours).
+        let hello = LdpMessage::Hello(HelloMsg {
+            message_id: 1,
+            params: HelloParams {
+                targeted: true,
+                request_targeted: false,
+                hold_time: 9,
+            },
+            transport_addr: Some(crate::tlv::TransportAddress(peer_addr)),
+            transport_addr_v6: None,
+            config_seq: None,
+            dual_stack: None,
+            unknown_tlvs: alloc::vec::Vec::new(),
+        });
+        let hello_bytes = encode_pdu_bytes(LdpPdu {
+            version: 1,
+            sender: peer,
+            messages: alloc::vec::Vec::from([hello]),
+        });
+        engine.feed_udp(Instant::from_millis(0), peer_addr, &hello_bytes);
+        let events = engine.take_events();
+        assert!(
+            events.iter().any(
+                |e| matches!(e, EngineEvent::EstablishTransport { peer_id, .. } if *peer_id == peer)
+            ),
+            "the adjacency arms the first dial"
+        );
+
+        // The dial succeeds: the session sits in OPENSENT while its
+        // Initialization is outstanding.
+        engine.on_connected(Instant::from_millis(0), 1, peer);
+        assert_eq!(
+            engine.session_state(peer),
+            Some(crate::session::SessionState::OpenSent)
+        );
+        let _ = engine.take_events();
+
+        // The peer NAKs the Initialization (§2.5.3: an Error
+        // Notification while the session is OPENSENT).
+        let nak = LdpMessage::Notification(NotificationMsg {
+            message_id: 7,
+            status: Status {
+                code: StatusCode::SESSION_REJECTED_PARAMETERS_ADV_MODE,
+                message_id: 1,
+                message_type: 0,
+            },
+            unknown_tlvs: alloc::vec::Vec::new(),
+        });
+        let nak_bytes = encode_pdu_bytes(LdpPdu {
+            version: 1,
+            sender: peer,
+            messages: alloc::vec::Vec::from([nak]),
+        });
+        engine.feed_tcp(Instant::from_millis(0), 1, &nak_bytes);
+        let events = engine.take_events();
+        assert!(events.iter().any(|e| matches!(
+            e,
+            EngineEvent::SessionDown {
+                peer_id,
+                reason: SessionDownReason::PeerNotification(code),
+                ..
+            } if *peer_id == peer && *code == StatusCode::SESSION_REJECTED_PARAMETERS_ADV_MODE
+        )));
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, EngineEvent::CloseConnection(_))),
+            "the rejected session's transport closes"
+        );
+        let backoff = events
+            .iter()
+            .find_map(|e| match e {
+                EngineEvent::EstablishmentBackoff { retry_ms, .. } => Some(*retry_ms),
+                _ => None,
+            })
+            .expect("the NAK must arm the establishment backoff");
+        assert_eq!(backoff, 15_000, "the first retry waits 15 s");
+
+        // While the 15 s window is open, the peer's Hellos keep the
+        // adjacency alive and re-run the establishment decision — but
+        // no new EstablishTransport may leave.
+        for t in [2_000u64, 5_000, 10_000, 14_999] {
+            engine.feed_udp(Instant::from_millis(t), peer_addr, &hello_bytes);
+            let events = engine.take_events();
+            assert!(
+                !events.iter().any(|e| matches!(
+                    e,
+                    EngineEvent::EstablishTransport { peer_id, .. } if *peer_id == peer
+                )),
+                "no dial at t={t} - the backoff window is open"
+            );
+        }
+        // Past the window the next Hello re-arms the dial.
+        engine.feed_udp(Instant::from_millis(15_000), peer_addr, &hello_bytes);
+        let events = engine.take_events();
+        assert!(
+            events.iter().any(
+                |e| matches!(e, EngineEvent::EstablishTransport { peer_id, .. } if *peer_id == peer)
+            ),
+            "the backoff expires and the dial returns"
+        );
+
+        // A second NAK doubles the window: the next retry waits 30 s.
+        engine.on_connected(Instant::from_millis(15_000), 2, peer);
+        let _ = engine.take_events();
+        engine.feed_tcp(Instant::from_millis(16_000), 2, &nak_bytes);
+        let events = engine.take_events();
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, EngineEvent::EstablishmentBackoff { retry_ms, .. } if *retry_ms == 30_000)));
+
+        // A session that reaches OPERATIONAL clears the throttle
+        // (FRR's `nbr->idtimer_cnt = 0` on session operational): the
+        // 30 s window from the second NAK expires at t=46 s, the dial
+        // returns, and the peer's acceptable Initialization plus the
+        // KeepAlive that completes the handshake bring the session up.
+        engine.feed_udp(Instant::from_millis(46_000), peer_addr, &hello_bytes);
+        let events = engine.take_events();
+        assert!(
+            events.iter().any(
+                |e| matches!(e, EngineEvent::EstablishTransport { peer_id, .. } if *peer_id == peer)
+            ),
+            "the doubled window expires and the dial returns"
+        );
+        engine.on_connected(Instant::from_millis(46_000), 3, peer);
+        let _ = engine.take_events();
+        let init = LdpMessage::Initialization(crate::message::InitMsg {
+            message_id: 2,
+            params: crate::tlv::SessionParams {
+                protocol_version: 1,
+                keepalive_time: 2,
+                advertisement: crate::pdu::AdvertisementMode::DownstreamUnsolicited,
+                loop_detection: false,
+                path_vector_limit: 0,
+                max_pdu_len: crate::pdu::DEFAULT_MAX_PDU_LEN,
+                receiver: local,
+            },
+            ft_session: None,
+            unknown_tlvs: alloc::vec::Vec::new(),
+        });
+        let ka = LdpMessage::KeepAlive(crate::message::KeepAliveMsg { message_id: 3 });
+        engine.feed_tcp(
+            Instant::from_millis(47_000),
+            3,
+            &encode_pdu_bytes(LdpPdu {
+                version: 1,
+                sender: peer,
+                messages: alloc::vec::Vec::from([init, ka]),
+            }),
+        );
+        let events = engine.take_events();
+        assert!(events.iter().any(|e| matches!(
+            e,
+            EngineEvent::SessionUp { peer_id, .. } if *peer_id == peer
+        )));
+        assert!(
+            engine.establish_backoff.is_empty(),
+            "OPERATIONAL clears the throttle"
+        );
+
+        // With the throttle gone, take the session down with a
+        // transport close instead — a non-NAK failure keeps the old
+        // cadence (the Hello-driven re-dial, no backoff armed).
+        engine.on_closed(Instant::from_millis(48_000), 3);
+        let _ = engine.take_events();
+        engine.feed_udp(Instant::from_millis(49_000), peer_addr, &hello_bytes);
+        let events = engine.take_events();
+        assert!(
+            events.iter().any(
+                |e| matches!(e, EngineEvent::EstablishTransport { peer_id, .. } if *peer_id == peer)
+            ),
+            "a transport close is not a NAK - the next Hello re-dials"
+        );
+        assert!(
+            engine.establish_backoff.is_empty(),
+            "a transport close arms no backoff"
+        );
+    }
+
+    /// Encode one PDU into fresh bytes (test helper).
+    fn encode_pdu_bytes(pdu: LdpPdu) -> Vec<u8> {
+        let mut buf = alloc::vec![0u8; 4096];
+        let written = {
+            use lr_core::codec::Encoder;
+            let mut w = lr_core::buf::WriteBuf::new(&mut buf);
+            LdpCodec.encode(&pdu, &mut w).unwrap();
+            w.written().len()
+        };
+        buf.truncate(written);
+        buf
     }
 }
