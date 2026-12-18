@@ -8599,6 +8599,21 @@ impl DefaultRouter {
         core::mem::take(&mut self.ospf_grace_events)
     }
 
+    /// Push grace events back to the *front* of the pending queue,
+    /// keeping their relative order. The FFI embedder shape: a caller
+    /// whose drain buffer filled mid-batch requeues the remainder so
+    /// no event is lost (drain + serialize + requeue is one logical
+    /// drain, the same contract
+    /// [`requeue_events`](Self::requeue_events) gives the general
+    /// event poll).
+    pub fn requeue_ospf_grace_events(&mut self, mut events: Vec<OspfGraceEvent>) {
+        if events.is_empty() {
+            return;
+        }
+        events.append(&mut self.ospf_grace_events);
+        self.ospf_grace_events = events;
+    }
+
     /// Push the current DR/BDR election result (RFC 2328 §9.4) for the
     /// segment a session's interface attaches to. The embedder (the
     /// daemon or an OSPF-speaking embedder) runs the election over the
