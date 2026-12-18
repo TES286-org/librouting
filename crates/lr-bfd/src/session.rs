@@ -163,6 +163,12 @@ pub struct BfdSession {
     remote_min_rx: u32,
     /// Peer's Demand bit.
     remote_demand: bool,
+    /// Local Demand mode (§6.6), installed via
+    /// [`set_demand`](Self::set_demand). While active (both systems
+    /// Up) the peer ceases its periodic transmission at our request,
+    /// so the receive-based detection timer is suspended and
+    /// liveness is verified by Poll Sequences instead (§6.8.4).
+    demand: bool,
     /// Active timer values (what cadence/detection we run at now).
     desired_min_tx: u32,
     required_min_rx: u32,
@@ -226,6 +232,7 @@ impl BfdSession {
             remote_desired_tx: 0,
             remote_min_rx: 0,
             remote_demand: false,
+            demand: false,
             desired_min_tx,
             required_min_rx,
             pending_tx: None,
@@ -297,6 +304,90 @@ impl BfdSession {
     pub fn detection_time_us(&self) -> u64 {
         let interval = self.required_min_rx.max(self.remote_desired_tx).max(1) as u64;
         self.remote_detect_mult.max(1) as u64 * interval
+    }
+
+    /// Local Demand mode's installed state (§6.6) — the value the
+    /// next packet's Demand (D) bit carries while both systems are
+    /// Up. See [`set_demand`](Self::set_demand).
+    pub fn demand(&self) -> bool {
+        self.demand
+    }
+
+    /// RFC 5880 §6.6's definition of "the local system has Demand
+    /// mode active": `bfd.DemandMode` is 1, the session is Up and the
+    /// remote system last reported Up. Only in this state did the
+    /// peer cease its periodic transmission at our request.
+    fn local_demand_active(&self) -> bool {
+        self.demand && self.state == State::Up && self.remote_state == State::Up
+    }
+
+    /// The Demand-mode detection time, in microseconds — local detect
+    /// multiplier × `max(desired tx, remote required rx)`, the agreed
+    /// *local* transmit interval (§6.8.4). It bounds a Poll Sequence:
+    /// no Final within this window of the poll's first packet and the
+    /// session is declared Down, because in Demand mode the peer's
+    /// silence is not itself a failure signal.
+    fn demand_detection_time_us(&self) -> u64 {
+        let interval = self.desired_min_tx.max(self.remote_min_rx).max(1) as u64;
+        self.cfg.detect_mult.max(1) as u64 * interval
+    }
+
+    /// Install or clear local Demand mode (§6.6). Demand mode is
+    /// requested by setting the Demand (D) bit in our Control
+    /// packets; the peer receiving it ceases its periodic
+    /// transmission, so while it is active our receive-based
+    /// detection timer is suspended and liveness is verified by Poll
+    /// Sequences instead (§6.8.4 — the poll window runs on the local
+    /// transmit interval).
+    ///
+    /// §6.6: "When the transmitted value of the Demand (D) bit is to
+    /// be changed, the transmitting system MUST initiate a Poll
+    /// Sequence in conjunction with changing the bit" — both
+    /// directions of this call poll while the session is Up, and the
+    /// bit only rides the wire once both systems are Up (the RFC
+    /// forbids setting it earlier). Clearing Demand mode also
+    /// re-arms the Asynchronous detection timer immediately: the
+    /// peer's periodic packets were suppressed and none will arrive
+    /// to re-arm it, so waiting for one would leave the session
+    /// unguarded. The peer learns of the clear through the poll's
+    /// packets — a Poll Sequence is exempt from the transmission
+    /// suppression our own D bit caused.
+    pub fn set_demand(&mut self, now: Instant, demand: bool) -> Vec<BfdSessionEvent> {
+        if self.demand == demand {
+            return core::mem::take(&mut self.pending_events);
+        }
+        self.demand = demand;
+        if self.state != State::Up {
+            // The D bit never left the wire (it requires both systems
+            // Up), so there is nothing to announce and no detection
+            // posture to change.
+            return core::mem::take(&mut self.pending_events);
+        }
+        // §6.6: the bit change rides a Poll Sequence. While Demand
+        // mode is being installed the poll doubles as the liveness
+        // probe — arm the Demand-mode detection window so a peer
+        // that cannot answer brings the session Down (the window
+        // measures from this first P-bit packet, §6.8.4).
+        self.poll_active = true;
+        if self.tx_allowed() {
+            self.enqueue_packet(now, false);
+            self.pending_events.push(BfdSessionEvent::OutboundQueued);
+            self.arm_tx_timer(now);
+        }
+        if demand {
+            let detect_ms = (self.demand_detection_time_us() / 1000).max(1);
+            self.timers.cancel(timer_ids::DETECT);
+            self.timers
+                .arm(now, timer_ids::DETECT, TimerSpec::once(detect_ms));
+        } else {
+            // Restore Asynchronous detection without waiting for a
+            // peer packet (the peer was silent at our request).
+            let detect_ms = (self.detection_time_us() / 1000).max(1);
+            self.timers.cancel(timer_ids::DETECT);
+            self.timers
+                .arm(now, timer_ids::DETECT, TimerSpec::once(detect_ms));
+        }
+        core::mem::take(&mut self.pending_events)
     }
 
     /// Push inbound bytes; decode packets; feed the FSM. Invalid
@@ -540,6 +631,19 @@ impl BfdSession {
         // sequence (meaningful only with a live session).
         if live && (desired_min_tx != old_tx || required_min_rx != old_rx) {
             self.poll_active = true;
+            // §6.8.4 Demand mode: with the peer silent at our
+            // request, this poll is the only liveness probe — arm the
+            // Demand-mode detection window so a lost Final brings
+            // the session Down instead of leaving the poll
+            // outstanding forever. The window measures from the
+            // poll's first P-bit packet, which the cadence below
+            // sends now.
+            if self.local_demand_active() {
+                let detect_ms = (self.demand_detection_time_us() / 1000).max(1);
+                self.timers.cancel(timer_ids::DETECT);
+                self.timers
+                    .arm(now, timer_ids::DETECT, TimerSpec::once(detect_ms));
+            }
         } else if !live {
             self.poll_active = false;
         }
@@ -707,15 +811,34 @@ impl BfdSession {
             }
         }
 
-        // --- Detection timer: every non-discarded packet re-arms it
-        // (§6.8.4, anchored to arrival time). Replace any pending
-        // entry — the queue has no re-schedule, and a stale one would
-        // fire one detection-time later and tear a healthy session
-        // down. ---
-        let detect_ms = (self.detection_time_us() / 1000).max(1);
-        self.timers.cancel(timer_ids::DETECT);
-        self.timers
-            .arm(now, timer_ids::DETECT, TimerSpec::once(detect_ms));
+        // --- Detection timer (§6.8.4). The Asynchronous-mode rule:
+        // every non-discarded packet re-arms it, anchored to arrival
+        // time — replace any pending entry, the queue has no
+        // re-schedule and a stale one would fire one detection-time
+        // later and tear a healthy session down. The Demand-mode
+        // rule: while local Demand mode is active the peer is silent
+        // at our request, so the timer must not run at all — a
+        // silent peer is not a failure signal. The one Demand-mode
+        // deadline that exists bounds an outstanding Poll Sequence
+        // (no Final within it and the session is Down), computed on
+        // the local transmit interval per §6.8.4's Demand-mode
+        // formula and re-anchored to each received packet while the
+        // poll runs (the peer in Demand mode speaks only to answer
+        // polls, so those packets are the live proof the path
+        // works). ---
+        if self.local_demand_active() && !self.poll_active {
+            self.timers.cancel(timer_ids::DETECT);
+        } else {
+            let window_us = if self.local_demand_active() {
+                self.demand_detection_time_us()
+            } else {
+                self.detection_time_us()
+            };
+            let detect_ms = (window_us / 1000).max(1);
+            self.timers.cancel(timer_ids::DETECT);
+            self.timers
+                .arm(now, timer_ids::DETECT, TimerSpec::once(detect_ms));
+        }
 
         // --- Transmit cadence bookkeeping (§6.8.7): recalculate when
         // the peer's required rx changed; (re)start the timer when
@@ -841,11 +964,17 @@ impl BfdSession {
 
     fn enqueue_packet(&mut self, now: Instant, final_bit: bool) {
         let mut flags = PacketFlags::empty();
-        // RFC 5880 §6.8.7: a Final response clears P even during a local Poll sequence.
+        // §6.8.7: a Final response clears P even during a local Poll sequence.
         if final_bit {
             flags |= PacketFlags::FINAL;
         } else if self.poll_active {
             flags |= PacketFlags::POLL;
+        }
+        // §6.6: the Demand (D) bit is only transmitted once both
+        // systems perceive the session to be Up — the RFC forbids
+        // setting it earlier.
+        if self.local_demand_active() {
+            flags |= PacketFlags::DEMAND;
         }
         // RFC 5880 §6.7: the auth section carries one auth type per
         // packet. The keyed-hash auth (§4.3 / §4.4) takes precedence

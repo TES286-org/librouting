@@ -1150,3 +1150,279 @@ fn detect_mult_re_point_rides_the_next_packet_without_a_poll() {
     let _ = s.update_timers(Instant(50), 100_000, 100_000, 0);
     assert_eq!(s.config().detect_mult, 1);
 }
+
+/// Bring a session to Up with a live peer (State=Up, discriminator
+/// known), draining the announcement packets. Returns the session.
+fn make_up_session() -> BfdSession {
+    let mut s = make_session();
+    let _ = s.drain_outgoing();
+    let p1 = make_packet(State::Down, 0x22222222, 0);
+    let _ = s.feed_bytes(Instant(10), &encode_packet(&p1));
+    let p2 = make_packet(State::Up, 0x22222222, 0x11111111);
+    let _ = s.feed_bytes(Instant(20), &encode_packet(&p2));
+    assert!(s.is_up());
+    let _ = s.drain_outgoing();
+    s
+}
+
+/// RFC 5880 §6.6: installing local Demand mode polls, sets the D bit
+/// on the poll's packets once both systems are Up, and — the reason
+/// the mode exists — suspends the receive-based detection timer: the
+/// peer legitimately stops its periodic transmission at our request,
+/// so its silence must not read as a failure. A session kept in that
+/// state with no packets arriving at all stays Up past many async
+/// detection times.
+#[test]
+fn local_demand_suspends_detection_and_sets_the_d_bit() {
+    let mut s = make_up_session();
+    let _ = s.set_demand(Instant(30), true);
+    assert!(s.demand());
+    assert!(s.poll_active(), "the D-bit change rides a Poll Sequence");
+
+    // The immediate packet carries both P and D.
+    let out = s.drain_outgoing();
+    assert!(!out.is_empty(), "the poll's first packet is sent now");
+    let pkt = decode_first(&out);
+    assert!(pkt.flags.contains(PacketFlags::POLL));
+    assert!(pkt.flags.contains(PacketFlags::DEMAND));
+
+    // The peer answers with a Final (carrying its own Up state).
+    let mut fin = make_packet(State::Up, 0x22222222, 0x11111111);
+    fin.flags = PacketFlags::FINAL;
+    let _ = s.feed_bytes(Instant(40), &encode_packet(&fin));
+    assert!(!s.poll_active());
+
+    // Async detection would be 3 × 100 ms = 300 ms: sit far past it
+    // with no packets at all. Under the old unconditional re-arm the
+    // DETECT timer had no packet to re-arm it — but one armed before
+    // the state change (or the poll window itself) would fire and
+    // tear the session Down. Demand mode must keep it Up.
+    for step in 0..20u64 {
+        let evs = s.tick(Instant(50 + step * 100));
+        assert!(
+            !evs.iter().any(|e| matches!(e, BfdSessionEvent::Timeout)),
+            "silent peer under local Demand mode must not time out (tick {})",
+            step
+        );
+        assert!(s.is_up());
+        let _ = s.drain_outgoing(); // our periodic packets keep flowing
+    }
+}
+
+/// §6.8.4 Demand mode: the Poll Sequence is the liveness probe, and
+/// its window runs on the local transmit interval (detect multiplier
+/// × max(desired tx, remote required rx) = 3 × 100 ms here). A peer
+/// that never answers the poll takes the session Down with the
+/// Control Detection Time Expired diagnostic — Demand mode defers
+/// detection, it does not remove it.
+#[test]
+fn local_demand_poll_window_expires_to_down() {
+    let mut s = make_up_session();
+    let _ = s.set_demand(Instant(30), true);
+    let _ = s.drain_outgoing();
+    assert!(s.poll_active());
+
+    // No Final ever arrives. The poll re-transmits on the periodic
+    // cadence; the window measures from the first P-bit packet.
+    let mut timed_out = false;
+    for step in 0..20u64 {
+        let evs = s.tick(Instant(31 + step * 100));
+        let _ = s.drain_outgoing();
+        if evs.iter().any(|e| matches!(e, BfdSessionEvent::Timeout)) {
+            timed_out = true;
+            break;
+        }
+    }
+    assert!(timed_out, "the unanswered poll must expire the session");
+    assert_eq!(s.state(), State::Down);
+    assert_eq!(s.local_diag(), Diagnostic::CtrlExpired);
+}
+
+/// §6.6: the D bit only rides the wire once both systems are Up.
+/// Installing Demand mode earlier parks the request; the poll and
+/// the bit appear when the session reaches Up.
+#[test]
+fn demand_installed_before_up_waits_for_both_up() {
+    let mut s = make_session();
+    let _ = s.drain_outgoing();
+    let _ = s.set_demand(Instant(5), true);
+    assert!(s.demand());
+    assert!(!s.poll_active(), "nothing to announce before Up");
+
+    // The pre-Up handshake packets carry no D bit.
+    let p1 = make_packet(State::Down, 0x22222222, 0);
+    let _ = s.feed_bytes(Instant(10), &encode_packet(&p1));
+    let out = s.drain_outgoing();
+    let pkt = decode_first(&out);
+    assert!(!pkt.flags.contains(PacketFlags::DEMAND));
+
+    let p2 = make_packet(State::Up, 0x22222222, 0x11111111);
+    let _ = s.feed_bytes(Instant(20), &encode_packet(&p2));
+    assert!(s.is_up());
+    // Once both systems are Up the periodic packets carry the bit
+    // (installed while not Up, so no poll accompanies it — §6.6
+    // polls on the *change* of the transmitted bit, which happens
+    // implicitly with the first D-carrying packet here).
+    let mut seen_demand = false;
+    for step in 0..300u64 {
+        let _ = s.tick(Instant(21 + step));
+        let out = s.drain_outgoing();
+        if !out.is_empty() {
+            let pkt = decode_first(&out);
+            seen_demand |= pkt.flags.contains(PacketFlags::DEMAND);
+        }
+    }
+    assert!(seen_demand, "the D bit rides the wire once both Up");
+}
+
+/// §6.6: clearing Demand mode polls (the peer's transmission was
+/// suppressed — a Poll Sequence is exempt, so the poll carries the
+/// change) and restores Asynchronous detection immediately, without
+/// waiting for a peer packet to re-arm it: none will arrive, the
+/// peer was silent at our request.
+#[test]
+fn clearing_demand_restores_detection_immediately() {
+    let mut s = make_up_session();
+    let _ = s.set_demand(Instant(30), true);
+    let _ = s.drain_outgoing();
+    let mut fin = make_packet(State::Up, 0x22222222, 0x11111111);
+    fin.flags = PacketFlags::FINAL;
+    let _ = s.feed_bytes(Instant(40), &encode_packet(&fin));
+    assert!(!s.poll_active());
+
+    // Detection suspended: a long silent stretch stays Up.
+    let _ = s.tick(Instant(500));
+    let _ = s.tick(Instant(900));
+    assert!(s.is_up());
+    let _ = s.drain_outgoing(); // periodic packets queued by the ticks
+
+    // Clear — the poll goes out carrying D=0 and the async detection
+    // timer is re-armed from now.
+    let _ = s.set_demand(Instant(1000), false);
+    assert!(!s.demand());
+    assert!(s.poll_active());
+    let out = s.drain_outgoing();
+    assert!(!out.is_empty());
+    let pkt = decode_first(&out);
+    assert!(pkt.flags.contains(PacketFlags::POLL));
+    assert!(!pkt.flags.contains(PacketFlags::DEMAND));
+
+    // No packets arrive at all: the re-armed async timer (300 ms
+    // from the clear) takes the session Down — the guard the
+    // suppression suspended is back.
+    let mut timed_out = false;
+    for step in 0..10u64 {
+        let evs = s.tick(Instant(1001 + step * 100));
+        let _ = s.drain_outgoing();
+        if evs.iter().any(|e| matches!(e, BfdSessionEvent::Timeout)) {
+            timed_out = true;
+            break;
+        }
+    }
+    assert!(timed_out, "async detection must be re-armed on clear");
+    assert_eq!(s.state(), State::Down);
+}
+
+/// §6.8.3 + §6.8.4: a parameter change under local Demand mode
+/// initiates the poll and arms the Demand-mode window — the peer is
+/// silent, so the poll is also the liveness probe. A lost Final
+/// takes the session Down instead of leaving the poll outstanding
+/// forever.
+#[test]
+fn timer_change_under_demand_polls_and_bounds_the_window() {
+    let mut s = make_up_session();
+    let _ = s.set_demand(Instant(30), true);
+    let _ = s.drain_outgoing();
+    let mut fin = make_packet(State::Up, 0x22222222, 0x11111111);
+    fin.flags = PacketFlags::FINAL;
+    let _ = s.feed_bytes(Instant(40), &encode_packet(&fin));
+
+    // Parameter change: poll re-opens with the pending interval;
+    // the P bit rides the periodic cadence (§6.8.3), so the first
+    // poll packet lands within one interval.
+    let _ = s.update_timers(Instant(50), 200_000, 100_000, 3);
+    assert!(s.poll_active());
+    let mut pkt = None;
+    for step in 0..300u64 {
+        let _ = s.tick(Instant(51 + step));
+        let out = s.drain_outgoing();
+        if !out.is_empty() {
+            pkt = Some(decode_first(&out));
+            break;
+        }
+    }
+    let pkt = pkt.expect("the poll's first packet is transmitted");
+    assert!(pkt.flags.contains(PacketFlags::POLL));
+    assert!(pkt.flags.contains(PacketFlags::DEMAND));
+
+    // The window: 3 × max(200 ms pending tx, 100 ms remote rx) —
+    // the pending tx is what we advertise, so a peer honouring it
+    // answers well within 600 ms. No answer: Down.
+    let mut timed_out = false;
+    for step in 0..12u64 {
+        let evs = s.tick(Instant(51 + step * 100));
+        let _ = s.drain_outgoing();
+        if evs.iter().any(|e| matches!(e, BfdSessionEvent::Timeout)) {
+            timed_out = true;
+            break;
+        }
+    }
+    assert!(timed_out, "the Demand-mode poll window must expire");
+    assert_eq!(s.state(), State::Down);
+}
+
+/// A Final to the Demand-mode poll stops the window: the peer
+/// answered, the path is proven, and the session stays Up with
+/// detection suspended until the next poll.
+#[test]
+fn demand_poll_final_stops_the_window() {
+    let mut s = make_up_session();
+    let _ = s.set_demand(Instant(30), true);
+    let _ = s.drain_outgoing();
+    let mut fin = make_packet(State::Up, 0x22222222, 0x11111111);
+    fin.flags = PacketFlags::FINAL;
+    let _ = s.feed_bytes(Instant(40), &encode_packet(&fin));
+    assert!(!s.poll_active());
+    // Past the window with silence: still Up (detection suspended).
+    for step in 0..10u64 {
+        let evs = s.tick(Instant(41 + step * 100));
+        assert!(
+            !evs.iter().any(|e| matches!(e, BfdSessionEvent::Timeout)),
+            "no window is outstanding after the Final"
+        );
+        let _ = s.drain_outgoing();
+    }
+    assert!(s.is_up());
+}
+
+/// Both systems in Demand mode: our D bit suppresses the peer, the
+/// peer's D bit suppresses us — no periodic packets flow either way
+/// (§6.6). The tx gate keeps our periodic silence while the peer
+/// demands and no poll runs; a poll from our side (parameter change)
+/// is exempt and carries both bits.
+#[test]
+fn both_demand_means_no_periodic_packets() {
+    let mut s = make_up_session();
+    let _ = s.set_demand(Instant(30), true);
+    let _ = s.drain_outgoing();
+    let mut fin = make_packet(State::Up, 0x22222222, 0x11111111);
+    fin.flags = PacketFlags::FINAL;
+    let _ = s.feed_bytes(Instant(40), &encode_packet(&fin));
+
+    // The peer now demands too (D bit in its packets).
+    let mut peer = make_packet(State::Up, 0x22222222, 0x11111111);
+    peer.flags = PacketFlags::DEMAND;
+    let _ = s.feed_bytes(Instant(50), &encode_packet(&peer));
+
+    // Periodic cadence: our transmission is suppressed while the
+    // peer demands and no poll runs.
+    let mut sent_any = false;
+    for step in 0..10u64 {
+        let _ = s.tick(Instant(51 + step * 100));
+        if !s.drain_outgoing().is_empty() {
+            sent_any = true;
+        }
+    }
+    assert!(!sent_any, "periodic TX must cease while the peer demands");
+    assert!(s.is_up());
+}
