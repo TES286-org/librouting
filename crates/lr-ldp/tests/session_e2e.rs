@@ -1611,3 +1611,107 @@ fn dod_session_maps_only_on_request() {
         "the mapping arrived exactly once, as the request's answer"
     );
 }
+
+#[test]
+fn path_vector_at_the_limit_is_a_detected_loop_not_a_forwarded_one() {
+    // RFC 5036 §3.5.3 PVLim: "If the Loop Detection procedures would
+    // require the LSR to send a Path Vector that exceeds this limit,
+    // the LSR will behave as if a loop had been detected for the FEC
+    // in question." A mapping whose Path Vector is already at the
+    // limit (32) passes the receive-side check (A.2.6 CRa.4 judges
+    // only vectors LONGER than the limit) — but propagating it would
+    // append B's own LSR Id and put 33 on the wire, which the next
+    // receiver would judge looped. B delivers the verdict itself:
+    // the mapping is released toward A with Loop Detected, never
+    // learned, never re-advertised.
+    // B runs Loop Detection (PVLim 32) with transit allocation on: a
+    // FEC learned from A is propagated upstream, which is where the
+    // §3.5.3 verdict fires.
+    let mut a = Speaker::new(
+        A_ID,
+        A_TRANSPORT,
+        B_TRANSPORT,
+        Vec::from([IpAddr::V4([10, 99, 1, 1])]),
+    );
+    let mut b = Speaker::new_with(
+        B_ID,
+        B_TRANSPORT,
+        A_TRANSPORT,
+        Vec::from([IpAddr::V4([10, 99, 2, 1])]),
+        |cfg| {
+            cfg.loop_detection = true;
+            cfg.hop_count_limit = 32;
+            cfg.path_vector_limit = 32;
+            cfg.transit_allocation = true;
+        },
+    );
+    a.peer_udp_port = b.udp_port();
+    a.peer_tcp_port = b.tcp_port;
+    b.peer_udp_port = a.udp_port();
+    b.peer_tcp_port = a.tcp_port;
+    let peer_a = LdpId::new(A_ID, 0);
+    let peer_b = LdpId::new(B_ID, 0);
+
+    wait_for(&mut a, &mut b, Duration::from_secs(10), |events| {
+        has_session_up(events, peer_a) && has_session_up(events, peer_b)
+    });
+
+    // A 32-entry Path Vector of LSRs that are not B (B's own Id would
+    // trip the receive-side check — a different verdict).
+    let pv: Vec<u32> = (0u32..32).map(|i| 0x0a00_0000 + i).collect();
+    let prefix = Prefix::new_v4([10, 32, 0, 0], 24);
+    inject_tcp(
+        &mut a,
+        &craft_pdu(
+            A_ID,
+            LdpMessage::LabelMapping(LabelMappingMsg {
+                message_id: 91,
+                fec: Fec::prefix(prefix),
+                label: GenericLabel(320),
+                hop_count: Some(HopCount(1)),
+                path_vector: Some(PathVector(pv)),
+                request_message_id: None,
+                unknown_tlvs: vec![],
+            }),
+        ),
+    );
+
+    // B's verdict surfaces with the PVLim reason.
+    let events = wait_for(&mut a, &mut b, Duration::from_secs(5), |events| {
+        events.iter().any(|e| {
+            matches!(
+                e,
+                EngineEvent::LoopDetected { reason, .. }
+                    if *reason == "the path vector would exceed the configured maximum (PVLim)"
+            )
+        })
+    });
+    assert!(
+        events.iter().any(|e| matches!(
+            e,
+            EngineEvent::LoopDetected { reason, .. }
+                if *reason == "the path vector would exceed the configured maximum (PVLim)"
+        )),
+        "the PVLim reason must be reported: {events:?}"
+    );
+    // The looped mapping never stayed in B's LIB, and A saw the
+    // §3.4.5.1.2 release carrying the Loop Detected verdict.
+    wait_for(&mut a, &mut b, Duration::from_secs(5), |events| {
+        events.iter().any(|e| {
+            matches!(
+                e,
+                EngineEvent::MappingReleased { peer_id, prefix: p }
+                    if *peer_id == peer_a && *p == prefix
+            )
+        })
+    });
+    assert_eq!(
+        b.engine.lib().label_from(peer_a, &FecKey::new(prefix)),
+        None
+    );
+    // The session stays up (Loop Detected is non-fatal, E=0).
+    assert_eq!(
+        b.engine.session_state(peer_a),
+        Some(SessionState::Operational)
+    );
+}

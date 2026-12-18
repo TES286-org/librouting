@@ -60,6 +60,35 @@ use lr_core::time::{Duration, Instant};
 /// window; RFC 5036 leaves establishment timing to the implementation.
 const ESTABLISHMENT_TIMEOUT: Duration = Duration(15_000);
 
+/// The event-log reason for a §3.5.3 PVLim verdict: appending the local
+/// LSR Id onto a Path Vector already at the configured limit would
+/// exceed it, so the FEC is treated as looped.
+const PV_LIMIT_REASON: &str = "the path vector would exceed the configured maximum (PVLim)";
+
+/// Why a transit mapping can or cannot be propagated upstream, and
+/// with which attributes (§3.4.4.1 / §3.5.3 / §A.2.8).
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TransitAttributes {
+    /// Attach these TLVs to the outgoing Label Mapping (either may be
+    /// absent — no Hop Count in the binding, or no Loop Detection on
+    /// the session).
+    Attach {
+        hop_count: Option<crate::tlv::HopCount>,
+        path_vector: Option<crate::tlv::PathVector>,
+    },
+    /// The hop count is already at the wire maximum and cannot be
+    /// incremented — §A.1.1.2.3: the LSR MUST NOT advertise the FEC
+    /// with a hop count over the maximum, so the mapping is not
+    /// propagated (silently — no loop verdict).
+    HopCountCeiling,
+    /// Appending our own LSR Id would exceed the configured Path
+    /// Vector limit — §3.5.3 PVLim: "If the Loop Detection procedures
+    /// would require the LSR to send a Path Vector that exceeds this
+    /// limit, the LSR will behave as if a loop had been detected for
+    /// the FEC in question."
+    LoopDetected,
+}
+
 /// Engine configuration.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LdpEngineConfig {
@@ -1274,15 +1303,15 @@ impl LdpEngine {
                             Some(st) => (st.af_v6, st.peer_dual_stack),
                             None => (false, false),
                         };
-                        let entries: Vec<(Prefix, PeerBinding)> = self
+                        let entries: Vec<(Prefix, LdpId, PeerBinding)> = self
                             .transit
                             .iter()
                             .filter_map(|(prefix, fec)| {
                                 let nh = fec.nh?;
-                                Some((*prefix, fec.bindings.get(&nh)?.clone()))
+                                Some((*prefix, nh, fec.bindings.get(&nh)?.clone()))
                             })
                             .collect();
-                        for (prefix, nhb) in entries {
+                        for (prefix, nh, nhb) in entries {
                             // RFC 7552 §7: no IPv6 FECs to legacy peers.
                             if prefix.addr.is_ipv6() && !(af_v6 || peer_dual_stack) {
                                 continue;
@@ -1290,27 +1319,44 @@ impl LdpEngine {
                             let Some(local) = self.transit_allocator.label_of(&prefix) else {
                                 continue;
                             };
-                            let Some((hop_count, path_vector)) =
-                                self.transit_advertised_attributes(&nhb)
-                            else {
-                                continue; // hop count cannot be propagated
-                            };
-                            if let Some(st) = self.sessions.get_mut(&peer) {
-                                // Inline `alloc_id`: `st` holds a mutable
-                                // borrow of the session, so the counter
-                                // must be bumped through disjoint field
-                                // access.
-                                let message_id = self.next_message_id;
-                                self.next_message_id += 1;
-                                st.session.send_label_mapping(LabelMappingMsg {
-                                    message_id,
-                                    fec: crate::tlv::Fec::prefix(prefix),
-                                    label: local,
+                            match self.transit_advertised_attributes(&nhb) {
+                                TransitAttributes::Attach {
                                     hop_count,
                                     path_vector,
-                                    request_message_id: None,
-                                    unknown_tlvs: Vec::new(),
-                                });
+                                } => {
+                                    if let Some(st) = self.sessions.get_mut(&peer) {
+                                        // Inline `alloc_id`: `st` holds a mutable
+                                        // borrow of the session, so the counter
+                                        // must be bumped through disjoint field
+                                        // access.
+                                        let message_id = self.next_message_id;
+                                        self.next_message_id += 1;
+                                        st.session.send_label_mapping(LabelMappingMsg {
+                                            message_id,
+                                            fec: crate::tlv::Fec::prefix(prefix),
+                                            label: local,
+                                            hop_count,
+                                            path_vector,
+                                            request_message_id: None,
+                                            unknown_tlvs: Vec::new(),
+                                        });
+                                    }
+                                }
+                                // §A.1.1.2.3: the hop count cannot be
+                                // propagated — skip this FEC.
+                                TransitAttributes::HopCountCeiling => continue,
+                                // §3.5.3 PVLim: the FEC is judged looped —
+                                // release the binding toward its transit
+                                // source and move on.
+                                TransitAttributes::LoopDetected => {
+                                    self.fec_loop_detected(
+                                        nh,
+                                        prefix,
+                                        nhb.label,
+                                        0,
+                                        PV_LIMIT_REASON,
+                                    );
+                                }
                             }
                         }
                     }
@@ -1420,33 +1466,7 @@ impl LdpEngine {
                     if let Some(reason) = reason {
                         for el in &m.fec.elements {
                             if let crate::tlv::FecElement::Prefix(p) = el {
-                                let key = FecKey::new(*p);
-                                // §3.4.5.1.2 step 3: unsplice the LSP —
-                                // drop any mapping learned for this FEC.
-                                if self.lib.unlearn(peer, &key).is_some() {
-                                    self.transit_on_unlearn(peer, *p);
-                                }
-                                let release_id = self.alloc_id();
-                                if let Some(st) = self.sessions.get_mut(&peer) {
-                                    st.session.send_label_release(
-                                        crate::message::LabelReleaseMsg {
-                                            message_id: release_id,
-                                            fec: crate::tlv::Fec::prefix(*p),
-                                            label: Some(m.label),
-                                            status: Some(crate::tlv::Status {
-                                                code: StatusCode::LOOP_DETECTED,
-                                                message_id: m.message_id,
-                                                message_type: MessageType::LabelMapping as u16,
-                                            }),
-                                            unknown_tlvs: Vec::new(),
-                                        },
-                                    );
-                                }
-                                self.events.push_back(EngineEvent::LoopDetected {
-                                    peer_id: peer,
-                                    prefix: *p,
-                                    reason,
-                                });
+                                self.fec_loop_detected(peer, *p, m.label, m.message_id, reason);
                             }
                         }
                     } else {
@@ -1454,18 +1474,27 @@ impl LdpEngine {
                             if let crate::tlv::FecElement::Prefix(p) = el {
                                 let key = FecKey::new(*p);
                                 if self.lib.learn(peer, key, m.label) {
-                                    self.events.push_back(EngineEvent::MappingLearned {
-                                        peer_id: peer,
-                                        prefix: *p,
-                                        label: m.label,
-                                    });
                                     self.transit_on_learn(
                                         peer,
                                         *p,
                                         m.label,
                                         m.hop_count.map(|h| h.0),
                                         m.path_vector.as_ref().map(|pv| pv.0.as_slice()),
+                                        m.message_id,
                                     );
+                                    // The mapping surfaces as learned only
+                                    // if the transit preparation kept it —
+                                    // a §3.5.3 PVLim verdict inside judged
+                                    // the FEC looped and unlearned it, and
+                                    // the LoopDetected event already tells
+                                    // the embedder that story.
+                                    if self.lib.label_from(peer, &key).is_some() {
+                                        self.events.push_back(EngineEvent::MappingLearned {
+                                            peer_id: peer,
+                                            prefix: *p,
+                                            label: m.label,
+                                        });
+                                    }
                                 }
                                 // RFC 3478 §3.3 (b)/(c): a mapping
                                 // received during recovery refreshes
@@ -1503,26 +1532,66 @@ impl LdpEngine {
                         // DU-mode answer: map when we advertise the FEC,
                         // No Route otherwise (§3.5.8.1). Transit FECs
                         // answer with the locally allocated label and
-                        // the §3.4.4.1 propagated hop count.
+                        // the §3.4.4.1 propagated hop count. A transit
+                        // FEC whose propagation a §3.5.3 PVLim verdict
+                        // judges looped answers Loop Detected — no
+                        // mapping for a FEC the local LSR treats as
+                        // looped — and the binding is released toward
+                        // its transit source.
                         for el in &m.fec.elements {
                             if let crate::tlv::FecElement::Prefix(p) = el {
                                 let key = FecKey::new(*p);
                                 let message_id = self.alloc_id();
-                                let transit = if self.cfg.transit_allocation {
-                                    self.transit.get(p).and_then(|fec| {
+                                let (transit, looped) = if self.cfg.transit_allocation {
+                                    match self.transit.get(p).and_then(|fec| {
                                         let nh = fec.nh?;
-                                        let binding = fec.bindings.get(&nh)?;
-                                        let (hop_count, path_vector) =
-                                            self.transit_advertised_attributes(binding)?;
-                                        Some((
-                                            self.transit_allocator.label_of(p)?,
-                                            hop_count,
-                                            path_vector,
-                                        ))
-                                    })
+                                        let binding = fec.bindings.get(&nh)?.clone();
+                                        Some((nh, binding))
+                                    }) {
+                                        Some((nh, binding)) => {
+                                            match self.transit_advertised_attributes(&binding) {
+                                                TransitAttributes::Attach {
+                                                    hop_count,
+                                                    path_vector,
+                                                } => (
+                                                    self.transit_allocator.label_of(p).map(
+                                                        |label| (label, hop_count, path_vector),
+                                                    ),
+                                                    None,
+                                                ),
+                                                TransitAttributes::LoopDetected => {
+                                                    (None, Some((nh, binding.label)))
+                                                }
+                                                // §A.1.1.2.3: the hop count
+                                                // cannot be propagated — the
+                                                // transit arm yields no
+                                                // answer; the egress/No Route
+                                                // chain decides below.
+                                                TransitAttributes::HopCountCeiling => (None, None),
+                                            }
+                                        }
+                                        None => (None, None),
+                                    }
                                 } else {
-                                    None
+                                    (None, None)
                                 };
+                                if let Some((nh, label)) = looped {
+                                    if let Some(st) = self.sessions.get_mut(&peer) {
+                                        st.session.enqueue_notification(Status {
+                                            code: StatusCode::LOOP_DETECTED,
+                                            message_id: m.message_id,
+                                            message_type: MessageType::LabelRequest as u16,
+                                        });
+                                    }
+                                    self.fec_loop_detected(
+                                        nh,
+                                        *p,
+                                        label,
+                                        m.message_id,
+                                        PV_LIMIT_REASON,
+                                    );
+                                    continue;
+                                }
                                 if let Some(st) = self.sessions.get_mut(&peer) {
                                     if let Some((label, hop_count, path_vector)) = transit {
                                         st.session.send_label_mapping(LabelMappingMsg {
@@ -1905,29 +1974,36 @@ impl LdpEngine {
     /// (unknown stays unknown; 0 on the wire means unknown) and — when
     /// Loop Detection is configured — the §A.2.6.4 Path Vector extended
     /// with our own LSR Id (a received mapping without a Path Vector
-    /// gets a length-1 vector with just our Id). `None` = the mapping
-    /// must not be propagated (the hop count cannot be incremented,
-    /// §A.1.1.2.3).
-    fn transit_advertised_attributes(
-        &self,
-        binding: &PeerBinding,
-    ) -> Option<(Option<crate::tlv::HopCount>, Option<crate::tlv::PathVector>)> {
+    /// gets a length-1 vector with just our Id). See
+    /// [`TransitAttributes`] for the two ways the propagation can fail.
+    fn transit_advertised_attributes(&self, binding: &PeerBinding) -> TransitAttributes {
         let hop_count = match binding.hop_count {
             None | Some(0) => None,
             // Cannot increment past the wire maximum — do not
             // propagate (§A.1.1.2.3: the LSR MUST NOT advertise the
             // FEC with a hop count over the maximum).
-            Some(255) => return None,
+            Some(255) => return TransitAttributes::HopCountCeiling,
             Some(h) => Some(crate::tlv::HopCount(h + 1)),
         };
         let path_vector = if self.cfg.loop_detection {
             let mut pv = binding.path_vector.clone();
+            // §3.5.3 PVLim: appending our own LSR Id onto a vector
+            // already at the limit would put limit+1 on the wire —
+            // the receiving LSR judges that vector as a loop under its
+            // own §3.5.3 rule. The local verdict comes first: behave
+            // as if a loop had been detected for the FEC.
+            if pv.len() >= self.cfg.path_vector_limit as usize {
+                return TransitAttributes::LoopDetected;
+            }
             pv.push(u32::from_be_bytes(self.cfg.local_id.lsr_id));
             Some(crate::tlv::PathVector(pv))
         } else {
             None
         };
-        Some((hop_count, path_vector))
+        TransitAttributes::Attach {
+            hop_count,
+            path_vector,
+        }
     }
 
     /// Transit bookkeeping after a new or changed binding for `prefix`
@@ -1935,7 +2011,9 @@ impl LdpEngine {
     /// the local label on first sight, re-advertises upstream per
     /// §3.5.7.1.1 (#5a first mapping, #5c attribute change, #3 next-hop
     /// change with Loop Detection) and surfaces the dataplane swap
-    /// state to the embedder.
+    /// state to the embedder. `message_id` is the mapping's wire
+    /// message id, referenced by a §3.5.3 PVLim loop verdict's
+    /// release.
     fn transit_on_learn(
         &mut self,
         peer: LdpId,
@@ -1943,6 +2021,7 @@ impl LdpEngine {
         label: GenericLabel,
         hop_count: Option<u8>,
         path_vector: Option<&[u32]>,
+        message_id: u32,
     ) {
         if !self.cfg.transit_allocation {
             return;
@@ -2014,10 +2093,15 @@ impl LdpEngine {
         // hop's wire attributes changed.
         let nh_binding_changed = prev_nh_binding.is_none();
         if is_first || nh_binding_changed {
-            self.advertise_transit(prefix, local, &nh_binding);
+            self.advertise_transit(prefix, local, peer, &nh_binding, message_id);
         }
         // Dataplane swap state: new FEC, or the next hop's label (or
-        // identity) changed.
+        // identity) changed. A §3.5.3 PVLim verdict inside the
+        // advertisement path tears the FEC down — no swap state for
+        // a FEC just judged looped.
+        if !self.transit.contains_key(&prefix) {
+            return;
+        }
         if is_first || (peer == nh && nh_binding_changed) {
             if let Some(next_hop) = self.peer_reach_addr(nh) {
                 self.events.push_back(EngineEvent::TransitSwapChanged {
@@ -2104,7 +2188,13 @@ impl LdpEngine {
         // The next hop moved to a different peer: its attributes are
         // what we now advertise upstream (§3.5.7.1.1 #5c/#3).
         if was_nh {
-            self.advertise_transit(prefix, local, &nh_binding);
+            self.advertise_transit(prefix, local, nh, &nh_binding, 0);
+            // The advertisement path may have torn the FEC down — a
+            // §3.5.3 PVLim loop verdict releases the binding and
+            // cascades — in which case no swap state remains.
+            if !self.transit.contains_key(&prefix) {
+                return;
+            }
             if let Some(next_hop) = self.peer_reach_addr(nh) {
                 self.events.push_back(EngineEvent::TransitSwapChanged {
                     prefix,
@@ -2116,13 +2206,79 @@ impl LdpEngine {
         }
     }
 
+    /// Treat the FEC as looped toward `source`, the peer the binding was
+    /// learned from (§3.4.5.1.2's loop verdict): stop using the label —
+    /// unlearn the mapping and unsplice the transit state — answer with
+    /// a Label Release carrying the Loop Detected Status TLV, and
+    /// surface the verdict. The RFC 5036 §3.5.3 PVLim rule ("the LSR
+    /// will behave as if a loop had been detected for the FEC in
+    /// question") and the §2.8 receive-side checks both land here.
+    fn fec_loop_detected(
+        &mut self,
+        source: LdpId,
+        prefix: Prefix,
+        label: GenericLabel,
+        message_id: u32,
+        reason: &'static str,
+    ) {
+        let key = FecKey::new(prefix);
+        // §3.4.5.1.2 step 3: unsplice the LSP — drop the mapping
+        // learned for this FEC.
+        if self.lib.unlearn(source, &key).is_some() {
+            self.transit_on_unlearn(source, prefix);
+        }
+        let release_id = self.alloc_id();
+        if let Some(st) = self.sessions.get_mut(&source) {
+            st.session
+                .send_label_release(crate::message::LabelReleaseMsg {
+                    message_id: release_id,
+                    fec: crate::tlv::Fec::prefix(prefix),
+                    label: Some(label),
+                    status: Some(crate::tlv::Status {
+                        code: StatusCode::LOOP_DETECTED,
+                        message_id,
+                        message_type: MessageType::LabelMapping as u16,
+                    }),
+                    unknown_tlvs: Vec::new(),
+                });
+        }
+        self.flush_session(source, peer_conn_of(&self.sessions, source));
+        self.events.push_back(EngineEvent::LoopDetected {
+            peer_id: source,
+            prefix,
+            reason,
+        });
+    }
+
     /// Advertise a transit label for `prefix` to every operational
     /// peer that accepts unsolicited advertisements — a DoD session
     /// asks (§3.5.7.1.3) and is answered by the request path — with
-    /// the §3.4.4.1/A.2.6 propagated attributes.
-    fn advertise_transit(&mut self, prefix: Prefix, local: GenericLabel, nh: &PeerBinding) {
-        let Some((hop_count, path_vector)) = self.transit_advertised_attributes(nh) else {
-            return; // hop count cannot be propagated — stop here
+    /// the §3.4.4.1/A.2.6 propagated attributes. `source` is the
+    /// peer the propagated binding was learned from and `message_id`
+    /// the wire message that carried it: a §3.5.3 PVLim breach during
+    /// the preparation behaves as if a loop had been detected for the
+    /// FEC — the binding is released toward its source with the Loop
+    /// Detected verdict, unlearned, and surfaced.
+    fn advertise_transit(
+        &mut self,
+        prefix: Prefix,
+        local: GenericLabel,
+        source: LdpId,
+        nh: &PeerBinding,
+        message_id: u32,
+    ) {
+        let (hop_count, path_vector) = match self.transit_advertised_attributes(nh) {
+            TransitAttributes::Attach {
+                hop_count,
+                path_vector,
+            } => (hop_count, path_vector),
+            TransitAttributes::LoopDetected => {
+                self.fec_loop_detected(source, prefix, nh.label, message_id, PV_LIMIT_REASON);
+                return;
+            }
+            // §A.1.1.2.3: the hop count cannot be propagated — stop
+            // here, silently.
+            TransitAttributes::HopCountCeiling => return,
         };
         let peers: Vec<LdpId> = self
             .sessions
@@ -3357,4 +3513,73 @@ fn engine_codec_decode<'a>(
 ) -> Result<Option<LdpPdu>, lr_core::error::ParseError> {
     use lr_core::codec::Decoder;
     LdpCodec.decode(read)
+}
+
+/// The three ways a transit propagation can resolve (§3.4.4.1 /
+/// §3.5.3 PVLim / §A.1.1.2.3).
+#[test]
+fn transit_attributes_classify_the_propagation_outcomes() {
+    let local = LdpId::new([2, 2, 2, 2], 0);
+    let mut cfg = LdpEngineConfig::new(local, IpAddr::V4([10, 0, 0, 2]));
+    cfg.loop_detection = true;
+    cfg.path_vector_limit = 4;
+    let engine = LdpEngine::new(cfg);
+
+    // A plain binding propagates with the incremented hop count and
+    // the local LSR Id appended.
+    let plain = PeerBinding {
+        label: GenericLabel(16),
+        hop_count: Some(3),
+        path_vector: alloc::vec::Vec::from([0x0101_0101, 0x0303_0303]),
+        received_seq: 1,
+    };
+    match engine.transit_advertised_attributes(&plain) {
+        TransitAttributes::Attach {
+            hop_count: Some(crate::tlv::HopCount(4)),
+            path_vector: Some(pv),
+        } => {
+            assert_eq!(
+                pv.0,
+                alloc::vec::Vec::from([0x0101_0101, 0x0303_0303, 0x0202_0202])
+            );
+        }
+        other => panic!("expected Attach, got {other:?}"),
+    }
+
+    // The wire hop-count maximum cannot be incremented past — the
+    // §A.1.1.2.3 silent ceiling.
+    let at_ceiling = PeerBinding {
+        hop_count: Some(255),
+        path_vector: Vec::new(),
+        ..plain.clone()
+    };
+    assert_eq!(
+        engine.transit_advertised_attributes(&at_ceiling),
+        TransitAttributes::HopCountCeiling
+    );
+
+    // A Path Vector at the configured limit: appending the local
+    // LSR Id would exceed it — §3.5.3 says behave as if a loop had
+    // been detected for the FEC.
+    let at_limit = PeerBinding {
+        hop_count: Some(1),
+        path_vector: alloc::vec::Vec::from([0x0101_0101, 0x0303_0303, 0x0404_0404, 0x0505_0505]),
+        ..plain
+    };
+    assert_eq!(
+        engine.transit_advertised_attributes(&at_limit),
+        TransitAttributes::LoopDetected
+    );
+
+    // Without Loop Detection the same vector carries nothing — no
+    // verdict, just the hop count.
+    let plain_cfg = LdpEngineConfig::new(local, IpAddr::V4([10, 0, 0, 2]));
+    let plain_engine = LdpEngine::new(plain_cfg);
+    match plain_engine.transit_advertised_attributes(&at_limit) {
+        TransitAttributes::Attach {
+            hop_count: Some(crate::tlv::HopCount(2)),
+            path_vector: None,
+        } => {}
+        other => panic!("expected Attach without a Path Vector, got {other:?}"),
+    }
 }
