@@ -1407,3 +1407,94 @@ fn dual_stack_addresses_send_one_message_per_family() {
         .expect("the second message carries the IPv6 addresses");
     assert!(v6_list.iter().all(|addr| addr.is_ipv6()));
 }
+
+#[test]
+fn malformed_version_and_length_answer_their_fatal_notifications() {
+    // RFC 5036 §3.5.1.2.1: a PDU with an unsupported protocol version
+    // or a message extending past the PDU boundary is a fatal error —
+    // the receiver answers with the matching status code (Bad Protocol
+    // Version 0x80000002 / Bad Message Length 0x80000005) before it
+    // closes the TCP connection, instead of a bare disconnect.
+    let (mut a, mut b) = build_pair();
+    let peer_a = LdpId::new(A_ID, 0);
+    let peer_b = LdpId::new(B_ID, 0);
+    wait_for(&mut a, &mut b, Duration::from_secs(10), |events| {
+        has_session_up(events, peer_a) && has_session_up(events, peer_b)
+    });
+
+    // A well-formed KeepAlive-sized message body with version 2.
+    let mut rogue: Vec<u8> = Vec::new();
+    rogue.extend_from_slice(&2u16.to_be_bytes()); // Version
+    rogue.extend_from_slice(&10u16.to_be_bytes()); // PDU Length
+    rogue.extend_from_slice(&B_ID); // sender LSR Id
+    rogue.extend_from_slice(&0u16.to_be_bytes()); // sender label space
+    rogue.extend_from_slice(&0x0201u16.to_be_bytes()); // KeepAlive
+    rogue.extend_from_slice(&4u16.to_be_bytes()); // message length
+    rogue.extend_from_slice(&1u32.to_be_bytes()); // message id
+    let conn = *b.conns.keys().next().expect("B holds the connection");
+    b.conns
+        .get_mut(&conn)
+        .expect("stream")
+        .write_all(&rogue)
+        .expect("write rogue PDU");
+
+    // A takes its session down with a protocol error; B observes the
+    // fatal Bad Protocol Version Notification on its live session and
+    // follows §3.5.1.1 (a fatal Notification tears it down too).
+    let events =
+        wait_for(&mut a, &mut b, Duration::from_secs(5), |events| {
+            events.iter().any(|e| matches!(
+            e,
+            EngineEvent::SessionDown { peer_id, reason: SessionDownReason::ProtocolError, .. }
+                if *peer_id == peer_b
+        )) && events.iter().any(|e| matches!(
+            e,
+            EngineEvent::SessionDown {
+                peer_id,
+                reason: SessionDownReason::PeerNotification(code),
+                ..
+            } if *peer_id == peer_a && *code == StatusCode::BAD_PROTOCOL_VERSION
+        ))
+        });
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, EngineEvent::CloseConnection(_))));
+
+    // Re-establish the session, then a message that claims to extend
+    // past the PDU boundary: the answer is Bad Message Length.
+    wait_for(&mut a, &mut b, Duration::from_secs(20), |events| {
+        has_session_up(events, peer_a) && has_session_up(events, peer_b)
+    });
+    let mut rogue: Vec<u8> = Vec::new();
+    rogue.extend_from_slice(&1u16.to_be_bytes()); // Version
+    rogue.extend_from_slice(&10u16.to_be_bytes()); // PDU Length
+    rogue.extend_from_slice(&B_ID);
+    rogue.extend_from_slice(&0u16.to_be_bytes());
+    rogue.extend_from_slice(&0x0201u16.to_be_bytes()); // KeepAlive
+    rogue.extend_from_slice(&100u16.to_be_bytes()); // length: past the PDU
+    rogue.extend_from_slice(&1u32.to_be_bytes());
+    let conn = *b.conns.keys().next().expect("B holds the connection");
+    b.conns
+        .get_mut(&conn)
+        .expect("stream")
+        .write_all(&rogue)
+        .expect("write rogue PDU");
+    wait_for(&mut a, &mut b, Duration::from_secs(5), |events| {
+        events.iter().any(|e| {
+            matches!(
+                e,
+                EngineEvent::SessionDown { peer_id, reason: SessionDownReason::ProtocolError, .. }
+                    if *peer_id == peer_b
+            )
+        }) && events.iter().any(|e| {
+            matches!(
+                e,
+                EngineEvent::SessionDown {
+                    peer_id,
+                    reason: SessionDownReason::PeerNotification(code),
+                    ..
+                } if *peer_id == peer_a && *code == StatusCode::BAD_MESSAGE_LENGTH
+            )
+        })
+    });
+}

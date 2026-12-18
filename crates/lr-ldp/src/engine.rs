@@ -929,10 +929,66 @@ impl LdpEngine {
                     self.handle_session_pdu(now, conn, pdu, consumed - 4);
                 }
                 Ok(None) => break,
-                Err(_) => {
-                    // Framing error: drop the connection.
-                    self.events.push_back(EngineEvent::CloseConnection(conn));
-                    self.on_closed(now, conn);
+                Err(e) => {
+                    // RFC 5036 §3.5.1.2.1 / §3.5.1.2.2: a malformed PDU
+                    // or message on a session connection is a fatal
+                    // error answered with the matching status code
+                    // before the close — never a bare disconnect (the
+                    // same failures in the Discovery mechanism are
+                    // silently discarded, which `feed_udp` does).
+                    let code = crate::message::framing_status_code(&e);
+                    let bound = self
+                        .sessions
+                        .iter()
+                        .find(|(_, st)| st.conn == conn)
+                        .map(|(k, _)| *k);
+                    match bound {
+                        Some(peer) => {
+                            let max_pdu_len = self
+                                .sessions
+                                .get(&peer)
+                                .map(|st| Self::effective_max_pdu(&st.session))
+                                .unwrap_or(crate::pdu::DEFAULT_MAX_PDU_LEN);
+                            let outgoing = match self.sessions.get_mut(&peer) {
+                                Some(st) => {
+                                    st.session.enqueue_notification(Status {
+                                        code,
+                                        message_id: 0,
+                                        message_type: 0,
+                                    });
+                                    st.session.drain_outgoing()
+                                }
+                                None => Vec::new(),
+                            };
+                            self.encode_outgoing(conn, outgoing, max_pdu_len);
+                            self.sessions.remove(&peer);
+                            self.events.push_back(EngineEvent::CloseConnection(conn));
+                            self.events.push_back(EngineEvent::SessionDown {
+                                peer_id: peer,
+                                reason: SessionDownReason::ProtocolError,
+                                graceful: false,
+                            });
+                            self.purge_peer_state(peer);
+                        }
+                        None => {
+                            // A connection still awaiting its first
+                            // PDU (the passive session holding it is
+                            // in `awaiting_init`): it answers with the
+                            // notification, then the connection drops
+                            // — no session ever came up, so no
+                            // SessionDown event follows.
+                            if let Some((mut session, _, _)) = self.awaiting_init.remove(&conn) {
+                                session.enqueue_notification(Status {
+                                    code,
+                                    message_id: 0,
+                                    message_type: 0,
+                                });
+                                let max_pdu_len = Self::effective_max_pdu(&session);
+                                self.encode_outgoing(conn, session.drain_outgoing(), max_pdu_len);
+                            }
+                            self.events.push_back(EngineEvent::CloseConnection(conn));
+                        }
+                    }
                     return;
                 }
             }
@@ -3190,4 +3246,67 @@ mod tests {
         buf.truncate(written);
         buf
     }
+}
+
+/// §3.5.1.2 on a connection that never got its first PDU: the
+/// awaiting-init passive session answers the fatal Notification
+/// before the connection drops, with no SessionDown event — no
+/// session ever came up.
+#[test]
+fn framing_error_before_init_still_answers_the_notification() {
+    let local = LdpId::new([3, 3, 3, 3], 0);
+    let mut engine = LdpEngine::new(LdpEngineConfig::new(local, IpAddr::V4([10, 0, 0, 3])));
+    // A passive-role connection was accepted and is waiting for the
+    // peer's first PDU (§2.5.3).
+    engine.on_accepted(1, IpAddr::V4([10, 0, 0, 4]));
+
+    // A PDU with an unsupported protocol version.
+    let mut rogue: Vec<u8> = Vec::new();
+    rogue.extend_from_slice(&7u16.to_be_bytes()); // Version
+    rogue.extend_from_slice(&10u16.to_be_bytes()); // PDU Length
+    rogue.extend_from_slice(&[1, 1, 1, 1]); // sender LSR Id
+    rogue.extend_from_slice(&0u16.to_be_bytes()); // label space
+    rogue.extend_from_slice(&0x0201u16.to_be_bytes()); // KeepAlive
+    rogue.extend_from_slice(&4u16.to_be_bytes());
+    rogue.extend_from_slice(&1u32.to_be_bytes());
+    engine.feed_tcp(Instant::from_millis(0), 1, &rogue);
+
+    let events = engine.take_events();
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, EngineEvent::CloseConnection(1))),
+        "the malformed connection closes"
+    );
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, EngineEvent::SessionDown { .. })),
+        "no session ever came up - no SessionDown event"
+    );
+    // The fatal Bad Protocol Version Notification was queued for
+    // the connection before the close: §3.5.1.2.1 requires it.
+    let out = engine.drain_tcp(1);
+    let mut read = ReadBuf::new(&out);
+    match engine_codec_decode(&mut read) {
+        Ok(Some(pdu)) => {
+            assert_eq!(pdu.messages.len(), 1);
+            match &pdu.messages[0] {
+                LdpMessage::Notification(n) => {
+                    assert_eq!(n.status.code, StatusCode::BAD_PROTOCOL_VERSION)
+                }
+                other => panic!("expected the Notification, got {other:?}"),
+            }
+        }
+        other => panic!("the answer PDU must decode, got {other:?}"),
+    }
+}
+
+/// The engine's codec, reachable from the test module.
+#[cfg(test)]
+fn engine_codec_decode<'a>(
+    read: &mut lr_core::buf::ReadBuf<'a>,
+) -> Result<Option<LdpPdu>, lr_core::error::ParseError> {
+    use lr_core::codec::Decoder;
+    LdpCodec.decode(read)
 }

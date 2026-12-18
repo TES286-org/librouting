@@ -454,3 +454,112 @@ fn label_release_with_loop_detected_status_roundtrip() {
         other => panic!("expected a Label Release, got {other:?}"),
     }
 }
+
+#[test]
+fn message_type_zero_decodes_as_unknown() {
+    // RFC 5036 §3.5: an unknown message type below 0x8000 is an error
+    // signaled with the Unknown Message Type Status Code (not fatal);
+    // one with the U-bit set is silently discarded. Type 0 is just
+    // another unknown type — the codec used to fail the framing on
+    // it, which forced the receiver to tear the session down for a
+    // message the protocol says to skip.
+    let mut body: Vec<u8> = Vec::new();
+    body.extend_from_slice(&0x0000u16.to_be_bytes()); // type 0, U=0
+    body.extend_from_slice(&4u16.to_be_bytes()); // msg_len: Message ID
+    body.extend_from_slice(&1u32.to_be_bytes());
+    let mut pdu_bytes: Vec<u8> = Vec::new();
+    pdu_bytes.extend_from_slice(&1u16.to_be_bytes());
+    pdu_bytes.extend_from_slice(&(6 + body.len() as u16).to_be_bytes());
+    pdu_bytes.extend_from_slice(&[10, 0, 0, 1, 0, 0]);
+    pdu_bytes.extend_from_slice(&body);
+    let mut r = ReadBuf::new(&pdu_bytes);
+    let pdu = LdpCodec.decode(&mut r).unwrap().unwrap();
+    match &pdu.messages[0] {
+        LdpMessage::Unknown(raw) => {
+            assert_eq!(raw.msg_type, 0);
+            assert!(!raw.u_bit, "the header word carried U=0");
+        }
+        other => panic!("type 0 must decode as Unknown, got {other:?}"),
+    }
+}
+
+#[test]
+fn framing_status_code_answers_the_rfc_5036_fatal_codes() {
+    // §3.5.1.2.1 / §3.5.1.2.2: a malformed PDU or message on a
+    // session connection is fatal and carries its specific status
+    // code. Each arm below feeds the codec a hand-built failure and
+    // checks the classifier's answer.
+    let id = [10, 0, 0, 1, 0, 0];
+
+    // Bad Protocol Version: version 2.
+    let mut bytes: Vec<u8> = Vec::new();
+    bytes.extend_from_slice(&2u16.to_be_bytes());
+    bytes.extend_from_slice(&16u16.to_be_bytes());
+    bytes.extend_from_slice(&id);
+    bytes.extend_from_slice(&0x0201u16.to_be_bytes());
+    bytes.extend_from_slice(&4u16.to_be_bytes());
+    bytes.extend_from_slice(&1u32.to_be_bytes());
+    let mut r = ReadBuf::new(&bytes);
+    let err = LdpCodec.decode(&mut r).unwrap_err();
+    assert_eq!(framing_status_code(&err), StatusCode::BAD_PROTOCOL_VERSION);
+
+    // Bad PDU Length: a PDU length below the LDP Identifier's six
+    // octets.
+    let mut bytes: Vec<u8> = Vec::new();
+    bytes.extend_from_slice(&1u16.to_be_bytes());
+    bytes.extend_from_slice(&4u16.to_be_bytes());
+    bytes.extend_from_slice(&id);
+    let mut r = ReadBuf::new(&bytes);
+    let err = LdpCodec.decode(&mut r).unwrap_err();
+    assert_eq!(framing_status_code(&err), StatusCode::BAD_PDU_LENGTH);
+
+    // Bad Message Length: a message claiming to extend past the PDU
+    // boundary (the same shape `pdu_boundary_enforced` pins).
+    let mut bytes: Vec<u8> = Vec::new();
+    bytes.extend_from_slice(&1u16.to_be_bytes());
+    bytes.extend_from_slice(&16u16.to_be_bytes());
+    bytes.extend_from_slice(&id);
+    bytes.extend_from_slice(&0x0201u16.to_be_bytes());
+    bytes.extend_from_slice(&100u16.to_be_bytes());
+    bytes.extend_from_slice(&1u32.to_be_bytes());
+    bytes.extend_from_slice(&[0u8; 96]);
+    let mut r = ReadBuf::new(&bytes);
+    let err = LdpCodec.decode(&mut r).unwrap_err();
+    assert_eq!(framing_status_code(&err), StatusCode::BAD_MESSAGE_LENGTH);
+
+    // Bad TLV Length: a TLV claiming more octets than the message
+    // holds (KeepAlive-sized message, a Hop Count TLV of 200).
+    let mut body: Vec<u8> = Vec::new();
+    body.extend_from_slice(&0x0200u16.to_be_bytes()); // Label Mapping
+    body.extend_from_slice(&12u16.to_be_bytes());
+    body.extend_from_slice(&1u32.to_be_bytes());
+    body.extend_from_slice(&0x0103u16.to_be_bytes()); // Hop Count TLV
+    body.extend_from_slice(&200u16.to_be_bytes());
+    body.extend_from_slice(&[0u8; 4]);
+    let mut bytes: Vec<u8> = Vec::new();
+    bytes.extend_from_slice(&1u16.to_be_bytes());
+    bytes.extend_from_slice(&(6 + body.len() as u16).to_be_bytes());
+    bytes.extend_from_slice(&id);
+    bytes.extend_from_slice(&body);
+    let mut r = ReadBuf::new(&bytes);
+    let err = LdpCodec.decode(&mut r).unwrap_err();
+    assert_eq!(framing_status_code(&err), StatusCode::BAD_TLV_LENGTH);
+
+    // Malformed TLV Value: a Hop Count TLV with a value the TLV's
+    // decoder rejects (a 3-octet value instead of the 1 it requires).
+    let mut body: Vec<u8> = Vec::new();
+    body.extend_from_slice(&0x0200u16.to_be_bytes()); // Label Mapping
+    body.extend_from_slice(&11u16.to_be_bytes());
+    body.extend_from_slice(&1u32.to_be_bytes());
+    body.extend_from_slice(&0x0103u16.to_be_bytes()); // Hop Count TLV
+    body.extend_from_slice(&3u16.to_be_bytes());
+    body.extend_from_slice(&[0u8; 3]);
+    let mut bytes: Vec<u8> = Vec::new();
+    bytes.extend_from_slice(&1u16.to_be_bytes());
+    bytes.extend_from_slice(&(6 + body.len() as u16).to_be_bytes());
+    bytes.extend_from_slice(&id);
+    bytes.extend_from_slice(&body);
+    let mut r = ReadBuf::new(&bytes);
+    let err = LdpCodec.decode(&mut r).unwrap_err();
+    assert_eq!(framing_status_code(&err), StatusCode::MALFORMED_TLV_VALUE);
+}
