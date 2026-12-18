@@ -857,7 +857,7 @@ mod tests {
             key: key.clone(),
             origin: RouteOrigin { proto: 0, peer: 0 },
             protocol: Protocol::Bgp,
-            preference: Preference::new(Protocol::Bgp.default_admin_distance(), 100),
+            preference: Preference::new(lr_core::rib::BGP_ADMIN_DISTANCE_EBGP, 100),
             next_hop: Some(IpAddr::V4([192, 0, 2, 1])),
             attributes: Attributes::new(),
             age_ms: 0,

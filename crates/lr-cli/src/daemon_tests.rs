@@ -45,7 +45,8 @@ mod lsp_tests {
     }
 
     /// Build a best route shaped like the router pipeline emits it:
-    /// `proto` 2 = locally originated, anything else = peer-learned.
+    /// `proto` 2 = locally originated (FRR local distance 200),
+    /// anything else = peer-learned (the eBGP arm of the split).
     fn route(
         origin_proto: u32,
         next_hop: Option<IpAddr>,
@@ -70,7 +71,11 @@ mod lsp_tests {
             },
             protocol: lr_core::rib::Protocol::Bgp,
             preference: lr_core::rib::Preference::new(
-                lr_core::rib::Protocol::Bgp.default_admin_distance(),
+                if origin_proto == 2 {
+                    lr_core::rib::BGP_ADMIN_DISTANCE_LOCAL
+                } else {
+                    lr_core::rib::BGP_ADMIN_DISTANCE_EBGP
+                },
                 0,
             ),
             next_hop,
@@ -1271,7 +1276,7 @@ mod kernel_mirror_tests {
             key: RouteKey::new(prefix, NlriFamily::IPV4_UNICAST),
             origin: RouteOrigin { proto: 2, peer: 1 },
             protocol: Protocol::Bgp,
-            preference: Preference::new(Protocol::Bgp.default_admin_distance(), 10),
+            preference: Preference::new(lr_core::rib::BGP_ADMIN_DISTANCE_LOCAL, 10),
             next_hop: Some(IpAddr::V4([192, 0, 2, 9])),
             attributes: Attributes::new(),
             age_ms: 0,

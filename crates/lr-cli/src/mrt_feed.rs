@@ -153,7 +153,8 @@ fn build_route(prefix: Prefix, family: NlriFamily, entry: &lr_mrt::RibEntry) -> 
     // MRT RIB entries are received from a peer, so they are external
     // BGP paths (`origin.proto == 0`). Marking them internal would make
     // the decision process apply iBGP LOCAL_PREF semantics and the
-    // export path treat them as iBGP-learned.
+    // export path treat them as iBGP-learned — the eBGP distance arm
+    // of the FRR split matches that external standing.
     Route {
         key: RouteKey::new(prefix, family),
         origin: RouteOrigin {
@@ -162,7 +163,7 @@ fn build_route(prefix: Prefix, family: NlriFamily, entry: &lr_mrt::RibEntry) -> 
         },
         protocol: Protocol::Bgp,
         preference: Preference::new(
-            Protocol::Bgp.default_admin_distance(),
+            lr_core::rib::BGP_ADMIN_DISTANCE_EBGP,
             summary.local_pref.unwrap_or(100),
         ),
         next_hop: summary.next_hop,

@@ -2147,6 +2147,18 @@ impl BgpPeer {
         }
 
         let topo = self.cfg.compute_topology();
+        // FRR `bgp_distance_apply` (bgpd/bgp_route.c) over
+        // `lib/frrdistance.h`: a plain eBGP session's paths carry 20;
+        // iBGP — and a confederation session, whose `peer_sort` grades
+        // with the internal branch — carry 200. Without the split an
+        // iBGP path outranks OSPF (110) and Babel (100) in a
+        // cross-protocol comparison, the inverse of FRR in the common
+        // "iBGP backup, OSPF primary" deployment.
+        let admin_distance = if topo.role == PeerRole::Ebgp {
+            lr_core::rib::BGP_ADMIN_DISTANCE_EBGP
+        } else {
+            lr_core::rib::BGP_ADMIN_DISTANCE_IBGP
+        };
         let origin = RouteOrigin {
             // Convention (consumed by best_path / the safety net):
             // 0 = eBGP-learned, 1 = iBGP-learned.
@@ -2560,7 +2572,7 @@ impl BgpPeer {
                 key: RouteKey::new(prefix, family),
                 origin,
                 protocol: Protocol::Bgp,
-                preference: Preference::new(Protocol::Bgp.default_admin_distance(), metric),
+                preference: Preference::new(admin_distance, metric),
                 next_hop,
                 attributes: normalized.clone().into(),
                 age_ms: 0, // stamped by the router when it imports
@@ -2659,7 +2671,7 @@ impl BgpPeer {
                         key: RouteKey::new(e.prefix, *family),
                         origin,
                         protocol: Protocol::Bgp,
-                        preference: Preference::new(Protocol::Bgp.default_admin_distance(), metric),
+                        preference: Preference::new(admin_distance, metric),
                         next_hop: nh,
                         attributes: attrs.into(),
                         age_ms: 0,

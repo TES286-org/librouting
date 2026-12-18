@@ -202,8 +202,9 @@ owns the inference and its marker list.
   ospf and babel combine)`, exit 2.
 - One process runs one engine thread per protocol against **one**
   `DefaultRouter`, so they share the Loc-RIB. A route learned by any
-  engine is visible to all, ordered by administrative distance — BGP
-  20, OSPF 110, Babel 120 — with withdrawal falling back to the next
+  engine is visible to all, ordered by administrative distance —
+  FRR's defaults: eBGP 20, iBGP and locally originated BGP 200, OSPF
+  110, Babel 100 — with withdrawal falling back to the next
   contribution.
 - There is one running flag, one ticker and one runtime API socket. The
   API's `status`, `sessions` and `routes` cover every engine.

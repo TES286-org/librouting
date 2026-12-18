@@ -4418,14 +4418,15 @@ fn static_redistributed_into_bgp_is_exported_when_static_wins_best() {
     );
 }
 
-/// A redistributed copy keeps the Loc-RIB slot against a peer-learned
-/// path of the same prefix: the copy is a decision-process candidate
-/// like the peer path, and its proto-2 (locally originated) standing
-/// wins at equal admin distance — the same local-route step the pure
-/// BGP comparator applies. Before the copy joined the candidate set,
-/// any re-select triggered by the peer path excluded it and the
-/// Loc-RIB flipped to the peer path until the copy's source flapped,
-/// and the peer path's later withdrawal emptied the key outright.
+/// A redistributed copy is a decision-process candidate like the peer
+/// path (the slot-stability property), and FRR's distance split
+/// decides the outcome: the copy is BGP's own submission — the
+/// locally originated step ranks it above peer paths *inside* BGP,
+/// mirroring bgpd's weight for redistributed routes — but its local
+/// distance (200) keeps the source protocol's route in the shared
+/// Loc-RIB slot, the engine that stops a redistribution loop from
+/// feeding itself. The Loc-RIB slot therefore stays with the source
+/// while the copy rides the export set toward the peer.
 #[test]
 fn redistributed_copy_keeps_the_loc_rib_slot_against_a_peer_path() {
     use lr_core::rib::{Preference, Route, RouteOrigin};
@@ -4438,9 +4439,10 @@ fn redistributed_copy_keeps_the_loc_rib_slot_against_a_peer_path() {
     let prefix = Prefix::new_v4([203, 0, 113, 0], 24);
     let key = RouteKey::new(prefix, NlriFamily::IPV4_UNICAST);
     // A Babel-learned route arrives while no other contribution
-    // exists: it takes the direct install, the pipe creates the copy
-    // (admin distance 20, proto 2), and the merged ranking makes the
-    // copy the best path over its own source (120).
+    // exists: it takes the direct install, the pipe creates the
+    // copy (admin distance 200, proto 2), and the merged ranking
+    // keeps the source's slot — 120 < 200, the distance that breaks
+    // the reverse-pipe loop.
     let babel = Route {
         key: key.clone(),
         origin: RouteOrigin { proto: 4, peer: 7 },
@@ -4463,16 +4465,18 @@ fn redistributed_copy_keeps_the_loc_rib_slot_against_a_peer_path() {
         .rib_snapshot()
         .into_iter()
         .find(|r| r.key.prefix == prefix)
-        .expect("the copy installs the prefix");
+        .expect("the source installs the prefix");
     assert_eq!(
         best.protocol,
-        Protocol::Bgp,
-        "the copy outranks its Babel source (admin distance 20 vs 120)"
+        Protocol::Babel,
+        "the Babel source outranks its own redistributed copy (admin distance 120 < 200)"
     );
-    assert_eq!(best.origin, RouteOrigin { proto: 2, peer: 7 });
 
     // The BGP peer advertises the same prefix: the re-select this
-    // triggers must rank the copy against the peer path, not evict it.
+    // triggers must rank the copy against the peer path, not evict
+    // the source. Inside the BGP layer the locally originated copy
+    // outranks the peer path (FRR's bgpd weight behaviour); in the
+    // cross-protocol layer the source still wins the slot.
     b.originate(prefix, Some(IpAddr::V4([192, 0, 2, 10])));
     let advertisement = b.drain_output(b_session);
     assert!(!advertisement.is_empty());
@@ -4484,12 +4488,12 @@ fn redistributed_copy_keeps_the_loc_rib_slot_against_a_peer_path() {
         .find(|r| r.key.prefix == prefix)
         .expect("the prefix stays in the Loc-RIB");
     assert_eq!(
-        best.origin,
-        RouteOrigin { proto: 2, peer: 7 },
-        "the locally originated copy keeps the slot against the peer path"
+        best.protocol,
+        Protocol::Babel,
+        "the source keeps the slot against the peer path and the copy alike"
     );
 
-    // The peer withdraws its path: the copy is untouched (it never
+    // The peer withdraws its path: the slot is untouched (it never
     // depended on the peer path).
     b.unoriginate(&key);
     let withdrawal = b.drain_output(b_session);
@@ -4499,8 +4503,8 @@ fn redistributed_copy_keeps_the_loc_rib_slot_against_a_peer_path() {
         .rib_snapshot()
         .into_iter()
         .find(|r| r.key.prefix == prefix)
-        .expect("the copy survives the peer path's withdrawal");
-    assert_eq!(best.origin, RouteOrigin { proto: 2, peer: 7 });
+        .expect("the source survives the peer path's withdrawal");
+    assert_eq!(best.protocol, Protocol::Babel);
 
     // The Babel route withdraws: the copy goes with its source and
     // the key leaves the Loc-RIB.
@@ -6754,29 +6758,28 @@ fn ospf_route_present_at_session_up_does_not_leak_into_bgp() {
 #[test]
 fn pipe_redistributes_direct_ospf_into_bgp() {
     // The opt-in path: with an Ospfv2 → BGP pipe, an OSPF-learned
-    // route is re-originated into BGP (the copy — admin 20 — takes
-    // the Loc-RIB slot, an UPDATE leaves toward the peer) and the
-    // copy is withdrawn when the OSPF source flushes. Whether the
-    // peer accepts the UPDATE is BGP import policy — v2 intra-area
-    // OSPF routes carry no next hop, so a strict peer may refuse —
-    // the pipe mechanics under test are A's side.
+    // route is re-originated into BGP (the copy — FRR's local
+    // distance 200 — stays BGP's advertisement source while the
+    // OSPF source, distance 110, keeps the shared Loc-RIB slot, the
+    // distance engine that keeps a redistribution loop from feeding
+    // itself) and an UPDATE leaves toward the peer; the copy is
+    // withdrawn when the OSPF source flushes. Whether the peer
+    // accepts the UPDATE is BGP import policy — v2 intra-area OSPF
+    // routes carry no next hop, so a strict peer may refuse — the
+    // pipe mechanics under test are A's side.
     let (mut a, ospf, a_session, _b, _b_session) = mixed_pair();
     a.add_redistribution_pipe(RedistributionPipe::new(Protocol::Ospfv2, Protocol::Bgp));
     feed_direct_ospf_route(&mut a, ospf);
     let prefix = Prefix::new_v4([10, 10, 10, 0], 24);
 
-    // The pipe fired: the redistributed copy is the Loc-RIB best.
+    // The OSPF source keeps the shared Loc-RIB slot (FRR zebra: the
+    // source protocol's 110 beats the BGP copy's local 200).
     let best = a
         .rib_snapshot()
         .into_iter()
         .find(|rt| rt.key.prefix == prefix)
-        .expect("the redistributed copy installs");
-    assert_eq!(best.protocol, Protocol::Bgp);
-    assert_eq!(
-        best.preference,
-        lr_core::rib::Preference::new(Protocol::Bgp.default_admin_distance(), 15),
-        "the copy inherits the OSPF metric (SPF 15) under the BGP admin distance"
-    );
+        .expect("the OSPF source stays in the Loc-RIB");
+    assert_eq!(best.protocol, Protocol::Ospfv2);
     let events = a.poll_events();
     assert!(
         events.iter().any(|e| matches!(e, RouterEvent::Log(msg)
@@ -6784,7 +6787,8 @@ fn pipe_redistributes_direct_ospf_into_bgp() {
         "the redistribute log must fire: {:?}",
         events
     );
-    // An UPDATE left the BGP session toward the peer.
+    // An UPDATE left the BGP session toward the peer: the copy is
+    // BGP's export candidate even though the source holds the slot.
     let out = a.drain_output(a_session);
     assert!(
         !out.is_empty(),

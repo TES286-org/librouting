@@ -59,15 +59,35 @@ pub enum Protocol {
     Other(u16),
 }
 
+/// The BGP administrative-distance split FRR applies per route kind
+/// (`bgpd/bgp_route.c` `bgp_distance_apply` over `lib/frrdistance.h`):
+/// a route learned over a plain eBGP session carries 20; a route
+/// learned over iBGP — or over a confederation session, which FRR's
+/// `peer_sort` grades with the internal branch — carries 200; and a
+/// locally originated route (`network`, aggregates, redistribution)
+/// carries 200. [`Protocol::default_admin_distance`] answers the
+/// eBGP value for [`Protocol::Bgp`], the single value FRR's zebra
+/// route table registers for the protocol; the route-construction
+/// sites apply this split so an iBGP-learned path no longer outranks
+/// OSPF (110) or Babel (100) in a cross-protocol comparison.
+pub const BGP_ADMIN_DISTANCE_EBGP: u32 = 20;
+/// See [`BGP_ADMIN_DISTANCE_EBGP`]: iBGP-learned paths.
+pub const BGP_ADMIN_DISTANCE_IBGP: u32 = 200;
+/// See [`BGP_ADMIN_DISTANCE_EBGP`]: locally originated paths
+/// (`network`, aggregates, redistributed copies).
+pub const BGP_ADMIN_DISTANCE_LOCAL: u32 = 200;
+
 impl Protocol {
     pub fn default_admin_distance(self) -> u32 {
-        // FRR-style default distances.
+        // FRR-style default distances (`lib/frrdistance.h`).
         match self {
             Self::Connected => 0,
             Self::Static => 1,
-            Self::Bgp => 20,
+            // The eBGP arm of the BGP split — see
+            // [`BGP_ADMIN_DISTANCE_EBGP`].
+            Self::Bgp => BGP_ADMIN_DISTANCE_EBGP,
             Self::Ospfv2 | Self::Ospfv3 => 110,
-            Self::Babel => 120,
+            Self::Babel => 100,
             Self::Other(_) => 200,
         }
     }
