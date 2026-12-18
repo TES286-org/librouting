@@ -431,7 +431,7 @@ fn static_route_is_not_displaced_by_babel_route() {
     assert_eq!(
         best.protocol,
         Protocol::Static,
-        "the static (admin distance 1) must win over the Babel route (120)"
+        "the static (admin distance 1) must win over the Babel route (100)"
     );
     assert_eq!(best.next_hop, None, "the blackhole next hop is preserved");
 

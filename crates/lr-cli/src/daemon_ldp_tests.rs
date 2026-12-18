@@ -751,6 +751,86 @@ fn ldp_v6_multicast_hop_limit_is_255() {
     drop(rx);
 }
 
+/// A targeted Hello to an IPv6 peer egresses the IPv6 discovery socket
+/// (RFC 7552 §5.2) and actually arrives: the datagram travels
+/// loopback from the picked socket to the bound receiver, so the
+/// family selection is exercised end to end, not just the pick.
+#[test]
+fn ldp_targeted_hello_reaches_a_v6_peer() {
+    use lr_osroute::ospf_transport::InterfaceV6Addr;
+    let iface = LdpInterface {
+        name: "test0".to_string(),
+        addrs: Vec::new(),
+        last_hello_ms: 0,
+        // ifindex 0 skips the multicast membership join; a targeted
+        // Hello is unicast and needs no interface membership.
+        ifindex: 0,
+        v6_addrs: vec![InterfaceV6Addr {
+            addr: std::net::Ipv6Addr::LOCALHOST,
+            prefix_len: 128,
+            scope_id: 0,
+        }],
+        last_v6_hello_ms: 0,
+    };
+    let (v4_tx, v4_rx) = bind_ldp_udp(0, &[]).expect("v4 bind runs");
+    let (v6_tx, v6_rx) = bind_ldp_udp_v6(0, std::slice::from_ref(&iface)).expect("v6 bind runs");
+    let (Some(v6_tx), Some(v6_rx)) = (v6_tx, v6_rx) else {
+        // No IPv6 on this host — the targeted transmit surface cannot
+        // be exercised here.
+        return;
+    };
+    let dest = std::net::IpAddr::V6(std::net::Ipv6Addr::LOCALHOST);
+    // The v4 socket must not be picked for a v6 destination: it would
+    // answer EAFNOSUPPORT (the defect the helper closes).
+    let picked = targeted_discovery_socket(&v4_tx, Some(&v6_tx), dest)
+        .expect("the v6 socket is picked for a v6 destination");
+    picked
+        .send_to(
+            b"targeted-hello",
+            &std::net::SocketAddr::from((dest, v6_rx.local_addr().unwrap().port())).into(),
+        )
+        .expect("the targeted Hello leaves on the v6 socket");
+    let mut buf = [0u8; 64];
+    let (n, _) = recv_with_deadline(&v6_rx, &mut buf);
+    assert_eq!(&buf[..n], b"targeted-hello");
+    // A v4 destination still picks the v4 socket.
+    let v4_dest = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
+    let picked = targeted_discovery_socket(&v4_tx, Some(&v6_tx), v4_dest)
+        .expect("the v4 socket is picked for a v4 destination");
+    picked
+        .send_to(
+            b"targeted-hello-v4",
+            &std::net::SocketAddr::from((v4_dest, v4_rx.local_addr().unwrap().port())).into(),
+        )
+        .expect("the targeted Hello leaves on the v4 socket");
+    let mut buf = [0u8; 64];
+    let (n, _) = recv_with_deadline(&v4_rx, &mut buf);
+    assert_eq!(&buf[..n], b"targeted-hello-v4");
+    // A host with no IPv6 discovery socket refuses a v6 destination
+    // instead of silently dropping the datagram.
+    let err = targeted_discovery_socket(&v4_tx, None, dest)
+        .expect_err("a v6 destination without a v6 socket is an error");
+    assert_eq!(err.kind(), std::io::ErrorKind::AddrNotAvailable);
+}
+
+/// Receive one datagram on a non-blocking socket, retrying against the
+/// deadline so the test never flakes on scheduler jitter.
+fn recv_with_deadline(rx: &std::net::UdpSocket, buf: &mut [u8]) -> (usize, std::net::SocketAddr) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        match rx.recv_from(buf) {
+            Ok(pair) => return pair,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                if std::time::Instant::now() >= deadline {
+                    panic!("no datagram arrived within the deadline");
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            Err(e) => panic!("unexpected receive error: {e}"),
+        }
+    }
+}
+
 /// A quiet daemon (no engine timers, no interfaces) sleeps the full
 /// cap — the event loop's wall-clock guard.
 #[test]

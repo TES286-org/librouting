@@ -1474,6 +1474,27 @@ fn bind_ldp_udp_v6(
     Ok((Some(sock), Some(rx)))
 }
 
+/// Pick the discovery socket a targeted-Hello datagram egresses: an
+/// IPv6 destination needs the IPv6 discovery socket (RFC 7552 §5.2 —
+/// the v4 socket answers `EAFNOSUPPORT` for it), an IPv4 destination
+/// the v4 one. An IPv6 destination on a host whose IPv6 bind failed
+/// is an error the caller surfaces, never a silent drop.
+fn targeted_discovery_socket<'a>(
+    udp_tx: &'a Socket,
+    udp_tx_v6: Option<&'a Socket>,
+    dest: std::net::IpAddr,
+) -> std::io::Result<&'a Socket> {
+    match dest {
+        std::net::IpAddr::V4(_) => Ok(udp_tx),
+        std::net::IpAddr::V6(_) => udp_tx_v6.ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::AddrNotAvailable,
+                "no IPv6 discovery socket (the host has no IPv6 transport)",
+            )
+        }),
+    }
+}
+
 /// The pure half of [`LdpDaemon::poll_timeout`]: the earliest of the
 /// one-second cap, the engine's next timer (reported as milliseconds
 /// from `now_ms`) and every interface's next link-Hello due time
@@ -2508,12 +2529,22 @@ impl LdpDaemon {
     /// Transmit anything still queued (targeted Hellos from tick()).
     /// No interface is given: these follow the routing table; the port
     /// is the peer's override when configured, else the local LDP port.
+    /// A send failure is a warning, never a silent drop: a targeted
+    /// peer that cannot be reached never forms its adjacency, and the
+    /// operator must be able to see why.
     fn flush_udp(&mut self) {
         for (dest, bytes) in self.engine.drain_udp() {
             let std_dest = crate::to_std_ip(dest);
             let port = self.peer_ports.get(&dest).copied().unwrap_or(self.port);
             let sock_addr = std::net::SocketAddr::from((std_dest, port));
-            let _ = self.udp_tx.send_to(&bytes, &sock_addr.into());
+            let sent = targeted_discovery_socket(&self.udp_tx, self.udp_tx_v6.as_ref(), std_dest)
+                .and_then(|sock| sock.send_to(&bytes, &sock_addr.into()));
+            if let Err(e) = sent {
+                log_warn!(
+                    Component::Ldp,
+                    "targeted Hello to {dest}:{port} not sent: {e}"
+                );
+            }
         }
     }
 

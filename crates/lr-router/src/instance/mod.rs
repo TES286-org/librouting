@@ -2036,7 +2036,7 @@ impl DefaultRouter {
             key,
             origin: RouteOrigin { proto: 2, peer: 0 }, // 2 = locally originated
             protocol: Protocol::Bgp,
-            preference: lr_core::rib::Preference::new(Protocol::Bgp.default_admin_distance(), 0),
+            preference: lr_core::rib::Preference::new(lr_core::rib::BGP_ADMIN_DISTANCE_LOCAL, 0),
             next_hop,
             attributes: attrs.into(),
             age_ms: 0,
@@ -2141,7 +2141,7 @@ impl DefaultRouter {
             key: key.clone(),
             origin: RouteOrigin { proto: 2, peer: 0 }, // 2 = locally originated
             protocol: Protocol::Bgp,
-            preference: lr_core::rib::Preference::new(Protocol::Bgp.default_admin_distance(), 0),
+            preference: lr_core::rib::Preference::new(lr_core::rib::BGP_ADMIN_DISTANCE_LOCAL, 0),
             next_hop,
             attributes: attrs.into(),
             age_ms: 0,
@@ -2193,7 +2193,7 @@ impl DefaultRouter {
             key: key.clone(),
             origin: RouteOrigin { proto: 2, peer: 0 },
             protocol: Protocol::Bgp,
-            preference: lr_core::rib::Preference::new(Protocol::Bgp.default_admin_distance(), 0),
+            preference: lr_core::rib::Preference::new(lr_core::rib::BGP_ADMIN_DISTANCE_LOCAL, 0),
             next_hop,
             attributes: attrs.into(),
             age_ms: 0,
@@ -2247,8 +2247,8 @@ impl DefaultRouter {
     ///
     /// A static route wins over every other protocol except Connected
     /// (admin distance 0) and competes with BGP-originated routes
-    /// (admin distance 20) by admin distance — the FRR/BIRD model.
-    /// When `next_hop` is `None`, the route is a blackhole (FRR
+    /// (FRR's local distance 200) by admin distance — the FRR/BIRD
+    /// model. When `next_hop` is `None`, the route is a blackhole (FRR
     /// `ip route <prefix> Null0`, BIRD `route <prefix> blackhole`).
     pub fn install_static(
         &mut self,
@@ -2785,7 +2785,7 @@ impl DefaultRouter {
                 origin: RouteOrigin { proto: 2, peer: 0 },
                 protocol: Protocol::Bgp,
                 preference: lr_core::rib::Preference::new(
-                    Protocol::Bgp.default_admin_distance(),
+                    lr_core::rib::BGP_ADMIN_DISTANCE_LOCAL,
                     0,
                 ),
                 next_hop: None,
@@ -3937,10 +3937,11 @@ impl DefaultRouter {
         // static blackhole aggregate is the common case — admin
         // distance 1 keeps the Static route as the best path (so the
         // kernel mirror never installs the blackhole) while the BGP
-        // copy, admin distance 20, sits only in `redistributed_bgp`.
-        // The ranked set then carries no BGP path at all; without the
-        // copy as an extra export candidate the aggregate is never
-        // advertised and is withdrawn from peers on the next reselect.
+        // copy, FRR's local distance 200, sits only in
+        // `redistributed_bgp`. The ranked set then carries no BGP
+        // path at all; without the copy as an extra export candidate
+        // the aggregate is never advertised and is withdrawn from
+        // peers on the next reselect.
         let redistributed = self.redistributed_bgp.get(key).cloned().filter(|copy| {
             copy.origin.peer != session && self.orf_permits(session, key.family, &copy.key.prefix)
         });
@@ -7024,7 +7025,7 @@ impl DefaultRouter {
     /// fully propagated") and the kernel mirror clobbered the operator's
     /// blackhole with the learned route. Without the connected arm, the
     /// same shape replaces the interface's own network: a learned route
-    /// (admin distance 110/120) evicts a connected route (0) through the
+    /// (admin distance 110/100) evicts a connected route (0) through the
     /// single-path `install`, whose `path_id` match overwrites the set.
     fn apply_runtime_delta(&mut self, delta: RuntimeDelta) {
         for route in delta.installed {
@@ -7235,7 +7236,7 @@ impl DefaultRouter {
                         },
                         protocol: Protocol::Bgp,
                         preference: lr_core::rib::Preference::new(
-                            Protocol::Bgp.default_admin_distance(),
+                            lr_core::rib::BGP_ADMIN_DISTANCE_LOCAL,
                             metric,
                         ),
                         next_hop: route.next_hop,

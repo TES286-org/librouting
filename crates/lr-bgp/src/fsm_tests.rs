@@ -16,6 +16,55 @@ fn make_ibgp_pair() -> (BgpPeer, BgpPeer) {
     (BgpPeer::new(cfg1), BgpPeer::new(cfg2))
 }
 
+/// FRR's `bgp_distance_apply` (bgpd/bgp_route.c over
+/// lib/frrdistance.h): the session kind, not the protocol name, picks
+/// the BGP arm of the distance split — a plain eBGP session's paths
+/// carry 20, an iBGP session's 200. The confederation variants grade
+/// with the internal arm exactly like FRR's `peer_sort`.
+#[test]
+fn installed_route_distance_follows_the_session_kind() {
+    fn installed_distance(mut a: BgpPeer, mut b: BgpPeer) -> u32 {
+        establish(&mut a, &mut b);
+        assert!(b.advertise(&as4_route(&[64513, 64599])));
+        let actions = a.feed_bytes(&b.drain_outgoing()).unwrap();
+        actions
+            .into_iter()
+            .find_map(|action| match action {
+                BgpAction::InstallRoute(route) => Some(route.preference.admin_distance),
+                _ => None,
+            })
+            .expect("the session must install the path")
+    }
+    let (a, b) = make_peer_pair();
+    assert_eq!(
+        installed_distance(a, b),
+        lr_core::rib::BGP_ADMIN_DISTANCE_EBGP,
+        "an eBGP-learned path carries distance 20"
+    );
+    let (a, b) = make_ibgp_pair();
+    assert_eq!(
+        installed_distance(a, b),
+        lr_core::rib::BGP_ADMIN_DISTANCE_IBGP,
+        "an iBGP-learned path carries distance 200 — it must not \
+         outrank OSPF (110) or Babel (100) in a cross-protocol merge"
+    );
+    // A confederation-external session grades with the internal arm
+    // (FRR `peer_sort` answers BGP_PEER_CONFED, the else branch of
+    // `bgp_distance_apply`).
+    use crate::role::ConfederationConfig;
+    let mut cfg1 = PeerConfig::new(Asn(64512), Asn(64520), RouterId::from_v4([10, 0, 0, 1]));
+    let mut cfg2 = PeerConfig::new(Asn(64520), Asn(64512), RouterId::from_v4([10, 0, 0, 2]));
+    let confed = ConfederationConfig::new(vec![64512, 64513, 64520]);
+    cfg1.confederation = Some(confed.clone());
+    cfg2.confederation = Some(confed);
+    let (a, b) = (BgpPeer::new(cfg1), BgpPeer::new(cfg2));
+    assert_eq!(
+        installed_distance(a, b),
+        lr_core::rib::BGP_ADMIN_DISTANCE_IBGP,
+        "a confederation session carries the internal distance"
+    );
+}
+
 /// One valid IPv4 announcement carrying the optional RR loop-detection
 /// attributes (RFC 4456 §8) when supplied.
 fn rr_update(originator: Option<[u8; 4]>, clusters: &[[u8; 4]]) -> Update {

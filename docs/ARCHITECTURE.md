@@ -276,8 +276,12 @@ prefix:
    difference between linear and quadratic convergence.
 2. If every candidate is BGP, run `BestPath::rank` (RFC 4271 §9.1.2)
    and take `add_path_max_paths` of the result (RFC 7911). Otherwise
-   run `RouteSelector::select`, the admin-distance plus metric
-   comparator for non-BGP protocols.
+   run `RouteSelector::select`, FRR's two layers: each protocol's
+   paths first reduce to that protocol's best (BGP through the same
+   RFC 4271 §9.1.2 decision process — the layer bgpd runs before
+   submitting one best path to zebra; the others by metric and age),
+   then the per-protocol winners arbitrate by administrative
+   distance.
 3. Hand the ranking to `apply_selection`, which installs the new set
    into `loc_rib`, emits `RouteInstalled` and `RouteWithdrawn`, recurses
    into `redistribute_route` so a new best propagates through pipes, and

@@ -346,6 +346,37 @@ default, so no knob changes the outcome:
   them only for a fully transparent route-server client pair, which
   lr does not model.
 
+## 17. Administrative distance model
+
+Read this when a daemon runs more than one protocol and the same prefix
+arrives from two of them, or when a migration relies on which protocol's
+route lands in the kernel.
+
+- **FRR** arbitrates in two layers. Each daemon submits one best path
+  per prefix (`bgpd` runs the RFC 4271 §9.1.2 decision process first),
+  then zebra compares the submissions by administrative distance.
+  BGP's distances are three-way (`bgpd/bgp_route.c`
+  `bgp_distance_apply` over `lib/frrdistance.h`): eBGP 20, iBGP 200,
+  locally originated (`network`, aggregates, redistribution) 200. OSPF
+  is 110, Babel 100, static 1, connected 0.
+- **BIRD** has no administrative distance. A channel's `preference`
+  (higher wins, protocol-dependent defaults) orders the table's
+  contributions, and same-protocol routes fall to the protocol's own
+  algorithm.
+- **lr** runs the same two layers in one ranking: a mixed candidate
+  set first reduces each protocol's paths to that protocol's best
+  (`lr_rib::RouteSelector::select` runs the BGP decision process for
+  BGP paths — the locally originated step a redistributed copy wins
+  with, the step FRR models as weight 32768), then the per-protocol
+  winners arbitrate by the FRR distance table
+  (`lr_core::rib::Protocol::default_admin_distance` and the
+  `BGP_ADMIN_DISTANCE_*` split). A redistributed copy therefore keeps
+  BGP's export set (FRR `bgpd` still submits it) while its local
+  distance 200 keeps the source protocol's route in the shared
+  Loc-RIB slot — the distance engine that stops a bidirectional
+  redistribution pipe from feeding itself. There is no knob: an
+  operator who needs different weights writes them as filter actions.
+
 ## Deliberate non-parities
 
 Recorded so that nobody "fixes" them by accident:

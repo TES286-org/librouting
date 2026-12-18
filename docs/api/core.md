@@ -143,7 +143,10 @@ that the other crates configure:
 | `TimerQueue` | Logical; the embedder supplies `Instant` to `arm`/`tick` |
 
 `Protocol::default_admin_distance()` and `Protocol::bird_name()` give the
-per-protocol defaults that `lr-rib` and the daemon both read.
+per-protocol defaults that `lr-rib` and the daemon both read. BGP's entry
+is the eBGP arm of FRR's three-way split (`distance bgp 20 200 200`); the
+`BGP_ADMIN_DISTANCE_EBGP` / `_IBGP` / `_LOCAL` constants carry the split a
+route constructor applies by session kind and origination.
 
 ## RFCs
 

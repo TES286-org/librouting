@@ -72,8 +72,57 @@ impl RouteSelector {
     }
 
     /// Select the best route across a heterogeneous set.
+    ///
+    /// FRR's two layers, in one pass over the candidates: each
+    /// protocol's paths first compete among themselves — BGP paths
+    /// through the full RFC 4271 §9.1.2 decision process (the layer
+    /// `bgpd` runs before submitting its single best path to zebra,
+    /// including the locally-originated step that lets a redistributed
+    /// copy outrank a peer-learned path *inside* BGP), every other
+    /// protocol by its intra-protocol (metric, age) order — and the
+    /// per-protocol winners then arbitrate by administrative distance
+    /// (the zebra layer). A flat distance-first ordering over every
+    /// candidate would rank BGP paths by the AS-path-length metric
+    /// instead of the decision process, and would let an eBGP-learned
+    /// path (distance 20) evict a locally originated copy (distance
+    /// 200) before the BGP process ever got to rank its own paths.
     pub fn select(routes: &[Route]) -> Option<&Route> {
-        routes.iter().min_by(|a, b| Self::compare(a, b))
+        let bgp_cfg = lr_bgp::best_path::BestPathConfig::default();
+        let mut winners: Vec<&Route> = Vec::new();
+        let mut bgp_best: Option<&Route> = None;
+        for r in routes {
+            if r.protocol == Protocol::Bgp {
+                // The BGP layer: `BestPath::compare` is the pairwise
+                // form of the decision process `select_bgp` runs. A
+                // tie keeps the first-seen path, the same winner
+                // `min_by` would pick.
+                bgp_best = Some(match bgp_best {
+                    None => r,
+                    Some(incumbent) => {
+                        match lr_bgp::best_path::BestPath::compare(r, incumbent, &bgp_cfg) {
+                            core::cmp::Ordering::Greater => incumbent,
+                            _ => r,
+                        }
+                    }
+                });
+            } else {
+                match winners.iter_mut().find(|w| w.protocol == r.protocol) {
+                    Some(w) => {
+                        if Self::compare(r, w).is_lt() {
+                            *w = r;
+                        }
+                    }
+                    None => winners.push(r),
+                }
+            }
+        }
+        if let Some(best_bgp) = bgp_best {
+            winners.push(best_bgp);
+        }
+        // The zebra layer: the per-protocol winners arbitrate by
+        // admin distance, then metric, age, protocol and local
+        // standing — [`Self::compare`].
+        winners.into_iter().min_by(|a, b| Self::compare(a, b))
     }
 }
 
@@ -123,9 +172,11 @@ mod tests {
 
     #[test]
     fn lower_metric_wins_same_admin_distance() {
+        // OSPF candidates: layer 1 ranks same-protocol candidates by
+        // metric — the zebra-layer flat order never sees both.
         let routes = [
-            route(Preference::new(20, 100), Protocol::Bgp, 0),
-            route(Preference::new(20, 50), Protocol::Bgp, 0),
+            route(Preference::new(110, 100), Protocol::Ospfv2, 0),
+            route(Preference::new(110, 50), Protocol::Ospfv2, 0),
         ];
         let best = RouteSelector::select(&routes).unwrap();
         assert_eq!(best.preference.metric, 50);
@@ -158,18 +209,71 @@ mod tests {
         let metric_better = with_local_pref(route(Preference::new(20, 50), Protocol::Bgp, 0), 100);
         let routes = [preferred, metric_better];
 
-        // The mixed comparator orders by admin distance and metric.
+        // RFC 4271 §9.1.2.2 compares LOCAL_PREF before any metric, and
+        // the mixed selector runs that decision process as its BGP
+        // layer — the flat admin-and-metric order is gone.
         assert_eq!(
             RouteSelector::select(&routes).unwrap().preference.metric,
-            50
+            100
         );
-        // RFC 4271 §9.1.2.2 compares LOCAL_PREF before any metric.
         assert_eq!(
             RouteSelector::select_bgp(&routes)
                 .unwrap()
                 .preference
                 .metric,
             100
+        );
+    }
+
+    #[test]
+    fn ibgp_distance_loses_to_ospf_ebgp_wins() {
+        // FRR `distance bgp 20 200 200` over OSPF 110: the eBGP-learned
+        // path (20) outranks OSPF, the iBGP-learned path (200) does
+        // not — the deployment shape "iBGP backup, OSPF primary".
+        let ospf = route(Preference::new(110, 10), Protocol::Ospfv2, 0);
+        let ibgp = route(Preference::new(200, 10), Protocol::Bgp, 0);
+        let ebgp = route(Preference::new(20, 10), Protocol::Bgp, 0);
+        assert_eq!(
+            RouteSelector::select(&[ospf.clone(), ibgp])
+                .unwrap()
+                .protocol,
+            Protocol::Ospfv2,
+            "an iBGP path (200) must lose to OSPF (110)"
+        );
+        assert_eq!(
+            RouteSelector::select(&[ospf, ebgp]).unwrap().protocol,
+            Protocol::Bgp,
+            "an eBGP path (20) must beat OSPF (110)"
+        );
+    }
+
+    #[test]
+    fn locally_originated_copy_outranks_a_peer_path_inside_bgp_only() {
+        // The pipe-copy shape: a locally originated BGP copy (distance
+        // 200) and a peer-learned path (20). Inside the BGP layer the
+        // copy wins (FRR bgpd bestpath step: locally originated beats
+        // peer-learned — the weight 32768 behaviour), but once another
+        // protocol contributes, the zebra layer ranks the copy at its
+        // local distance: the source protocol (OSPF 110) beats it, so a
+        // redistribution loop cannot feed itself on distance.
+        let mut copy = route(Preference::new(200, 10), Protocol::Bgp, 0);
+        copy.origin.proto = 2;
+        let peer_path = route(Preference::new(20, 10), Protocol::Bgp, 0);
+        let ospf = route(Preference::new(110, 10), Protocol::Ospfv2, 0);
+        // BGP only: the copy is BGP's submission to the zebra layer.
+        assert_eq!(
+            RouteSelector::select(&[peer_path.clone(), copy.clone()])
+                .unwrap()
+                .origin
+                .proto,
+            2
+        );
+        // Mixed: the OSPF source outranks the local-distance copy.
+        assert_eq!(
+            RouteSelector::select(&[copy, peer_path, ospf])
+                .unwrap()
+                .protocol,
+            Protocol::Ospfv2
         );
     }
 }
