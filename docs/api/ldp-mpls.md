@@ -157,6 +157,24 @@ and `EngineEvent::TransitSwapRemoved { prefix, in_label }`, with
 normalized to the §3.4.1.1 wire form, so an advertised `10.0.0.1/24` and
 a peer's `10.0.0.0/24` are the same FEC.
 
+The session's error and discipline surfaces follow RFC 5036: a peer
+that NAKs the Initialization (a fatal Notification while the session
+was OPENSENT) throttles the next dial for 15 s, doubling to the
+2-minute maximum (`EngineEvent::EstablishmentBackoff` carries the
+retry window; an operational session clears it); framing failures on a
+session connection are answered with their §3.5.1.2 status code (Bad
+Protocol Version, Bad PDU Length, Bad Message Length, Bad TLV Length,
+Malformed TLV Value) before the connection closes; and a session that
+negotiated Downstream On Demand receives mappings only as answers to
+its Label Requests — `session_advertisement` reads the negotiated
+discipline so an embedder driving the requester side knows which of
+its sessions expect requests. Loop detection is a local configuration
+(§2.8): the receive-side checks run when it is on, and a FEC whose
+upstream propagation would put a Path Vector past `path_vector_limit`
+behaves as if a loop had been detected — the binding is released toward
+its transit source with the Loop Detected Status TLV, never
+re-advertised.
+
 RFC 3478 graceful restart rides on top of `graceful_restart`: the Init
 carries the FT Session TLV, and when a capable peer's session fails
 unexpectedly (`EngineEvent::SessionDown { graceful: true, .. }`) its
@@ -179,12 +197,16 @@ Mismatch notification. Constructing the engine with an IPv6
 - RFC 5462 — TC, the renamed EXP field.
 - RFC 8277 §2.2/§2.3 — the 3-octet NLRI label entry used by BGP
   labelled unicast.
-- RFC 5036 — LDP: session establishment and roles (§2.5.2), loop
-  detection (§2.8), the transport preference and Dual-Stack capability,
-  label distribution and advertisement modes (§3.4), FEC normalization
-  (§3.4.1.1), hop count (§3.4.4.1), independent control and label
-  allocation (§3.5.7.1.1), label release (§3.5.10.1), the Max PDU
-  Length check (§3.5.3), the Path Vector TLV (§A.2.6.4).
+- RFC 5036 — LDP: session establishment and roles (§2.5.2), the
+  establishment backoff after a rejected Initialization (§2.5.3), loop
+  detection (§2.8), the error Notifications for framing and
+  pre-establishment failures (§3.5.1.1/§3.5.1.2), the transport
+  preference and Dual-Stack capability, label distribution and
+  advertisement modes (§3.4), FEC normalization (§3.4.1.1), hop count
+  (§3.4.4.1), the PVLim loop verdict (§3.5.3), independent control and
+  label allocation (§3.5.7.1.1), the DoD advertisement discipline
+  (§3.5.7.1.3), label release (§3.5.10.1), the Max PDU Length check
+  (§3.5.3), the Path Vector TLV (§A.2.6.4).
 - RFC 3478 — LDP graceful restart.
 - RFC 7552 §6.1.1 — LDP over IPv6.
 - RFC 8402 §3.5 and RFC 8665 — the segment-routing use of labels; see

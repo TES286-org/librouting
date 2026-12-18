@@ -134,8 +134,12 @@ files of the `lr-cli` binary crate, which is not a library.
 | --- | --- | --- |
 | PDU, TLV and message codec (RFC 5036) | yes | `lr-ldp::pdu`, `lr-ldp::tlv`, `lr-ldp::message` |
 | Session FSM and parameter negotiation (§2.5.4, §3.5.3) | yes | `lr-ldp::session` |
+| Session establishment backoff after a rejected Initialization (§2.5.3): 15 s, doubling to the 2-minute maximum; cleared by an operational session | yes | `lr-ldp::engine::LdpEngine` |
+| Error Notifications answer framing and pre-establishment failures (§3.5.1.1/§3.5.1.2): Bad Protocol Version / Bad PDU Length / Bad Message Length / Bad TLV Length / Malformed TLV Value before the close | yes | `lr-ldp::engine::LdpEngine::feed_tcp` |
 | Link and targeted discovery (§3.5.2, RFC 7552) | yes | `lr-ldp::discovery` |
 | Label bookkeeping: learn, advertise, withdraw | yes | `lr-ldp::mapping` |
+| Label advertisement disciplines: Downstream Unsolicited and the responder side of Downstream On Demand — mappings on request only (§3.5.7.1.3); the requester side is embedder-driven (`send_label_request` / `session_advertisement`) | partial | `lr-ldp::engine::LdpEngine` |
+| Loop Detection (§2.8): receive-side checks, the §3.5.3 PVLim transmit verdict (a FEC whose propagation would exceed the limit behaves as a loop-detected one) | yes | `lr-ldp::engine::LdpEngine` |
 | Transit-LSR label allocation | yes | `lr-ldp::transit` |
 | Engine glue and session events | yes | `lr-ldp::engine` |
 

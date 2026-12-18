@@ -17,6 +17,67 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the LDP session protocol discipline (RFC 5036) (issue #101)
+
+Five gaps where the LDP engine's session behavior diverged from the
+RFC's letter, each closed with its regression test:
+
+- **A Notification before the handshake completes is the peer's
+  verdict, not a NAK** (§2.5.4 / §3.5.1.1). A fatal Notification during
+  INITIALIZED / OPENSENT / OPENREC was answered with a bogus Bad
+  Message Length NAK of our own; it now tears the session down carrying
+  the peer's status code (`PeerNotification`), echoing only a Shutdown
+  received during initialization as §3.5.1.1 orders. The §2.5.4 NAK for
+  every other out-of-state message moves to a fatal Shutdown — FRR
+  ldpd's `session_shutdown(S_SHUTDOWN, …)` posture in `packet.c` —
+  instead of blaming a length field nothing validated.
+- **A NAK'd Initialization throttles the next dial** (§2.5.3). The
+  active role re-dialed a refusing peer on every Hello (≈5 s), the
+  endless loop the RFC's exponential backoff forbids. The engine now
+  arms a per-peer backoff when a session goes down from OPENSENT with a
+  PeerNotification — 15 s after the first NAK, then 30 s, 60 s and the
+  2-minute maximum (FRR ldpd's `nbr_start_idtimer` schedule over
+  `INIT_DELAY_TMR`/`MAX_DELAY_TMR`), cleared by an operational session
+  and by the loss of the adjacency. The new
+  `EngineEvent::EstablishmentBackoff` lets an embedder explain why a
+  peer with a live adjacency is not being dialled.
+- **Framing errors answer their fatal Notification before the close**
+  (§3.5.1.2). An unsupported protocol version, a PDU length below the
+  LDP Identifier, a message length walking past the PDU boundary, a TLV
+  length past its message, or a TLV value its decoder rejects closed
+  the TCP connection with no answer at all. The codec's parse failure
+  is now classified into the matching status code (Bad Protocol
+  Version, Bad PDU Length, Bad Message Length, Bad TLV Length,
+  Malformed TLV Value), the Notification is queued onto the session
+  bound to the connection — or onto the awaiting-init passive session
+  when no session came up — and drained onto the wire before the close.
+  A message of type 0 stops failing the framing: like every unknown
+  type it decodes into `LdpMessage::Unknown` and follows the §3.3
+  U-bit rules.
+- **A Path Vector at PVLim is a detected loop, not a forwarded one**
+  (§3.5.3). Transit propagation appended the local LSR Id
+  unconditionally, so a mapping whose Path Vector was already at the
+  configured limit — which passes the receive-side check, since
+  A.2.6's CRa.4 judges only longer vectors — was re-advertised carrying
+  limit+1 entries, a vector the next receiver must judge as a loop.
+  The propagation preparation classifies attach / hop-count-ceiling /
+  PVLim-loop, and the verdict runs the §3.4.5.1.2 loop treatment:
+  the binding is released toward its transit source with the Loop
+  Detected Status TLV, unlearned, torn down and surfaced. A Label
+  Request for a looped FEC answers Loop Detected instead of a mapping.
+- **The negotiated advertisement discipline gates unsolicited
+  mappings** (§3.5.7.1.3). The A-bit negotiation resolved into
+  `NegotiatedParams.advertisement` and nothing read it: a session that
+  negotiated Downstream On Demand still received unsolicited
+  advertisements. Every unsolicited mapping path — the local-binding
+  fan-out, the transit re-advertisement, the SessionUp re-push — now
+  gates on the session's negotiated mode; DoD sessions are served by
+  the §3.5.8.1 request-answer path. The requester side (deciding a
+  mapping is needed and issuing the Label Request) is embedder-driven:
+  `LdpSession::send_label_request` and the FFI entry points are that
+  surface, and the new `LdpEngine::session_advertisement` tells an
+  embedder which of its sessions expect requests instead of arrivals.
+
 ### Fixed — BGP's administrative distance is FRR's three-way split
 (issue #101)
 
