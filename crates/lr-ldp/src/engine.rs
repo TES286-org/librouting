@@ -570,6 +570,20 @@ impl LdpEngine {
         self.sessions.get(&peer).map(|s| s.session.state())
     }
 
+    /// The label advertisement discipline the session with `peer`
+    /// negotiated (§3.5.3 A-bit resolution): Downstream Unsolicited or
+    /// Downstream On Demand. An embedder driving the DoD requester
+    /// side — the upstream LSR requests label mappings as needed
+    /// (§3.5.7.1.3) — reads this to learn which of its sessions
+    /// expect requests instead of arrivals. `None` before the
+    /// handshake completes.
+    pub fn session_advertisement(&self, peer: LdpId) -> Option<crate::pdu::AdvertisementMode> {
+        self.sessions
+            .get(&peer)
+            .and_then(|st| st.session.negotiated())
+            .map(|n| n.advertisement)
+    }
+
     // ------------------------------------------------------------------
     // Input
     // ------------------------------------------------------------------
@@ -1240,10 +1254,22 @@ impl LdpEngine {
                     }
                     // §3.5.7.1.1 (DU): after a session is established,
                     // advertise the transit bindings the peer has not
-                    // seen yet. Locally configured bindings are the
-                    // embedder's business (the daemon re-pushes them on
-                    // SessionUp); the engine owns the transit half.
-                    if self.cfg.transit_allocation && !self.transit.is_empty() {
+                    // seen yet — a session negotiated Downstream On
+                    // Demand asks instead (§3.5.7.1.3: the upstream LSR
+                    // is responsible for requesting label mappings) and
+                    // is answered by the request path. Locally
+                    // configured bindings are the embedder's business
+                    // (the daemon re-pushes them on SessionUp; the
+                    // per-session gate in `advertise_mapping` keeps
+                    // them off DoD sessions); the engine owns the
+                    // transit half.
+                    if self.cfg.transit_allocation
+                        && !self.transit.is_empty()
+                        && self
+                            .sessions
+                            .get(&peer)
+                            .is_some_and(unsolicited_advertisements_allowed)
+                    {
                         let (af_v6, peer_dual_stack) = match self.sessions.get(&peer) {
                             Some(st) => (st.af_v6, st.peer_dual_stack),
                             None => (false, false),
@@ -1789,7 +1815,12 @@ impl LdpEngine {
     // ------------------------------------------------------------------
 
     /// Advertise a local FEC-label binding to every operational peer
-    /// (downstream unsolicited, independent control).
+    /// that accepts unsolicited advertisements — a session negotiated
+    /// Downstream On Demand receives mappings only as answers to its
+    /// Label Requests (§3.5.7.1.3: "an LSR operating in Downstream on
+    /// Demand mode SHOULD NOT be expected to send unsolicited mapping
+    /// advertisements") — and answers them through the §3.5.8.1
+    /// request path.
     pub fn advertise_mapping(&mut self, prefix: Prefix, label: GenericLabel) {
         // §3.4.1.1: a prefix FEC carries no host bits on the wire (the
         // codec clears the padding in both directions) — normalize so
@@ -1801,6 +1832,7 @@ impl LdpEngine {
             .sessions
             .iter()
             .filter(|(_, st)| st.session.is_operational())
+            .filter(|(_, st)| unsolicited_advertisements_allowed(st))
             // RFC 7552 §7: an LSR MUST NOT send IPv6 bindings to a
             // legacy peer (an IPv4-transport session whose peer never
             // advertised the Dual-Stack capability).
@@ -2085,8 +2117,9 @@ impl LdpEngine {
     }
 
     /// Advertise a transit label for `prefix` to every operational
-    /// peer (downstream unsolicited, independent control) with the
-    /// §3.4.4.1/A.2.6 propagated attributes.
+    /// peer that accepts unsolicited advertisements — a DoD session
+    /// asks (§3.5.7.1.3) and is answered by the request path — with
+    /// the §3.4.4.1/A.2.6 propagated attributes.
     fn advertise_transit(&mut self, prefix: Prefix, local: GenericLabel, nh: &PeerBinding) {
         let Some((hop_count, path_vector)) = self.transit_advertised_attributes(nh) else {
             return; // hop count cannot be propagated — stop here
@@ -2095,6 +2128,7 @@ impl LdpEngine {
             .sessions
             .iter()
             .filter(|(_, st)| st.session.is_operational())
+            .filter(|(_, st)| unsolicited_advertisements_allowed(st))
             // RFC 7552 §7: an LSR MUST NOT send IPv6 bindings to a
             // legacy peer (an IPv4-transport session whose peer never
             // advertised the Dual-Stack capability).
@@ -2517,6 +2551,20 @@ impl LdpEngine {
 
 fn peer_conn_of(sessions: &BTreeMap<LdpId, LdpSessionState>, peer: LdpId) -> u64 {
     sessions.get(&peer).map(|st| st.conn).unwrap_or(0)
+}
+
+/// §3.5.3 advertisement-discipline resolution and §3.5.7.1.3's rule:
+/// unsolicited label mappings ride only a session negotiated
+/// Downstream Unsolicited. A session negotiated Downstream On Demand
+/// must not be sent unsolicited mappings — the upstream peer requests
+/// and the §3.5.8.1 answer path serves it. A session not yet
+/// negotiated is never a mapping destination (nothing sends below
+/// OPERATIONAL), so the default is permissive.
+fn unsolicited_advertisements_allowed(st: &LdpSessionState) -> bool {
+    st.session
+        .negotiated()
+        .map(|n| n.advertisement != crate::pdu::AdvertisementMode::DownstreamOnDemand)
+        .unwrap_or(true)
 }
 
 /// The wire form of a prefix FEC (§3.4.1.1): host bits beyond the

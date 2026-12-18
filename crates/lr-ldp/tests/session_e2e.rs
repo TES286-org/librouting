@@ -1498,3 +1498,116 @@ fn malformed_version_and_length_answer_their_fatal_notifications() {
         })
     });
 }
+
+#[test]
+fn dod_session_maps_only_on_request() {
+    // RFC 5036 §3.5.7.1.3: "an LSR operating in Downstream on Demand
+    // mode SHOULD NOT be expected to send unsolicited mapping
+    // advertisements. ... if the downstream LSR is operating in
+    // Downstream on Demand mode, the upstream LSR is responsible for
+    // requesting label mappings as needed." Both speakers propose DoD,
+    // so the session negotiates DoD (§3.5.3: agreement keeps the common
+    // mode) — and A's binding reaches B only when B asks for it.
+    let tweak_dod = |cfg: &mut LdpEngineConfig| {
+        cfg.advertisement = AdvertisementMode::DownstreamOnDemand;
+    };
+    let mut a = Speaker::new_with(
+        A_ID,
+        A_TRANSPORT,
+        B_TRANSPORT,
+        Vec::from([A_TRANSPORT]),
+        tweak_dod,
+    );
+    let mut b = Speaker::new_with(
+        B_ID,
+        B_TRANSPORT,
+        A_TRANSPORT,
+        Vec::from([B_TRANSPORT]),
+        tweak_dod,
+    );
+    a.peer_udp_port = b.udp_port();
+    a.peer_tcp_port = b.tcp_port;
+    b.peer_udp_port = a.udp_port();
+    b.peer_tcp_port = a.tcp_port;
+    let peer_a = LdpId::new(A_ID, 0);
+    let peer_b = LdpId::new(B_ID, 0);
+
+    wait_for(&mut a, &mut b, Duration::from_secs(10), |events| {
+        has_session_up(events, peer_a) && has_session_up(events, peer_b)
+    });
+    // The negotiated mode on both sides is DoD.
+    assert!(a.engine.session_advertisement(peer_b) == Some(AdvertisementMode::DownstreamOnDemand));
+
+    // A owns a binding for 10.200.0.0/24 with label 200.
+    let prefix = Prefix::new_v4([10, 200, 0, 0], 24);
+    a.engine.advertise_mapping(prefix, GenericLabel(200));
+
+    // §3.5.7.1.3: B asked for nothing, so nothing arrives — pump well
+    // past a few keepalive rounds and confirm no mapping was learned.
+    let start = StdInstant::now();
+    let mut saw_mapping = false;
+    while start.elapsed() < Duration::from_secs(2) {
+        let now = Instant::from_millis(logical_now());
+        let ev_b = b.pump(now);
+        let _ = a.pump(now);
+        saw_mapping |= ev_b.iter().any(|e| {
+            matches!(
+                e,
+                EngineEvent::MappingLearned { peer_id, .. } if *peer_id == peer_a
+            )
+        });
+    }
+    assert!(
+        !saw_mapping,
+        "no unsolicited mapping may arrive on a DoD session"
+    );
+
+    // B requests the FEC (§3.5.8: the upstream LSR is responsible for
+    // requesting). The harness writes the request onto B's connection
+    // as B's embedder would.
+    let request = LdpMessage::LabelRequest(lr_ldp::message::LabelRequestMsg {
+        message_id: 0x1101,
+        fec: lr_ldp::tlv::Fec::prefix(prefix),
+        hop_count: None,
+        path_vector: None,
+        unknown_tlvs: Vec::new(),
+    });
+    let mut buf = [0u8; 128];
+    let request_bytes = {
+        use lr_core::codec::Encoder;
+        let mut w = WriteBuf::new(&mut buf);
+        let pdu = LdpPdu {
+            version: LDP_VERSION,
+            sender: LdpId::new(B_ID, 0),
+            messages: vec![request],
+        };
+        LdpCodec.encode(&pdu, &mut w).unwrap();
+        Vec::from(w.written())
+    };
+    let conn = *b.conns.keys().next().expect("B holds the connection");
+    b.conns
+        .get_mut(&conn)
+        .expect("stream")
+        .write_all(&request_bytes)
+        .expect("write Label Request");
+
+    // A answers from its advertised LIB (§3.5.8.1) — the mapping
+    // arrives as the request's answer, not as an unsolicited push:
+    // exactly one MappingLearned, with the advertised label.
+    let events = wait_for(&mut a, &mut b, Duration::from_secs(5), |events| {
+        events.iter().any(|e| matches!(
+            e,
+            EngineEvent::MappingLearned { peer_id, prefix: p, label } if *peer_id == peer_a && *p == prefix && *label == GenericLabel(200)
+        ))
+    });
+    assert_eq!(
+        events
+            .iter()
+            .filter(
+                |e| matches!(e, EngineEvent::MappingLearned { peer_id, .. } if *peer_id == peer_a)
+            )
+            .count(),
+        1,
+        "the mapping arrived exactly once, as the request's answer"
+    );
+}
