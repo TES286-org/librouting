@@ -144,6 +144,7 @@ files of the `lr-cli` binary crate, which is not a library.
 | Capability | Status | Module |
 | --- | --- | --- |
 | BFD packet codec and session FSM (RFC 5880) | yes | `lr-bfd::packet`, `lr-bfd::session` |
+| BFD Demand mode, both directions (RFC 5880 §6.6): the peer's D bit ceases our periodic transmission, local mode via `BfdSession::set_demand` suspends the receive-based detection timer and verifies liveness through Poll Sequences on the §6.8.4 Demand-mode detection window | yes | `lr-bfd::session` |
 | BFD Simple Password authentication (RFC 5880 §4.2 / §6.7.2) | yes | `lr-bfd::auth`, `lr-bfd::session::BfdConfig::auth_key` |
 | BFD Keyed MD5 / Meticulous Keyed MD5 / Keyed SHA1 / Meticulous Keyed SHA1 authentication (RFC 5880 §4.3 / §4.4 / §6.7.3 / §6.7.4) | yes | `lr-bfd::keyed_auth::BfdKeyedAuth`, `lr-bfd::session::BfdSession::set_keyed_auth` |
 | BMP codec, split feed, peer headers (RFC 7854) | yes | `lr-bmp` |
