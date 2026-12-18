@@ -994,6 +994,19 @@ fn rank_with_dynamic_tier<'a>(
     cfg: &BestPathConfig,
     lookup: &dyn PeerHealthLookup,
 ) -> Vec<&'a Route> {
+    // Rank the restricted set with the standard comparator.
+    let mut ranked: Vec<&Route> = dynamic_tier_candidates(candidates, lookup);
+    ranked.sort_by(|a, b| BestPath::compare(a, b, cfg));
+    ranked
+}
+
+/// The candidate restriction half of [`rank_with_dynamic_tier`]:
+/// every candidate's current tier, then only the lowest non-empty
+/// tier (all candidates on the all-degraded fallback).
+fn dynamic_tier_candidates<'a>(
+    candidates: &'a [Route],
+    lookup: &dyn PeerHealthLookup,
+) -> Vec<&'a Route> {
     // Compute the current tier for each candidate. A candidate whose
     // peer the table has no state for reads as L0 (not degraded).
     let tiers: Vec<u8> = candidates
@@ -1005,7 +1018,7 @@ fn rank_with_dynamic_tier<'a>(
     // Restrict to the lowest non-empty tier. If the lowest tier is L0,
     // keep only L0 candidates (deprefed peers are excluded). If every
     // candidate is degraded (min > L0), keep all (the fallback).
-    let filtered: Vec<&Route> = if min_tier == 0 {
+    if min_tier == 0 {
         candidates
             .iter()
             .zip(tiers.iter())
@@ -1014,12 +1027,7 @@ fn rank_with_dynamic_tier<'a>(
             .collect()
     } else {
         candidates.iter().collect()
-    };
-
-    // Rank the restricted set with the standard comparator.
-    let mut ranked: Vec<&Route> = filtered;
-    ranked.sort_by(|a, b| BestPath::compare(a, b, cfg));
-    ranked
+    }
 }
 
 /// Collect the ranked references into owned routes, truncated to
@@ -3601,22 +3609,41 @@ impl DefaultRouter {
             // all-degraded fallback.
             //
             // When no lookup is installed (peer-health off), fall
-            // back to the stamp-based `rank_tiered` for routes that
+            // back to the stamp-based tier restriction for routes that
             // carry the private tier attribute (back-compat for
             // embedders that stamp without wiring the lookup), else
-            // plain `rank`.
-            let ranked_refs: Vec<&Route> = if let Some(lookup) = &self.peer_health {
-                rank_with_dynamic_tier(&candidates, &self.best_path_cfg, lookup.as_ref())
+            // every candidate ranks.
+            let restricted: Vec<&Route> = if let Some(lookup) = &self.peer_health {
+                dynamic_tier_candidates(&candidates, lookup.as_ref())
             } else {
                 let has_tier = candidates
                     .iter()
                     .any(|r| r.attributes.get(lr_core::attr::AttrTag(244)).is_some());
                 if has_tier {
-                    BestPath::rank_tiered(&candidates, &self.best_path_cfg)
+                    BestPath::tiered_candidates(&candidates)
                 } else {
-                    BestPath::rank(&candidates, &self.best_path_cfg)
+                    candidates.iter().collect()
                 }
             };
+            // §Hooks 4: selection hooks run inside the comparator —
+            // the first hook that returns Some(Ordering) decides the
+            // pair, the standard comparator orders the rest. This is
+            // the surface `hooks_mut().selection` promises (the
+            // peer-health shadow-best-path divergence counter rides
+            // it; a hook that always defers leaves the ranking
+            // unchanged). An empty chain — the default — takes the
+            // plain comparator with no per-pair dispatch: selection is
+            // the hot path of a full-table convergence.
+            let mut ranked_refs = restricted;
+            if self.hooks.selection.is_empty() {
+                ranked_refs.sort_by(|a, b| BestPath::compare(a, b, &self.best_path_cfg));
+            } else {
+                ranked_refs.sort_by(|a, b| {
+                    self.hooks
+                        .run_selection(a, b)
+                        .unwrap_or_else(|| BestPath::compare(a, b, &self.best_path_cfg))
+                });
+            }
             // Exclude stale paths from the add-path / ECMP set,
             // keeping the best even if stale. Only meaningful when
             // the lookup is installed (stale state lives in the
