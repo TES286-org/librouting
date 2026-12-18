@@ -40,7 +40,9 @@ RFC's letter, each closed with its regression test:
   `INIT_DELAY_TMR`/`MAX_DELAY_TMR`), cleared by an operational session
   and by the loss of the adjacency. The new
   `EngineEvent::EstablishmentBackoff` lets an embedder explain why a
-  peer with a live adjacency is not being dialled.
+  peer with a live adjacency is not being dialled, and crosses the C
+  event surface as kind 21 with the retry window in the event struct's
+  `conn` slot (a comment-only header change under the freeze).
 - **Framing errors answer their fatal Notification before the close**
   (§3.5.1.2). An unsupported protocol version, a PDU length below the
   LDP Identifier, a message length walking past the PDU boundary, a TLV
