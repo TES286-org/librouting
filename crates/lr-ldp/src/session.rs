@@ -181,6 +181,12 @@ pub struct LdpSession {
     /// Seconds between transmitted KeepAlives (negotiated/3).
     keepalive_send_interval: u64,
     down: bool,
+    /// The state the FSM was in when the first down transition began
+    /// (`None` until then). The §2.5.3 establishment backoff arms on a
+    /// rejected Initialization — a fatal Notification received while
+    /// OPENSENT — so the down's originating state has to survive the
+    /// transition into the session's events.
+    down_from: Option<SessionState>,
 }
 
 impl LdpSession {
@@ -198,6 +204,7 @@ impl LdpSession {
             last_tx: Instant::ZERO,
             keepalive_send_interval: 0,
             down: false,
+            down_from: None,
         }
     }
 
@@ -226,6 +233,15 @@ impl LdpSession {
 
     pub fn is_operational(&self) -> bool {
         self.state == SessionState::Operational
+    }
+
+    /// The §2.5.4 state the FSM was in when the session went down
+    /// (`None` while the session is still up or was never up). The
+    /// establishment backoff (§2.5.3) distinguishes a rejected
+    /// Initialization — a down transition that began in OPENSENT —
+    /// from every other failure.
+    pub fn last_down_state(&self) -> Option<SessionState> {
+        self.down_from
     }
 
     /// Begin session establishment (transport connection established).
@@ -281,6 +297,12 @@ impl LdpSession {
                 SessionState::NonExistent => break,
                 SessionState::Initialized | SessionState::OpenSent => {
                     // §2.5.4: "Receive Any other LDP msg" → NAK + close.
+                    // A Notification is not "any other message": §3.5.1.1
+                    // makes a fatal one the peer's verdict on the session
+                    // (an Error Notification during establishment is the
+                    // §2.5.3 rejection path — an echo of our own, not a
+                    // NAK of a foreign message), and a non-fatal one is
+                    // advisory information the receiver processes.
                     match msg {
                         LdpMessage::Initialization(init) => {
                             self.handle_init(init, now, &mut events);
@@ -288,10 +310,16 @@ impl LdpSession {
                                 break;
                             }
                         }
+                        LdpMessage::Notification(n) => {
+                            self.handle_pre_operational_notification(n, now, &mut events);
+                            if self.state == SessionState::NonExistent {
+                                break;
+                            }
+                        }
                         _ => {
                             self.nak_and_down(
                                 now,
-                                StatusCode::BAD_MESSAGE_LENGTH,
+                                StatusCode::SHUTDOWN,
                                 msg.message_id(),
                                 msg.message_type(),
                                 &mut events,
@@ -302,7 +330,9 @@ impl LdpSession {
                     }
                 }
                 SessionState::OpenRec => {
-                    // Only a KeepAlive completes the handshake.
+                    // Only a KeepAlive completes the handshake. A
+                    // Notification follows the same §3.5.1.1 rule as
+                    // above; everything else is a §2.5.4 NAK.
                     match msg {
                         LdpMessage::KeepAlive(_) => {
                             // §2.5.4: receive KeepAlive → OPERATIONAL.
@@ -313,10 +343,16 @@ impl LdpSession {
                                     (n.keepalive_time as u64).max(1) * 1000 / 3;
                             }
                         }
+                        LdpMessage::Notification(n) => {
+                            self.handle_pre_operational_notification(n, now, &mut events);
+                            if self.state == SessionState::NonExistent {
+                                break;
+                            }
+                        }
                         _ => {
                             self.nak_and_down(
                                 now,
-                                StatusCode::BAD_MESSAGE_LENGTH,
+                                StatusCode::SHUTDOWN,
                                 msg.message_id(),
                                 msg.message_type(),
                                 &mut events,
@@ -332,6 +368,32 @@ impl LdpSession {
             }
         }
         events
+    }
+
+    /// A Notification received while the handshake is still open
+    /// (§2.5.4 INITIALIZED / OPENSENT / OPENREC). A fatal one is the
+    /// peer's verdict — §3.5.1.1: terminate the session immediately by
+    /// closing the connection; the one exception is a Shutdown during
+    /// session initialization, which the same section answers with an
+    /// echoed Shutdown before closing. A non-fatal one is advisory
+    /// information: it surfaces as an event and the handshake stands.
+    fn handle_pre_operational_notification(
+        &mut self,
+        n: &NotificationMsg,
+        now: Instant,
+        events: &mut Vec<SessionEvent>,
+    ) {
+        events.push(SessionEvent::NotificationReceived(n.status));
+        if !n.status.code.is_fatal() {
+            return;
+        }
+        if n.status.code == StatusCode::SHUTDOWN {
+            // §3.5.1.1: "When an LSR receives a Shutdown message during
+            // session initialization, it SHOULD transmit a Shutdown
+            // message and then close the transport connection."
+            self.send_shutdown(now, StatusCode::SHUTDOWN);
+        }
+        self.transition_down(SessionDownReason::PeerNotification(n.status.code), events);
     }
 
     fn handle_init(&mut self, init: &InitMsg, now: Instant, events: &mut Vec<SessionEvent>) {
@@ -731,6 +793,7 @@ impl LdpSession {
     fn transition_down(&mut self, reason: SessionDownReason, events: &mut Vec<SessionEvent>) {
         if !self.down {
             self.down = true;
+            self.down_from = Some(self.state);
             self.state = SessionState::NonExistent;
             events.push(SessionEvent::SessionDown(reason));
         }
