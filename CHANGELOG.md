@@ -17,6 +17,41 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — BGP's administrative distance is FRR's three-way split
+(issue #101)
+
+Every BGP route carried distance 20 under a comment claiming FRR-style
+defaults, so an iBGP-learned path outranked OSPF (110) and Babel (100)
+in every cross-protocol comparison — the inverse of FRR
+(`bgpd/bgp_route.c` `bgp_distance_apply` over `lib/frrdistance.h`) in
+the common "iBGP backup, OSPF primary" deployment. A route learned
+over a plain eBGP session keeps 20; iBGP and confederation sessions,
+and locally originated routes (`network`, aggregates, redistributed
+copies), carry 200 (`lr_core::rib::BGP_ADMIN_DISTANCE_*`; the
+per-protocol table that the frozen C ABI reports still answers the
+eBGP value). Babel's distance moves to FRR's 100. The mixed-set
+selector runs FRR's two layers — BGP paths first compete through the
+full RFC 4271 §9.1.2 decision process (the layer bgpd runs before
+submitting one best path to zebra, where a redistributed copy's
+locally originated step stands in for FRR's weight), then the
+per-protocol winners arbitrate by distance — so a redistributed copy
+stays BGP's export candidate while its source protocol keeps the
+shared Loc-RIB slot, the distance engine that keeps a bidirectional
+redistribution pipe from feeding itself. `RouteSelector::select`'s
+previous flat order ranked BGP paths by AS-path length instead of the
+decision process.
+
+### Fixed — LDP targeted Hellos reach IPv6 peers (RFC 7552 §5.2)
+(issue #101)
+
+The daemon drained every engine-scheduled targeted Hello onto the
+IPv4 discovery socket and swallowed the error, so a `[[ldp.targeted]]`
+peer configured with an IPv6 address never received a Hello — the
+adjacency never formed. Targeted Hellos now egress through the IPv6
+discovery socket (the same socket link discovery rides), and a send
+failure logs a warning naming the peer and the error instead of
+vanishing.
+
 ### Added — BFD local Demand mode suspends receive-based detection
 (RFC 5880 §6.6) (issue #101)
 
