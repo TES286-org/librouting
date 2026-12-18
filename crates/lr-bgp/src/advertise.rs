@@ -291,6 +291,54 @@ impl BgpPeer {
             }
         }
 
+        // --- AGGREGATOR (RFC 6793 §4.1/§4.2.2) ---
+        // The bag carries the aggregating node once, as the canonical
+        // four-octet AGGREGATOR (the ingress normalization and the
+        // local aggregate origination both store that form). Egress
+        // renders it at the session's AS width:
+        //  - NEW speaker: the four-octet AGGREGATOR body; the
+        //    AS4_AGGREGATOR is never carried between NEW speakers
+        //    (§4.1).
+        //  - OLD speaker, mappable AS: the two-octet body, and the
+        //    AS4_AGGREGATOR MUST NOT be sent (§4.2.2).
+        //  - OLD speaker, non-mappable AS: the two-octet body with
+        //    AS_TRANS plus the AS4_AGGREGATOR carrying the
+        //    four-octet value (§4.2.2).
+        attrs.remove(AttrType::As4Aggregator);
+        if let Some(agg) = attrs.aggregator() {
+            attrs.remove(AttrType::Aggregator);
+            if negotiated_asn4 {
+                attrs.insert(PathAttribute::new(
+                    PathAttrFlags::new().set_optional(true).set_transitive(true),
+                    AttrType::Aggregator,
+                    agg.encode_4().to_vec(),
+                ));
+            } else if agg.asn.0 <= 0xffff {
+                let mut body = Vec::with_capacity(6);
+                body.extend_from_slice(&(agg.asn.0 as u16).to_be_bytes());
+                body.extend_from_slice(&agg.speaker);
+                attrs.insert(PathAttribute::new(
+                    PathAttrFlags::new().set_optional(true).set_transitive(true),
+                    AttrType::Aggregator,
+                    body,
+                ));
+            } else {
+                let mut body = Vec::with_capacity(6);
+                body.extend_from_slice(&(crate::path::as_path::AS_TRANS as u16).to_be_bytes());
+                body.extend_from_slice(&agg.speaker);
+                attrs.insert(PathAttribute::new(
+                    PathAttrFlags::new().set_optional(true).set_transitive(true),
+                    AttrType::Aggregator,
+                    body,
+                ));
+                attrs.insert(PathAttribute::new(
+                    PathAttrFlags::new().set_optional(true).set_transitive(true),
+                    AttrType::As4Aggregator,
+                    agg.encode_4().to_vec(),
+                ));
+            }
+        }
+
         // --- LOCAL_PREF: iBGP only (RFC 4271 §5.1.4 / §9.1.2.2) ---
         // LOCAL_PREF is well-known discretionary → optional bit MUST be 0.
         // Peers such as BIRD/FRR validate well-known attribute flags and
