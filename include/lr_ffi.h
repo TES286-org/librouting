@@ -3716,7 +3716,9 @@ typedef struct lr_ldp_engine_event_t {
   uint8_t transport_is_ipv6;
   uint8_t transport_addr[16];
   /**
-   * Connection id (SessionUp / SessionDown / CloseConnection).
+   * Connection id (SessionUp / SessionDown / CloseConnection); the
+   * §2.5.3 establishment-backoff retry window in milliseconds
+   * (EstablishmentBackoff).
    */
   uint64_t conn;
   /**

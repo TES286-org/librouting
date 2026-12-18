@@ -1407,3 +1407,311 @@ fn dual_stack_addresses_send_one_message_per_family() {
         .expect("the second message carries the IPv6 addresses");
     assert!(v6_list.iter().all(|addr| addr.is_ipv6()));
 }
+
+#[test]
+fn malformed_version_and_length_answer_their_fatal_notifications() {
+    // RFC 5036 §3.5.1.2.1: a PDU with an unsupported protocol version
+    // or a message extending past the PDU boundary is a fatal error —
+    // the receiver answers with the matching status code (Bad Protocol
+    // Version 0x80000002 / Bad Message Length 0x80000005) before it
+    // closes the TCP connection, instead of a bare disconnect.
+    let (mut a, mut b) = build_pair();
+    let peer_a = LdpId::new(A_ID, 0);
+    let peer_b = LdpId::new(B_ID, 0);
+    wait_for(&mut a, &mut b, Duration::from_secs(10), |events| {
+        has_session_up(events, peer_a) && has_session_up(events, peer_b)
+    });
+
+    // A well-formed KeepAlive-sized message body with version 2.
+    let mut rogue: Vec<u8> = Vec::new();
+    rogue.extend_from_slice(&2u16.to_be_bytes()); // Version
+    rogue.extend_from_slice(&10u16.to_be_bytes()); // PDU Length
+    rogue.extend_from_slice(&B_ID); // sender LSR Id
+    rogue.extend_from_slice(&0u16.to_be_bytes()); // sender label space
+    rogue.extend_from_slice(&0x0201u16.to_be_bytes()); // KeepAlive
+    rogue.extend_from_slice(&4u16.to_be_bytes()); // message length
+    rogue.extend_from_slice(&1u32.to_be_bytes()); // message id
+    let conn = *b.conns.keys().next().expect("B holds the connection");
+    b.conns
+        .get_mut(&conn)
+        .expect("stream")
+        .write_all(&rogue)
+        .expect("write rogue PDU");
+
+    // A takes its session down with a protocol error; B observes the
+    // fatal Bad Protocol Version Notification on its live session and
+    // follows §3.5.1.1 (a fatal Notification tears it down too).
+    let events =
+        wait_for(&mut a, &mut b, Duration::from_secs(5), |events| {
+            events.iter().any(|e| matches!(
+            e,
+            EngineEvent::SessionDown { peer_id, reason: SessionDownReason::ProtocolError, .. }
+                if *peer_id == peer_b
+        )) && events.iter().any(|e| matches!(
+            e,
+            EngineEvent::SessionDown {
+                peer_id,
+                reason: SessionDownReason::PeerNotification(code),
+                ..
+            } if *peer_id == peer_a && *code == StatusCode::BAD_PROTOCOL_VERSION
+        ))
+        });
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, EngineEvent::CloseConnection(_))));
+
+    // Re-establish the session, then a message that claims to extend
+    // past the PDU boundary: the answer is Bad Message Length.
+    wait_for(&mut a, &mut b, Duration::from_secs(20), |events| {
+        has_session_up(events, peer_a) && has_session_up(events, peer_b)
+    });
+    let mut rogue: Vec<u8> = Vec::new();
+    rogue.extend_from_slice(&1u16.to_be_bytes()); // Version
+    rogue.extend_from_slice(&10u16.to_be_bytes()); // PDU Length
+    rogue.extend_from_slice(&B_ID);
+    rogue.extend_from_slice(&0u16.to_be_bytes());
+    rogue.extend_from_slice(&0x0201u16.to_be_bytes()); // KeepAlive
+    rogue.extend_from_slice(&100u16.to_be_bytes()); // length: past the PDU
+    rogue.extend_from_slice(&1u32.to_be_bytes());
+    let conn = *b.conns.keys().next().expect("B holds the connection");
+    b.conns
+        .get_mut(&conn)
+        .expect("stream")
+        .write_all(&rogue)
+        .expect("write rogue PDU");
+    wait_for(&mut a, &mut b, Duration::from_secs(5), |events| {
+        events.iter().any(|e| {
+            matches!(
+                e,
+                EngineEvent::SessionDown { peer_id, reason: SessionDownReason::ProtocolError, .. }
+                    if *peer_id == peer_b
+            )
+        }) && events.iter().any(|e| {
+            matches!(
+                e,
+                EngineEvent::SessionDown {
+                    peer_id,
+                    reason: SessionDownReason::PeerNotification(code),
+                    ..
+                } if *peer_id == peer_a && *code == StatusCode::BAD_MESSAGE_LENGTH
+            )
+        })
+    });
+}
+
+#[test]
+fn dod_session_maps_only_on_request() {
+    // RFC 5036 §3.5.7.1.3: "an LSR operating in Downstream on Demand
+    // mode SHOULD NOT be expected to send unsolicited mapping
+    // advertisements. ... if the downstream LSR is operating in
+    // Downstream on Demand mode, the upstream LSR is responsible for
+    // requesting label mappings as needed." Both speakers propose DoD,
+    // so the session negotiates DoD (§3.5.3: agreement keeps the common
+    // mode) — and A's binding reaches B only when B asks for it.
+    let tweak_dod = |cfg: &mut LdpEngineConfig| {
+        cfg.advertisement = AdvertisementMode::DownstreamOnDemand;
+    };
+    let mut a = Speaker::new_with(
+        A_ID,
+        A_TRANSPORT,
+        B_TRANSPORT,
+        Vec::from([A_TRANSPORT]),
+        tweak_dod,
+    );
+    let mut b = Speaker::new_with(
+        B_ID,
+        B_TRANSPORT,
+        A_TRANSPORT,
+        Vec::from([B_TRANSPORT]),
+        tweak_dod,
+    );
+    a.peer_udp_port = b.udp_port();
+    a.peer_tcp_port = b.tcp_port;
+    b.peer_udp_port = a.udp_port();
+    b.peer_tcp_port = a.tcp_port;
+    let peer_a = LdpId::new(A_ID, 0);
+    let peer_b = LdpId::new(B_ID, 0);
+
+    wait_for(&mut a, &mut b, Duration::from_secs(10), |events| {
+        has_session_up(events, peer_a) && has_session_up(events, peer_b)
+    });
+    // The negotiated mode on both sides is DoD.
+    assert!(a.engine.session_advertisement(peer_b) == Some(AdvertisementMode::DownstreamOnDemand));
+
+    // A owns a binding for 10.200.0.0/24 with label 200.
+    let prefix = Prefix::new_v4([10, 200, 0, 0], 24);
+    a.engine.advertise_mapping(prefix, GenericLabel(200));
+
+    // §3.5.7.1.3: B asked for nothing, so nothing arrives — pump well
+    // past a few keepalive rounds and confirm no mapping was learned.
+    let start = StdInstant::now();
+    let mut saw_mapping = false;
+    while start.elapsed() < Duration::from_secs(2) {
+        let now = Instant::from_millis(logical_now());
+        let ev_b = b.pump(now);
+        let _ = a.pump(now);
+        saw_mapping |= ev_b.iter().any(|e| {
+            matches!(
+                e,
+                EngineEvent::MappingLearned { peer_id, .. } if *peer_id == peer_a
+            )
+        });
+    }
+    assert!(
+        !saw_mapping,
+        "no unsolicited mapping may arrive on a DoD session"
+    );
+
+    // B requests the FEC (§3.5.8: the upstream LSR is responsible for
+    // requesting). The harness writes the request onto B's connection
+    // as B's embedder would.
+    let request = LdpMessage::LabelRequest(lr_ldp::message::LabelRequestMsg {
+        message_id: 0x1101,
+        fec: lr_ldp::tlv::Fec::prefix(prefix),
+        hop_count: None,
+        path_vector: None,
+        unknown_tlvs: Vec::new(),
+    });
+    let mut buf = [0u8; 128];
+    let request_bytes = {
+        use lr_core::codec::Encoder;
+        let mut w = WriteBuf::new(&mut buf);
+        let pdu = LdpPdu {
+            version: LDP_VERSION,
+            sender: LdpId::new(B_ID, 0),
+            messages: vec![request],
+        };
+        LdpCodec.encode(&pdu, &mut w).unwrap();
+        Vec::from(w.written())
+    };
+    let conn = *b.conns.keys().next().expect("B holds the connection");
+    b.conns
+        .get_mut(&conn)
+        .expect("stream")
+        .write_all(&request_bytes)
+        .expect("write Label Request");
+
+    // A answers from its advertised LIB (§3.5.8.1) — the mapping
+    // arrives as the request's answer, not as an unsolicited push:
+    // exactly one MappingLearned, with the advertised label.
+    let events = wait_for(&mut a, &mut b, Duration::from_secs(5), |events| {
+        events.iter().any(|e| matches!(
+            e,
+            EngineEvent::MappingLearned { peer_id, prefix: p, label } if *peer_id == peer_a && *p == prefix && *label == GenericLabel(200)
+        ))
+    });
+    assert_eq!(
+        events
+            .iter()
+            .filter(
+                |e| matches!(e, EngineEvent::MappingLearned { peer_id, .. } if *peer_id == peer_a)
+            )
+            .count(),
+        1,
+        "the mapping arrived exactly once, as the request's answer"
+    );
+}
+
+#[test]
+fn path_vector_at_the_limit_is_a_detected_loop_not_a_forwarded_one() {
+    // RFC 5036 §3.5.3 PVLim: "If the Loop Detection procedures would
+    // require the LSR to send a Path Vector that exceeds this limit,
+    // the LSR will behave as if a loop had been detected for the FEC
+    // in question." A mapping whose Path Vector is already at the
+    // limit (32) passes the receive-side check (A.2.6 CRa.4 judges
+    // only vectors LONGER than the limit) — but propagating it would
+    // append B's own LSR Id and put 33 on the wire, which the next
+    // receiver would judge looped. B delivers the verdict itself:
+    // the mapping is released toward A with Loop Detected, never
+    // learned, never re-advertised.
+    // B runs Loop Detection (PVLim 32) with transit allocation on: a
+    // FEC learned from A is propagated upstream, which is where the
+    // §3.5.3 verdict fires.
+    let mut a = Speaker::new(
+        A_ID,
+        A_TRANSPORT,
+        B_TRANSPORT,
+        Vec::from([IpAddr::V4([10, 99, 1, 1])]),
+    );
+    let mut b = Speaker::new_with(
+        B_ID,
+        B_TRANSPORT,
+        A_TRANSPORT,
+        Vec::from([IpAddr::V4([10, 99, 2, 1])]),
+        |cfg| {
+            cfg.loop_detection = true;
+            cfg.hop_count_limit = 32;
+            cfg.path_vector_limit = 32;
+            cfg.transit_allocation = true;
+        },
+    );
+    a.peer_udp_port = b.udp_port();
+    a.peer_tcp_port = b.tcp_port;
+    b.peer_udp_port = a.udp_port();
+    b.peer_tcp_port = a.tcp_port;
+    let peer_a = LdpId::new(A_ID, 0);
+    let peer_b = LdpId::new(B_ID, 0);
+
+    wait_for(&mut a, &mut b, Duration::from_secs(10), |events| {
+        has_session_up(events, peer_a) && has_session_up(events, peer_b)
+    });
+
+    // A 32-entry Path Vector of LSRs that are not B (B's own Id would
+    // trip the receive-side check — a different verdict).
+    let pv: Vec<u32> = (0u32..32).map(|i| 0x0a00_0000 + i).collect();
+    let prefix = Prefix::new_v4([10, 32, 0, 0], 24);
+    inject_tcp(
+        &mut a,
+        &craft_pdu(
+            A_ID,
+            LdpMessage::LabelMapping(LabelMappingMsg {
+                message_id: 91,
+                fec: Fec::prefix(prefix),
+                label: GenericLabel(320),
+                hop_count: Some(HopCount(1)),
+                path_vector: Some(PathVector(pv)),
+                request_message_id: None,
+                unknown_tlvs: vec![],
+            }),
+        ),
+    );
+
+    // B's verdict surfaces with the PVLim reason.
+    let events = wait_for(&mut a, &mut b, Duration::from_secs(5), |events| {
+        events.iter().any(|e| {
+            matches!(
+                e,
+                EngineEvent::LoopDetected { reason, .. }
+                    if *reason == "the path vector would exceed the configured maximum (PVLim)"
+            )
+        })
+    });
+    assert!(
+        events.iter().any(|e| matches!(
+            e,
+            EngineEvent::LoopDetected { reason, .. }
+                if *reason == "the path vector would exceed the configured maximum (PVLim)"
+        )),
+        "the PVLim reason must be reported: {events:?}"
+    );
+    // The looped mapping never stayed in B's LIB, and A saw the
+    // §3.4.5.1.2 release carrying the Loop Detected verdict.
+    wait_for(&mut a, &mut b, Duration::from_secs(5), |events| {
+        events.iter().any(|e| {
+            matches!(
+                e,
+                EngineEvent::MappingReleased { peer_id, prefix: p }
+                    if *peer_id == peer_a && *p == prefix
+            )
+        })
+    });
+    assert_eq!(
+        b.engine.lib().label_from(peer_a, &FecKey::new(prefix)),
+        None
+    );
+    // The session stays up (Loop Detected is non-fatal, E=0).
+    assert_eq!(
+        b.engine.session_state(peer_a),
+        Some(SessionState::Operational)
+    );
+}

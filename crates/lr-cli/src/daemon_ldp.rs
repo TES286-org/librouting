@@ -2037,6 +2037,16 @@ impl LdpDaemon {
                     self.peers_transport.insert(peer_id, transport_addr);
                     self.spawn_dial(peer_id, transport_addr);
                 }
+                EngineEvent::EstablishmentBackoff { peer_id, retry_ms } => {
+                    // RFC 5036 §2.5.3: the peer rejected the
+                    // Initialization, so the next dial is held back.
+                    log_info!(
+                        Component::Ldp,
+                        "peer {} rejected the initialization - next dial in {}ms",
+                        peer_id,
+                        retry_ms
+                    );
+                }
                 EngineEvent::SessionUp {
                     peer_id, params, ..
                 } => {

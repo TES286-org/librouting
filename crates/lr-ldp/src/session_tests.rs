@@ -135,11 +135,138 @@ fn non_init_message_in_initialized_is_naked() {
     }
     let out = s.drain_outgoing();
     match &out[0] {
-        LdpMessage::Notification(n) => {
-            assert_eq!(n.status.code, StatusCode::BAD_MESSAGE_LENGTH)
-        }
+        // The §2.5.4 NAK carries no dedicated status code; a fatal
+        // Shutdown answers an out-of-state message (FRR ldpd's
+        // `session_shutdown(S_SHUTDOWN, …)` arms in `packet.c`), not a
+        // Bad Message Length that blames a length field nothing
+        // validated.
+        LdpMessage::Notification(n) => assert_eq!(n.status.code, StatusCode::SHUTDOWN),
         other => panic!("wrong message {other:?}"),
     }
+}
+
+#[test]
+fn fatal_notification_during_handshake_is_a_reject_not_a_nak() {
+    // RFC 5036 §3.5.1.1 / §2.5.3 step 2a: an Error Notification while
+    // the handshake is open means the peer rejected the session — the
+    // local side closes without inventing a protocol error of its own,
+    // and the down reason carries the peer's status code.
+    let now = Instant::from_secs(0);
+    let mut s = LdpSession::new(active_cfg());
+    s.start(now);
+    // Drain the handshake's own Initialization first (the embedder's
+    // job), so what follows is only the reject's answer.
+    s.drain_outgoing();
+    assert_eq!(s.state(), SessionState::OpenSent);
+    let pdu = LdpPdu {
+        version: 1,
+        sender: id(2),
+        messages: vec![LdpMessage::Notification(NotificationMsg {
+            message_id: 7,
+            status: crate::tlv::Status {
+                code: StatusCode::SESSION_REJECTED_PARAMETERS_ADV_MODE,
+                message_id: 1,
+                message_type: crate::pdu::MessageType::Initialization as u16,
+            },
+            unknown_tlvs: Vec::new(),
+        })],
+    };
+    let events = s.feed_pdu(&pdu, now);
+    assert_eq!(s.state(), SessionState::NonExistent);
+    assert_eq!(
+        s.last_down_state(),
+        Some(SessionState::OpenSent),
+        "the backoff trigger needs the down's originating state"
+    );
+    match &events[0] {
+        SessionEvent::NotificationReceived(status) => {
+            assert_eq!(
+                status.code,
+                StatusCode::SESSION_REJECTED_PARAMETERS_ADV_MODE
+            )
+        }
+        other => panic!("the peer's status surfaces first, got {other:?}"),
+    }
+    match &events[1] {
+        SessionEvent::SessionDown(SessionDownReason::PeerNotification(code)) => {
+            assert_eq!(*code, StatusCode::SESSION_REJECTED_PARAMETERS_ADV_MODE)
+        }
+        other => panic!("wrong down reason {other:?}"),
+    }
+    // No echo of our own: §3.5.1.1 orders the echo only for a Shutdown.
+    assert!(s.drain_outgoing().is_empty());
+}
+
+#[test]
+fn shutdown_during_handshake_is_echoed_before_the_close() {
+    // RFC 5036 §3.5.1.1: "When an LSR receives a Shutdown message during
+    // session initialization, it SHOULD transmit a Shutdown message and
+    // then close the transport connection."
+    let now = Instant::from_secs(0);
+    let mut s = LdpSession::new(passive_cfg());
+    s.start(now);
+    let pdu = LdpPdu {
+        version: 1,
+        sender: id(2),
+        messages: vec![LdpMessage::Notification(NotificationMsg {
+            message_id: 8,
+            status: crate::tlv::Status {
+                code: StatusCode::SHUTDOWN,
+                message_id: 0,
+                message_type: 0,
+            },
+            unknown_tlvs: Vec::new(),
+        })],
+    };
+    let events = s.feed_pdu(&pdu, now);
+    assert_eq!(s.state(), SessionState::NonExistent);
+    assert_eq!(s.last_down_state(), Some(SessionState::Initialized));
+    match &events[1] {
+        SessionEvent::SessionDown(SessionDownReason::PeerNotification(code)) => {
+            assert_eq!(*code, StatusCode::SHUTDOWN)
+        }
+        other => panic!("wrong down reason {other:?}"),
+    }
+    let out = s.drain_outgoing();
+    match &out[0] {
+        LdpMessage::Notification(n) => assert_eq!(n.status.code, StatusCode::SHUTDOWN),
+        other => panic!("wrong message {other:?}"),
+    }
+}
+
+#[test]
+fn non_fatal_notification_during_handshake_is_advisory() {
+    // §3.5.1.2.2 classifies non-fatal Notifications as advisory
+    // information; the handshake stands and no answer is owed.
+    let now = Instant::from_secs(0);
+    let mut s = LdpSession::new(passive_cfg());
+    s.start(now);
+    let advisory = LdpPdu {
+        version: 1,
+        sender: id(2),
+        messages: vec![LdpMessage::Notification(NotificationMsg {
+            message_id: 9,
+            status: crate::tlv::Status {
+                code: StatusCode::NO_ROUTE,
+                message_id: 5,
+                message_type: crate::pdu::MessageType::LabelRequest as u16,
+            },
+            unknown_tlvs: Vec::new(),
+        })],
+    };
+    let events = s.feed_pdu(&advisory, now);
+    assert_eq!(s.state(), SessionState::Initialized, "the handshake stands");
+    match &events[0] {
+        SessionEvent::NotificationReceived(status) => {
+            assert_eq!(status.code, StatusCode::NO_ROUTE)
+        }
+        other => panic!("wrong event {other:?}"),
+    }
+    assert!(s.drain_outgoing().is_empty());
+    // The handshake still completes afterwards.
+    s.feed_pdu(&init_pdu(id(2), id(1), 15), now);
+    s.feed_pdu(&ka_pdu(id(2)), now);
+    assert_eq!(s.state(), SessionState::Operational);
 }
 
 #[test]

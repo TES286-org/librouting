@@ -1394,6 +1394,14 @@ pub enum lr_ldp_engine_event_kind_t {
     /// §3.5.9). Use `peer_lsr`, `peer_label_space`, `message_id`,
     /// `request_message_id`, `prefix_count`, `prefixes`.
     LabelAbortReceived = 20,
+    /// The peer rejected the Initialization (RFC 5036 §2.5.3): the
+    /// next transport-establishment attempt is held back for the
+    /// backoff window. Use `peer_lsr`, `peer_label_space`, `conn`
+    /// (the retry window in milliseconds: 15 000 after the first NAK,
+    /// doubling to the 120 000 maximum). No action is owed — the
+    /// engine re-runs the establishment decision itself once the
+    /// window expires.
+    EstablishmentBackoff = 21,
 }
 
 /// One serialized engine event. Only the fields meaningful for
@@ -1416,7 +1424,9 @@ pub struct lr_ldp_engine_event_t {
     /// 1 when `transport_addr` carries IPv6, 0 for IPv4.
     pub transport_is_ipv6: u8,
     pub transport_addr: [u8; 16],
-    /// Connection id (SessionUp / SessionDown / CloseConnection).
+    /// Connection id (SessionUp / SessionDown / CloseConnection); the
+    /// §2.5.3 establishment-backoff retry window in milliseconds
+    /// (EstablishmentBackoff).
     pub conn: u64,
     /// Negotiated keepalive time (SessionUp).
     pub negotiated_keepalive_time: u16,
@@ -1681,6 +1691,11 @@ fn engine_event_to_c(ev: EngineEvent) -> lr_ldp_engine_event_t {
                 &mut out.transport_addr,
                 transport_addr,
             );
+        }
+        EngineEvent::EstablishmentBackoff { peer_id, retry_ms } => {
+            out.kind = lr_ldp_engine_event_kind_t::EstablishmentBackoff as i32;
+            write_peer(&mut out, peer_id);
+            out.conn = retry_ms;
         }
         EngineEvent::SessionUp {
             peer_id,

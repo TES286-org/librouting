@@ -19,7 +19,7 @@ use crate::pdu::{
 use crate::tlv::{
     wire, AddressList, ConfigSequenceNumber, DualStackCapability, Fec, FtSessionParams,
     GenericLabel, HelloParams, HopCount, LabelRequestMessageId, PathVector, RawTlv, SessionParams,
-    Status, TransportAddress,
+    Status, StatusCode, TransportAddress,
 };
 #[cfg(not(feature = "std"))]
 use alloc::string::ToString;
@@ -1076,15 +1076,11 @@ impl Decoder<LdpPdu> for LdpCodec {
                     "trailing garbage instead of a message header",
                 ));
             }
-            let header = u16::from_be_bytes([whole[off], whole[off + 1]]);
+            // The message header word (U-bit + 15-bit type) is parsed
+            // by `parse_message`; an unknown — or zero — type lands in
+            // `LdpMessage::Unknown` and follows the §3.3 U-bit rules
+            // there instead of failing the framing.
             let msg_len = u16::from_be_bytes([whole[off + 2], whole[off + 3]]) as usize;
-            if (header & 0x7fff) == 0 {
-                return Err(ParseError::new(
-                    ErrorKind::UnknownType,
-                    off,
-                    "message type 0 is not a valid LDP message",
-                ));
-            }
             if msg_len < 4 {
                 return Err(ParseError::new(
                     ErrorKind::BadLength,
@@ -1121,6 +1117,36 @@ pub fn encode_message(msg: &LdpMessage, out: &mut WriteBuf<'_>) -> Result<usize,
     let start = out.written().len();
     encode_message_body(msg, out)?;
     Ok(out.written().len() - start)
+}
+
+/// The RFC 5036 §3.5.1.2 status code a PDU or message framing failure
+/// answers with before the transport connection closes: the codec's
+/// version and PDU-length failures map to Bad Protocol Version and Bad
+/// PDU Length, the message-length failures to Bad Message Length, the
+/// TLV-length failures to Bad TLV Length, and a value that a decoded
+/// TLV could not accept to Malformed TLV Value — the five fatal codes
+/// §3.5.1.2.1 and §3.5.1.2.2 name. Framing failures in the Discovery
+/// mechanism are silently discarded instead (§3.5.1.2.1) and never
+/// reach this classifier.
+pub(crate) fn framing_status_code(err: &ParseError) -> StatusCode {
+    match err.context {
+        "unsupported LDP protocol version" => StatusCode::BAD_PROTOCOL_VERSION,
+        "PDU length smaller than the LDP Identifier"
+        | "trailing garbage instead of a message header"
+        | "LDP Identifier" => StatusCode::BAD_PDU_LENGTH,
+        "message length smaller than the Message ID"
+        | "message extends past the PDU boundary"
+        | "truncated message header"
+        | "truncated message body" => StatusCode::BAD_MESSAGE_LENGTH,
+        "truncated TLV header" | "truncated TLV value" => StatusCode::BAD_TLV_LENGTH,
+        // A TLV whose value failed its own decode: §3.5.1.2.2's
+        // Malformed TLV Value. (A message missing a mandatory TLV is
+        // a §3.5.1.2.1 Missing Message Parameters event in the RFC,
+        // non-fatal and answerable in-flow; the stream codec cannot
+        // resume past such a message, so the connection dies with the
+        // closest fatal code rather than pretending to continue.)
+        _ => StatusCode::MALFORMED_TLV_VALUE,
+    }
 }
 
 #[cfg(test)]
