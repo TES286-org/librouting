@@ -670,6 +670,53 @@ pub unsafe extern "C" fn lr_bfd_session_admin_down(
     )
 }
 
+/// Install (`demand` nonzero) or clear local Demand mode (RFC 5880
+/// §6.6). While installed, the session's Control packets carry the
+/// Demand (D) bit once both systems are Up, the peer ceases its
+/// periodic transmission at this side's request, the receive-based
+/// detection timer is suspended, and liveness is verified through
+/// Poll Sequences (§6.8.4 — the poll window runs on the local
+/// transmit interval; an unanswered poll expires the session with
+/// the Control Detection Time Expired diagnostic). Both directions
+/// of this call initiate the §6.6 Poll Sequence that carries the
+/// bit change, and clearing the mode re-arms Asynchronous detection
+/// immediately. Events the change produced are written to
+/// `out_array` / `out_count` in the ownership shape every
+/// event-array entry point uses.
+#[no_mangle]
+pub unsafe extern "C" fn lr_bfd_session_set_demand(
+    s: lr_bfd_session_t,
+    demand: u8,
+    now_ms: u64,
+    out_array: *mut *mut lr_bfd_session_event_t,
+    out_count: *mut usize,
+) -> i32 {
+    guarded(
+        || unsafe {
+            let Some(sess) = borrow_session_mut(s) else {
+                return LR_ERR_NULL;
+            };
+            if out_array.is_null() || out_count.is_null() {
+                return LR_ERR_NULL;
+            };
+            let events = sess.set_demand(Instant(now_ms), demand != 0);
+            write_event_array(events, out_array, out_count)
+        },
+        LR_ERR_PANIC,
+    )
+}
+
+/// Local Demand mode's installed state (RFC 5880 §6.6) — the value
+/// the next packet's Demand (D) bit carries while both systems are
+/// Up. Zero when Demand mode is not installed.
+#[no_mangle]
+pub unsafe extern "C" fn lr_bfd_session_demand(s: lr_bfd_session_t) -> u8 {
+    guarded(
+        || unsafe { borrow_session(s).map(|s| s.demand() as u8).unwrap_or(0) },
+        0,
+    )
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn lr_bfd_session_event_kind(e: lr_bfd_session_event_t) -> u8 {
     guarded(
@@ -756,6 +803,7 @@ pub unsafe extern "C" fn lr_bfd_session_event_array_free(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bfd_auth::lr_bfd_session_poll_active;
 
     #[test]
     fn ffi_bfd_config_new_and_readers() {
@@ -904,5 +952,49 @@ mod tests {
             lr_bfd_session_event_free(std::ptr::null_mut());
             lr_bfd_session_event_array_free(std::ptr::null_mut(), 0);
         }
+    }
+    #[test]
+    fn ffi_bfd_session_set_demand_round_trip() {
+        let cfg = lr_bfd_config_new(3, 1_000_000, 1_000_000, 0, LR_BFD_ROLE_ACTIVE);
+        let s = unsafe { lr_bfd_session_new(cfg, 1) };
+        assert_eq!(unsafe { lr_bfd_session_demand(s) }, 0);
+        let mut array: *mut lr_bfd_session_event_t = std::ptr::null_mut();
+        let mut count: usize = 0;
+        assert_eq!(
+            unsafe { lr_bfd_session_set_demand(s, 1, 0, &raw mut array, &raw mut count) },
+            0
+        );
+        assert_eq!(unsafe { lr_bfd_session_demand(s) }, 1);
+        unsafe { lr_bfd_session_event_array_free(array, count) };
+        // Down, not Up: no poll was initiated (the D bit requires
+        // both systems Up before it rides the wire).
+        assert_eq!(unsafe { lr_bfd_session_poll_active(s) }, 0);
+        // Clearing again is a no-op state change but a valid call.
+        let mut array2: *mut lr_bfd_session_event_t = std::ptr::null_mut();
+        let mut count2: usize = 0;
+        assert_eq!(
+            unsafe { lr_bfd_session_set_demand(s, 0, 5, &raw mut array2, &raw mut count2) },
+            0
+        );
+        assert_eq!(unsafe { lr_bfd_session_demand(s) }, 0);
+        unsafe {
+            lr_bfd_session_event_array_free(array2, count2);
+            lr_bfd_session_free(s);
+            lr_bfd_config_free(cfg);
+        };
+    }
+
+    #[test]
+    fn ffi_bfd_session_set_demand_null_args() {
+        let cfg = lr_bfd_config_new(3, 1_000_000, 1_000_000, 0, LR_BFD_ROLE_ACTIVE);
+        let s = unsafe { lr_bfd_session_new(cfg, 1) };
+        assert_eq!(
+            unsafe { lr_bfd_session_set_demand(s, 1, 0, std::ptr::null_mut(), std::ptr::null_mut()) },
+            LR_ERR_NULL
+        );
+        unsafe {
+            lr_bfd_session_free(s);
+            lr_bfd_config_free(cfg);
+        };
     }
 }

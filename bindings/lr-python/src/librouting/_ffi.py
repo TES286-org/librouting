@@ -5006,6 +5006,14 @@ int32_t lr_best_path_compare_multipath_out(
     struct lr_best_path_config_t cfg,
     int32_t * out
 );
+int32_t lr_bfd_session_set_demand(
+    lr_bfd_session_t s,
+    uint8_t demand,
+    uint64_t now_ms,
+    lr_bfd_session_event_t ** out_array,
+    uintptr_t * out_count
+);
+uint8_t lr_bfd_session_demand(lr_bfd_session_t s);
 uintptr_t lr_bgp_ls_attr_tlv_count(lr_bgp_ls_attr_t a);
 uint16_t lr_bgp_ls_attr_tlv_type_at(lr_bgp_ls_attr_t a, uintptr_t index);
 uintptr_t lr_bgp_ls_attr_tlv_len_at(lr_bgp_ls_attr_t a, uintptr_t index);

@@ -12136,6 +12136,16 @@ inline std::int32_t admin_down(BfdSessionHandle const& h, std::uint64_t now_ms, 
     return rc;
 }
 
+inline std::int32_t set_demand(BfdSessionHandle const& h, std::uint8_t demand, std::uint64_t now_ms, lr_bfd_session_event_t ** out_array, std::uintptr_t* out_count) {
+    std::int32_t rc = lr_bfd_session_set_demand(h.get(), demand, now_ms, out_array, out_count);
+    if (rc < 0) throw Error(std::string("lr_bfd_session_set_demand failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
+    return rc;
+}
+
+inline std::uint8_t demand(BfdSessionHandle const& h) {
+    return lr_bfd_session_demand(h.get());
+}
+
 inline std::uintptr_t length(BgpAsPathHandle const& h) {
     return lr_bgp_as_path_length(h.get());
 }
