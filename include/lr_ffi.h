@@ -7609,6 +7609,13 @@ void lr_bgp_large_community_free(lr_bgp_large_community_t c);
  * §2). Each triple occupies `3 * sizeof(uint32_t)`; the caller frees
  * `*out` with [`crate::bytes::lr_bytes_free`].
  *
+ * `count` counts **triples**, matching the frozen header and the
+ * decode counterpart (whose `*out_count` counts triples) as well as
+ * [`crate::policy_objects::lr_route_set_large_communities`]. An
+ * earlier build read it as the flat `uint32_t` element count, which
+ * a header-conforming caller could not pass without silent
+ * truncation or a spurious "multiple of 3" error.
+ *
  * # Safety
  * `triples` must point to `count * 3` readable `uint32_t` values;
  * `out` must point to writable `lr_bytes_t`.

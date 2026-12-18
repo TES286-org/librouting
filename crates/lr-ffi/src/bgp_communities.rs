@@ -414,6 +414,13 @@ pub unsafe extern "C" fn lr_bgp_large_community_free(c: lr_bgp_large_community_t
 /// §2). Each triple occupies `3 * sizeof(uint32_t)`; the caller frees
 /// `*out` with [`crate::bytes::lr_bytes_free`].
 ///
+/// `count` counts **triples**, matching the frozen header and the
+/// decode counterpart (whose `*out_count` counts triples) as well as
+/// [`crate::policy_objects::lr_route_set_large_communities`]. An
+/// earlier build read it as the flat `uint32_t` element count, which
+/// a header-conforming caller could not pass without silent
+/// truncation or a spurious "multiple of 3" error.
+///
 /// # Safety
 /// `triples` must point to `count * 3` readable `uint32_t` values;
 /// `out` must point to writable `lr_bytes_t`.
@@ -431,18 +438,18 @@ pub unsafe extern "C" fn lr_bgp_large_community_encode_set(
             if triples.is_null() && count != 0 {
                 return LR_ERR_NULL;
             }
-            if !count.is_multiple_of(3) {
+            let Some(n) = count.checked_mul(3) else {
                 set_last_error(
-                    "lr_bgp_large_community_encode_set: count must be a multiple of 3".into(),
+                    "lr_bgp_large_community_encode_set: count overflows the element count".into(),
                 );
                 return LR_ERR_OTHER;
-            }
-            let slice: &[u32] = if count == 0 {
+            };
+            let slice: &[u32] = if n == 0 {
                 &[]
             } else {
-                unsafe { std::slice::from_raw_parts(triples, count) }
+                unsafe { std::slice::from_raw_parts(triples, n) }
             };
-            let mut comms = Vec::with_capacity(count / 3);
+            let mut comms = Vec::with_capacity(count);
             for chunk in slice.as_chunks::<3>().0 {
                 comms.push(LargeCommunity::new(chunk[0], chunk[1], chunk[2]));
             }
@@ -905,7 +912,9 @@ mod tests {
             len: 0,
             cap: 0,
         };
-        let rc = unsafe { lr_bgp_large_community_encode_set(triples.as_ptr(), 6, &raw mut out) };
+        // `count` counts triples per the frozen header — the same
+        // unit the decode counterpart's `*out_count` reports.
+        let rc = unsafe { lr_bgp_large_community_encode_set(triples.as_ptr(), 2, &raw mut out) };
         assert_eq!(rc, 0);
         let bytes = unsafe { bytes_to_vec(&mut out) };
         assert_eq!(bytes.len(), 24);
@@ -928,18 +937,29 @@ mod tests {
         assert_eq!(count, 2);
         let raw = unsafe { bytes_to_vec(&mut dec) };
         assert_eq!(raw.len(), 24);
+        // Encode and decode agree on the unit: count=2 triples in,
+        // 2 triples out, 24 bytes on the wire both ways.
+        let expect: Vec<u8> = triples.iter().flat_map(|v| v.to_be_bytes()).collect();
+        assert_eq!(raw, expect);
     }
 
     #[test]
-    fn ffi_large_community_encode_rejects_bad_count() {
-        let triples: [u32; 4] = [1, 2, 3, 4]; // not a multiple of 3
+    fn ffi_large_community_encode_zero_and_single() {
         let mut out = lr_bytes_t {
             ptr: std::ptr::null_mut(),
             len: 0,
             cap: 0,
         };
-        let rc = unsafe { lr_bgp_large_community_encode_set(triples.as_ptr(), 4, &raw mut out) };
-        assert_eq!(rc, LR_ERR_OTHER);
+        // Zero triples: the empty attribute body.
+        let rc = unsafe { lr_bgp_large_community_encode_set(std::ptr::null(), 0, &raw mut out) };
+        assert_eq!(rc, 0);
+        assert_eq!(unsafe { bytes_to_vec(&mut out) }, Vec::<u8>::new());
+
+        // One triple: 12 bytes, the single-community wire form.
+        let one: [u32; 3] = [64512, 1, 2];
+        let rc = unsafe { lr_bgp_large_community_encode_set(one.as_ptr(), 1, &raw mut out) };
+        assert_eq!(rc, 0);
+        assert_eq!(unsafe { bytes_to_vec(&mut out) }.len(), 12);
     }
 
     #[test]

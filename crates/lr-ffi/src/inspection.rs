@@ -542,32 +542,29 @@ pub unsafe extern "C" fn lr_router_drain_ospf_grace_events(
             if cap > 0 && out.is_null() {
                 return -1;
             }
+            // The frozen header: "cap == 0 with out == NULL is a
+            // no-op". A zero-capacity call must not disturb the
+            // queue — the previous shape drained unconditionally and
+            // dropped everything it took.
+            if cap == 0 {
+                return 0;
+            }
             let mut router = match unsafe { lock_router(r) } {
                 Some(g) => g,
                 None => return -2,
             };
-            let events = router.drain_ospf_grace_events();
+            let mut events = router.drain_ospf_grace_events();
             let n = events.len().min(cap);
             for (i, e) in events.iter().take(n).enumerate() {
                 unsafe { *out.add(i) = grace_to_c(e) };
             }
-            // Re-queue the overflow (drain_ospf_grace_events already
-            // took them off the queue — push them back to the front so
-            // the next drain sees them in order). This matches the
-            // behaviour of `lr_router_poll_events`.
+            // The frozen header: "events past cap stay queued for
+            // the next call" — the same drain + serialize + requeue
+            // shape `lr_router_poll_events` pins for the general
+            // event poll. The overflow keeps its arrival order at
+            // the front of the queue.
             if events.len() > cap {
-                let overflow = &events[cap..];
-                // Drain consumed everything; we cannot re-push to a
-                // private field without exposing the API. The
-                // graceful-restart helpers re-arm themselves on the
-                // next flood round, so dropping the overflow is
-                // acceptable but suboptimal. Surface a diagnostic so
-                // the embedder knows to bump `cap`.
-                set_last_error(format!(
-                    "lr_router_drain_ospf_grace_events: {} event(s) overflowed cap={cap} \
-                     and were dropped — call with a larger buffer",
-                    overflow.len()
-                ));
+                router.requeue_ospf_grace_events(events.split_off(cap));
             }
             n as isize
         },
@@ -738,5 +735,94 @@ mod tests {
         assert_eq!(c.interface_addr_v4_present, 0);
         assert_eq!(c.interface_addr_v6_present, 0);
         assert_eq!(c.purged, 1);
+    }
+
+    /// The frozen header's drain contract, the same shape
+    /// `lr_router_poll_events` pins for the general event poll:
+    /// events past `cap` stay queued for the next call, and
+    /// `cap == 0` with `out == NULL` is a no-op. The previous shape
+    /// drained unconditionally and dropped the overflow — a
+    /// zero-capacity probe call destroyed every pending event.
+    #[test]
+    fn drain_ospf_grace_events_requeues_overflow_and_cap0_is_noop() {
+        use lr_ospf::lsa::grace::{GraceLsaBody, GraceReason};
+        use lr_ospf::packet::{LsUpdateBody, OspfBody, OspfHeader, OspfPacket, OspfPacketType};
+        use lr_router::RouterInstance;
+
+        let r = crate::router::lr_router_new();
+        // The FFI session constructor is BGP-only, so the OSPFv2
+        // session and its Grace-LSAs ride the Rust surface behind the
+        // same handle — the queue the drain reads is the queue either
+        // way.
+        let peer = 0x02020202u32;
+        unsafe {
+            if let Some(mut router) = crate::handle::lock_router(r) {
+                let rid = RouterId::from_u32(0x01010101);
+                let h = router
+                    .add_session(lr_router::SessionConfig::ospfv2(rid, 0))
+                    .expect("ospf session");
+                let lsa = |period: u32, seq: Option<u32>| {
+                    let body = GraceLsaBody {
+                        grace_period: period,
+                        reason: GraceReason::SoftwareRestart,
+                        ipv4_address: Some([192, 0, 2, 1]),
+                        ipv6_address: None,
+                    };
+                    lr_ospf::lsa::grace::originate_grace_lsa_v2(peer, &body, seq)
+                        .expect("grace LSA")
+                };
+                let encode = |lsas: Vec<Lsa>| -> Vec<u8> {
+                    let packet = OspfPacket {
+                        header: OspfHeader {
+                            version: lr_ospf::OspfVersion::V2 as u8,
+                            kind: OspfPacketType::LinkStateUpdate as u8,
+                            length: 0,
+                            router_id: peer,
+                            area_id: 0,
+                            checksum: 0,
+                            au_type_or_instance: 0,
+                            auth_data: 0,
+                        },
+                        body: OspfBody::LsUpdate(LsUpdateBody {
+                            lsa_count: lsas.len() as u32,
+                            lsas,
+                        }),
+                    };
+                    let mut bytes = lr_ospf::codec::OspfCodec::v2()
+                        .encode_vec(&packet)
+                        .expect("encode LSU");
+                    lr_ospf::origination::finalize_v2_stream(&mut bytes);
+                    bytes
+                };
+                let first = lsa(60, None);
+                let seq = first.header.ls_sequence_number;
+                router.feed_input(h, &encode(vec![first])).expect("feed");
+                // A newer instance (an extended restart) queues the
+                // second event.
+                router
+                    .feed_input(h, &encode(vec![lsa(120, Some(seq))]))
+                    .expect("feed");
+            }
+        }
+
+        // cap == 0 is a no-op: nothing taken, nothing dropped.
+        let n = unsafe { lr_router_drain_ospf_grace_events(r, std::ptr::null_mut(), 0) };
+        assert_eq!(n, 0);
+
+        // cap = 1 takes the first event and requeues the overflow.
+        let mut evs = [lr_ospf_grace_event_t::default(); 2];
+        let n = unsafe { lr_router_drain_ospf_grace_events(r, evs.as_mut_ptr(), 1) };
+        assert_eq!(n, 1);
+        assert_eq!(evs[0].grace_period_secs, 60);
+
+        // The requeued overflow arrives on the next call, in order,
+        // and the queue is empty after it.
+        let n = unsafe { lr_router_drain_ospf_grace_events(r, evs.as_mut_ptr(), 2) };
+        assert_eq!(n, 1);
+        assert_eq!(evs[0].grace_period_secs, 120);
+        let n = unsafe { lr_router_drain_ospf_grace_events(r, evs.as_mut_ptr(), 2) };
+        assert_eq!(n, 0);
+
+        unsafe { crate::router::lr_router_destroy(r) };
     }
 }

@@ -2477,6 +2477,130 @@ fn llgr_no_llgr_routes_are_dropped() {
     );
 }
 
+/// §Hooks 4: selection hooks run inside the reselect comparator. A
+/// deferring hook observes every compared pair without changing the
+/// ranking; an overriding hook decides the pair. Before the wiring
+/// the chain was installable on the router but no code path called
+/// it — the peer-health shadow-best-path divergence counters (the
+/// daemon's shadow rollout surface) stayed at zero forever.
+#[test]
+fn selection_hooks_run_in_reselect() {
+    use std::sync::atomic::{AtomicU64, Ordering as Relaxed};
+    use std::sync::Arc;
+
+    struct Counting {
+        pairs: Arc<AtomicU64>,
+    }
+    impl lr_policy::hooks::SelectionHook for Counting {
+        fn name(&self) -> &str {
+            "counting"
+        }
+        fn compare(&self, _a: &Route, _b: &Route) -> Option<std::cmp::Ordering> {
+            self.pairs.fetch_add(1, Relaxed::Relaxed);
+            None
+        }
+    }
+    /// Prefers the route from the higher peer id — the reverse of the
+    /// standard comparator's lowest-peer-id tiebreak, so an override
+    /// is observable as a flip of the installed best path.
+    struct PreferHighestPeer;
+    impl lr_policy::hooks::SelectionHook for PreferHighestPeer {
+        fn name(&self) -> &str {
+            "prefer-highest-peer"
+        }
+        fn compare(&self, a: &Route, b: &Route) -> Option<std::cmp::Ordering> {
+            Some(b.origin.peer.cmp(&a.origin.peer))
+        }
+    }
+
+    let mut a = DefaultRouter::new();
+    let mut b = DefaultRouter::new();
+    let mut c = DefaultRouter::new();
+    let a_b = a
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]))
+                .with_mrai_ms(0)
+                .with_graceful_restart(0),
+        )
+        .unwrap();
+    let a_c = a
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64514), RouterId::from_v4([10, 0, 0, 1]))
+                .with_mrai_ms(0)
+                .with_graceful_restart(0),
+        )
+        .unwrap();
+    let b_s = b
+        .add_session(
+            SessionConfig::bgp(Asn(64513), Asn(64512), RouterId::from_v4([10, 0, 0, 2]))
+                .with_mrai_ms(0)
+                .with_graceful_restart(0),
+        )
+        .unwrap();
+    let c_s = c
+        .add_session(
+            SessionConfig::bgp(Asn(64514), Asn(64512), RouterId::from_v4([10, 0, 0, 3]))
+                .with_mrai_ms(0)
+                .with_graceful_restart(0),
+        )
+        .unwrap();
+
+    let pairs = Arc::new(AtomicU64::new(0));
+    a.hooks_mut().selection.push(Box::new(Counting {
+        pairs: Arc::clone(&pairs),
+    }));
+
+    establish(&mut a, a_b, &mut b, b_s);
+    establish(&mut a, a_c, &mut c, c_s);
+
+    // Both peers advertise the same prefix — reselect compares the
+    // two candidates.
+    let prefix = Prefix::new_v4([198, 51, 100, 0], 24);
+    b.originate(prefix, Some(IpAddr::V4([192, 0, 2, 10])));
+    let adv_b = b.drain_output(b_s);
+    a.feed_input(a_b, &adv_b).unwrap();
+    c.originate(prefix, Some(IpAddr::V4([192, 0, 2, 11])));
+    let adv_c = c.drain_output(c_s);
+    a.feed_input(a_c, &adv_c).unwrap();
+
+    assert_eq!(a.rib_len(), 1, "one prefix, one installed best path");
+    assert!(
+        pairs.load(Relaxed::Relaxed) > 0,
+        "the deferring selection hook observed the reselect comparisons"
+    );
+    let key = RouteKey::new(prefix, NlriFamily::IPV4_UNICAST);
+    let best_peer = a
+        .rib_snapshot()
+        .into_iter()
+        .find(|r| r.key.prefix == prefix)
+        .expect("installed best path")
+        .origin
+        .peer;
+
+    // An overriding hook decides the pair: with the ranking hook
+    // preferring the higher peer id, the re-run selection flips the
+    // installed best path to the other candidate.
+    a.hooks_mut().selection.clear();
+    a.hooks_mut().selection.push(Box::new(PreferHighestPeer));
+    a.reselect(&key);
+    let flipped_peer = a
+        .rib_snapshot()
+        .into_iter()
+        .find(|r| r.key.prefix == prefix)
+        .expect("installed best path after override")
+        .origin
+        .peer;
+    assert_ne!(
+        best_peer, flipped_peer,
+        "the overriding hook reordered the ranking"
+    );
+    assert_eq!(
+        flipped_peer,
+        best_peer.max(flipped_peer),
+        "the override prefers the higher peer id"
+    );
+}
+
 /// RFC 9494 §4.2: a locally configured cap limits the received LLST.
 #[test]
 fn llgr_local_cap_limits_received_stale_time() {
@@ -8015,35 +8139,33 @@ fn ph_bgp_route(prefix: [u8; 4], plen: u8, peer: u64) -> Route {
 
 /// Dynamic tiering deprefs a candidate whose peer escalated AFTER the
 /// route was imported — the route has no stamped tier attribute, but
-/// the live lookup returns L2 for its peer, so `rank_with_dynamic_tier`
-/// excludes it when an L0 candidate exists.
+/// the live lookup returns L2 for its peer, so the restriction half
+/// of the reselect ranking excludes it when an L0 candidate exists.
 #[test]
 fn dynamic_tier_excludes_degraded_peer_even_without_stamped_attr() {
     let r1 = ph_bgp_route([203, 0, 113, 0], 24, 1); // peer 1 — now at L2
     let r2 = ph_bgp_route([203, 0, 113, 0], 24, 2); // peer 2 — L0
     let candidates = vec![r1.clone(), r2.clone()];
-    let cfg = BestPathConfig::default();
     let mut mock = MockPeerHealth::default();
     mock.tiers.insert((1, NlriFamily::IPV4_UNICAST), 2);
-    let ranked = rank_with_dynamic_tier(&candidates, &cfg, &mock);
+    let ranked = dynamic_tier_candidates(&candidates, &mock);
     // Only the L0 candidate (peer 2) survives the tier filter.
     assert_eq!(ranked.len(), 1);
     assert_eq!(ranked[0].origin.peer, 2);
 }
 
-/// When every candidate is degraded, `rank_with_dynamic_tier` falls
-/// back to all candidates (issue #99: "Fall back to all candidates if
-/// every path is degraded").
+/// When every candidate is degraded, the restriction falls back to
+/// all candidates (issue #99: "Fall back to all candidates if every
+/// path is degraded").
 #[test]
 fn dynamic_tier_falls_back_when_all_degraded() {
     let r1 = ph_bgp_route([203, 0, 113, 0], 24, 1);
     let r2 = ph_bgp_route([203, 0, 113, 0], 24, 2);
     let candidates = vec![r1, r2];
-    let cfg = BestPathConfig::default();
     let mut mock = MockPeerHealth::default();
     mock.tiers.insert((1, NlriFamily::IPV4_UNICAST), 2);
     mock.tiers.insert((2, NlriFamily::IPV4_UNICAST), 3);
-    let ranked = rank_with_dynamic_tier(&candidates, &cfg, &mock);
+    let ranked = dynamic_tier_candidates(&candidates, &mock);
     assert_eq!(ranked.len(), 2, "all candidates kept in the fallback");
 }
 

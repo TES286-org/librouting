@@ -975,23 +975,23 @@ fn decode_timer(id: TimerId) -> (u64, u8) {
     (u64::from(id.0) >> 8, (id.0 & 0xff) as u8)
 }
 
-/// Pre-best-path candidate tiering with a **dynamic** peer-health
-/// lookup.
+/// The candidate restriction half of the reselect ranking with a
+/// **dynamic** peer-health lookup.
 ///
 /// Queries the lookup for each BGP candidate's current
 /// per-`(peer, AFI/SAFI)` tier, restricts the candidate set to the
-/// lowest non-empty health tier, then ranks the restricted set with
-/// the standard [`BestPath::compare`] comparator. Falls back to **all**
-/// candidates (ranked) when every path is degraded — issue #99:
-/// "Fall back to all candidates if every path is degraded."
+/// lowest non-empty health tier. Falls back to **all** candidates
+/// when every path is degraded — issue #99: "Fall back to all
+/// candidates if every path is degraded." The sort that follows runs
+/// through the selection-hook-aware comparator in
+/// [`Self::reselect`].
 ///
 /// Unlike the stamp-based [`BestPath::rank_tiered`], the tier reflects
 /// the state machine's current view, so a route imported while the
 /// peer was at L0 is correctly deprefed when the peer later escalates
 /// (no re-stamp of Adj-RIB-In needed).
-fn rank_with_dynamic_tier<'a>(
+fn dynamic_tier_candidates<'a>(
     candidates: &'a [Route],
-    cfg: &BestPathConfig,
     lookup: &dyn PeerHealthLookup,
 ) -> Vec<&'a Route> {
     // Compute the current tier for each candidate. A candidate whose
@@ -1005,7 +1005,7 @@ fn rank_with_dynamic_tier<'a>(
     // Restrict to the lowest non-empty tier. If the lowest tier is L0,
     // keep only L0 candidates (deprefed peers are excluded). If every
     // candidate is degraded (min > L0), keep all (the fallback).
-    let filtered: Vec<&Route> = if min_tier == 0 {
+    if min_tier == 0 {
         candidates
             .iter()
             .zip(tiers.iter())
@@ -1014,12 +1014,7 @@ fn rank_with_dynamic_tier<'a>(
             .collect()
     } else {
         candidates.iter().collect()
-    };
-
-    // Rank the restricted set with the standard comparator.
-    let mut ranked: Vec<&Route> = filtered;
-    ranked.sort_by(|a, b| BestPath::compare(a, b, cfg));
-    ranked
+    }
 }
 
 /// Collect the ranked references into owned routes, truncated to
@@ -3601,22 +3596,41 @@ impl DefaultRouter {
             // all-degraded fallback.
             //
             // When no lookup is installed (peer-health off), fall
-            // back to the stamp-based `rank_tiered` for routes that
+            // back to the stamp-based tier restriction for routes that
             // carry the private tier attribute (back-compat for
             // embedders that stamp without wiring the lookup), else
-            // plain `rank`.
-            let ranked_refs: Vec<&Route> = if let Some(lookup) = &self.peer_health {
-                rank_with_dynamic_tier(&candidates, &self.best_path_cfg, lookup.as_ref())
+            // every candidate ranks.
+            let restricted: Vec<&Route> = if let Some(lookup) = &self.peer_health {
+                dynamic_tier_candidates(&candidates, lookup.as_ref())
             } else {
                 let has_tier = candidates
                     .iter()
                     .any(|r| r.attributes.get(lr_core::attr::AttrTag(244)).is_some());
                 if has_tier {
-                    BestPath::rank_tiered(&candidates, &self.best_path_cfg)
+                    BestPath::tiered_candidates(&candidates)
                 } else {
-                    BestPath::rank(&candidates, &self.best_path_cfg)
+                    candidates.iter().collect()
                 }
             };
+            // §Hooks 4: selection hooks run inside the comparator —
+            // the first hook that returns Some(Ordering) decides the
+            // pair, the standard comparator orders the rest. This is
+            // the surface `hooks_mut().selection` promises (the
+            // peer-health shadow-best-path divergence counter rides
+            // it; a hook that always defers leaves the ranking
+            // unchanged). An empty chain — the default — takes the
+            // plain comparator with no per-pair dispatch: selection is
+            // the hot path of a full-table convergence.
+            let mut ranked_refs = restricted;
+            if self.hooks.selection.is_empty() {
+                ranked_refs.sort_by(|a, b| BestPath::compare(a, b, &self.best_path_cfg));
+            } else {
+                ranked_refs.sort_by(|a, b| {
+                    self.hooks
+                        .run_selection(a, b)
+                        .unwrap_or_else(|| BestPath::compare(a, b, &self.best_path_cfg))
+                });
+            }
             // Exclude stale paths from the add-path / ECMP set,
             // keeping the best even if stale. Only meaningful when
             // the lookup is installed (stale state lives in the
@@ -8597,6 +8611,21 @@ impl DefaultRouter {
     /// instance deterministically.
     pub fn drain_ospf_grace_events(&mut self) -> Vec<OspfGraceEvent> {
         core::mem::take(&mut self.ospf_grace_events)
+    }
+
+    /// Push grace events back to the *front* of the pending queue,
+    /// keeping their relative order. The FFI embedder shape: a caller
+    /// whose drain buffer filled mid-batch requeues the remainder so
+    /// no event is lost (drain + serialize + requeue is one logical
+    /// drain, the same contract
+    /// [`requeue_events`](Self::requeue_events) gives the general
+    /// event poll).
+    pub fn requeue_ospf_grace_events(&mut self, mut events: Vec<OspfGraceEvent>) {
+        if events.is_empty() {
+            return;
+        }
+        events.append(&mut self.ospf_grace_events);
+        self.ospf_grace_events = events;
     }
 
     /// Push the current DR/BDR election result (RFC 2328 §9.4) for the

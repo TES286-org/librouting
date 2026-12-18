@@ -597,6 +597,22 @@ impl PathAttributes {
         let a = self.get(AttrType::Aggregator)?;
         Aggregator::decode(&a.value)
     }
+    /// AS4_AGGREGATOR (RFC 6793 §2) — the four-octet-AS twin of
+    /// [`Self::aggregator`], carried beside it on a 2-byte session
+    /// whose aggregating AS does not map to two octets. `None` when
+    /// absent or malformed (any length other than 8 bytes). The
+    /// ingress normalization reconciles the pair per RFC 6793 §4.2.3
+    /// and drops the attribute from the canonical bag, so a present
+    /// value here means the route has not been through it.
+    pub fn as4_aggregator(&self) -> Option<Aggregator> {
+        let a = self.get(AttrType::As4Aggregator)?;
+        // Strictly the 8-byte four-octet form (RFC 6793 §2); the
+        // 6-byte AGGREGATOR spelling never rides this attribute.
+        if a.value.len() != 8 {
+            return None;
+        }
+        Aggregator::decode(&a.value)
+    }
     /// ORIGINATOR_ID (RFC 4456 §8) — the BGP Identifier of the
     /// originator of a route-reflected route. `None` when the
     /// attribute is absent (e.g. a non-reflected route) or when the

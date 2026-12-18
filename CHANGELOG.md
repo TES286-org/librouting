@@ -17,6 +17,52 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the AGGREGATOR pair rides the session's AS width
+(RFC 6793) (issue #101)
+
+The AS4_PATH reconciliation had no aggregator counterpart: a received
+AS4_AGGREGATOR was stored verbatim and re-emitted on every egress —
+RFC 6793 §4.1 forbids carrying it between NEW speakers — a
+2-octet AGGREGATOR learned on an OLD session was re-emitted toward
+NEW speakers in the 6-byte spelling, and a non-mappable aggregating
+AS never split into the §4.2.2 AS_TRANS + AS4_AGGREGATOR pair toward
+an OLD speaker. The ingress normalization now builds the canonical
+bag the AS_PATH side established (a NEW speaker's AS4_AGGREGATOR is
+discarded while processing continues; an OLD speaker's pair
+reconciles by the AS_TRANS rule; the survivor is widened to the
+four-octet body), and egress renders that form at the negotiated
+width. `docs/STATUS.md` and `docs/RFC_MAP.md` name the pair.
+
+### Fixed — selection hooks run: the peer-health shadow counters
+count (issue #101)
+
+`HookChain::run_selection` had no production caller — the chain was
+installable through `hooks_mut().selection` but nothing invoked it,
+so the peer-health shadow-best-path divergence counters the daemon
+reads stayed at zero and any embedder selection hook was silently
+dead. The BGP ranking in `DefaultRouter::reselect` now sorts through
+the chain: the first hook returning `Some(Ordering)` decides the
+pair, the standard comparator orders the rest, and an empty chain —
+the default — keeps the plain comparator with no per-pair dispatch.
+
+### Fixed — the large-community encode counts triples, the grace
+drain honours its queue contract (issue #101)
+
+Two frozen-ABI contract violations. `lr_bgp_large_community_encode_set`
+read its `count` as the flat `uint32_t` element count while the
+header documents the number of `(global_admin, local_data1,
+local_data2)` triples — a header-conforming caller got silent
+truncation or a spurious multiple-of-3 error; the element read is now
+`count * 3` with an overflow guard, the same unit the decode
+counterpart and `lr_route_set_large_communities` use.
+`lr_router_drain_ospf_grace_events` drained unconditionally and
+dropped every event past `cap` — the header promises the overflow
+stays queued, and a `cap == 0` probe call (documented as a no-op)
+destroyed the whole queue; `DefaultRouter::requeue_ospf_grace_events`
+pushes the overflow back to the front of the queue (the shape
+`lr_router_poll_events` pins), and a zero-capacity call returns
+before touching it.
+
 ### Fixed — the BIRD compat surface resolves includes, templates and
 the OSPFv3 marker instead of dropping them (issue #101)
 

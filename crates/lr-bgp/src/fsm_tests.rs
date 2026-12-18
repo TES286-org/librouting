@@ -665,6 +665,219 @@ fn as4_new_peer_session_discards_as4_path() {
     );
 }
 
+/// RFC 6793 §4.1: between NEW speakers AS4_AGGREGATOR must not be
+/// carried; one that arrives anyway is discarded while processing
+/// continues. The canonical bag keeps the four-octet AGGREGATOR, and
+/// egress re-emits exactly that — never the AS4 twin.
+#[test]
+fn as4_new_session_discards_as4_aggregator() {
+    let (mut a, mut b) = make_peer_pair();
+    establish(&mut a, &mut b);
+
+    let mut attrs = crate::path::PathAttributes::new();
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::Origin,
+        vec![0],
+    ));
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::AsPath,
+        AsPath::from_sequence([Asn(64513)]).encode_4(),
+    ));
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::NextHop,
+        vec![192, 0, 2, 1],
+    ));
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_optional(true).set_transitive(true),
+        AttrType::Aggregator,
+        vec![0, 0, 0, 100, 10, 0, 0, 9],
+    ));
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_optional(true).set_transitive(true),
+        AttrType::As4Aggregator,
+        vec![0, 0, 0, 200, 10, 0, 0, 8],
+    ));
+    let mut u = crate::message::update::Update::new();
+    u.attributes = attrs;
+    u.nlri
+        .push(Nlri::plain(Prefix::new_v4([203, 0, 113, 0], 24)));
+    let tx = crate::codec::BgpCodec::new().with_asn4(true);
+    let bytes = tx
+        .encode_vec(&crate::message::BgpMessage::Update(u))
+        .unwrap();
+    let actions = a.feed_bytes(&bytes).unwrap();
+    let installed: Vec<_> = actions
+        .iter()
+        .filter_map(|x| match x {
+            BgpAction::InstallRoute(r) => Some(r.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(installed.len(), 1);
+    let bag: crate::path::PathAttributes = installed[0].attributes.clone().into();
+    let agg = bag.aggregator().expect("the AGGREGATOR stands");
+    assert_eq!(agg.asn, Asn(100));
+    assert_eq!(agg.speaker, [10, 0, 0, 9]);
+    assert!(
+        bag.get(AttrType::As4Aggregator).is_none(),
+        "§4.1: the AS4_AGGREGATOR from a NEW speaker is discarded"
+    );
+
+    // Egress toward the NEW peer: the four-octet AGGREGATOR, never
+    // the AS4 twin.
+    assert!(a.advertise(&installed[0]));
+    let wire = a.drain_outgoing();
+    assert!(
+        window_contains(&wire, &[0xc0, 7, 8, 0, 0, 0, 100, 10, 0, 0, 9]),
+        "the AGGREGATOR renders as the four-octet body"
+    );
+    assert!(
+        !window_contains(&wire, &[0xc0, 18, 8, 0, 0, 0, 200, 10, 0, 0, 8]),
+        "no AS4_AGGREGATOR is carried toward a NEW peer"
+    );
+}
+
+/// RFC 6793 §4.2.3, from an OLD speaker: when the AGGREGATOR and the
+/// AS4_AGGREGATOR both arrive, the AS4_AGGREGATOR is the
+/// authoritative aggregating node exactly when the AGGREGATOR's AS is
+/// AS_TRANS; otherwise the AGGREGATOR stands and the AS4_AGGREGATOR
+/// is ignored. Either way the canonical bag carries one AGGREGATOR
+/// in the four-octet form.
+#[test]
+fn as4_legacy_session_reconciles_as4_aggregator() {
+    // (aggregator_as, as4_aggregator_as, expect_as, expect_speaker)
+    for (agg_as, as4_as, expect_as, expect_speaker) in [
+        (23_456u32, 70_000u32, 70_000u32, [10u8, 0, 0, 8]),
+        (64513, 70_000, 64513, [10, 0, 0, 9]),
+    ] {
+        let mut a = BgpPeer::new(PeerConfig::new(
+            Asn(64512),
+            Asn(64513),
+            RouterId::from_v4([10, 0, 0, 1]),
+        ));
+        let mut b_cfg = PeerConfig::new(Asn(64513), Asn(64512), RouterId::from_v4([10, 0, 0, 2]));
+        b_cfg.asn4 = false; // OLD speaker
+        let mut b = BgpPeer::new(b_cfg);
+        establish(&mut a, &mut b);
+        assert!(!a.codec.asn4_active());
+
+        // Hand-craft the OLD speaker's UPDATE at the 2-byte width.
+        let mut attrs = crate::path::PathAttributes::new();
+        attrs.insert(PathAttribute::new(
+            PathAttrFlags::new().set_transitive(true),
+            AttrType::Origin,
+            vec![0],
+        ));
+        attrs.insert(PathAttribute::new(
+            PathAttrFlags::new().set_transitive(true),
+            AttrType::AsPath,
+            AsPath::from_sequence([Asn(64513)]).encode_2(),
+        ));
+        attrs.insert(PathAttribute::new(
+            PathAttrFlags::new().set_transitive(true),
+            AttrType::NextHop,
+            vec![192, 0, 2, 1],
+        ));
+        attrs.insert(PathAttribute::new(
+            PathAttrFlags::new().set_optional(true).set_transitive(true),
+            AttrType::Aggregator,
+            [(agg_as as u16).to_be_bytes().to_vec(), vec![10, 0, 0, 9]].concat(),
+        ));
+        attrs.insert(PathAttribute::new(
+            PathAttrFlags::new().set_optional(true).set_transitive(true),
+            AttrType::As4Aggregator,
+            [as4_as.to_be_bytes().to_vec(), vec![10, 0, 0, 8]].concat(),
+        ));
+        let mut u = crate::message::update::Update::new();
+        u.attributes = attrs;
+        u.nlri
+            .push(Nlri::plain(Prefix::new_v4([203, 0, 113, 0], 24)));
+        let tx = crate::codec::BgpCodec::new().with_asn4(false);
+        let bytes = tx
+            .encode_vec(&crate::message::BgpMessage::Update(u))
+            .unwrap();
+        let actions = a.feed_bytes(&bytes).unwrap();
+        let installed: Vec<_> = actions
+            .iter()
+            .filter_map(|x| match x {
+                BgpAction::InstallRoute(r) => Some(r.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(installed.len(), 1, "the announcement stands either way");
+        let bag: crate::path::PathAttributes = installed[0].attributes.clone().into();
+        let agg = bag.aggregator().expect("one AGGREGATOR in the bag");
+        assert_eq!(agg.asn, Asn(expect_as), "§4.2.3 reconciliation");
+        assert_eq!(agg.speaker, expect_speaker);
+        assert!(
+            bag.get(AttrType::As4Aggregator).is_none(),
+            "the canonical bag never carries the AS4 twin"
+        );
+        assert!(
+            bag.get(AttrType::Aggregator)
+                .is_some_and(|at| at.value.len() == 8),
+            "the stored AGGREGATOR is the canonical four-octet form"
+        );
+    }
+}
+
+/// RFC 6793 §4.2.2: toward an OLD speaker the AGGREGATOR renders at
+/// the 2-octet width — a mappable aggregating AS sends the 6-byte
+/// body and MUST NOT send the AS4_AGGREGATOR; a non-mappable AS sends
+/// AS_TRANS in the 6-byte body plus the AS4_AGGREGATOR carrying the
+/// four-octet value.
+#[test]
+fn aggregator_renders_at_the_legacy_width() {
+    let mut a = BgpPeer::new(PeerConfig::new(
+        Asn(64512),
+        Asn(64513),
+        RouterId::from_v4([10, 0, 0, 1]),
+    ));
+    let mut b_cfg = PeerConfig::new(Asn(64513), Asn(64512), RouterId::from_v4([10, 0, 0, 2]));
+    b_cfg.asn4 = false; // OLD speaker
+    let mut b = BgpPeer::new(b_cfg);
+    establish(&mut a, &mut b);
+    assert!(!a.codec.asn4_active());
+
+    for (agg_as, expect_as4_attr) in [(70_000u32, true), (64513u32, false)] {
+        let mut route = as4_route(&[agg_as]);
+        let mut attrs: crate::path::PathAttributes = route.attributes.clone().into();
+        attrs.insert(PathAttribute::new(
+            PathAttrFlags::new().set_optional(true).set_transitive(true),
+            AttrType::Aggregator,
+            [agg_as.to_be_bytes().to_vec(), vec![10, 0, 0, 9]].concat(),
+        ));
+        route.attributes = attrs.into();
+        assert!(a.advertise(&route), "the route is announced");
+        let wire = a.drain_outgoing();
+        let expect_body = if agg_as > 0xffff {
+            [23_456u16.to_be_bytes().to_vec(), vec![10, 0, 0, 9]].concat()
+        } else {
+            [(agg_as as u16).to_be_bytes().to_vec(), vec![10, 0, 0, 9]].concat()
+        };
+        let mut expect_attr = vec![0xc0, 7, 6];
+        expect_attr.extend_from_slice(&expect_body);
+        assert!(
+            window_contains(&wire, &expect_attr),
+            "the 2-octet AGGREGATOR body toward an OLD speaker (AS {agg_as})"
+        );
+        let as4_attr = [
+            vec![0xc0, 18, 8],
+            agg_as.to_be_bytes().to_vec(),
+            vec![10, 0, 0, 9],
+        ]
+        .concat();
+        assert_eq!(
+            window_contains(&wire, &as4_attr),
+            expect_as4_attr,
+            "the AS4_AGGREGATOR rides exactly when the AS is non-mappable"
+        );
+    }
+}
+
 /// True when `hay` contains `needle` at any 2-byte alignment.
 fn window_contains(hay: &[u8], needle: &[u8]) -> bool {
     hay.windows(needle.len()).any(|w| w == needle)

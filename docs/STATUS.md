@@ -36,7 +36,7 @@ files of the `lr-cli` binary crate, which is not a library.
 | FSM, hold and keepalive timers (RFC 4271) | yes | `lr-bgp::fsm` |
 | OPEN, UPDATE, KEEPALIVE, NOTIFICATION codec | yes | `lr-bgp::message`, `lr-bgp::codec` |
 | Capability advertisement (RFC 5492) | yes | `lr-bgp::capabilities`; a capability whose value exceeds the one-octet length never truncates and never rides the session — the OPEN builder refuses the session with a Cease (`try_encode_set`), and partial tuple tails are refused |
-| Four-octet AS and AS4_PATH reconstruction (RFC 6793) | yes | `lr-bgp::extensions::asn4`, `lr-bgp::path::as_path` |
+| Four-octet AS, AS4_PATH reconstruction and the AGGREGATOR/AS4_AGGREGATOR session-width pair (RFC 6793) | yes | `lr-bgp::extensions::asn4`, `lr-bgp::path::as_path`, `lr-bgp::fsm`, `lr-bgp::advertise` |
 | MP-BGP NLRI, IPv4 and IPv6 unicast (RFC 4760) | yes | `lr-bgp::path::mp_nlri`, `lr-bgp::path::PathAttributes::{mp_reach_family, mp_unreach_family, mp_reach_header}`; plain decoders refuse labelled SAFI |
 | Extended next hop (RFC 8950) | yes | `lr-bgp::extensions::extended_next_hop`, `lr-bgp::path::mp_nlri`, `lr-bgp::advertise`; IPv4 NLRI with an IPv6 next-hop goes out via MP_REACH only when (1,1,2) is negotiated, otherwise the route is withheld; inbound accepts the 16- and 32-octet next-hop forms with the same negotiation gate (without the tuple the routes are treated as withdrawn) |
 | Add-Path send, receive and path-id framing (RFC 7911) | yes | `lr-bgp::extensions::addpath` |

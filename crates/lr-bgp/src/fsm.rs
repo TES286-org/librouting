@@ -2486,6 +2486,48 @@ impl BgpPeer {
             ));
         }
 
+        // RFC 6793 §4.1/§4.2.3: AGGREGATOR / AS4_AGGREGATOR
+        // normalization. The canonical bag carries the aggregating
+        // node once, as the four-octet AGGREGATOR (8-byte body) —
+        // egress re-encodes it at the session's width, exactly the
+        // shape the AS_PATH handling above established.
+        if negotiated_asn4 {
+            // §4.1: between NEW speakers AS4_AGGREGATOR must not be
+            // carried; one that arrives anyway is discarded while
+            // processing continues.
+            normalized.remove(AttrType::As4Aggregator);
+        } else if let Some(as4_agg) = normalized.as4_aggregator() {
+            // §4.2.3, from an OLD speaker: when both attributes
+            // arrive and the AGGREGATOR's AS is AS_TRANS, the
+            // AS4_AGGREGATOR is the authoritative aggregating node;
+            // otherwise the AS4_AGGREGATOR is ignored.
+            let agg_is_as_trans = normalized
+                .aggregator()
+                .is_some_and(|a| a.asn.0 == crate::path::as_path::AS_TRANS);
+            if agg_is_as_trans {
+                normalized.insert(PathAttribute::new(
+                    PathAttrFlags::new().set_optional(true).set_transitive(true),
+                    AttrType::Aggregator,
+                    as4_agg.encode_4().to_vec(),
+                ));
+            }
+            normalized.remove(AttrType::As4Aggregator);
+        }
+        // Widen a 2-octet AGGREGATOR (the only spelling an OLD
+        // speaker sends) to the canonical four-octet body.
+        if let Some(agg) = normalized.aggregator() {
+            if normalized
+                .get(AttrType::Aggregator)
+                .is_some_and(|a| a.value.len() == 6)
+            {
+                normalized.insert(PathAttribute::new(
+                    PathAttrFlags::new().set_optional(true).set_transitive(true),
+                    AttrType::Aggregator,
+                    agg.encode_4().to_vec(),
+                ));
+            }
+        }
+
         // RFC 5065 §5: AS_CONFED_SEQUENCE / AS_CONFED_SET segments are
         // valid only between members of the same confederation. A peer
         // that is not a member of the local confederation (including the
