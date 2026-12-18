@@ -1316,6 +1316,17 @@ class BfdSession:
             raise LrError(last_error())
         return rc
 
+    def set_demand(self, demand, now_ms, out_array, out_count):
+        """Low-level wrapper for ``lr_bfd_session_set_demand``. See ``include/lr_ffi.h``."""
+        rc = _lib.lr_bfd_session_set_demand(self._ptr, demand, now_ms, out_array, out_count)
+        if rc < 0:
+            raise LrError(last_error())
+        return rc
+
+    def demand(self):
+        """Low-level wrapper for ``lr_bfd_session_demand``. See ``include/lr_ffi.h``."""
+        return _lib.lr_bfd_session_demand(self._ptr)
+
 
 class BgpCapabilityArray:
     """Low-level RAII wrapper around ``lr_bgp_capability_array_t``.

@@ -7305,6 +7305,34 @@ int32_t lr_bfd_session_admin_down(lr_bfd_session_t s,
                                   lr_bfd_session_event_t **out_array,
                                   uintptr_t *out_count);
 
+/**
+ * Install (`demand` nonzero) or clear local Demand mode (RFC 5880
+ * §6.6). While installed, the session's Control packets carry the
+ * Demand (D) bit once both systems are Up, the peer ceases its
+ * periodic transmission at this side's request, the receive-based
+ * detection timer is suspended, and liveness is verified through
+ * Poll Sequences (§6.8.4 — the poll window runs on the local
+ * transmit interval; an unanswered poll expires the session with
+ * the Control Detection Time Expired diagnostic). Both directions
+ * of this call initiate the §6.6 Poll Sequence that carries the
+ * bit change, and clearing the mode re-arms Asynchronous detection
+ * immediately. Events the change produced are written to
+ * `out_array` / `out_count` in the ownership shape every
+ * event-array entry point uses.
+ */
+int32_t lr_bfd_session_set_demand(lr_bfd_session_t s,
+                                  uint8_t demand,
+                                  uint64_t now_ms,
+                                  lr_bfd_session_event_t **out_array,
+                                  uintptr_t *out_count);
+
+/**
+ * Local Demand mode's installed state (RFC 5880 §6.6) — the value
+ * the next packet's Demand (D) bit carries while both systems are
+ * Up. Zero when Demand mode is not installed.
+ */
+uint8_t lr_bfd_session_demand(lr_bfd_session_t s);
+
 uint8_t lr_bfd_session_event_kind(lr_bfd_session_event_t e);
 
 int32_t lr_bfd_session_event_state_change_fields(lr_bfd_session_event_t e,

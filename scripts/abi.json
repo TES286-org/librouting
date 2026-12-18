@@ -5171,6 +5171,62 @@
       ]
     },
     {
+      "name": "lr_bfd_session_set_demand",
+      "return_type": "int32_t",
+      "params": [
+        {
+          "name": "s",
+          "type": "lr_bfd_session_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        },
+        {
+          "name": "demand",
+          "type": "uint8_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        },
+        {
+          "name": "now_ms",
+          "type": "uint64_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        },
+        {
+          "name": "out_array",
+          "type": "lr_bfd_session_event_t **",
+          "is_const": false,
+          "is_ptr": true,
+          "is_struct": false,
+          "pointee": "lr_bfd_session_event_t"
+        },
+        {
+          "name": "out_count",
+          "type": "uintptr_t *",
+          "is_const": false,
+          "is_ptr": true,
+          "is_struct": false,
+          "pointee": "uintptr_t"
+        }
+      ]
+    },
+    {
+      "name": "lr_bfd_session_demand",
+      "return_type": "uint8_t",
+      "params": [
+        {
+          "name": "s",
+          "type": "lr_bfd_session_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        }
+      ]
+    },
+    {
       "name": "lr_bfd_session_event_kind",
       "return_type": "uint8_t",
       "params": [
@@ -51345,6 +51401,62 @@
             "is_ptr": true,
             "is_struct": false,
             "pointee": "uintptr_t"
+          }
+        ]
+      },
+      {
+        "name": "lr_bfd_session_set_demand",
+        "return_type": "int32_t",
+        "params": [
+          {
+            "name": "s",
+            "type": "lr_bfd_session_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
+          },
+          {
+            "name": "demand",
+            "type": "uint8_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
+          },
+          {
+            "name": "now_ms",
+            "type": "uint64_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
+          },
+          {
+            "name": "out_array",
+            "type": "lr_bfd_session_event_t **",
+            "is_const": false,
+            "is_ptr": true,
+            "is_struct": false,
+            "pointee": "lr_bfd_session_event_t"
+          },
+          {
+            "name": "out_count",
+            "type": "uintptr_t *",
+            "is_const": false,
+            "is_ptr": true,
+            "is_struct": false,
+            "pointee": "uintptr_t"
+          }
+        ]
+      },
+      {
+        "name": "lr_bfd_session_demand",
+        "return_type": "uint8_t",
+        "params": [
+          {
+            "name": "s",
+            "type": "lr_bfd_session_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
           }
         ]
       }

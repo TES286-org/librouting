@@ -17,6 +17,42 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Added — BFD local Demand mode suspends receive-based detection
+(RFC 5880 §6.6) (issue #101)
+
+Demand mode was receive-only: the session honored the peer's D bit
+(ceasing periodic transmission) but an embedder could not request the
+mode, and the detection timer re-armed on every accepted packet
+regardless of demand state — a peer silent at our own request would
+be read as a failed link and the session torn Down with Control
+Detection Time Expired. `BfdSession::set_demand` installs or clears
+local Demand mode: the D bit rides the wire once both systems are Up,
+the bit change initiates the §6.6 Poll Sequence (exempt from the
+suppression our own D bit caused, so it is also what carries the
+change), the receive-based detection timer suspends while the peer is
+silent at our request, and the §6.8.4 Demand-mode detection window —
+local detect multiplier over the local transmit interval — bounds an
+unanswered poll. Clearing the mode re-arms Asynchronous detection
+immediately (no peer packet will arrive to re-arm it). The daemon's
+BGP fast-fail integration stays in Asynchronous mode — it exists to
+consume the failure signal — so the surface is
+`lr_bfd_session_set_demand` / `lr_bfd_session_demand` for embedders
+driving sessions directly (Go, Python and C++ bindings included).
+
+### Fixed — `lr-policy`'s feature surface is honest again (issue #101)
+
+`cargo build -p lr-policy --no-default-features --features std`
+failed with 17 errors: the filter AST and evaluator import `lr-bgp`
+types unconditionally, so the advertised optional-`bgp` split never
+compiled and its `#[cfg(not(feature = "bgp"))]` fallback stubs (plus
+their never-compiled test modules) were dead code. `lr-bgp` is now a
+mandatory dependency; the fake `bgp` and `std` features are removed
+(`damping`, `peer-health` and `exchange-plane` keep their gates), a
+CI clippy line pins the bare `--no-default-features` build, and
+`ApplySetError::RequiresBgpFeature` stays published with reserved-code
+status because the C ABI's `LR_APPLY_SET_ERROR_*` discriminants are
+frozen.
+
 ### Fixed — the AGGREGATOR pair rides the session's AS width
 (RFC 6793) (issue #101)
 

@@ -2995,6 +2995,19 @@ func (x *BfdSession) AdminDown(now_ms uint64, out_array **C.lr_bfd_session_event
 	return int32(rc), nil
 }
 
+func (x *BfdSession) SetDemand(demand uint8, now_ms uint64, out_array **C.lr_bfd_session_event_t, out_count *C.uintptr_t) (int32, error) {
+	rc := C.lr_bfd_session_set_demand(x.ptr, C.uint8_t(demand), C.uint64_t(now_ms), out_array, out_count)
+	if rc < 0 {
+		return 0, fmt.Errorf("lr_bfd_session_set_demand: %s", LastError())
+	}
+	return int32(rc), nil
+}
+
+func (x *BfdSession) Demand() (uint8, error) {
+	res := C.lr_bfd_session_demand(x.ptr)
+	return uint8(res), nil
+}
+
 func (x *BgpAsPath) TypeFromU8(v uint8) (uint8, error) {
 	res := C.lr_bgp_as_path_type_from_u8(C.uint8_t(v))
 	return uint8(res), nil

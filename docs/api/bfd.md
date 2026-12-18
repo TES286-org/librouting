@@ -109,6 +109,40 @@ started sends nothing. The Rust entry point is
 `lr_bfd_session_admin_down(s, now_ms, ...)` takes the same
 millisecond clock the other session entry points use.
 
+## Demand mode (RFC 5880 6.6)
+
+`set_demand(now, true)` installs local Demand mode: once both systems
+are Up the session's Control packets carry the Demand (D) bit and the
+peer ceases its periodic transmission at our request. The bit change
+rides a Poll Sequence (the RFC requires one, and a poll is exempt
+from the suppression our own D bit caused, so it is what carries the
+change), the receive-based detection timer suspends while the peer is
+legitimately silent, and the 6.8.4 Demand-mode detection window — the
+local detect multiplier over the local transmit interval — bounds the
+poll: no Final within it and the session goes Down with Control
+Detection Time Expired. Demand mode defers detection, it does not
+remove it.
+
+`set_demand(now, false)` clears the mode, polls again, and re-arms
+Asynchronous detection immediately — no peer packet will arrive to
+re-arm it, since the peer was silent at our request. `demand()` reads
+the installed state. The daemon's BGP fast-fail integration stays in
+Asynchronous mode (it exists to consume the failure signal); the
+surface is for embedders driving sessions directly:
+
+```rust
+use lr_bfd::BfdSession;
+use lr_core::time::Instant;
+
+let mut session: BfdSession = /* from the examples above */;
+let events = session.set_demand(Instant(1_000), true);
+// The first event carries the poll's packet (P and D bits set).
+```
+
+Over the C ABI the matching entry points are
+`lr_bfd_session_set_demand(s, demand, now_ms, ...)` and
+`lr_bfd_session_demand(s)`.
+
 ## Authentication
 
 `BfdConfig::auth_key` installs RFC 5880 §4.2 Simple Password auth: the

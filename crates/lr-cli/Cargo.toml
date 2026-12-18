@@ -40,7 +40,7 @@ socket2.workspace = true
 lr-bgp = { workspace = true }
 lr-ospf = { workspace = true }
 lr-rib = { workspace = true }
-lr-policy = { workspace = true, features = ["bgp", "damping", "peer-health"] }
+lr-policy = { workspace = true, features = ["damping", "peer-health"] }
 lr-router = { workspace = true }
 lr-bfd = { workspace = true }
 lr-bmp = { workspace = true }
