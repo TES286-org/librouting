@@ -51,23 +51,19 @@ use core::cmp::Ordering;
 use lr_core::addr::Prefix;
 use lr_core::rib::{Route, RouteKey, RouteOrigin};
 
-#[cfg(feature = "bgp")]
 use lr_bgp::path::{Community, PathAttributes};
 
 #[cfg(feature = "damping")]
 use lr_damping::DampingTable;
-// `Arc` covers every hook family (the RFC 8326 graceful-shutdown pair
-// under `bgp`, the damping and peer-health tables), `RwLock` is the
-// graceful-shutdown exempt-session set (`bgp`), and `Mutex` the
-// damping / peer-health tables — each name is imported only under the
-// feature set that actually uses it, so a template build with just
-// `bgp` (or any single feature) stays warning-clean under
-// `-D warnings`.
-#[cfg(any(feature = "damping", feature = "peer-health", feature = "bgp"))]
+// `Arc` covers every hook family (the RFC 8326 graceful-shutdown
+// pair, the damping and peer-health tables), `RwLock` is the
+// graceful-shutdown exempt-session set, and `Mutex` the damping /
+// peer-health tables. `Mutex` stays feature-gated (only those two
+// families use it, so a build with neither stays warning-clean under
+// `-D warnings`); the rest are unconditional.
 use std::sync::Arc;
 #[cfg(any(feature = "damping", feature = "peer-health"))]
 use std::sync::Mutex;
-#[cfg(feature = "bgp")]
 use std::sync::RwLock;
 
 /// Verdict returned by a hook. The route is either dropped, kept as-is, or
@@ -186,7 +182,6 @@ pub trait ExportHook: Send + Sync {
 /// default on the BGP export chain.
 ///
 /// [`Community::GRACEFUL_SHUTDOWN`]: lr_bgp::path::Community::GRACEFUL_SHUTDOWN
-#[cfg(feature = "bgp")]
 #[derive(Debug, Default, Clone)]
 pub struct GracefulShutdownExportHook {
     /// Session ids exempt from the §3.1 LOCAL_PREF zeroing.
@@ -199,7 +194,6 @@ pub struct GracefulShutdownExportHook {
     exempt: Option<Arc<RwLock<std::collections::BTreeSet<u64>>>>,
 }
 
-#[cfg(feature = "bgp")]
 impl GracefulShutdownExportHook {
     pub fn new() -> Self {
         Self { exempt: None }
@@ -257,7 +251,6 @@ impl GracefulShutdownExportHook {
     }
 }
 
-#[cfg(feature = "bgp")]
 impl ExportHook for GracefulShutdownExportHook {
     fn name(&self) -> &str {
         "rfc8326-graceful-shutdown"
@@ -310,13 +303,11 @@ impl ExportHook for GracefulShutdownExportHook {
 /// sender procedure (§3.1).
 ///
 /// [`Community::GRACEFUL_SHUTDOWN`]: lr_bgp::path::Community::GRACEFUL_SHUTDOWN
-#[cfg(feature = "bgp")]
 #[derive(Debug, Clone)]
 pub struct GracefulShutdownImportHook {
     low_local_pref: u32,
 }
 
-#[cfg(feature = "bgp")]
 impl GracefulShutdownImportHook {
     /// The RECOMMENDED low LOCAL_PREF (RFC 8326 §4: "The RECOMMENDED
     /// value is 0"; FRR `BGP_GSHUT_LOCAL_PREF`).
@@ -337,14 +328,12 @@ impl GracefulShutdownImportHook {
     }
 }
 
-#[cfg(feature = "bgp")]
 impl Default for GracefulShutdownImportHook {
     fn default() -> Self {
         Self::new()
     }
 }
 
-#[cfg(feature = "bgp")]
 impl ImportHook for GracefulShutdownImportHook {
     fn name(&self) -> &str {
         "rfc8326-graceful-shutdown-receive"
@@ -894,13 +883,11 @@ impl ImportHook for DrainModeImportHook {
 /// a stand-alone import gate for FFI embedders that don't go through
 /// the daemon's filter surface. The two paths share the same
 /// [`RoaStore`] data.
-#[cfg(feature = "bgp")]
 #[derive(Debug, Clone)]
 pub struct RoaValidationImportHook {
     store: std::sync::Arc<lr_bgp::RoaStore>,
 }
 
-#[cfg(feature = "bgp")]
 impl RoaValidationImportHook {
     /// Wrap a shared [`RoaStore`] for installation on the import hook
     /// chain. The `Arc` is shared with whatever code path mutates the
@@ -917,7 +904,6 @@ impl RoaValidationImportHook {
     }
 }
 
-#[cfg(feature = "bgp")]
 impl ImportHook for RoaValidationImportHook {
     fn name(&self) -> &str {
         "rfc6811-roa"
@@ -1147,7 +1133,6 @@ mod tests {
     /// Helper: build a route whose attribute bag carries a single
     /// LOCAL_PREF attribute at the supplied value. Used by the
     /// RFC 8326 hook tests below.
-    #[cfg(feature = "bgp")]
     fn route_with_local_pref(prefix: [u8; 4], plen: u8, peer: u64, lp: u32) -> Route {
         let mut r = route(prefix, plen, peer);
         let mut attrs: PathAttributes = r.attributes.clone().into();
@@ -1157,7 +1142,6 @@ mod tests {
     }
 
     /// Helper: attach a community to a route's attribute bag.
-    #[cfg(feature = "bgp")]
     fn attach_community(r: &mut Route, c: Community) {
         let mut attrs: PathAttributes = r.attributes.clone().into();
         attrs.insert_community(c);
@@ -1165,20 +1149,17 @@ mod tests {
     }
 
     /// Helper: read LOCAL_PREF back from a route (None if absent).
-    #[cfg(feature = "bgp")]
     fn local_pref_of(r: &Route) -> Option<u32> {
         let attrs: PathAttributes = r.attributes.clone().into();
         attrs.local_pref().map(|lp| lp.0)
     }
 
     /// Helper: check whether the route still carries a community.
-    #[cfg(feature = "bgp")]
     fn has_community(r: &Route, c: Community) -> bool {
         let attrs: PathAttributes = r.attributes.clone().into();
         attrs.has_community(c)
     }
 
-    #[cfg(feature = "bgp")]
     #[test]
     fn graceful_shutdown_zeroes_local_pref_when_community_present() {
         // RFC 8326 §3.1: a route carrying the GRACEFUL_SHUTDOWN
@@ -1199,7 +1180,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "bgp")]
     #[test]
     fn graceful_shutdown_is_noop_when_community_absent() {
         // Routes without the community pass through unchanged — the
@@ -1214,7 +1194,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "bgp")]
     #[test]
     fn graceful_shutdown_inserts_local_pref_when_absent() {
         // RFC 8326 §3.1 does not require LOCAL_PREF to pre-exist on
@@ -1234,7 +1213,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "bgp")]
     #[test]
     fn graceful_shutdown_is_idempotent() {
         // Running the hook twice must not produce a different
@@ -1249,7 +1227,6 @@ mod tests {
         assert_eq!(local_pref_of(&r), Some(0));
     }
 
-    #[cfg(feature = "bgp")]
     #[test]
     fn graceful_shutdown_legacy_planned_shutdown_alias_triggers_hook() {
         // RFC 8326 renamed PLANNED_SHUTDOWN (draft-ietf-idr-shutdown)
@@ -1263,7 +1240,6 @@ mod tests {
         assert_eq!(local_pref_of(&r), Some(0));
     }
 
-    #[cfg(feature = "bgp")]
     #[test]
     fn graceful_shutdown_runs_in_hook_chain() {
         // Verify the hook composes with the HookChain plumbing the
@@ -1281,7 +1257,6 @@ mod tests {
 
     // ==== GracefulShutdownImportHook (RFC 8326 §4.1) tests ====
 
-    #[cfg(feature = "bgp")]
     #[test]
     fn gs_receive_hook_lowers_local_pref_when_community_present() {
         // RFC 8326 §4.1: the inbound policy "sets the LOCAL_PREF
@@ -1300,7 +1275,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "bgp")]
     #[test]
     fn gs_receive_hook_is_noop_when_community_absent() {
         // Untagged imports pass through byte-identical — the RFC
@@ -1311,7 +1285,6 @@ mod tests {
         assert_eq!(local_pref_of(&r), Some(100), "LOCAL_PREF must be untouched");
     }
 
-    #[cfg(feature = "bgp")]
     #[test]
     fn gs_receive_hook_inserts_low_local_pref_when_attribute_absent() {
         // An eBGP-learned route may arrive without LOCAL_PREF at all;
@@ -1325,7 +1298,6 @@ mod tests {
         assert_eq!(local_pref_of(&r), Some(0));
     }
 
-    #[cfg(feature = "bgp")]
     #[test]
     fn gs_receive_hook_honours_configured_low_value() {
         // Operators may prefer a small non-zero LOCAL_PREF (e.g. 1)
@@ -1338,7 +1310,6 @@ mod tests {
         assert_eq!(local_pref_of(&r), Some(1));
     }
 
-    #[cfg(feature = "bgp")]
     #[test]
     fn gs_receive_hook_is_idempotent() {
         // Running the hook twice must not change the outcome — the
@@ -1352,7 +1323,6 @@ mod tests {
         assert_eq!(local_pref_of(&r), Some(0));
     }
 
-    #[cfg(feature = "bgp")]
     #[test]
     fn gs_receive_hook_runs_in_hook_chain() {
         // The daemon installs the hook on the import chain next to
@@ -1368,7 +1338,6 @@ mod tests {
         assert_eq!(local_pref_of(&r), Some(0));
     }
 
-    #[cfg(feature = "bgp")]
     #[test]
     fn gs_export_hook_exempt_sessions_skip_the_rewrite() {
         // The per-peer `graceful_shutdown = false` override materialises
@@ -1408,7 +1377,6 @@ mod tests {
         assert_eq!(local_pref_of(&plain), Some(0));
     }
 
-    #[cfg(feature = "bgp")]
     #[test]
     fn gs_export_hook_empty_exempt_set_degrades_to_agnostic() {
         let hook = GracefulShutdownExportHook::with_exempt_sessions(Default::default());
@@ -1422,7 +1390,6 @@ mod tests {
         assert_eq!(local_pref_of(&r), Some(0));
     }
 
-    #[cfg(feature = "bgp")]
     #[test]
     fn gs_export_hook_shared_exempt_set_swaps_live() {
         // The configuration-reload shape: the daemon installs the hook
@@ -2300,7 +2267,6 @@ mod tests {
         let _ = BestPath::compare(&a, &b, &BestPathConfig::default());
     }
 
-    #[cfg(feature = "bgp")]
     #[test]
     fn roa_hook_validates_the_rightmost_sequence_as() {
         let mut builder = lr_bgp::RoaTableBuilder::new();
@@ -2317,7 +2283,6 @@ mod tests {
         assert!(matches!(hook.on_import(&mut r), HookVerdict::Keep));
     }
 
-    #[cfg(feature = "bgp")]
     #[test]
     fn roa_hook_aggregate_ending_in_a_set_is_notfound() {
         // RFC 6811 §2: an AS_PATH ending in an AS_SET carries no
@@ -2353,7 +2318,6 @@ mod tests {
         assert!(matches!(hook.on_import(&mut r), HookVerdict::Keep));
     }
 
-    #[cfg(feature = "bgp")]
     #[test]
     fn roa_hook_no_as_path_is_notfound() {
         let mut builder = lr_bgp::RoaTableBuilder::new();

@@ -1,18 +1,17 @@
 //! Match + set primitives.
 //!
-//! The `bgp` feature (default) gates the four BGP-specific
-//! [`SetAction`] variants: [`SetAction::SetLocalPref`],
-//! [`SetAction::SetMed`], [`SetAction::PrependAs`] and
-//! [`SetAction::AddCommunity`]. Without the feature, the typed BGP
-//! path-attribute decoder is unavailable, so the four variants cannot
-//! mutate the route. [`apply_set_checked`] returns
-//! [`ApplySetError::RequiresBgpFeature`] in that case. [`RouteMap::evaluate`]
-//! (see `crate::route_map`) consumes the checked form and denies the
-//! route on `Err` — the same fail-closed posture as `CommunityList` and
-//! `AsPathFilter`. The legacy [`apply_set`] keeps its infallible
-//! signature for ABI-stable embedders and logs the dropped action
-//! through `tracing::warn!`, so the bypass is visible in the daemon's
-//! log stream.
+//! The four BGP-specific [`SetAction`] variants
+//! ([`SetAction::SetLocalPref`], [`SetAction::SetMed`],
+//! [`SetAction::PrependAs`] and [`SetAction::AddCommunity`]) apply
+//! through `lr-bgp`'s typed path-attribute accessors, which are a
+//! mandatory dependency of this crate. [`apply_set_checked`] keeps
+//! its `Result` shape for the frozen C ABI — the
+//! `LR_APPLY_SET_ERROR_*` discriminants in the FFI map its error
+//! variant — but no current action can fail: the variant is
+//! retained the same way the FFI's reserved codes are, and the
+//! historical no-BGP build that produced it never compiled. The
+//! legacy [`apply_set`] keeps its infallible signature for
+//! embedders that prefer it.
 
 use core::fmt;
 use lr_core::addr::Prefix;
@@ -59,19 +58,19 @@ pub fn evaluate_match(m: &MatchCondition, route: &Route, resolver: &dyn MatchRes
 
 /// Failure modes for [`apply_set_checked`].
 ///
-/// Each variant names the [`SetAction`] variant that triggered the
-/// failure (its `&'static str` name) so the embedder can log a
-/// precise diagnostic. `RequiresBgpFeature` is the fail-closed
-/// surface for the four BGP-specific actions when the crate is
-/// built without the `bgp` feature — see the module docs for the
-/// rationale.
+/// The enum exists for the frozen C ABI: the FFI's
+/// `LR_APPLY_SET_ERROR_*` discriminants map it. No variant is
+/// constructible in the current build — `lr-bgp` is a mandatory
+/// dependency, so every [`SetAction`] applies — the same
+/// reserved-code status the FFI's `LR_APPLY_SET_ERROR_NOT_WIRED`
+/// carries.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ApplySetError {
-    /// The action requires the `bgp` feature (RFC 4271 §5.1.5
-    /// `LOCAL_PREF`, §5.1.4 `MULTI_EXIT_DISC`, §5.1.2 `AS_PATH`
-    /// prepend, RFC 1997 community add) but the crate was built
-    /// without it. Surfacing the failure lets the embedder reject the
-    /// route (or log it) rather than silently apply a partial policy.
+    /// The action required the (removed) optional `bgp` feature
+    /// build. `lr-bgp` is a mandatory dependency now, so this
+    /// variant cannot be produced; it stays published because the
+    /// C ABI's `LR_APPLY_SET_ERROR_*_NO_BGP` discriminants are
+    /// frozen and reserve the mapping.
     RequiresBgpFeature(&'static str),
 }
 
@@ -106,36 +105,20 @@ impl SetAction {
     }
 }
 
-/// Apply a [`SetAction`] to the route, returning `Err` for the
-/// BGP-specific variants when the crate is built without `bgp`.
+/// Apply a [`SetAction`] to the route.
 ///
-/// The infallible [`apply_set`] is a thin wrapper that drops the
-/// `Err` (with a `tracing::warn!`); new embedders should prefer
-/// this checked form so the failure surfaces explicitly.
+/// No current action can fail (`lr-bgp` is a mandatory dependency);
+/// the `Result` shape stays for the frozen C ABI mapping. The
+/// infallible [`apply_set`] is a thin wrapper that drops the `Err`
+/// (with a `tracing::warn!`).
 pub fn apply_set_checked(action: &SetAction, route: &mut Route) -> Result<(), ApplySetError> {
     match action {
         // LOCAL_PREF is a BGP path attribute (RFC 4271 §5.1.5), not the
         // cross-protocol admin distance; the two must not be conflated.
-        #[cfg(feature = "bgp")]
         SetAction::SetLocalPref(v) => crate::bgp::set_local_pref(route, *v),
-        #[cfg(not(feature = "bgp"))]
-        SetAction::SetLocalPref(_) => {
-            return Err(ApplySetError::RequiresBgpFeature(action.name()));
-        }
-        #[cfg(feature = "bgp")]
         SetAction::SetMed(v) => crate::bgp::set_med(route, *v),
-        #[cfg(not(feature = "bgp"))]
-        SetAction::SetMed(_) => {
-            return Err(ApplySetError::RequiresBgpFeature(action.name()));
-        }
         SetAction::SetNextHop(ip) => route.next_hop = Some(*ip),
-        #[cfg(feature = "bgp")]
         SetAction::PrependAs(asn) => crate::bgp::prepend_as(route, *asn),
-        #[cfg(not(feature = "bgp"))]
-        SetAction::PrependAs(_) => {
-            return Err(ApplySetError::RequiresBgpFeature(action.name()));
-        }
-        #[cfg(feature = "bgp")]
         SetAction::AddCommunity(asn, local) => {
             // RFC 1997 communities carry a 2-byte AS number; larger ASNs
             // cannot be encoded and are silently dropped.
@@ -146,10 +129,6 @@ pub fn apply_set_checked(action: &SetAction, route: &mut Route) -> Result<(), Ap
                 );
             }
         }
-        #[cfg(not(feature = "bgp"))]
-        SetAction::AddCommunity(_, _) => {
-            return Err(ApplySetError::RequiresBgpFeature(action.name()));
-        }
         SetAction::SetMetric(v) => route.preference.metric = *v,
         SetAction::SetTag(v) => route.tag = Some(*v),
     }
@@ -158,14 +137,10 @@ pub fn apply_set_checked(action: &SetAction, route: &mut Route) -> Result<(), Ap
 
 /// Apply a [`SetAction`] to the route.
 ///
-/// Infallible for ABI-stable embedders: BGP-specific actions that
-/// cannot be applied without the `bgp` feature are dropped with a
-/// `tracing::warn!` line so the silent failure is at least
-/// observable in the daemon's log stream. New embedders should
-/// prefer [`apply_set_checked`], which surfaces the failure as an
-/// `Err` so the route can be denied (fail-closed) — see
-/// [`RouteMap::evaluate`](crate::route_map::RouteMap::evaluate)
-/// for the consumer that does exactly that.
+/// The wrapper of [`apply_set_checked`] that cannot fail
+/// observably: an `Err` (impossible in the current build) is
+/// dropped with a `tracing::warn!` line so a future fallible action
+/// stays observable in the daemon's log stream.
 pub fn apply_set(action: &SetAction, route: &mut Route) {
     if let Err(e) = apply_set_checked(action, route) {
         tracing::warn!("dropping set action: {e}");
@@ -269,100 +244,5 @@ mod tests {
         );
         assert_eq!(SetAction::SetMetric(0).name(), "SetMetric");
         assert_eq!(SetAction::SetTag(0).name(), "SetTag");
-    }
-}
-
-// ============================================================
-// no-bgp fail-closed coverage
-// ============================================================
-//
-// `lr-policy`'s default build turns `bgp` on; the fail-closed
-// contract for `SetLocalPref` / `SetMed` / `PrependAs` /
-// `AddCommunity` is only exercised when an embedder explicitly
-// opts out of `bgp`. The crate's `--no-default-features --features
-// std` build is currently blocked upstream of this module —
-// `filter/eval.rs`'s default method bodies reference `crate::bgp::*`
-// unconditionally — so a future follow-up that lands the no-bgp
-// build will see these tests pin the fail-closed verdict. A
-// regression that re-introduces the permissive silent-no-op stub
-// flagged in defects.txt will fail here.
-#[cfg(not(feature = "bgp"))]
-#[cfg(test)]
-mod no_bgp_tests {
-    use super::*;
-    use lr_core::nlri::NlriFamily;
-    use lr_core::rib::{Preference, Protocol, RouteKey, RouteOrigin};
-
-    fn any_route() -> Route {
-        Route {
-            key: RouteKey::new(
-                Prefix::new_v4([203, 0, 113, 0], 24),
-                NlriFamily::IPV4_UNICAST,
-            ),
-            origin: RouteOrigin { proto: 0, peer: 0 },
-            protocol: Protocol::Bgp,
-            preference: Preference::new(20, 100),
-            next_hop: None,
-            attributes: lr_core::attr::Attributes::new(),
-            age_ms: 0,
-            path_id: 0,
-            tag: None,
-        }
-    }
-
-    #[test]
-    fn set_local_pref_errors_when_bgp_decoder_absent() {
-        let mut r = any_route();
-        let err = apply_set_checked(&SetAction::SetLocalPref(100), &mut r).unwrap_err();
-        assert_eq!(err, ApplySetError::RequiresBgpFeature("SetLocalPref"));
-    }
-
-    #[test]
-    fn set_med_errors_when_bgp_decoder_absent() {
-        let mut r = any_route();
-        let err = apply_set_checked(&SetAction::SetMed(50), &mut r).unwrap_err();
-        assert_eq!(err, ApplySetError::RequiresBgpFeature("SetMed"));
-    }
-
-    #[test]
-    fn prepend_as_errors_when_bgp_decoder_absent() {
-        let mut r = any_route();
-        let err = apply_set_checked(&SetAction::PrependAs(lr_core::addr::Asn(65000)), &mut r)
-            .unwrap_err();
-        assert_eq!(err, ApplySetError::RequiresBgpFeature("PrependAs"));
-    }
-
-    #[test]
-    fn add_community_errors_when_bgp_decoder_absent() {
-        let mut r = any_route();
-        let err = apply_set_checked(
-            &SetAction::AddCommunity(lr_core::addr::Asn(65000), 1),
-            &mut r,
-        )
-        .unwrap_err();
-        assert_eq!(err, ApplySetError::RequiresBgpFeature("AddCommunity"));
-    }
-
-    #[test]
-    fn set_metric_and_tag_still_apply_without_bgp() {
-        // Cross-protocol actions are not gated by the `bgp` feature
-        // and must keep working — fail-closed applies only to the
-        // four BGP-specific variants.
-        let mut r = any_route();
-        apply_set_checked(&SetAction::SetMetric(99), &mut r).unwrap();
-        apply_set_checked(&SetAction::SetTag(7), &mut r).unwrap();
-        assert_eq!(r.preference.metric, 99);
-        assert_eq!(r.tag, Some(7));
-    }
-
-    #[test]
-    fn set_next_hop_still_applies_without_bgp() {
-        let mut r = any_route();
-        apply_set_checked(
-            &SetAction::SetNextHop(lr_core::addr::IpAddr::V4([10, 0, 0, 1])),
-            &mut r,
-        )
-        .unwrap();
-        assert_eq!(r.next_hop, Some(lr_core::addr::IpAddr::V4([10, 0, 0, 1])));
     }
 }

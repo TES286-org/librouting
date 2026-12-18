@@ -61,7 +61,7 @@ optional edges the diagram omits.
 | `lr-ospf` | `lr-core` |
 | `lr-mrt` | `lr-core`, `lr-bgp` (`bgp`) |
 | `lr-bmp` | `lr-core`, `lr-bgp` |
-| `lr-policy` | `lr-core`, `lr-bgp` (`bgp`), `lr-damping` (`damping`), `lr-peer-health` (`peer-health`) |
+| `lr-policy` | `lr-core`, `lr-bgp`, `lr-damping` (`damping`), `lr-peer-health` (`peer-health`) |
 | `lr-router` | `lr-core`, `lr-bgp`, `lr-ospf`, `lr-babel`, `lr-rib`, `lr-policy`, `lr-bmp`, `lr-mpls` |
 | `lr-osroute` | `lr-core`, `lr-mpls`, `lr-srv6` |
 | `lr-ffi` | `lr-core`, `lr-bgp`, `lr-ospf`, `lr-babel`, `lr-rib`, `lr-policy`, `lr-damping`, `lr-peer-health`, `lr-router`, `lr-mpls`, `lr-srv6` |
@@ -95,9 +95,10 @@ I/O and no runtime.
   concern, `lr-core` only. `lr-mpls`, `lr-srv6` and `lr-ldp` declare a
   `no_std` feature; `lr-bfd` and `lr-damping` declare `std` only, and
   every one of them also forwards `std` to `lr-core`.
-- `lr-rib`, `lr-policy` — usable without `lr-router`. `lr-policy`
-  gates its BGP-aware evaluation behind its `bgp` feature and the
-  RFC 2439 damping hook behind `damping`.
+- `lr-rib`, `lr-policy` — usable without `lr-router`. `lr-policy`'s
+  typed BGP path-attribute access is always built (`lr-bgp` is a
+  mandatory dependency); the RFC 2439 damping hook is gated behind
+  `damping`.
 - `lr-osroute` — opt-in. It performs FFI, needs privileges for the
   kernel backends, and offers `StubRouteTable` for platforms without
   one.
@@ -609,8 +610,8 @@ panic barrier and the handle model.
 Each crate declares its own features in its `Cargo.toml` under
 `[features]`; that file is the only current list, and
 `cargo metadata` is the machine-readable view. The gates that change
-which code compiles in a meaningful way are `lr-policy`'s `bgp`,
-`damping` and `exchange-plane` features, `lr-bgp`'s `labeled_unicast`,
+which code compiles in a meaningful way are `lr-policy`'s `damping`
+and `exchange-plane` features, `lr-bgp`'s `labeled_unicast`,
 `bgp_ls` and `exchange-plane`, `lr-mrt`'s `bgp`, and `lr-bfd`'s
 `keyed-auth` (RFC 5880 §4.3 / §4.4 keyed-MD5 / keyed-SHA1
 authentication; the rest of the crate compiles with the in-process

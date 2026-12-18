@@ -989,7 +989,9 @@ mod tests {
         let cfg = lr_bfd_config_new(3, 1_000_000, 1_000_000, 0, LR_BFD_ROLE_ACTIVE);
         let s = unsafe { lr_bfd_session_new(cfg, 1) };
         assert_eq!(
-            unsafe { lr_bfd_session_set_demand(s, 1, 0, std::ptr::null_mut(), std::ptr::null_mut()) },
+            unsafe {
+                lr_bfd_session_set_demand(s, 1, 0, std::ptr::null_mut(), std::ptr::null_mut())
+            },
             LR_ERR_NULL
         );
         unsafe {

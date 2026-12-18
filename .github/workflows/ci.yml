@@ -54,6 +54,14 @@ jobs:
       - name: cargo clippy (lr-bfd without default features)
         timeout-minutes: 5
         run: cargo clippy -p lr-bfd --all-targets --no-default-features -- -D warnings
+      # `lr-policy`'s feature surface is `damping`, `peer-health` and
+      # `exchange-plane` only — the bare build (no default features)
+      # must stay compilable, and the all-features run cannot see that.
+      # A previously advertised `bgp`/`std` split never compiled and
+      # was removed; this guard keeps the honest surface honest.
+      - name: cargo clippy (lr-policy without default features)
+        timeout-minutes: 5
+        run: cargo clippy -p lr-policy --all-targets --no-default-features -- -D warnings
       # docs/RELEASE-PLAN.md §2.2: the interop matrix in INTEROP.md
       # must be the live tests/interop/ listing. This guard fails the
       # build the moment a lab lands without a documentation row (or

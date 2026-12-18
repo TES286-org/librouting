@@ -171,7 +171,6 @@ impl core::fmt::Display for SafetyViolation {
     }
 }
 
-#[cfg(feature = "std")]
 impl std::error::Error for SafetyViolation {}
 
 /// Safety net checker. Stateless; constructed per protocol instance.
@@ -357,13 +356,12 @@ impl SafetyNet {
     /// Decode AS_PATH from the route's attributes and return its length
     /// (RFC 4271 §9.1.2.2(a): sequence members + 1 per AS_SET).
     ///
-    /// With the `bgp` feature the route's AS_PATH is canonical 4-byte after
-    /// the FSM normalizes the attribute bag; a 2-byte legacy form is
+    /// The route's AS_PATH is canonical 4-byte after the FSM
+    /// normalizes the attribute bag; a 2-byte legacy form is
     /// accepted as a fallback for raw bags (tests, embedder-supplied
     /// routes). The previous manual walker guessed the width from the
     /// attribute tag, which mis-parsed the post-normalization 4-byte
     /// AS_PATH as 2-byte and undercounted.
-    #[cfg(feature = "bgp")]
     fn as_path_len(&self, route: &Route) -> Option<usize> {
         let attr_2 = route.attributes.get(lr_core::attr::AttrTag(2));
         let attr_17 = route.attributes.get(lr_core::attr::AttrTag(17));
@@ -375,25 +373,6 @@ impl SafetyNet {
             .or_else(|| lr_bgp::path::AsPath::decode(&attr.value))?;
         // RFC 4271 §9.1.2.2(a): AS_SET counts as 1 regardless of size.
         Some(path.length())
-    }
-
-    /// Non-BGP build: walk the AS_PATH attribute's segment headers. The
-    /// wire width is 2-byte without the FSM's normalization.
-    #[cfg(not(feature = "bgp"))]
-    fn as_path_len(&self, route: &Route) -> Option<usize> {
-        let attr = route
-            .attributes
-            .get(lr_core::attr::AttrTag(2))
-            .or_else(|| route.attributes.get(lr_core::attr::AttrTag(17)))?;
-        let v = &attr.value;
-        let mut len = 0usize;
-        let mut i = 0;
-        while i + 1 < v.len() {
-            let count = v[i + 1] as usize;
-            len += count;
-            i += 2 + count * 2;
-        }
-        Some(len)
     }
 
     /// Count how many times `local_as` appears in the AS_PATH, minus
@@ -415,7 +394,6 @@ impl SafetyNet {
     /// local-AS total, so an operator can exempt a transit AS that
     /// legitimately re-appears during a migration or confederation
     /// merge.
-    #[cfg(feature = "bgp")]
     fn local_as_count(&self, route: &Route) -> u8 {
         let attr = match route.attributes.get(lr_core::attr::AttrTag(17)) {
             Some(a) => a,
@@ -449,49 +427,6 @@ impl SafetyNet {
     /// can share the exemption logic.
     fn is_as_loop_exception(&self, asn: u32) -> bool {
         self.cfg.as_loop_exceptions.iter().any(|ex| ex.0 == asn)
-    }
-
-    /// Fallback AS_PATH counter when the `bgp` feature is disabled
-    /// (no `lr-bgp` dependency). The manual walker parses the AS_PATH
-    /// segment-by-segment, preferring AS4_PATH (tag 17, always 4-byte)
-    /// and falling back to AS_PATH (tag 2, 2-byte in the legacy form).
-    /// Without the FSM normalization step the tag-2 width is correct.
-    ///
-    /// ASes listed in `as_loop_exceptions` do not count toward the
-    /// local-AS total.
-    #[cfg(not(feature = "bgp"))]
-    fn local_as_count(&self, route: &Route) -> u8 {
-        let attr = route.attributes.get(lr_core::attr::AttrTag(17));
-        let v = match attr {
-            Some(a) => &a.value,
-            None => match route.attributes.get(lr_core::attr::AttrTag(2)) {
-                Some(a) => &a.value,
-                None => return 0,
-            },
-        };
-        let mut count = 0u8;
-        let mut i = 0;
-        let width = if attr.is_some() { 4 } else { 2 };
-        while i + 1 < v.len() {
-            let _kind = v[i];
-            let n = v[i + 1] as usize;
-            i += 2;
-            for _ in 0..n {
-                if i + width > v.len() {
-                    break;
-                }
-                let as_ = if width == 4 {
-                    u32::from_be_bytes([v[i], v[i + 1], v[i + 2], v[i + 3]])
-                } else {
-                    u16::from_be_bytes([v[i], v[i + 1]]) as u32
-                };
-                if as_ == self.local_as.0 && !self.is_as_loop_exception(as_) {
-                    count = count.saturating_add(1);
-                }
-                i += width;
-            }
-        }
-        count
     }
 }
 
