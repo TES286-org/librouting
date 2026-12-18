@@ -975,34 +975,21 @@ fn decode_timer(id: TimerId) -> (u64, u8) {
     (u64::from(id.0) >> 8, (id.0 & 0xff) as u8)
 }
 
-/// Pre-best-path candidate tiering with a **dynamic** peer-health
-/// lookup.
+/// The candidate restriction half of the reselect ranking with a
+/// **dynamic** peer-health lookup.
 ///
 /// Queries the lookup for each BGP candidate's current
 /// per-`(peer, AFI/SAFI)` tier, restricts the candidate set to the
-/// lowest non-empty health tier, then ranks the restricted set with
-/// the standard [`BestPath::compare`] comparator. Falls back to **all**
-/// candidates (ranked) when every path is degraded — issue #99:
-/// "Fall back to all candidates if every path is degraded."
+/// lowest non-empty health tier. Falls back to **all** candidates
+/// when every path is degraded — issue #99: "Fall back to all
+/// candidates if every path is degraded." The sort that follows runs
+/// through the selection-hook-aware comparator in
+/// [`Self::reselect`].
 ///
 /// Unlike the stamp-based [`BestPath::rank_tiered`], the tier reflects
 /// the state machine's current view, so a route imported while the
 /// peer was at L0 is correctly deprefed when the peer later escalates
 /// (no re-stamp of Adj-RIB-In needed).
-fn rank_with_dynamic_tier<'a>(
-    candidates: &'a [Route],
-    cfg: &BestPathConfig,
-    lookup: &dyn PeerHealthLookup,
-) -> Vec<&'a Route> {
-    // Rank the restricted set with the standard comparator.
-    let mut ranked: Vec<&Route> = dynamic_tier_candidates(candidates, lookup);
-    ranked.sort_by(|a, b| BestPath::compare(a, b, cfg));
-    ranked
-}
-
-/// The candidate restriction half of [`rank_with_dynamic_tier`]:
-/// every candidate's current tier, then only the lowest non-empty
-/// tier (all candidates on the all-degraded fallback).
 fn dynamic_tier_candidates<'a>(
     candidates: &'a [Route],
     lookup: &dyn PeerHealthLookup,

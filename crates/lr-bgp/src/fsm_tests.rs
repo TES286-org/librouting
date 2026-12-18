@@ -784,11 +784,7 @@ fn as4_legacy_session_reconciles_as4_aggregator() {
         attrs.insert(PathAttribute::new(
             PathAttrFlags::new().set_optional(true).set_transitive(true),
             AttrType::Aggregator,
-            [
-                (agg_as as u16).to_be_bytes().to_vec(),
-                vec![10, 0, 0, 9],
-            ]
-            .concat(),
+            [(agg_as as u16).to_be_bytes().to_vec(), vec![10, 0, 0, 9]].concat(),
         ));
         attrs.insert(PathAttribute::new(
             PathAttrFlags::new().set_optional(true).set_transitive(true),

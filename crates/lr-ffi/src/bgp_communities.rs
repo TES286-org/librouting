@@ -951,9 +951,7 @@ mod tests {
             cap: 0,
         };
         // Zero triples: the empty attribute body.
-        let rc = unsafe {
-            lr_bgp_large_community_encode_set(std::ptr::null(), 0, &raw mut out)
-        };
+        let rc = unsafe { lr_bgp_large_community_encode_set(std::ptr::null(), 0, &raw mut out) };
         assert_eq!(rc, 0);
         assert_eq!(unsafe { bytes_to_vec(&mut out) }, Vec::<u8>::new());
 

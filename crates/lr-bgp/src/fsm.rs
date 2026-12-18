@@ -2516,7 +2516,10 @@ impl BgpPeer {
         // Widen a 2-octet AGGREGATOR (the only spelling an OLD
         // speaker sends) to the canonical four-octet body.
         if let Some(agg) = normalized.aggregator() {
-            if normalized.get(AttrType::Aggregator).is_some_and(|a| a.value.len() == 6) {
+            if normalized
+                .get(AttrType::Aggregator)
+                .is_some_and(|a| a.value.len() == 6)
+            {
                 normalized.insert(PathAttribute::new(
                     PathAttrFlags::new().set_optional(true).set_transitive(true),
                     AttrType::Aggregator,

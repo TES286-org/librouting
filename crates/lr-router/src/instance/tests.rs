@@ -2546,9 +2546,9 @@ fn selection_hooks_run_in_reselect() {
         .unwrap();
 
     let pairs = Arc::new(AtomicU64::new(0));
-    a.hooks_mut()
-        .selection
-        .push(Box::new(Counting { pairs: Arc::clone(&pairs) }));
+    a.hooks_mut().selection.push(Box::new(Counting {
+        pairs: Arc::clone(&pairs),
+    }));
 
     establish(&mut a, a_b, &mut b, b_s);
     establish(&mut a, a_c, &mut c, c_s);
@@ -8139,35 +8139,33 @@ fn ph_bgp_route(prefix: [u8; 4], plen: u8, peer: u64) -> Route {
 
 /// Dynamic tiering deprefs a candidate whose peer escalated AFTER the
 /// route was imported — the route has no stamped tier attribute, but
-/// the live lookup returns L2 for its peer, so `rank_with_dynamic_tier`
-/// excludes it when an L0 candidate exists.
+/// the live lookup returns L2 for its peer, so the restriction half
+/// of the reselect ranking excludes it when an L0 candidate exists.
 #[test]
 fn dynamic_tier_excludes_degraded_peer_even_without_stamped_attr() {
     let r1 = ph_bgp_route([203, 0, 113, 0], 24, 1); // peer 1 — now at L2
     let r2 = ph_bgp_route([203, 0, 113, 0], 24, 2); // peer 2 — L0
     let candidates = vec![r1.clone(), r2.clone()];
-    let cfg = BestPathConfig::default();
     let mut mock = MockPeerHealth::default();
     mock.tiers.insert((1, NlriFamily::IPV4_UNICAST), 2);
-    let ranked = rank_with_dynamic_tier(&candidates, &cfg, &mock);
+    let ranked = dynamic_tier_candidates(&candidates, &mock);
     // Only the L0 candidate (peer 2) survives the tier filter.
     assert_eq!(ranked.len(), 1);
     assert_eq!(ranked[0].origin.peer, 2);
 }
 
-/// When every candidate is degraded, `rank_with_dynamic_tier` falls
-/// back to all candidates (issue #99: "Fall back to all candidates if
-/// every path is degraded").
+/// When every candidate is degraded, the restriction falls back to
+/// all candidates (issue #99: "Fall back to all candidates if every
+/// path is degraded").
 #[test]
 fn dynamic_tier_falls_back_when_all_degraded() {
     let r1 = ph_bgp_route([203, 0, 113, 0], 24, 1);
     let r2 = ph_bgp_route([203, 0, 113, 0], 24, 2);
     let candidates = vec![r1, r2];
-    let cfg = BestPathConfig::default();
     let mut mock = MockPeerHealth::default();
     mock.tiers.insert((1, NlriFamily::IPV4_UNICAST), 2);
     mock.tiers.insert((2, NlriFamily::IPV4_UNICAST), 3);
-    let ranked = rank_with_dynamic_tier(&candidates, &cfg, &mock);
+    let ranked = dynamic_tier_candidates(&candidates, &mock);
     assert_eq!(ranked.len(), 2, "all candidates kept in the fallback");
 }
 
