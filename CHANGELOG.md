@@ -17,6 +17,30 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — a multi-protocol daemon's SIGHUP applies the BGP engine's
+daemon-level surfaces (issue #101)
+
+The multi-protocol supervisor's daemon-wide reload passed the handles
+it owned to the shared `reload_config` and passed `None` for every
+surface the embedded BGP engine owns, so a SIGHUP after editing
+`[damping]`, `[[roa]]`, `[[bgp.roa_source]]`, `[bgp.rpki]` or
+`[bgp.peer_health]` silently did nothing (a fresh config that enabled
+peer-health additionally drew a wrong "not running" restart line on
+every reload). The engine's reload closure now applies the same
+re-syncs the standalone BGP daemon gets from `reload_config`'s
+arguments — the damping toggle and re-tune, the inline ROA layer, the
+loader-thread re-points and the RTR client re-point — through three
+extracted helpers (`resync_damping_reload`, `resync_roa_reload`,
+`resync_peer_health_reload`) that both call shapes share, so the
+standalone and embedded surfaces cannot drift. The inline-ROA report
+line also became a before/after diff of the merged table: a
+steady-state reload over an unedited `[[roa]]` block stays quiet
+instead of printing the applied-table line on every SIGHUP. The
+`multi_protocol_reload.sh` lab pins the operator-visible outcome end
+to end (the re-tune and the ROA edit apply and report; a steady-state
+SIGHUP stays quiet), and the reload table in `docs/lr-daemon.md`
+gains the multi-protocol notes.
+
 ### Fixed — the LDP daemon's SIGHUP reports the keys it does not
 apply (issue #101)
 
