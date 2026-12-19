@@ -17,14 +17,14 @@
 //! (auto-allocate), and a non-default `ldp_port` all land in the
 //! `DaemonConfig` the daemon would run with.
 //!
-//! The full SIGHUP → pump → engine path is exercised by the unit
-//! tests' `reload_ldp_binds_*` cases (which call the same closure
-//! body the daemon's reload closure calls, with real TOML config
-//! files), so an end-to-end spawn + SIGHUP test would only
-//! duplicate coverage and require root for the LDP UDP multicast
-//! join. The daemon_ospf_rxmt.rs pattern (CLI + `config check`
-//! without spawning the daemon) is the right level for this test
-//! file.
+//! The bind diff and the restart-required reporting are the pure
+//! half, covered by the unit tests' `reload_ldp_binds_*` cases. The
+//! wiring half — the daemon snapshots the startup file's LDP
+//! surface and the reload closure reports the groups that moved —
+//! needs the real daemon, so `sighup_reports_restart_required_keys`
+//! spawns `lr-daemon --protocol ldp` on an unprivileged port (the
+//! default 646 is privileged) with loopback discovery, edits the
+//! config file and drives two SIGHUPs through the running process.
 
 #![cfg(unix)]
 
@@ -331,4 +331,181 @@ fn config_check_rejects_label_out_of_range() {
         "config check must exit non-zero for label < 16: {combined}"
     );
     let _ = std::fs::remove_file(&path);
+}
+
+// ---------------------------------------------------------------------------
+// The running daemon: SIGHUP reload reporting
+// ---------------------------------------------------------------------------
+
+use std::process::Child;
+use std::thread;
+use std::time::{Duration, Instant};
+
+extern "C" {
+    fn kill(pid: i32, sig: i32) -> i32;
+}
+
+const SIGHUP: i32 = 1;
+const SIGTERM: i32 = 15;
+
+/// A spawned `--protocol ldp` daemon with its log captured to a file.
+/// The port rides the config file (an unprivileged one — the RFC
+/// 5036 §3.10.1 default 646 needs root), and discovery runs on
+/// loopback so no adjacency forms: the test exercises the reload
+/// report, not the session plane.
+struct LdpDaemon {
+    child: Child,
+    log: std::path::PathBuf,
+}
+
+impl LdpDaemon {
+    fn spawn(args: &[&str], tag: &str) -> Self {
+        static LOG_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let seq = LOG_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let log = std::env::temp_dir().join(format!(
+            "lr-daemon-ldp-hup-{tag}-{}-{seq}.log",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&log);
+        let log_file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log)
+            .expect("create log file");
+        let child = Command::new(BIN)
+            .args(args)
+            .stdout(Stdio::from(log_file.try_clone().expect("clone stdout")))
+            .stderr(Stdio::from(log_file))
+            .spawn()
+            .expect("spawn lr-daemon");
+        Self { child, log }
+    }
+
+    fn signal(&self, sig: i32) {
+        let rc = unsafe { kill(self.child.id() as i32, sig) };
+        assert_eq!(rc, 0, "kill({sig}) failed");
+    }
+
+    fn wait_exit(&mut self) -> (bool, String) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            match self.child.try_wait() {
+                Ok(Some(status)) => {
+                    let text = std::fs::read_to_string(&self.log).unwrap_or_default();
+                    return (status.success(), text);
+                }
+                Ok(None) => {
+                    if Instant::now() >= deadline {
+                        let _ = self.child.kill();
+                        let _ = self.child.wait();
+                        let text = std::fs::read_to_string(&self.log).unwrap_or_default();
+                        return (false, text);
+                    }
+                    thread::sleep(Duration::from_millis(100));
+                }
+                Err(_) => {
+                    let text = std::fs::read_to_string(&self.log).unwrap_or_default();
+                    return (false, text);
+                }
+            }
+        }
+    }
+}
+
+impl Drop for LdpDaemon {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        if !std::thread::panicking() {
+            let _ = std::fs::remove_file(&self.log);
+        }
+    }
+}
+
+/// Read the daemon log until every needle appears (or 15 s pass).
+fn wait_log_all(path: &std::path::Path, needles: &[&str]) -> String {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let mut text = String::new();
+    while Instant::now() < deadline {
+        text = std::fs::read_to_string(path).unwrap_or_default();
+        if needles.iter().all(|n| text.contains(n)) {
+            return text;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    panic!("log never contained all of {needles:?}; last: {text}");
+}
+
+/// One unprivileged LDP port, folded from the PID so parallel test
+/// processes cannot collide (the daemon binds it for both UDP
+/// discovery and TCP sessions).
+fn unique_ldp_port() -> u16 {
+    let pid = std::process::id();
+    20_000 + (pid % 8_000) as u16
+}
+
+/// The running daemon reports the keys its reload does not apply: a
+/// SIGHUP over an unedited file stays quiet (the startup snapshot
+/// matches the fresh parse), and a SIGHUP after a `keepalive_time`
+/// edit answers with the restart-required line while the bind table
+/// still reloads.
+#[test]
+fn sighup_reports_restart_required_keys() {
+    let dir = std::env::temp_dir().join(format!("lr-daemon-ldp-hup-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let conf = dir.join("daemon.lr");
+    let socket = dir.join("daemon.api");
+    let port = unique_ldp_port();
+    let body = |keepalive: u16| {
+        format!(
+            "protocol \"ldp\";\n\
+             bgp {{\n    router_id \"192.0.2.254\";\n}}\n\
+             ldp {{\n    port {port};\n    keepalive_time {keepalive};\n    \
+             interface \"lo\" {{\n    }}\n    \
+             bind \"10.0.0.0/24\" {{\n        label 100;\n    }}\n}}\n"
+        )
+    };
+    std::fs::write(&conf, body(15)).expect("write config");
+
+    let mut d = LdpDaemon::spawn(
+        &[
+            "--protocol",
+            "ldp",
+            "--config",
+            conf.to_str().unwrap(),
+            "--api-socket",
+            socket.to_str().unwrap(),
+        ],
+        "steady",
+    );
+    wait_log_all(&d.log, &["ldp main loop started"]);
+
+    // Steady state: the unedited file reloads zero bind ops and
+    // raises no restart-required line (no false positives).
+    d.signal(SIGHUP);
+    let text = wait_log_all(&d.log, &["ldp: reloaded [[ldp.bind]] (0 op(s) queued"]);
+    assert!(
+        !text.contains("require a restart"),
+        "unedited file must not raise restart-required lines: {text}"
+    );
+
+    // The operator edits a key the reload cannot apply.
+    std::fs::write(&conf, body(30)).expect("rewrite config");
+    d.signal(SIGHUP);
+    let text = wait_log_all(
+        &d.log,
+        &["ldp: keepalive / hold-time / port changes require a restart"],
+    );
+    assert!(
+        text.contains("ldp: reloaded [[ldp.bind]] (0 op(s) queued"),
+        "the bind diff still runs after the edit: {text}"
+    );
+
+    d.signal(SIGTERM);
+    let (ok, log) = d.wait_exit();
+    assert!(
+        ok,
+        "daemon must stop cleanly after the reloads; log:\n{log}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }
