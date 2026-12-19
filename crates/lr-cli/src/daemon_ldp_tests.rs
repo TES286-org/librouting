@@ -265,7 +265,7 @@ fn ldp_identity() -> LdpReloadIdentity {
 fn reload_ldp_binds_no_path_no_op() {
     let pending = Arc::new(Mutex::new(Vec::<RebindOp>::new()));
     let current = Arc::new(Mutex::new(BTreeMap::new()));
-    let lines = reload_ldp_binds(None, None, ldp_identity(), &pending, &current);
+    let lines = reload_ldp_binds(None, None, ldp_identity(), None, &pending, &current);
     // The log file reopen line is always present (best-effort).
     assert!(
         lines
@@ -300,6 +300,7 @@ fn reload_ldp_binds_missing_file_keeps_state() {
         Some("/nonexistent/ldp-config-that-does-not-exist.lr"),
         None,
         ldp_identity(),
+        None,
         &pending,
         &current,
     );
@@ -332,7 +333,14 @@ fn reload_ldp_binds_same_config_zero_ops() {
     let mut current = BTreeMap::new();
     current.insert(p([10, 0, 0, 0], 24), lbl(100));
     let current = Arc::new(Mutex::new(current));
-    let lines = reload_ldp_binds(tmp.to_str(), Some("lr"), ldp_identity(), &pending, &current);
+    let lines = reload_ldp_binds(
+        tmp.to_str(),
+        Some("lr"),
+        ldp_identity(),
+        None,
+        &pending,
+        &current,
+    );
     let _ = std::fs::remove_file(&tmp);
     assert!(
         lines
@@ -370,7 +378,7 @@ fn reload_ldp_binds_unstamped_dialect_detects() {
     let current = Arc::new(Mutex::new(current));
     // `None`: no `--config-dialect` flag, no stamp from a detected
     // startup — the reload must detect the `.lr` DSL itself.
-    let lines = reload_ldp_binds(tmp.to_str(), None, ldp_identity(), &pending, &current);
+    let lines = reload_ldp_binds(tmp.to_str(), None, ldp_identity(), None, &pending, &current);
     let _ = std::fs::remove_file(&tmp);
     assert!(
         lines
@@ -403,7 +411,14 @@ fn reload_ldp_binds_adds_new_bind() {
     let mut current = BTreeMap::new();
     current.insert(p([10, 0, 0, 0], 24), lbl(100));
     let current = Arc::new(Mutex::new(current));
-    let lines = reload_ldp_binds(tmp.to_str(), Some("lr"), ldp_identity(), &pending, &current);
+    let lines = reload_ldp_binds(
+        tmp.to_str(),
+        Some("lr"),
+        ldp_identity(),
+        None,
+        &pending,
+        &current,
+    );
     let _ = std::fs::remove_file(&tmp);
     assert!(
         lines
@@ -443,7 +458,14 @@ fn reload_ldp_binds_label_change_and_remove() {
     current.insert(p([10, 0, 0, 0], 24), lbl(100));
     current.insert(p([10, 0, 1, 0], 24), lbl(101));
     let current = Arc::new(Mutex::new(current));
-    let lines = reload_ldp_binds(tmp.to_str(), Some("lr"), ldp_identity(), &pending, &current);
+    let lines = reload_ldp_binds(
+        tmp.to_str(),
+        Some("lr"),
+        ldp_identity(),
+        None,
+        &pending,
+        &current,
+    );
     let _ = std::fs::remove_file(&tmp);
     assert!(
         lines
@@ -479,6 +501,178 @@ fn reload_ldp_binds_label_change_and_remove() {
             prefix: p([10, 0, 0, 0], 24),
             label: lbl(200)
         }
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Restart-required reporting for the keys the bind reload does not apply
+// ---------------------------------------------------------------------------
+
+/// One config body the reload can parse: an interface, a targeted peer
+/// and a bind, so the file carries every discovery-scope and bind
+/// shape the reporting diffs.
+const REPORTABLE_BODY: &str = "ldp {\n    interface lo {\n    }\n    \
+     targeted \"192.0.2.5\" {\n    }\n    bind \"10.0.0.0/24\" {\n        label 100;\n    }\n\
+     }\n";
+
+/// A SIGHUP over an unedited file reports no restart-required lines:
+/// the startup snapshot came from the same file-only parse, so the
+/// steady-state reload stays quiet (no false positives).
+#[test]
+fn reload_ldp_binds_unchanged_file_has_no_restart_lines() {
+    let tmp = std::env::temp_dir().join(format!(
+        "lr-ldp-reload-quiet-{}-{}.lr",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    std::fs::write(&tmp, REPORTABLE_BODY).expect("write tmp config");
+    let identity = ldp_identity();
+    let surface = ldp_static_surface_of_file(tmp.to_str().unwrap(), Some("lr"), &identity);
+    assert!(surface.is_some(), "startup snapshot parses the same file");
+    let pending = Arc::new(Mutex::new(Vec::<RebindOp>::new()));
+    let mut current = BTreeMap::new();
+    current.insert(p([10, 0, 0, 0], 24), lbl(100));
+    let current = Arc::new(Mutex::new(current));
+    let lines = reload_ldp_binds(
+        tmp.to_str(),
+        Some("lr"),
+        identity,
+        surface.as_ref(),
+        &pending,
+        &current,
+    );
+    let _ = std::fs::remove_file(&tmp);
+    assert!(
+        lines.iter().any(|l| l.contains("0 op(s) queued")),
+        "steady-state reload still reports the bind table: {lines:?}"
+    );
+    assert!(
+        !lines.iter().any(|l| l.contains("require a restart")),
+        "an unedited file must not raise restart-required lines: {lines:?}"
+    );
+}
+
+/// A SIGHUP whose file edits keys outside the bind table reports one
+/// line per moved group — timers, loop detection, label space and
+/// discovery scope — while the bind diff still queues its own ops.
+#[test]
+fn reload_ldp_binds_reports_restart_required_groups() {
+    let tmp = std::env::temp_dir().join(format!(
+        "lr-ldp-reload-report-{}-{}.lr",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    std::fs::write(&tmp, REPORTABLE_BODY).expect("write tmp config");
+    let identity = ldp_identity();
+    let surface = ldp_static_surface_of_file(tmp.to_str().unwrap(), Some("lr"), &identity);
+    assert!(surface.is_some(), "startup snapshot parses the same file");
+    // The operator edits the file: new keepalive, tighter loop
+    // limits, a higher label floor, the interface dropped and a
+    // different targeted peer.
+    std::fs::write(
+        &tmp,
+        "ldp {\n    keepalive_time 30s;\n    loop_hop_count_limit 20;\n    \
+         loop_path_vector_limit 20;\n    label_min 100;\n    \
+         targeted \"192.0.2.6\" {\n    }\n    \
+         bind \"10.0.0.0/24\" {\n        label 100;\n    }\n}\n",
+    )
+    .expect("rewrite tmp config");
+    let pending = Arc::new(Mutex::new(Vec::<RebindOp>::new()));
+    let mut current = BTreeMap::new();
+    current.insert(p([10, 0, 0, 0], 24), lbl(100));
+    let current = Arc::new(Mutex::new(current));
+    let lines = reload_ldp_binds(
+        tmp.to_str(),
+        Some("lr"),
+        identity,
+        surface.as_ref(),
+        &pending,
+        &current,
+    );
+    let _ = std::fs::remove_file(&tmp);
+    for needle in [
+        "keepalive / hold-time / port changes require a restart",
+        "loop-detection changes require a restart",
+        "label-space changes require a restart",
+        "discovery-scope changes require a restart",
+    ] {
+        assert!(
+            lines.iter().any(|l| l.contains(needle)),
+            "moved group reported ({needle}): {lines:?}"
+        );
+    }
+    // Groups the file left alone stay quiet.
+    assert!(
+        !lines.iter().any(|l| l.contains("graceful-restart")),
+        "unchanged graceful-restart group not reported: {lines:?}"
+    );
+    assert!(
+        !lines.iter().any(|l| l.contains("transport-address")),
+        "unchanged transport group not reported: {lines:?}"
+    );
+    // The bind table still reloads (zero ops — same bind).
+    assert!(
+        lines.iter().any(|l| l.contains("0 op(s) queued")),
+        "the bind diff still runs: {lines:?}"
+    );
+}
+
+/// A file that changes the router-id reports the speaker identity as
+/// restart-required. The `.lr` DSL carries the id on the `bgp`
+/// block's `router_id` key (the speaker-wide field every protocol
+/// reads), with an LDP discovery source so `finalize` accepts the
+/// parse.
+#[test]
+fn reload_ldp_binds_router_id_change_requires_restart() {
+    let tmp = std::env::temp_dir().join(format!(
+        "lr-ldp-reload-rid-{}-{}.lr",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    let identity = ldp_identity();
+    std::fs::write(
+        &tmp,
+        format!(
+            "protocol ldp;\nbgp {{\n    router_id {};\n}}\nldp {{\n    \
+             interface lo {{\n    }}\n}}\n",
+            identity.router_id
+        ),
+    )
+    .expect("write tmp config");
+    let surface = ldp_static_surface_of_file(tmp.to_str().unwrap(), Some("lr"), &identity);
+    assert!(surface.is_some(), "startup snapshot parses the same file");
+    // The operator edits the id in the file.
+    std::fs::write(
+        &tmp,
+        "protocol ldp;\nbgp {\n    router_id 192.0.2.99;\n}\nldp {\n    \
+         interface lo {\n    }\n}\n",
+    )
+    .expect("rewrite tmp config");
+    let pending = Arc::new(Mutex::new(Vec::<RebindOp>::new()));
+    let current = Arc::new(Mutex::new(BTreeMap::new()));
+    let lines = reload_ldp_binds(
+        tmp.to_str(),
+        Some("lr"),
+        identity,
+        surface.as_ref(),
+        &pending,
+        &current,
+    );
+    let _ = std::fs::remove_file(&tmp);
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("router-id change requires a restart")),
+        "a changed id is reported, not silently ignored: {lines:?}"
     );
 }
 

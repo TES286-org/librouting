@@ -100,7 +100,7 @@ use lr_osroute::ospf_transport::{
 };
 use lr_router::DefaultRouter;
 
-use crate::daemon_config::DaemonConfig;
+use crate::daemon_config::{DaemonConfig, LdpIfSpec, LdpTargetedSpec};
 
 /// Cap on a single event-loop sleep. LDP timers are seconds-scale, so
 /// the cap never clips a real deadline — it is the wall-clock guard
@@ -293,6 +293,12 @@ fn compute_rebind_diff(
 /// the failure surfaces in the returned `Vec<String>` so the daemon
 /// log and the API `reload` reply both carry it.
 ///
+/// The keys the bind reload does not apply are reported, not
+/// silently ignored: `static_surface` carries the startup file's own
+/// LDP surface (see [`LdpStaticSurface`]), and every group whose file
+/// value moved answers with a restart-required line — the same
+/// honesty contract the OSPF and BGP reload reports follow.
+///
 /// The closure that captures `pending_rebinds` / `current_binds`
 /// (set up in [`run_ldp_daemon`]) is a thin wrapper that delegates
 /// here so the unit tests can exercise the diff + queue + log-line
@@ -311,10 +317,172 @@ pub(crate) struct LdpReloadIdentity {
     pub(crate) local_as: u32,
 }
 
+/// The LDP configuration the bind reload does not apply: every
+/// `[ldp]` key outside the `[[ldp.bind]]` table. The daemon
+/// snapshots this surface from the startup config file — a file-only
+/// parse, so a CLI flag that set a key never enters the comparison
+/// and cannot raise a false "requires a restart" against a file that
+/// does not mention the key. Every reload diffs the fresh parse
+/// against the snapshot and reports the groups that moved, so a
+/// SIGHUP that edits one of these keys answers with a
+/// restart-required line instead of applying nothing in silence.
+///
+/// The bind table itself is absent on purpose: the reload applies
+/// it as a diff (see [`compute_rebind_diff`]), and the router-id —
+/// identity, not an `[ldp]` key — is compared separately against
+/// the running speaker identity.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct LdpStaticSurface {
+    pub(crate) keepalive_time: u16,
+    pub(crate) link_hold: u16,
+    pub(crate) targeted_hold: u16,
+    pub(crate) port: u16,
+    pub(crate) loop_detection: bool,
+    pub(crate) loop_hc_limit: u8,
+    pub(crate) loop_pv_limit: u8,
+    pub(crate) transit_allocation: bool,
+    pub(crate) label_min: u32,
+    pub(crate) label_max: u32,
+    pub(crate) graceful_restart: bool,
+    pub(crate) gr_reconnect_ms: u32,
+    pub(crate) gr_recovery_ms: u32,
+    pub(crate) transport: Option<String>,
+    pub(crate) transport_v6: Option<String>,
+    pub(crate) prefer_ipv6: bool,
+    pub(crate) install_kernel: bool,
+    pub(crate) interfaces: Vec<LdpIfSpec>,
+    pub(crate) targeted: Vec<LdpTargetedSpec>,
+}
+
+impl LdpStaticSurface {
+    fn of(cfg: &DaemonConfig) -> Self {
+        Self {
+            keepalive_time: cfg.ldp_keepalive_time,
+            link_hold: cfg.ldp_link_hold,
+            targeted_hold: cfg.ldp_targeted_hold,
+            port: cfg.ldp_port,
+            loop_detection: cfg.ldp_loop_detection,
+            loop_hc_limit: cfg.ldp_loop_hc_limit,
+            loop_pv_limit: cfg.ldp_loop_pv_limit,
+            transit_allocation: cfg.ldp_transit_allocation,
+            label_min: cfg.ldp_label_min,
+            label_max: cfg.ldp_label_max,
+            graceful_restart: cfg.ldp_graceful_restart,
+            gr_reconnect_ms: cfg.ldp_gr_reconnect_ms,
+            gr_recovery_ms: cfg.ldp_gr_recovery_ms,
+            transport: cfg.ldp_transport.clone(),
+            transport_v6: cfg.ldp_transport_v6.clone(),
+            prefer_ipv6: cfg.ldp_prefer_ipv6,
+            install_kernel: cfg.ldp_install_kernel,
+            interfaces: cfg.ldp_interfaces.clone(),
+            targeted: cfg.ldp_targeted.clone(),
+        }
+    }
+}
+
+/// Snapshot the startup file's LDP surface: parse the config file
+/// the daemon booted from into a defaults-only config seeded with
+/// the running identity (the same parse shape [`reload_ldp_binds`]
+/// uses), then read the static surface off it. `None` — reporting
+/// disabled — when the daemon carries no file or the re-parse fails
+/// (the file parsed at startup through the same loader, so a
+/// failure here is an I/O race, not a config problem; the binds
+/// reload keeps working and merely skips the restart-required
+/// lines).
+fn ldp_static_surface_of_file(
+    path: &str,
+    dialect: Option<&str>,
+    identity: &LdpReloadIdentity,
+) -> Option<LdpStaticSurface> {
+    let forced = match dialect {
+        Some(name) => match crate::compat::Dialect::from_flag(name) {
+            Ok(d) => Some(d),
+            Err(_) => return None,
+        },
+        None => None,
+    };
+    let mut fresh = DaemonConfig::with_defaults();
+    fresh.protocol = identity.protocol.clone();
+    fresh.protocol_explicit = true;
+    fresh.router_id = identity.router_id.clone();
+    fresh.local_as = identity.local_as;
+    crate::daemon_config::load_config_file(
+        path,
+        forced,
+        &mut fresh,
+        crate::compat::TomlLoad::Reject,
+    )
+    .ok()?;
+    Some(LdpStaticSurface::of(&fresh))
+}
+
+/// Restart-required lines for the LDP groups the bind reload does
+/// not apply, one line per moved group. The phrasing follows the
+/// OSPF daemon's reload report ("router-id change requires a
+/// restart"): the line names the operator's edit and the remedy.
+fn ldp_static_surface_lines(fresh: &LdpStaticSurface, base: &LdpStaticSurface) -> Vec<String> {
+    let mut out = Vec::new();
+    if fresh.keepalive_time != base.keepalive_time
+        || fresh.link_hold != base.link_hold
+        || fresh.targeted_hold != base.targeted_hold
+        || fresh.port != base.port
+    {
+        out.push("ldp: keepalive / hold-time / port changes require a restart".into());
+    }
+    if fresh.loop_detection != base.loop_detection
+        || fresh.loop_hc_limit != base.loop_hc_limit
+        || fresh.loop_pv_limit != base.loop_pv_limit
+    {
+        out.push(
+            "ldp: loop-detection changes require a restart \
+             (detection, hop-count limit, path-vector limit)"
+                .into(),
+        );
+    }
+    if fresh.transit_allocation != base.transit_allocation
+        || fresh.label_min != base.label_min
+        || fresh.label_max != base.label_max
+    {
+        out.push(
+            "ldp: label-space changes require a restart \
+             (label range, transit allocation)"
+                .into(),
+        );
+    }
+    if fresh.graceful_restart != base.graceful_restart
+        || fresh.gr_reconnect_ms != base.gr_reconnect_ms
+        || fresh.gr_recovery_ms != base.gr_recovery_ms
+    {
+        out.push("ldp: graceful-restart changes require a restart".into());
+    }
+    if fresh.transport != base.transport
+        || fresh.transport_v6 != base.transport_v6
+        || fresh.prefer_ipv6 != base.prefer_ipv6
+    {
+        out.push(
+            "ldp: transport-address changes require a restart \
+             (transport, transport_v6, prefer_ipv6)"
+                .into(),
+        );
+    }
+    if fresh.install_kernel != base.install_kernel {
+        out.push("ldp: install_kernel change requires a restart (the kernel MPLS mirror)".into());
+    }
+    if fresh.interfaces != base.interfaces || fresh.targeted != base.targeted {
+        out.push(
+            "ldp: discovery-scope changes require a restart \
+             (interfaces, targeted peers)"
+                .into(),
+        );
+    }
+    out
+}
+
 fn reload_ldp_binds(
     path: Option<&str>,
     dialect: Option<&str>,
     identity: LdpReloadIdentity,
+    static_surface: Option<&LdpStaticSurface>,
     pending_rebinds: &Arc<Mutex<Vec<RebindOp>>>,
     current_binds: &Arc<Mutex<BTreeMap<Prefix, GenericLabel>>>,
 ) -> Vec<String> {
@@ -426,6 +594,26 @@ fn reload_ldp_binds(
         "ldp: reloaded [[ldp.bind]] ({} op(s) queued — apply on next pump iteration)",
         n_ops
     ));
+    // Restart-required reporting: the keys the bind reload does not
+    // apply must not change silently. The startup snapshot came from
+    // the same file-only parse, so a diff here means the operator
+    // edited the file between the startup and this SIGHUP — report
+    // each moved group instead of letting the SIGHUP look like it
+    // applied them.
+    if let Some(base) = static_surface {
+        let fresh_surface = LdpStaticSurface::of(&fresh);
+        lines.extend(ldp_static_surface_lines(&fresh_surface, base));
+    }
+    // The router-id is the LDP speaker identity (RFC 5036 §2.2.1): a
+    // file that changes it re-sessions every adjacency, which the
+    // reload cannot do in place. The identity seed makes an
+    // unchanged file compare equal, so this line only appears when
+    // the file itself changed the id.
+    if fresh.router_id != identity.router_id {
+        lines.push(
+            "ldp: router-id change requires a restart (the LDP speaker identity)".to_string(),
+        );
+    }
     lines
 }
 
@@ -1028,6 +1216,14 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
     // follow-up. The `[[ldp.bind]]` slice is the operator's
     // highest-frequency reload: a label change, a new FEC, or a
     // removed FEC all flow through here.
+    //
+    // Every key outside the bind table is therefore restart-required
+    // — and the reload says so instead of ignoring the edit: the
+    // daemon snapshots the file's own LDP surface at startup (see
+    // [`LdpStaticSurface`]) and each SIGHUP reports the groups whose
+    // file values moved, so an operator who edits `keepalive_time`
+    // and SIGHUPs sees "requires a restart" rather than a silent
+    // no-op.
     let pending_rebinds: Arc<Mutex<Vec<RebindOp>>> = Arc::new(Mutex::new(Vec::new()));
     let current_binds: Arc<Mutex<BTreeMap<Prefix, GenericLabel>>> =
         Arc::new(Mutex::new(binds.clone()));
@@ -1048,11 +1244,32 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
                 router_id: cfg.router_id.clone(),
                 local_as: cfg.local_as,
             };
+            // The startup file's own LDP surface (file-only — flags
+            // never enter it), captured with the same parse shape the
+            // reload uses so an unedited file compares equal and never
+            // raises a restart-required line.
+            let static_surface = match config_path.as_deref() {
+                Some(path) => {
+                    match ldp_static_surface_of_file(path, config_dialect.as_deref(), &identity) {
+                        Some(surface) => Some(surface),
+                        None => {
+                            log_warn!(
+                                Component::Ldp,
+                                "cannot snapshot the config file's LDP surface; \
+                             reloads will not report restart-required keys"
+                            );
+                            None
+                        }
+                    }
+                }
+                None => None,
+            };
             move || {
                 reload_ldp_binds(
                     config_path.as_deref(),
                     config_dialect.as_deref(),
                     identity.clone(),
+                    static_surface.as_ref(),
                     &pending_rebinds,
                     &current_binds,
                 )
