@@ -75,7 +75,9 @@ bgp {
     hold_time 90s;
 
     # Install best routes into the kernel FIB (root + Linux; the CLI
-    # flag is --install-kernel-routes).
+    # flag is --install-kernel-routes). A SIGHUP that changes it (or
+    # the export filter, or the preferred source) reports the key as
+    # requiring a restart — the mirror's lifetime is the process's.
     # install_kernel false;
 
     # RFC 8212 default eBGP route behavior for peers without an
@@ -227,6 +229,9 @@ bgp {
 # export while leaving the FIB untouched. The classic use rejects
 # static aggregates and blackhole anchors — on Linux a blackhole that
 # covers a peer's transport address makes connect() fail with EINVAL.
+# The filter is compiled once at startup; a SIGHUP that changes the
+# named filter reports as requiring a restart (the filter body itself
+# re-compiles and re-applies — see the reload table in docs/lr-daemon.md).
 # kernel {
 #     export_filter "kernel-out";
 # }
@@ -242,7 +247,8 @@ bgp {
 
 # Drop privileges to this user (name or numeric uid) after the listener
 # is bound and session auth armed. Default group: the user's login
-# group. Unix only.
+# group. Unix only. Privileges drop once at boot — a SIGHUP that
+# changes the user or group reports as requiring a restart.
 # user "lr";
 
 # Override the privilege-drop group (name or numeric gid).
@@ -252,14 +258,16 @@ bgp {
 # status / sessions / routes / reload / shutdown / help (one command per
 # line, e.g. `echo status | socat - UNIX-CONNECT:/run/lr-daemon.api`).
 # SIGTERM/SIGINT shut the daemon down gracefully; SIGHUP is equivalent
-# to `reload`.
+# to `reload`. The listener is spawned at boot — a SIGHUP that changes
+# the path reports as requiring a restart.
 # api_socket "/run/lr-daemon.api";
 
 # Prometheus /metrics HTTP endpoint. When set,
 # the daemon serves the Prometheus text exposition format on
 # `GET /metrics` (session gauges, RIB sizes, per-peer UPDATE counters,
 # filter latency histograms). Bind to a loopback address for scrape
-# security.
+# security. The listener is spawned at boot — a SIGHUP that changes
+# the address reports as requiring a restart.
 # metrics_addr "127.0.0.1:9119";
 
 # ---------------------------------------------------------------------

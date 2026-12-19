@@ -17,6 +17,28 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the daemon-owned static surfaces report as restart-required
+on every reload (issue #101)
+
+Every daemon mode spawns a fixed set of management surfaces at boot —
+the runtime API listener (`api_socket`), the metrics endpoint
+(`metrics_addr`), the kernel mirror (`install_kernel`, the export
+filter, the preferred source), the BMP sender (`bmp_target`) and the
+privilege drop (`user` / `group`) — and no engine reload re-applies
+any of them. A SIGHUP that edited one of those keys answered with
+"no network changes" while the key stayed at its startup value: the
+edit looked applied when it was not. Each daemon's reload report now
+diffs the fresh file against a snapshot of the file it booted with
+(a file-only parse, so a CLI flag that set a key never raises a false
+"requires a restart" against a file that does not mention the key —
+the same discipline the LDP static surface uses) and reports one
+restart-required line per changed group. The diff base stays the
+startup snapshot, so a SIGHUP that still carries the edit reports the
+line again — the key is still unapplied. The BGP standalone daemon,
+the multi-protocol supervisor, the Babel, OSPF v2/v3 and LDP daemons
+all carry the surface; the BMP sender rides it only where a BGP
+engine runs (it is the engine that spawns it).
+
 ### Fixed — a multi-protocol daemon's SIGHUP applies the BGP engine's
 daemon-level surfaces (issue #101)
 

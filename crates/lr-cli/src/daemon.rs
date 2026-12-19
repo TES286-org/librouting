@@ -195,6 +195,7 @@ mod daemon_ospf3;
 mod daemon_policy;
 mod daemon_roa_loader;
 mod daemon_rpki;
+mod daemon_static_surface;
 mod kernel_mirror;
 mod metrics;
 mod mrt_feed;

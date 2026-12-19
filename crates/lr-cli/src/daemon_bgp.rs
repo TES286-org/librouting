@@ -1396,6 +1396,31 @@ pub(crate) fn run_bgp_daemon(
                     let current_networks = Arc::clone(&current_networks);
                     let config_path = cfg.config_path.clone();
                     let config_dialect = cfg.config_dialect.clone();
+                    // The daemon-owned surfaces no reload re-applies
+                    // (the API socket, the metrics endpoint, the
+                    // kernel mirror, the BMP sender, the privilege
+                    // drop): the startup file's own snapshot, so a
+                    // SIGHUP that edits one of those keys answers
+                    // with a restart-required line instead of
+                    // applying nothing in silence. A flag-only key
+                    // never enters the comparison (a file-only parse
+                    // — see `daemon_static_surface`).
+                    let static_surface = cfg.config_path.as_deref().and_then(|path| {
+                        crate::daemon_static_surface::DaemonStaticSurface::of_file(
+                            path,
+                            cfg.config_dialect.as_deref(),
+                            &cfg.protocol,
+                            &cfg.router_id,
+                            cfg.local_as,
+                            true,
+                        )
+                    });
+                    // The running identity the fresh file-only parse
+                    // seeds (the same three values the snapshot parse
+                    // used, so both sides of every diff parse the file
+                    // through one shape).
+                    let fresh_identity =
+                        (cfg.protocol.clone(), cfg.router_id.clone(), cfg.local_as);
                     let roa_store = Arc::clone(&roa_store);
                     let rpki = rpki.clone();
                     let roa_layer_registry = Arc::clone(&roa_layer_registry);
@@ -1418,6 +1443,33 @@ pub(crate) fn run_bgp_daemon(
                             PeerHealthReload::Table(peer_health_table_reload.as_ref()),
                             &engines,
                         );
+                        // The daemon-owned surfaces the reload does not
+                        // re-apply (the API socket, the metrics
+                        // endpoint, the kernel mirror, the BMP sender,
+                        // the privilege drop): one restart-required
+                        // line per changed group, the same honesty
+                        // contract the protocol surfaces keep. A
+                        // steady-state reload over an unedited file
+                        // stays quiet.
+                        if let (Some(base), Some(path)) =
+                            (static_surface.as_ref(), config_path.as_deref())
+                        {
+                            if let Some(fresh_surface) =
+                                crate::daemon_static_surface::DaemonStaticSurface::of_file(
+                                    path,
+                                    config_dialect.as_deref(),
+                                    &fresh_identity.0,
+                                    &fresh_identity.1,
+                                    fresh_identity.2,
+                                    true,
+                                )
+                            {
+                                lines.extend(crate::daemon_static_surface::static_surface_lines(
+                                    &fresh_surface,
+                                    base,
+                                ));
+                            }
+                        }
                         // The BGP engine reloads the peer set per unit
                         // (add / remove / replace with an RFC 4486 §4.1
                         // Cease; policy swaps in place), and a

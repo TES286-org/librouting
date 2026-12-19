@@ -1469,6 +1469,26 @@ pub(super) fn run_ospf_daemon(
                     let engine_reload = Arc::clone(&engine_reload);
                     let config_path = cfg.config_path.clone();
                     let config_dialect = cfg.config_dialect.clone();
+                    // The daemon-owned surfaces no reload re-applies (the
+                    // API socket, the metrics endpoint, the kernel
+                    // mirror, the privilege drop): the startup file's
+                    // own snapshot, so a SIGHUP that edits one of those
+                    // keys answers with a restart-required line instead
+                    // of applying nothing in silence.
+                    let static_surface = cfg.config_path.as_deref().and_then(|path| {
+                        crate::daemon_static_surface::DaemonStaticSurface::of_file(
+                            path,
+                            cfg.config_dialect.as_deref(),
+                            &cfg.protocol,
+                            &cfg.router_id,
+                            cfg.local_as,
+                            false,
+                        )
+                    });
+                    // The running identity the fresh file-only parse
+                    // seeds (the same values the snapshot parse used).
+                    let fresh_identity =
+                        (cfg.protocol.clone(), cfg.router_id.clone(), cfg.local_as);
                     move || {
                         // The log-file reopen happens unconditionally
                         // so the operator's `logrotate` postrotate
@@ -1529,6 +1549,32 @@ pub(super) fn run_ospf_daemon(
                                 lines.append(&mut engine_lines);
                             }
                             Err(e) => lines.push(format!("ospf: {e} (keeping current config)")),
+                        }
+                        // The daemon-owned surfaces the reload does not
+                        // re-apply (the API socket, the metrics
+                        // endpoint, the kernel mirror, the privilege
+                        // drop): one restart-required line per changed
+                        // group, diffed against the startup file's own
+                        // snapshot. A steady-state reload over an
+                        // unedited file stays quiet.
+                        if let (Some(base), Some(path)) =
+                            (static_surface.as_ref(), config_path.as_deref())
+                        {
+                            if let Some(fresh_surface) =
+                                crate::daemon_static_surface::DaemonStaticSurface::of_file(
+                                    path,
+                                    config_dialect.as_deref(),
+                                    &fresh_identity.0,
+                                    &fresh_identity.1,
+                                    fresh_identity.2,
+                                    false,
+                                )
+                            {
+                                lines.extend(crate::daemon_static_surface::static_surface_lines(
+                                    &fresh_surface,
+                                    base,
+                                ));
+                            }
                         }
                         lines
                     }

@@ -1264,15 +1264,57 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
                 }
                 None => None,
             };
+            // The daemon-owned surfaces no reload re-applies (the API
+            // socket, the metrics endpoint, the kernel mirror, the
+            // privilege drop): the startup file's own snapshot, so a
+            // SIGHUP that edits one of those keys answers with a
+            // restart-required line instead of applying nothing in
+            // silence. The BMP sender is a BGP engine construct —
+            // never on an LDP daemon.
+            let daemon_surface_base = config_path.as_deref().and_then(|path| {
+                crate::daemon_static_surface::DaemonStaticSurface::of_file(
+                    path,
+                    config_dialect.as_deref(),
+                    &identity.protocol,
+                    &identity.router_id,
+                    identity.local_as,
+                    false,
+                )
+            });
             move || {
-                reload_ldp_binds(
+                let mut lines = reload_ldp_binds(
                     config_path.as_deref(),
                     config_dialect.as_deref(),
                     identity.clone(),
                     static_surface.as_ref(),
                     &pending_rebinds,
                     &current_binds,
-                )
+                );
+                // The daemon-owned surfaces the reload does not
+                // re-apply (the API socket, the metrics endpoint, the
+                // kernel mirror, the privilege drop): one
+                // restart-required line per changed group, diffed
+                // against the startup file's own snapshot (a
+                // file-only parse, so a flag that set a key never
+                // enters the comparison). A steady-state reload over
+                // an unedited file stays quiet.
+                if let (Some(base), Some(path)) =
+                    (daemon_surface_base.as_ref(), config_path.as_deref())
+                {
+                    if let Some(fresh) = crate::daemon_static_surface::DaemonStaticSurface::of_file(
+                        path,
+                        config_dialect.as_deref(),
+                        &identity.protocol,
+                        &identity.router_id,
+                        identity.local_as,
+                        false,
+                    ) {
+                        lines.extend(crate::daemon_static_surface::static_surface_lines(
+                            &fresh, base,
+                        ));
+                    }
+                }
+                lines
             }
         }),
         router: Arc::clone(&router),
