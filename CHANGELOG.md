@@ -17,6 +17,40 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — a BGP-LS session that comes up later sees the full
+topology (issue #101)
+
+The BGP-LS republish paths consumed their diff unconditionally: the
+baseline advanced even with no BGP-LS session Established, and
+nothing ever dumped the family to a session that came up after the
+first projection cycle — the newcomer received only future deltas,
+so a controller attaching after the daemon's first cycle built its
+LSDB view from a topology missing its earlier state. The three
+republish paths (`bgpls_republish`, `bgpls_republish_end_x`,
+`bgpls_republish_epe`) now hold the baseline while no BGP-LS session
+is up (nothing can be sent, so the changes stay pending), and the
+daemon's BGP-LS driver watches the Established BGP-LS session set
+(`DefaultRouter::bgpls_session_set_hash`): any change — the first
+session coming up, a drop, a re-establishment — clears every cached
+baseline and forces the next pass to re-send the full projection,
+the same reason an AFI/SAFI's Loc-RIB is dumped on session
+establishment.
+
+### Fixed — reload-added OSPF interfaces join the engine loop's poll
+(issue #101)
+
+The OSPF v2/v3 engine loops registered the interface transports' raw
+fds once at startup; an interface added by a reload (the
+interface-set reload unit) never joined the mio poll, so its packets
+woke the pump only at the 50 ms timeout ceiling — the async-I/O
+conversion left exactly this shape half-done. The daemon now holds a
+registration handle on the running loop: a reload that adds an
+interface registers the new transport's fd (immediate wakeups, the
+same registration the startup fds get), and a removal deregisters
+before the transport closes the fd — the same shape the Babel engine
+already used. Off the mio loop the pump's own sweep still services
+new interfaces at the ceiling, as before.
+
 ### Fixed — the LDP session protocol discipline (RFC 5036) (issue #101)
 
 Five gaps where the LDP engine's session behavior diverged from the

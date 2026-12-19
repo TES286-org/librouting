@@ -158,7 +158,7 @@ flag's parser is only the fallback for an unparseable argument.
 | `--allowas-any` | `[bgp] allow_local_as` | 0 | Sets `u32::MAX` |
 | `--soft-reconfig-inbound` | `[bgp] soft_reconfig_inbound` | off | Retains pre-policy Adj-RIB-In |
 | `--no-soft-reconfig-inbound` | `[bgp] soft_reconfig_inbound` | off | |
-| `--max-prefixes N` | `[bgp] max_prefixes` | none | 0 = no limit |
+| `--max-prefixes N` | `[bgp] max_prefixes` | none | 0 rejected: ≥ 1; omit for no limit |
 | `--max-prefix-action A` | `[bgp] max_prefix_action` | `warn` | `warn`, `teardown`, `restart` |
 | `--max-prefix-threshold P` | `[bgp] max_prefix_threshold` | 75 | Percent |
 | `--max-prefix-restart-time S` | `[bgp] max_prefix_restart_time` / `[[peer]] max_prefix_restart_time` | 0 | Cooldown (seconds) before re-establishing after a `restart` action. When 0, `restart` behaves as an alias for `teardown` (no cooldown). |
@@ -488,7 +488,7 @@ warning, not a value.
 | `mp_families` | array | — | Four family names |
 | `extended_next_hop` | bool | false | |
 | `gtsm` | int/bool | off | `true`/`1`/`yes` = one hop |
-| `max_prefixes` | int | none | 0 = no limit |
+| `max_prefixes` | int | none | 0 rejected: ≥ 1; omit for no limit |
 | `max_prefix_action` | enum | `warn` | |
 | `max_prefix_threshold` | int | 75 | Percent |
 | `bfd` | bool | false | |

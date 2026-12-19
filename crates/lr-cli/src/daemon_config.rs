@@ -679,8 +679,11 @@ pub(crate) struct FilterSpec {
     /// the DSL's own string literals (`if proto == \"bgp\"`) reach
     /// the lexer intact.
     pub body: Option<String>,
-    /// Optional human-readable description shown by `lr-daemon
-    /// --config-dump` for operator sanity. Ignored at compile time.
+    /// Optional human-readable description, accepted for migration
+    /// compatibility (FRR route-map descriptions). Not surfaced by any
+    /// command today, and a filter carrying one blocks `config to-dsl`
+    /// (the DSL filter block has no description key) — see
+    /// `config_dsl/emit.rs`.
     pub description: Option<String>,
 }
 
