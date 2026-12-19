@@ -2210,7 +2210,7 @@ mod damping_reload_toggle_tests {
             None,
             &[],
             Some(&damping_state),
-            None,
+            PeerHealthReload::Table(None),
             &[],
         );
         // The reload reports the enable.
@@ -2262,7 +2262,7 @@ mod damping_reload_toggle_tests {
             None,
             &[],
             Some(&damping_state),
-            None,
+            PeerHealthReload::Table(None),
             &[],
         );
         assert!(
@@ -2326,7 +2326,7 @@ mod damping_reload_toggle_tests {
             None,
             &[],
             Some(&damping_state),
-            Some(&table),
+            PeerHealthReload::Table(Some(&table)),
             &[],
         );
         assert!(
@@ -2406,7 +2406,7 @@ mod damping_reload_toggle_tests {
             None,
             &[],
             Some(&damping_state),
-            None,
+            PeerHealthReload::Table(None),
             &[],
         );
         assert!(
@@ -2444,7 +2444,7 @@ mod damping_reload_toggle_tests {
             None,
             &[],
             Some(&damping_state),
-            None,
+            PeerHealthReload::Table(None),
             &[],
         );
         assert!(
@@ -2520,7 +2520,7 @@ mod damping_reload_toggle_tests {
             None,
             &[],
             Some(&damping_state),
-            None,
+            PeerHealthReload::Table(None),
             &[],
         );
         assert!(
@@ -2562,7 +2562,7 @@ mod damping_reload_toggle_tests {
             None,
             &[],
             Some(&damping_state),
-            None,
+            PeerHealthReload::Table(None),
             &[],
         );
         assert!(
@@ -2600,7 +2600,7 @@ mod damping_reload_toggle_tests {
             None,
             &[],
             Some(&damping_state),
-            None,
+            PeerHealthReload::Table(None),
             &[],
         );
         assert!(damping_state.lock().unwrap().is_some());
@@ -2616,7 +2616,7 @@ mod damping_reload_toggle_tests {
             None,
             &[],
             Some(&damping_state),
-            None,
+            PeerHealthReload::Table(None),
             &[],
         );
         assert!(damping_state.lock().unwrap().is_none());
@@ -2716,7 +2716,7 @@ mod damping_reload_toggle_tests {
             None,
             &[],
             Some(&damping_state),
-            None,
+            PeerHealthReload::Table(None),
             &[],
         );
 
@@ -2745,7 +2745,7 @@ mod damping_reload_toggle_tests {
             None,
             &[],
             Some(&damping_state),
-            None,
+            PeerHealthReload::Table(None),
             &[],
         );
         // The fresh FoM table is empty — the prefix is no longer
@@ -3992,6 +3992,213 @@ mod babel_interval_tests {
         assert_eq!(
             babel_update_interval_ms(u32::MAX, None),
             3 * u64::from(u32::MAX)
+        );
+    }
+}
+
+/// The daemon-level reload re-syncs the embedded BGP engine owns on
+/// a multi-protocol daemon — the damping controller, the ROA surface
+/// and the peer-health table (`resync_damping_reload`,
+/// `resync_roa_reload`, `resync_peer_health_reload`). The engine's
+/// reload closure calls these with the handles the standalone daemon
+/// passes to `reload_config` as arguments; these tests pin the
+/// helpers' contracts directly so the two call shapes cannot drift.
+#[cfg(test)]
+mod engine_daemon_level_resync_tests {
+    use super::*;
+    use std::sync::{Arc, Mutex, RwLock};
+
+    fn write_config(path: &std::path::Path, roa_blocks: bool, damping_enabled: bool) {
+        let roa = if roa_blocks {
+            "roa {\n    prefix \"203.0.113.0/24\";\n    asn 64512;\n}\n"
+        } else {
+            ""
+        };
+        let contents = format!(
+            "bgp {{\n    local_as 64512;\n    peer_as 64513;\n    router_id \"10.0.0.1\";\n}}\n\
+             {roa}damping {{\n    enabled {damping_enabled};\n}}\n"
+        );
+        std::fs::write(path, contents).expect("write temp config");
+    }
+
+    fn temp_config_path(tag: &str) -> std::path::PathBuf {
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        std::env::temp_dir().join(format!(
+            "lr-daemon-resync-{tag}-{}-{n}.lr",
+            std::process::id()
+        ))
+    }
+
+    fn load(path: &std::path::Path) -> DaemonConfig {
+        let mut cfg = DaemonConfig::with_defaults();
+        crate::daemon_config::load_config_file(
+            path.to_str().unwrap(),
+            None,
+            &mut cfg,
+            crate::compat::TomlLoad::Reject,
+        )
+        .expect("load config");
+        cfg.finalize().expect("finalize config");
+        cfg
+    }
+
+    /// The ROA re-sync replaces the inline layer without clobbering
+    /// a loader thread's contribution: the registry's union (inline +
+    /// every source) is what lands in the store, so an edited
+    /// `roa { … }` block on a multi-protocol daemon reaches the
+    /// import filters with the loader entries intact — the supervisor
+    /// previously skipped the re-sync entirely (its `reload_config`
+    /// call passes `None` for the handles), so the edit was silent.
+    #[test]
+    fn roa_resync_replaces_inline_and_keeps_loader_layers() {
+        let cfg_path = temp_config_path("roa");
+        write_config(&cfg_path, true, false);
+        let fresh = load(&cfg_path);
+        let _ = std::fs::remove_file(&cfg_path);
+
+        let store = Arc::new(lr_bgp::RoaStore::new());
+        let registry = Arc::new(Mutex::new(crate::daemon_roa_loader::RoaLayerRegistry::new()));
+        // One loader source contributes an entry the inline block
+        // does not name.
+        let loader_entry: lr_bgp::RoaEntry = lr_bgp::RoaEntry::exact(
+            "198.51.100.0/24".parse().unwrap(),
+            lr_core::addr::Asn(64512),
+        );
+        registry
+            .lock()
+            .unwrap()
+            .replace("file:/roas.json".into(), vec![loader_entry], &store);
+        assert_eq!(store.len(), 1, "the loader layer is live");
+
+        let lines = resync_roa_reload(&fresh, &store, Some(&registry), &[], None);
+        assert!(
+            lines.iter().any(|l| l.contains("roa table")),
+            "the re-sync reports the applied table: {lines:?}"
+        );
+        // The union: the loader's entry plus the fresh inline entry.
+        assert_eq!(store.len(), 2, "inline replaced, loader kept");
+        assert_eq!(registry.lock().unwrap().len(), 2);
+
+        // A second pass with the same config is idempotent.
+        let lines = resync_roa_reload(&fresh, &store, Some(&registry), &[], None);
+        assert_eq!(store.len(), 2);
+        assert!(
+            !lines.iter().any(|l| l.contains("roa table")),
+            "an unchanged table stays quiet: {lines:?}"
+        );
+
+        // Removing the inline block withdraws its layer only.
+        let cfg_path = temp_config_path("roa-empty");
+        write_config(&cfg_path, false, false);
+        let fresh = load(&cfg_path);
+        let _ = std::fs::remove_file(&cfg_path);
+        resync_roa_reload(&fresh, &store, Some(&registry), &[], None);
+        assert_eq!(
+            store.len(),
+            1,
+            "the loader entry survives the inline removal"
+        );
+    }
+
+    /// The peer-health re-sync flips the rollout mode on a live
+    /// table, stays quiet when the mode did not change, and reports
+    /// the restart line when no table was installed at startup.
+    #[test]
+    fn peer_health_resync_flips_quiets_and_reports() {
+        let cfg_path = temp_config_path("ph");
+        write_config(&cfg_path, false, false);
+        let mut fresh = load(&cfg_path);
+        let _ = std::fs::remove_file(&cfg_path);
+        fresh.peer_health.rollout = String::from("observe");
+
+        // No table at startup + enabled in the fresh config: the
+        // restart line (the standalone daemon and a multi-protocol
+        // daemon without BGP both report this shape).
+        let lines = resync_peer_health_reload(None, &fresh);
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("peer-health enabled in config but not running")),
+            "the restart requirement is named: {lines:?}"
+        );
+
+        // A live table flips.
+        let table = Arc::new(Mutex::new(lr_peer_health::PeerHealthTable::new(
+            lr_peer_health::PeerHealthConfig::default(),
+        )));
+        let lines = resync_peer_health_reload(Some(&table), &fresh);
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("peer-health rollout off -> observe")),
+            "the flip is reported: {lines:?}"
+        );
+        assert_eq!(
+            table.lock().unwrap().config().rollout,
+            lr_peer_health::RolloutMode::Observe
+        );
+
+        // The same mode again stays quiet.
+        let lines = resync_peer_health_reload(Some(&table), &fresh);
+        assert!(
+            lines.is_empty(),
+            "an unchanged rollout mode is not re-reported: {lines:?}"
+        );
+    }
+
+    /// The damping re-sync's standalone transitions are already
+    /// pinned by `damping_reload_toggle_tests` through
+    /// `reload_config`; what this test adds is the embedded shape:
+    /// a controller the engine owns (installed at startup), a fresh
+    /// config that re-tunes it, and the `resync_damping_reload` call
+    /// the embedded engine closure makes — the on→on arm must
+    /// re-tune the live table and preserve the FoM history, which is
+    /// exactly what a multi-protocol daemon's SIGHUP needs.
+    #[test]
+    fn damping_resync_retunes_the_engine_owned_controller() {
+        let cfg_path = temp_config_path("damp");
+        write_config(&cfg_path, false, true);
+        let mut fresh = load(&cfg_path);
+        let _ = std::fs::remove_file(&cfg_path);
+        fresh.damping.config.suppress_threshold = 4000;
+
+        let router = Arc::new(RwLock::new(lr_router::DefaultRouter::new()));
+        let damping_state: Arc<Mutex<Option<DampingController>>> = Arc::new(Mutex::new(None));
+        // Startup installed the controller with the default tuning.
+        let table = Arc::new(Mutex::new(
+            lr_damping::DampingTable::new(lr_damping::DampingConfig::default()).unwrap(),
+        ));
+        let enabled = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let decay_stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let hook = lr_policy::hooks::DampingImportHook::with_enabled(
+            Arc::clone(&table),
+            Arc::clone(&enabled),
+        );
+        router
+            .write()
+            .unwrap()
+            .hooks_mut()
+            .import
+            .push(Box::new(hook));
+        *damping_state.lock().unwrap() = Some(DampingController {
+            enabled: Arc::clone(&enabled),
+            decay_stop,
+            table: Arc::clone(&table),
+            held: Arc::new(Mutex::new(Default::default())),
+        });
+
+        let lines = resync_damping_reload(&damping_state, &fresh, &router);
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("damping re-tuned") && l.contains("FoM history preserved")),
+            "the re-tune is reported: {lines:?}"
+        );
+        assert_eq!(
+            table.lock().unwrap().config().suppress_threshold,
+            4000,
+            "the live table reads the fresh tuning"
         );
     }
 }

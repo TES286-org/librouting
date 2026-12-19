@@ -23,7 +23,7 @@ use super::{
     apply_cross_protocol_config, build_shutdown, dispatch_signals, do_privdrop,
     import_connected_routes_enabled, lr_ip, network_reload_state, originate_family_for,
     originate_next_hop, register_nexthop_oif, reload_config, spawn_api, spawn_metrics,
-    spawn_ticker, Runtime,
+    spawn_ticker, PeerHealthReload, Runtime,
 };
 use crate::daemon_config::DaemonConfig;
 use crate::{daemon_policy, signal, Component};
@@ -436,7 +436,9 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
                         None,
                         &[],
                         None,
-                        None,
+                        // `[bgp.peer_health]` is a BGP-only construct;
+                        // the Babel daemon installs no table to flip.
+                        PeerHealthReload::Table(None),
                         std::slice::from_ref(&engine_reload),
                     );
                     // The babel engine reloads the interface set per

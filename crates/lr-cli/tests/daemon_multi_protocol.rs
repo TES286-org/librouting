@@ -452,13 +452,13 @@ fn multi_protocol_list_selects_the_combination() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A multi-protocol SIGHUP that changes the `[damping]` block reports
-/// the change instead of ignoring it silently: the supervisor does not
-/// re-sync the BGP engine's damping controller, so the fresh block has
-/// no effect until a restart — the operator must see why. A reload
-/// that leaves the block alone must not carry the note.
+/// A multi-protocol SIGHUP that changes the `[damping]` block applies
+/// it: the BGP engine owns the damping controller, so its registered
+/// reload closure re-syncs the block the same way the standalone
+/// daemon's `reload_config` does. A reload that leaves the block
+/// alone must not carry a report line.
 #[test]
-fn multi_protocol_reload_reports_the_damping_restart_requirement() {
+fn multi_protocol_reload_applies_the_damping_block() {
     let tag = std::process::id();
     let dir = std::env::temp_dir().join(format!("lr-daemon-multi-damp-{tag}"));
     std::fs::create_dir_all(&dir).unwrap();
@@ -506,17 +506,21 @@ fn multi_protocol_reload_reports_the_damping_restart_requirement() {
     let steady = wait_log_all(&d.log, &["reload: note: engine reloads apply"]);
     assert!(
         !steady.contains("damping"),
-        "an unchanged [damping] block must not produce a note; log:\n{steady}"
+        "an unchanged [damping] block must not produce a line; log:\n{steady}"
     );
 
-    // Flipping damping on: the fresh block cannot take effect on the
-    // running engine, and the reload says so.
+    // Flipping damping on: the engine's reload closure installs the
+    // hook and reports the enable (the pre-fix daemon answered with a
+    // restart-required note and left the block inert).
     write_conf("damping {\n    enabled true;\n}\n");
     d.signal(SIGHUP);
-    wait_log_all(
-        &d.log,
-        &["[damping] changed but the multi-protocol daemon keeps the"],
-    );
+    wait_log_all(&d.log, &["reload: damping enabled"]);
+
+    // A kept-enabled reload that re-tunes the thresholds re-points
+    // the live table with the FoM history preserved.
+    write_conf("damping {\n    enabled true;\n    suppress_threshold 4000;\n}\n");
+    d.signal(SIGHUP);
+    wait_log_all(&d.log, &["reload: damping re-tuned (suppress=4000"]);
 
     d.signal(SIGTERM);
     let (ok, _) = d.wait_exit();
