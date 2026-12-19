@@ -65,6 +65,13 @@ pub(crate) struct BgplsDriver {
     /// changes — saves a per-tick full projection when the BGP
     /// session table is stable.
     epe_session_hash: u64,
+    /// Last seen [`DefaultRouter::bgpls_session_set_hash`] value. A
+    /// change — the first BGP-LS session coming up, a drop, a
+    /// re-establishment — clears every cached baseline and forces
+    /// the next pass to re-run every projection, so the newly
+    /// established session receives the full topology instead of
+    /// only the future deltas.
+    bgpls_session_hash: u64,
 }
 
 /// Per-area BGP-LS driver cache. `version` is the last seen
@@ -98,6 +105,7 @@ impl BgplsDriver {
             cache: HashMap::new(),
             epe_pairs: Vec::new(),
             epe_session_hash: 0,
+            bgpls_session_hash: 0,
         }
     }
 
@@ -109,9 +117,26 @@ impl BgplsDriver {
     /// polls the daemon's BGP session identity hash and runs
     /// `bgpls_republish_epe` (EPE Link NLRIs with PeerNode SID
     /// attribute) when it changes.
-    /// One projection pass: republish the diff of every tracked
-    /// area (and the EPE peer set) into the BGP-LS sessions.
     pub(crate) fn tick(&mut self, router: &mut DefaultRouter) {
+        // The BGP-LS session-set watch: a change means some session
+        // must (re)receive the full projection — a fresh session has
+        // no prior state on the wire to delta against, the same reason
+        // an AFI/SAFI's Loc-RIB is dumped on session establishment.
+        // Clear every cached baseline (the next pass's diff is the
+        // whole set) and reset the cached versions so the pass runs
+        // even though the areas' `topology_version` did not move.
+        // `u64::MAX` is the "never seen" sentinel the cache seeds
+        // with, so the per-area gate below sees a mismatch and runs.
+        let bgpls_hash = router.bgpls_session_set_hash();
+        if bgpls_hash != self.bgpls_session_hash {
+            self.bgpls_session_hash = bgpls_hash;
+            for cache in self.cache.values_mut() {
+                cache.version = u64::MAX;
+                cache.nlris.clear();
+                cache.end_x_pairs.clear();
+            }
+            self.epe_pairs.clear();
+        }
         // Snapshot the area set under the write lock we already hold.
         // An empty configured list means "every area the router holds"
         // — a router that learns areas dynamically does not need them

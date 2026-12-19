@@ -134,6 +134,21 @@ use crate::daemon_ospf::{
     GRACE_FLOOD_REPEATS, GRACE_PUMP_SLICE_MS,
 };
 
+/// The interface transport's poll-registration input: its raw fd on
+/// unix. Off unix there is no raw-fd surface (`raw_fd` exists on the
+/// linux/BSD transports only) and no loop registration to feed, so
+/// the sentinel is inert. The v2 daemon carries a twin.
+fn iface_poll_fd(iface: &Ospf3Interface) -> i32 {
+    #[cfg(target_family = "unix")]
+    let fd = iface.transport.raw_fd();
+    #[cfg(not(target_family = "unix"))]
+    let fd = {
+        let _ = iface;
+        -1
+    };
+    fd
+}
+
 /// The v3 daemon's own drop reason on the shared [`DropWarnGate`]:
 /// a packet whose RFC 5340 §A.4.3.3 checksum did not verify. The
 /// numbers live in the v2 daemon's gate namespace (0 auth, 1 hello,
@@ -1017,6 +1032,13 @@ struct Ospf3Daemon {
     /// (issue #101): the closure queues validated plans, the pump
     /// drains them — see [`Ospf3ReloadCoord`].
     reload_coord: Arc<Ospf3ReloadCoord>,
+    /// The engine loop's registration handle (unix, mio loop): a
+    /// reload-added interface registers its raw fd through it so
+    /// its packets wake the loop immediately — the registration the
+    /// startup fds get. `None` off the mio loop (non-unix, or the
+    /// poll-and-sleep fallback), where the pump's own sweep still
+    /// services new interfaces at the timeout ceiling.
+    poll_registry: Option<crate::ospf_engine_loop::PollRegistry>,
     /// Receive-boundary drop diagnostics gate: an auth failure or a
     /// Hello mismatch logs at `warn` once per peer per minute, and
     /// at debug otherwise — see [`DropWarnGate`] (shared with the
@@ -1249,6 +1271,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
         gr_topology: BTreeMap::new(),
         auth: build_ospf_v3_auth(cfg),
         reload_coord: Arc::clone(&reload_coord),
+        poll_registry: None,
         drop_warn_gate: DropWarnGate::new(),
     };
     if let Some(s) = &daemon.srv6 {
@@ -1643,10 +1666,19 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
     // registration exists there.
     #[cfg(not(target_family = "unix"))]
     let fds: Vec<i32> = Vec::new();
+    // Build the loop here, not inside `run_engine_loop`, so the
+    // daemon holds its registration handle before the first pump
+    // pass — a reload that lands inside the loop registers its
+    // new interface's fd through it.
+    let built = crate::ospf_engine_loop::build_engine_loop(&fds, &running);
+    daemon.poll_registry = built.as_ref().map(|l| l.registry_handle(fds.len()));
     {
         let mut pump_pass = |now_ms: u64| daemon.pump(&mut recv_buf, now_ms);
-        crate::ospf_engine_loop::run_engine_loop(fds, &runtime, &running, &start, &mut pump_pass);
+        crate::ospf_engine_loop::run_engine_loop(built, &runtime, &running, &start, &mut pump_pass);
     }
+    // The loop is gone — no registration survives it, and the
+    // graceful-restart flood below never reloads.
+    daemon.poll_registry = None;
     // Graceful shutdown. With graceful restart enabled (RFC 5187 §2.1,
     // inheriting RFC 3623 §2.1) the teardown is replaced: originate a
     // Grace-LSA per interface (LS type 0x000b, Link State ID = the
@@ -1887,6 +1919,27 @@ impl Ospf3Interface {
 }
 
 impl Ospf3Daemon {
+    /// Register a reload-added interface's fd with the engine loop's
+    /// poll (unix, mio loop) — the same registration the startup fds
+    /// get, so the interface's readable events wake the pump at the
+    /// packet instead of the next timeout ceiling. Off the mio loop
+    /// (non-unix, or the registration-failure fallback) the handle is
+    /// absent and this is a no-op: the pump's own sweep still
+    /// services the interface every pass.
+    fn register_reload_fd(&mut self, iface: &Ospf3Interface) {
+        if let Some(pr) = self.poll_registry.as_mut() {
+            pr.register_interface_fd(iface_poll_fd(iface));
+        }
+    }
+
+    /// Deregister a to-be-removed interface's fd — call before the
+    /// transport closes it.
+    fn deregister_reload_fd(&mut self, iface: &Ospf3Interface) {
+        if let Some(pr) = self.poll_registry.as_mut() {
+            pr.deregister_interface_fd(iface_poll_fd(iface));
+        }
+    }
+
     fn pump(&mut self, recv_buf: &mut [u8], now_ms: u64) {
         self.drain_reload_queue(now_ms);
         self.pump_inbound(recv_buf, now_ms);
@@ -2035,6 +2088,11 @@ impl Ospf3Daemon {
                             OspfNetworkType::Broadcast => "broadcast",
                         },
                     );
+                    // Register the new fd before the interface joins the
+                    // table: the mio loop's readable events then wake the
+                    // pump at this pass's packet, not the next timeout
+                    // ceiling.
+                    self.register_reload_fd(&iface);
                     self.interfaces.push(*iface);
                     touched_areas.insert(area, true);
                 }
@@ -2124,6 +2182,9 @@ impl Ospf3Daemon {
             name,
             area_label(area)
         );
+        // Drop the fd's poll registration while the transport still
+        // owns it — a deregister after the close has no fd to name.
+        self.deregister_reload_fd(&iface);
         {
             let router_arc = Arc::clone(&self.router);
             let mut router = router_arc.write().unwrap();

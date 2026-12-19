@@ -7059,6 +7059,152 @@ fn bgpls_republish_unknown_area_is_noop() {
     assert!(diff.removed.is_empty());
     assert!(diff.unchanged.is_empty());
 }
+/// A BGP-LS session that comes up later receives the full topology:
+/// with no BGP-LS session up the republish holds the baseline (the
+/// pending changes are not consumed), and once a session establishes,
+/// the next republish diffs against the held baseline and pushes the
+/// whole projection to the newcomer. This mirrors what an AFI/SAFI's
+/// Loc-RIB dump on session establishment gives a regular speaker —
+/// without it, a controller attaching after the daemon's first
+/// projection cycle only ever saw future deltas.
+#[test]
+fn bgpls_republish_late_session_gets_the_full_topology() {
+    use lr_core::nlri::NlriFamily;
+    use lr_ospf::origination::{originate_router_lsa, RouterLsaFlags, RouterLsaLink};
+
+    // ---- Daemon state with topology but no BGP-LS session yet ----
+    let mut r = DefaultRouter::new();
+    use crate::instance::{OspfAreaState, OspfAreaType};
+    use lr_ospf::lsdb::Lsdb;
+    r.ospf_areas.entry(0u32).or_insert(OspfAreaState {
+        lsdb: Lsdb::new(),
+        protocol: Protocol::Ospfv2,
+        kind: OspfAreaType::Normal,
+        topology_version: 0,
+    });
+    let router_id: u32 = 0x0a000001; // 10.0.0.1
+    let lsa = originate_router_lsa(
+        router_id,
+        RouterLsaFlags::default(),
+        &[RouterLsaLink::Transit {
+            dr_addr: 0xc0a80001, // 192.168.0.1
+            local_addr: 0xc0a80002,
+            metric: 10,
+        }],
+        None,
+    )
+    .expect("originate_router_lsa");
+    let area = r.ospf_areas.get_mut(&0u32).unwrap();
+    area.lsdb.install(lsa, 0);
+    area.topology_version += 1;
+
+    // First republish with no BGP-LS session up: empty diff, and the
+    // baseline is held (not advanced) so the projection stays pending.
+    let mut prev: Vec<lr_bgp::path::bgp_ls::BgpLsNlri> = Vec::new();
+    let diff = r.bgpls_republish(0, 64512, 0x01020304, 0, &mut prev);
+    assert!(diff.added.is_empty() && diff.removed.is_empty());
+    assert!(prev.is_empty(), "no session up → baseline held");
+
+    // ---- The BGP-LS session comes up after the first cycle ----
+    let h_no_session = r.bgpls_session_set_hash();
+    let bgp_h = r
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]))
+                .with_mp_families(vec![NlriFamily::IPV4_UNICAST, NlriFamily::BGP_LS]),
+        )
+        .unwrap();
+    r.start_session(bgp_h).unwrap();
+    let mut partner_cfg =
+        lr_bgp::PeerConfig::new(Asn(64513), Asn(64512), RouterId::from_v4([10, 9, 9, 9]));
+    partner_cfg.mp_families = vec![NlriFamily::IPV4_UNICAST, NlriFamily::BGP_LS];
+    let mut partner = lr_bgp::BgpPeer::new(partner_cfg);
+    partner.step(lr_bgp::BgpEvent::ManualStart);
+    partner.step(lr_bgp::BgpEvent::TransportOpen);
+    let partner_open = partner.drain_outgoing();
+    r.feed_input(bgp_h, &partner_open).unwrap();
+    let our_open = r.drain_output(bgp_h);
+    let _ = partner.feed_bytes(&our_open);
+    let partner_keepalive = partner.drain_outgoing();
+    r.feed_input(bgp_h, &partner_keepalive).unwrap();
+    let _our_keepalive = r.drain_output(bgp_h);
+    {
+        let SessionState::Bgp { peer, .. } = r.sessions.get(&bgp_h.0).unwrap() else {
+            panic!("expected BGP session");
+        };
+        assert!(peer.is_established(), "BGP-LS session must be Established");
+    }
+
+    // The session-set hash moved with the establishment — the daemon
+    // driver clears the baselines on that change; the held baseline
+    // alone already produces the full diff here.
+    assert!(
+        r.bgpls_session_set_hash() != h_no_session,
+        "the Established BGP-LS session set's hash moved with the establishment"
+    );
+    // Next republish: the full projection reaches the newcomer.
+    let diff = r.bgpls_republish(0, 64512, 0x01020304, 0, &mut prev);
+    assert!(
+        !diff.added.is_empty(),
+        "a session that came up after the first cycle must receive the \
+         full projection, not only future deltas"
+    );
+    let out = r.drain_output(bgp_h);
+    assert!(!out.is_empty(), "the full-set UPDATE reaches the session");
+
+    // Steady state again: no change, no UPDATE.
+    let diff = r.bgpls_republish(0, 64512, 0x01020304, 0, &mut prev);
+    assert!(diff.added.is_empty() && diff.removed.is_empty());
+    let out = r.drain_output(bgp_h);
+    assert!(out.is_empty(), "no LSDB change → no UPDATE");
+}
+
+/// `bgpls_session_set_hash` counts only the Established BGP-LS
+/// sessions: plain eBGP sessions — added, removed, churning — must
+/// not re-dump the BGP-LS topology, and a BGP-LS session that has
+/// not reached Established yet does not either (there is nothing to
+/// send to it; the establishment transition is what moves the hash).
+#[test]
+fn bgpls_session_set_hash_counts_established_bgpls_sessions_only() {
+    use lr_core::nlri::NlriFamily;
+
+    let mut r = DefaultRouter::new();
+    // A non-BGP-LS BGP session: added, started — the hash stays.
+    let plain_h = r
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]))
+                .with_mp_families(vec![NlriFamily::IPV4_UNICAST]),
+        )
+        .unwrap();
+    r.start_session(plain_h).unwrap();
+    let h0 = r.bgpls_session_set_hash();
+    let plain_h2 = r
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64514), RouterId::from_v4([10, 0, 0, 1]))
+                .with_mp_families(vec![NlriFamily::IPV4_UNICAST]),
+        )
+        .unwrap();
+    r.start_session(plain_h2).unwrap();
+    assert_eq!(
+        r.bgpls_session_set_hash(),
+        h0,
+        "plain eBGP sessions do not move the BGP-LS session-set hash"
+    );
+    // A BGP-LS-capable session, not yet Established: not counted
+    // either — the hash is the Established set, not the configured
+    // one.
+    let _bgpls_h = r
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64515), RouterId::from_v4([10, 0, 0, 1]))
+                .with_mp_families(vec![NlriFamily::BGP_LS]),
+        )
+        .unwrap();
+    r.start_session(_bgpls_h).unwrap();
+    assert_eq!(
+        r.bgpls_session_set_hash(),
+        h0,
+        "a BGP-LS session that has not reached Established is not in the set"
+    );
+}
 
 // ---------------------------------------------------------------------------
 // BGP-LS End.X projection republish driver.
@@ -7401,20 +7547,23 @@ fn bgpls_republish_epe_no_bgp_ls_session_is_noop_send() {
     let partner_keepalive = partner.drain_outgoing();
     r.feed_input(peer_h, &partner_keepalive).unwrap();
     let _our_keepalive = r.drain_output(peer_h);
-    // Republish. The projection runs (prev becomes the one-pair
-    // projection) but the diff is empty *for sending* — no BGP-LS
-    // session is up. The diff.added is empty because the BGP-LS
-    // session set is empty and the helper still tracks added pairs
-    // by NLRI bytes (the diff does not gate on the session set).
+    // Republish. No BGP-LS session is up, so nothing can be sent:
+    // the diff is empty AND the baseline is not consumed — `prev`
+    // stays where it was, so the pending projection rides the next
+    // call's diff instead of being swallowed by a baseline advance
+    // nobody could send.
     let mut prev: Vec<(
         lr_bgp::path::bgp_ls::BgpLsNlri,
         lr_bgp::path::bgp_ls_attr::BgpLsAttr,
     )> = Vec::new();
     let diff = r.bgpls_republish_epe(64512, 1, 0, &mut prev);
-    assert_eq!(
-        diff.added.len(),
-        1,
-        "one Established session → one added pair (no BGP-LS session to push to)"
+    assert!(
+        diff.added.is_empty() && diff.removed.is_empty() && diff.updated.is_empty(),
+        "no BGP-LS session up → empty diff, nothing to send"
+    );
+    assert!(
+        prev.is_empty(),
+        "no BGP-LS session up → the baseline is held, not advanced"
     );
     // The peer session's outbound buffer is empty — no BGP-LS
     // family means no EPE UPDATE.
