@@ -1800,20 +1800,17 @@ fn reload_config(
     // (on↔off transitions, decay-interval re-spawn). `None` for the
     // standalone Babel daemon (damping is a BGP-only construct — no
     // hook is installed) and for the multi-protocol supervisor (the
-    // BGP engine owns its own `DampingController` but does not
-    // surface it to the supervisor's reload closure; toggling
-    // damping on a multi-protocol daemon is a per-engine reload
-    // tracked as future work).
+    // BGP engine owns the `DampingController`; its registered reload
+    // closure applies the same re-sync itself, so the supervisor's
+    // daemon-level path must stay out of it).
     damping_state: Option<&Arc<Mutex<Option<DampingController>>>>,
-    // `Some` when the daemon installed a `PeerHealthTable` at startup
-    // (i.e. `[bgp.peer_health]` rollout != `off`). The reload re-syncs
-    // the live rollout mode to the freshly-reloaded `[bgp.peer_health]`
-    // block via `PeerHealthTable::set_rollout_mode` — session state
-    // (baselines, counters, tiers) is preserved across the transition
-    //. `None` for the Babel
-    // daemon and the multi-protocol supervisor (peer-health is a
-    // BGP-only construct owned by the BGP engine).
-    peer_health_table: Option<&Arc<Mutex<lr_peer_health::PeerHealthTable>>>,
+    // The peer-health surface for this daemon: the standalone BGP
+    // daemon passes its live table (or `None` when startup installed
+    // none), the Babel daemon `None` (`[bgp.peer_health]` is a
+    // BGP-only construct), and a multi-protocol supervisor with a BGP
+    // engine passes [`PeerHealthReload::EngineOwned`] — the engine's
+    // own reload closure re-syncs its table.
+    peer_health: PeerHealthReload<'_>,
     // Engine-level reload closures (issue #101): each receives the
     // freshly loaded, finalized configuration, validates it against
     // its live state and applies it (the BGP engine's peer-set
@@ -2093,43 +2090,158 @@ fn reload_config(
         }
     }
     *network_state.lock().unwrap() = network_reload_state(&fresh);
-    // Static ROA re-application:
-    // the fresh config's `[[roa]]` tables replace the registry's
-    // inline layer (NOT `roa_store.replace_static` directly — that
-    // would clobber the loader threads' contributions). The
-    // registry recomputes the union (inline + every loader
-    // source) and swaps the merged table into the live store
-    // atomically. The RTR cache layer is untouched (the cache
-    // does not stop talking because the operator edited a local
-    // table). The validation hooks see the new table on their
-    // next evaluation — no recompilation, no route churn.
     if let Some(store) = roa_store {
-        match daemon_policy::build_roa_table(&fresh) {
-            Ok(table) => {
-                let new_count = table.len();
-                let entries: Vec<lr_bgp::RoaEntry> = table.entries().to_vec();
-                let applied_count = if let Some(reg) = roa_layer_registry {
-                    let mut reg = reg.lock().unwrap();
-                    reg.replace_inline(entries, store);
-                    reg.len()
-                } else {
-                    // No registry (Babel daemon, BMP collector):
-                    // fall back to the direct store swap. The
-                    // inline `[[roa]]` tables are the only static
-                    // source in this mode (no loader threads).
-                    store.replace_static(entries);
-                    store.len()
-                };
-                if new_count > 0 || applied_count != store.len() {
-                    lines.push(format!(
-                        "reload: roa table: {new_count} inline entries (merged total: {applied_count})"
-                    ));
+        lines.extend(resync_roa_reload(
+            &fresh,
+            store,
+            roa_layer_registry,
+            roa_loader_handles,
+            rpki,
+        ));
+    }
+    // Static routes re-application (BIRD `protocol static` reload, FRR
+    // `ip route` re-application). The fresh config's `[[static.route]]`
+    // tables are diffed against the router's currently-installed static
+    // routes: added routes are installed, removed routes are withdrawn,
+    // identical routes are left alone. Per-route identity is the
+    // (prefix, family) key — a next-hop or metric change replaces the
+    // entry wholesale.
+    {
+        let mut r = router.write().unwrap();
+        let mut installed: Vec<lr_core::rib::RouteKey> =
+            r.static_routes().keys().cloned().collect();
+        // Diff: build the fresh set, drop entries no longer present,
+        // install entries that are new or changed.
+        let mut fresh_keys: std::collections::BTreeSet<lr_core::rib::RouteKey> =
+            std::collections::BTreeSet::new();
+        for spec in &fresh.static_routes {
+            let Some(text) = spec.prefix.as_deref() else {
+                continue;
+            };
+            let Ok(prefix) = text.parse::<Prefix>() else {
+                continue;
+            };
+            let family = match prefix.addr {
+                IpAddr::V4(_) => NlriFamily::IPV4_UNICAST,
+                IpAddr::V6(_) => NlriFamily::IPV6_UNICAST,
+            };
+            let key = lr_core::rib::RouteKey::new(prefix, family);
+            let next_hop = spec
+                .next_hop
+                .as_deref()
+                .and_then(|s| s.parse::<lr_core::addr::IpAddr>().ok());
+            let metric = spec.metric.unwrap_or(0);
+            // Compare against the currently-installed route: if the
+            // next_hop, metric or tag changed, withdraw the old one
+            // first so `install_static` replaces it cleanly.
+            let needs_reinstall = match r.static_routes().get(&key) {
+                None => true,
+                Some(existing) => {
+                    existing.next_hop != next_hop
+                        || existing.preference.metric != metric
+                        || existing.tag != spec.tag
                 }
+            };
+            if needs_reinstall {
+                if r.static_routes().contains_key(&key) {
+                    r.uninstall_static(&key);
+                    lines.push(format!("reload: static {} withdrawn (replaced)", prefix));
+                }
+                r.install_static(prefix, family, next_hop, metric, spec.tag);
+                lines.push(format!("reload: static {} installed", prefix));
             }
-            Err(e) => lines.push(format!(
-                "reload: roa table rejected ({e}) — keeping current entries"
-            )),
+            fresh_keys.insert(key);
         }
+        for key in installed.drain(..) {
+            if !fresh_keys.contains(&key) {
+                r.uninstall_static(&key);
+                lines.push(format!("reload: static {} withdrawn", key.prefix));
+            }
+        }
+    }
+    if let Some(state) = damping_state {
+        lines.extend(resync_damping_reload(state, &fresh, router));
+    }
+
+    match peer_health {
+        PeerHealthReload::Table(table) => {
+            lines.extend(resync_peer_health_reload(table, &fresh));
+        }
+        // An embedded BGP engine owns the table and re-syncs it
+        // through its engine reload closure; nothing to do here.
+        PeerHealthReload::EngineOwned => {}
+    }
+
+    if lines.is_empty() {
+        lines.push("reload: no network changes".into());
+    }
+    // The per-daemon reload-surface note lives with the CALLER (each
+    // daemon appends its own honest summary — the same function serves
+    // the BGP daemon, the Babel daemon and the multi-protocol
+    // supervisor, and their reload surfaces differ). The daemon-level
+    // sections above report their own diffs; what the caller adds is
+    // the engine-level posture.
+    lines
+}
+
+/// Re-apply the ROA and RPKI surfaces to the freshly loaded
+/// configuration, and return the reload report lines: the inline
+/// `[[roa]]` tables, the `[[bgp.roa_source]]` loader threads and the
+/// `[bgp.rpki]` RTR client. One function serves the standalone BGP
+/// daemon's [`reload_config`] call and the embedded BGP engine's
+/// reload closure (a multi-protocol supervisor), which own the same
+/// handles.
+///
+/// * The inline `[[roa]]` tables replace the registry's inline layer
+///   (NOT `roa_store.replace_static` directly — that would clobber
+///   the loader threads' contributions). The registry recomputes the
+///   union (inline + every loader source) and swaps the merged table
+///   into the live store atomically. The RTR cache layer is
+///   untouched (the cache does not stop talking because the operator
+///   edited a local table). The validation hooks see the new table on
+///   their next evaluation — no recompilation, no route churn.
+pub(crate) fn resync_roa_reload(
+    fresh: &DaemonConfig,
+    store: &Arc<lr_bgp::RoaStore>,
+    roa_layer_registry: Option<&Arc<Mutex<daemon_roa_loader::RoaLayerRegistry>>>,
+    roa_loader_handles: &[daemon_roa_loader::RoaLoaderHandle],
+    rpki: Option<&daemon_rpki::RpkiHandle>,
+) -> Vec<String> {
+    let mut lines = Vec::new();
+    // The report gate is the merged table's before/after diff (a
+    // steady-state reload over an unedited `[[roa]]` block stays
+    // quiet, the same discipline the other sections' diffs keep) —
+    // `store.len()` after the apply always equals the applied count,
+    // so a length comparison can never detect "nothing changed".
+    let before: std::collections::BTreeSet<lr_bgp::RoaEntry> =
+        store.load().entries().iter().copied().collect();
+    match daemon_policy::build_roa_table(fresh) {
+        Ok(table) => {
+            let new_count = table.len();
+            let entries: Vec<lr_bgp::RoaEntry> = table.entries().to_vec();
+            let applied_count = if let Some(reg) = roa_layer_registry {
+                let mut reg = reg.lock().unwrap();
+                reg.replace_inline(entries, store);
+                reg.len()
+            } else {
+                // No registry (Babel daemon, BMP collector):
+                // fall back to the direct store swap. The
+                // inline `[[roa]]` tables are the only static
+                // source in this mode (no loader threads).
+                store.replace_static(entries);
+                store.len()
+            };
+            let after: std::collections::BTreeSet<lr_bgp::RoaEntry> =
+                store.load().entries().iter().copied().collect();
+            if before != after {
+                lines.push(format!(
+                    "reload: roa table: {new_count} inline entries (merged total: {applied_count})"
+                ));
+            }
+        }
+        Err(e) => lines.push(format!(
+            "reload: roa table rejected ({e}) — keeping current entries"
+        )),
     }
     // Advanced ROA loader re-pointing: diff the fresh
     // `[[bgp.roa_source]]` list against the live loader threads.
@@ -2254,274 +2366,241 @@ fn reload_config(
             }
         }
     }
-    // Static routes re-application (BIRD `protocol static` reload, FRR
-    // `ip route` re-application). The fresh config's `[[static.route]]`
-    // tables are diffed against the router's currently-installed static
-    // routes: added routes are installed, removed routes are withdrawn,
-    // identical routes are left alone. Per-route identity is the
-    // (prefix, family) key — a next-hop or metric change replaces the
-    // entry wholesale.
-    {
-        let mut r = router.write().unwrap();
-        let mut installed: Vec<lr_core::rib::RouteKey> =
-            r.static_routes().keys().cloned().collect();
-        // Diff: build the fresh set, drop entries no longer present,
-        // install entries that are new or changed.
-        let mut fresh_keys: std::collections::BTreeSet<lr_core::rib::RouteKey> =
-            std::collections::BTreeSet::new();
-        for spec in &fresh.static_routes {
-            let Some(text) = spec.prefix.as_deref() else {
-                continue;
-            };
-            let Ok(prefix) = text.parse::<Prefix>() else {
-                continue;
-            };
-            let family = match prefix.addr {
-                IpAddr::V4(_) => NlriFamily::IPV4_UNICAST,
-                IpAddr::V6(_) => NlriFamily::IPV6_UNICAST,
-            };
-            let key = lr_core::rib::RouteKey::new(prefix, family);
-            let next_hop = spec
-                .next_hop
-                .as_deref()
-                .and_then(|s| s.parse::<lr_core::addr::IpAddr>().ok());
-            let metric = spec.metric.unwrap_or(0);
-            // Compare against the currently-installed route: if the
-            // next_hop, metric or tag changed, withdraw the old one
-            // first so `install_static` replaces it cleanly.
-            let needs_reinstall = match r.static_routes().get(&key) {
-                None => true,
-                Some(existing) => {
-                    existing.next_hop != next_hop
-                        || existing.preference.metric != metric
-                        || existing.tag != spec.tag
+    lines
+}
+
+/// Re-sync the live damping toggle to the freshly reloaded `[damping]`
+/// block and return the reload report lines. One function serves the
+/// standalone BGP daemon's [`reload_config`] call and the embedded BGP
+/// engine's reload closure (a multi-protocol supervisor), which own the
+/// same controller.
+///
+/// * **off -> on**: install a new hook on the router's import chain
+///   (the startup path did not install one), create a fresh FoM table
+///   and spawn a decay ticker. The FoM starts from zero — no history
+///   survives a disable->enable cycle that crosses a daemon start.
+/// * **on -> off**: flip the shared `enabled` flag to `false` so the
+///   installed hook pass-throughs on every import, signal the decay
+///   ticker to stop at its next iteration and drop the controller (so
+///   the next reload sees `None`).
+/// * **on -> on** (config change): the table re-points to the fresh
+///   tuning through `DampingTable::update_config` — the
+///   figure-of-merit history is preserved (a re-tune, not a reset) and
+///   every future computation reads the fresh parameters — and a fresh
+///   decay ticker is spawned with the reloaded `decay_interval_s` so a
+///   tuned interval takes effect immediately.
+/// * **off -> off**: no-op.
+///
+/// The lock window is the field-swap on `damping_state`; the router's
+/// I/O paths never take this mutex (they touch the hook directly
+/// through `hooks.run_import`).
+pub(crate) fn resync_damping_reload(
+    damping_state: &Arc<Mutex<Option<DampingController>>>,
+    fresh: &DaemonConfig,
+    router: &Arc<RwLock<DefaultRouter>>,
+) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut state = damping_state.lock().unwrap();
+    let was_enabled = state.is_some();
+    let is_enabled = fresh.damping.enabled;
+    match (was_enabled, is_enabled) {
+        (false, true) => {
+            // Off → on: install hook + spawn decay thread. An
+            // invalid fresh config aborts the arm and keeps
+            // damping off rather than starting a table that
+            // would misbehave — the rest of the reload (the
+            // other sections, the caller's receipt) still runs:
+            // a bad `[damping]` block must not half-apply the
+            // reload.
+            let table = match lr_damping::DampingTable::new(fresh.damping.config.clone()) {
+                Ok(t) => Some(Arc::new(Mutex::new(t))),
+                Err(e) => {
+                    lines.push(format!("reload: damping config invalid, staying off: {e}"));
+                    None
                 }
             };
-            if needs_reinstall {
-                if r.static_routes().contains_key(&key) {
-                    r.uninstall_static(&key);
-                    lines.push(format!("reload: static {} withdrawn (replaced)", prefix));
-                }
-                r.install_static(prefix, family, next_hop, metric, spec.tag);
-                lines.push(format!("reload: static {} installed", prefix));
-            }
-            fresh_keys.insert(key);
-        }
-        for key in installed.drain(..) {
-            if !fresh_keys.contains(&key) {
-                r.uninstall_static(&key);
-                lines.push(format!("reload: static {} withdrawn", key.prefix));
-            }
-        }
-    }
-    // RFC 2439 damping toggle: the daemon
-    // installs the `DampingImportHook` at startup when `[damping]
-    // enabled = true`; the hook carries a shared `enabled` flag the
-    // SIGHUP path can flip in-place. This block re-syncs the live
-    // toggle to the freshly-reloaded `[damping]` block:
-    //
-    // * **off → on**: install a new hook on the router's import
-    //   chain (the startup path did not install one), create a fresh
-    //   FoM table and spawn a decay ticker. The FoM starts from
-    //   zero — no history survives a disable→enable cycle that
-    //   crosses a daemon start.
-    // * **on → off**: flip the shared `enabled` flag to `false` so
-    //   the installed hook pass-throughs on every import, signal
-    //   the decay ticker to stop at its next iteration and drop
-    //   the controller (so the next reload sees `None`).
-    // * **on → on** (config change): the table re-points to the
-    //   fresh tuning through `DampingTable::update_config` — the
-    //   figure-of-merit history is preserved (a re-tune, not a
-    //   reset) and every future computation reads the fresh
-    //   parameters — and a fresh decay ticker is spawned with the
-    //   reloaded `decay_interval_s` so a tuned interval takes effect
-    //   immediately.
-    // * **off → off**: no-op.
-    //
-    // The lock window is the field-swap on `damping_state`; the
-    // router's I/O paths never take this mutex (they touch the hook
-    // directly through `hooks.run_import`).
-    //
-    // Skipped entirely when `damping_state` is `None` (the Babel
-    // daemon and the multi-protocol supervisor pass `None` because
-    // they do not own the BGP engine's `DampingController`).
-    if let Some(damping_state) = damping_state {
-        let mut state = damping_state.lock().unwrap();
-        let was_enabled = state.is_some();
-        let is_enabled = fresh.damping.enabled;
-        match (was_enabled, is_enabled) {
-            (false, true) => {
-                // Off → on: install hook + spawn decay thread. An
-                // invalid fresh config aborts the arm and keeps
-                // damping off rather than starting a table that
-                // would misbehave — the rest of the reload (the
-                // peer-health re-sync below, the caller's receipt)
-                // still runs: a bad `[damping]` block must not
-                // half-apply the reload.
-                let table = match lr_damping::DampingTable::new(fresh.damping.config.clone()) {
-                    Ok(t) => Some(Arc::new(Mutex::new(t))),
-                    Err(e) => {
-                        lines.push(format!("reload: damping config invalid, staying off: {e}"));
-                        None
-                    }
-                };
-                if let Some(table) = table {
-                    let enabled = Arc::new(AtomicBool::new(true));
-                    let decay_stop = Arc::new(AtomicBool::new(false));
-                    let hook = lr_policy::hooks::DampingImportHook::with_enabled(
-                        Arc::clone(&table),
-                        Arc::clone(&enabled),
-                    );
-                    let held = hook.held_routes();
-                    {
-                        let mut r = router.write().unwrap();
-                        r.hooks_mut().import.push(Box::new(hook));
-                    }
-                    spawn_damping_decay_thread(
-                        Arc::clone(&table),
-                        Arc::clone(&held),
-                        Arc::clone(&decay_stop),
-                        fresh.damping.config.decay_interval_s,
-                        Arc::clone(router),
-                    );
-                    lines.push(format!(
-                        "reload: damping enabled (suppress={}, reuse={}, decay={}s)",
-                        fresh.damping.config.suppress_threshold,
-                        fresh.damping.config.reuse_threshold,
-                        fresh.damping.config.decay_interval_s,
-                    ));
-                    *state = Some(DampingController {
-                        enabled,
-                        decay_stop,
-                        table,
-                        held,
-                    });
-                }
-            }
-            (true, false) => {
-                // On → off: pass-through the hook + stop the decay
-                // thread. The hook stays on the import chain so a
-                // later re-enable does not need to push a new one
-                // (the off→on arm above handles the case where it was
-                // never installed; this arm handles the more common
-                // disable→enable cycle that keeps the hook in
-                // place). Routes held while their prefixes were
-                // suppressed are re-imported first — with the hook
-                // passing through they are admitted, and without
-                // this they would stay lost (no peer re-announce is
-                // coming).
-                if let Some(controller) = state.take() {
-                    // Flip the hook to pass-through FIRST: re-importing
-                    // while it still gates would drop the routes right
-                    // back into the held cache.
-                    controller.enabled.store(false, Ordering::Relaxed);
-                    let held_routes: Vec<lr_core::rib::Route> = controller
-                        .held
-                        .lock()
-                        .map(|mut h| h.values_mut().flat_map(std::mem::take).collect())
-                        .unwrap_or_default();
-                    if !held_routes.is_empty() {
-                        let n = router
-                            .write()
-                            .map(|mut r| r.reimport_damped(held_routes))
-                            .unwrap_or(0);
-                        lines.push(format!(
-                            "reload: damping disabled — re-imported {n} held route(s)"
-                        ));
-                    }
-                    controller.decay_stop.store(true, Ordering::Relaxed);
-                }
-                lines.push(
-                    "reload: damping disabled (hook pass-through, decay thread stopping)".into(),
+            if let Some(table) = table {
+                let enabled = Arc::new(AtomicBool::new(true));
+                let decay_stop = Arc::new(AtomicBool::new(false));
+                let hook = lr_policy::hooks::DampingImportHook::with_enabled(
+                    Arc::clone(&table),
+                    Arc::clone(&enabled),
                 );
+                let held = hook.held_routes();
+                {
+                    let mut r = router.write().unwrap();
+                    r.hooks_mut().import.push(Box::new(hook));
+                }
+                spawn_damping_decay_thread(
+                    Arc::clone(&table),
+                    Arc::clone(&held),
+                    Arc::clone(&decay_stop),
+                    fresh.damping.config.decay_interval_s,
+                    Arc::clone(router),
+                );
+                lines.push(format!(
+                    "reload: damping enabled (suppress={}, reuse={}, decay={}s)",
+                    fresh.damping.config.suppress_threshold,
+                    fresh.damping.config.reuse_threshold,
+                    fresh.damping.config.decay_interval_s,
+                ));
+                *state = Some(DampingController {
+                    enabled,
+                    decay_stop,
+                    table,
+                    held,
+                });
             }
-            (true, true) => {
-                // On → on: the live table re-points to the fresh
-                // tuning (`update_config` keeps the figure-of-merit
-                // history — the reload is a re-tune, not a reset) and
-                // a fresh decay ticker spawns with the reloaded
-                // `decay_interval_s` so a tuned interval takes effect
-                // immediately.
-                if let Some(controller) = state.take() {
-                    let params_changed =
-                        controller.table.lock().unwrap().config() != &fresh.damping.config;
-                    if params_changed {
-                        match controller
-                            .table
-                            .lock()
-                            .unwrap()
-                            .update_config(fresh.damping.config.clone())
-                        {
-                            Ok(()) => {}
-                            Err(e) => {
-                                lines.push(format!(
-                                    "reload: damping re-tune invalid, keeping the old \
+        }
+        (true, false) => {
+            // On → off: pass-through the hook + stop the decay
+            // thread. The hook stays on the import chain so a
+            // later re-enable does not need to push a new one
+            // (the off→on arm above handles the case where it was
+            // never installed; this arm handles the more common
+            // disable→enable cycle that keeps the hook in
+            // place). Routes held while their prefixes were
+            // suppressed are re-imported first — with the hook
+            // passing through they are admitted, and without
+            // this they would stay lost (no peer re-announce is
+            // coming).
+            if let Some(controller) = state.take() {
+                // Flip the hook to pass-through FIRST: re-importing
+                // while it still gates would drop the routes right
+                // back into the held cache.
+                controller.enabled.store(false, Ordering::Relaxed);
+                let held_routes: Vec<lr_core::rib::Route> = controller
+                    .held
+                    .lock()
+                    .map(|mut h| h.values_mut().flat_map(std::mem::take).collect())
+                    .unwrap_or_default();
+                if !held_routes.is_empty() {
+                    let n = router
+                        .write()
+                        .map(|mut r| r.reimport_damped(held_routes))
+                        .unwrap_or(0);
+                    lines.push(format!(
+                        "reload: damping disabled — re-imported {n} held route(s)"
+                    ));
+                }
+                controller.decay_stop.store(true, Ordering::Relaxed);
+            }
+            lines
+                .push("reload: damping disabled (hook pass-through, decay thread stopping)".into());
+        }
+        (true, true) => {
+            // On → on: the live table re-points to the fresh
+            // tuning (`update_config` keeps the figure-of-merit
+            // history — the reload is a re-tune, not a reset) and
+            // a fresh decay ticker spawns with the reloaded
+            // `decay_interval_s` so a tuned interval takes effect
+            // immediately.
+            if let Some(controller) = state.take() {
+                let params_changed =
+                    controller.table.lock().unwrap().config() != &fresh.damping.config;
+                if params_changed {
+                    match controller
+                        .table
+                        .lock()
+                        .unwrap()
+                        .update_config(fresh.damping.config.clone())
+                    {
+                        Ok(()) => {}
+                        Err(e) => {
+                            lines.push(format!(
+                                "reload: damping re-tune invalid, keeping the old \
                                      parameters: {e}"
-                                ));
-                            }
+                            ));
                         }
-                        lines.push(format!(
-                            "reload: damping re-tuned (suppress={}, reuse={}, \
+                    }
+                    lines.push(format!(
+                        "reload: damping re-tuned (suppress={}, reuse={}, \
                              additive={}, limit={}, decay-act={}, decay-wdr={}, \
                              interval={}s; FoM history preserved)",
-                            fresh.damping.config.suppress_threshold,
-                            fresh.damping.config.reuse_threshold,
-                            fresh.damping.config.additive_incr,
-                            fresh.damping.config.upper_limit,
-                            fresh.damping.config.decay_factor_active,
-                            fresh.damping.config.decay_factor_withdrawn,
-                            fresh.damping.config.decay_interval_s,
-                        ));
-                    }
-                    // Signal the old ticker to exit at its next
-                    // iteration. A fresh ticker spawns with a new
-                    // stop flag; the FoM table and the held-route
-                    // cache persist.
-                    controller.decay_stop.store(true, Ordering::Relaxed);
-                    let new_stop = Arc::new(AtomicBool::new(false));
-                    spawn_damping_decay_thread(
-                        Arc::clone(&controller.table),
-                        Arc::clone(&controller.held),
-                        Arc::clone(&new_stop),
+                        fresh.damping.config.suppress_threshold,
+                        fresh.damping.config.reuse_threshold,
+                        fresh.damping.config.additive_incr,
+                        fresh.damping.config.upper_limit,
+                        fresh.damping.config.decay_factor_active,
+                        fresh.damping.config.decay_factor_withdrawn,
                         fresh.damping.config.decay_interval_s,
-                        Arc::clone(router),
-                    );
-                    *state = Some(DampingController {
-                        enabled: controller.enabled,
-                        decay_stop: new_stop,
-                        table: controller.table,
-                        held: controller.held,
-                    });
-                    if !params_changed {
-                        lines.push(format!(
-                            "reload: damping decay interval -> {}s",
-                            fresh.damping.config.decay_interval_s,
-                        ));
-                    }
+                    ));
+                }
+                // Signal the old ticker to exit at its next
+                // iteration. A fresh ticker spawns with a new
+                // stop flag; the FoM table and the held-route
+                // cache persist.
+                controller.decay_stop.store(true, Ordering::Relaxed);
+                let new_stop = Arc::new(AtomicBool::new(false));
+                spawn_damping_decay_thread(
+                    Arc::clone(&controller.table),
+                    Arc::clone(&controller.held),
+                    Arc::clone(&new_stop),
+                    fresh.damping.config.decay_interval_s,
+                    Arc::clone(router),
+                );
+                *state = Some(DampingController {
+                    enabled: controller.enabled,
+                    decay_stop: new_stop,
+                    table: controller.table,
+                    held: controller.held,
+                });
+                if !params_changed {
+                    lines.push(format!(
+                        "reload: damping decay interval -> {}s",
+                        fresh.damping.config.decay_interval_s,
+                    ));
                 }
             }
-            (false, false) => {
-                // No-op: damping was off and stays off.
-            }
+        }
+        (false, false) => {
+            // No-op: damping was off and stays off.
         }
     }
+    lines
+}
 
-    // Peer-health rollout-mode reload: when the
-    // daemon installed a `PeerHealthTable` at startup, a SIGHUP that
-    // changes `[bgp.peer_health] rollout` flips the live mode via
-    // `set_rollout_mode` — session state (baselines, counters, tiers,
-    // stale sets) is preserved across the transition. Window lengths,
-    // budgets, and other tuning parameters are NOT changed here
-    // (issue #99: "online parameters should remain stable during
-    // comparison windows"); a restart is required to re-tune.
-    //
-    // If the table was NOT installed at startup (rollout was `off`
-    // when the daemon started) and the fresh config enables it, the
-    // reload reports that a restart is required — installing the
-    // import hook, selection hook, and lookup on the live router
-    // mid-run is not supported (the hook chain is append-only and
-    // the lookup is set once at startup).
-    if let Some(table) = peer_health_table {
+/// Who owns the peer-health surface for one daemon-wide reload.
+pub(crate) enum PeerHealthReload<'a> {
+    /// The daemon-level path re-syncs this table in place — the
+    /// standalone BGP daemon's live table, or `None` when startup
+    /// installed none (a fresh config that then enables peer-health
+    /// reports the restart). The Babel daemon passes `None` too:
+    /// `[bgp.peer_health]` is a BGP-only construct and no hook
+    /// exists to flip.
+    Table(Option<&'a Arc<Mutex<lr_peer_health::PeerHealthTable>>>),
+    /// An embedded BGP engine owns the table and re-syncs it through
+    /// its engine reload closure (a multi-protocol supervisor with
+    /// BGP in the protocol set). The daemon-level path stays out of
+    /// it — the engine's own report names what it applied.
+    EngineOwned,
+}
+
+/// Re-sync the live peer-health rollout mode to the freshly reloaded
+/// `[bgp.peer_health]` block and return the reload report lines. One
+/// function serves the standalone BGP daemon's [`reload_config`] call
+/// and the embedded BGP engine's reload closure (a multi-protocol
+/// supervisor).
+///
+/// When the daemon installed a table at startup, a reload that changes
+/// `rollout` flips the live mode via `set_rollout_mode` — session state
+/// (baselines, counters, tiers, stale sets) is preserved across the
+/// transition. Window lengths, budgets, and other tuning parameters
+/// are NOT changed here (issue #99: "online parameters should remain
+/// stable during comparison windows"); a restart is required to
+/// re-tune.
+///
+/// When no table was installed at startup (rollout was `off` when the
+/// daemon started) and the fresh config enables it, the reload reports
+/// that a restart is required — installing the import hook, selection
+/// hook, and lookup on the live router mid-run is not supported (the
+/// hook chain is append-only and the lookup is set once at startup).
+pub(crate) fn resync_peer_health_reload(
+    table: Option<&Arc<Mutex<lr_peer_health::PeerHealthTable>>>,
+    fresh: &DaemonConfig,
+) -> Vec<String> {
+    let mut lines = Vec::new();
+    if let Some(table) = table {
         let fresh_mode = fresh.peer_health.rollout_mode();
         let mut t = table.lock().unwrap();
         let old_mode = t.config().rollout;
@@ -2538,16 +2617,6 @@ fn reload_config(
             "reload: peer-health enabled in config but not running (restart required to install the hook)".into(),
         );
     }
-
-    if lines.is_empty() {
-        lines.push("reload: no network changes".into());
-    }
-    // The per-daemon reload-surface note lives with the CALLER (each
-    // daemon appends its own honest summary — the same function serves
-    // the BGP daemon, the Babel daemon and the multi-protocol
-    // supervisor, and their reload surfaces differ). The daemon-level
-    // sections above report their own diffs; what the caller adds is
-    // the engine-level posture.
     lines
 }
 

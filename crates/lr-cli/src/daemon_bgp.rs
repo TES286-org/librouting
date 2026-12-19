@@ -30,10 +30,11 @@ use std::collections::HashMap;
 use super::{
     apply_cross_protocol_config, bind_tcp_reuse, build_shutdown, dispatch_signals, do_privdrop,
     import_connected_routes_enabled, network_reload_state, originate_family_for,
-    originate_next_hop, parse_labeled_network, reload_config, resolve, sleep_interruptible_peer,
-    spawn_api, spawn_bmp_sender, spawn_damping_decay_thread, spawn_metrics, spawn_ticker,
-    to_std_ip, transport_ip, wait_for_shutdown, BgplsDriver, DampingController, EngineReloadFn,
-    Runtime,
+    originate_next_hop, parse_labeled_network, reload_config, resolve, resync_damping_reload,
+    resync_peer_health_reload, resync_roa_reload, sleep_interruptible_peer, spawn_api,
+    spawn_bmp_sender, spawn_damping_decay_thread, spawn_metrics, spawn_ticker, to_std_ip,
+    transport_ip, wait_for_shutdown, BgplsDriver, DampingController, EngineReloadFn,
+    PeerHealthReload, Runtime,
 };
 use crate::daemon_bfd::BfdFlags;
 use crate::daemon_config::{DaemonConfig, PeerSpec};
@@ -1363,6 +1364,13 @@ pub(crate) fn run_bgp_daemon(
             }
         );
     }
+    // Captures for the engine's embedded reload closure below: the
+    // router and the peer-health table move into the standalone
+    // Runtime's fields here, so the clones must happen before the
+    // move (the embedded closure applies the same daemon-level
+    // re-syncs the standalone daemon passes to `reload_config`).
+    let engine_router = Arc::clone(&router);
+    let engine_peer_health = peer_health_table.clone();
     let runtime = match &host {
         Some(h) => {
             // Embedded (multi-protocol supervisor): hand the D12.4
@@ -1407,7 +1415,7 @@ pub(crate) fn run_bgp_daemon(
                             Some(&roa_layer_registry),
                             &roa_loader_handles,
                             Some(&damping_state),
-                            peer_health_table_reload.as_ref(),
+                            PeerHealthReload::Table(peer_health_table_reload.as_ref()),
                             &engines,
                         );
                         // The BGP engine reloads the peer set per unit
@@ -1701,29 +1709,48 @@ pub(crate) fn run_bgp_daemon(
                 next_collision_group: std::sync::atomic::AtomicU64::new(cfg.peers.len() as u64),
             });
         let ctx = Arc::clone(&reload_ctx);
-        // What the engine actually runs damping with. The standalone
-        // daemon re-syncs damping through `reload_config`'s
-        // `damping_state`; the embedded engine does not surface its
-        // controller to the supervisor, so an embedded reload reports
-        // the change it cannot apply instead of staying silent (the
-        // operator sees why the fresh `[damping]` block has no effect
-        // until a restart).
-        let damping_at_start = Arc::new(Mutex::new(cfg.damping.clone()));
-        let embedded_reload_note = embedded;
+        // Embedded, this engine owns the daemon-level surfaces the
+        // standalone daemon passes to `reload_config` as arguments:
+        // the damping controller, the ROA layer registry with its
+        // loader handles, the RTR client handle and the peer-health
+        // table all live in this function and are never surfaced to
+        // the supervisor. The engine's reload closure applies the
+        // same re-syncs here — without them, a multi-protocol
+        // daemon's SIGHUP silently ignored an edited `[damping]`,
+        // `[[roa]]`, `[[bgp.roa_source]]`, `[bgp.rpki]` or
+        // `[bgp.peer_health]` block (the supervisor passes `None`
+        // for all of them, and the wrong restart-required note was
+        // the only trace). Standalone, the daemon's own reload
+        // closure passes the handles to `reload_config` directly, so
+        // the engine closure must stay out or the sections would
+        // apply twice.
+        let engine_is_embedded = embedded;
+        let engine_damping = Arc::clone(&damping_state);
+        let engine_roa_store = Arc::clone(&roa_store);
+        let engine_roa_registry = Arc::clone(&roa_layer_registry);
+        let engine_roa_handles = roa_loader_handles.clone();
+        let engine_rpki = rpki.clone();
         let engine_reload: EngineReloadFn =
             Arc::new(move |fresh: &DaemonConfig| -> Result<Vec<String>, String> {
                 let lines = ctx.reload_peers(fresh)?;
                 let mut out = lines;
-                if embedded_reload_note {
-                    let applied = damping_at_start.lock().unwrap();
-                    if *applied != fresh.damping {
-                        out.push(
-                            "reload: [damping] changed but the multi-protocol daemon keeps the \
-                             damping block it started with (a per-engine damping reload is \
-                             not supported) — restart the daemon to apply it"
-                                .into(),
-                        );
-                    }
+                if engine_is_embedded {
+                    out.extend(resync_damping_reload(
+                        &engine_damping,
+                        fresh,
+                        &engine_router,
+                    ));
+                    out.extend(resync_roa_reload(
+                        fresh,
+                        &engine_roa_store,
+                        Some(&engine_roa_registry),
+                        &engine_roa_handles,
+                        engine_rpki.as_ref(),
+                    ));
+                    out.extend(resync_peer_health_reload(
+                        engine_peer_health.as_ref(),
+                        fresh,
+                    ));
                 }
                 // The config as last applied becomes the next diff
                 // base. `reload_peers` validated the fresh table; the

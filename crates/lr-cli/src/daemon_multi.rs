@@ -310,25 +310,31 @@ pub(crate) fn run_multi_daemon(cfg: &DaemonConfig, rid: RouterId, set: &[String]
             let config_path = cfg.config_path.clone();
             let config_dialect = cfg.config_dialect.clone();
             let engine_reloads = Arc::clone(&runtime_engine_reloads);
-            // Multi-protocol supervisor: damping is owned by the BGP
-            // engine (when it is in the protocol set), but the
-            // BGP engine's `DampingController` is local to
-            // `run_bgp_daemon` and not surfaced to the supervisor.
-            // Pass `None` so `reload_config`'s damping toggle is
-            // skipped entirely — toggling damping on a
-            // multi-protocol daemon is a per-engine reload tracked
-            // as future work. The BGP engine continues to honour
-            // the `[damping]` block it was started with; the
-            // supervisor's SIGHUP does not change it. The engine's
-            // reload closure reports the un-applied change (a
-            // restart-required note) so the operator is not left
-            // inferring why the fresh block has no effect.
+            // Multi-protocol supervisor: the damping controller, the
+            // ROA layer registry, the `[[bgp.roa_source]]` loader
+            // handles, the RTR client handle and the peer-health
+            // table are owned by the embedded BGP engine — they live
+            // in `run_bgp_daemon` and are never surfaced to this
+            // closure. When the BGP engine is in the protocol set its
+            // registered reload closure applies those surfaces to the
+            // fresh configuration itself (the same re-syncs the
+            // standalone BGP daemon gets from `reload_config`'s
+            // arguments), so the supervisor passes `None` for them:
+            // the daemon-level sections must not apply what the
+            // engine already applied. Peer-health ownership follows
+            // the same line — `EngineOwned` when a BGP engine is
+            // registered (its closure re-syncs the table and reports),
+            // the inert `Table(None)` otherwise (`[bgp.peer_health]`
+            // without a BGP engine can never run).
+            let peer_health_owned_by_engine = set.iter().any(|e| e == "bgp");
             move || {
                 // The engines registered their reload closures on the
                 // shared runtime (the BGP engine's peer-set reload:
                 // peer add/remove/replace, policy swap, BFD
-                // membership, listener replacement; the OSPF, LDP and
-                // Babel engines: their interface sets per unit).
+                // membership, listener replacement, and the
+                // daemon-level damping / ROA / RTR / peer-health
+                // re-syncs; the OSPF, LDP and Babel engines: their
+                // interface sets per unit).
                 let engines = engine_reloads.lock().unwrap().clone();
                 let mut lines = crate::reload_config(
                     config_path.as_deref(),
@@ -340,7 +346,11 @@ pub(crate) fn run_multi_daemon(cfg: &DaemonConfig, rid: RouterId, set: &[String]
                     None,
                     &[],
                     None,
-                    None,
+                    if peer_health_owned_by_engine {
+                        crate::PeerHealthReload::EngineOwned
+                    } else {
+                        crate::PeerHealthReload::Table(None)
+                    },
                     &engines,
                 );
                 // The supervisor's engine-level posture: every
