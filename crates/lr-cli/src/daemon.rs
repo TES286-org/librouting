@@ -287,9 +287,9 @@ fn print_usage() {
          BIRD 2, FRR) is auto-detected, so a BIRD or FRR file\n  \
          runs directly in the compatible form (see docs/COMPAT.md);\n  \
          a TOML file is refused with the to-dsl migration error\n  \
-         --config-dialect D       Force the config dialect: lr | bird |\n  \
-         toml (BIRD/FRR files support the lr: comment directives as\n  \
-         the lr-specific extension channel)\n  \
+         --config-dialect D       Force the config dialect: lr | toml |\n  \
+         bird | frr (BIRD/FRR files support the lr: comment\n  \
+         directives as the lr-specific extension channel)\n  \
          --peer ADDR:PORT         Remote BGP peer to connect to (repeatable;\n  \
          all peers share --peer-as; per-peer settings need [[peer]])\n  \
          --listen ADDR:PORT       Accept inbound BGP connections\n  \

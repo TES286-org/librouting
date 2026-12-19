@@ -1302,9 +1302,9 @@ jobs:
       - name: Three-speaker MRT path parity and live soft-reload smoke test
         timeout-minutes: 5
         run: bash tests/bench/smoke.sh
-      - name: Conversion corpus gate (lr-daemon translate x golden .expected.toml)
+      - name: Conversion corpus gate (lr-daemon translate x golden .expected.lr)
         # The corpus under tests/corpus/ pairs every representative
-        # BIRD/FRR config with the exact TOML the converter emits.
+        # BIRD/FRR config with the exact .lr DSL the converter emits.
         # This is the end-to-end half (the in-crate
         # translate::corpus_tests unit test drives the same converter
         # functions directly). Pure converter — no reference daemons,
