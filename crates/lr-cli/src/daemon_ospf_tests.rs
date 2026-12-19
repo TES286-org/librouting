@@ -1242,6 +1242,7 @@ fn gr_status_test_daemon(
         reload_coord: Arc::new(super::OspfReloadCoord::new(
             &crate::daemon_config::DaemonConfig::with_defaults(),
         )),
+        poll_registry: None,
         drop_warn_gate: DropWarnGate::new(),
     }
 }
