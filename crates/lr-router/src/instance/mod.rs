@@ -8080,6 +8080,11 @@ impl DefaultRouter {
     /// logs them). Returns an empty diff (no `added`, no `removed`)
     /// when the area is unknown, the projection is unchanged, or no
     /// BGP-LS session is up — in those cases no UPDATEs are sent.
+    /// With no BGP-LS session up the baseline is NOT advanced either:
+    /// the pending changes ride the next call's diff, and the daemon's
+    /// driver (which clears the baselines when the BGP-LS session set
+    /// changes) makes that call re-send the full projection, so a
+    /// session that comes up later receives the whole topology.
     ///
     pub fn bgpls_republish(
         &mut self,
@@ -8089,6 +8094,14 @@ impl DefaultRouter {
         instance_id: u64,
         prev: &mut Vec<lr_bgp::path::bgp_ls::BgpLsNlri>,
     ) -> lsdb_to_bgpls::BgplsDiff {
+        // No BGP-LS session to push to: nothing can be sent, and the
+        // diff must not be consumed — leave `prev` where it is so the
+        // pending changes ride the next call's diff (see the doc
+        // comment above for how the daemon re-sends the full set when
+        // a session comes up).
+        if !self.any_bgpls_session_up() {
+            return lsdb_to_bgpls::BgplsDiff::default();
+        }
         // Compute the current projection. Unknown area → no-op with
         // an empty diff (the daemon may be polling every area it
         // holds; a missing area is normal during shutdown).
@@ -8183,6 +8196,14 @@ impl DefaultRouter {
             lr_bgp::path::bgp_ls_attr::BgpLsAttr,
         )>,
     ) -> lsdb_to_bgpls::BgplsAttrDiff {
+        // No BGP-LS session to push to: nothing can be sent, and the
+        // diff must not be consumed — leave `prev` where it is so the
+        // pending changes ride the next call's diff (the daemon's
+        // driver clears the baselines when the BGP-LS session set
+        // changes, which makes that call re-send the full set).
+        if !self.any_bgpls_session_up() {
+            return lsdb_to_bgpls::BgplsAttrDiff::default();
+        }
         // Compute the current projection. Unknown area or a non-v3
         // protocol (the End.X projection is OSPFv3-only) → no-op.
         let area = match self.ospf_areas.get(&area_id) {
@@ -8297,9 +8318,10 @@ impl DefaultRouter {
     /// account for the added / removed / updated / unchanged counts.
     /// Returns an empty diff (no `added`, no `removed`, no `updated`)
     /// when no BGP-LS session is up — in that case no UPDATEs are
-    /// sent (the projection is still computed and `*prev` is still
-    /// updated, so a BGP-LS session that comes up later triggers a
-    /// full resend on its first tick).
+    /// sent and the baseline is NOT advanced, so the pending changes
+    /// ride the next call's diff. The daemon's driver clears the
+    /// baselines when the BGP-LS session set changes (a session that
+    /// comes up later), which makes that call re-send the full set.
     ///
     pub fn bgpls_republish_epe(
         &mut self,
@@ -8311,6 +8333,14 @@ impl DefaultRouter {
             lr_bgp::path::bgp_ls_attr::BgpLsAttr,
         )>,
     ) -> lsdb_to_bgpls::BgplsAttrDiff {
+        // No BGP-LS session to push to: nothing can be sent, and the
+        // diff must not be consumed — leave `prev` where it is so the
+        // pending changes ride the next call's diff (the daemon's
+        // driver clears the baselines when the BGP-LS session set
+        // changes, which makes that call re-send the full set).
+        if !self.any_bgpls_session_up() {
+            return lsdb_to_bgpls::BgplsAttrDiff::default();
+        }
         // Snapshot the session set. The projection does not consult
         // the router again — a Vec<EpePeerSession> is a stable input
         // even if `advertise_bgpls_with_attr` mutates session state
@@ -8509,6 +8539,47 @@ impl DefaultRouter {
                 h = h.wrapping_mul(0x100000001b3);
             }
             for b in peer_as.to_be_bytes() {
+                h ^= b as u64;
+                h = h.wrapping_mul(0x100000001b3);
+            }
+        }
+        h
+    }
+
+    /// Whether any BGP session that negotiated the BGP-LS family in
+    /// OPEN is Established — the receive gate every BGP-LS republish
+    /// path checks before consuming a diff: with no listener the
+    /// changes stay pending for the next call instead of being
+    /// swallowed by a baseline advance nobody could send.
+    fn any_bgpls_session_up(&self) -> bool {
+        self.sessions.values().any(|state| {
+            matches!(state, SessionState::Bgp { peer, .. }
+                if peer.is_established()
+                    && peer.config().mp_families.iter().any(|f| f.is_bgp_ls()))
+        })
+    }
+
+    /// A hash over the Established BGP-LS session set — one
+    /// FNV-1a fold per session handle. The daemon's BGP-LS driver
+    /// watches it to re-dump the full projection when the set
+    /// changes: the first session coming up, a drop, or a
+    /// re-establishment all need the whole topology re-sent, not
+    /// only the deltas since the last diff (a fresh session has no
+    /// prior state on the wire to delta against — same reason an
+    /// AFI/SAFI's Loc-RIB is dumped on session establishment).
+    pub fn bgpls_session_set_hash(&self) -> u64 {
+        let mut h: u64 = 0xcbf29ce484222325; // FNV-1a 64-bit offset basis
+        for (&handle, state) in &self.sessions {
+            // Skip non-BGP sessions and non-BGP-LS / non-Established
+            // ones — an OSPF adjacency or a plain eBGP session churn
+            // must not re-dump the BGP-LS topology.
+            let SessionState::Bgp { peer, .. } = state else {
+                continue;
+            };
+            if !peer.is_established() || !peer.config().mp_families.iter().any(|f| f.is_bgp_ls()) {
+                continue;
+            }
+            for b in handle.to_be_bytes() {
                 h ^= b as u64;
                 h = h.wrapping_mul(0x100000001b3);
             }
