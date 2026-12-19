@@ -87,15 +87,7 @@ pub(super) fn run_engine_loop(
 /// in place. Returns `None` on non-unix targets and on a failed
 /// registration, where the caller runs the poll-and-sleep fallback.
 pub(super) fn build_engine_loop(fds: &[i32], running: &Arc<AtomicBool>) -> Option<EngineLoop> {
-    #[cfg(target_family = "unix")]
-    {
-        EngineLoop::build(fds, running)
-    }
-    #[cfg(not(target_family = "unix"))]
-    {
-        let _ = (fds, running);
-        None
-    }
+    EngineLoop::build(fds, running)
 }
 
 /// The daemon-side handle on the engine loop's poll registration.
@@ -106,10 +98,14 @@ pub(super) fn build_engine_loop(fds: &[i32], running: &Arc<AtomicBool>) -> Optio
 /// fd. Tokens hand out monotonically from where the startup fds
 /// stopped — the loop never demuxes by token (the pump sweeps every
 /// socket each pass), so tokens only need to be unique.
+///
+/// The types are cross-platform (mio's poll substrate compiles on
+/// every target); only the register/deregister work — the
+/// `mio::unix::SourceFd` borrow — is unix. Off unix the handle is
+/// never constructed (the loop runs the poll-and-sleep fallback) and
+/// the methods answer their inert arms.
 pub(super) struct PollRegistry {
-    #[cfg(target_family = "unix")]
     registry: Arc<mio::Registry>,
-    #[cfg(target_family = "unix")]
     next_token: usize,
 }
 
@@ -202,50 +198,60 @@ pub(super) struct EngineLoop {
 
 impl EngineLoop {
     /// Build and register. `None` falls the caller back to the
-    /// poll-and-sleep loop.
-    #[cfg(target_family = "unix")]
+    /// poll-and-sleep loop. Off unix there is no fd surface to
+    /// register (`SourceFd` has no Windows equivalent), so the loop
+    /// never builds there.
     fn build(fds: &[i32], running: &Arc<AtomicBool>) -> Option<Self> {
-        use mio::unix::SourceFd;
+        #[cfg(target_family = "unix")]
+        {
+            use mio::unix::SourceFd;
 
-        let poll = mio::Poll::new().ok()?;
-        let registry = poll.registry().try_clone().ok()?;
-        let waker = mio::Waker::new(&registry, mio::Token(WAKER_TOKEN)).ok()?;
-        let waker = Arc::new(waker);
-        for (i, fd) in fds.iter().enumerate() {
-            let fd = *fd;
-            let mut source = SourceFd(&fd);
-            if let Err(e) = registry.register(&mut source, mio::Token(i), mio::Interest::READABLE) {
-                log_error!(
-                    crate::Component::Ospf,
-                    "mio register interface socket {i}: {e} — poll-and-sleep fallback"
-                );
-                return None;
-            }
-        }
-        // The waker watcher: a pending signal (peeked) or the
-        // `running` flag clearing wakes the poll within the cadence
-        // every daemon surface offers.
-        let running = Arc::clone(running);
-        let _ = thread::Builder::new()
-            .name("lr-ospf-waker".into())
-            .spawn(move || {
-                while running.load(Ordering::Relaxed) {
-                    thread::sleep(WATCHER_INTERVAL);
-                    if !running.load(Ordering::Relaxed) || crate::signal::peek_pending() {
-                        let _ = waker.wake();
-                    }
+            let poll = mio::Poll::new().ok()?;
+            let registry = poll.registry().try_clone().ok()?;
+            let waker = mio::Waker::new(&registry, mio::Token(WAKER_TOKEN)).ok()?;
+            let waker = Arc::new(waker);
+            for (i, fd) in fds.iter().enumerate() {
+                let fd = *fd;
+                let mut source = SourceFd(&fd);
+                if let Err(e) =
+                    registry.register(&mut source, mio::Token(i), mio::Interest::READABLE)
+                {
+                    log_error!(
+                        crate::Component::Ospf,
+                        "mio register interface socket {i}: {e} — poll-and-sleep fallback"
+                    );
+                    return None;
                 }
-            });
-        Some(Self {
-            poll,
-            events: mio::Events::with_capacity(64),
-        })
+            }
+            // The waker watcher: a pending signal (peeked) or the
+            // `running` flag clearing wakes the poll within the cadence
+            // every daemon surface offers.
+            let running = Arc::clone(running);
+            let _ = thread::Builder::new()
+                .name("lr-ospf-waker".into())
+                .spawn(move || {
+                    while running.load(Ordering::Relaxed) {
+                        thread::sleep(WATCHER_INTERVAL);
+                        if !running.load(Ordering::Relaxed) || crate::signal::peek_pending() {
+                            let _ = waker.wake();
+                        }
+                    }
+                });
+            Some(Self {
+                poll,
+                events: mio::Events::with_capacity(64),
+            })
+        }
+        #[cfg(not(target_family = "unix"))]
+        {
+            let _ = (fds, running);
+            None
+        }
     }
 
     /// The daemon-side registration handle: the registry plus the
     /// next free token (`startup_fds` is how many the startup
     /// registration consumed).
-    #[cfg(target_family = "unix")]
     pub(super) fn registry_handle(&self, startup_fds: usize) -> PollRegistry {
         PollRegistry {
             registry: self

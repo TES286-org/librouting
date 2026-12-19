@@ -134,6 +134,21 @@ use crate::daemon_ospf::{
     GRACE_FLOOD_REPEATS, GRACE_PUMP_SLICE_MS,
 };
 
+/// The interface transport's poll-registration input: its raw fd on
+/// unix. Off unix there is no raw-fd surface (`raw_fd` exists on the
+/// linux/BSD transports only) and no loop registration to feed, so
+/// the sentinel is inert. The v2 daemon carries a twin.
+fn iface_poll_fd(iface: &Ospf3Interface) -> i32 {
+    #[cfg(target_family = "unix")]
+    let fd = iface.transport.raw_fd();
+    #[cfg(not(target_family = "unix"))]
+    let fd = {
+        let _ = iface;
+        -1
+    };
+    fd
+}
+
 /// The v3 daemon's own drop reason on the shared [`DropWarnGate`]:
 /// a packet whose RFC 5340 §A.4.3.3 checksum did not verify. The
 /// numbers live in the v2 daemon's gate namespace (0 auth, 1 hello,
@@ -1908,26 +1923,21 @@ impl Ospf3Daemon {
     /// poll (unix, mio loop) — the same registration the startup fds
     /// get, so the interface's readable events wake the pump at the
     /// packet instead of the next timeout ceiling. Off the mio loop
-    /// this is a no-op: the pump's own sweep still services the
-    /// interface every pass.
+    /// (non-unix, or the registration-failure fallback) the handle is
+    /// absent and this is a no-op: the pump's own sweep still
+    /// services the interface every pass.
     fn register_reload_fd(&mut self, iface: &Ospf3Interface) {
-        #[cfg(target_family = "unix")]
         if let Some(pr) = self.poll_registry.as_mut() {
-            pr.register_interface_fd(iface.transport.raw_fd());
+            pr.register_interface_fd(iface_poll_fd(iface));
         }
-        #[cfg(not(target_family = "unix"))]
-        let _ = iface;
     }
 
     /// Deregister a to-be-removed interface's fd — call before the
     /// transport closes it.
     fn deregister_reload_fd(&mut self, iface: &Ospf3Interface) {
-        #[cfg(target_family = "unix")]
         if let Some(pr) = self.poll_registry.as_mut() {
-            pr.deregister_interface_fd(iface.transport.raw_fd());
+            pr.deregister_interface_fd(iface_poll_fd(iface));
         }
-        #[cfg(not(target_family = "unix"))]
-        let _ = iface;
     }
 
     fn pump(&mut self, recv_buf: &mut [u8], now_ms: u64) {
