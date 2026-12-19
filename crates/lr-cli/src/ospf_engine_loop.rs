@@ -105,7 +105,13 @@ pub(super) fn build_engine_loop(fds: &[i32], running: &Arc<AtomicBool>) -> Optio
 /// never constructed (the loop runs the poll-and-sleep fallback) and
 /// the methods answer their inert arms.
 pub(super) struct PollRegistry {
+    // Read by the unix arms of the register/deregister work below
+    // only. Off unix those arms are compiled out, the handle is never
+    // constructed, and the inert arms never touch the fields — the
+    // dead-code hint keeps the field reads from failing `-D warnings`.
+    #[cfg_attr(not(target_family = "unix"), allow(dead_code))]
     registry: Arc<mio::Registry>,
+    #[cfg_attr(not(target_family = "unix"), allow(dead_code))]
     next_token: usize,
 }
 
