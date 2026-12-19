@@ -463,6 +463,8 @@ route-map "to-customer" {
 #
 # Raw OSPF sockets (IP protocol 89, multicast 224.0.0.5) need root or a
 # user/network namespace: `unshare -Urn lr-daemon --protocol ospf ...`.
+# The raw-socket transport is Linux only — the BSD and Windows builds
+# fail closed with Unsupported (see docs/OS-INTEGRATION.md).
 # OSPFv2 defaults to point-to-point segments; set
 # `network_type "broadcast"` per interface to run the RFC 2328 §9.4
 # DR election.
@@ -552,6 +554,11 @@ route-map "to-customer" {
 # UDP port 646 is privileged: run as root, inside a namespace, or
 # override the port. Scope: RFC 7552 IPv6 discovery, kernel MPLS
 # installation, automatic label allocation, RFC 5036 2.8 loop detection.
+# Linux only (see docs/OS-INTEGRATION.md): `install_kernel` rides
+# netlink, and link discovery enumerates interface addresses through
+# the raw-transport helpers — both fail closed off Linux. Targeted
+# discovery (unicast Hellos) and the TCP sessions run wherever
+# UDP/TCP do.
 
 # ldp {
 #     transport "10.0.0.1";        # advertised transport address

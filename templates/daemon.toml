@@ -383,6 +383,8 @@ permit = false
 #
 # Raw OSPF sockets (IP protocol 89, multicast 224.0.0.5) need root or a
 # user/network namespace: `unshare -Urn lr-daemon --protocol ospf ...`.
+# The raw-socket transport is Linux only — the BSD and Windows builds
+# fail closed with Unsupported (see docs/OS-INTEGRATION.md).
 # The daemon sends Hellos per hello_interval, discovers neighbors
 # dynamically, originates a Router-LSA per area (stub links from the
 # interface addresses + p2p links per Full adjacency) and runs the dead
@@ -517,6 +519,11 @@ permit = false
 # learned bindings ([ldp] install_kernel), automatic label allocation
 # from a range ([ldp] label_min/label_max) and RFC 5036 §2.8 loop
 # detection ([ldp] loop_detection).
+# Linux only (see docs/OS-INTEGRATION.md): [ldp] install_kernel rides
+# netlink, and link discovery enumerates interface addresses through
+# the raw-transport helpers — both fail closed off Linux. Targeted
+# discovery (unicast Hellos) and the TCP sessions run wherever
+# UDP/TCP do.
 
 # [ldp]
 # transport = "10.0.0.1"      # advertised transport address (default:

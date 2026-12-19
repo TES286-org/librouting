@@ -17,6 +17,26 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the LDP daemon's SIGHUP reports the keys it does not
+apply (issue #101)
+
+The LDP reload applied the `[[ldp.bind]]` table and nothing else —
+a SIGHUP after editing `keepalive_time`, the loop-detection limits,
+the label range or the discovery scope answered with the bind report
+alone, leaving the edit looking applied when it was not. The reload
+now snapshots the startup file's own LDP surface (a file-only parse,
+so a CLI flag that set a key never enters the comparison) and
+reports one restart-required line per changed group — session timers
+and the port, loop detection, the label space, graceful restart,
+the transport addresses, `install_kernel`, the discovery scope and
+the speaker router-id — while the bind diff keeps running. An
+unedited file compares equal, so a steady-state SIGHUP stays quiet.
+The reload table in `docs/lr-daemon.md` gains the matching row, and
+the daemon templates' OSPF and LDP sections now name their
+Linux-only parts (the raw-socket transport; the netlink MPLS install
+and link discovery's interface enumeration), pointing at
+`docs/OS-INTEGRATION.md` for the platform matrix.
+
 ### Fixed — the LDP session protocol discipline (RFC 5036) (issue #101)
 
 Five gaps where the LDP engine's session behavior diverged from the
