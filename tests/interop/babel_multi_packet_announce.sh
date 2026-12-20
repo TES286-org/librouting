@@ -150,9 +150,12 @@ SNIFF_PID=""
 # ---- criterion 1-3: pcap analysis ----
 python3 "$DECODE" "$OUT/babel.pcap" 1000 > "$OUT/decoded.txt" 2>&1 || true
 
-# lr's source address is fe80::1; BIRD's is fe80::2. We want lr's
-# outbound packets (fe80::1 -> ff02::1:6).
-lr_out=$(awk '/fe80::1[^:]+ > ff02:1:6/' "$OUT/decoded.txt" || true)
+# lr's source address is fe80::1; BIRD's is fe80::2. babel_decode.py
+# prints the fully-expanded hex spelling with the UDP port appended
+# (`fe80:0:...:1:6696 -> ff02:...:1:6:6696`), so the lr selector is the
+# source suffix + arrow; a reply TO lr matches the other side of the
+# arrow and does not hit the pattern.
+lr_out=$(awk '/:0001:6696 -> ff02:/' "$OUT/decoded.txt" || true)
 if [ -z "$lr_out" ]; then
     echo "FAIL: no lr-originated Babel packets in capture"
     cat "$OUT/decoded.txt"
@@ -171,10 +174,12 @@ if [ "$lr_pkt_count" -lt 2 ]; then
 fi
 echo "PASS: lr sent $lr_pkt_count Babel datagrams (multi-packet split working)"
 
-# Criterion 2: every lr packet has a non-empty body. babel_decode.py
-# prints 'babel <version> (<body_len>) <tlvs>' for valid packets and
-# 'babel [|babel]' for empty/truncated ones. Reject any truncated.
-truncated=$(echo "$lr_out" | grep -F '[|babel]' || true)
+# Criterion 2: every lr packet decodes with a valid header and a
+# non-empty TLV list. babel_decode.py renders a stub datagram as
+# EMPTY(len=N), a wrong header as `BAD magic=... version=...` and a
+# mid-TLV cut as TRUNC — the zero-byte datagram the bug produced
+# would show as EMPTY.
+truncated=$(echo "$lr_out" | grep -E 'EMPTY|BAD magic|TRUNC' || true)
 if [ -n "$truncated" ]; then
     echo "FAIL: lr sent empty/truncated Babel datagrams (the bug we fixed):"
     echo "$truncated"
@@ -184,8 +189,8 @@ echo "PASS: every lr Babel datagram has a valid, non-empty body"
 
 # Criterion 3: the first packet of each burst carries a Hello TLV.
 # Bursts are clusters of packets within 1 second; the first packet of
-# each cluster must contain 'hello' in its TLV list.
-hello_count=$(echo "$lr_out" | grep -c ' hello' || true)
+# each cluster must contain 'Hello(' in its TLV list.
+hello_count=$(echo "$lr_out" | grep -c 'Hello(' || true)
 if [ "$hello_count" -lt 1 ]; then
     echo "FAIL: no Hello TLV found in any lr packet"
     cat "$OUT/decoded.txt"

@@ -120,7 +120,11 @@ def fmt_addr(ae, octets):
 
 def decode_babel(payload):
     if len(payload) < 4:
-        return None
+        # The header alone is 4 octets (RFC 8966 4.2), so a shorter
+        # payload is the zero-byte / stub datagram the announcement
+        # bug produced — render it instead of skipping it, so a lab
+        # can assert on what went down the wire.
+        return f"EMPTY(len={len(payload)})"
     magic, version, blen = payload[0], payload[1], struct.unpack(">H", payload[2:4])[0]
     if magic != 0x2A or version != 2:
         return f"BAD magic={magic} version={version}"
