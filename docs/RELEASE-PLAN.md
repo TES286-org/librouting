@@ -205,7 +205,7 @@ One PR performs the cut:
 | Criterion | Checked by |
 | --- | --- |
 | 2.1 RFC coverage | The capability tables in [`STATUS.md`](STATUS.md) |
-| 2.2 Cross-vendor interop | The `interop` and `interop-auth` jobs in `.github/workflows/ci.yml` |
+| 2.2 Cross-vendor interop | The `interop` and `interop-auth` jobs in `.github/workflows/ci.yml`; `tests/lint_ci_wiring.sh` keeps every documented lab wired into a runner |
 | 2.3 Wire-level parity | `tests/interop/parity.sh`, run by the `interop` job |
 | 2.4 Cross-platform build and test | The `lint`, `unit-tests`, `cross`, `cross-platform`, `riscv-native`, `arm-native`, `windows-arm-native`, `msrv` and `coverage` jobs in ci.yml, plus the nightly `ibm-pz-native`, `macos-native`, `macos-interop` and `cross-macos-intel` jobs |
 | 2.5 ABI version pinned | The `abi-freeze` job |

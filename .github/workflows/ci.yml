@@ -76,6 +76,16 @@ jobs:
       - name: docs lint
         timeout-minutes: 2
         run: tests/lint_docs.sh
+      # The wiring twin of the guard above: every lab under
+      # tests/interop/ must run in at least one workflow, and every
+      # cargo-fuzz target must have a nightly step. Both promises are
+      # written down (docs/INTEROP.md's job matrix, fuzz/README.md's
+      # "each target" line); before the guard they were kept by hand,
+      # and labs landed documented but never executed. Bash + grep —
+      # same seconds-class budget as the other two.
+      - name: CI wiring lint
+        timeout-minutes: 2
+        run: tests/lint_ci_wiring.sh
       - name: Benchmark report, sampler and soft-reload tests
         timeout-minutes: 2
         run: python3 -m unittest discover -s tests/bench
@@ -1336,6 +1346,14 @@ jobs:
         # phase lives in bgp_transit.sh below + the nightly VM harness.
         timeout-minutes: 10
         run: ./tests/interop/bgp_kernel_install.sh
+      - name: Own-IP blackhole interop (the mirror skip vs BIRD)
+        # The kernel mirror skips installing a blackhole for the
+        # daemon's own listener address (a self-covering /32 used to
+        # shadow local delivery on Windows): the session to BIRD
+        # establishes anyway and the "skipping blackhole install" log
+        # line proves the guard is active. lr + BIRD on loopback.
+        timeout-minutes: 10
+        run: ./tests/interop/bgp_blackhole_own_ip.sh
       - name: BGP link-local next-hop scope interop (session link vs decoy link)
         # A session over a link-local IPv6 address installs its routes
         # on the session's own link: the decoy interface (smaller
@@ -1371,6 +1389,16 @@ jobs:
       - name: Add-Path interop (RFC 7911, two-daemon)
         timeout-minutes: 5
         run: ./tests/interop/addpath.sh
+      - name: 2.x capability block smoke (two-daemon, real OPEN)
+        # The codec-level round-trips and the negotiation-helper unit
+        # tests pin the wire format; this lab pins the daemon's
+        # willingness to advertise the 2.x capability block (RFC 5291
+        # ORF, RFC 8654 Extended Message, RFC 9234 BGP Role, FQDN,
+        # BFD Strict-Mode, Software Version, PATHS-LIMIT, Link-Local
+        # Next Hop) on a real OPEN and reach Established. Plain TCP on
+        # loopback — no netns, no reference daemon.
+        timeout-minutes: 5
+        run: ./tests/interop/bgp_capabilities_smoke.sh
       - name: RFC 8277 BGP-LU -> MPLS dataplane interop (kernel-gated, user namespace)
         timeout-minutes: 10
         run: ./tests/interop/mpls_lsp.sh
@@ -1451,6 +1479,14 @@ jobs:
         # Key ID at auth-field byte 2 and the digest at the packet end.
         timeout-minutes: 10
         run: ./tests/interop/ospf_auth.sh
+      - name: OSPF Hello parameter agreement e2e (RFC 2328 §10.5)
+        # Mismatched HelloInterval/RouterDeadInterval timers must drop
+        # at the receive boundary with a warning naming the mismatch and
+        # no adjacency — the asymmetric-liveness case §10.5 exists to
+        # prevent; the same two daemons with matched timers converge on
+        # the same wire. Rootless user namespace, two lr daemons.
+        timeout-minutes: 10
+        run: ./tests/interop/ospf_hello_mismatch.sh
       - name: "OSPF transit forwarding (rootful: ip_forward data plane)"
         # Phase 4 of ospf.sh as real root — the ip_forward-gated ICMP
         # transit that rootless namespaces cannot enable. Same
@@ -1490,6 +1526,45 @@ jobs:
         # BIRD >= 3.
         timeout-minutes: 10
         run: ./tests/interop/babel_dualstack_bird.sh
+      - name: Babel router-id e2e (the configured id rides the wire)
+        # The configured `--router-id` must propagate as the 8-byte
+        # Router-Id TLV value (the BIRD format): two lr speakers share
+        # one rootless user+net namespace, each advertising its own
+        # net with its own id.
+        timeout-minutes: 10
+        run: ./tests/interop/babel_router_id_e2e.sh
+      - name: Babel multi-packet announcement interop (RFC 8966 §4, lr ↔ BIRD)
+        # An announcement whose encoded body exceeds one datagram's
+        # 1496-octet budget must split across multiple packets (the
+        # historical single-frame overflow produced a zero-byte
+        # datagram and a BIRD neighbour flap): BIRD learns every
+        # route, and no truncated `babel [|babel]` frames reach the
+        # wire. Two user namespaces, pcap-analysed.
+        timeout-minutes: 10
+        run: ./tests/interop/babel_multi_packet_announce.sh
+      - name: Babel wildcard-retraction withdraw-reason e2e (RFC 8966 §4.6.9)
+        # A BIRD peer's wildcard retraction (AE 0, metric 0xFFFF) must
+        # log its real reason, not the best-path-displacement fallback
+        # string that named an election no single-upstream speaker can
+        # hold. Two lr speakers + a scripted retraction, rootless
+        # user namespace.
+        timeout-minutes: 10
+        run: ./tests/interop/babel_withdraw_reason.sh
+      - name: Babel infeasible-update displacement e2e (RFC 8966 §3.5.2)
+        # An infeasible update (same seqno, worse metric) must never
+        # displace a feasible route: the production defect flapped a
+        # single-upstream tunnel's routes in an install/withdraw
+        # cycle. Two lr speakers over the tunnel shape, rootless
+        # user namespace.
+        timeout-minutes: 10
+        run: ./tests/interop/babel_infeasible_no_displace.sh
+      - name: Babel re-install churn e2e (the Loc-RIB delta dedup)
+        # A byte-identical route must not re-emit `RouteInstalled` or
+        # re-touch the kernel mirror: the rc.4 defect flooded the
+        # mirror with redundant installs on every re-advertised
+        # UPDATE. Two lr speakers, rootless user namespace.
+        timeout-minutes: 10
+        run: ./tests/interop/babel_reinstall_churn.sh
       - name: OSPF x BIRD interop (real DBD/LSR exchange, RFC 2328 7.2)
         timeout-minutes: 10
         run: ./tests/interop/ospf_bird.sh
@@ -1569,6 +1644,24 @@ jobs:
       - name: Multi-protocol interop (rc.3, lr --protocol bgp,ospf ↔ BIRD ospf+bgp)
         timeout-minutes: 10
         run: ./tests/interop/multi_protocol.sh
+      - name: Multi-protocol reload interop (SIGHUP applies the engine-owned surfaces)
+        # The reload-completeness lab: a multi-protocol daemon's SIGHUP
+        # applies the BGP engine's daemon-level surfaces (`[damping]`
+        # re-tune, the inline `[[roa]]` layer), reports the moved
+        # `[metrics]` endpoint as restart-required, and a steady-state
+        # reload over an unedited file stays quiet. Single rootless
+        # namespace, one lr daemon (bgp+ospf).
+        timeout-minutes: 10
+        run: ./tests/interop/multi_protocol_reload.sh
+      - name: BGP-LS export interop (lr --protocol bgp,ospf --bgp-ls ↔ BIRD)
+        # RFC 7752 export through a live session: the daemon negotiates
+        # the BGP-LS family (AFI=16388, SAFI=71) on OPEN, the OSPF
+        # LSDB → BGP-LS projection republishes on LSDB changes, and
+        # BIRD builds the same IGP graph (the Node NLRI for the local
+        # router-id) that the daemon holds in its LSDB. BIRD < 2.17
+        # (no `bgp_ls` channel) SKIPs cleanly. User namespaces.
+        timeout-minutes: 10
+        run: ./tests/interop/bgpls_bird.sh
       - name: BIRD interop (librouting ↔ BIRD)
         timeout-minutes: 10
         run: ./tests/interop/bird.sh

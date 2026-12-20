@@ -147,14 +147,20 @@ jobs:
 
   # Fuzzing — ROADMAP-v3 D6.4.
   #
-  # Coverage-guided fuzzing of the four highest-risk input
-  # surfaces: BGP wire codec, filter DSL parser, ROA validation and
-  # BFD keyed-hash auth. Each target runs for 5 minutes against the
-  # seed corpus committed under `fuzz/seeds/<target>/`. The job is
-  # non-blocking: the crashing input is uploaded as a workflow
-  # artifact and no issue is filed; the job does not fail the run — fuzzing is exploratory and a
-  # nightly crash from a corner case should not gate the next
-  # day's release.
+  # Coverage-guided fuzzing of every target under
+  # `fuzz/fuzz_targets/` (the wiring is machine-checked by
+  # `tests/lint_ci_wiring.sh`, so a target that lands without a step
+  # here fails the lint instead of silently never running). Each
+  # target runs for 5 minutes against the seed corpus committed
+  # under `fuzz/seeds/<target>/`.
+  #
+  # The job is non-blocking by design: every run step carries
+  # `continue-on-error: true`, so a crashing input is uploaded as a
+  # workflow artifact (the `if: always()` step below) while the job
+  # stays green and no issue is filed — fuzzing is exploratory and a
+  # nightly crash from a corner case should not gate the next day's
+  # release. The GitHub UI still marks the offending step with a red
+  # annotation, which is the visible signal.
   #
   # Run locally for longer:
   #   cargo +nightly fuzz run bgp_decode -- -max_total_time=3600
@@ -172,21 +178,34 @@ jobs:
         run: cargo +nightly install cargo-fuzz --locked || cargo +nightly install cargo-fuzz
       - name: Seed corpus from committed seeds
         run: |
-          for t in bgp_decode filter_parser roa_validate bfd_auth; do
+          for t in bgp_decode bgp_ls_decode bgp_ls_attr_decode \
+                   filter_parser roa_validate bfd_auth; do
             mkdir -p "fuzz/corpus/$t"
             cp "fuzz/seeds/$t/"* "fuzz/corpus/$t/" 2>/dev/null || true
           done
       - name: Fuzz bgp_decode (5 min)
         working-directory: fuzz
+        continue-on-error: true
         run: cargo +nightly fuzz run bgp_decode -- -max_total_time=300 -max_len=4096
+      - name: Fuzz bgp_ls_decode (5 min)
+        working-directory: fuzz
+        continue-on-error: true
+        run: cargo +nightly fuzz run bgp_ls_decode -- -max_total_time=300 -max_len=4096
+      - name: Fuzz bgp_ls_attr_decode (5 min)
+        working-directory: fuzz
+        continue-on-error: true
+        run: cargo +nightly fuzz run bgp_ls_attr_decode -- -max_total_time=300 -max_len=4096
       - name: Fuzz filter_parser (5 min)
         working-directory: fuzz
+        continue-on-error: true
         run: cargo +nightly fuzz run filter_parser -- -max_total_time=300 -max_len=4096
       - name: Fuzz roa_validate (5 min)
         working-directory: fuzz
+        continue-on-error: true
         run: cargo +nightly fuzz run roa_validate -- -max_total_time=300 -max_len=4096
       - name: Fuzz bfd_auth (5 min)
         working-directory: fuzz
+        continue-on-error: true
         run: cargo +nightly fuzz run bfd_auth -- -max_total_time=300 -max_len=4096
       - name: Upload crash artifacts (if any)
         if: always()

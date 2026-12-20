@@ -115,9 +115,11 @@ the document is wrong; fix it in the same change.
 ```sh
 tests/lint_docs.sh          # wrap, tabs, links, release stamps
 tests/lint_interop_doc.sh   # docs/INTEROP.md vs tests/interop/
+tests/lint_ci_wiring.sh     # labs + fuzz targets vs .github/workflows/
 ```
 
-Both run in the `lint` CI job. Run them before opening a pull request.
+All three run in the `lint` CI job. Run them before opening a pull
+request.
 
 ## 8. Before you commit a document
 

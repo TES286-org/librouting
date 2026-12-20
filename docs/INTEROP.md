@@ -18,7 +18,7 @@ scripts directly:
 
 | Job | Where | Runner | Labs |
 | --- | --- | --- | --- |
-| `interop` | CI | Ubuntu, BIRD and FRR installed | every reference-daemon lab |
+| `interop` | CI | Ubuntu, BIRD and FRR installed | every reference-daemon lab that runs on Linux |
 | `interop-auth` | CI | Ubuntu | `md5.sh`, `tcp_ao.sh` |
 | `windows-interop` | CI | Windows | `two_daemon.sh`, `labeled_unicast.sh`, `bgp_kernel_install.sh` |
 | `macos-interop` | Nightly | macOS | `two_daemon.sh`, `labeled_unicast.sh`, `bgp_kernel_install.sh` |
@@ -261,3 +261,9 @@ Add a reference daemon by following the existing pattern:
 4. Print both logs and explicit `PASS`/`FAIL` lines; exit non-zero on
    failure and zero on skip.
 5. Add the row to the matching table above.
+6. Add the step to the `interop` job in
+   [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) (a lab
+   that needs another runner joins the matching job).
+   [`tests/lint_ci_wiring.sh`](../tests/lint_ci_wiring.sh) fails the
+   build while a lab has no workflow step, so a documented lab cannot
+   stay unexecuted.

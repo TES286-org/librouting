@@ -94,6 +94,17 @@ LR_NAMESPACES=""
 LR_DAEMON_PIDS=""
 LR_ELEVATED_PIDS=""
 LR_VETH_NAMES=""
+# File-based spawn registries — the authoritative record behind
+# lr_cleanup. `lr_daemon_spawn` is usually called through command
+# substitution, and a shell variable appended inside `$(...)` dies
+# with the subshell: the parent's EXIT trap then saw an empty list and
+# every spawned daemon outlived the lab, holding its listener against
+# the next lab on the same host. The file append survives the
+# subshell (`$$` expands to the parent's pid in both shells, so the
+# path is stable); the variables stay in sync for direct calls and
+# for labs that prune a pid from the list by hand.
+LR_DAEMON_PID_REG="${TMPDIR:-/tmp}/lr_daemons.$$.reg"
+LR_ELEVATED_PID_REG="${TMPDIR:-/tmp}/lr_daemons.$$.ereg"
 
 lr_ns_exec() { # <pid> <cmd...>
     nsenter -t "$1" -n "${@:2}"
@@ -258,6 +269,26 @@ lr_verify_ping() { # <pid> <dest> [count] [timeout-s]
 }
 
 lr_cleanup() {
+    # The file registries first: `lr_daemon_spawn` is most often called
+    # through command substitution (`DAEMON_A=$(lr_daemon_spawn ...)`),
+    # and a variable append dies with the subshell — an empty variable
+    # here meant every spawned daemon outlived the lab, holding its
+    # ports against the next lab on the same host. A file append
+    # survives the subshell ($$ is the parent's pid in both shells).
+    if [ -f "$LR_DAEMON_PID_REG" ]; then
+        while IFS= read -r p; do
+            [ -n "$p" ] || continue
+            kill "$p" 2>/dev/null || true
+        done < "$LR_DAEMON_PID_REG"
+        rm -f "$LR_DAEMON_PID_REG"
+    fi
+    if [ -f "$LR_ELEVATED_PID_REG" ]; then
+        while IFS= read -r p; do
+            [ -n "$p" ] || continue
+            lr_elevate kill -KILL "$p" 2>/dev/null || true
+        done < "$LR_ELEVATED_PID_REG"
+        rm -f "$LR_ELEVATED_PID_REG"
+    fi
     for p in $LR_DAEMON_PIDS; do
         kill "$p" 2>/dev/null || true
     done
@@ -321,7 +352,9 @@ lr_elevate() { # <cmd...> — run with elevation when not already root
 
 lr_daemon_spawn() { # <logfile> <args...>
     # Start lr-daemon on the host with stdout+stderr captured. Prints
-    # the PID; the daemon is tracked in LR_DAEMON_PIDS for lr_cleanup.
+    # the PID; the daemon is tracked for lr_cleanup (in the file
+    # registry, which also works when this helper runs inside a
+    # command substitution).
     local logfile=$1
     shift
     local bin
@@ -329,6 +362,7 @@ lr_daemon_spawn() { # <logfile> <args...>
     "$bin" "$@" >"$logfile" 2>&1 &
     local pid=$!
     LR_DAEMON_PIDS="$LR_DAEMON_PIDS $pid"
+    echo "$pid" >>"$LR_DAEMON_PID_REG"
     echo "$pid"
 }
 
@@ -348,8 +382,10 @@ lr_daemon_spawn_elevated() { # <pidfile> <logfile> <args...>
     # (i.e. forever). Redirecting all three standard fds at the point
     # of backgrounding breaks the inheritance chain.
     #
-    # The real pid is tracked in LR_ELEVATED_PIDS; lr_cleanup kills
-    # those with elevation. Kill it directly via
+    # The real pid is tracked in LR_ELEVATED_PIDS and in the file
+    # registry, which survives this helper running inside a command
+    # substitution; lr_cleanup kills the registry entries with
+    # elevation. Kill one directly via
     # lr_daemon_kill_elevated "$(cat <pidfile>)".
     local pidfile=$1 logfile=$2
     shift 2
@@ -369,6 +405,7 @@ lr_daemon_spawn_elevated() { # <pidfile> <logfile> <args...>
     local pid
     pid=$(cat "$pidfile")
     LR_ELEVATED_PIDS="$LR_ELEVATED_PIDS $pid"
+    echo "$pid" >>"$LR_ELEVATED_PID_REG"
     echo "$pid"
 }
 

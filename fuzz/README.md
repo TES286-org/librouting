@@ -67,4 +67,8 @@ does not fail the build.
 1. Add `fuzz/fuzz_targets/<name>.rs` with the `#![no_main]` +
    `fuzz_target!(...)` boilerplate (`bgp_decode.rs` is the canonical shape).
 2. Add the matching `[[bin]]` entry to `fuzz/Cargo.toml`.
-3. Add a step to the fuzz job in `.github/workflows/nightly.yml`.
+3. Add a step to the fuzz job in `.github/workflows/nightly.yml`
+   (and the target to the seed-corpus loop). The wiring guard
+   [`tests/lint_ci_wiring.sh`](../tests/lint_ci_wiring.sh) fails the
+   build while a target under `fuzz_targets/` has no nightly step,
+   so a forgotten step cannot ship silently.
