@@ -76,6 +76,16 @@ jobs:
       - name: docs lint
         timeout-minutes: 2
         run: tests/lint_docs.sh
+      # The wiring twin of the guard above: every lab under
+      # tests/interop/ must run in at least one workflow, and every
+      # cargo-fuzz target must have a nightly step. Both promises are
+      # written down (docs/INTEROP.md's job matrix, fuzz/README.md's
+      # "each target" line); before the guard they were kept by hand,
+      # and labs landed documented but never executed. Bash + grep —
+      # same seconds-class budget as the other two.
+      - name: CI wiring lint
+        timeout-minutes: 2
+        run: tests/lint_ci_wiring.sh
       - name: Benchmark report, sampler and soft-reload tests
         timeout-minutes: 2
         run: python3 -m unittest discover -s tests/bench
