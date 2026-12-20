@@ -965,6 +965,29 @@ fn run_transform(bin: &str, args: &[&str], input: &str) -> Result<String, RoaLoa
     run_transform_with_timeout(bin, args, input, TRANSFORM_TIMEOUT)
 }
 
+/// Drain one child pipe on its own thread. Every pipe of the
+/// transform subprocess gets a dedicated reader so no pipe can fill
+/// while another is parked in `read_to_end` — the two output pipes
+/// are independent kernel buffers, and a child blocked writing the
+/// full one never exits (the timeout kill would then masquerade as
+/// a hung transform).
+fn spawn_pipe_reader<R: std::io::Read + Send + 'static>(
+    bin: &str,
+    pipe: &str,
+    handle: Option<R>,
+) -> Result<thread::JoinHandle<Vec<u8>>, RoaLoaderError> {
+    thread::Builder::new()
+        .name(format!("lr-roa-transform:{bin}:{pipe}"))
+        .spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(mut s) = handle {
+                let _ = s.read_to_end(&mut buf);
+            }
+            buf
+        })
+        .map_err(|e| RoaLoaderError::Io(format!("spawn {bin} {pipe} reader: {e}")))
+}
+
 /// Spawn a transform binary with a custom timeout. Production code
 /// uses [`run_transform`] (which passes [`TRANSFORM_TIMEOUT`]); tests
 /// pass a shorter timeout to verify the kill path quickly.
@@ -1018,7 +1041,12 @@ fn run_transform_with_timeout(
     // Move the child's stdio handles into reader / writer threads so
     // the wait loop can poll `try_wait` without the child blocking
     // on a full pipe buffer. The writer thread closes stdin after
-    // writing so the child sees EOF.
+    // writing so the child sees EOF; stdout and stderr each get
+    // their own reader thread so neither pipe can fill while the
+    // other is being drained — a program that writes a large error
+    // report to stderr while its stdout stays open (the `jq` / `awk`
+    // complaint shapes) would otherwise block the child on the full
+    // stderr pipe until the timeout kill.
     let stdin_handle = child.stdin.take();
     let stdout_handle = child.stdout.take();
     let stderr_handle = child.stderr.take();
@@ -1034,20 +1062,8 @@ fn run_transform_with_timeout(
             }
         })
         .map_err(|e| RoaLoaderError::Io(format!("spawn {bin} writer thread: {e}")))?;
-    let reader = thread::Builder::new()
-        .name(format!("lr-roa-transform:{bin}:stdout"))
-        .spawn(move || {
-            let mut stdout_buf = Vec::new();
-            let mut stderr_buf = Vec::new();
-            if let Some(mut s) = stdout_handle {
-                let _ = s.read_to_end(&mut stdout_buf);
-            }
-            if let Some(mut s) = stderr_handle {
-                let _ = s.read_to_end(&mut stderr_buf);
-            }
-            (stdout_buf, stderr_buf)
-        })
-        .map_err(|e| RoaLoaderError::Io(format!("spawn {bin} reader thread: {e}")))?;
+    let stdout_reader = spawn_pipe_reader(bin, "stdout", stdout_handle)?;
+    let stderr_reader = spawn_pipe_reader(bin, "stderr", stderr_handle)?;
 
     // Wait for the child to exit, polling so we can enforce the
     // timeout. On timeout we kill the entire process group so
@@ -1082,7 +1098,8 @@ fn run_transform_with_timeout(
                     }
                     let _ = child.wait();
                     let _ = writer.join();
-                    let _ = reader.join();
+                    let _ = stdout_reader.join();
+                    let _ = stderr_reader.join();
                     return Err(RoaLoaderError::Io(format!(
                         "{bin} did not finish within {} s (killed; previous ROA snapshot preserved)",
                         timeout.as_secs()
@@ -1092,18 +1109,22 @@ fn run_transform_with_timeout(
             }
             Err(e) => {
                 let _ = writer.join();
-                let _ = reader.join();
+                let _ = stdout_reader.join();
+                let _ = stderr_reader.join();
                 return Err(RoaLoaderError::Io(format!("wait {bin}: {e}")));
             }
         }
     };
 
     // Join the writer (always finishes quickly — it just writes the
-    // input bytes and closes stdin) and the reader (finishes once the
-    // child's stdout / stderr fds close on exit).
+    // input bytes and closes stdin) and both pipe readers (each
+    // finishes once the child's fd for that pipe closes on exit).
     let _ = writer.join();
-    let (stdout_bytes, stderr_bytes) = reader.join().map_err(|_| {
-        RoaLoaderError::Io(format!("{bin} reader thread panicked (no stdout captured)"))
+    let stdout_bytes = stdout_reader.join().map_err(|_| {
+        RoaLoaderError::Io(format!("{bin} stdout reader panicked (no stdout captured)"))
+    })?;
+    let stderr_bytes = stderr_reader.join().map_err(|_| {
+        RoaLoaderError::Io(format!("{bin} stderr reader panicked (no stderr captured)"))
     })?;
 
     if !status.success() {

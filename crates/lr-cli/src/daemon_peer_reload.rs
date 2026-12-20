@@ -180,69 +180,137 @@ fn peer_identity(spec: &PeerSpec) -> (Option<&str>, Option<&str>) {
     (spec.remote.as_deref(), spec.address.as_deref())
 }
 
-/// Classify one old→new spec pair.
-pub(super) fn classify_peer_change(old: &PeerSpec, new: &PeerSpec) -> PeerAction {
-    if old == new {
-        return PeerAction::Keep;
-    }
-    // `name` is a log label, the policy bindings apply in place, and
-    // `shutdown` toggles the connector and the admin-down gate — all
-    // hot. Everything else touches the OPEN negotiation, the
-    // transport or the socket options and needs a session restart.
+/// Classify one old→new peer pair for a reload.
+///
+/// The raw spec diff decides the hot surfaces: `name` is a log
+/// label, the policy bindings apply in place, and `shutdown` toggles
+/// the connector and the admin-down gate. Every other field touches
+/// the OPEN negotiation, the transport or the socket options and
+/// needs a session restart.
+///
+/// But a spec that did not move can still resolve differently: the
+/// `[bgp]` globals every per-peer override inherits at session
+/// build — `hold_time`, `add_path`, `default_ipv4_unicast`, the
+/// capability block, the `[bgp_ls]` family toggle, the BFD enable,
+/// the session-auth keys — may have changed under it, and the raw
+/// field-by-field diff cannot see a global-only edit. The
+/// classification therefore also compares what each side *resolves
+/// to*: the [`SessionConfig`] the session would negotiate (via
+/// [`build_session_config`]) and the transport auth its socket would
+/// carry (via [`build_peer_tcp_auth`]). A difference there needs the
+/// same session rebuild the cold fields trigger; without it a
+/// global-only edit answered "no network changes" while every live
+/// session kept the values it resolved at boot.
+pub(super) fn classify_peer_change(
+    current: &DaemonConfig,
+    old: &PeerSpec,
+    fresh: &DaemonConfig,
+    new: &PeerSpec,
+) -> PeerAction {
     let mut cold = false;
-    macro_rules! differs {
-        ($field:ident) => {
-            if old.$field != new.$field {
-                cold = true;
-            }
-        };
+    if old != new {
+        macro_rules! differs {
+            ($field:ident) => {
+                if old.$field != new.$field {
+                    cold = true;
+                }
+            };
+        }
+        differs!(remote);
+        differs!(address);
+        differs!(peer_as);
+        differs!(extends);
+        differs!(hold_time);
+        differs!(gr_restart_time);
+        differs!(llgr_stale_time);
+        differs!(llgr_max_stale_time);
+        differs!(local_address);
+        differs!(local_address_v6);
+        differs!(md5_key);
+        differs!(tcp_ao_keys);
+        differs!(tcp_ao_algorithm);
+        differs!(tcp_ao_maclen);
+        differs!(add_path);
+        differs!(add_path_max_paths);
+        differs!(mp_families);
+        differs!(default_ipv4_unicast);
+        differs!(allow_local_as);
+        differs!(soft_reconfig_inbound);
+        differs!(extended_next_hop);
+        differs!(gtsm_hops);
+        differs!(max_prefixes);
+        differs!(max_prefix_action);
+        differs!(max_prefix_threshold);
+        differs!(max_prefix_restart_time);
+        differs!(bfd);
+        differs!(bfd_multihop);
+        differs!(exchange_plane);
+        differs!(exchange_plane_policy_role);
+        differs!(graceful_shutdown);
+        differs!(route_reflector_client);
+        differs!(extended_message);
+        differs!(bgp_role);
+        differs!(fqdn);
+        differs!(bfd_strict_mode);
+        differs!(software_version);
+        differs!(software_version_encoding);
+        differs!(paths_limit);
+        differs!(paths_limit_action);
+        differs!(paths_limit_cease_subcode);
+        differs!(link_local_next_hop);
+        differs!(orf);
+        differs!(orf_entries);
     }
-    differs!(remote);
-    differs!(address);
-    differs!(peer_as);
-    differs!(extends);
-    differs!(hold_time);
-    differs!(gr_restart_time);
-    differs!(llgr_stale_time);
-    differs!(llgr_max_stale_time);
-    differs!(local_address);
-    differs!(local_address_v6);
-    differs!(md5_key);
-    differs!(tcp_ao_keys);
-    differs!(tcp_ao_algorithm);
-    differs!(tcp_ao_maclen);
-    differs!(add_path);
-    differs!(add_path_max_paths);
-    differs!(mp_families);
-    differs!(default_ipv4_unicast);
-    differs!(allow_local_as);
-    differs!(soft_reconfig_inbound);
-    differs!(extended_next_hop);
-    differs!(gtsm_hops);
-    differs!(max_prefixes);
-    differs!(max_prefix_action);
-    differs!(max_prefix_threshold);
-    differs!(max_prefix_restart_time);
-    differs!(bfd);
-    differs!(bfd_multihop);
-    differs!(exchange_plane);
-    differs!(exchange_plane_policy_role);
-    differs!(graceful_shutdown);
-    differs!(route_reflector_client);
-    differs!(extended_message);
-    differs!(bgp_role);
-    differs!(fqdn);
-    differs!(bfd_strict_mode);
-    differs!(software_version);
-    differs!(software_version_encoding);
-    differs!(paths_limit);
-    differs!(paths_limit_action);
-    differs!(paths_limit_cease_subcode);
-    differs!(link_local_next_hop);
-    differs!(orf);
-    differs!(orf_entries);
+    // The globals a spec inherits: compare what each side resolves
+    // to, not only what the spec says. The router-id feeds the
+    // resolved shape; an identity change restarts every peer on its
+    // own, so when the fresh id fails to parse the current id keeps
+    // the comparison total (the validation pass refuses the reload
+    // over an unparseable id before anything is applied).
+    //
+    // `shutdown` is a hot surface — the apply phase toggles the
+    // connector and the admin-down gate in place — and
+    // `build_session_config` folds it into `admin_down`, so the
+    // comparison normalizes it on both sides: a pure shutdown
+    // toggle must stay a HotUpdate, not reclassify as a restart.
+    // `name` and the policy bindings never enter the shape.
+    let rid = fresh
+        .router_id
+        .parse::<RouterId>()
+        .or_else(|_| current.router_id.parse::<RouterId>())
+        .unwrap_or(RouterId::from_u32(0));
+    let normalize = |mut p: PeerSpec| {
+        p.shutdown = None;
+        p
+    };
+    // The listen table is its own reload unit (attach / re-arm /
+    // detach, replacing the listener sockets while the sessions keep
+    // their transports), so the listen-derived source address must
+    // not enter the shape comparison. `build_session_config` reads
+    // `listen_addrs` only through the `peer_local_address` fallback
+    // chain, and clearing the table on both sides neutralizes that
+    // last hop without touching the explicit sources above it.
+    let without_listeners = |mut g: DaemonConfig| {
+        g.listen_addrs = Vec::new();
+        g
+    };
+    let old_g = without_listeners(current.clone());
+    let fresh_g = without_listeners(fresh.clone());
+    let old_shape = (
+        build_session_config(&old_g, &normalize(old.clone()), rid),
+        build_peer_tcp_auth(&old_g, old).unwrap_or(TcpAuth::None),
+    );
+    let new_shape = (
+        build_session_config(&fresh_g, &normalize(new.clone()), rid),
+        build_peer_tcp_auth(&fresh_g, new).unwrap_or(TcpAuth::None),
+    );
+    if old_shape != new_shape {
+        cold = true;
+    }
     if cold {
         PeerAction::Restart
+    } else if old == new {
+        PeerAction::Keep
     } else {
         PeerAction::HotUpdate
     }
@@ -254,6 +322,7 @@ pub(super) fn classify_peer_change(old: &PeerSpec, new: &PeerSpec) -> PeerAction
 /// next.
 fn plan_peer_reload(
     live: &[PeerEntry],
+    current: &DaemonConfig,
     fresh: &DaemonConfig,
     live_listeners: &[ArmedListener],
     // The listener identity the fresh table arms, validated upstream
@@ -271,7 +340,7 @@ fn plan_peer_reload(
             .position(|e| peer_identity(&e.spec) == peer_identity(spec));
         let action = match live_index {
             Some(idx) => {
-                let classified = classify_peer_change(&live[idx].spec, spec);
+                let classified = classify_peer_change(current, &live[idx].spec, fresh, spec);
                 // An identity change upgrades every kept peer to a
                 // restart: the local AS and the router-id ride every
                 // OPEN, so a Keep or HotUpdate session would keep
@@ -792,6 +861,7 @@ impl BgpReloadContext {
             .collect();
         let plan = plan_peer_reload(
             &live,
+            &current,
             fresh,
             &live_listeners,
             &fresh_listeners,
@@ -1987,11 +2057,98 @@ mod tests {
 
     #[test]
     fn equal_specs_keep() {
+        let defaults = DaemonConfig::with_defaults();
         assert_eq!(
             classify_peer_change(
+                &defaults,
                 &spec(Some("1.2.3.4:179"), None),
+                &defaults,
                 &spec(Some("1.2.3.4:179"), None)
             ),
+            PeerAction::Keep
+        );
+    }
+
+    #[test]
+    fn global_default_change_restarts_inheriting_peers() {
+        // A spec that did not move resolves differently when the
+        // `[bgp]` default under it moves: `hold_time` is negotiated
+        // in OPEN, so a live session keeps the value it resolved at
+        // boot and the peer needs a restart to renegotiate. The raw
+        // spec diff cannot see a global-only edit — this used to
+        // answer "no network changes" and silently keep the stale
+        // hold time.
+        let current = DaemonConfig::with_defaults();
+        let mut fresh = DaemonConfig::with_defaults();
+        fresh.hold_time = 60;
+        let p = spec(Some("1.2.3.4:179"), None);
+        assert_eq!(
+            classify_peer_change(&current, &p, &fresh, &p),
+            PeerAction::Restart
+        );
+    }
+
+    #[test]
+    fn global_default_change_skips_overriding_peers() {
+        // A peer that pins the value itself resolves identically on
+        // both sides — the restart stays reserved for the sessions
+        // whose resolution actually moved.
+        let current = DaemonConfig::with_defaults();
+        let mut fresh = DaemonConfig::with_defaults();
+        fresh.hold_time = 60;
+        let mut p = spec(Some("1.2.3.4:179"), None);
+        p.hold_time = Some(30);
+        assert_eq!(
+            classify_peer_change(&current, &p, &fresh, &p),
+            PeerAction::Keep
+        );
+    }
+
+    #[test]
+    fn global_md5_key_change_restarts_peers() {
+        // The session-auth keys resolve from the global `[bgp]`
+        // table too: a global `md5_key` edit re-arms the listener
+        // through the listener unit, and every peer's session needs
+        // the fresh key — without the restart the established
+        // sessions would keep signing with the boot-time key while
+        // the listener accepts the new one.
+        let current = DaemonConfig::with_defaults();
+        let mut fresh = DaemonConfig::with_defaults();
+        fresh.md5_key = Some("new-key".into());
+        let p = spec(Some("1.2.3.4:179"), None);
+        assert_eq!(
+            classify_peer_change(&current, &p, &fresh, &p),
+            PeerAction::Restart
+        );
+        // A peer that pins its own key is independent of the
+        // global move.
+        let mut own = p.clone();
+        own.md5_key = Some("peer-key".into());
+        assert_eq!(
+            classify_peer_change(&current, &own, &fresh, &own),
+            PeerAction::Keep
+        );
+    }
+
+    #[test]
+    fn global_bgp_ls_toggle_restarts_peers() {
+        // The `[bgp_ls]` master switch adds the BGP-LS family to
+        // every session that did not pin a family list — an OPEN
+        // renegotiation, so those peers restart.
+        let current = DaemonConfig::with_defaults();
+        let mut fresh = DaemonConfig::with_defaults();
+        fresh.bgp_ls.enabled = true;
+        let p = spec(Some("1.2.3.4:179"), None);
+        assert_eq!(
+            classify_peer_change(&current, &p, &fresh, &p),
+            PeerAction::Restart
+        );
+        // A peer with an explicit family list declared the entire
+        // set; the global toggle does not resolve into its OPEN.
+        let mut pinned = p.clone();
+        pinned.mp_families = Some(Vec::new());
+        assert_eq!(
+            classify_peer_change(&current, &pinned, &fresh, &pinned),
             PeerAction::Keep
         );
     }
@@ -2076,23 +2233,37 @@ mod tests {
 
     #[test]
     fn policy_binding_and_shutdown_changes_are_hot() {
+        let defaults = DaemonConfig::with_defaults();
         let a = spec(Some("1.2.3.4:179"), None);
         let mut b = a.clone();
         b.import = Some("rm-in".into());
-        assert_eq!(classify_peer_change(&a, &b), PeerAction::HotUpdate);
+        assert_eq!(
+            classify_peer_change(&defaults, &a, &defaults, &b),
+            PeerAction::HotUpdate
+        );
         b.shutdown = Some(true);
-        assert_eq!(classify_peer_change(&a, &b), PeerAction::HotUpdate);
+        assert_eq!(
+            classify_peer_change(&defaults, &a, &defaults, &b),
+            PeerAction::HotUpdate
+        );
         b.import = None;
         b.shutdown = None;
         b.name = Some("renamed".into());
-        assert_eq!(classify_peer_change(&a, &b), PeerAction::HotUpdate);
+        assert_eq!(
+            classify_peer_change(&defaults, &a, &defaults, &b),
+            PeerAction::HotUpdate
+        );
         b.name = None;
         b.export_filter = Some("f-out".into());
-        assert_eq!(classify_peer_change(&a, &b), PeerAction::HotUpdate);
+        assert_eq!(
+            classify_peer_change(&defaults, &a, &defaults, &b),
+            PeerAction::HotUpdate
+        );
     }
 
     #[test]
     fn session_affecting_changes_restart() {
+        let defaults = DaemonConfig::with_defaults();
         for mutate in [
             (|p: &mut PeerSpec| p.peer_as = 65010) as fn(&mut PeerSpec),
             |p: &mut PeerSpec| p.hold_time = Some(60),
@@ -2115,7 +2286,7 @@ mod tests {
             let mut b = a.clone();
             mutate(&mut b);
             assert_eq!(
-                classify_peer_change(&a, &b),
+                classify_peer_change(&defaults, &a, &defaults, &b),
                 PeerAction::Restart,
                 "the mutated field must restart the peer"
             );
@@ -2136,6 +2307,7 @@ mod tests {
         };
         let plan = plan_peer_reload(
             &[entry_of(keep_spec)],
+            &base,
             &fresh,
             &armed(&[], TcpAuth::None, Gtsm::default()),
             &fresh_listeners(&fresh, TcpAuth::None, Gtsm::default()),
@@ -2186,6 +2358,7 @@ mod tests {
         ];
         let plan = plan_peer_reload(
             &live,
+            &DaemonConfig::default(),
             &fresh,
             &armed(&[], TcpAuth::None, Gtsm::default()),
             &armed(&[], TcpAuth::None, Gtsm::default()),
@@ -2198,6 +2371,7 @@ mod tests {
         // The identity change upgrades both to Restart.
         let plan = plan_peer_reload(
             &live,
+            &DaemonConfig::default(),
             &fresh,
             &armed(&[], TcpAuth::None, Gtsm::default()),
             &armed(&[], TcpAuth::None, Gtsm::default()),
@@ -2223,6 +2397,7 @@ mod tests {
         let plan = plan_peer_reload(
             &[entry_of(spec(Some("10.0.0.1:179"), None))],
             &fresh,
+            &fresh,
             &armed(&[], TcpAuth::None, Gtsm::default()),
             &armed(&[], TcpAuth::None, Gtsm::default()),
             (0, 0, 0),
@@ -2235,10 +2410,14 @@ mod tests {
 
     #[test]
     fn hot_shutdown_toggle_is_not_a_restart() {
+        let defaults = DaemonConfig::with_defaults();
         let a = spec(Some("10.0.0.1:179"), None);
         let mut b = a.clone();
         b.shutdown = Some(true);
-        assert_eq!(classify_peer_change(&a, &b), PeerAction::HotUpdate);
+        assert_eq!(
+            classify_peer_change(&defaults, &a, &defaults, &b),
+            PeerAction::HotUpdate
+        );
     }
 
     /// A GTSM-only change replaces the listener: the RFC 5082 min-TTL
@@ -2262,6 +2441,7 @@ mod tests {
         // filter) plans no re-arm.
         let plan = plan_peer_reload(
             &[entry_of(keep_spec)],
+            &DaemonConfig::default(),
             &fresh,
             &live,
             &fresh_listeners(&fresh, TcpAuth::None, Gtsm::default()),
@@ -2278,6 +2458,7 @@ mod tests {
         fresh.peers[0].gtsm_hops = Some(1);
         let plan = plan_peer_reload(
             &[entry_of(spec(Some("10.0.0.1:179"), None))],
+            &DaemonConfig::default(),
             &fresh,
             &live,
             &fresh_listeners(&fresh, TcpAuth::None, Gtsm::single_hop()),
@@ -2307,6 +2488,7 @@ mod tests {
         let md5 = TcpAuth::md5(b"shared".to_vec()).unwrap();
         let plan = plan_peer_reload(
             &[entry_of(spec(Some("10.0.0.1:179"), None))],
+            &DaemonConfig::default(),
             &fresh,
             &armed(&["0.0.0.0:179"], TcpAuth::None, Gtsm::default()),
             &armed(&["0.0.0.0:179"], md5, Gtsm::default()),

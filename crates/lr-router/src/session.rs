@@ -151,7 +151,7 @@ impl OspfNetworkType {
 /// the raw FFI struct-expression form (the `..Default::default()` is
 /// not available because `SessionConfig` does not implement `Default`
 /// — it has no single zero value across `kind`/`local_as`/`peer_as`).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SessionConfig {
     pub kind: SessionKind,

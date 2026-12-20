@@ -965,6 +965,252 @@ fn advertise_bgpls_empty_is_noop() {
     assert!(peer.drain_outgoing().is_empty());
 }
 
+/// Decode every message the peer queued, in order.
+#[cfg(feature = "bgp_ls")]
+fn drain_updates(peer: &mut BgpPeer) -> Vec<Update> {
+    let bytes = peer.drain_outgoing();
+    let mut dec = crate::codec::BgpCodec::new();
+    let mut r = lr_core::buf::ReadBuf::new(&bytes);
+    let mut out = Vec::new();
+    while let Ok(Some(msg)) = dec.decode(&mut r) {
+        match msg {
+            BgpMessage::Update(u) => out.push(u),
+            other => panic!("expected UPDATE, got {other:?}"),
+        }
+    }
+    out
+}
+
+/// `advertise_bgpls` carries the attributes RFC 4760 §3 makes
+/// mandatory on any message with MP_REACH_NLRI: ORIGIN, AS_PATH and
+/// — on an iBGP exchange — LOCAL_PREF. An UPDATE missing them is
+/// discarded by the own validator (RFC 7606 §3d), FRR's
+/// `bgp_attr_check` and BIRD's `bgp_decode_attrs`, so the assembled
+/// message must pass the same gate it will be received by.
+#[cfg(feature = "bgp_ls")]
+#[test]
+fn advertise_bgpls_carries_mandatory_attributes() {
+    let mut peer = bgpls_established_peer(); // eBGP: 64512 → 64513
+    let nlri = sample_bgpls_node_nlri();
+    assert!(peer.advertise_bgpls(std::slice::from_ref(&nlri)));
+    let updates = drain_updates(&mut peer);
+    assert_eq!(updates.len(), 1);
+    let u = &updates[0];
+    let origin = u.attributes.get(AttrType::Origin).expect("ORIGIN");
+    assert_eq!(origin.value, vec![0], "ORIGIN = IGP");
+    let as_path = u.attributes.get(AttrType::AsPath).expect("AS_PATH");
+    let decoded = if peer.codec.asn4_active() {
+        AsPath::decode_4(&as_path.value)
+    } else {
+        AsPath::decode(&as_path.value)
+    }
+    .expect("AS_PATH decodes");
+    let mut expected = AsPath::default();
+    expected.prepend(Asn(64512));
+    assert_eq!(decoded, expected, "the local AS rides the eBGP AS_PATH");
+    assert!(
+        u.attributes.get(AttrType::LocalPref).is_none(),
+        "no LOCAL_PREF across an AS boundary"
+    );
+    // The exact receiver this crate ships: the UPDATE must not be
+    // treated as withdrawn (RFC 7606 §3d).
+    let session = crate::update_error::UpdateSession {
+        internal: false,
+        asn4: peer.codec.asn4_active(),
+    };
+    assert_eq!(
+        crate::update_error::validate_update(u, &session),
+        crate::update_error::UpdateVerdict::Discard(vec![])
+    );
+}
+
+/// Toward an iBGP peer the AS_PATH stays empty (RFC 4271 §4.3, a
+/// zero-length AS_PATH is valid per RFC 7606 §4) and LOCAL_PREF rides
+/// along (RFC 4760 §3 mandates it on iBGP exchanges).
+#[cfg(feature = "bgp_ls")]
+#[test]
+fn advertise_bgpls_ibgp_carries_local_pref() {
+    use lr_core::nlri::NlriFamily;
+    let mut cfg = PeerConfig::new(Asn(64512), Asn(64512), RouterId::from_v4([10, 0, 0, 1]));
+    cfg.mp_families = vec![NlriFamily::BGP_LS];
+    // The dummy must mirror the family list so the MP-BGP
+    // negotiation includes BGP-LS on both sides (iBGP: same AS).
+    let mut dummy_cfg = PeerConfig::new(Asn(64512), Asn(64512), RouterId::from_v4([10, 9, 9, 9]));
+    dummy_cfg.mp_families = vec![NlriFamily::BGP_LS];
+    let mut peer = established_peer_with_dummy(cfg, dummy_cfg);
+    let nlri = sample_bgpls_node_nlri();
+    assert!(peer.advertise_bgpls(std::slice::from_ref(&nlri)));
+    let updates = drain_updates(&mut peer);
+    assert_eq!(updates.len(), 1);
+    let u = &updates[0];
+    let as_path = u.attributes.get(AttrType::AsPath).expect("AS_PATH");
+    assert_eq!(as_path.value, Vec::<u8>::new(), "empty iBGP AS_PATH");
+    let lp = u.attributes.get(AttrType::LocalPref).expect("LOCAL_PREF");
+    assert_eq!(lp.value, 100u32.to_be_bytes().to_vec());
+    let session = crate::update_error::UpdateSession {
+        internal: true,
+        asn4: peer.codec.asn4_active(),
+    };
+    assert_eq!(
+        crate::update_error::validate_update(u, &session),
+        crate::update_error::UpdateVerdict::Discard(vec![])
+    );
+}
+
+/// A withdrawal carries MP_UNREACH_NLRI and needs no mandatory
+/// attributes (RFC 4760 §4) — but it still must not be dropped as
+/// malformed, in one or many messages.
+#[cfg(feature = "bgp_ls")]
+#[test]
+fn withdraw_bgpls_passes_the_validator_without_mandatory_attributes() {
+    let mut peer = bgpls_established_peer();
+    let nlri = sample_bgpls_node_nlri();
+    assert!(peer.withdraw_bgpls(std::slice::from_ref(&nlri)));
+    let updates = drain_updates(&mut peer);
+    assert_eq!(updates.len(), 1);
+    assert!(updates[0].attributes.get(AttrType::MpUnreachNlri).is_some());
+    let session = crate::update_error::UpdateSession {
+        internal: false,
+        asn4: peer.codec.asn4_active(),
+    };
+    assert_eq!(
+        crate::update_error::validate_update(&updates[0], &session),
+        crate::update_error::UpdateVerdict::Discard(vec![])
+    );
+}
+
+/// Count the NLRIs in one BGP-LS MP_REACH/MP_UNREACH body by walking
+/// the stream with the decoder until it is exhausted.
+#[cfg(feature = "bgp_ls")]
+fn bgpls_body_nlri_count(body: &[u8], prefix_len: usize) -> usize {
+    let mut rest = &body[prefix_len..];
+    let mut count = 0;
+    while !rest.is_empty() {
+        let (_, consumed) =
+            crate::path::bgp_ls::BgpLsNlri::decode(false, rest).expect("NLRI decodes");
+        rest = &rest[consumed..];
+        count += 1;
+    }
+    count
+}
+
+/// An NLRI set larger than one message fragments into as many UPDATEs
+/// as the RFC 4271 §4.1 4096-octet ceiling needs — no truncation, no
+/// silent loss: every NLRI arrives, every message fits, every message
+/// still passes the mandatory-attribute gate.
+#[cfg(feature = "bgp_ls")]
+#[test]
+fn advertise_bgpls_fragments_large_sets() {
+    let mut peer = bgpls_established_peer();
+    let nlris: Vec<_> = std::iter::repeat_with(sample_bgpls_node_nlri)
+        .take(400)
+        .collect();
+    assert!(peer.advertise_bgpls(&nlris));
+    let bytes = peer.drain_outgoing();
+    // At least two frames: 400 NLRIs of ~30 octets cannot fit one
+    // 4096-octet message.
+    let updates = {
+        let mut peer_updates = Vec::new();
+        let mut dec = crate::codec::BgpCodec::new();
+        let mut r = lr_core::buf::ReadBuf::new(&bytes);
+        while let Ok(Some(msg)) = dec.decode(&mut r) {
+            match msg {
+                BgpMessage::Update(u) => peer_updates.push(u),
+                other => panic!("expected UPDATE, got {other:?}"),
+            }
+        }
+        peer_updates
+    };
+    assert!(
+        updates.len() > 1,
+        "the set must fragment, got {}",
+        updates.len()
+    );
+    let session = crate::update_error::UpdateSession {
+        internal: false,
+        asn4: peer.codec.asn4_active(),
+    };
+    let mut seen = 0;
+    for u in &updates {
+        // Each message's own wire frame stays within the ceiling.
+        let mp = u.attributes.get(AttrType::MpReachNlri).expect("MP_REACH");
+        assert!(mp.value.len() + 4 <= 4096, "attribute within the ceiling");
+        assert_eq!(
+            crate::update_error::validate_update(u, &session),
+            crate::update_error::UpdateVerdict::Discard(vec![])
+        );
+        seen += bgpls_body_nlri_count(&mp.value, 5);
+    }
+    assert_eq!(seen, 400, "every NLRI arrived");
+}
+
+/// The withdrawal path fragments the same way, with MP_UNREACH_NLRI
+/// only (RFC 4760 §4 withdrawals carry no mandatory attributes).
+#[cfg(feature = "bgp_ls")]
+#[test]
+fn withdraw_bgpls_fragments_large_sets() {
+    let mut peer = bgpls_established_peer();
+    let nlris: Vec<_> = std::iter::repeat_with(sample_bgpls_node_nlri)
+        .take(400)
+        .collect();
+    assert!(peer.withdraw_bgpls(&nlris));
+    let updates = drain_updates(&mut peer);
+    assert!(
+        updates.len() > 1,
+        "the set must fragment, got {}",
+        updates.len()
+    );
+    let session = crate::update_error::UpdateSession {
+        internal: false,
+        asn4: peer.codec.asn4_active(),
+    };
+    let mut seen = 0;
+    for u in &updates {
+        assert!(u.attributes.get(AttrType::MpUnreachNlri).is_some());
+        assert_eq!(
+            crate::update_error::validate_update(u, &session),
+            crate::update_error::UpdateVerdict::Discard(vec![])
+        );
+        let mp = u
+            .attributes
+            .get(AttrType::MpUnreachNlri)
+            .expect("MP_UNREACH");
+        seen += bgpls_body_nlri_count(&mp.value, 3);
+    }
+    assert_eq!(seen, 400, "every withdrawal arrived");
+}
+
+/// The BGP-LS Attribute rides the same fragmented UPDATEs as the
+/// mandatory set, and the combined message still passes the
+/// validator.
+#[cfg(feature = "bgp_ls")]
+#[test]
+fn advertise_bgpls_with_attr_keeps_mandatory_attributes() {
+    use crate::path::bgp_ls_attr::{BgpLsAttr, BgpLsAttrTlv};
+
+    let mut peer = bgpls_established_peer();
+    let nlri = sample_bgpls_node_nlri();
+    let attr = BgpLsAttr::new(vec![BgpLsAttrTlv::NodeFlagBits(0x07)]);
+    assert!(peer.advertise_bgpls_with_attr(std::slice::from_ref(&nlri), &attr));
+    let updates = drain_updates(&mut peer);
+    assert_eq!(updates.len(), 1);
+    let u = &updates[0];
+    assert!(u.attributes.get(AttrType::Origin).is_some(), "ORIGIN");
+    assert!(u.attributes.get(AttrType::AsPath).is_some(), "AS_PATH");
+    assert!(
+        u.attributes.get(AttrType::BgpLsAttribute).is_some(),
+        "LS attr"
+    );
+    let session = crate::update_error::UpdateSession {
+        internal: false,
+        asn4: peer.codec.asn4_active(),
+    };
+    assert_eq!(
+        crate::update_error::validate_update(u, &session),
+        crate::update_error::UpdateVerdict::Discard(vec![])
+    );
+}
+
 // ---------------------------------------------------------------------------
 // BGP-LS Attribute egress (RFC 7752 §3.3 + RFC 9514 §7-§8).
 // ---------------------------------------------------------------------------
