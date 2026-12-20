@@ -14,12 +14,16 @@
 #
 #   1. The daemon starts with `[damping]` enabled and one `roa`
 #      block; both engines report up ("2 engine(s) running").
-#   2. A SIGHUP over an edited config (a re-tuned suppress threshold
-#      plus a second `roa` block) reports the applied changes:
-#      "reload: damping re-tuned ..." and "reload: roa table: ...".
+#   2. A SIGHUP over an edited config (a re-tuned suppress threshold,
+#      a second `roa` block, a moved `metrics_addr`) reports the
+#      applied changes: "reload: damping re-tuned ..." and
+#      "reload: roa table: ...", and the moved endpoint as a
+#      restart-required line (the listener a reload does not re-spawn).
 #   3. A steady-state SIGHUP over the unedited file stays quiet for
-#      both surfaces (the ROA report is a before/after diff, not an
-#      unconditional line).
+#      the applied surfaces (the ROA report is a before/after diff,
+#      not an unconditional line); the restart-required surface keeps
+#      the startup file as its base, so a SIGHUP that still carries
+#      the edit reports the line again (one per SIGHUP).
 #   4. SIGTERM: the supervisor exits cleanly.
 #
 # Raw OSPF sockets + BGP :179 need the user namespace's capabilities:
@@ -53,9 +57,10 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 echo "== building the single-node lab (bgp + ospf on lo) =="
 ip link set lo up
 
-# The startup config: damping enabled with the default tuning and one
-# inline ROA block. The BGP listener binds the loopback (no peer ever
-# connects; the engine still owns the daemon-level reload surfaces).
+# The startup config: damping enabled with the default tuning, one
+# inline ROA block and a metrics endpoint. The BGP listener binds the
+# loopback (no peer ever connects; the engine still owns the
+# daemon-level reload surfaces).
 cat >"$OUT/daemon.lr" <<EOF
 bgp {
     local_as 64512;
@@ -76,6 +81,7 @@ damping {
     enabled true;
     suppress_threshold 2000;
 }
+metrics_addr "127.0.0.1:9119";
 EOF
 
 wait_log() { # <file> <pattern> [timeout-seconds]
@@ -103,9 +109,12 @@ wait_log "$OUT/daemon.log" "2 engine(s) running" || {
 }
 echo "   both engines running (bgp + ospf)"
 
-echo "== SIGHUP with an edited config: damping re-tune + a second roa block =="
-# The re-tune changes the suppress threshold (2000 -> 4000) and adds a
-# second ROA block; both surfaces must reach the reload report.
+echo "== SIGHUP with an edited config: damping re-tune, a second roa block, a moved metrics endpoint =="
+# The re-tune changes the suppress threshold (2000 -> 4000), adds a
+# second ROA block and moves the metrics endpoint; the two owned
+# surfaces must reach the reload report as applied changes, the
+# moved endpoint as a restart-required line (the listener the reload
+# does not re-spawn).
 cat >"$OUT/daemon.lr" <<EOF
 bgp {
     local_as 64512;
@@ -131,6 +140,7 @@ damping {
     enabled true;
     suppress_threshold 4000;
 }
+metrics_addr "127.0.0.1:9120";
 EOF
 kill -HUP "$LR_PID"
 wait_log "$OUT/daemon.log" "reload: damping re-tuned" || {
@@ -145,8 +155,14 @@ wait_log "$OUT/daemon.log" "reload: roa table: 2 inline entries" || {
     exit 1
 }
 echo "   the second roa block applied and reported"
+wait_log "$OUT/daemon.log" "daemon: metrics_addr changes require a restart" || {
+    echo "FAIL: the moved metrics endpoint never reached the report"
+    grep -F "restart" "$OUT/daemon.log" || true
+    exit 1
+}
+echo "   the moved metrics_addr reported as restart-required"
 
-echo "== steady-state SIGHUP stays quiet for both surfaces =="
+echo "== steady-state SIGHUP stays quiet for every surface =="
 BEFORE=$(grep -c "reload: roa table" "$OUT/daemon.log" || true)
 kill -HUP "$LR_PID"
 sleep 2
@@ -166,6 +182,19 @@ RETUNES=$(grep -c "reload: damping re-tuned" "$OUT/daemon.log" || true)
     exit 1
 }
 echo "   steady-state reload stays quiet"
+# The restart-required surface keeps the startup file as its base (the
+# daemon never applies the moved endpoint), so a SIGHUP that still
+# carries the edit reports the line again — the operator who keeps
+# HUPing is reminded the endpoint is still unapplied. One line per
+# SIGHUP, none extra: exactly two after the two SIGHUPs that carried
+# the edit.
+SURFACE=$(grep -c "metrics_addr changes require a restart" "$OUT/daemon.log" || true)
+[ "$SURFACE" = "2" ] || {
+    echo "FAIL: the restart-required surface reported $SURFACE times (expected 2: one per SIGHUP carrying the edit)"
+    grep -F "daemon:" "$OUT/daemon.log" || true
+    exit 1
+}
+echo "   the restart-required line re-reports while the edit is unapplied"
 
 echo "== graceful shutdown =="
 kill -TERM "$LR_PID"
@@ -176,5 +205,6 @@ echo
 echo "multi-protocol reload interop: PASS"
 echo "  - a multi-protocol daemon's SIGHUP applies the [damping] re-tune"
 echo "  - an edited inline [[roa]] layer reaches the live store"
+echo "  - a moved metrics_addr is reported as requiring a restart"
 echo "  - a steady-state reload over an unedited file stays quiet"
 INNER
