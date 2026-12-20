@@ -3691,22 +3691,32 @@ impl DefaultRouter {
     /// or transmit it immediately when the prefix has no active interval.
     /// `routes` is the desired advertisement set for one prefix: multiple
     /// elements only occur on Add-Path sessions (RFC 7911).
+    ///
+    /// The immediate branch also drops whatever the interval queued
+    /// earlier for the same key: that set is stale (a newer change
+    /// produced the set being transmitted now), and the next
+    /// `flush_mrai` pass would re-send it after the fresh UPDATE,
+    /// regressing the peer's Adj-RIB-In to paths that no longer win
+    /// selection here.
     fn queue_or_send_advertisement(&mut self, session: u64, routes: Vec<Route>) {
         let Some(first) = routes.first() else {
             return;
         };
         let key = first.key.clone();
         let now_ms = self.now_ms;
-        let state = self.mrai.entry(session).or_default();
-        if state.interval_ms != 0 {
-            if let Some(last) = state.last_sent.get(&key) {
-                let due_ms = last.saturating_add(state.interval_ms);
-                if now_ms < due_ms {
-                    state
-                        .pending
-                        .insert(key, PendingMraiUpdate { routes, due_ms });
-                    return;
+        {
+            let state = self.mrai.entry(session).or_default();
+            if state.interval_ms != 0 {
+                if let Some(last) = state.last_sent.get(&key) {
+                    let due_ms = last.saturating_add(state.interval_ms);
+                    if now_ms < due_ms {
+                        state
+                            .pending
+                            .insert(key, PendingMraiUpdate { routes, due_ms });
+                        return;
+                    }
                 }
+                state.pending.remove(&key);
             }
         }
         self.send_advertisement_set(session, &routes);

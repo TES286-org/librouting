@@ -1818,6 +1818,82 @@ fn mrai_batches_prefix_reannouncements() {
     assert_eq!(b.rib_len(), 1);
 }
 
+/// An immediate MRAI send must drop the set the interval queued
+/// earlier for the same prefix. The stale window opens when the
+/// interval shrinks (`set_mrai` rewrites `interval_ms` but leaves an
+/// already-queued set at its old due time): the next change transmits
+/// at once under the shrunk interval, and whatever was queued before
+/// that fresher UPDATE would re-send later — regressing the peer's
+/// Adj-RIB-In to paths that no longer win selection here.
+#[test]
+fn mrai_immediate_send_drops_the_stale_pending_set() {
+    let mut a = DefaultRouter::new();
+    let mut b = DefaultRouter::new();
+    let a_session = a
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]))
+                .with_mrai_ms(100),
+        )
+        .unwrap();
+    let b_session = b
+        .add_session(SessionConfig::bgp(
+            Asn(64513),
+            Asn(64512),
+            RouterId::from_v4([10, 0, 0, 2]),
+        ))
+        .unwrap();
+    a.start_session(a_session).unwrap();
+    b.start_session(b_session).unwrap();
+    let a_open = a.drain_output(a_session);
+    let b_open = b.drain_output(b_session);
+    a.feed_input(a_session, &b_open).unwrap();
+    b.feed_input(b_session, &a_open).unwrap();
+    let a_keepalive = a.drain_output(a_session);
+    let b_keepalive = b.drain_output(b_session);
+    a.feed_input(a_session, &b_keepalive).unwrap();
+    b.feed_input(b_session, &a_keepalive).unwrap();
+
+    let prefix = Prefix::new_v4([203, 0, 113, 0], 24);
+    // t=0: no last_sent entry exists, so the first advertisement
+    // transmits immediately and anchors the interval.
+    a.tick(Instant(0));
+    a.originate(prefix, Some(IpAddr::V4([192, 0, 2, 1])));
+    let first = a.drain_output(a_session);
+    assert!(!first.is_empty());
+    b.feed_input(b_session, &first).unwrap();
+
+    // t=50: the path change lands inside the 100 ms window, so the
+    // MRAI queues it as the pending set.
+    a.tick(Instant(50));
+    a.originate(prefix, Some(IpAddr::V4([192, 0, 2, 2])));
+    assert!(
+        a.drain_output(a_session).is_empty(),
+        "the t=50 change is queued, not sent"
+    );
+
+    // Shrink the interval. `set_mrai` rewrites `interval_ms` and only
+    // a zero interval flushes the queue, so the set queued at t=50
+    // keeps its old due time.
+    a.set_mrai(a_session, 10).unwrap();
+
+    // Still t=50: the next change is due immediately under the
+    // shrunk interval and transmits at once. The immediate branch
+    // must drop the queued set — it is older than this UPDATE.
+    a.originate(prefix, Some(IpAddr::V4([192, 0, 2, 3])));
+    let fresh = a.drain_output(a_session);
+    assert!(!fresh.is_empty(), "the shrunk interval sends at once");
+    b.feed_input(b_session, &fresh).unwrap();
+
+    // The pending set would be due at t=100; nothing may re-send it
+    // after the fresher UPDATE left at t=50.
+    a.tick(Instant(150));
+    let stale = a.drain_output(a_session);
+    assert!(
+        stale.is_empty(),
+        "a stale pending set was re-sent after the fresh UPDATE"
+    );
+}
+
 #[test]
 fn route_refresh_reannounces_current_family() {
     let mut a = DefaultRouter::new();
