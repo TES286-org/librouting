@@ -126,12 +126,15 @@ done
     echo '}'
     echo 'static {'
     for i in $(seq 1 200); do
-        # fd00:i::/48 — 200 distinct /48s, each ~10 bytes on the wire
-        # (8 prefix octets + 2 TLV header + 10 fixed Update body + 2
-        # Router-Id overhead per group). Total body > 1496 → splits.
-        hex=$(printf '%02x' $((i / 256)))
-        hex2=$(printf '%02x' $((i % 256)))
-        echo "    route \"fd00:0:0:${i}::/48\" { next_hop \"blackhole\"; metric 10; }"
+        # fd00:0:<i>::/48 — 200 distinct /48s: the <i> hextet sits in
+        # bits 32..47, inside the /48, so every route is a different
+        # network. (The earlier fd00:0:0:<i>::/48 spelling put <i> in
+        # the /48's host bits — one network announced 200 times, and
+        # BIRD learned exactly one route.) Each Update carries
+        # ceil(48/8) = 6 prefix octets + a 10-octet fixed body + the
+        # 2-octet TLV header ≈ 18 bytes; 200 of them overflow the
+        # 1496-octet datagram budget, which is the point of the lab.
+        echo "    route \"fd00:0:${i}::/48\" { next_hop \"blackhole\"; metric 10; }"
     done
     echo '}'
 } > "$OUT/lr.lr"
