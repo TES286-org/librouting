@@ -718,10 +718,7 @@ fn same_named_prefix_list_rows_merge_into_one_list() {
     for octets in [[203, 0, 113, 0], [198, 51, 100, 0]] {
         let mut r = route(octets);
         assert!(
-            matches!(
-                hooks.on_import(&mut r),
-                lr_policy::hooks::HookVerdict::Keep
-            ),
+            matches!(hooks.on_import(&mut r), lr_policy::hooks::HookVerdict::Keep),
             "{octets:?} must match the merged list"
         );
     }
@@ -783,10 +780,7 @@ fn same_named_as_path_list_rows_merge_into_one_list() {
     for path in [&[100u32, 300][..], &[300u32, 200][..]] {
         let mut r = route(path);
         assert!(
-            matches!(
-                hooks.on_import(&mut r),
-                lr_policy::hooks::HookVerdict::Keep
-            ),
+            matches!(hooks.on_import(&mut r), lr_policy::hooks::HookVerdict::Keep),
             "{path:?} must match the merged list"
         );
     }
@@ -840,10 +834,7 @@ fn same_named_community_list_rows_merge_into_one_list() {
     for comm in [64512 << 16 | 100, 64512 << 16 | 200] {
         let mut r = route(comm);
         assert!(
-            matches!(
-                hooks.on_import(&mut r),
-                lr_policy::hooks::HookVerdict::Keep
-            ),
+            matches!(hooks.on_import(&mut r), lr_policy::hooks::HookVerdict::Keep),
             "{comm:#x} must match the merged list"
         );
     }
