@@ -906,15 +906,30 @@ impl BgpPeer {
     /// `Route`/`RouteKey` model and assembles the MP_REACH_NLRI
     /// attribute bytes directly from each `BgpLsNlri::encode()`.
     ///
-    /// No `AS_PATH` / `NEXT_HOP` rewrite applies: BGP-LS is a
-    /// topology-distribution family, not a routing family, so the
-    /// UPDATE carries an empty `AS_PATH`, no `NEXT_HOP` attribute and
-    /// the MP_REACH_NLRI next-hop field set to 0.0.0.0 (the BGP-LS
-    /// specification does not define a next-hop; this matches BIRD's
-    /// `bgp_ls` channel implementation and FRR's `bgp_bgp_ls.c`).
+    /// The UPDATE carries the attributes RFC 4760 §3 makes mandatory
+    /// for any message that carries MP_REACH_NLRI — `ORIGIN` (IGP:
+    /// BGP-LS routes are locally originated from the IGP), an
+    /// `AS_PATH` shaped by the session role (empty toward an iBGP
+    /// peer, the local AS prepended toward an eBGP peer, the
+    /// RFC 5065 confederation rules between) and `LOCAL_PREF` on an
+    /// iBGP exchange. A receiver enforces exactly this: this
+    /// crate's `update_error` validator, FRR's `bgp_attr_check` and
+    /// BIRD's `bgp_decode_attrs` all treat an MP_REACH without
+    /// `ORIGIN`/`AS_PATH` as withdraw per RFC 7606 §3d, so an UPDATE
+    /// assembled without them is discarded by every real peer. No
+    /// `NEXT_HOP` attribute applies: the BGP-LS specification does
+    /// not define a next-hop, so the MP_REACH_NLRI next-hop field
+    /// carries a zero length (the form BIRD's `bgp_ls` channel and
+    /// FRR's `bgp_ls.c` accept).
     ///
-    /// Returns `false` (and sends nothing) when the session is not
-    /// established or did not negotiate the BGP-LS family in OPEN.
+    /// The NLRI set is fragmented into as many UPDATEs as the
+    /// negotiated message ceiling (RFC 4271 §4.1, RFC 8654 §3 when
+    /// Extended Message is active) needs — never truncated, never
+    /// silently lost. Returns `false` (and sends nothing) when the
+    /// session is not established, did not negotiate the BGP-LS
+    /// family in OPEN, or one NLRI alone cannot fit a maximum-size
+    /// message. Returns the encoder result otherwise: `false`
+    /// without a partial send when an UPDATE fails to encode.
     #[cfg(feature = "bgp_ls")]
     pub fn advertise_bgpls(&mut self, added: &[crate::path::bgp_ls::BgpLsNlri]) -> bool {
         if !self.is_established() || added.is_empty() {
@@ -923,22 +938,19 @@ impl BgpPeer {
         if !self.multiprotocol_family_active(NlriFamily::BGP_LS) {
             return false;
         }
-        let body = encode_bgpls_mp_reach(added);
-        let mut update = Update::new();
-        update.attributes.insert(PathAttribute::new(
-            PathAttrFlags::new().set_optional(true),
-            AttrType::MpReachNlri,
-            body,
-        ));
-        self.send_msg(&BgpMessage::Update(update));
-        true
+        let mandatory = self.bgpls_mandatory_attributes();
+        self.send_bgpls_updates(BgplsEgressKind::Reach, added, &mandatory, None)
     }
 
     /// Withdraw BGP-LS NLRIs from this peer (RFC 7752 §3
     /// daemon wiring). Mirror of [`advertise_bgpls`] for the
-    /// MP_UNREACH_NLRI path. Returns `false` (and sends nothing) when
-    /// the session is not established or did not negotiate the BGP-LS
-    /// family in OPEN.
+    /// MP_UNREACH_NLRI path — an RFC 4760 §4 withdrawal carries no
+    /// mandatory attributes, so the UPDATE holds only the
+    /// MP_UNREACH_NLRI attribute. Like [`advertise_bgpls`] the NLRI
+    /// set is fragmented to the negotiated message ceiling and the
+    /// encoder result is propagated: `false` sends nothing. Returns
+    /// `false` (and sends nothing) when the session is not
+    /// established or did not negotiate the BGP-LS family in OPEN.
     #[cfg(feature = "bgp_ls")]
     pub fn withdraw_bgpls(&mut self, removed: &[crate::path::bgp_ls::BgpLsNlri]) -> bool {
         if !self.is_established() || removed.is_empty() {
@@ -947,15 +959,7 @@ impl BgpPeer {
         if !self.multiprotocol_family_active(NlriFamily::BGP_LS) {
             return false;
         }
-        let body = encode_bgpls_mp_unreach(removed);
-        let mut update = Update::new();
-        update.attributes.insert(PathAttribute::new(
-            PathAttrFlags::new().set_optional(true),
-            AttrType::MpUnreachNlri,
-            body,
-        ));
-        self.send_msg(&BgpMessage::Update(update));
-        true
+        self.send_bgpls_updates(BgplsEgressKind::Unreach, removed, &[], None)
     }
 
     /// Advertise BGP-LS NLRIs with a BGP-LS Attribute (RFC 7752 §3.3 +
@@ -970,9 +974,11 @@ impl BgpPeer {
     /// — the BGP-LS Attribute does not key on individual NLRIs but
     /// applies to the NLRI set in the same UPDATE. Callers that
     /// need per-NLRI attributes must split the call across multiple
-    /// UPDATEs. Returns `false` (and sends nothing) when the session
-    /// is not established, did not negotiate the BGP-LS family, the
-    /// NLRI set is empty, or the attribute value is empty.
+    /// UPDATEs. Returns `false` (and sends nothing) when the
+    /// session is not established, did not negotiate the BGP-LS
+    /// family, the NLRI set is empty, the attribute value is empty,
+    /// or its encoding does not fit a maximum-size message with
+    /// even one NLRI.
     #[cfg(feature = "bgp_ls")]
     pub fn advertise_bgpls_with_attr(
         &mut self,
@@ -985,24 +991,180 @@ impl BgpPeer {
         if !self.multiprotocol_family_active(NlriFamily::BGP_LS) {
             return false;
         }
-        let body = encode_bgpls_mp_reach(added);
         let attr_value = match attr.encode() {
             Ok(v) => v,
             Err(_) => return false,
         };
-        let mut update = Update::new();
-        update.attributes.insert(PathAttribute::new(
-            PathAttrFlags::new().set_optional(true),
-            AttrType::MpReachNlri,
-            body,
+        let mandatory = self.bgpls_mandatory_attributes();
+        self.send_bgpls_updates(BgplsEgressKind::Reach, added, &mandatory, Some(&attr_value))
+    }
+
+    /// The mandatory UPDATE attributes every BGP-LS advertisement
+    /// carries (RFC 4760 §3): `ORIGIN`, `AS_PATH` and — on an iBGP
+    /// exchange — `LOCAL_PREF`. Built with the same session-role
+    /// rules the standard egress applies (`RFC 5065 §4.1` for the
+    /// confederation shapes, the negotiated AS width per RFC 6793
+    /// §4.2.2), so a BGP-LS UPDATE parses with the same validators
+    /// every other family's UPDATE passes.
+    #[cfg(feature = "bgp_ls")]
+    fn bgpls_mandatory_attributes(&self) -> Vec<PathAttribute> {
+        let topo = self.cfg.compute_topology();
+        let mut attrs = Vec::new();
+        // ORIGIN — well-known mandatory (RFC 4271 §5.1.1). IGP: the
+        // topology is collected from the interior protocol, the same
+        // value the locally originated routes stamp.
+        attrs.push(PathAttribute::new(
+            PathAttrFlags::new().set_transitive(true),
+            AttrType::Origin,
+            vec![0], // IGP
         ));
-        update.attributes.insert(PathAttribute::new(
-            // RFC 7752 §3.3: optional + non-transitive.
-            PathAttrFlags::new().set_optional(true),
-            AttrType::BgpLsAttribute,
-            attr_value,
+        // AS_PATH — well-known mandatory. iBGP keeps it empty
+        // (RFC 4271 §4.3 allows a zero-length AS_PATH, RFC 7606 §4);
+        // eBGP prepends the local AS under the confederation rules
+        // the standard egress applies.
+        let mut as_path = crate::path::as_path::AsPath::default();
+        if topo.role.prepends_as_path() && !topo.rs_client {
+            match topo.role {
+                PeerRole::ConfederationExternal => {
+                    as_path.prepend_confed(self.cfg.local_as);
+                }
+                PeerRole::Ebgp => {
+                    if let Some(confed) = &self.cfg.confederation {
+                        let external = confed.external_as().unwrap_or(self.cfg.local_as.0);
+                        as_path.prepend(lr_core::addr::Asn(external));
+                    } else {
+                        as_path.prepend(self.cfg.local_as);
+                    }
+                }
+                // Ibgp / ConfederationInternal never prepend (the
+                // `prepends_as_path` guard above is false for them,
+                // but exhaustiveness keeps the match future-proof).
+                _ => {}
+            }
+        }
+        let negotiated_asn4 = self.codec.asn4_active();
+        attrs.push(PathAttribute::new(
+            PathAttrFlags::new().set_transitive(true),
+            AttrType::AsPath,
+            if negotiated_asn4 {
+                as_path.encode_4()
+            } else {
+                as_path.encode_2()
+            },
         ));
-        self.send_msg(&BgpMessage::Update(update));
+        if !negotiated_asn4 && !as_path.all_mappable() {
+            // RFC 6793 §4.2.2: toward an OLD speaker the AS4_PATH
+            // carries the four-octet numbers the 2-byte AS_PATH
+            // represents as AS_TRANS.
+            let as4 = as_path.without_confed_segments();
+            if !as4.segments.is_empty() {
+                attrs.push(PathAttribute::new(
+                    PathAttrFlags::new().set_optional(true).set_transitive(true),
+                    AttrType::As4Path,
+                    as4.encode_4(),
+                ));
+            }
+        }
+        // LOCAL_PREF — RFC 4760 §3 requires it on iBGP exchanges;
+        // the same default (100) the standard egress injects.
+        if topo.role.is_internal() {
+            attrs.push(PathAttribute::new(
+                PathAttrFlags::new().set_transitive(true),
+                AttrType::LocalPref,
+                LocalPref(100).encode().to_vec(),
+            ));
+        }
+        attrs
+    }
+
+    /// Send one BGP-LS NLRI set as one or more UPDATEs, each within
+    /// the negotiated message ceiling. Planning is complete before
+    /// the first byte is queued: when any NLRI cannot fit even a
+    /// message of its own the call sends nothing, and the caller's
+    /// `false` is a true all-or-nothing. The planned chunks are
+    /// pre-sized, so every `send_msg` succeeds or the function
+    /// returns `false` having queued only whole messages.
+    #[cfg(feature = "bgp_ls")]
+    fn send_bgpls_updates(
+        &mut self,
+        kind: BgplsEgressKind,
+        nlris: &[crate::path::bgp_ls::BgpLsNlri],
+        fixed_attrs: &[PathAttribute],
+        ls_attr: Option<&[u8]>,
+    ) -> bool {
+        // RFC 4271 §4.1: 19-octet header + the withdrawn-length and
+        // total-attribute-length fields of §4.3. The codec's own
+        // ceiling reads the same two constants (RFC 8654 §3 raises
+        // the ceiling to 65535 only for OPEN and UPDATE).
+        const HEADER_BYTES: usize = 19 + 2 + 2;
+        let ceiling = if self.codec.extended_message_active() {
+            65535
+        } else {
+            4096
+        };
+        let fixed = fixed_attrs
+            .iter()
+            .map(|a| attr_wire_len(a.value.len()))
+            .sum::<usize>()
+            + ls_attr.map(|v| attr_wire_len(v.len())).unwrap_or(0);
+        let body_prefix = match kind {
+            BgplsEgressKind::Reach => 5, // AFI(2) | SAFI(1) | NH-LEN(1) | reserved(1)
+            BgplsEgressKind::Unreach => 3, // AFI(2) | SAFI(1)
+        };
+        // ---- Planning: greedy fixed-size chunks, nothing sent. ----
+        let mut chunks: Vec<Vec<usize>> = Vec::new();
+        let mut cur: Vec<usize> = Vec::new();
+        let mut cur_body = body_prefix;
+        for (i, nlri) in nlris.iter().enumerate() {
+            let n = nlri.wire_len();
+            let fits = |body: usize| HEADER_BYTES + fixed + attr_wire_len(body) + body <= ceiling;
+            if !cur.is_empty() && !fits(cur_body + n) {
+                chunks.push(std::mem::take(&mut cur));
+                cur_body = body_prefix;
+            }
+            if !fits(cur_body + n) {
+                // A single NLRI beyond a maximum-size message: the
+                // caller cannot split an NLRI, so refuse the whole
+                // call without having sent anything.
+                return false;
+            }
+            cur.push(i);
+            cur_body += n;
+        }
+        if !cur.is_empty() {
+            chunks.push(cur);
+        }
+        // ---- Sending: each chunk is one pre-sized UPDATE. ----
+        for group in &chunks {
+            let set: Vec<&crate::path::bgp_ls::BgpLsNlri> =
+                group.iter().map(|&i| &nlris[i]).collect();
+            let mut update = Update::new();
+            for a in fixed_attrs {
+                update.attributes.insert(a.clone());
+            }
+            if let Some(value) = ls_attr {
+                update.attributes.insert(PathAttribute::new(
+                    // RFC 7752 §3.3: optional + non-transitive.
+                    PathAttrFlags::new().set_optional(true),
+                    AttrType::BgpLsAttribute,
+                    value.to_vec(),
+                ));
+            }
+            update.attributes.insert(PathAttribute::new(
+                PathAttrFlags::new().set_optional(true),
+                match kind {
+                    BgplsEgressKind::Reach => AttrType::MpReachNlri,
+                    BgplsEgressKind::Unreach => AttrType::MpUnreachNlri,
+                },
+                match kind {
+                    BgplsEgressKind::Reach => encode_bgpls_mp_reach(&set),
+                    BgplsEgressKind::Unreach => encode_bgpls_mp_unreach(&set),
+                },
+            ));
+            if !self.send_msg(&BgpMessage::Update(update)) {
+                return false;
+            }
+        }
         true
     }
 
@@ -1037,7 +1199,7 @@ impl BgpPeer {
 /// byte-for-byte — see the `bgp_ls_decode` fuzz target); a single
 /// malformed NLRI is skipped rather than failing the whole UPDATE.
 #[cfg(feature = "bgp_ls")]
-fn encode_bgpls_mp_reach(nlris: &[crate::path::bgp_ls::BgpLsNlri]) -> Vec<u8> {
+fn encode_bgpls_mp_reach(nlris: &[&crate::path::bgp_ls::BgpLsNlri]) -> Vec<u8> {
     use lr_core::buf::WriteBuf;
     let mut body: Vec<u8> =
         Vec::with_capacity(8 + nlris.iter().map(|n| n.wire_len()).sum::<usize>());
@@ -1069,7 +1231,7 @@ fn encode_bgpls_mp_reach(nlris: &[crate::path::bgp_ls::BgpLsNlri]) -> Vec<u8> {
 /// `BgpLsNlri::encode` into a per-NLRI buffer of exactly `wire_len()`
 /// bytes; a single malformed NLRI is skipped.
 #[cfg(feature = "bgp_ls")]
-fn encode_bgpls_mp_unreach(nlris: &[crate::path::bgp_ls::BgpLsNlri]) -> Vec<u8> {
+fn encode_bgpls_mp_unreach(nlris: &[&crate::path::bgp_ls::BgpLsNlri]) -> Vec<u8> {
     use lr_core::buf::WriteBuf;
     let mut body: Vec<u8> =
         Vec::with_capacity(3 + nlris.iter().map(|n| n.wire_len()).sum::<usize>());
@@ -1085,6 +1247,28 @@ fn encode_bgpls_mp_unreach(nlris: &[crate::path::bgp_ls::BgpLsNlri]) -> Vec<u8> 
         body.extend_from_slice(&buf[..n]);
     }
     body
+}
+
+/// The BGP-LS egress shapes: which multiprotocol attribute a chunked
+/// UPDATE carries ([`BgpPeer::send_bgpls_updates`]).
+#[cfg(feature = "bgp_ls")]
+enum BgplsEgressKind {
+    /// MP_REACH_NLRI (RFC 4760 §3): AFI(2) | SAFI(1) | NH-LEN(1) |
+    /// NH(0 for BGP-LS) | reserved(1) | NLRI-stream, and the
+    /// RFC 4760 §3 mandatory attribute set rides along.
+    Reach,
+    /// MP_UNREACH_NLRI (RFC 4760 §4): AFI(2) | SAFI(1) | NLRI-stream;
+    /// a withdrawal carries no mandatory attributes.
+    Unreach,
+}
+
+/// One path attribute's encoded size on the wire (RFC 4271 §4.3):
+/// flags, type and a one- or two-octet length — two when the value
+/// exceeds the one-octet length field, mirroring the extended-length
+/// bit `encode_path_attribute` sets.
+#[cfg(feature = "bgp_ls")]
+fn attr_wire_len(value_len: usize) -> usize {
+    value_len + 3 + usize::from(value_len > 255)
 }
 
 #[cfg(test)]
