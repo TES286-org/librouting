@@ -154,7 +154,11 @@ lowers to:
   `logging`, `safety`, `shutdown`, `bgp.peer-health`) merges its keys
   in file order, exactly like repeated TOML tables; an array block
   (`peer`, `roa`, `route-map`, …) appends a new entry each time, so two
-  `route-map "x"` blocks are two entries of one map.
+  `route-map "x"` blocks are two entries of one map. Same-named
+  `prefix-list` / `as-path-list` / `community-list` blocks are entries
+  of one list, in file order — FRR applies same-named
+  `ip prefix-list` / access-list lines as one sequence, and the
+  converter emits one block per FRR line.
 - Sub-blocks (`area`, `interface`, `key`, `rpki`, `route`, …) are only
   valid inside their parent block; at top level they are errors.
 - `static` is a container for its `route` blocks: it has no TOML section
