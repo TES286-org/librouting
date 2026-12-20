@@ -969,6 +969,116 @@ fn lrctl_show_unknown_subcommand_exits_nonzero() {
     let _ = d.wait_exit();
 }
 
+/// `lrctl show peer-health` proxies the daemon's per-session
+/// peer-health view. An unconfigured daemon (peer-health flap
+/// suppression off) answers with the `rollout=off` summary line —
+/// the documented client-side command used to exit 2 with "unknown
+/// show subcommand" although the daemon command and the command
+/// table in docs/lr-cli.md both existed.
+#[test]
+fn lrctl_show_peer_health_proxies_the_daemon_view() {
+    let (socket, d) = spawn_show_daemon("peer-health", "18107");
+    let (ok, stdout, stderr) =
+        lrctl(&["--socket", socket.to_str().unwrap(), "show", "peer-health"]);
+    assert!(ok, "lrctl show peer-health failed: stderr={stderr}");
+    assert!(
+        stdout.contains("peer-health rollout=off"),
+        "show peer-health stdout: {stdout}"
+    );
+
+    // JSON still parses the key=value body.
+    let (ok, stdout, stderr) = lrctl(&[
+        "--socket",
+        socket.to_str().unwrap(),
+        "--json",
+        "show",
+        "peer-health",
+    ]);
+    assert!(ok, "lrctl --json show peer-health failed: stderr={stderr}");
+    assert!(
+        stdout.contains("\"rollout\":\"off\""),
+        "show peer-health JSON carries the rollout state: {stdout}"
+    );
+
+    lrctl(&["--socket", socket.to_str().unwrap(), "shutdown"]);
+    let _ = d.wait_exit();
+}
+
+/// `lrctl memory` — the top-level alias of `show memory` the command
+/// table documents.
+#[test]
+fn lrctl_memory_alias_matches_show_memory() {
+    let (socket, d) = spawn_show_daemon("memory-alias", "18108");
+    let (ok, stdout, stderr) = lrctl(&["--socket", socket.to_str().unwrap(), "memory"]);
+    assert!(ok, "lrctl memory failed: stderr={stderr}");
+    assert!(
+        stdout.contains("rss-bytes "),
+        "lrctl memory stdout: {stdout}"
+    );
+    assert!(
+        stdout.contains("vsize-bytes "),
+        "lrctl memory stdout: {stdout}"
+    );
+
+    lrctl(&["--socket", socket.to_str().unwrap(), "shutdown"]);
+    let _ = d.wait_exit();
+}
+
+/// Operator tokens that reach the wire must not carry whitespace: the
+/// daemon's runtime API reads commands line by line, so a newline in
+/// an argument would execute a second, unsolicited command (the
+/// `shutdown` here). Every rejection below must happen client-side —
+/// exit 2, no round-trip — and the daemon must still answer
+/// afterwards.
+#[test]
+fn lrctl_rejects_whitespace_tokens_before_they_reach_the_wire() {
+    let (socket, d) = spawn_show_daemon("wire-token", "18109");
+    let sock = socket.to_str().unwrap();
+
+    // `routes dump $'/tmp/a\nshutdown'` used to send two commands.
+    let hostile_path = "/tmp/lrctl-inject.mrt\nshutdown";
+    let (ok, _stdout, stderr) = lrctl(&["--socket", sock, "routes", "dump", hostile_path]);
+    assert!(!ok, "a newline in the dump path must exit non-zero");
+    assert!(
+        stderr.contains("invalid argument"),
+        "the dump-path rejection names the argument: {stderr}"
+    );
+
+    // The session ops take the same gate.
+    let hostile_target = "1\nshutdown";
+    let (ok, _stdout, stderr) = lrctl(&["--socket", sock, "session", hostile_target, "soft-in"]);
+    assert!(!ok, "a newline in the session target must exit non-zero");
+    assert!(
+        stderr.contains("invalid argument"),
+        "the session-target rejection names the argument: {stderr}"
+    );
+
+    // The joined `show route` family too.
+    let hostile_arg = "203.0.113.0/24\nshutdown";
+    let (ok, _stdout, stderr) = lrctl(&["--socket", sock, "show", "route", hostile_arg]);
+    assert!(!ok, "a newline in a show route argument must exit non-zero");
+    assert!(
+        stderr.contains("invalid argument"),
+        "the show-route rejection names the argument: {stderr}"
+    );
+
+    // A space is rejected as well: the wire command is one
+    // space-separated line, so a spaced token would split mid-argument.
+    let (ok, _stdout, _stderr) = lrctl(&["--socket", sock, "routes", "dump", "/tmp/a b.mrt"]);
+    assert!(!ok, "a space in the dump path must exit non-zero");
+
+    // The daemon never received any of the smuggled commands: it
+    // still answers a plain ping.
+    let (ok, _stdout, stderr) = lrctl(&["--socket", sock, "ping"]);
+    assert!(
+        ok,
+        "the daemon survived the hostile tokens: stderr={stderr}"
+    );
+
+    lrctl(&["--socket", sock, "shutdown"]);
+    let _ = d.wait_exit();
+}
+
 /// A peer whose configured name carries characters that would break
 /// the line-oriented reply — a newline that forges a whole reply line
 /// (one starting with `error:` flips `lrctl`'s exit code) and a
