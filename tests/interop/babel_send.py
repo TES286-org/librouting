@@ -55,30 +55,42 @@ def tlv(kind: int, body: bytes) -> bytes:
 
 
 def hello(seqno: int, interval_cs: int) -> bytes:
-    """Hello TLV (§4.6.1): Seqno(2) + Interval(2)."""
-    return tlv(TLV_HELLO, struct.pack(">HH", seqno, interval_cs))
+    """Hello TLV (§4.6.5): Flags(2) + Seqno(2) + Interval(2).
+
+    The two-octet Flags field is the RFC 8966 addition over RFC 6126
+    (the Unicast flag lives in it); lr and BIRD both read the body as
+    Flags first, so the four-octet pre-8966 form decodes as nothing.
+    """
+    return tlv(TLV_HELLO, struct.pack(">HHH", 0, seqno, interval_cs))
 
 
 def ihu(ae: int, rxcost: int, interval_cs: int, address: bytes) -> bytes:
-    """IHU TLV (§4.6.2): AE(1) + Reserved(1) + Rxcost(2) + Interval(2) + Address."""
+    """IHU TLV (§4.6.6): AE(1) + Reserved(1) + Rxcost(2) + Interval(2) + Address."""
     return tlv(TLV_IHU, struct.pack(">BxHH", ae, rxcost, interval_cs) + address)
 
 
 def router_id(rid: bytes) -> bytes:
-    """Router-Id TLV (§4.6.7): 8 bytes."""
+    """Router-Id TLV (§4.6.7): Reserved(2, MUST be 0) + Router-Id(8).
+
+    RFC 8966 spells the 10-octet body with a two-octet Reserved field
+    ahead of the router-id (the pre-8966 shape, RFC 6126, was the bare
+    8-octet id). lr's codec and BIRD both reject the short form, so a
+    frame teaching routes must carry the Reserved octets or every
+    Update after it is dropped for having no router-id.
+    """
     assert len(rid) == 8, f"router-id must be 8 bytes, got {len(rid)}"
-    return tlv(TLV_ROUTER_ID, rid)
+    return tlv(TLV_ROUTER_ID, b"\x00\x00" + rid)
 
 
 def next_hop(ae: int, address: bytes) -> bytes:
-    """NextHop TLV (§4.6.4): AE(1) + Reserved(1) + Address."""
+    """Next Hop TLV (§4.6.8): AE(1) + Reserved(1) + Address."""
     return tlv(TLV_NEXT_HOP, struct.pack(">Bx", ae) + address)
 
 
 def update(ae: int, flags: int, plen: int, omitted: int,
            interval_cs: int, seqno: int, metric: int,
            prefix: bytes, src_prefix: bytes = b"", src_plen: int = 0) -> bytes:
-    """Update TLV (§4.6.3).
+    """Update TLV (§4.6.9).
 
     Body: AE(1) + Flags(1) + Plen(1) + Omitted(1) + Interval(2) +
     Seqno(2) + Metric(2) + Prefix(ceil(Plen/8) - Omitted).
@@ -122,10 +134,18 @@ def parse_rid_hex(s: str) -> bytes:
 def cmd_teach(args: list[str]) -> bytes:
     """teach <rid-hex> <ae> <plen> <prefix-hex> <seqno> <metric>
 
-    The peer's address for the IHU/NextHop is the all-zeros address of
-    the AE family — the daemon's reception code resolves a 0.0.0.0 / ::
-    next hop to the datagram sender (RFC 8966 §3.5.3), so the test
-    does not need to know its own source address.
+    The IHU is the wildcard form (RFC 8966 §4.6.6, AE 0): a Babel
+    speaker addresses its IHUs per neighbour on a shared medium, and a
+    receiver drops an IHU naming any address other than its own — an
+    IHU addressed to the all-zeros address is "for someone else" to
+    every implementation (babeld's AE_WILDCARD gate, BIRD's
+    babel_read_ihu, lr's destination gate). The wildcard applies to
+    the link as a whole, which is what a single-neighbour lab wants.
+
+    The frame carries no Next Hop TLV: RFC 8966 §3.5.3 makes the
+    announcer's source address the next hop of last resort, so the
+    Update installs via the datagram sender without either side
+    needing to know the addresses up front.
     """
     if len(args) != 6:
         raise SystemExit("teach needs: <rid-hex> <ae> <plen> <prefix-hex> <seqno> <metric>")
@@ -135,18 +155,10 @@ def cmd_teach(args: list[str]) -> bytes:
     prefix = parse_prefix_hex(args[3])
     seqno = int(args[4])
     metric = int(args[5])
-    # The IHU/NextHop address length depends on AE.
-    if ae in (1, 4):
-        addr = b"\x00\x00\x00\x00"  # 0.0.0.0
-        ihu_ae = 1
-    else:
-        addr = b"\x00" * 16  # ::
-        ihu_ae = 2
     return frame([
         hello(1, 100),                      # 1 s Hello interval
-        ihu(ihu_ae, 96, 300, addr),         # rxcost 96, 3 s IHU
+        ihu(0, 96, 300, b""),               # wildcard IHU: rxcost 96, 3 s
         router_id(rid),
-        next_hop(ae, addr),
         update(ae, 0, plen, 0, 300, seqno, metric, prefix),
     ])
 
