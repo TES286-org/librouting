@@ -40,6 +40,33 @@ pub const INITIAL_SEQUENCE_NUMBER: u32 = 0x8000_0001;
 /// RFC 2328 §12.1.2: the largest sequence number an LSA may carry.
 pub const MAX_SEQUENCE_NUMBER: u32 = 0x7fff_ffff;
 
+/// The sequence number the next instance of an LSA must carry
+/// (RFC 2328 §12.1.2): `None` (no current instance) starts at
+/// [`INITIAL_SEQUENCE_NUMBER`], an existing instance advances one
+/// step, and the advance refuses to leave the usable space — `None`
+/// at [`MAX_SEQUENCE_NUMBER`] (§12.1.2's flush-and-restart edge: the
+/// successor would be the reserved `0x80000000`) and at the
+/// `0xffffffff` wrap edge (the successor `0x00000000` falls in the
+/// wrap region the in-range gate rejects, so the instance could
+/// never re-install).
+///
+/// The `prev` floor can come from a received instance — the LSDB
+/// copy of our own LSA that a neighbour echoes back — so the advance
+/// is arithmetic on network-supplied input and must stay checked: a
+/// bare `p + 1` panics in a debug build at `0xffffffff` and wraps to
+/// `0x00000000` in a release build, an instance no receiver accepts.
+/// Every originator and the LSDB refresh walk through this one
+/// helper, the same rule everywhere (§12.1.2's space is one space).
+pub(crate) fn next_sequence(prev: Option<u32>) -> Option<u32> {
+    match prev {
+        None => Some(INITIAL_SEQUENCE_NUMBER),
+        Some(p) => {
+            let next = p.checked_add(1)?;
+            crate::lsdb::sequence_in_range(next).then_some(next)
+        }
+    }
+}
+
 /// One destination an ABR summarizes into another area: a prefix and the
 /// metric to advertise. The metric is capped just below LSInfinity
 /// (`0x00ff_ffff`), which is reserved to mean "unreachable".
@@ -268,11 +295,7 @@ pub fn originate_summary_lsa_with_id(
     if !matches!(dest.prefix.addr, lr_core::addr::IpAddr::V4(_)) {
         return None; // v2 link-state IDs are 32-bit IPv4 networks.
     }
-    let seq = match prev_seq {
-        None => INITIAL_SEQUENCE_NUMBER,
-        Some(MAX_SEQUENCE_NUMBER) => return None,
-        Some(p) => p + 1,
-    };
+    let seq = next_sequence(prev_seq)?;
     let mask = prefix_len_to_mask(dest.prefix.prefix_len);
     let body = encode_summary_lsa_body(mask, dest.metric);
     let mut lsa = Lsa {
@@ -359,11 +382,7 @@ pub fn originate_v3_inter_area_prefix_lsa(
     dest: &SummaryDestination,
     prev_seq: Option<u32>,
 ) -> Option<Lsa> {
-    let seq = match prev_seq {
-        None => INITIAL_SEQUENCE_NUMBER,
-        Some(MAX_SEQUENCE_NUMBER) => return None,
-        Some(p) => p + 1,
-    };
+    let seq = next_sequence(prev_seq)?;
     let body = crate::lsa::encode_v3_inter_area_prefix_body(&dest.prefix, dest.metric);
     let mut lsa = Lsa {
         header: LsaHeader {
@@ -440,6 +459,48 @@ mod tests {
             Some(MAX_SEQUENCE_NUMBER)
         )
         .is_none());
+    }
+
+    /// The sequence advance is one checked step (RFC 2328 §12.1.2).
+    /// `prev` can be the LSDB copy of our own LSA a neighbour echoed
+    /// back, so the arithmetic must refuse to leave the usable space
+    /// instead of panicking (debug) or wrapping (release) at the
+    /// `0xffffffff` edge.
+    #[test]
+    fn next_sequence_is_one_checked_step() {
+        assert_eq!(next_sequence(None), Some(INITIAL_SEQUENCE_NUMBER));
+        assert_eq!(
+            next_sequence(Some(INITIAL_SEQUENCE_NUMBER)),
+            Some(0x8000_0002)
+        );
+        // The last step inside the negative half still advances: the
+        // successor -1 is a usable sequence number.
+        assert_eq!(next_sequence(Some(0xffff_fffe)), Some(0xffff_ffff));
+        // The wrap edge: the circular successor of -1 is 0, which the
+        // in-range gate rejects (the wrap region), so the advance is
+        // exhausted — never a wrap to an instance no receiver accepts.
+        assert_eq!(next_sequence(Some(0xffff_ffff)), None);
+        // The top edge: the successor of MAX is the reserved
+        // 0x80000000, exhausted (§12.1.2 flush-and-restart).
+        assert_eq!(next_sequence(Some(MAX_SEQUENCE_NUMBER)), None);
+    }
+
+    /// The originate entry points refuse the wrap edge instead of
+    /// panicking on it (the regression: `Some(p) => p + 1` with
+    /// `p = 0xffffffff` overflowed in a debug build).
+    #[test]
+    fn originate_refuses_the_sequence_wrap_edge() {
+        let dest = SummaryDestination::new(net(1, 32), 5);
+        let lsa = originate_summary_lsa(1, &dest, Some(0xffff_fffe));
+        assert_eq!(
+            lsa.as_ref().map(|l| l.header.ls_sequence_number),
+            Some(0xffff_ffff)
+        );
+        // On the previous code this call panicked in a debug build
+        // (`0xffffffff + 1`) and wrapped to `0x00000000` in a release
+        // build — an instance the in-range gate rejects on every
+        // receiver, ours included.
+        assert!(originate_summary_lsa(1, &dest, Some(0xffff_ffff)).is_none());
     }
 
     #[test]

@@ -46,7 +46,7 @@
 //! trailing pad octet keeps the LSA length a multiple of 4 (RFC 2328
 //! LSA lengths are 4-aligned — receivers reject otherwise).
 
-use crate::abr::{INITIAL_SEQUENCE_NUMBER, MAX_SEQUENCE_NUMBER};
+use crate::abr::next_sequence;
 use crate::lsa::grace::{opaque_lsa_id, OPTIONS_O_BIT};
 use crate::lsa::{Lsa, LsaHeader, LsaTypeV2};
 
@@ -468,11 +468,7 @@ pub fn originate_sr_prefix_range_lsa(
     opaque_index: u32,
     prev_seq: Option<u32>,
 ) -> Option<Lsa> {
-    let seq = match prev_seq {
-        None => INITIAL_SEQUENCE_NUMBER,
-        Some(MAX_SEQUENCE_NUMBER) => return None,
-        Some(p) => p + 1,
-    };
+    let seq = next_sequence(prev_seq)?;
     let body = encode_ext_prefix_range_tlv(range, sid);
     if body.is_empty() {
         return None;
@@ -849,11 +845,7 @@ pub fn originate_sr_link_lsa(
     if links.is_empty() {
         return None;
     }
-    let seq = match prev_seq {
-        None => INITIAL_SEQUENCE_NUMBER,
-        Some(MAX_SEQUENCE_NUMBER) => return None,
-        Some(p) => p + 1,
-    };
+    let seq = next_sequence(prev_seq)?;
     let mut lsa = Lsa {
         header: LsaHeader {
             ls_age: 0,
@@ -884,11 +876,7 @@ pub fn originate_sr_prefix_lsa(
     opaque_index: u32,
     prev_seq: Option<u32>,
 ) -> Option<Lsa> {
-    let seq = match prev_seq {
-        None => INITIAL_SEQUENCE_NUMBER,
-        Some(MAX_SEQUENCE_NUMBER) => return None,
-        Some(p) => p + 1,
-    };
+    let seq = next_sequence(prev_seq)?;
     let mut lsa = Lsa {
         header: LsaHeader {
             ls_age: 0,
@@ -917,11 +905,7 @@ pub fn originate_sr_ri_lsa(
     srgb_range: u32,
     prev_seq: Option<u32>,
 ) -> Option<Lsa> {
-    let seq = match prev_seq {
-        None => INITIAL_SEQUENCE_NUMBER,
-        Some(MAX_SEQUENCE_NUMBER) => return None,
-        Some(p) => p + 1,
-    };
+    let seq = next_sequence(prev_seq)?;
     let mut lsa = Lsa {
         header: LsaHeader {
             ls_age: 0,

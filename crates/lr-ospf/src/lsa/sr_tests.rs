@@ -1,4 +1,5 @@
 use super::*;
+use crate::abr::MAX_SEQUENCE_NUMBER;
 
 fn sample_advert() -> SrPrefixAdvert {
     SrPrefixAdvert {

@@ -60,7 +60,7 @@
 //!   `v3_origination_re_exports_alias_the_originals` in
 //!   `origination_v3_tests.rs`.
 
-use crate::abr::{INITIAL_SEQUENCE_NUMBER, MAX_SEQUENCE_NUMBER};
+use crate::abr::next_sequence;
 use crate::lsa::{Lsa, LsaHeader, LsaTypeV2, RouterLink, RouterLinkType};
 
 // Unified v3 LSA origination surface. The v3 LSA origination helpers
@@ -226,7 +226,7 @@ impl RouterLsaFlags {
 ///
 /// `prev_seq` carries the sequence number of the router's current
 /// instance (if any) so re-origination advances the sequence space;
-/// otherwise the LSA starts at [`INITIAL_SEQUENCE_NUMBER`]. The link
+/// otherwise the LSA starts at the initial sequence number. The link
 /// state id of a Router-LSA is the originating router-id itself.
 ///
 /// The returned LSA is finalized — length fixed, RFC 2328 §C.4 checksum
@@ -238,11 +238,7 @@ pub fn originate_router_lsa(
     links: &[RouterLsaLink],
     prev_seq: Option<u32>,
 ) -> Option<Lsa> {
-    let seq = match prev_seq {
-        None => INITIAL_SEQUENCE_NUMBER,
-        Some(MAX_SEQUENCE_NUMBER) => return None,
-        Some(p) => p + 1,
-    };
+    let seq = next_sequence(prev_seq)?;
     let mut body = Vec::with_capacity(4 + links.len() * 12);
     body.extend_from_slice(&flags.to_word().to_be_bytes());
     body.extend_from_slice(&(links.len() as u16).to_be_bytes());
@@ -297,11 +293,7 @@ pub fn originate_network_lsa(
     attached_routers: &[u32],
     prev_seq: Option<u32>,
 ) -> Option<Lsa> {
-    let seq = match prev_seq {
-        None => INITIAL_SEQUENCE_NUMBER,
-        Some(MAX_SEQUENCE_NUMBER) => return None,
-        Some(p) => p + 1,
-    };
+    let seq = next_sequence(prev_seq)?;
     let mut body = Vec::with_capacity(4 + attached_routers.len() * 4);
     body.extend_from_slice(&mask.to_be_bytes());
     for rid in attached_routers {

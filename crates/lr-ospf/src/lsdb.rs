@@ -3,16 +3,13 @@
 use core::fmt;
 use std::collections::BTreeMap;
 
+use crate::abr::{INITIAL_SEQUENCE_NUMBER, MAX_SEQUENCE_NUMBER, next_sequence};
 use crate::lsa::{Lsa, LsaHeader, LsaKey};
 
 /// RFC 2328 §14: LSAs are refreshed before they reach MaxAge.
 pub const MAX_AGE_SECS: u16 = 3_600;
 /// RFC 2328 §14.1: default self-originated LSA refresh interval.
 pub const LS_REFRESH_TIME_SECS: u16 = 1_800;
-/// RFC 2328 §12.1.2: the first sequence number of a newly originated LSA.
-const INITIAL_SEQUENCE_NUMBER: u32 = 0x8000_0001;
-/// RFC 2328 §12.1.2: the largest sequence number an LSA may carry.
-const MAX_SEQUENCE_NUMBER: u32 = 0x7fff_ffff;
 
 /// Whether an LSA sequence number is inside the usable space
 /// `0x80000001..=0x7fffffff` (RFC 2328 §12.1.2). `0x80000000` is
@@ -23,7 +20,7 @@ const MAX_SEQUENCE_NUMBER: u32 = 0x7fff_ffff;
 /// as malformed instead of being compared (an instance such as
 /// `0x00000001` would otherwise compare "newer" than a stored
 /// `0x80000001` and poison the watermark).
-fn sequence_in_range(seq: u32) -> bool {
+pub(crate) fn sequence_in_range(seq: u32) -> bool {
     seq >= INITIAL_SEQUENCE_NUMBER || seq == MAX_SEQUENCE_NUMBER
 }
 
@@ -240,15 +237,15 @@ impl Lsdb {
                 continue;
             };
             let mut lsa = entry.lsa.clone();
-            let Some(sequence) = lsa.header.ls_sequence_number.checked_add(1) else {
+            let Some(sequence) = next_sequence(Some(lsa.header.ls_sequence_number)) else {
+                // §14.1: the advance refuses to leave the usable
+                // space (§12.1.2) — at MAX_SEQUENCE_NUMBER the LSA
+                // must be flushed rather than refreshed, and at the
+                // 0xffffffff wrap edge the successor falls in the
+                // wrap region the in-range gate rejects. Either way
+                // the LSA skips this refresh round.
                 continue;
             };
-            if !sequence_in_range(sequence) {
-                // §14.1: at MAX_SEQUENCE_NUMBER the LSA must be flushed
-                // rather than refreshed (the next value would be the
-                // reserved 0x80000000, §12.1.2).
-                continue;
-            }
             lsa.header.ls_sequence_number = sequence;
             lsa.header.ls_age = 0;
             lsa.finalize(); // length + §C.4 checksum cover the new instance

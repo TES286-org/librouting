@@ -19,7 +19,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::abr::{INITIAL_SEQUENCE_NUMBER, MAX_SEQUENCE_NUMBER};
+use crate::abr::next_sequence;
 use crate::lsa::{
     decode_as_external_body, decode_summary_lsa_body, encode_as_external_body,
     encode_summary_lsa_body, mask_to_prefix_len, prefix_len_to_mask, AsExternalEntry, Lsa,
@@ -104,7 +104,7 @@ impl ExternalDestination {
 /// `prev_seq` carries the sequence number of the router's current
 /// instance for this link-state ID (if any): the new LSA continues the
 /// sequence space, otherwise it starts at
-/// [`INITIAL_SEQUENCE_NUMBER`]. The returned LSA is finalized — length
+/// sequence number (RFC 2328 §12.1.2). The returned LSA is finalized — length
 /// fixed, RFC 2328 §C.4 checksum computed.
 ///
 /// Returns `None` for non-IPv4 destinations or when the sequence space is
@@ -117,11 +117,7 @@ pub fn originate_external_lsa(
     let IpAddr::V4(octets) = dest.prefix.addr else {
         return None; // v2 link-state IDs are 32-bit IPv4 networks
     };
-    let seq = match prev_seq {
-        None => INITIAL_SEQUENCE_NUMBER,
-        Some(MAX_SEQUENCE_NUMBER) => return None,
-        Some(p) => p + 1,
-    };
+    let seq = next_sequence(prev_seq)?;
     let mask = prefix_len_to_mask(dest.prefix.prefix_len);
     let network = u32::from_be_bytes(octets) & mask;
     let metric_word = if dest.metric_type.e_bit() {
@@ -186,11 +182,7 @@ pub fn originate_summary_asbr_lsa(
     dest: &AsbrDestination,
     prev_seq: Option<u32>,
 ) -> Option<Lsa> {
-    let seq = match prev_seq {
-        None => INITIAL_SEQUENCE_NUMBER,
-        Some(MAX_SEQUENCE_NUMBER) => return None,
-        Some(p) => p + 1,
-    };
+    let seq = next_sequence(prev_seq)?;
     let body = encode_summary_lsa_body(0, dest.metric);
     let mut lsa = Lsa {
         header: LsaHeader {

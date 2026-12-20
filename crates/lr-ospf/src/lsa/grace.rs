@@ -44,7 +44,7 @@
 
 use lr_core::addr::IpAddr;
 
-use crate::abr::{INITIAL_SEQUENCE_NUMBER, MAX_SEQUENCE_NUMBER};
+use crate::abr::next_sequence;
 use crate::lsa::{Lsa, LsaHeader, LsaTypeV2};
 
 /// Opaque Type for the Grace-LSA (RFC 3623 §2.1).
@@ -264,11 +264,7 @@ pub fn originate_grace_lsa_v2(
     body: &GraceLsaBody,
     prev_seq: Option<u32>,
 ) -> Option<Lsa> {
-    let seq = match prev_seq {
-        None => INITIAL_SEQUENCE_NUMBER,
-        Some(MAX_SEQUENCE_NUMBER) => return None,
-        Some(p) => p + 1,
-    };
+    let seq = next_sequence(prev_seq)?;
     let wire_body = body.encode();
     let mut lsa = Lsa {
         header: LsaHeader {
@@ -315,11 +311,7 @@ pub fn originate_grace_lsa_v3(
     body: &GraceLsaBody,
     prev_seq: Option<u32>,
 ) -> Option<Lsa> {
-    let seq = match prev_seq {
-        None => INITIAL_SEQUENCE_NUMBER,
-        Some(MAX_SEQUENCE_NUMBER) => return None,
-        Some(p) => p + 1,
-    };
+    let seq = next_sequence(prev_seq)?;
     let wire_body = body.encode();
     let mut lsa = Lsa {
         header: LsaHeader {
@@ -370,6 +362,7 @@ pub fn interface_address_tlv(addr: IpAddr) -> (Option<[u8; 4]>, Option<[u8; 16]>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::abr::INITIAL_SEQUENCE_NUMBER;
 
     #[test]
     fn opaque_lsa_id_roundtrips() {
