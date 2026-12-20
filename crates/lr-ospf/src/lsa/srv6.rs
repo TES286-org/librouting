@@ -49,7 +49,7 @@
 //! [`Srv6EndXSidSubTlv`] / [`Srv6LanEndXSidSubTlv`] and the walkers
 //! below; the locator + End SID surface is the reachability core.
 
-use crate::abr::{INITIAL_SEQUENCE_NUMBER, MAX_SEQUENCE_NUMBER};
+use crate::abr::next_sequence;
 use crate::lsa::v3::V3Prefix;
 use crate::lsa::{Lsa, LsaHeader};
 use lr_core::addr::IpAddr;
@@ -995,11 +995,7 @@ pub fn originate_v3_srv6_ri_lsa(
     msds: &[NodeMsd],
     prev_seq: Option<u32>,
 ) -> Option<Lsa> {
-    let seq = match prev_seq {
-        None => INITIAL_SEQUENCE_NUMBER,
-        Some(MAX_SEQUENCE_NUMBER) => return None,
-        Some(p) => p + 1,
-    };
+    let seq = next_sequence(prev_seq)?;
     let mut lsa = Lsa {
         header: LsaHeader {
             ls_age: 0,
@@ -1030,11 +1026,7 @@ pub fn originate_v3_srv6_locator_lsa(
     locators: &[Srv6LocatorTlv],
     prev_seq: Option<u32>,
 ) -> Option<Lsa> {
-    let seq = match prev_seq {
-        None => INITIAL_SEQUENCE_NUMBER,
-        Some(MAX_SEQUENCE_NUMBER) => return None,
-        Some(p) => p + 1,
-    };
+    let seq = next_sequence(prev_seq)?;
     let mut body = Vec::new();
     for l in locators {
         l.encode(&mut body);

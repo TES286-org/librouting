@@ -48,7 +48,8 @@
 //! same transparency property the SRv6 Locator LSA already exercises
 //! against FRR (`tests/interop/ospf6_frr_srv6.sh`).
 
-use crate::lsa::v3::{next_sequence, v3_lsa, V3Prefix};
+use crate::abr::next_sequence;
+use crate::lsa::v3::{v3_lsa, V3Prefix};
 use crate::lsa::Lsa;
 
 /// E-Router-LSA (RFC 8362 §4.1): function code 33, U-bit set,

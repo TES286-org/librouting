@@ -324,7 +324,9 @@ impl SrDatabase {
     /// which returns the next hop itself.
     ///
     /// `None` when no reachable SR-capable server covers the prefix,
-    /// the index arithmetic falls outside the advertised range, or the
+    /// the index arithmetic falls outside the advertised range (or is
+    /// not representable — the same checked discipline
+    /// [`remote_label`](crate::lsa::sr::remote_label) keeps), or the
     /// SID carries the V/L flags (an absolute/local shape the global
     /// mapping does not apply to).
     pub fn mapping_label_for(&self, prefix: &Prefix, spf: &crate::spf::SpfResult) -> Option<u32> {
@@ -360,7 +362,10 @@ impl SrDatabase {
         if index >= srgb.srgb_range {
             return None; // index outside the server's advertised range
         }
-        Some(srgb.srgb_base + index)
+        // Checked: the srgbs table comes from the RI-LSA decode path
+        // (label-space validated), but the arithmetic is the same
+        // remote-label contract — refused, never wrapped.
+        srgb.srgb_base.checked_add(index)
     }
 }
 
@@ -1205,5 +1210,41 @@ mod tests {
         // The mapping-server TLV rides the Extended Prefix LSA as
         // top-level type 2 (RFC 8665 §4 / RFC 7684 §2.2).
         assert_eq!(TLV_EXT_PREFIX_RANGE, 2);
+    }
+
+    /// A received RI LSA whose SRGB sits outside the MPLS label space
+    /// contributes no SRGB to the projection (the decode-side gate):
+    /// no label resolves through the advertising router. The
+    /// regression: the crafted base entered the srgbs table and every
+    /// `base + index` resolution overflowed (a debug-build panic, a
+    /// release-build wrap into a wrong MPLS label).
+    #[test]
+    fn from_lsdb_ignores_an_out_of_space_srgb() {
+        let mut lsa = originate_sr_ri_lsa(0x03030303, 16_000, 8_000, None).unwrap();
+        // Hand-built body (the encoder refuses to emit an out-of-space
+        // base): the SR-Algorithm TLV (type 8) plus a SID/Label Range
+        // TLV (type 9) whose sub-TLV (type 1) carries 0xffffffff as
+        // the first "label".
+        let mut body = Vec::new();
+        body.extend_from_slice(&8u16.to_be_bytes());
+        body.extend_from_slice(&1u16.to_be_bytes());
+        body.push(0);
+        body.extend_from_slice(&[0, 0, 0]);
+        body.extend_from_slice(&9u16.to_be_bytes());
+        body.extend_from_slice(&12u16.to_be_bytes());
+        body.extend_from_slice(&0x100u32.to_be_bytes()[1..4]); // range 256
+        body.push(0); // reserved
+        body.extend_from_slice(&1u16.to_be_bytes());
+        body.extend_from_slice(&4u16.to_be_bytes());
+        body.extend_from_slice(&0xffff_ffffu32.to_be_bytes());
+        lsa.body = body;
+        lsa.finalize();
+        let mut lsdb = Lsdb::new();
+        lsdb.install(lsa, 0);
+        let db = SrDatabase::from_lsdb(&lsdb);
+        assert!(
+            !db.srgbs.contains_key(&0x03030303),
+            "an out-of-space SRGB contributes no SRGB"
+        );
     }
 }

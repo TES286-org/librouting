@@ -1,4 +1,5 @@
 use super::*;
+use crate::abr::{INITIAL_SEQUENCE_NUMBER, MAX_SEQUENCE_NUMBER};
 use crate::codec::OspfCodec;
 use crate::packet::{HelloBody, OspfBody, OspfHeader, OspfPacket};
 

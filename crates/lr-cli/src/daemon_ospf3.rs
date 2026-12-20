@@ -184,10 +184,7 @@ fn lsa_seq_floor(
     let lsdb = router
         .ospf_area_lsa(area, ls_type, ls_id, adv)
         .map(|l| l.header.ls_sequence_number);
-    match (memory, lsdb) {
-        (Some(a), Some(b)) => Some(a.max(b)),
-        (a, b) => a.or(b),
-    }
+    crate::daemon_ospf::lsa_sequence_floor(memory, lsdb)
 }
 
 /// RFC 9513 §9.2: resolve the LAN End.X derivation base — the

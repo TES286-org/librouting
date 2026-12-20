@@ -39,6 +39,40 @@ the multi-protocol supervisor, the Babel, OSPF v2/v3 and LDP daemons
 all carry the surface; the BMP sender rides it only where a BGP
 engine runs (it is the engine that spawns it).
 
+### Fixed — OSPF's sequence and label arithmetic on network-supplied
+floors (issue #101)
+
+Two network-input arithmetic paths in `lr-ospf` could panic a debug
+build or produce wrong data-plane values in a release build:
+
+- **The LSA sequence advance** ran as a bare `p + 1` at every
+  originate site, and the floor it advances from can be
+  network-supplied (the LSDB copy of our own LSA a neighbour echoes
+  back feeds the daemon's re-origination). A received-back or forged
+  instance at `0xffffffff` made the next re-origination panic in a
+  debug build and wrap to `0x00000000` in a release build — an
+  instance no receiver's in-range gate accepts, leaving the LSA
+  unable to refresh until the stored copy ages out. Every originator
+  and the LSDB refresh now advance through one shared checked helper
+  (`abr::next_sequence`) that refuses to leave the usable space, and
+  the daemon-side floors (the v2 Router-/Network-/SR-LSA lineages and
+  the v3 `lsa_seq_floor`) compare **signed** as RFC 2328 §12.1.2 —
+  and their own doc comments — always specified, where the previous
+  unsigned `max` picked the signed-older half whenever one side sat
+  at `0x7fffffff`.
+- **A peer's SRGB** entered the SR database with its first label
+  checked only against zero, so a crafted Router Information LSA
+  advertising a base near `u32::MAX` made every `srgb_base + index`
+  resolution overflow (debug: panic; release: a wrapped wrong MPLS
+  label into the FIB). A received SRGB now passes the same
+  label-space bounds the local config and the RI encoder enforce
+  (`16..=1048575`, the whole range inside the space — FRR's
+  receive-side rule), an out-of-space advertisement contributes no
+  SRGB, and the three label resolvers keep checked arithmetic as the
+  library-surface contract (the `RiSrBlock` pair is public, and the
+  FFI entry takes it as raw `u32`s): a sum that is not a
+  representable label is refused, never wrapped.
+
 ### Fixed — a multi-protocol daemon's SIGHUP applies the BGP engine's
 daemon-level surfaces (issue #101)
 

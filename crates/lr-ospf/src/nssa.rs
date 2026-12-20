@@ -41,7 +41,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use crate::abr::{INITIAL_SEQUENCE_NUMBER, MAX_SEQUENCE_NUMBER};
+use crate::abr::next_sequence;
 use crate::external::{
     fa_prefix, fa_prefix_v6, longest_covering, longest_covering_nh, ExternalDestination,
     ExternalMetricType, ExternalRoute, ExternalRouteV3, LS_INFINITY,
@@ -113,11 +113,7 @@ pub fn originate_nssa_lsa(
     if dest.p_bit && dest.forwarding_addr == 0 {
         return None;
     }
-    let seq = match prev_seq {
-        None => INITIAL_SEQUENCE_NUMBER,
-        Some(MAX_SEQUENCE_NUMBER) => return None,
-        Some(p) => p + 1,
-    };
+    let seq = next_sequence(prev_seq)?;
     let metric_word = if dest.metric_type.e_bit() {
         0x8000_0000
     } else {

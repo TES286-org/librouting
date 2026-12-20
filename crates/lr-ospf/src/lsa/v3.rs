@@ -11,7 +11,7 @@
 //! `ospf6_lsa.h` structs (`ospf6_router_lsdesc`, `ospf6_link_lsa`,
 //! `ospf6_intra_prefix_lsa`, `ospf6_prefix`).
 
-use crate::abr::{INITIAL_SEQUENCE_NUMBER, MAX_SEQUENCE_NUMBER};
+use crate::abr::next_sequence;
 use crate::lsa::{Lsa, LsaHeader};
 use lr_core::addr::{IpAddr, Prefix};
 
@@ -526,17 +526,6 @@ impl V3AsExternalBody {
             route_tag,
             referenced_ls_id,
         })
-    }
-}
-
-/// Advance a sequence number one step (§12.1.2). Shared by the v3
-/// originators: `None` starts at `INITIAL_SEQUENCE_NUMBER`, an exhausted
-/// space refuses to originate.
-pub(crate) fn next_sequence(prev: Option<u32>) -> Option<u32> {
-    match prev {
-        None => Some(INITIAL_SEQUENCE_NUMBER),
-        Some(MAX_SEQUENCE_NUMBER) => None,
-        Some(p) => Some(p + 1),
     }
 }
 

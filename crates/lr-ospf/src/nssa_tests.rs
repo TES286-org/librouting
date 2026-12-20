@@ -1,4 +1,5 @@
 use super::*;
+use crate::abr::{INITIAL_SEQUENCE_NUMBER, MAX_SEQUENCE_NUMBER};
 use crate::external::ExternalMetricType;
 use crate::lsa::{decode_as_external_body, LsaHeader, LsaTypeV2};
 use crate::lsdb::MAX_AGE_SECS;

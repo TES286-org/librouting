@@ -2128,3 +2128,40 @@ fn source_is_on_link_follows_the_configured_prefixes() {
     assert!(source_is_on_link(&wide, v4(0x0aff_ffff)));
     assert!(!source_is_on_link(&wide, v4(0x0b00_0001)));
 }
+
+/// The self-origination sequence floor compares **signed**
+/// (RFC 2328 §12.1.2), the same comparison the install path uses.
+/// The regression: an unsigned `max` picked `0x80000005` over
+/// `0x7fffffff` (the larger bit pattern but the signed-older value),
+/// so a re-origination whose LSDB copy sat at the top of the space
+/// carried a sequence no receiver accepted as newer and the LSA
+/// could never refresh again.
+#[test]
+fn lsa_sequence_floor_compares_signed() {
+    use crate::daemon_ospf::lsa_sequence_floor;
+    // Both halves agree with the unsigned order inside one region.
+    assert_eq!(
+        lsa_sequence_floor(Some(0x8000_0005), Some(0x8000_0009)),
+        Some(0x8000_0009)
+    );
+    // MAX_SEQUENCE_NUMBER is the signed-newest value; an unsigned max
+    // would pick the 0x8....... half instead.
+    assert_eq!(
+        lsa_sequence_floor(Some(0x8000_0005), Some(0x7fff_ffff)),
+        Some(0x7fff_ffff)
+    );
+    assert_eq!(
+        lsa_sequence_floor(Some(0x7fff_ffff), Some(0xffff_ffff)),
+        Some(0x7fff_ffff)
+    );
+    // One-sided and empty floors pass through unchanged.
+    assert_eq!(
+        lsa_sequence_floor(None, Some(0x8000_0001)),
+        Some(0x8000_0001)
+    );
+    assert_eq!(
+        lsa_sequence_floor(Some(0xffff_ffff), None),
+        Some(0xffff_ffff)
+    );
+    assert_eq!(lsa_sequence_floor(None, None), None);
+}

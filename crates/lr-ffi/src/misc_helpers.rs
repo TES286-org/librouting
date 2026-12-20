@@ -202,8 +202,10 @@ pub unsafe extern "C" fn lr_ldp_role_for(
 /// Compute the MPLS label a remote node's SRGB maps a SID index to
 /// (RFC 8665 §5 / RFC 8402 §3.1.1). Returns the label, or 0 with
 /// `*out_present = 0` when the index falls outside the originator's
-/// advertised range or the SID carries the V/L flags (absolute/local
-/// — the global mapping does not apply).
+/// advertised range, the SID carries the V/L flags (absolute/local
+/// — the global mapping does not apply), or the base + index sum is
+/// not a representable label (an SRGB outside the MPLS label space —
+/// refused, never wrapped).
 ///
 /// `srgb_base` and `srgb_range` are the originator's SRGB; `sid` is
 /// the SID index; `flags` are the Prefix-SID flags (bit 0 = V, bit 1

@@ -1,4 +1,5 @@
 use super::*;
+use crate::abr::{INITIAL_SEQUENCE_NUMBER, MAX_SEQUENCE_NUMBER};
 
 fn prefix64(addr_hi: u16) -> V3Prefix {
     let mut addr = [0u8; 16];

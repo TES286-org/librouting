@@ -1,4 +1,5 @@
 use super::*;
+use crate::abr::MAX_SEQUENCE_NUMBER;
 
 fn sample_advert() -> SrPrefixAdvert {
     SrPrefixAdvert {
@@ -159,6 +160,118 @@ fn ri_sr_lsa_rejects_invalid_srgb() {
     assert!(encode_ri_sr_lsa_body(15, 8_000).is_none());
     // Range overflows the 20-bit label space.
     assert!(encode_ri_sr_lsa_body(1_048_500, 8_000).is_none());
+}
+
+/// A hand-built RI body with the algorithm TLV plus an SRGB TLV whose
+/// SID/Label sub-TLV carries `base` (the 4-octet shape) — the encoder
+/// refuses to emit an out-of-space base, so the decode-side gate needs
+/// the wire built by hand.
+fn ri_body_with_srgb_base(base: u32) -> Vec<u8> {
+    let mut wire = Vec::new();
+    wire.extend_from_slice(&TLV_SR_ALGORITHM.to_be_bytes());
+    wire.extend_from_slice(&1u16.to_be_bytes());
+    wire.push(0);
+    wire.extend_from_slice(&[0, 0, 0]);
+    wire.extend_from_slice(&TLV_SRGB.to_be_bytes());
+    wire.extend_from_slice(&12u16.to_be_bytes());
+    wire.extend_from_slice(&0x100u32.to_be_bytes()[1..4]); // range 256
+    wire.push(0); // reserved
+    wire.extend_from_slice(&SUBTLV_SID_LABEL.to_be_bytes());
+    wire.extend_from_slice(&4u16.to_be_bytes());
+    wire.extend_from_slice(&base.to_be_bytes());
+    wire
+}
+
+/// A received SRGB outside the MPLS label space contributes no SRGB
+/// (RFC 8665 §3.1: the SID/Label sub-TLV carries the first *label* of
+/// the range). The regression: the decoder only checked `base != 0`,
+/// so a crafted base near u32::MAX entered the srgbs table and every
+/// `base + index` resolution overflowed (a debug-build panic, a
+/// release-build wrap into a wrong MPLS label). FRR discards the same
+/// advertisement (ospf_sr.c: the lower bound must sit inside
+/// `MPLS_LABEL_UNRESERVED_MIN..MPLS_LABEL_MAX`).
+#[test]
+fn ri_sr_lsa_decode_rejects_out_of_space_srgb() {
+    // The crafted wrap edge — the exact base the old arithmetic
+    // overflowed on.
+    assert_eq!(
+        decode_ri_sr_lsa_body(&ri_body_with_srgb_base(0xffff_ffff)),
+        Some(None)
+    );
+    // Below the unreserved floor and above the 20-bit ceiling.
+    assert_eq!(
+        decode_ri_sr_lsa_body(&ri_body_with_srgb_base(15)),
+        Some(None)
+    );
+    assert_eq!(
+        decode_ri_sr_lsa_body(&ri_body_with_srgb_base(1_048_576)),
+        Some(None)
+    );
+    // A range that overflows the ceiling from a valid base.
+    let mut overflowing = ri_body_with_srgb_base(1_000_000);
+    let range: u32 = 0xff_ffff; // base + range - 1 far above 1048575
+    overflowing[12..15].copy_from_slice(&range.to_be_bytes()[1..4]);
+    assert_eq!(decode_ri_sr_lsa_body(&overflowing), Some(None));
+    // The bounds themselves still pass: the first usable label, and a
+    // range ending exactly at the ceiling.
+    assert_eq!(
+        decode_ri_sr_lsa_body(&ri_body_with_srgb_base(16)),
+        Some(Some(RiSrBlock {
+            srgb_base: 16,
+            srgb_range: 256
+        }))
+    );
+    let mut exact = ri_body_with_srgb_base(1_048_320);
+    let end: u32 = 256; // 1_048_320 + 256 - 1 == 1_048_575
+    exact[12..15].copy_from_slice(&end.to_be_bytes()[1..4]);
+    assert_eq!(
+        decode_ri_sr_lsa_body(&exact),
+        Some(Some(RiSrBlock {
+            srgb_base: 1_048_320,
+            srgb_range: 256
+        }))
+    );
+}
+
+/// The label resolution refuses an unrepresentable base + index sum
+/// instead of overflowing. The regression: `base + sid` panicked in a
+/// debug build and wrapped to a small wrong label in a release build.
+/// The LSDB path cannot build this input any more (the decode gate
+/// rejects the block), but `RiSrBlock` is a public type an embedder
+/// can hand in directly — the arithmetic stays checked.
+#[test]
+fn remote_label_refuses_unrepresentable_sums() {
+    let srgb = RiSrBlock {
+        srgb_base: 0xffff_ff00,
+        srgb_range: 0x200,
+    };
+    let sid = SrPrefixSidTlv {
+        flags: 0,
+        mt_id: 0,
+        algorithm: 0,
+        sid: 0x1ff, // inside the advertised range; base + sid > u32::MAX
+    };
+    assert_eq!(remote_label(&srgb, &sid), None);
+    // The Adj-SID resolver keeps the same discipline.
+    let adj = SrAdjSidTlv {
+        flags: 0,
+        mt_id: 0,
+        weight: 0,
+        sid: 0x1ff,
+        neighbor_id: None,
+    };
+    assert_eq!(adj.remote_label(&srgb), None);
+    // The boundary one below still resolves: base + sid == u32::MAX is
+    // representable (though no LSDB path can build it — the decode
+    // gate rejects the base — the arithmetic itself only refuses the
+    // sums that do not exist).
+    let sid_edge = SrPrefixSidTlv {
+        flags: 0,
+        mt_id: 0,
+        algorithm: 0,
+        sid: 0xff,
+    };
+    assert_eq!(remote_label(&srgb, &sid_edge), Some(0xffff_ffff));
 }
 
 #[test]

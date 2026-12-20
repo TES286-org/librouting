@@ -46,7 +46,7 @@
 //! trailing pad octet keeps the LSA length a multiple of 4 (RFC 2328
 //! LSA lengths are 4-aligned — receivers reject otherwise).
 
-use crate::abr::{INITIAL_SEQUENCE_NUMBER, MAX_SEQUENCE_NUMBER};
+use crate::abr::next_sequence;
 use crate::lsa::grace::{opaque_lsa_id, OPTIONS_O_BIT};
 use crate::lsa::{Lsa, LsaHeader, LsaTypeV2};
 
@@ -468,11 +468,7 @@ pub fn originate_sr_prefix_range_lsa(
     opaque_index: u32,
     prev_seq: Option<u32>,
 ) -> Option<Lsa> {
-    let seq = match prev_seq {
-        None => INITIAL_SEQUENCE_NUMBER,
-        Some(MAX_SEQUENCE_NUMBER) => return None,
-        Some(p) => p + 1,
-    };
+    let seq = next_sequence(prev_seq)?;
     let body = encode_ext_prefix_range_tlv(range, sid);
     if body.is_empty() {
         return None;
@@ -502,12 +498,9 @@ pub fn originate_sr_prefix_range_lsa(
 /// 32-bit first label of the range). `srgb_base` must be a valid
 /// MPLS label value (16..=1_048_575) and the range must fit under it.
 pub fn encode_ri_sr_lsa_body(srgb_base: u32, srgb_range: u32) -> Option<Vec<u8>> {
-    if !(16..=1_048_575).contains(&srgb_base) {
-        return None;
-    }
-    if srgb_range == 0 || srgb_base + srgb_range - 1 > 1_048_575 {
-        return None;
-    }
+    // The same label-space bounds a received SRGB must pass
+    // (`valid_srgb`): what we advertise obeys what we accept.
+    let block = valid_srgb(srgb_base, srgb_range)?;
     // SR-Algorithm TLV (type 8): one octet per algorithm, value 0.
     let mut out = Vec::with_capacity(8 + 16);
     out.extend_from_slice(&TLV_SR_ALGORITHM.to_be_bytes());
@@ -519,11 +512,11 @@ pub fn encode_ri_sr_lsa_body(srgb_base: u32, srgb_range: u32) -> Option<Vec<u8>>
                                        // first label of the range as a 32-bit value.
     out.extend_from_slice(&TLV_SRGB.to_be_bytes());
     out.extend_from_slice(&12u16.to_be_bytes());
-    out.extend_from_slice(&srgb_range.to_be_bytes()[1..4]);
+    out.extend_from_slice(&block.srgb_range.to_be_bytes()[1..4]);
     out.push(0); // reserved
     out.extend_from_slice(&SUBTLV_SID_LABEL.to_be_bytes());
     out.extend_from_slice(&4u16.to_be_bytes());
-    out.extend_from_slice(&srgb_base.to_be_bytes());
+    out.extend_from_slice(&block.srgb_base.to_be_bytes());
     Some(out)
 }
 
@@ -535,11 +528,45 @@ pub struct RiSrBlock {
     pub srgb_range: u32,
 }
 
+/// The SRGB a Router Information LSA advertises, once it passes the
+/// label-space bounds an SRGB must obey: the base is an MPLS label
+/// (RFC 8665 §3.1 — the SID/Label sub-TLV carries the *first label*
+/// of the range), so it sits in the unreserved label space
+/// `16..=1048575`, and the whole advertised range fits the space
+/// (`base + range - 1 <= 1048575`, the same rule the local
+/// `[ospf] srgb_base` / `srgb_range` pair obeys). FRR applies the
+/// base bound on receive too (ospf_sr.c discards an SRGB whose
+/// lower bound sits outside `MPLS_LABEL_UNRESERVED_MIN..MPLS_LABEL_MAX`
+/// and the node keeps resolving no labels).
+///
+/// `None` — no usable SRGB — for anything outside the space: a base
+/// near `u32::MAX` is not merely unusual, it makes every
+/// `base + index` resolution wrap past `u32` (a debug-build panic on
+/// the resolution paths) and every resolved label sit outside the
+/// label space anyway. A zero range is the "no SRGB advertised"
+/// shape the same way.
+fn valid_srgb(base: u32, range: u32) -> Option<RiSrBlock> {
+    const LABEL_MIN: u32 = 16;
+    const LABEL_MAX: u32 = 1_048_575;
+    if !(LABEL_MIN..=LABEL_MAX).contains(&base) {
+        return None;
+    }
+    if range == 0 || u64::from(base) + u64::from(range) - 1 > u64::from(LABEL_MAX) {
+        return None;
+    }
+    Some(RiSrBlock {
+        srgb_base: base,
+        srgb_range: range,
+    })
+}
+
 /// Decode the SR TLVs of a Router Information LSA body. Returns
 /// `None` on malformed TLVs; a body without both the SR-Algorithm and
 /// the SID/Label Range TLV yields `Ok(None)` (the node is not an SR
 /// node — per RFC 8665 §3.2 the advertised range is what makes the
-/// node SR-capable).
+/// node SR-capable). An SRGB outside the MPLS label space yields the
+/// same `Ok(None)` (see [`valid_srgb`]): the node contributes no
+/// SRGB, so no label resolves through it.
 pub fn decode_ri_sr_lsa_body(body: &[u8]) -> Option<Option<RiSrBlock>> {
     let mut algorithm = false;
     let mut srgb: Option<RiSrBlock> = None;
@@ -580,10 +607,7 @@ pub fn decode_ri_sr_lsa_body(body: &[u8]) -> Option<Option<RiSrBlock>> {
                             _ => 0,
                         };
                         if base != 0 {
-                            srgb = Some(RiSrBlock {
-                                srgb_base: base,
-                                srgb_range: range,
-                            });
+                            srgb = valid_srgb(base, range);
                         }
                         break;
                     }
@@ -604,8 +628,12 @@ pub fn decode_ri_sr_lsa_body(body: &[u8]) -> Option<Option<RiSrBlock>> {
 /// The remote label for a prefix advertised with a global Prefix-SID:
 /// the originator's SRGB base + the SID index (RFC 8665 §5 / RFC 8402
 /// §3.1.1). `None` when the index falls outside the originator's
-/// advertised range (the mapping is unusable) or the SID carries the
-/// V flag (absolute/local — the global mapping does not apply).
+/// advertised range (the mapping is unusable), the SID carries the
+/// V flag (absolute/local — the global mapping does not apply), or
+/// the sum is not representable (an SRGB outside the MPLS label
+/// space — the LSDB path rejects those at decode, but the block is a
+/// public type an embedder can hand in directly, so the arithmetic
+/// stays checked: refused, never wrapped).
 pub fn remote_label(originator_srgb: &RiSrBlock, sid_tlv: &SrPrefixSidTlv) -> Option<u32> {
     if sid_tlv.flags & (sid_flags::V | sid_flags::L) != 0 {
         return None;
@@ -613,7 +641,7 @@ pub fn remote_label(originator_srgb: &RiSrBlock, sid_tlv: &SrPrefixSidTlv) -> Op
     if sid_tlv.sid >= originator_srgb.srgb_range {
         return None;
     }
-    Some(originator_srgb.srgb_base + sid_tlv.sid)
+    originator_srgb.srgb_base.checked_add(sid_tlv.sid)
 }
 
 /// One link advertised inside an Extended Link Opaque LSA (RFC 7684
@@ -663,7 +691,8 @@ impl SrAdjSidTlv {
     /// SRLB labels, RFC 8665 §6.1); V/L clear resolves
     /// `srgb_base + index` with the range guard of
     /// [`remote_label`]. `None` when the index falls outside the
-    /// advertised range.
+    /// advertised range or the sum is not representable (the same
+    /// checked discipline [`remote_label`] keeps).
     pub fn remote_label(&self, originator_srgb: &RiSrBlock) -> Option<u32> {
         if self.flags & (adj_flags::V | adj_flags::L) != 0 {
             return Some(self.sid);
@@ -671,7 +700,7 @@ impl SrAdjSidTlv {
         if self.sid >= originator_srgb.srgb_range {
             return None;
         }
-        Some(originator_srgb.srgb_base + self.sid)
+        originator_srgb.srgb_base.checked_add(self.sid)
     }
 
     /// Encode the sub-TLV (RFC 8665 §6.1 for `neighbor_id == None`,
@@ -849,11 +878,7 @@ pub fn originate_sr_link_lsa(
     if links.is_empty() {
         return None;
     }
-    let seq = match prev_seq {
-        None => INITIAL_SEQUENCE_NUMBER,
-        Some(MAX_SEQUENCE_NUMBER) => return None,
-        Some(p) => p + 1,
-    };
+    let seq = next_sequence(prev_seq)?;
     let mut lsa = Lsa {
         header: LsaHeader {
             ls_age: 0,
@@ -884,11 +909,7 @@ pub fn originate_sr_prefix_lsa(
     opaque_index: u32,
     prev_seq: Option<u32>,
 ) -> Option<Lsa> {
-    let seq = match prev_seq {
-        None => INITIAL_SEQUENCE_NUMBER,
-        Some(MAX_SEQUENCE_NUMBER) => return None,
-        Some(p) => p + 1,
-    };
+    let seq = next_sequence(prev_seq)?;
     let mut lsa = Lsa {
         header: LsaHeader {
             ls_age: 0,
@@ -917,11 +938,7 @@ pub fn originate_sr_ri_lsa(
     srgb_range: u32,
     prev_seq: Option<u32>,
 ) -> Option<Lsa> {
-    let seq = match prev_seq {
-        None => INITIAL_SEQUENCE_NUMBER,
-        Some(MAX_SEQUENCE_NUMBER) => return None,
-        Some(p) => p + 1,
-    };
+    let seq = next_sequence(prev_seq)?;
     let mut lsa = Lsa {
         header: LsaHeader {
             ls_age: 0,
