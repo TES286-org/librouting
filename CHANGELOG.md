@@ -17,6 +17,60 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the BGP-LS egress carries the attributes every receiver
+demands (issue #101)
+
+`advertise_bgpls`, `advertise_bgpls_with_attr` and `withdraw_bgpls`
+assembled their UPDATEs with only the MP_REACH_NLRI / MP_UNREACH_NLRI
+attribute — no ORIGIN, no AS_PATH, no LOCAL_PREF. RFC 4760 §3 makes
+ORIGIN and AS_PATH mandatory on any message that carries
+MP_REACH_NLRI ("both in EBGP and in IBGP exchanges") and adds
+LOCAL_PREF for iBGP, and every receiver enforces it: this crate's own
+`update_error` validator, FRR's `bgp_attr_check` and BIRD's
+`bgp_decode_attrs` each treat such an UPDATE as withdraw (RFC 7606
+§3d). Every BGP-LS route the daemon advertised was discarded by a
+real peer while the projection driver's counts looked healthy. The
+egress now stamps the mandatory set with the session-role rules the
+standard path applies — ORIGIN = IGP, an AS_PATH that stays empty
+toward an iBGP peer and prepends the local AS toward an eBGP peer
+(the RFC 5065 confederation shapes between, the RFC 6793 §4.2.2
+AS4_PATH toward an OLD speaker), LOCAL_PREF 100 on iBGP — fragments
+the NLRI set into as many UPDATEs as the negotiated message ceiling
+(RFC 4271 §4.1, RFC 8654 §3) needs before queueing the first byte,
+and propagates the encoder result instead of hardcoding success.
+Withdrawals stay lean per RFC 4760 §4.
+
+### Fixed — a global-only `[bgp]` edit no longer reloads as
+"no network changes" (issue #101)
+
+The per-peer reload classified peers by diffing the raw `PeerSpec`
+fields, so a SIGHUP that moved only a global every per-peer override
+inherits — the hold time, the add-path toggle, the default
+IPv4-unicast posture, the capability block, the BGP-LS family toggle,
+the BFD enable, the session-auth keys — answered "no network changes"
+while every live session kept the value it resolved at boot. The
+classification now also compares what each side resolves to: the
+`SessionConfig` the session would negotiate plus the transport auth
+its socket would carry, both built through the same resolution
+startup uses. An inherited default restarts exactly the sessions that
+inherit it; a peer that pins the value stays untouched. The shutdown
+toggle stays hot (the apply phase flips the connector and the
+admin-down gate in place) and the listen table stays with its own
+attach / re-arm / detach unit (sessions keep their transports while
+the listener sockets swap), so neither enters the comparison.
+
+### Fixed — the ROA transform no longer dies as a 60 s timeout when
+its stderr fills the pipe
+
+The transform subprocess read stdout to EOF and only then stderr, on
+one thread: a `jq` / `awk` program writing a large error report to
+stderr while its stdout stayed open filled the stderr pipe (64 KiB on
+Linux), blocked the child, and surfaced as the timeout kill — the
+answer reported as a hang, with the stderr report that named the
+cause discarded. Every pipe of the subprocess now gets its own reader
+thread, so neither buffer can fill while the other is parked in
+`read_to_end`.
+
 ### Fixed — the interop labs and fuzz targets the CI matrix promises
 actually run (issue #101)
 
