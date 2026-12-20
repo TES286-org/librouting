@@ -877,6 +877,27 @@ fn run_transform_drains_large_stdout_without_deadlock() {
     assert!(out.bytes().all(|b| b == b'x'), "output must be all 'x'");
 }
 
+#[test]
+fn run_transform_drains_large_stderr_while_stdout_held_open() {
+    // Regression for the serial-reader deadlock: the two output
+    // pipes used to share one reader thread (stdout to EOF, then
+    // stderr), so a child writing a large error report to stderr
+    // while its stdout stayed open filled the stderr pipe (64 KiB
+    // on Linux), blocked the child and surfaced as the timeout kill
+    // — the transform's answer reported as a hang. The fixture
+    // writes 256 KiB to stderr (four pipe capacities) while stdout
+    // is held open, then echoes the answer: with one reader per
+    // pipe the call returns the answer long before the deadline.
+    let out = run_transform_with_timeout(
+        "sh",
+        &["-c", "head -c 262144 /dev/zero | tr '\\0' 'x' >&2; echo ok"],
+        "",
+        Duration::from_secs(10),
+    )
+    .expect("a large stderr must not deadlock the transform");
+    assert_eq!(out.trim(), "ok");
+}
+
 // ============================================================
 // URL fetch — large body (regression for MAX_BODY_BYTES bump)
 // ============================================================
