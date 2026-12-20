@@ -613,8 +613,9 @@ fn shutdown(socket: &str, rest: &[String], output: Output) -> ExitCode {
 /// `lrctl show` (no sub) maps to `show status`, mirroring BIRD's
 /// `show` shortcut.
 ///
-/// `--format=json` is honoured for `status`, `sessions`, `routes`
-/// and `memory`. For `session <handle>` the JSON view falls back to
+/// `--format=json` is honoured for `status`, `sessions`, `routes`,
+/// `memory` and `peer-health` (the key=value line shapes). For
+/// `session <handle>` the JSON view falls back to
 /// the raw body — the per-session block is multi-line key=value with
 /// nested `stats:` / `last-error:` / `messages:` lines that do not
 /// round-trip cleanly into a flat object, so the line-oriented form
