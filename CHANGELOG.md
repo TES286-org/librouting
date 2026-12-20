@@ -66,6 +66,17 @@ fixed here:
   subshell's append and the parent's trap agree on; both
   `two_daemon.sh`'s leaked second daemon and the smoke lab's pair are
   gone, and a lab run now leaves no daemons behind.
+- `babel_multi_packet_announce.sh`'s capture analysis was written
+  against a rendering `babel_decode.py` never produced: the lr
+  selector matched the compressed `fe80::1` spelling while the
+  decoder prints fully-expanded hex, the truncation check grepped
+  tcpdump's `babel [|babel]` while the decoder skipped stub
+  datagrams entirely, and the Hello check grepped a lowercase
+  ` hello` the decoder never emits — every criterion was dead code
+  against its own capture. The selector now matches the decoder's
+  real line shape, `babel_decode.py` renders a sub-header payload as
+  `EMPTY(len=N)` so the zero-byte-datagram regression is assertable,
+  and the checks grep the actual renderings.
 
 ### Fixed — the daemon-owned static surfaces report as restart-required
 on every reload (issue #101)
