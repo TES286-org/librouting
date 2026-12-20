@@ -17,6 +17,56 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the interop labs and fuzz targets the CI matrix promises
+actually run (issue #101)
+
+`docs/INTEROP.md` documents a lab matrix and the `lint` job keeps the
+directory listing and the document in sync — but nothing checked that
+a lab also had a step in a workflow, so labs landed with a
+documentation row and no runner: the reload-completeness lab
+(`multi_protocol_reload.sh`), the BGP-LS export lab (`bgpls_bird.sh`),
+the 2.x capability-block smoke, the own-IP blackhole lab, the OSPF
+Hello-agreement lab and the five-regression Babel family all existed
+on paper and never executed in CI. `fuzz/README.md` promises the
+nightly fuzz job runs each target, and the same drift left the two
+BGP-LS decoders (`bgp_ls_decode`, `bgp_ls_attr_decode`) with no nightly
+step. The `interop` job now runs every lab that runs on Linux (the
+Windows `bird_wsl.sh` twin stays in its own job), the nightly fuzz
+job runs every target under `fuzz/fuzz_targets/`, and the new
+`tests/lint_ci_wiring.sh` keeps both promises machine-checked in both
+directions — a lab or target without a workflow step fails the lint,
+and a workflow step naming a lab or target that no longer exists fails
+it too. The fuzz job also becomes non-blocking the way its own comment
+and `fuzz/README.md` always claimed it was: every run step now
+carries `continue-on-error`, so a crashing input uploads its artifact
+and leaves the nightly green instead of failing the run.
+
+Wiring the labs made them run for the first time, and the first runs
+exposed two latent defects in the lab infrastructure itself, both
+fixed here:
+
+- `babel_send.py` crafted its stimulus in the RFC 6126 TLV shapes —
+  the Router-Id TLV without the two Reserved octets, the Hello TLV
+  without the two Flags octets — which RFC 8966 (§4.6.5, §4.6.7)
+  added and every real implementation (lr's own codec included, since
+  the August conformance pass) decodes differently. The teach frame's
+  Update therefore never had a router-id and never had a Hello
+  history, so every `babel_send.py`-driven lab has been failing at
+  `route was never installed` since it landed. The generator now
+  emits the RFC 8966 shapes and the wildcard IHU (§4.6.6 AE 0), and
+  omits the Next Hop TLV so the Update installs via the datagram
+  sender (§3.5.3).
+- `lr_daemon_spawn` registered its PIDs in a shell variable, but every
+  caller invokes it through command substitution
+  (`DAEMON_A=$(lr_daemon_spawn ...)`), and the append died with the
+  subshell — the EXIT trap then killed nothing and every spawned
+  daemon outlived its lab, holding the listener port against the next
+  lab on the same host (disposable CI runners never noticed). The
+  registry is now a file keyed by the lab's shell pid, which the
+  subshell's append and the parent's trap agree on; both
+  `two_daemon.sh`'s leaked second daemon and the smoke lab's pair are
+  gone, and a lab run now leaves no daemons behind.
+
 ### Fixed — the daemon-owned static surfaces report as restart-required
 on every reload (issue #101)
 
