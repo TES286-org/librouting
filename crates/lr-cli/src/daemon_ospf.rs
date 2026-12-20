@@ -152,6 +152,22 @@ pub(crate) fn grace_sequence_base() -> u32 {
     INITIAL.wrapping_add(unix)
 }
 
+/// The sequence floor for one self-originated LSA: the in-memory
+/// lineage or the instance the area LSDB holds, whichever is newer
+/// under the RFC 2328 §12.1.2 **signed** comparison the install path
+/// uses. An unsigned `max` picks the wrong winner whenever one side
+/// sits at `0x7fffffff` (the signed-newest value) and the other in
+/// the `0x80000001..=0xffffffff` half (signed-older despite the
+/// larger bit pattern) — the re-originated instance would then carry
+/// a sequence no receiver accepts as newer and the LSA could never
+/// refresh again. Shared with the v3 daemon (the same §12.1.2 space).
+pub(crate) fn lsa_sequence_floor(memory: Option<u32>, lsdb: Option<u32>) -> Option<u32> {
+    match (memory, lsdb) {
+        (Some(a), Some(b)) => Some((a as i32).max(b as i32) as u32),
+        (a, b) => a.or(b),
+    }
+}
+
 /// One configured interface, resolved against the running kernel.
 struct OspfInterface {
     name: String,
@@ -3593,7 +3609,7 @@ impl OspfDaemon {
                         // so the LSA would never refresh and age out
                         // an hour later (same pattern as the
                         // Router-LSA floor above).
-                        let net_seq = match (
+                        let net_seq = lsa_sequence_floor(
                             iface.net_lsa_seq,
                             router
                                 .ospf_area_lsa(
@@ -3603,10 +3619,7 @@ impl OspfDaemon {
                                     self.router_id.as_u32(),
                                 )
                                 .map(|l| l.header.ls_sequence_number),
-                        ) {
-                            (Some(a), Some(b)) => Some(a.max(b)),
-                            (a, b) => a.or(b),
-                        };
+                        );
                         match originate_network_lsa(
                             self.router_id.as_u32(),
                             local,
@@ -3657,10 +3670,7 @@ impl OspfDaemon {
         let lsdb_prev =
             router.ospf_area_lsa(area, 1, self.router_id.as_u32(), self.router_id.as_u32());
         let lsdb_seq = lsdb_prev.as_ref().map(|l| l.header.ls_sequence_number);
-        let prev = match (self.lsa_seq.get(&area).copied(), lsdb_seq) {
-            (Some(a), Some(b)) => Some(a.max(b)),
-            (a, b) => a.or(b),
-        };
+        let prev = lsa_sequence_floor(self.lsa_seq.get(&area).copied(), lsdb_seq);
         // RFC 2328 §A.4.2: the V/E/B body bits follow the router's
         // current state — the E-bit in particular, or peers (BIRD,
         // FRR) refuse to compute §16.4 routes from our type-5 LSAs.
@@ -4034,10 +4044,7 @@ impl OspfDaemon {
             .ospf_area_lsa(area, 10, self.router_id.as_u32(), lsid)
             .map(|l| l.header.ls_sequence_number);
         let own = self.sr_seq.get(&(area, lsid)).copied();
-        match (own, lsdb_seq) {
-            (Some(a), Some(b)) => Some(a.max(b)),
-            (a, b) => a.or(b),
-        }
+        lsa_sequence_floor(own, lsdb_seq)
     }
 
     // -----------------------------------------------------------------

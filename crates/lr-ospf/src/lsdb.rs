@@ -3,7 +3,7 @@
 use core::fmt;
 use std::collections::BTreeMap;
 
-use crate::abr::{INITIAL_SEQUENCE_NUMBER, MAX_SEQUENCE_NUMBER, next_sequence};
+use crate::abr::{next_sequence, INITIAL_SEQUENCE_NUMBER, MAX_SEQUENCE_NUMBER};
 use crate::lsa::{Lsa, LsaHeader, LsaKey};
 
 /// RFC 2328 §14: LSAs are refreshed before they reach MaxAge.

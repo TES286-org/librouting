@@ -529,7 +529,6 @@ impl V3AsExternalBody {
     }
 }
 
-
 pub(crate) fn v3_lsa(
     ls_type: u16,
     link_state_id: u32,
