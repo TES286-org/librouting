@@ -403,8 +403,13 @@ impl BfdKeyedAuth {
             }
         }
         // §6.7.3 / §6.7.4: accept iff the computed hash equals the
-        // received Auth Key/Digest field.
-        if section.data != d {
+        // received Auth Key/Digest field. The comparison is
+        // constant-time: the digest is the only secret-derived value
+        // on the packet, and a bytewise early-exit compare would leak
+        // the length of the matching prefix — the classic timing
+        // oracle for a keyed digest (lr-babel's Babel-HMAC verify
+        // uses the same constant-time shape).
+        if !constant_time_eq(&section.data, d) {
             return false;
         }
         // Update the receive sequence state. The RFC sets
@@ -426,6 +431,20 @@ fn in_circular_range(seq: u32, lo: u32, hi: u32) -> bool {
     let span = hi.wrapping_sub(lo);
     let off = seq.wrapping_sub(lo);
     off <= span
+}
+
+/// Constant-time equality for MAC digests: the comparison time must
+/// not depend on the number of matching leading bytes.
+#[cfg(feature = "keyed-auth")]
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
 }
 
 #[cfg(all(test, feature = "keyed-auth"))]
@@ -683,5 +702,22 @@ mod tests {
         let decoded = codec.decode(&mut r).unwrap().unwrap();
         let section = decoded.auth.as_ref().unwrap().clone();
         assert!(ka_v.verify_inbound(&wire, &section, 3));
+    }
+}
+
+#[cfg(all(test, feature = "keyed-auth"))]
+mod constant_time_tests {
+    use super::constant_time_eq;
+
+    #[test]
+    fn constant_time_eq_matches_slice_equality() {
+        // The helper must agree with `==` on every input shape: equal,
+        // differing first byte, differing last byte, differing
+        // lengths, empty.
+        assert!(constant_time_eq(b"abcdef", b"abcdef"));
+        assert!(!constant_time_eq(b"xbcdef", b"abcdef"));
+        assert!(!constant_time_eq(b"abcdex", b"abcdef"));
+        assert!(!constant_time_eq(b"abc", b"abcdef"));
+        assert!(constant_time_eq(b"", b""));
     }
 }
