@@ -465,6 +465,34 @@ impl BgpPeer {
         !self.add_path_tx.is_empty() || !self.add_path_rx.is_empty()
     }
 
+    /// Whether an UPDATE may carry routes of `family` on this session.
+    /// Both directions consult the same gate: advertisement egress
+    /// ([`crate::advertise`](crate::advertise)) and UPDATE ingress
+    /// (MP_REACH_NLRI processing). IPv4 unicast follows the FRR
+    /// `bgp default ipv4-unicast` posture
+    /// ([`PeerConfig::ipv4_unicast_active`]): the legacy family needs
+    /// no Multiprotocol capability, so no peer-capability check
+    /// applies. Every other family requires BOTH speakers to have
+    /// enabled it — the family in the local
+    /// [`mp_families`](crate::peer::PeerConfig::mp_families) and the
+    /// corresponding Multiprotocol capability in the peer's OPEN
+    /// (RFC 4760 §8: "To have a bi-directional exchange of routing
+    /// information for a particular <AFI, SAFI> …, each such speaker
+    /// MUST advertise to the other … the capability to support that
+    /// particular <AFI, SAFI> route"). BIRD discards routes a family
+    /// without a channel advertises; FRR ignores them with a log.
+    pub fn update_family_active(&self, family: NlriFamily) -> bool {
+        if family == NlriFamily::IPV4_UNICAST {
+            self.cfg.ipv4_unicast_active()
+        } else {
+            self.cfg.mp_families.contains(&family)
+                && self
+                    .peer_capabilities
+                    .iter()
+                    .any(|cap| cap.as_multiprotocol() == Some((family.afi, family.safi)))
+        }
+    }
+
     /// The peer's PATHS-LIMIT receive limit for `family`
     /// (draft-ietf-idr-addpath-paths-limit-00 §3): the maximum number
     /// of Add-Path paths this speaker may send for one prefix.
@@ -1671,6 +1699,17 @@ impl BgpPeer {
                 // silently ignore them per §3.2).
                 use crate::message::RouteRefreshSubtype;
                 if self.route_refresh_negotiated() {
+                    // RFC 2918 §4: "The <AFI, SAFI> carried in such a
+                    // message should be one of the <AFI, SAFI> that the
+                    // peer has advertised to the speaker at the session
+                    // establishment time via capability advertisement."
+                    // A refresh for a family the session does not carry
+                    // (not enabled locally, or the peer never advertised
+                    // the Multiprotocol capability) would ask the router
+                    // to re-advertise an Adj-RIB-Out the egress gate
+                    // refuses anyway — the request is ignored, the same
+                    // way FRR ignores a refresh for an unconfigured AFI.
+                    let family_carried = self.update_family_active(refresh.family);
                     if let Some(orf) = &refresh.orf {
                         // RFC 5291 §4/§6: an ORF ROUTE-REFRESH is not
                         // a plain refresh request — it carries entries
@@ -1697,7 +1736,10 @@ impl BgpPeer {
                     } else {
                         match refresh.subtype {
                             RouteRefreshSubtype::Normal => {
-                                my_actions.push(BgpAction::RouteRefreshRequested(refresh.family));
+                                if family_carried {
+                                    my_actions
+                                        .push(BgpAction::RouteRefreshRequested(refresh.family));
+                                }
                             }
                             RouteRefreshSubtype::BeginOfRib => {
                                 // RFC 7313 §3.2: BoRR. Only surface when
@@ -1705,8 +1747,10 @@ impl BgpPeer {
                                 // Route Refresh capability; a peer that
                                 // sends a BoRR without negotiating the
                                 // capability is malformed and the receiver
-                                // silently ignores per §3.2.
-                                if self.enhanced_route_refresh_negotiated() {
+                                // silently ignores per §3.2. The family
+                                // gate applies for the same RFC 2918 §4
+                                // reason as the Normal subtype.
+                                if family_carried && self.enhanced_route_refresh_negotiated() {
                                     my_actions.push(BgpAction::BeginOfRouteRefresh(refresh.family));
                                 }
                             }
@@ -1722,8 +1766,10 @@ impl BgpPeer {
                                 // the capability is negotiated; a peer
                                 // that sends an EoRR without negotiating
                                 // the capability is malformed (silently
-                                // ignored per §3.2).
-                                if self.enhanced_route_refresh_negotiated() {
+                                // ignored per §3.2). The family gate
+                                // applies for the same RFC 2918 §4 reason
+                                // as the Normal subtype.
+                                if family_carried && self.enhanced_route_refresh_negotiated() {
                                     my_actions.push(BgpAction::EndOfRib(refresh.family));
                                 }
                             }
@@ -2603,13 +2649,52 @@ impl BgpPeer {
         // MP_REACH_NLRI (RFC 4760 + RFC 8277): family + next-hop from the
         // attribute, decoded once above (`mp_reach`) — an RFC 7606 framing
         // failure has already reset the session, and a family the codec
-        // does not model skips its routes here. For labelled families the
-        // NLRI carries a label stack before the prefix; the route stores
-        // it under the private `LrMplsLabelStack` attribute so egress can
-        // put it back into the NLRI on re-advertisement.
+        // does not model skips its routes here (with a log below, so the
+        // skip is visible). For labelled families the NLRI carries a
+        // label stack before the prefix; the route stores it under the
+        // private `LrMplsLabelStack` attribute so egress can put it back
+        // into the NLRI on re-advertisement.
         match &mp_reach {
-            MpReachDecoded::Absent | MpReachDecoded::Unsupported => {}
+            MpReachDecoded::Absent => {}
+            MpReachDecoded::Unsupported => {
+                // A family the codec does not model (AFI/SAFI outside
+                // the decode set): the routes are skipped, and a log
+                // names the family — an operator whose peer speaks e.g.
+                // Flowspec on the same session sees why those routes
+                // never reach the RIB.
+                if let Some(attr) = u.attributes.get(AttrType::MpReachNlri) {
+                    if attr.value.len() >= 3 {
+                        actions.push(BgpAction::Emit(lr_core::event::Event::Log(format!(
+                            "bgp: peer {}: UPDATE for AFI {}/SAFI {} the codec \
+                             does not model; routes skipped",
+                            self.cfg.peer_as,
+                            u16::from_be_bytes([attr.value[0], attr.value[1]]),
+                            attr.value[2]
+                        ))));
+                    }
+                }
+            }
             MpReachDecoded::Plain(mp) => {
+                // RFC 4760 §8 ingress gate: the egress side refuses to
+                // advertise a family the session does not carry
+                // (`update_family_active`), and ingress consults the same
+                // gate — a peer that never negotiated IPv6 must not have
+                // its IPv6 routes injected into the RIB. BIRD discards
+                // routes a family without a channel advertises; FRR
+                // ignores them with a log. The routes are skipped (not
+                // withdrawn: no route of an inactive family can have been
+                // installed on this session), and a log names the family.
+                if !self.update_family_active(mp.family) {
+                    actions.push(BgpAction::Emit(lr_core::event::Event::Log(format!(
+                        "bgp: peer {}: UPDATE for family {}/{} the session does \
+                         not carry (RFC 4760 §8); {} route(s) skipped",
+                        self.cfg.peer_as,
+                        mp.family.afi,
+                        mp.family.safi,
+                        mp.nlri.len()
+                    ))));
+                    return (actions, None);
+                }
                 let nh = mp_next_hop_to_ip(&mp.next_hop);
                 let link_local_only = matches!(mp.next_hop, crate::path::MpNextHop::V6LinkLocal(_));
                 // RFC 8950 §4: an IPv6 next hop for IPv4 unicast NLRI is
@@ -2654,6 +2739,20 @@ impl BgpPeer {
             }
             #[cfg(feature = "labeled_unicast")]
             MpReachDecoded::Labeled(family, mp_nh, entries) => {
+                // The same RFC 4760 §8 ingress gate as the plain arm —
+                // the labelled families (RFC 8277) are Multiprotocol
+                // families and ride the same capability negotiation.
+                if !self.update_family_active(*family) {
+                    actions.push(BgpAction::Emit(lr_core::event::Event::Log(format!(
+                        "bgp: peer {}: UPDATE for family {}/{} the session does \
+                         not carry (RFC 4760 §8); {} route(s) skipped",
+                        self.cfg.peer_as,
+                        family.afi,
+                        family.safi,
+                        entries.len()
+                    ))));
+                    return (actions, None);
+                }
                 let nh = mp_next_hop_to_ip(mp_nh);
                 let link_local_only = matches!(mp_nh, crate::path::MpNextHop::V6LinkLocal(_));
                 for e in entries {

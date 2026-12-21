@@ -31,21 +31,35 @@
 //!   none, so constants are substituted textually before translation.
 //! * `function name(int a, …) { … }` — lr's user functions (D3.1)
 //!   take untyped parameters, so parameter types are stripped.
+//! * A BIRD prefix set (`'[' fprefix_set ']'`, a `T_PREFIX_SET`
+//!   constant) reads its item semantics from the `fprefix` grammar:
+//!   a plain item is exact (`lo = hi = pxlen`), `P/L+` covers the
+//!   prefix and every more-specific, `P/L-` covers the prefixes that
+//!   cover it. lr's own plain item covers every more-specific, so a
+//!   translated plain item is pinned to `{len,len}`, `P/L+` maps to
+//!   lr's plain item and `P/L-` has no lr spelling (reported, not
+//!   approximated). A bare prefix on the `~` RHS is `net_in_netX` in
+//!   BIRD — the same net-in-net read as lr's plain item — so it
+//!   passes through. See `rewrite_prefix_sets`.
+//! * `case x { … }` has a structured translation: the arm separator
+//!   `:` becomes `=>`, `else:` becomes `default =>` and a
+//!   multi-statement arm body is wrapped in a block; a range arm
+//!   (`a .. b:`) has no lr equivalent and is reported.
 //!
 //! # Fail-closed translation
 //!
 //! BIRD filters are behaviour-critical. When a body contains ANY
-//! construct without a faithful lr mapping (`case` statements,
-//! `print`, BIRD route attributes lr does not model — `from`, `gw`,
-//! `ifname`, …, `proto` comparisons (BIRD's `proto` is the protocol
-//! *instance* name while lr's is the protocol *type*), `!~`, as-path
-//! accessors beyond the method calls, multi-table `roa_check`, …) the
-//! filter is **not emitted at all** and the offending constructs are
-//! reported. A silently re-filtered policy would be worse than a
-//! visible conversion gap. Every emitted body is additionally
-//! validated by running it through `lr_policy::filter::compile`, so
-//! an emitted filter is always a filter the lr daemon can actually
-//! load.
+//! construct without a faithful lr mapping (`print`, BIRD route
+//! attributes lr does not model — `from`, `gw`, `ifname`, …, `proto`
+//! comparisons (BIRD's `proto` is the protocol *instance* name while
+//! lr's is the protocol *type*), as-path accessors beyond the method
+//! calls, multi-table `roa_check`, a `case` range arm, a super-prefix
+//! set item, …) the filter is **not emitted at all** and the
+//! offending constructs are reported. A silently re-filtered policy
+//! would be worse than a visible conversion gap. Every emitted body
+//! is additionally validated by running it through
+//! `lr_policy::filter::compile`, so an emitted filter is always a
+//! filter the lr daemon can actually load.
 
 use lr_policy::filter;
 use lr_policy::filter::ast::{Expr, Filter, Stmt};
@@ -757,6 +771,266 @@ fn translate_function(text: &str, ctx: &Ctx) -> Result<String, Vec<String>> {
 }
 
 // ---------------------------------------------------------------------------
+// Prefix-set item semantics
+// ---------------------------------------------------------------------------
+
+/// What one bracketed set item rewrites into. BIRD's `fprefix`
+/// grammar (verified against `filter/config.Y`, v2.17): a plain item
+/// is exact (`lo = hi = pxlen`), `P/L+` covers the prefix and every
+/// more-specific, `P/L-` covers the prefixes that cover it,
+/// `P/L{A,B}` is the length range. lr's own item semantics differ by
+/// design (a plain item covers every more-specific — see
+/// `docs/filter_dsl_grammar.md` §3.4), so a translated plain BIRD
+/// item must pin its length or the ported filter would admit routes
+/// BIRD never admitted: BIRD `if net ~ [ 10.0.0.0/8 ] then accept;`
+/// accepts one /8, the verbatim lr spelling accepts the whole 10/8
+/// space.
+enum PrefixItem {
+    /// BIRD `P/L` — exact in BIRD, pinned to `P/L{L,L}` in lr.
+    Exact,
+    /// BIRD `P/L+` — covering; lr's plain item carries the same
+    /// meaning, so the item keeps its `P/L` spelling.
+    Cover,
+    /// BIRD `P/L-` — the prefixes that cover `P/L`. lr's
+    /// `prefix_set_matches` clamps the lower bound at the item's own
+    /// length, so the form has no lr spelling.
+    Super,
+    /// BIRD `P/L{A,B}` — the length range; lr spells and reads the
+    /// range identically, so the item passes through verbatim.
+    Range,
+}
+
+/// Parse one BIRD prefix-set item (already trimmed): its kind, the
+/// `ADDR` before the `/` and the length. `None` when the text is not
+/// a prefix item — the caller then treats the whole set as a
+/// non-prefix set and leaves it verbatim.
+fn parse_prefix_item(item: &str) -> Option<(PrefixItem, &str, u16)> {
+    let slash = item.find('/')?;
+    let (addr, rest) = item.split_at(slash);
+    if !valid_bird_address(addr) {
+        return None;
+    }
+    let family_max = if addr.contains('.') { 32 } else { 128 };
+    // The length runs from just past the `/` to the suffix start
+    // (`+`, `-`, `{` or the item's end).
+    let len_end = rest[1..]
+        .find(|c: char| !c.is_ascii_digit())
+        .map_or(rest.len(), |n| n + 1);
+    let len_str = &rest[1..len_end];
+    if len_str.is_empty() {
+        return None;
+    }
+    let len: u16 = len_str.parse().ok()?;
+    if len > family_max {
+        return None;
+    }
+    let suffix = &rest[len_end..];
+    let kind = match suffix {
+        "" => PrefixItem::Exact,
+        "+" => PrefixItem::Cover,
+        "-" => PrefixItem::Super,
+        _ if suffix.starts_with('{') && suffix.ends_with('}') => {
+            // `P/L{A,B}`: both bounds are plain integers in BIRD's
+            // grammar (`'{' NUM ',' NUM '}'`); anything else is not a
+            // prefix item and the set stays verbatim.
+            let inner = &suffix[1..suffix.len() - 1];
+            let (lo, hi) = inner.split_once(',')?;
+            if lo.trim().is_empty()
+                || !lo.trim().bytes().all(|b| b.is_ascii_digit())
+                || hi.trim().is_empty()
+                || !hi.trim().bytes().all(|b| b.is_ascii_digit())
+            {
+                return None;
+            }
+            PrefixItem::Range
+        }
+        _ => return None,
+    };
+    Some((kind, addr, len))
+}
+
+/// A BIRD `net_ip_` address: four dotted decimal octets for IPv4, or
+/// an IPv6 literal (hex digits, colons and dots — the permissiveness
+/// is deliberate: an invalid literal the translator misclassifies
+/// still fails the `compile` backstop, so no invalid filter gets
+/// through).
+fn valid_bird_address(addr: &str) -> bool {
+    let parts: Vec<&str> = addr.split('.').collect();
+    if parts.len() == 4 {
+        return parts.iter().all(|p| {
+            !p.is_empty()
+                && p.len() <= 3
+                && p.bytes().all(|b| b.is_ascii_digit())
+                && p.parse::<u16>().is_ok_and(|n| n <= 255)
+        });
+    }
+    // IPv6: at least one colon, every character a hex digit, colon or
+    // dot (a v4-mapped tail carries dots).
+    addr.contains(':')
+        && addr
+            .chars()
+            .all(|c| c.is_ascii_hexdigit() || c == ':' || c == '.')
+}
+
+/// Rewrite the items of every prefix-set literal to lr's own item
+/// semantics. BIRD's `fprefix_set` only ever appears bracketed
+/// (`'[' fprefix_set ']'`, a `T_PREFIX_SET` constant), so the pass
+/// recognises a bracketed literal whose every top-level item parses
+/// as a prefix item and leaves every other bracket shape verbatim —
+/// an AS-path set (`[ 65000 65001 ]`), a community set
+/// (`[ (1,2) ]`) or a mixed literal keeps its spelling. A bare
+/// prefix after `~` is not bracketed and needs no rewrite: BIRD
+/// reads it as `net_in_netX` (the net inside the range), which is
+/// lr's plain item's meaning too.
+///
+/// A `P/L-` (super-prefix) item has no lr equivalent: the note it
+/// pushes marks the whole filter unfaithful, the fail-closed posture
+/// every other untranslatable construct takes.
+fn rewrite_prefix_sets(body: &str, notes: &mut Vec<String>) -> String {
+    let bytes = body.as_bytes();
+    let mut out = String::with_capacity(body.len());
+    let mut i = 0;
+    while i < body.len() {
+        match bytes[i] {
+            b'"' => {
+                // A string literal passes through untouched, escapes
+                // included — a quoted `[ ... ]` must not be rewritten.
+                let start = i;
+                i += 1;
+                while i < body.len() {
+                    if bytes[i] == b'\\' && i + 1 < body.len() {
+                        i += 2;
+                        continue;
+                    }
+                    if bytes[i] == b'"' {
+                        i += 1;
+                        break;
+                    }
+                    i += 1;
+                }
+                out.push_str(&body[start..i]);
+            }
+            b'[' => {
+                let start = i;
+                let mut j = i + 1;
+                let mut closed = None;
+                while j < body.len() {
+                    match bytes[j] {
+                        b'"' => {
+                            // Skip a nested string (the same escape
+                            // rule).
+                            j += 1;
+                            while j < body.len() {
+                                if bytes[j] == b'\\' && j + 1 < body.len() {
+                                    j += 2;
+                                    continue;
+                                }
+                                if bytes[j] == b'"' {
+                                    break;
+                                }
+                                j += 1;
+                            }
+                        }
+                        b']' => {
+                            closed = Some(j);
+                            break;
+                        }
+                        _ => {}
+                    }
+                    j += 1;
+                }
+                let Some(close) = closed else {
+                    // No closing bracket: the rest is emitted
+                    // verbatim.
+                    out.push_str(&body[start..]);
+                    return out;
+                };
+                let content = &body[start + 1..close];
+                match rewrite_set_content(content, notes) {
+                    Some(new_content) => {
+                        out.push('[');
+                        out.push_str(&new_content);
+                        out.push(']');
+                    }
+                    None => out.push_str(&body[start..=close]),
+                }
+                i = close + 1;
+            }
+            _ => {
+                // Copy one whole character (a multi-byte character
+                // consumes all of its bytes so the slices stay valid).
+                let end = i + body[i..].chars().next().map_or(1, char::len_utf8);
+                out.push_str(&body[i..end]);
+                i = end;
+            }
+        }
+    }
+    out
+}
+
+/// Rewrite the items of one bracketed literal. `Some` carries the new
+/// content; `None` leaves the literal verbatim — either it is not a
+/// prefix set, or one of its items is a super-prefix form the caller
+/// already reported as unfaithful.
+fn rewrite_set_content(content: &str, notes: &mut Vec<String>) -> Option<String> {
+    if content.trim().is_empty() {
+        return None;
+    }
+    // Split at the top-level commas (a `{A,B}` range or a `(rt,1,2)`
+    // community raises the depth, so its comma is not a separator).
+    let mut segments: Vec<&str> = Vec::new();
+    let mut depth = 0i32;
+    let mut start = 0usize;
+    for (k, b) in content.bytes().enumerate() {
+        match b {
+            b'(' | b'{' => depth += 1,
+            b')' | b'}' => depth -= 1,
+            b',' if depth == 0 => {
+                segments.push(&content[start..k]);
+                start = k + 1;
+            }
+            _ => {}
+        }
+    }
+    segments.push(&content[start..]);
+    // Every segment must be a prefix item, or the literal is not a
+    // BIRD `fprefix_set`.
+    let mut replacements: Vec<(usize, usize, String)> = Vec::new();
+    for segment in &segments {
+        let trimmed = segment.trim();
+        let (item, addr, len) = parse_prefix_item(trimmed)?;
+        let item_start = segment.len() - segment.trim_start().len();
+        let span_start = segment.as_ptr() as usize - content.as_ptr() as usize + item_start;
+        let span_len = trimmed.len();
+        let replacement = match item {
+            PrefixItem::Exact => format!("{addr}/{len}{{{len},{len}}}"),
+            PrefixItem::Cover => format!("{addr}/{len}"),
+            PrefixItem::Range => continue,
+            PrefixItem::Super => {
+                notes.push(format!(
+                    "BIRD super-prefix set item `{trimmed}` (the prefixes that \
+                     cover it) has no lr equivalent — lr's prefix-set lower \
+                     bound never drops below the item's own length"
+                ));
+                return None;
+            }
+        };
+        replacements.push((span_start, span_start + span_len, replacement));
+    }
+    // Replace each item's span in place; the gaps (whitespace, the
+    // commas) keep their original bytes.
+    let mut out = String::with_capacity(content.len() + replacements.len() * 4);
+    let mut pos = 0usize;
+    for (start, end, text) in &replacements {
+        out.push_str(&content[pos..*start]);
+        out.push_str(text);
+        pos = *end;
+    }
+    out.push_str(&content[pos..]);
+    Some(out)
+}
+
+// ---------------------------------------------------------------------------
 // Case-statement structural rewrite
 // ---------------------------------------------------------------------------
 
@@ -1241,7 +1515,13 @@ fn translate_body_inner(body: &str, ctx: &Ctx, kind: BodyKind) -> (String, Vec<S
         prev_significant = Some(tok);
         i += 1;
     }
-    (emit(body, &toks, &rewritten), notes)
+    // Final pass: rewrite BIRD prefix-set items to lr's own item
+    // semantics (BIRD: plain = exact, `+` = covering; lr: plain =
+    // covering). Runs on the emitted text so a `define` whose value
+    // is a prefix set (`net ~ CUST_NETS`) is already substituted.
+    // See `rewrite_prefix_sets`.
+    let emitted = emit(body, &toks, &rewritten);
+    (rewrite_prefix_sets(&emitted, &mut notes), notes)
 }
 
 /// Recognise a variable declaration starting at `idx` (a type word).

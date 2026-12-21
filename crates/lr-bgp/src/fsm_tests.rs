@@ -1233,6 +1233,168 @@ fn route_refresh_requires_negotiated_capability() {
     assert!(!peer.route_refresh_negotiated());
 }
 
+// ---------------------------------------------------------------------------
+// RFC 4760 §8 ingress family gating (the ingress mirror of the egress
+// `update_family_active` gate in advertise.rs).
+// ---------------------------------------------------------------------------
+
+/// An IPv6 MP_REACH_NLRI UPDATE carrying ORIGIN and AS_PATH — the shape
+/// an IPv6-capable peer sends.
+fn ipv6_mp_reach_update() -> BgpMessage {
+    use crate::message::update::Update;
+    use crate::path::MpReach;
+    let prefix = Prefix::new_v6(
+        [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+        64,
+    );
+    let mut u = Update::new();
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::Origin,
+        vec![0],
+    ));
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::AsPath,
+        AsPath::from_sequence([Asn(64513)]).encode_4(),
+    ));
+    let reach = MpReach::new(
+        NlriFamily::IPV6_UNICAST,
+        crate::path::MpNextHop::V6Global([
+            0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+        ]),
+        vec![crate::message::update::Nlri::plain(prefix)],
+    );
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags::new().set_optional(true),
+        AttrType::MpReachNlri,
+        reach.encode(),
+    ));
+    BgpMessage::Update(u)
+}
+
+fn ipv6_update_wire() -> Vec<u8> {
+    let mut codec = BgpCodec::new();
+    codec.set_asn4(true);
+    codec.encode_vec(&ipv6_mp_reach_update()).unwrap()
+}
+
+/// A peer that advertises the IPv6 capability may send IPv6 UPDATEs, but
+/// a receiver that never enabled IPv6 (`mp_families` without it) must not
+/// have those routes installed — the egress gate has always refused to
+/// advertise such a family, and RFC 4760 §8 requires both speakers.
+#[test]
+fn ingress_family_gate_skips_a_family_not_enabled_locally() {
+    let (mut a, mut b) = make_peer_pair();
+    // b carries IPv6 (its OPEN advertises the capability); a stays on
+    // the implicit IPv4 unicast only.
+    b.cfg.mp_families = vec![NlriFamily::IPV6_UNICAST];
+    establish(&mut a, &mut b);
+    assert!(a.is_established());
+
+    let actions = a.feed_bytes(&ipv6_update_wire()).unwrap();
+    assert!(
+        !actions
+            .iter()
+            .any(|act| matches!(act, BgpAction::InstallRoute(_))),
+        "an IPv6 route must not install on a session that never enabled it"
+    );
+    assert!(
+        !actions
+            .iter()
+            .any(|act| matches!(act, BgpAction::WithdrawRoute { .. })),
+        "no route of an inactive family was ever installed, so none is withdrawn"
+    );
+    assert!(
+        actions.iter().any(|act| matches!(
+            act,
+            BgpAction::Emit(lr_core::event::Event::Log(msg))
+                if msg.contains("family 2/1") && msg.contains("RFC 4760")
+        )),
+        "the skip is logged with the family and the rule"
+    );
+    assert!(a.is_established(), "the session survives the skip");
+}
+
+/// A family the peer never advertised in OPEN is not carried either —
+/// the gate requires both speakers (RFC 4760 §8), even when the local
+/// side configured the family.
+#[test]
+fn ingress_family_gate_skips_a_family_the_peer_never_advertised() {
+    let (mut a, mut b) = make_peer_pair();
+    // a enabled IPv6; b did not (b's OPEN carries no IPv6 capability).
+    a.cfg.mp_families = vec![NlriFamily::IPV6_UNICAST];
+    establish(&mut a, &mut b);
+    assert!(a.is_established());
+    assert!(
+        !a.update_family_active(NlriFamily::IPV6_UNICAST),
+        "the gate requires the peer's advertised capability too"
+    );
+
+    let actions = a.feed_bytes(&ipv6_update_wire()).unwrap();
+    assert!(!actions
+        .iter()
+        .any(|act| matches!(act, BgpAction::InstallRoute(_))));
+    assert!(a.is_established());
+}
+
+/// Control for the two gate tests: with the family enabled on both
+/// speakers the same UPDATE installs its route.
+#[test]
+fn ingress_family_gate_installs_a_negotiated_family() {
+    let (mut a, mut b) = make_peer_pair();
+    a.cfg.mp_families = vec![NlriFamily::IPV6_UNICAST];
+    b.cfg.mp_families = vec![NlriFamily::IPV6_UNICAST];
+    establish(&mut a, &mut b);
+
+    let actions = a.feed_bytes(&ipv6_update_wire()).unwrap();
+    let installed = actions
+        .iter()
+        .find_map(|act| match act {
+            BgpAction::InstallRoute(r) => Some(r.clone()),
+            _ => None,
+        })
+        .expect("the negotiated family installs");
+    assert_eq!(installed.key.family, NlriFamily::IPV6_UNICAST);
+}
+
+/// A ROUTE-REFRESH for a family the session does not carry is ignored
+/// (RFC 2918 §4: the <AFI, SAFI> "should be one of the <AFI, SAFI> that
+/// the peer has advertised"); a refresh for a carried family still
+/// surfaces its request.
+#[test]
+fn route_refresh_for_an_uncarried_family_is_ignored() {
+    let (mut a, mut b) = make_peer_pair();
+    establish(&mut a, &mut b);
+
+    // IPv6 is not carried on this session.
+    let refresh = crate::message::RouteRefresh::new(NlriFamily::IPV6_UNICAST);
+    let codec = BgpCodec::new();
+    let wire = codec
+        .encode_vec(&BgpMessage::RouteRefresh(refresh))
+        .unwrap();
+    let actions = a.feed_bytes(&wire).unwrap();
+    assert!(
+        !actions
+            .iter()
+            .any(|act| matches!(act, BgpAction::RouteRefreshRequested(_))),
+        "a refresh for an uncarried family must not re-advertise anything"
+    );
+
+    // IPv4 unicast is carried (the implicit family): the same message
+    // for it still surfaces the request.
+    let refresh = crate::message::RouteRefresh::new(NlriFamily::IPV4_UNICAST);
+    let codec = BgpCodec::new();
+    let wire = codec
+        .encode_vec(&BgpMessage::RouteRefresh(refresh))
+        .unwrap();
+    let actions = a.feed_bytes(&wire).unwrap();
+    assert!(actions.iter().any(|act| matches!(
+        act,
+        BgpAction::RouteRefreshRequested(family) if *family == NlriFamily::IPV4_UNICAST
+    )));
+}
+
 /// A peer that *does* offer the AS4 capability keeps 4-byte encoding.
 #[test]
 fn as4_kept_when_peer_offers_capability() {

@@ -84,6 +84,20 @@ every translated stanza into one lr config, and the daemon's
 runs them side by side in a single process. Protocols lr does not yet
 translate are still reported as `ignored`.
 
+## Filter translation
+
+A BIRD filter body crosses the translator before it becomes an lr
+`filter` block. One semantic difference is closed by the translator
+itself, so a ported filter keeps the behaviour it had on BIRD: BIRD's
+plain prefix-set item is an exact-length match (`net ~ [ 10.0.0.0/8 ]`
+accepts one /8), while lr's own plain item covers every more-specific.
+The translator pins a plain item to its length (`10.0.0.0/8{8,8}`) and
+maps BIRD's covering `10.0.0.0/8+` to lr's plain item. BIRD's
+super-prefix form `10.0.0.0/8-` has no lr equivalent; the translator
+reports the filter as untranslatable instead of approximating it. See
+[`filter_dsl_grammar.md`](filter_dsl_grammar.md) §3.4 for the item
+semantics on both sides.
+
 ## Dialect defaults
 
 BIRD and FRR differ from lr's own defaults in ways that would change a

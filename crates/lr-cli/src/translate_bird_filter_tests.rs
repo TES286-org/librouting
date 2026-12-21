@@ -139,11 +139,114 @@ fn path_accessors_are_unfaithful() {
 }
 
 #[test]
-fn community_sets_pass_through() {
+fn prefix_sets_pin_birds_exact_lengths() {
+    // BIRD's plain set item is an exact-length match (fprefix:
+    // lo = hi = pxlen); lr's plain item covers every more-specific.
+    // The translator pins the length instead of passing the item
+    // through, or a BIRD filter that accepted one /8 would admit the
+    // whole 10/8 space after translation.
     let c = ctx(&[], 0);
     let out = body_ok("if net ~ [ 10.0.0.0/8, 192.0.2.0/24 ] then accept;", &c);
-    // Untouched tokens keep their original spelling and spacing.
-    assert!(out.contains("net ~ [ 10.0.0.0/8, 192.0.2.0/24 ]"));
+    assert!(out.contains("net ~ [ 10.0.0.0/8{8,8}, 192.0.2.0/24{24,24} ]"));
+}
+
+#[test]
+fn prefix_set_plus_item_keeps_its_covering_spelling() {
+    // BIRD `P/L+` covers the prefix and every more-specific — which
+    // is lr's plain item's own meaning, so the item drops its `+`
+    // and keeps the covering semantics.
+    let c = ctx(&[], 0);
+    let out = body_ok("if net ~ [ 10.0.0.0/8+, 192.0.2.0/24 ] then accept;", &c);
+    assert!(out.contains("net ~ [ 10.0.0.0/8, 192.0.2.0/24{24,24} ]"));
+}
+
+#[test]
+fn prefix_set_range_item_passes_through() {
+    // BIRD `P/L{A,B}` and lr's spelling read identically; the item
+    // keeps its own range.
+    let c = ctx(&[], 0);
+    let out = body_ok(
+        "if net ~ [ 10.0.0.0/8{16,24}, 192.0.2.0/24 ] then accept;",
+        &c,
+    );
+    assert!(out.contains("net ~ [ 10.0.0.0/8{16,24}, 192.0.2.0/24{24,24} ]"));
+}
+
+#[test]
+fn prefix_set_ipv6_items_pin_their_lengths() {
+    let c = ctx(&[], 0);
+    let out = body_ok(
+        "if net ~ [ 2001:db8::/32, 2001:db8:aa::/48 ] then accept;",
+        &c,
+    );
+    assert!(out.contains("net ~ [ 2001:db8::/32{32,32}, 2001:db8:aa::/48{48,48} ]"));
+}
+
+#[test]
+fn prefix_set_super_item_is_unfaithful() {
+    // BIRD `P/L-` covers the prefixes that cover `P/L`; lr's
+    // prefix-set lower bound never drops below the item's own
+    // length, so there is no lr spelling — fail closed with a note.
+    let c = ctx(&[], 0);
+    let notes = body_fails("if net ~ [ 10.0.0.0/8- ] then accept;", &c);
+    assert!(
+        notes.iter().any(|n| n.contains("10.0.0.0/8-")),
+        "expected a super-prefix note, got: {notes:?}"
+    );
+}
+
+#[test]
+fn non_prefix_sets_keep_their_spelling() {
+    // An AS-path set of bare numbers is not a prefix set: it passes
+    // through verbatim, as it always did.
+    let c = ctx(&[], 0);
+    let out = body_ok("if bgp_path ~ [ 65000, 65001 ] then accept;", &c);
+    assert!(out.contains("bgp.as_path ~ [ 65000, 65001 ]"));
+}
+
+#[test]
+fn a_mixed_set_is_not_a_prefix_set() {
+    // A set with a non-prefix item is left verbatim — the compile
+    // backstop decides what it becomes, and the prefix semantics
+    // rewrite must not touch it.
+    let c = ctx(&[], 0);
+    let out = body_ok("if net ~ [ 10.0.0.0/8, MY_NET ] then accept;", &c);
+    assert!(out.contains("net ~ [ 10.0.0.0/8, MY_NET ]"));
+}
+
+#[test]
+fn prefix_set_edge_shapes() {
+    let c = ctx(&[], 0);
+    // No-space brackets, a /0 item, a spaced range item and an
+    // AS-path set without commas all survive the pass correctly.
+    let out = body_ok("if net ~ [10.0.0.0/8] then accept; reject;", &c);
+    assert!(out.contains("net ~ [10.0.0.0/8{8,8}]"));
+    let out = body_ok(
+        "if net ~ [ 0.0.0.0/0, 10.0.0.0/8 ] then accept; reject;",
+        &c,
+    );
+    assert!(out.contains("[ 0.0.0.0/0{0,0}, 10.0.0.0/8{8,8} ]"));
+    // A spaced range item stays verbatim (lr's parser reads the
+    // whitespace-separated range the same way BIRD does).
+    let out = body_ok("if net ~ [ 10.0.0.0/8 {16, 24} ] then accept; reject;", &c);
+    assert!(out.contains("10.0.0.0/8 {16, 24}"));
+    // An AS-path set without commas is not a prefix set.
+    let out = body_ok("if bgp_path ~ [ 65000 65001 ] then accept;", &c);
+    assert!(out.contains("bgp.as_path ~ [ 65000 65001 ]"));
+}
+
+#[test]
+fn prefix_set_inside_a_string_is_untouched() {
+    // The rewrite skips string literals: a reject reason quoting a
+    // set keeps its original text while the real set outside is
+    // pinned.
+    let c = ctx(&[], 0);
+    let out = body_ok(
+        "if net ~ [ 10.0.0.0/8 ] then reject \"outside [ 10.0.0.0/8 ]\"; accept;",
+        &c,
+    );
+    assert!(out.contains("net ~ [ 10.0.0.0/8{8,8} ]"));
+    assert!(out.contains("\"outside [ 10.0.0.0/8 ]\""));
 }
 
 #[test]
@@ -544,7 +647,11 @@ fn defines_are_substituted() {
         &c,
     );
     assert!(out.contains("bgp.as_path.prepend(64512);"));
-    assert!(out.contains("if net ~ [ 10.0.0.0/8 ] then accept;"));
+    // The define's value is a prefix set, so it is substituted first
+    // and then pinned the same way an inline set would be — the
+    // prefix-set pass runs on the emitted text for exactly this
+    // shape.
+    assert!(out.contains("if net ~ [ 10.0.0.0/8{8,8} ] then accept;"));
 }
 
 #[test]
@@ -738,7 +845,10 @@ fn not_match_against_set_translates() {
         "if net !~ [ 10.0.0.0/8, 192.168.0.0/16 ] then accept; reject;",
         &c,
     );
-    assert!(out.contains("net !~ [ 10.0.0.0/8, 192.168.0.0/16 ]"));
+    // The `!~` direction carries the same set semantics as `~`, so
+    // the plain items are pinned: an over-broad deny is as wrong as
+    // an over-broad accept.
+    assert!(out.contains("net !~ [ 10.0.0.0/8{8,8}, 192.168.0.0/16{16,16} ]"));
 }
 
 #[test]

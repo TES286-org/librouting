@@ -59,14 +59,6 @@ impl BgpPeer {
                 .any(|cap| cap.as_multiprotocol() == Some((family.afi, family.safi)))
     }
 
-    fn update_family_active(&self, family: NlriFamily) -> bool {
-        if family == NlriFamily::IPV4_UNICAST {
-            self.cfg.ipv4_unicast_active()
-        } else {
-            self.multiprotocol_family_active(family)
-        }
-    }
-
     /// RFC 8950 §4: next-hop encoding does not enable an address family.
     fn ipv4_over_ipv6_active(&self) -> bool {
         self.extended_next_hop_for(1, 1, 2)

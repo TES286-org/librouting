@@ -194,8 +194,15 @@ pub enum Expr {
     /// `~` for prefix / AS-path / community membership.
     Set(Vec<Expr>, Span),
     /// A prefix with optional range: `10.0.0.0/8{16,24}`. The
-    /// range is `[ge, le]` — BIRD's `{minlen, maxlen}` syntax. When
-    /// `None` the prefix length is exact.
+    /// range is `[ge, le]` — BIRD's `{minlen, maxlen}` syntax. A
+    /// missing bound opens the range: no `ge` starts at the prefix's
+    /// own length, no `le` runs to the family maximum, so a bare
+    /// item (`10.0.0.0/8`) covers the prefix and every
+    /// more-specific — the opposite of BIRD's own plain item, which
+    /// is an exact-length match (see `docs/filter_dsl_grammar.md`
+    /// §3.4 and the BIRD translator's prefix-set pass, which pins a
+    /// translated plain BIRD item to `{len,len}` for exactly that
+    /// reason).
     PrefixSet {
         prefix: Prefix,
         ge: Option<u8>,

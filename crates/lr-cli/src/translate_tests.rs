@@ -702,11 +702,14 @@ protocol bgp uplink {
         .as_deref()
         .unwrap_or("")
         .contains("bgp.as_path.prepend(64512)"));
+    // The define's value is a BIRD prefix set; the translator pins
+    // its plain items to lr's exact-length form, so the ported
+    // filter keeps the exact-match behaviour it had on BIRD.
     assert!(cfg.filters[0]
         .body
         .as_deref()
         .unwrap_or("")
-        .contains("[ 10.0.0.0/8, 192.0.2.0/24 ]"));
+        .contains("[ 10.0.0.0/8{8,8}, 192.0.2.0/24{24,24} ]"));
     assert!(!cfg.filters[0]
         .body
         .as_deref()
