@@ -436,6 +436,19 @@ fn wait_log_all(path: &std::path::Path, needles: &[&str]) -> String {
     panic!("log never contained all of {needles:?}; last: {text}");
 }
 
+/// The loopback interface name the daemon's discovery binds differ by
+/// platform: `lo` on Linux, `lo0` on macOS and the BSDs. The daemon
+/// resolves the configured interface against the kernel and exits
+/// when the name matches nothing, so a hardcoded `lo` keeps this
+/// test off the macOS native legs (the nightly failure mode).
+fn loopback_name() -> &'static str {
+    if cfg!(any(target_os = "macos", target_os = "freebsd")) {
+        "lo0"
+    } else {
+        "lo"
+    }
+}
+
 /// One unprivileged LDP port, folded from the PID so parallel test
 /// processes cannot collide (the daemon binds it for both UDP
 /// discovery and TCP sessions).
@@ -456,12 +469,13 @@ fn sighup_reports_restart_required_keys() {
     let conf = dir.join("daemon.lr");
     let socket = dir.join("daemon.api");
     let port = unique_ldp_port();
+    let lo = loopback_name();
     let body = |keepalive: u16| {
         format!(
             "protocol \"ldp\";\n\
              bgp {{\n    router_id \"192.0.2.254\";\n}}\n\
              ldp {{\n    port {port};\n    keepalive_time {keepalive};\n    \
-             interface \"lo\" {{\n    }}\n    \
+             interface \"{lo}\" {{\n    }}\n    \
              bind \"10.0.0.0/24\" {{\n        label 100;\n    }}\n}}\n"
         )
     };
