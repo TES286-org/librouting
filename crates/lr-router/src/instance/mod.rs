@@ -3109,8 +3109,11 @@ impl DefaultRouter {
     /// FRR `neighbor X allowas-in N` / BIRD `allow local as`: a
     /// per-peer tolerance of `N > 0` admits a route whose AS_PATH
     /// contains the local AS up to N times, overriding the safety
-    /// net's strict AS_PATH loop check (RFC 4271 §9.1.2). iBGP is
-    /// exempt — FRR/BIRD scope the relaxation to eBGP sessions.
+    /// net's AS_PATH loop checks (RFC 4271 §9.1.2) — both the strict
+    /// `AsLoop` gate and the `ExcessiveAsLoop` count gate: FRR's
+    /// tolerance admits up to N occurrences whichever loop knob
+    /// would have fired. iBGP is exempt — FRR/BIRD scope the
+    /// relaxation to eBGP sessions.
     ///
     /// The return value is the verdict on the *loop check alone*.
     /// `true` means the caller keeps walking the remaining admission
@@ -3127,7 +3130,22 @@ impl DefaultRouter {
             me.pending_events.push(RouterEvent::Log(reason));
             false
         };
-        if !matches!(violation, SafetyViolation::AsLoop { .. }) || !is_ebgp {
+        // The local-AS count the tolerance is measured against: the
+        // excessive gate already reports its exception-adjusted
+        // count; the strict gate reports none, so it is recounted
+        // below. Any other violation is not the loop check's to
+        // relax.
+        let count = match violation {
+            SafetyViolation::AsLoop { .. } => None,
+            SafetyViolation::ExcessiveAsLoop { count, .. } => Some(u32::from(*count)),
+            _ => {
+                return reject(
+                    self,
+                    format!("safety: rejected {}: {}", route.key.prefix, violation),
+                );
+            }
+        };
+        if !is_ebgp {
             return reject(
                 self,
                 format!("safety: rejected {}: {}", route.key.prefix, violation),
@@ -3147,7 +3165,7 @@ impl DefaultRouter {
                 format!("safety: rejected {}: {}", route.key.prefix, violation),
             );
         }
-        let count = self.count_local_as(route);
+        let count = count.unwrap_or_else(|| self.count_local_as(route));
         if count <= tolerance {
             // Admitted under the per-peer tolerance.
             true

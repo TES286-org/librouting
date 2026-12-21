@@ -3786,6 +3786,65 @@ fn set_session_local_as_tolerance_rejects_unknown_handle() {
     assert!(err.contains("not found"), "{err}");
 }
 
+/// The tolerance covers BOTH AS_PATH loop gates. The documented way
+/// to run an allowas-in deployment is `reject_as_loop = off` (any
+/// local-AS occurrence is admissible in principle); the excessive
+/// gate still fires past `max_as_path_loops` (default 3). A peer
+/// configured `allowas-in N` with N at or above the occurrence count
+/// must be admitted whichever gate fired — FRR's
+/// `neighbor X allowas-in N` scopes the whole loop check — and the
+/// tolerance ceiling still rejects past N.
+#[test]
+fn allowas_in_covers_the_excessive_loop_gate() {
+    // tolerance=5, four occurrences: admitted (the old code rejected
+    // — the tolerance only matched the strict AsLoop variant).
+    let (mut a, a_session, mut b, b_session) = ebgp_pair();
+    let mut net = lr_policy::safety::SafetyNet::new(Asn(64512));
+    net.cfg.reject_as_loop = false;
+    a.set_safety_net(net);
+    a.set_session_local_as_tolerance(a_session, 5).unwrap();
+    establish(&mut a, a_session, &mut b, b_session);
+    advertise_with_local_as_loop(&mut a, a_session, &mut b, b_session, 64512, 4, 64513);
+    assert_eq!(
+        a.rib_len(),
+        1,
+        "tolerance=5 must admit four occurrences through the excessive gate"
+    );
+
+    // tolerance=3, four occurrences: the ceiling still rejects.
+    let (mut a, a_session, mut b, b_session) = ebgp_pair();
+    let mut net = lr_policy::safety::SafetyNet::new(Asn(64512));
+    net.cfg.reject_as_loop = false;
+    a.set_safety_net(net);
+    a.set_session_local_as_tolerance(a_session, 3).unwrap();
+    establish(&mut a, a_session, &mut b, b_session);
+    advertise_with_local_as_loop(&mut a, a_session, &mut b, b_session, 64512, 4, 64513);
+    assert_eq!(
+        a.rib_len(),
+        0,
+        "tolerance=3 must still reject four occurrences"
+    );
+    assert!(
+        logs_contain(&mut a, "peer tolerance 3"),
+        "the rejection names the tolerance ceiling"
+    );
+
+    // No tolerance at all: the excessive gate rejects on its own (the
+    // strict gate is off), proving the test drives the ExcessiveAsLoop
+    // path rather than the strict one.
+    let (mut a, a_session, mut b, b_session) = ebgp_pair();
+    let mut net = lr_policy::safety::SafetyNet::new(Asn(64512));
+    net.cfg.reject_as_loop = false;
+    a.set_safety_net(net);
+    establish(&mut a, a_session, &mut b, b_session);
+    advertise_with_local_as_loop(&mut a, a_session, &mut b, b_session, 64512, 4, 64513);
+    assert_eq!(
+        a.rib_len(),
+        0,
+        "the excessive gate rejects four occurrences without a tolerance"
+    );
+}
+
 #[test]
 fn set_session_local_as_tolerance_after_start_fails() {
     // Setting tolerance after start_session must fail closed.
