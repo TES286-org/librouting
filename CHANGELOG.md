@@ -17,6 +17,18 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — every netlink read waits under a timeout (issue #101)
+
+The ACK-style netlink paths (`RtNetlink::sendmsg_and_recv` and its
+MPLS / SRv6 / source-probe siblings) called `recv` bare: a kernel
+that lost the request parked the calling thread — the daemon's kernel
+mirror — on a blocking read with no bound, the shape
+OS-INTEGRATION.md guideline 5 forbids and the dump path had already
+polled under. Every read now waits for readability first under a
+shared two-second budget (`linux::poll_readable`), and a silent
+kernel fails the caller with a typed error; the source-resolution
+diagnostic answers `None`, its documented fallback.
+
 ### Fixed — a network route-map fall-through suppresses origination
 (issue #101)
 
