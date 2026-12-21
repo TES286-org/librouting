@@ -1965,6 +1965,70 @@ fn mrai_immediate_send_drops_the_stale_pending_set() {
     );
 }
 
+/// RFC 4271 §9.2.1.1 paces advertisements only. A withdrawal used to
+/// anchor `last_sent` like an advertisement does, so a
+/// withdraw→re-announce flap near the interval boundary waited a full
+/// extra interval before the fresh UPDATE could leave — the withdrawal
+/// at t=95 pushed the re-announcement's due time from t=100 (one
+/// interval after the t=0 advertisement) to t=195. The re-announcement
+/// is paced against the last UPDATE that actually carried an
+/// advertisement.
+#[test]
+fn mrai_withdrawal_does_not_delay_the_reannouncement() {
+    let mut a = DefaultRouter::new();
+    let mut b = DefaultRouter::new();
+    let a_session = a
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]))
+                .with_mrai_ms(100),
+        )
+        .unwrap();
+    let b_session = b
+        .add_session(SessionConfig::bgp(
+            Asn(64513),
+            Asn(64512),
+            RouterId::from_v4([10, 0, 0, 2]),
+        ))
+        .unwrap();
+    a.start_session(a_session).unwrap();
+    b.start_session(b_session).unwrap();
+    let a_open = a.drain_output(a_session);
+    let b_open = b.drain_output(b_session);
+    a.feed_input(a_session, &b_open).unwrap();
+    b.feed_input(b_session, &a_open).unwrap();
+    let a_keepalive = a.drain_output(a_session);
+    let b_keepalive = b.drain_output(b_session);
+    a.feed_input(a_session, &b_keepalive).unwrap();
+    b.feed_input(b_session, &a_keepalive).unwrap();
+
+    let prefix = Prefix::new_v4([203, 0, 113, 0], 24);
+    // t=0: the first advertisement transmits immediately and anchors
+    // the interval (the next advertisement is due at t=100).
+    a.tick(Instant(0));
+    let key = a.originate(prefix, Some(IpAddr::V4([192, 0, 2, 1])));
+    let advertisement = a.drain_output(a_session);
+    assert!(!advertisement.is_empty());
+    b.feed_input(b_session, &advertisement).unwrap();
+
+    // t=95: the withdrawal bypasses MRAI and leaves at once.
+    a.tick(Instant(95));
+    a.unoriginate(&key);
+    let withdrawal = a.drain_output(a_session);
+    assert!(!withdrawal.is_empty(), "withdrawals bypass MRAI");
+    b.feed_input(b_session, &withdrawal).unwrap();
+
+    // t=100: one full interval after the *advertisement*. The
+    // re-announcement is due now — a withdrawal anchoring `last_sent`
+    // would instead queue it until t=195.
+    a.tick(Instant(100));
+    a.originate(prefix, Some(IpAddr::V4([192, 0, 2, 2])));
+    let replacement = a.drain_output(a_session);
+    assert!(
+        !replacement.is_empty(),
+        "the re-announcement is paced against the last advertisement, not the withdrawal"
+    );
+}
+
 #[test]
 fn route_refresh_reannounces_current_family() {
     let mut a = DefaultRouter::new();

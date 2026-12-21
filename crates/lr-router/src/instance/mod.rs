@@ -4642,11 +4642,15 @@ impl DefaultRouter {
                 false
             };
         if sent {
-            self.mrai
-                .entry(session)
-                .or_default()
-                .last_sent
-                .insert(key.clone(), self.now_ms);
+            // RFC 4271 §9.2.1.1 paces *advertisements* only — the
+            // interval does not apply to withdrawals, so a withdrawal
+            // must not anchor `last_sent`: a withdraw followed by a
+            // re-announce inside the same window would otherwise wait
+            // a full interval past the withdrawal before the fresh
+            // advertisement could leave, even though the previous
+            // advertisement is already `interval_ms` old. The next
+            // advertisement is paced against the last UPDATE that
+            // carried one.
             let dest = RouteOrigin {
                 proto: 0,
                 peer: session,
