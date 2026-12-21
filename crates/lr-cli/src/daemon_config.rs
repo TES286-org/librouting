@@ -6492,7 +6492,7 @@ fn apply_ospf_key(
                             .map_err(|_| format!("bad range_size '{value}'"))?,
                     );
                 }
-                "no_php" => ms.no_php = Some(parse_bool_key("srv6.no_php", value)?),
+                "no_php" => ms.no_php = Some(parse_bool_key("ospf.mapping_server.no_php", value)?),
                 _ => {
                     return Err(format!(
                         "unknown [[ospf.mapping_server]] key '{key}' (typo protection; OSPF config fails closed)"
@@ -6513,8 +6513,8 @@ fn apply_ospf_key(
                             .map_err(|_| format!("bad sid '{value}'"))?,
                     );
                 }
-                "node" => sid.node = Some(parse_bool_key("srv6.sid.node", value)?),
-                "no_php" => sid.no_php = Some(parse_bool_key("srv6.sid.no_php", value)?),
+                "node" => sid.node = Some(parse_bool_key("ospf.prefix_sid.node", value)?),
+                "no_php" => sid.no_php = Some(parse_bool_key("ospf.prefix_sid.no_php", value)?),
                 _ => {
                     return Err(format!(
                         "unknown [[ospf.prefix_sid]] key '{key}' (typo protection; OSPF config fails closed)"
@@ -6542,7 +6542,7 @@ fn apply_ospf_key(
                             .map_err(|_| format!("bad metric '{value}'"))?,
                     );
                 }
-                "anycast" => loc.anycast = Some(parse_bool_key("srv6.locator.anycast", value)?),
+                "anycast" => loc.anycast = Some(parse_bool_key("ospf.srv6_locator.anycast", value)?),
                 "sid" => loc.sid = Some(value.to_string()),
                 "behavior" => {
                     loc.behavior = Some(

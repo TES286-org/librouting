@@ -4681,3 +4681,37 @@ fn value_flag_as_last_argument_fails_the_parse() {
             .unwrap_or_else(|| panic!("{flag}: a bare value flag must fail the parse"));
     }
 }
+
+/// A typo'd boolean in an OSPF SR table names the key by the table it
+/// sits in. The labels once read `srv6.sid.node` / `srv6.no_php` /
+/// `srv6.locator.anycast` — paths that exist in no documented schema,
+/// so the diagnostic pointed the operator at a config section that
+/// does not exist instead of the line they typo'd.
+#[test]
+fn ospf_sr_boolean_diagnostics_name_the_real_table_paths() {
+    let cases = [
+        (
+            "[[ospf.prefix_sid]]\nprefix = \"10.0.0.0/24\"\nsid = 100\nnode = tru\n",
+            "bad ospf.prefix_sid.node 'tru'",
+        ),
+        (
+            "[[ospf.prefix_sid]]\nprefix = \"10.0.0.0/24\"\nsid = 100\nno_php = ye\n",
+            "bad ospf.prefix_sid.no_php 'ye'",
+        ),
+        (
+            "[[ospf.mapping_server]]\nprefix = \"10.0.0.0/24\"\nsid = 100\nno_php = flase\n",
+            "bad ospf.mapping_server.no_php 'flase'",
+        ),
+        (
+            "[[ospf.srv6_locator]]\nprefix = \"2001:db8:a:1::/48\"\nanycast = onx\n",
+            "bad ospf.srv6_locator.anycast 'onx'",
+        ),
+    ];
+    for (text, needle) in cases {
+        let mut cfg = DaemonConfig::with_defaults();
+        cfg.router_id = "192.0.2.254".to_string();
+        let err =
+            parse_toml_subset(text, &mut cfg).expect_err("the typo'd boolean must fail the parse");
+        assert!(err.contains(needle), "expected '{needle}' in: {err}");
+    }
+}
