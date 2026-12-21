@@ -147,6 +147,9 @@ per-protocol defaults that `lr-rib` and the daemon both read. BGP's entry
 is the eBGP arm of FRR's three-way split (`distance bgp 20 200 200`); the
 `BGP_ADMIN_DISTANCE_EBGP` / `_IBGP` / `_LOCAL` constants carry the split a
 route constructor applies by session kind and origination.
+`Protocol::matches_selector(name)` is the `show route protocol <name>`
+predicate: it accepts the BIRD name and the daemon's own `proto=` spelling,
+so a token read off a `routes` dump selects the same routes.
 
 ## RFCs
 

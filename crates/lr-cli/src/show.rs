@@ -366,7 +366,7 @@ fn render_show_route(ctx: &ShowCtx<'_>, args: &str) -> String {
         prefix.is_none_or(|p| route.key.prefix == p)
             && proto
                 .as_deref()
-                .is_none_or(|name| route.protocol.bird_name() == name)
+                .is_none_or(|name| route.protocol.matches_selector(name))
     };
 
     let mut out = String::with_capacity(256);
@@ -2566,6 +2566,16 @@ mod tests {
         assert!(body.contains("203.0.113.0/24"), "body: {body}");
         let body = dispatch("show route protocol bgp", &cx).expect("show route protocol");
         assert!(body.contains("203.0.113.0/24"), "body: {body}");
+        // The daemon's own spelling — the `proto=` token the `routes`
+        // line prints — selects the same routes as the BIRD name, so
+        // an operator can paste what they just read.
+        let body = dispatch("show route protocol Bgp", &cx).expect("show route protocol Bgp");
+        assert!(body.contains("203.0.113.0/24"), "body: {body}");
+        // A spelling neither surface prints selects nothing (the
+        // same empty view FRR's `show ip route` gives an unknown
+        // kind), not a case-folded match.
+        let body = dispatch("show route protocol BGP", &cx).expect("show route protocol BGP");
+        assert!(!body.contains("203.0.113.0/24"), "body: {body}");
         let body = dispatch("show route 198.51.100.0/24", &cx).expect("show route missing");
         assert!(body.contains("error: no route for"), "body: {body}");
     }
