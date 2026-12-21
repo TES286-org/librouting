@@ -256,9 +256,11 @@ fn parse_router_id_arg(text: &str) -> Result<RouterId, String> {
     Ok(rid)
 }
 
-fn print_usage() {
-    println!(
-        "lr-daemon — reference librouting BGP daemon\n\n\
+/// The `--help` banner. A test pins the `--graceful-restart` default
+/// line against the effective default so the two cannot drift apart
+/// again — the banner once claimed a 120 s default while the daemon
+/// ran with none.
+const USAGE_TEXT: &str = "lr-daemon — reference librouting BGP daemon\n\n\
          USAGE:\n  \
          lr-daemon --local-as AS --peer-as AS --router-id A.B.C.D \
          [--peer ADDR:PORT]... [--listen ADDR:PORT] [--network PREFIX]...\n         \
@@ -301,7 +303,7 @@ fn print_usage() {
          --hold-time SEC          BGP hold time in seconds\n  \
          (default 90; 0 = none; RFC 4271 §4.2 floor: 3)\n  \
          --graceful-restart SEC   RFC 4724 restart time to advertise\n  \
-         (default 120; 0 disables)\n  \
+         (default 0; off until set)\n  \
          --llgr SEC               RFC 9494 long-lived graceful restart\n  \
          stale time (0 disables)\n  \
          --llgr-max-stale SEC     Cap the peer-advertised LLGR stale time\n  \
@@ -443,8 +445,10 @@ fn print_usage() {
          auth, GTSM, maximum-prefix, Add-Path and family settings,\n  \
          inheriting the bgp globals when omitted.\n  \
          The TOML dialect no longer loads; `lr-daemon config to-dsl\n  \
-         daemon.toml > daemon.lr` converts an existing file once."
-    );
+         daemon.toml > daemon.lr` converts an existing file once.";
+
+fn print_usage() {
+    println!("{USAGE_TEXT}");
 }
 
 fn main() -> ExitCode {
@@ -987,6 +991,39 @@ mod connected_route_tests {
             r.connected_routes().len(),
             installed,
             "install_connected_routes return value matches the connected_routes map size"
+        );
+    }
+}
+
+/// The `--help` banner is the first contract an operator reads; its
+/// flag defaults must match what the daemon actually runs.
+#[cfg(test)]
+mod usage_banner_tests {
+    use super::*;
+
+    /// `--graceful-restart` defaults to 0 (off) in the resolved
+    /// config, and the banner says so. A previous banner claimed a
+    /// 120 s default while a daemon started without the flag ran
+    /// with graceful restart disabled — the operator-facing
+    /// contract and the code disagreed.
+    #[test]
+    fn graceful_restart_banner_matches_the_effective_default() {
+        assert_eq!(
+            crate::daemon_config::DaemonConfig::with_defaults().gr_restart_time,
+            0,
+            "the effective default is 0 — graceful restart is off unless the flag or key sets it"
+        );
+        assert!(
+            USAGE_TEXT.contains("--graceful-restart SEC   RFC 4724 restart time to advertise"),
+            "the banner names the flag and its RFC"
+        );
+        assert!(
+            USAGE_TEXT.contains("(default 0; off until set)"),
+            "the banner states the effective default"
+        );
+        assert!(
+            !USAGE_TEXT.contains("(default 120"),
+            "the banner must not claim the 120 s template value as the default"
         );
     }
 }

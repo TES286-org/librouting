@@ -140,8 +140,8 @@ logged as `daemon: peer <name>: unknown mp_family '<x>' (skipped)`.
 
 The graceful-restart field default is 0, so the daemon advertises no
 restart time unless `--graceful-restart` or `graceful_restart_time` sets
-one — the shipped `templates/daemon.lr` sets 120. The `120` in the
-flag's parser is only the fallback for an unparseable argument.
+one — the shipped `templates/daemon.lr` sets 120. An unparseable
+argument exits with status 2; there is no fallback value.
 
 ### BGP policy and limits
 
