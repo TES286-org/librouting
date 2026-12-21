@@ -31,21 +31,35 @@
 //!   none, so constants are substituted textually before translation.
 //! * `function name(int a, …) { … }` — lr's user functions (D3.1)
 //!   take untyped parameters, so parameter types are stripped.
+//! * A BIRD prefix set (`'[' fprefix_set ']'`, a `T_PREFIX_SET`
+//!   constant) reads its item semantics from the `fprefix` grammar:
+//!   a plain item is exact (`lo = hi = pxlen`), `P/L+` covers the
+//!   prefix and every more-specific, `P/L-` covers the prefixes that
+//!   cover it. lr's own plain item covers every more-specific, so a
+//!   translated plain item is pinned to `{len,len}`, `P/L+` maps to
+//!   lr's plain item and `P/L-` has no lr spelling (reported, not
+//!   approximated). A bare prefix on the `~` RHS is `net_in_netX` in
+//!   BIRD — the same net-in-net read as lr's plain item — so it
+//!   passes through. See `rewrite_prefix_sets`.
+//! * `case x { … }` has a structured translation: the arm separator
+//!   `:` becomes `=>`, `else:` becomes `default =>` and a
+//!   multi-statement arm body is wrapped in a block; a range arm
+//!   (`a .. b:`) has no lr equivalent and is reported.
 //!
 //! # Fail-closed translation
 //!
 //! BIRD filters are behaviour-critical. When a body contains ANY
-//! construct without a faithful lr mapping (`case` statements,
-//! `print`, BIRD route attributes lr does not model — `from`, `gw`,
-//! `ifname`, …, `proto` comparisons (BIRD's `proto` is the protocol
-//! *instance* name while lr's is the protocol *type*), `!~`, as-path
-//! accessors beyond the method calls, multi-table `roa_check`, …) the
-//! filter is **not emitted at all** and the offending constructs are
-//! reported. A silently re-filtered policy would be worse than a
-//! visible conversion gap. Every emitted body is additionally
-//! validated by running it through `lr_policy::filter::compile`, so
-//! an emitted filter is always a filter the lr daemon can actually
-//! load.
+//! construct without a faithful lr mapping (`print`, BIRD route
+//! attributes lr does not model — `from`, `gw`, `ifname`, …, `proto`
+//! comparisons (BIRD's `proto` is the protocol *instance* name while
+//! lr's is the protocol *type*), as-path accessors beyond the method
+//! calls, multi-table `roa_check`, a `case` range arm, a super-prefix
+//! set item, …) the filter is **not emitted at all** and the
+//! offending constructs are reported. A silently re-filtered policy
+//! would be worse than a visible conversion gap. Every emitted body
+//! is additionally validated by running it through
+//! `lr_policy::filter::compile`, so an emitted filter is always a
+//! filter the lr daemon can actually load.
 
 use lr_policy::filter;
 use lr_policy::filter::ast::{Expr, Filter, Stmt};
