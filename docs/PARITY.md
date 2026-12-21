@@ -377,6 +377,37 @@ route lands in the kernel.
   redistribution pipe from feeding itself. There is no knob: an
   operator who needs different weights writes them as filter actions.
 
+## 18. Minimum Route Advertisement Interval (RFC 4271 §9.2.1.1)
+
+Read this when a peer sees lr's UPDATEs arriving slower than a BIRD or
+FRR peer's, or when a convergence-time comparison is being made.
+
+| Speaker | Knob | Default |
+| --- | --- | --- |
+| lr | `SessionConfig::with_mrai_ms`, per session (no daemon key yet) | 30 s eBGP / 5 s iBGP |
+| FRR | `neighbor PEER advertisement-interval (0-600)` | 0 (off) |
+| BIRD | none | off |
+
+- RFC 4271 §9.2.1.1 paces the UPDATE stream per destination and offers
+  two iBGP shapes: either the internal interval is shorter, or the
+  procedure does not apply to internal peers at all. §10 suggests
+  30 s for eBGP connections and 5 s for iBGP connections.
+- **lr implements the RFC's suggested defaults.** Every session picks
+  its interval at creation from the local-versus-peer ASN comparison —
+  30 s for eBGP, 5 s for iBGP — so a lr peer paces its announcements
+  where a same-topology FRR or BIRD peer does not. `with_mrai_ms(0)`
+  disables the pacing per session; the daemon has no key for it yet.
+- **FRR ships MRAI off.** The `neighbor PEER advertisement-interval`
+  command restores the pacing per peer; its user guide states the
+  default advertisement interval is 0.
+- **BIRD does not implement MRAI.** The knob does not exist in the
+  BIRD 2 configuration language; BIRD's own development roadmap tracks
+  MRAI as a missing feature.
+- lr's withdrawals stay outside the interval: a withdrawal transmits
+  immediately and does not consume the next advertisement's slot, so
+  a withdraw→re-announce flap is paced against the last UPDATE that
+  carried an advertisement, not against the withdrawal.
+
 ## Deliberate non-parities
 
 Recorded so that nobody "fixes" them by accident:

@@ -242,22 +242,24 @@ weak `password = ""` case for SimplePassword) logs a warning.
 
 #### Example
 
-```toml
-[ospf.auth]
-type = "simple"
-password = "secret12"
+```lr
+ospf_auth {
+    type "simple";
+    password "secret12";
+}
 ```
 
 The CLI equivalent is `--ospf-auth-type simple --ospf-auth-password secret12`.
 
 A crypto-auth example:
 
-```toml
-[ospf.auth]
-type = "crypto"
-key_id = 1
-key = "shared-secret"
-algorithm = "hmac-sha256"
+```lr
+ospf_auth {
+    type "crypto";
+    key_id 1;
+    key "shared-secret";
+    algorithm "hmac-sha256";
+}
 ```
 
 The CLI equivalent is `--ospf-auth-type crypto --ospf-auth-key-id 1
