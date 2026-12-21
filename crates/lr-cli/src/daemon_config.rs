@@ -7322,8 +7322,121 @@ fn cli_num<T: std::str::FromStr>(flag: &str, value: &str) -> Result<T, ExitCode>
     })
 }
 
+/// Every flag that consumes one value. Each has a match arm of the
+/// shape `"--flag" if i + 1 < args.len()` below — the guard means a
+/// bare spelling of the flag as the LAST argument matches no arm and
+/// reaches the fallthrough. The fallthrough consults this list so the
+/// operator hears "`--flag` needs a value" instead of "unknown arg",
+/// which sent them looking for a flag-name typo instead of the
+/// missing value. Add every new value flag to this list;
+/// [`tests::value_flag_list_matches_the_guarded_arms`] fails when the
+/// list and the arms drift apart.
+const VALUE_FLAGS: &[&str] = &[
+    "--add-path-max",
+    "--api-socket",
+    "--babel-group",
+    "--babel-key",
+    "--babel-pc-window",
+    "--babel-port",
+    "--bfd-min-rx-ms",
+    "--bfd-min-tx-ms",
+    "--bfd-multiplier",
+    "--bgp-ls-area",
+    "--bgp-ls-as",
+    "--bgp-ls-id",
+    "--bgp-ls-instance-id",
+    "--bmp-target",
+    "--config",
+    "--config-dialect",
+    "--ebgp-policy",
+    "--exchange-plane-key",
+    "--exchange-plane-policy-role",
+    "--graceful-restart",
+    "--group",
+    "--hold-time",
+    "--labeled-network",
+    "--ldp-bind",
+    "--ldp-interface",
+    "--ldp-keepalive",
+    "--ldp-label-max",
+    "--ldp-label-min",
+    "--ldp-link-hold",
+    "--ldp-loop-hc-limit",
+    "--ldp-loop-pv-limit",
+    "--ldp-port",
+    "--ldp-targeted",
+    "--ldp-targeted-hold",
+    "--ldp-transport",
+    "--ldp-transport-v6",
+    "--listen",
+    "--llgr",
+    "--llgr-max-stale",
+    "--local-address",
+    "--local-address-v6",
+    "--local-as",
+    "--log-color",
+    "--log-file",
+    "--log-format",
+    "--log-level",
+    "--log-target",
+    "--max-prefix-action",
+    "--max-prefix-restart-time",
+    "--max-prefix-threshold",
+    "--max-prefixes",
+    "--md5-key",
+    "--metrics-addr",
+    "--mp-family",
+    "--mrt-feed",
+    "--mrt-feed-cap",
+    "--network",
+    "--ospf-area",
+    "--ospf-auth-algorithm",
+    "--ospf-authentication-algorithm",
+    "--ospf-auth-key",
+    "--ospf-authentication-key",
+    "--ospf-auth-key-id",
+    "--ospf-authentication-key-id",
+    "--ospf-auth-password",
+    "--ospf-authentication-password",
+    "--ospf-auth-type",
+    "--ospf-authentication-type",
+    "--ospf-dead-interval",
+    "--ospf-gr-state-file",
+    "--ospf-grace-period",
+    "--ospf-hello-interval",
+    "--ospf-helper-grace-cap",
+    "--ospf-interface",
+    "--ospf-rxmt-interval",
+    "--ospf-retransmit-interval",
+    "--ospf-srv6-locator",
+    "--ospf-version",
+    "--peer",
+    "--peer-as",
+    "--protocol",
+    "--router-id",
+    "--rpki-cache",
+    "--rpki-expire",
+    "--rpki-refresh",
+    "--rpki-retry",
+    "--shutdown-drain-max-wait",
+    "--shutdown-drain-rate",
+    "--shutdown-mode",
+    "--tcp-ao-alg",
+    "--tcp-ao-key",
+    "--tcp-ao-maclen",
+    "--user",
+];
+
 pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
     let args: Vec<String> = std::env::args().collect();
+    parse_args_from(&args)
+}
+
+/// Parse the daemon's command line. Pure in `args` (the config file
+/// named by `--config` still loads — that is the documented behaviour
+/// of the flag), so tests can drive every arm without touching the
+/// process environment.
+fn parse_args_from(args: &[String]) -> Result<DaemonConfig, ExitCode> {
     let mut cfg = DaemonConfig::with_defaults();
     let mut config_path: Option<String> = None;
     let mut config_dialect: Option<String> = None;
@@ -8126,14 +8239,12 @@ pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
                 cfg.logging.file = Some(args[i + 1].clone());
                 i += 2;
             }
-            // The value flags an operator most plausibly ends a
-            // command line with: their guarded arms above consumed
-            // the `--flag value` form, so reaching a bare spelling
-            // means the flag is the LAST argument — its value is
-            // missing. Without these arms the fallthrough reported a
-            // *known* flag as "unknown arg", which sent the operator
-            // looking for a flag-name typo instead of the missing
-            // value.
+            // The three value flags an operator most plausibly ends a
+            // command line with keep a richer message than the generic
+            // [`VALUE_FLAGS`] path below names (the flags' value
+            // vocabularies). Their guarded arms above consumed the
+            // `--flag value` form, so a bare spelling means the flag is
+            // the LAST argument — its value is missing.
             "--config" => {
                 eprintln!("--config needs a value (a configuration file path)");
                 return Err(ExitCode::from(2));
@@ -8150,6 +8261,15 @@ pub(crate) fn parse_args() -> Result<DaemonConfig, ExitCode> {
                 return Err(ExitCode::SUCCESS);
             }
             _ => {
+                // A value flag whose guarded arm did not match is, by
+                // construction, the LAST argument: its value is
+                // missing, not the flag unknown. The three arms above
+                // already answered the flags with a richer message;
+                // everything else in [`VALUE_FLAGS`] lands here.
+                if VALUE_FLAGS.contains(&a) {
+                    eprintln!("{a} needs a value");
+                    return Err(ExitCode::from(2));
+                }
                 eprintln!("unknown arg: {}", a);
                 return Err(ExitCode::from(2));
             }

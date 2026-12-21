@@ -4618,3 +4618,66 @@ fn global_peer_as_zero_is_rejected_at_parse_time() {
     .expect_err("an explicit bgp.peer_as = 0 must fail the parse");
     assert!(err.contains("peer_as 0 is reserved"), "{err}");
 }
+
+// --------------------------------------------------------------
+// CLI value-flag fallthrough: a value flag as the last argument is
+// a *missing value*, never an unknown flag.
+// --------------------------------------------------------------
+
+/// Build a `Vec<String>` argv the way `std::env::args()` delivers it:
+/// a program name at argv[0] (the parse starts at index 1) followed
+/// by the flags under test.
+fn argv(flags: &[&str]) -> Vec<String> {
+    std::iter::once("lr-daemon".to_string())
+        .chain(flags.iter().map(|s| s.to_string()))
+        .collect()
+}
+
+/// [`VALUE_FLAGS`] must name exactly the flags whose match arms carry
+/// the `if i + 1 < args.len()` guard — the two sets cannot drift: an
+/// arm missing from the list regresses to "unknown arg" for its bare
+/// spelling, a stale list entry names a flag that no longer exists.
+/// The arm shape is uniform (`"--flag" if i + 1 < args.len() => {`),
+/// so the source text pins both directions.
+#[test]
+fn value_flag_list_matches_the_guarded_arms() {
+    let src = include_str!("daemon_config.rs");
+    let needle = " if i + 1 < args.len() => {";
+    let mut arms: Vec<&str> = src
+        .lines()
+        .filter(|l| l.trim_end().ends_with(needle))
+        .flat_map(|l| {
+            // Every quoted spelling in the arm head is a value flag:
+            // the arms are uniform, but six of them carry a short
+            // alias next to the long spelling
+            // (`"--ospf-auth-key" | "--ospf-authentication-key"`).
+            let head = l.split(needle).next().unwrap_or("");
+            head.split('"')
+                .filter(|tok| tok.starts_with("--"))
+                .collect::<Vec<&str>>()
+        })
+        .collect();
+    arms.sort_unstable();
+    let mut listed = VALUE_FLAGS.to_vec();
+    listed.sort_unstable();
+    assert_eq!(
+        arms, listed,
+        "VALUE_FLAGS and the guarded value arms must name the same flags"
+    );
+}
+
+/// A bare value flag as the last argument fails the parse: the value
+/// is missing, and the fallthrough (one shared code path for every
+/// flag in [`VALUE_FLAGS`]) answers "needs a value". The exact
+/// messages are pinned end-to-end in `tests/daemon_cli_typo.rs`,
+/// which runs the real binary and reads its stderr; here the contract
+/// is that no bare spelling of a listed flag parses cleanly.
+#[test]
+fn value_flag_as_last_argument_fails_the_parse() {
+    for flag in VALUE_FLAGS {
+        let args = argv(&[flag]);
+        parse_args_from(&args)
+            .err()
+            .unwrap_or_else(|| panic!("{flag}: a bare value flag must fail the parse"));
+    }
+}
