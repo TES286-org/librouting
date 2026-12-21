@@ -4676,9 +4676,10 @@ fn value_flag_list_matches_the_guarded_arms() {
 fn value_flag_as_last_argument_fails_the_parse() {
     for flag in VALUE_FLAGS {
         let args = argv(&[flag]);
-        parse_args_from(&args)
-            .err()
-            .unwrap_or_else(|| panic!("{flag}: a bare value flag must fail the parse"));
+        assert!(
+            parse_args_from(&args).is_err(),
+            "{flag}: a bare value flag must fail the parse"
+        );
     }
 }
 
