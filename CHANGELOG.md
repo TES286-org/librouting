@@ -17,6 +17,22 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — `config check` compiles the policy bodies (issue #101)
+
+The check resolved every policy name reference but compiled none of
+the bodies: a `[[filter]]` body with a syntax error, or an
+`as-path-list` pattern outside the supported dialect, passed
+`config check` and killed the daemon at boot with a diagnostic the
+operator never saw at editing time — the exact gap the subcommand's
+own contract ("a passing check is exactly a daemon would accept this
+file") forbids. The check now runs the same pair of builders the
+daemon's boot and the reload pre-check run (`build_policy_set` for
+the list and route-map bodies, `build_filters` for every
+`[[filter]]` and `[[filter_function]]` body) and reports their
+failures with the same sentences the daemon's wiring prints. Names
+and bodies both check now; a config that passes never fails at
+startup for a policy surface.
+
 ### Fixed — the OSPFv3 SPF examines the Router-LSA Options word
 (issue #101)
 

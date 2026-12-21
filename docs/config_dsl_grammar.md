@@ -370,17 +370,21 @@ It resolves every cross-section name reference — route-map entries
 against the declared lists, peers against the declared route-maps and
 filters, the Babel and kernel filter surfaces against the declared
 filters — so a typo'd name fails the check with the same sentence the
-daemon reports. It does **not** compile filter bodies: a `[[filter]]`
-body that does not compile still fails when the daemon builds its
-policy set, so a config that passes `config check` can still fail at
-startup for a filter *body* (never for a name).
+daemon reports. It then compiles the policy plane through the same
+pair of builders the daemon's boot and the reload pre-check run
+(`daemon_policy::build_policy_set` for the list and route-map bodies,
+`daemon_policy::build_filters` for every `[[filter]]` and
+`[[filter_function]]` body), so a body that does not compile fails
+the check with the same positioned diagnostic the daemon prints — a
+config that passes `config check` never fails at startup for a
+policy surface (name or body).
 
 Exit codes:
 
 | Code | Meaning                                     |
 | ---- | ------------------------------------------- |
-| 0    | Loads and finalizes; warnings are printed   |
-| 1    | Read, parse or `finalize` failure           |
+| 0    | Loads, finalizes and compiles; warnings are printed |
+| 1    | Read, parse, `finalize` or policy-compilation failure |
 | 2    | Usage error (bad arguments or `--dialect`)  |
 
 Content detection keys on block headers only the DSL opens (`bgp {`,
