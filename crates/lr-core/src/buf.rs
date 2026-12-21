@@ -23,7 +23,17 @@ impl<'a> ReadBuf<'a> {
 
     #[inline]
     pub fn advance(&mut self, n: usize) {
-        assert!(self.pos + n <= self.inner.len(), "ReadBuf advance overflow");
+        // `checked_add`: a plain `self.pos + n` wraps before the
+        // comparison when overflow checks are off (release builds),
+        // turning a huge `n` into a silent in-bounds look at
+        // `pos + n - 2^64`. Every caller is bounded today; this keeps
+        // the assert honest for the ones that are not.
+        assert!(
+            self.pos
+                .checked_add(n)
+                .is_some_and(|end| end <= self.inner.len()),
+            "ReadBuf advance overflow"
+        );
         self.pos += n;
     }
 
