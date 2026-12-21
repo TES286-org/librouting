@@ -17,6 +17,23 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — a network route-map fall-through suppresses origination
+(issue #101)
+
+`network PREFIX route-map NAME` kept originating the route when no
+route-map entry matched. The comment claimed FRR's behaviour, but
+FRR's `route_map_apply` returns `RMAP_DENYMATCH` for an empty map and
+for a no-match evaluation alike — the implicit deny every route-map
+ends in — and `bgp_static_update` withdraws the route on that verdict,
+so a ported `network … route-map` over-originated exactly on the maps
+that match nothing. The house was already split against itself: the
+per-session surface (`PolicySet::evaluate_bound`) denies on
+fall-through. `DefaultRouter::originate_family_with_route_map` now
+originates only on a matching `permit` entry; an explicit `deny` and
+the implicit no-match deny both return `None`, and the daemon's boot
+and reload paths log the suppression with the same sentence either
+way.
+
 ### Fixed — `config check` compiles the policy bodies (issue #101)
 
 The check resolved every policy name reference but compiled none of

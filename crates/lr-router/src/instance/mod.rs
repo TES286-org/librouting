@@ -2114,19 +2114,22 @@ impl DefaultRouter {
     /// verdict suppresses the route entirely (returns `None`), a
     /// `permit` verdict with no sets installs the route unchanged
     /// (equivalent to [`Self::originate_family`]), and a fall-
-    /// through (no entry matched) installs the route unchanged.
+    /// through (no entry matched) also suppresses — FRR's route-maps
+    /// end in an implicit deny, so `bgp_static_update` withdraws the
+    /// route when `route_map_apply` returns `RMAP_DENYMATCH`.
     ///
     /// This is the FRR `network PREFIX route-map NAME` semantic: the
     /// route-map is evaluated **once** at origination, not per-peer
-    /// at export. Embedders wanting per-peer policy on a locally
+    /// at export, and only a matching `permit` entry originates the
+    /// route. Embedders wanting per-peer policy on a locally
     /// originated route still use the `[[peer]] import = "…"` /
     /// `export = "…"` surface; the per-network route-map is the
     /// hook for origin-wide attribute rewriting.
     ///
     /// Returns `Some(RouteKey)` when the route was originated
-    /// (route-map permitted or fell through), `None` when the
-    /// route-map denied the route (RFC 4271 §9.1.2.1: a route whose
-    /// network statement's route-map denies is not originated).
+    /// (route-map permitted), `None` when the route-map denied or
+    /// fell through (RFC 4271 §9.1.2.1: a route whose network
+    /// statement's route-map denies is not originated).
     pub fn originate_family_with_route_map(
         &mut self,
         prefix: Prefix,
@@ -2137,19 +2140,19 @@ impl DefaultRouter {
     ) -> Option<RouteKey> {
         let mut route = self.build_originated_route(prefix, family, next_hop);
         match route_map.evaluate(&mut route, resolver) {
-            Some(false) => {
-                // Route-map denied: do not originate (RFC 4271
-                // §9.1.2.1).
-                None
-            }
-            Some(true) | None => {
-                // Route-map permitted (sets applied) or fell through
-                // (no entry matched): install the route. The fall-
-                // through case mirrors FRR's behaviour — a route-map
-                // that does not explicitly permit is still installed
-                // when the `network` statement names it; only an
-                // explicit `deny` suppresses it.
+            Some(true) => {
+                // Route-map permitted (sets applied): install the
+                // route (RFC 4271 §9.1.2.1).
                 Some(self.install_originated(route))
+            }
+            Some(false) | None => {
+                // Route-map denied, or no entry matched — FRR
+                // route-maps end in an implicit deny, so both
+                // suppress origination (RFC 4271 §9.1.2.1). The
+                // daemon's own policy surface follows the same
+                // rule (`PolicySet::evaluate_bound` treats a
+                // fall-through as deny).
+                None
             }
         }
     }

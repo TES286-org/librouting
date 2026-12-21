@@ -1490,26 +1490,32 @@ fn originate_family_with_route_map_deny_suppresses_route() {
 }
 
 #[test]
-fn originate_family_with_route_map_fallthrough_installs_route() {
-    // No entries: the route-map returns `None` (fall-through), and
-    // the route is installed unchanged — mirroring FRR's behaviour
-    // for a `network PREFIX route-map NAME` where the route-map's
-    // entries all skipped (no match) and none explicitly permitted
-    // or denied.
+fn originate_family_with_route_map_fallthrough_suppresses_route() {
+    // No entries: the route-map returns `None` (fall-through), and —
+    // matching FRR, whose route-maps end in an implicit deny — the
+    // route is not originated. `bgp_static_update` withdraws the
+    // route when `route_map_apply` returns `RMAP_DENYMATCH`, and no
+    // entry matching is exactly that verdict. The daemon's own
+    // policy surface follows the same rule
+    // (`PolicySet::evaluate_bound` treats a fall-through as deny).
     let mut r = DefaultRouter::new();
     let rm = lr_policy::RouteMap::new();
-    let key = r
-        .originate_family_with_route_map(
-            Prefix::new_v4([203, 0, 113, 0], 24),
-            NlriFamily::IPV4_UNICAST,
-            None,
-            &rm,
-            &AllMatchResolver,
-        )
-        .expect("fall-through installs the route");
-    assert_eq!(r.rib_len(), 1);
-    r.unoriginate(&key);
-    assert_eq!(r.rib_len(), 0);
+    let key = r.originate_family_with_route_map(
+        Prefix::new_v4([203, 0, 113, 0], 24),
+        NlriFamily::IPV4_UNICAST,
+        None,
+        &rm,
+        &AllMatchResolver,
+    );
+    assert!(
+        key.is_none(),
+        "fall-through suppresses origination (FRR implicit deny)"
+    );
+    assert_eq!(
+        r.rib_len(),
+        0,
+        "no route installed when the route-map falls through"
+    );
 }
 
 #[test]

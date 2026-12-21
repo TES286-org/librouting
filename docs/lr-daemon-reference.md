@@ -1252,7 +1252,12 @@ locally originated route before it enters the Loc-RIB (and from
 there every Adj-RIB-Out) — `set_local_pref` / `set_med` / `prepend` /
 `add_community` / `set_next_hop` / `set_metric` / `set_tag` all take
 effect — and the route-map's `deny` verdict suppresses origination
-entirely. The per-session export policy is unchanged: the per-network
+entirely. A route-map with no matching entry suppresses origination
+too: FRR route-maps end in an implicit deny, so `bgp_static_update`
+withdraws the route when `route_map_apply` returns `RMAP_DENYMATCH` —
+which is also what a no-match evaluation returns. Only a matching
+`permit` entry originates the route. The per-session export policy is
+unchanged: the per-network
 route-map is the origin-wide attribute hook, not a per-peer filter
 (use `[[peer]] import = "…"` / `export = "…"` for per-peer policy).
 
