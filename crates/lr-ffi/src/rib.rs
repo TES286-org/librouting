@@ -1599,18 +1599,21 @@ mod tests {
         Box::into_raw(Box::new(route)) as lr_route_t
     }
 
-    /// Build a Route with a specific metric in `preference.metric`
-    /// (the field RouteSelector::compare actually looks at — unlike
-    /// `local_pref`, which is a BGP attribute the generic selector
-    /// does not consult).
+    /// Build an OSPF Route with a specific metric in
+    /// `preference.metric` — the field [`RouteSelector::compare`]
+    /// actually looks at, unlike `local_pref`, which is a BGP
+    /// attribute the generic comparator does not consult. OSPF (not
+    /// BGP) so the mixed selector reaches the generic comparator: a
+    /// BGP-only candidate set falls to the BGP decision process,
+    /// which compares path attributes and never the admin metric.
     fn build_route_with_metric(prefix: [u8; 4], plen: u8, metric: u32) -> lr_route_t {
         let route = Route {
             key: RouteKey::new(Prefix::new_v4(prefix, plen), NlriFamily::IPV4_UNICAST),
             origin: RouteOrigin {
                 peer: 1,
-                proto: crate::policy::LrProtocol::Bgp.to_proto_u32(),
+                proto: crate::policy::LrProtocol::Ospf.to_proto_u32(),
             },
-            protocol: Protocol::Bgp,
+            protocol: Protocol::Ospfv2,
             preference: lr_core::rib::Preference::new(100, metric),
             next_hop: Some(lr_core::addr::IpAddr::V4([10, 0, 0, 1])),
             attributes: lr_core::attr::Attributes::new(),
