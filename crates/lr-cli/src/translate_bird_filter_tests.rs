@@ -215,6 +215,27 @@ fn a_mixed_set_is_not_a_prefix_set() {
 }
 
 #[test]
+fn prefix_set_edge_shapes() {
+    let c = ctx(&[], 0);
+    // No-space brackets, a /0 item, a spaced range item and an
+    // AS-path set without commas all survive the pass correctly.
+    let out = body_ok("if net ~ [10.0.0.0/8] then accept; reject;", &c);
+    assert!(out.contains("net ~ [10.0.0.0/8{8,8}]"));
+    let out = body_ok(
+        "if net ~ [ 0.0.0.0/0, 10.0.0.0/8 ] then accept; reject;",
+        &c,
+    );
+    assert!(out.contains("[ 0.0.0.0/0{0,0}, 10.0.0.0/8{8,8} ]"));
+    // A spaced range item stays verbatim (lr's parser reads the
+    // whitespace-separated range the same way BIRD does).
+    let out = body_ok("if net ~ [ 10.0.0.0/8 {16, 24} ] then accept; reject;", &c);
+    assert!(out.contains("10.0.0.0/8 {16, 24}"));
+    // An AS-path set without commas is not a prefix set.
+    let out = body_ok("if bgp_path ~ [ 65000 65001 ] then accept;", &c);
+    assert!(out.contains("bgp.as_path ~ [ 65000 65001 ]"));
+}
+
+#[test]
 fn prefix_set_inside_a_string_is_untouched() {
     // The rewrite skips string literals: a reject reason quoting a
     // set keeps its original text while the real set outside is
