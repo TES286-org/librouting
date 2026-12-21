@@ -48,7 +48,10 @@ session needs one method. The `run_*` helpers apply the verdicts: the
 first `Drop` stops the chain, a `Replace` swaps the route in place.
 
 The safety net checks protocol invariants before any hook runs. Each
-check is a `SafetyConfig` toggle and all of them default to on:
+check is a `SafetyConfig` toggle. Two are off by default —
+`reject_empty_as_path_ebgp` and `reject_oversized_local_pref` (its
+default ceiling, `max_local_pref`, is the wire maximum, so the check
+bites only once an operator lowers it). Every other check is on:
 
 ```rust
 use lr_core::addr::Asn;
