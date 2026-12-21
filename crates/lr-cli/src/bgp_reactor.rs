@@ -1375,11 +1375,17 @@ fn teardown(
         match &reason {
             SessionEnd::AdminClose(subcode) => {
                 // A configuration reload closed this session: queue the
-                // reload's RFC 4486 §4.1 Cease subcode (Administrative
-                // Reset for a reconfigured peer, Peer De-configured for
-                // a removed one).
+                // reload's RFC 4486 §4.1 Cease subcode — Peer
+                // De-configured for a removed peer, Administrative
+                // Shutdown for a `shutdown` toggle, Administrative
+                // Reset for any other reconfiguration. Mapping every
+                // request onto `reset_session` would put Cease/4 on the
+                // wire where the reload chose another subcode (the
+                // `shutdown` toggle's documented Cease/2 among them).
                 if *subcode == lr_bgp::error::BgpCeaseSubcode::PeerDeconfigured as u8 {
                     r.deconfigure_session(slot.handle);
+                } else if *subcode == lr_bgp::error::BgpCeaseSubcode::AdministrativeShutdown as u8 {
+                    r.shutdown_session(slot.handle);
                 } else {
                     r.reset_session(slot.handle);
                 }
@@ -1663,6 +1669,59 @@ mod tests {
         running.store(false, Ordering::Relaxed);
         let end = recv_end(rx);
         assert_eq!(end, SessionEnd::DaemonShutdown);
+    }
+
+    /// The reload's RFC 4486 §4.1 subcode must reach the wire: a
+    /// `shutdown = true` toggle closes through
+    /// `close_session_admin(handle, AdministrativeShutdown)` and the
+    /// peer must read Cease/2 — the subcode
+    /// `docs/lr-daemon.md`'s reload table documents. The teardown
+    /// used to map every request other than Peer De-configured onto
+    /// `reset_session`, putting Cease/4 on the wire instead.
+    #[test]
+    fn admin_close_carries_the_requested_cease_subcode() {
+        let router = Arc::new(RwLock::new(DefaultRouter::new()));
+        let running = Arc::new(AtomicBool::new(true));
+        let handle = bgp_session(&mut router.write().unwrap());
+
+        let (mut client, server) = loopback_pair();
+        let reactor = BgpReactor::spawn(Arc::clone(&router), Arc::clone(&running));
+        let (tx, rx) = mpsc::channel();
+        reactor
+            .submit(
+                server,
+                handle,
+                None,
+                Box::new(move |end| {
+                    tx.send(end).unwrap();
+                }),
+            )
+            .unwrap();
+        // Registration flushes the FSM's OPEN to the peer socket;
+        // read it so the NOTIFICATION is the next message.
+        let mut wire = Vec::new();
+        read_bg_message(&mut client, &mut wire);
+        assert_eq!(wire[18], 1, "the first message is the OPEN");
+
+        reactor
+            .close_session_admin(
+                handle,
+                lr_bgp::error::BgpCeaseSubcode::AdministrativeShutdown as u8,
+            )
+            .expect("the reactor confirms the close");
+        let end = recv_end(rx);
+        assert!(matches!(end, SessionEnd::AdminClose(2)), "{end:?}");
+
+        wire.clear();
+        read_bg_message(&mut client, &mut wire);
+        assert_eq!(wire[18], 3, "the close carries a NOTIFICATION");
+        assert_eq!(wire[19], 6, "the NOTIFICATION error code is Cease");
+        assert_eq!(
+            wire[20], 2,
+            "the Cease subcode is the requested Administrative Shutdown"
+        );
+
+        running.store(false, Ordering::Relaxed);
     }
 
     fn recv_end(rx: Receiver<SessionEnd>) -> SessionEnd {

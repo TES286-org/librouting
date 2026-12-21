@@ -680,6 +680,172 @@ fn prefix_list_impossible_windows_fail_closed() {
     assert!(err.contains("exceeds the 128-bit family maximum"), "{err}");
 }
 
+/// FRR applies same-named `ip prefix-list` lines as entries of one
+/// list (the `seq` order is the file order here), and the converter
+/// emits one row per FRR line. The rows must merge instead of each
+/// re-binding the name: with the last-row-wins binding, every prefix
+/// of the earlier rows silently stopped matching — the in-tree
+/// corpus golden (`tests/corpus/frr/bgp-policy.expected.lr`) carries
+/// exactly this two-row `CUSTOMERS` shape.
+#[test]
+fn same_named_prefix_list_rows_merge_into_one_list() {
+    let cfg = parse(
+        "[[prefix-list]]\nname = \"customers\"\nprefix = \"203.0.113.0/24\"\npermit = true\n\n\
+             [[prefix-list]]\nname = \"customers\"\nprefix = \"198.51.100.0/24\"\npermit = true\n\n\
+             [[route-map]]\nname = \"in\"\nentry = 10\nmatch_prefix = \"customers\"\npermit = true\n\n\
+             [[route-map]]\nname = \"in\"\nentry = 20\npermit = false\n",
+    );
+    let mut set = build_policy_set(&cfg).unwrap();
+    set.bind_import(7, "in");
+    let hooks = set.hooks();
+
+    let route = |octets: [u8; 4]| lr_core::rib::Route {
+        key: lr_core::rib::RouteKey::new(
+            lr_core::addr::Prefix::new_v4(octets, 24),
+            lr_core::nlri::NlriFamily::IPV4_UNICAST,
+        ),
+        origin: lr_core::rib::RouteOrigin { proto: 0, peer: 7 },
+        protocol: lr_core::rib::Protocol::Bgp,
+        preference: lr_core::rib::Preference::new(20, 100),
+        next_hop: None,
+        attributes: lr_core::attr::Attributes::new(),
+        age_ms: 0,
+        path_id: 0,
+        tag: None,
+    };
+
+    // Both rows of the same-named list match.
+    for octets in [[203, 0, 113, 0], [198, 51, 100, 0]] {
+        let mut r = route(octets);
+        assert!(
+            matches!(hooks.on_import(&mut r), lr_policy::hooks::HookVerdict::Keep),
+            "{octets:?} must match the merged list"
+        );
+    }
+    // A prefix neither row covers falls to the deny entry.
+    let mut r = route([192, 0, 2, 0]);
+    assert!(matches!(
+        hooks.on_import(&mut r),
+        lr_policy::hooks::HookVerdict::Drop
+    ));
+}
+
+/// The `bgp as-path access-list` sibling of the prefix-list merge:
+/// same-named rows are entries of one pattern list.
+#[test]
+fn same_named_as_path_list_rows_merge_into_one_list() {
+    let cfg = parse(
+        "[[as-path-list]]\nname = \"peers\"\npattern = \"^100_\"\npermit = true\n\n\
+             [[as-path-list]]\nname = \"peers\"\npattern = \"_200$\"\npermit = true\n\n\
+             [[route-map]]\nname = \"in\"\nentry = 10\nmatch_as_path = \"peers\"\npermit = true\n\n\
+             [[route-map]]\nname = \"in\"\nentry = 20\npermit = false\n",
+    );
+    let mut set = build_policy_set(&cfg).unwrap();
+    set.bind_import(7, "in");
+    let hooks = set.hooks();
+
+    // AS_PATH (type 2 = AS_SEQUENCE, two 4-byte ASNs).
+    let as_path_of = |ases: &[u32]| {
+        let mut v = vec![2, ases.len() as u8];
+        for a in ases {
+            v.extend_from_slice(&a.to_be_bytes());
+        }
+        lr_core::attr::Attribute {
+            tag: lr_core::attr::AttrTag::raw(2),
+            flags: 0x40,
+            value: v,
+        }
+    };
+    let route = |ases: &[u32]| lr_core::rib::Route {
+        key: lr_core::rib::RouteKey::new(
+            lr_core::addr::Prefix::new_v4([203, 0, 113, 0], 24),
+            lr_core::nlri::NlriFamily::IPV4_UNICAST,
+        ),
+        origin: lr_core::rib::RouteOrigin { proto: 0, peer: 7 },
+        protocol: lr_core::rib::Protocol::Bgp,
+        preference: lr_core::rib::Preference::new(20, 100),
+        next_hop: None,
+        attributes: {
+            let mut a = lr_core::attr::Attributes::new();
+            a.insert(as_path_of(ases));
+            a
+        },
+        age_ms: 0,
+        path_id: 0,
+        tag: None,
+    };
+
+    // The first row matches an origin walk through 100; the second row
+    // one ending in 200. Both resolve through the merged list.
+    for path in [&[100u32, 300][..], &[300u32, 200][..]] {
+        let mut r = route(path);
+        assert!(
+            matches!(hooks.on_import(&mut r), lr_policy::hooks::HookVerdict::Keep),
+            "{path:?} must match the merged list"
+        );
+    }
+    // A path neither pattern covers falls to the deny entry.
+    let mut r = route(&[300, 400]);
+    assert!(matches!(
+        hooks.on_import(&mut r),
+        lr_policy::hooks::HookVerdict::Drop
+    ));
+}
+
+/// The `bgp community-list` sibling of the prefix-list merge:
+/// same-named rows are entries of one community list.
+#[test]
+fn same_named_community_list_rows_merge_into_one_list() {
+    let cfg = parse(
+        "[[community-list]]\nname = \"marks\"\ncommunities = [\"64512:100\"]\npermit = true\n\n\
+             [[community-list]]\nname = \"marks\"\ncommunities = [\"64512:200\"]\npermit = true\n\n\
+             [[route-map]]\nname = \"in\"\nentry = 10\nmatch_community = \"marks\"\npermit = true\n\n\
+             [[route-map]]\nname = \"in\"\nentry = 20\npermit = false\n",
+    );
+    let mut set = build_policy_set(&cfg).unwrap();
+    set.bind_import(7, "in");
+    let hooks = set.hooks();
+
+    // COMMUNITIES (type 8), one 4-byte value per row of the list.
+    let route = |comm: u32| lr_core::rib::Route {
+        key: lr_core::rib::RouteKey::new(
+            lr_core::addr::Prefix::new_v4([203, 0, 113, 0], 24),
+            lr_core::nlri::NlriFamily::IPV4_UNICAST,
+        ),
+        origin: lr_core::rib::RouteOrigin { proto: 0, peer: 7 },
+        protocol: lr_core::rib::Protocol::Bgp,
+        preference: lr_core::rib::Preference::new(20, 100),
+        next_hop: None,
+        attributes: {
+            let mut a = lr_core::attr::Attributes::new();
+            a.insert(lr_core::attr::Attribute {
+                tag: lr_core::attr::AttrTag::raw(8),
+                flags: 0xC0,
+                value: comm.to_be_bytes().to_vec(),
+            });
+            a
+        },
+        age_ms: 0,
+        path_id: 0,
+        tag: None,
+    };
+
+    // Each row's community resolves through the merged list.
+    for comm in [64512 << 16 | 100, 64512 << 16 | 200] {
+        let mut r = route(comm);
+        assert!(
+            matches!(hooks.on_import(&mut r), lr_policy::hooks::HookVerdict::Keep),
+            "{comm:#x} must match the merged list"
+        );
+    }
+    // A community neither row carries falls to the deny entry.
+    let mut r = route(64512 << 16 | 999);
+    assert!(matches!(
+        hooks.on_import(&mut r),
+        lr_policy::hooks::HookVerdict::Drop
+    ));
+}
+
 /// FRR `set tag` parity: the `set_tag` key lands in the compiled
 /// route-map entry as the cross-protocol `SetTag` action (the route
 /// tag the OSPF external-LSA origination path reads). The reference

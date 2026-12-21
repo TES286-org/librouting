@@ -17,6 +17,68 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — an immediate MRAI send drops the set the interval queued
+earlier (issue #101)
+
+The immediate branch of the router's advertisement queue transmitted
+the fresh UPDATE without dropping whatever the per-prefix interval
+had already queued for the same key, so a later flush re-sent the
+stale set after the fresh one and regressed the peer's Adj-RIB-In to
+paths that no longer win selection locally. The window opens when
+`lr_router_set_mrai` shrinks the interval: the rewrite leaves an
+already-queued set at its old due time (only a zero interval flushes
+the queue), and the next change transmits at once under the shrunk
+interval while the older set stays queued. The immediate branch now
+removes the queued set for the key it sends, and the `set_mrai`
+shrink sequence carries a regression test.
+
+### Fixed — same-named policy list rows merge into one list
+(issue #101)
+
+FRR applies same-named `ip prefix-list` / `bgp as-path access-list`
+/ `bgp community-list` lines as entries of one list, and the
+converter emits one `[[prefix-list]]` row per FRR line — but each
+row registered its own list and re-bound the name, so the last row
+silently replaced every earlier row: a prefix of an earlier row
+stopped matching with no load-time error, and the in-tree corpus
+golden (`tests/corpus/frr/bgp-policy.expected.lr`, its two same-named
+`CUSTOMERS` rows) carried exactly that shape. `build_policy_set` now
+merges same-named rows into one list per name, in file order — the
+same shape the route-map family already has for same-named entries —
+and the grammar document states the merge rule. Prefix, as-path and
+community lists each carry a unit test.
+
+### Fixed — a shutdown toggle reload closes its sessions with the
+Cease subcode it chose (issue #101)
+
+The BGP reactor's teardown mapped every administrative close other
+than Peer De-configured onto `reset_session`, so the `shutdown`
+toggle — which closes through the Administrative Shutdown subcode
+(RFC 4486 §4.1 subcode 2, the subcode the daemon's reload table
+documents for the toggle) — put Administrative Reset (subcode 4) on
+the wire. The teardown now dispatches the reload's chosen subcode:
+`shutdown_session` for the toggle, `deconfigure_session` for a
+removed peer, `reset_session` for any other reconfiguration, and a
+reactor test reads the peer's socket to pin Cease/2.
+
+### Fixed — lrctl forwards its documented commands and gates its wire
+tokens (issue #101)
+
+Two commands the operational-CLI table documents exited 2:
+`lrctl show peer-health` (the daemon has rendered the per-session
+peer-health view since that surface landed, but the client's show
+whitelist never carried it) and `lrctl memory` (the top-level alias
+of `show memory`). Both are wired, and the usage text names them.
+Operator-supplied tokens that become part of a wire command are
+validated before the round-trip: the runtime API reads commands line
+by line, so a newline inside a `routes dump <path>` argument, a
+session target, a refresh family or a `show route` / `show protocols`
+/ `show ospf` / `show babel` argument would execute a second,
+unsolicited command — a hostile `routes dump $'/tmp/x\nshutdown'`
+wrote the dump and then shut the daemon down. The whitespace-free
+rule the `show session` / `neighbor` paths already enforced now lives
+in one helper every token-joining path shares.
+
 ### Fixed — the BGP-LS egress carries the attributes every receiver
 demands (issue #101)
 

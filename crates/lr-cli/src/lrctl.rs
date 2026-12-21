@@ -259,6 +259,9 @@ fn main() -> ExitCode {
         "roa" => roa(&socket, rest, output),
         "session" => session(&socket, rest),
         "show" => show(&socket, rest, output),
+        // `memory` — the top-level alias of `show memory` (the
+        // command table in docs/lr-cli.md documents both spellings).
+        "memory" => show_memory(&socket, output),
         "reload" => proxy(&socket, "reload"),
         "shutdown" => shutdown(&socket, rest, output),
         "filter" => filter(rest),
@@ -377,6 +380,7 @@ fn print_usage() {
     println!("    routes count        Loc-RIB grouped by protocol (alias for show routes count)");
     println!("    routes dump <path>  Write the Loc-RIB as an MRT dump (RFC 6396)");
     println!("    show status         Extended summary (per-protocol session counts, memory)");
+    println!("    memory              Alias of show memory (uptime, RSS, vsize)");
     println!("    show sessions [directions] [detail]  Per-neighbour stats (name, direction,");
     println!("                                          transitions, uptime, last error)");
     println!("    show session <name>   Deep dive for one session (configured peer name");
@@ -384,6 +388,8 @@ fn print_usage() {
     println!("    show routes [prefix]  Alias for routes show");
     println!("    show routes count   Loc-RIB grouped by protocol");
     println!("    show memory         Process RSS and virtual size");
+    println!("    show peer-health    Per-session peer-health state (rollout tier,");
+    println!("                        flap counters, suppression tier)");
     println!("    show roa [count]    ROA table dump, or its summary line only");
     println!("    roa list            ROA table dump (BIRD `show roa` parity)");
     println!("    roa count          ROA table summary line only");
@@ -415,6 +421,22 @@ fn print_usage() {
     println!("            Use --json=pretty for a 2-space indent.");
 }
 
+/// Validate one operator-supplied token before it becomes part of a
+/// wire command. The daemon's runtime API reads commands line by
+/// line, so a newline inside a token would smuggle in a second,
+/// unauthenticated command (`routes dump $'/tmp/x\nshutdown'` would
+/// write the dump and then shut the daemon down); a space would
+/// split the argument mid-token. The `show session` / `neighbor`
+/// paths enforced this rule first; it now lives in one place.
+fn wire_token_err(token: &str, usage: &str) -> Option<ExitCode> {
+    if token.is_empty() || token.contains(char::is_whitespace) {
+        eprintln!("error: invalid argument '{token}' (expected one token without whitespace)");
+        eprintln!("usage: {usage}");
+        return Some(ExitCode::from(2));
+    }
+    None
+}
+
 /// `lrctl routes <show|count|dump> ...` — split out because the
 /// sub-commands have different argument shapes.
 fn routes(socket: &str, rest: &[String], output: Output) -> ExitCode {
@@ -440,6 +462,9 @@ fn routes(socket: &str, rest: &[String], output: Output) -> ExitCode {
                 return ExitCode::from(2);
             }
             let path = &rest[1];
+            if let Some(code) = wire_token_err(path, "lrctl routes dump <path>") {
+                return code;
+            }
             // The daemon expects `mrt <path>` on the wire — `dump` is
             // the operator-facing verb (FRR `dump bgp updates …`
             // lineage), `mrt` is the on-the-wire protocol keyword.
@@ -588,8 +613,9 @@ fn shutdown(socket: &str, rest: &[String], output: Output) -> ExitCode {
 /// `lrctl show` (no sub) maps to `show status`, mirroring BIRD's
 /// `show` shortcut.
 ///
-/// `--format=json` is honoured for `status`, `sessions`, `routes`
-/// and `memory`. For `session <handle>` the JSON view falls back to
+/// `--format=json` is honoured for `status`, `sessions`, `routes`,
+/// `memory` and `peer-health` (the key=value line shapes). For
+/// `session <handle>` the JSON view falls back to
 /// the raw body — the per-session block is multi-line key=value with
 /// nested `stats:` / `last-error:` / `messages:` lines that do not
 /// round-trip cleanly into a flat object, so the line-oriented form
@@ -687,10 +713,8 @@ fn show(socket: &str, rest: &[String], output: Output) -> ExitCode {
             // unknown ones, so the client does not duplicate the
             // lookup — it forwards the single token.
             let target = &rest[1];
-            if target.is_empty() || target.contains(char::is_whitespace) {
-                eprintln!("error: invalid session target '{target}'");
-                eprintln!("usage: lrctl show session <name | handle>");
-                return ExitCode::from(2);
+            if let Some(code) = wire_token_err(target, "lrctl show session <name | handle>") {
+                return code;
             }
             match output.format {
                 Format::Pretty => {
@@ -715,8 +739,18 @@ fn show(socket: &str, rest: &[String], output: Output) -> ExitCode {
         },
         // BIRD-style protocol views. The daemon renders the full body;
         // the client forwards every argument verbatim (plain and JSON
-        // both preserve the daemon's line-oriented contract).
+        // both preserve the daemon's line-oriented contract). Every
+        // argument must be one whitespace-free token: the joined
+        // command is a single wire line, and a newline inside an
+        // argument would smuggle a second daemon command.
         "route" | "protocols" | "ospf" | "babel" => {
+            for arg in &rest[1..] {
+                if let Some(code) =
+                    wire_token_err(arg, "lrctl show route | protocols | ospf | babel [args]")
+                {
+                    return code;
+                }
+            }
             let cmd = format!("show {}", rest.join(" "));
             proxy_with_output(socket, &cmd, output, parse_key_value_lines, {
                 fn r(body: &str, color: bool) -> String {
@@ -725,12 +759,27 @@ fn show(socket: &str, rest: &[String], output: Output) -> ExitCode {
                 r
             })
         }
-        "memory" => proxy_with_output(socket, "show memory", output, parse_show_memory_body, {
-            fn r(body: &str, color: bool) -> String {
-                lrctl_pretty::render_show_memory(body, color)
-            }
-            r
-        }),
+        // `show peer-health` — the per-session peer-health view the
+        // daemon renders (rollout mode, tier, flap counters, the
+        // suppression tier a route's export currently takes). The
+        // daemon answers with a summary line even when peer-health
+        // flap suppression is off (the state an unconfigured daemon
+        // reports), so the proxy needs no client-side gating.
+        "peer-health" => match output.format {
+            Format::Pretty => proxy_pretty(socket, "show peer-health", output, {
+                fn r(body: &str, color: bool) -> String {
+                    lrctl_pretty::render_verbatim(body, color)
+                }
+                r
+            }),
+            _ => proxy_with_output(socket, "show peer-health", output, parse_key_value_lines, {
+                fn r(body: &str, color: bool) -> String {
+                    lrctl_pretty::render_verbatim(body, color)
+                }
+                r
+            }),
+        },
+        "memory" => show_memory(socket, output),
         // `show roa [count]` — the BIRD-style spelling of `roa
         // [list|count]`. Both map to the daemon's runtime API
         // commands; the pretty renderer colour-codes the summary
@@ -759,11 +808,23 @@ fn show(socket: &str, rest: &[String], output: Output) -> ExitCode {
                  route [prefix] [all] [protocol <name>] | protocols [name] | \
                  ospf [name|neighbors|interface|topology|state|lsadb] | \
                  babel [name|interfaces|neighbors|entries|routes] | \
-                 routes [prefix | count] | memory | roa [count]]"
+                 routes [prefix | count] | memory | peer-health | roa [count]]"
             );
             ExitCode::from(2)
         }
     }
+}
+
+/// `show memory` — the shared body of the `lrctl show memory` arm
+/// and the top-level `lrctl memory` alias: uptime, RSS and virtual
+/// size, parsed into JSON under `--format=json`.
+fn show_memory(socket: &str, output: Output) -> ExitCode {
+    proxy_with_output(socket, "show memory", output, parse_show_memory_body, {
+        fn r(body: &str, color: bool) -> String {
+            lrctl_pretty::render_show_memory(body, color)
+        }
+        r
+    })
 }
 
 /// `lrctl neighbor [target]` — BIRD-style alias. With no argument,
@@ -784,10 +845,8 @@ fn neighbor(socket: &str, rest: &[String], output: Output) -> ExitCode {
     // `neighbor <target>` — alias for `show session <target>`. The
     // daemon resolves the name (or validates the handle).
     let target = &rest[0];
-    if target.is_empty() || target.contains(char::is_whitespace) {
-        eprintln!("error: invalid session target '{target}'");
-        eprintln!("usage: lrctl neighbor [name | handle]");
-        return ExitCode::from(2);
+    if let Some(code) = wire_token_err(target, "lrctl neighbor [name | handle]") {
+        return code;
     }
     match output.format {
         Format::Pretty => proxy_pretty(socket, &format!("show session {target}"), output, {
@@ -995,9 +1054,11 @@ fn session(socket: &str, rest: &[String]) -> ExitCode {
     // the daemon's resolver decides — it holds the session table, so
     // an unknown name or handle is its error to report.
     let target = &rest[0];
-    if target.is_empty() {
-        eprintln!("usage: lrctl session <name | handle> <soft-in | refresh-in [family]>");
-        return ExitCode::from(2);
+    if let Some(code) = wire_token_err(
+        target,
+        "lrctl session <name | handle> <soft-in | refresh-in [family]>",
+    ) {
+        return code;
     }
     if rest.len() < 2 {
         eprintln!(
@@ -1020,6 +1081,12 @@ fn session(socket: &str, rest: &[String]) -> ExitCode {
             let family = if rest.len() == 2 {
                 "ipv4-unicast"
             } else if rest.len() == 3 {
+                if let Some(code) = wire_token_err(
+                    &rest[2],
+                    "lrctl session <name | handle> refresh-in [family]",
+                ) {
+                    return code;
+                }
                 rest[2].as_str()
             } else {
                 eprintln!("usage: lrctl session {target} refresh-in [family]");

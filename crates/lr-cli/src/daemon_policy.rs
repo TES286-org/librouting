@@ -7,7 +7,10 @@
 //! Design: declarative tables mapping 1:1 onto `lr-policy` primitives
 //! — no filter DSL and no embedded scripting. Entries within one
 //! route-map apply in ascending `entry` order (ties keep file order),
-//! mirroring FRR `route-map NAME permit N` instances.
+//! mirroring FRR `route-map NAME permit N` instances. Rows of one
+//! list kind that share a name are entries of one list (FRR applies
+//! same-named `ip prefix-list` / access-list lines as one sequence);
+//! the entry order is the file order.
 
 use core::str::FromStr;
 use std::process::ExitCode;
@@ -81,6 +84,35 @@ pub(crate) struct RouteMapSpec {
     pub permit: Option<bool>,
 }
 
+/// FRR applies same-named `ip prefix-list` / `bgp as-path access-list`
+/// / `bgp community-list` lines as entries of one list, and the
+/// converter emits one row per FRR line. Registering each row as its
+/// own list would leave the name bound to the last row only — the
+/// earlier entries would silently stop matching. The rows therefore
+/// merge into one list per name, in file order, before they reach
+/// `PolicySet`.
+///
+/// Each call appends `entry` to the list registered under `name`,
+/// creating that list at `order`'s tail on first sight. `index` maps
+/// the name to its slot in `lists`; `order` carries the names in
+/// first-appearance order so the registration order is deterministic.
+fn merge_list_entry<T>(
+    index: &mut std::collections::BTreeMap<String, usize>,
+    order: &mut Vec<String>,
+    lists: &mut Vec<Vec<T>>,
+    name: &str,
+    entry: T,
+) {
+    match index.entry(name.to_string()) {
+        std::collections::btree_map::Entry::Vacant(v) => {
+            v.insert(lists.len());
+            order.push(name.to_string());
+            lists.push(vec![entry]);
+        }
+        std::collections::btree_map::Entry::Occupied(o) => lists[*o.get()].push(entry),
+    }
+}
+
 /// Compile the parsed policy tables into a [`PolicySet`].
 ///
 /// Every reference (route-map -> list, peer -> route-map) must resolve;
@@ -89,6 +121,10 @@ pub(crate) struct RouteMapSpec {
 pub(crate) fn build_policy_set(cfg: &DaemonConfig) -> Result<PolicySet, String> {
     let mut set = PolicySet::new();
 
+    let mut prefix_index: std::collections::BTreeMap<String, usize> =
+        std::collections::BTreeMap::new();
+    let mut prefix_order: Vec<String> = Vec::new();
+    let mut prefix_lists: Vec<Vec<PrefixListEntry>> = Vec::new();
     for spec in &cfg.prefix_lists {
         let prefix = Prefix::from_str(&spec.prefix).map_err(|e| {
             format!(
@@ -135,28 +171,54 @@ pub(crate) fn build_policy_set(cfg: &DaemonConfig) -> Result<PolicySet, String> 
                 spec.name
             ));
         }
-        let mut list = PrefixList::new();
-        list.push(PrefixListEntry {
+        let entry = PrefixListEntry {
             prefix,
             ge,
             le,
             permit: spec.permit.unwrap_or(true),
-        });
-        set.add_prefix_list(spec.name.clone(), list);
+        };
+        merge_list_entry(
+            &mut prefix_index,
+            &mut prefix_order,
+            &mut prefix_lists,
+            &spec.name,
+            entry,
+        );
+    }
+    for (name, entries) in prefix_order.into_iter().zip(prefix_lists) {
+        let mut list = PrefixList::new();
+        for entry in entries {
+            list.push(entry);
+        }
+        set.add_prefix_list(name, list);
     }
 
+    let mut as_path_index: std::collections::BTreeMap<String, usize> =
+        std::collections::BTreeMap::new();
+    let mut as_path_order: Vec<String> = Vec::new();
+    let mut as_path_lists: Vec<Vec<AsPathFilter>> = Vec::new();
     for spec in &cfg.as_path_lists {
         lr_policy::as_path_filter::validate_pattern(&spec.pattern)
             .map_err(|e| format!("as-path-list '{}': {e}", spec.name))?;
-        set.add_as_path_list(
-            spec.name.clone(),
-            vec![AsPathFilter {
+        merge_list_entry(
+            &mut as_path_index,
+            &mut as_path_order,
+            &mut as_path_lists,
+            &spec.name,
+            AsPathFilter {
                 pattern: spec.pattern.clone(),
                 permit: spec.permit.unwrap_or(true),
-            }],
+            },
         );
     }
+    for (name, filters) in as_path_order.into_iter().zip(as_path_lists) {
+        set.add_as_path_list(name, filters);
+    }
 
+    let mut community_index: std::collections::BTreeMap<String, usize> =
+        std::collections::BTreeMap::new();
+    let mut community_order: Vec<String> = Vec::new();
+    let mut community_lists: Vec<Vec<CommunityListEntry>> = Vec::new();
     for spec in &cfg.community_lists {
         let mut comms = Vec::new();
         for c in &spec.communities {
@@ -164,12 +226,23 @@ pub(crate) fn build_policy_set(cfg: &DaemonConfig) -> Result<PolicySet, String> 
                 parse_community(c).map_err(|e| format!("community-list '{}': {}", spec.name, e))?,
             );
         }
+        merge_list_entry(
+            &mut community_index,
+            &mut community_order,
+            &mut community_lists,
+            &spec.name,
+            CommunityListEntry {
+                communities: comms,
+                permit: spec.permit.unwrap_or(true),
+            },
+        );
+    }
+    for (name, entries) in community_order.into_iter().zip(community_lists) {
         let mut list = CommunityList::new();
-        list.push(CommunityListEntry {
-            communities: comms,
-            permit: spec.permit.unwrap_or(true),
-        });
-        set.add_community_list(spec.name.clone(), list);
+        for entry in entries {
+            list.push(entry);
+        }
+        set.add_community_list(name, list);
     }
 
     // Route-map entries: ascending `entry`, ties in file order.
