@@ -22,9 +22,10 @@ defines `LR_ABI_VERSION` (issue #101)
 
 `ffi_design.md` §9 claimed there is no LDP entry point and that
 `lr-ffi` does not depend on `lr-bmp`, `lr-bfd` or `lr-mrt` — both
-false for a long time: the LDP codec plus discovery and engine state,
-the BMP / BFD / MRT codec families are all exported (132 entry points
-across the four). §10 still named an `AbiMismatch` variant that does
+false for a long time: the LDP codec plus its discovery and engine
+state and the BMP / BFD / MRT codec families are all exported through
+the C ABI (the header carries every one of them; see
+`include/lr_ffi.h`). §10 still named an `AbiMismatch` variant that does
 not exist and told embedders to compare `lr_abi_version()` against a
 `LR_ABI_VERSION` macro the header did not define — the check was
 impossible to run as documented. The header now defines the macro
