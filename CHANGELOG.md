@@ -17,6 +17,84 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — a cross-protocol Loc-RIB tie keeps the first-seen path
+(issue #101)
+
+`RouteSelector::select` runs the BGP decision process over the BGP
+candidates of a mixed set, but its pairwise loop replaced the
+incumbent on `Ordering::Equal` — the opposite of what its own comment
+promised ("a tie keeps the first-seen path") and of what the pure-BGP
+selector (`min_by`, and the stable ranking behind Add-Path) picks. Two
+paths whose every decision step ties (two Add-Path paths from one
+peer) made the winner depend on map iteration order, so a re-select
+could flip the winner and churn the Adj-RIB-Out. `Equal` now keeps the
+incumbent, matching `select_bgp`; the age tiebreak the previous test
+pinned only held by iteration-order accident and now exercises the
+comparator that actually carries it.
+
+### Fixed — a local origination no longer evicts the peer paths of
+the same prefix (issue #101)
+
+`install_originated` — the shared tail of every `network`-statement,
+aggregate and labelled origination — installed its single route with a
+wholesale `install_set`, replacing the whole path set the key held in
+the Loc-RIB. A key a peer already contributed paths to lost every one
+of them (the Add-Path runner-ups, a second peer's path) from the
+Loc-RIB view — `iter_paths`, the BMP export, the add-path export —
+until some other event re-ranked the key. The install now re-runs the
+merged decision process when only peer paths hold the key, so the
+originated copy wins the BGP layer while the peer paths keep their
+rank slots; `originate_with_attributes` and `originate_labeled` share
+the fixed tail. A key a non-BGP surface contributes to keeps the
+direct install — the `network` statement must keep advertising its
+route while the other protocol wins the forwarding slot. The static
+and connected installs gained the same decision-process entry (the
+shape `apply_runtime_delta` already had), so a static under a learned
+route no longer bypasses the ranking on its way into the Loc-RIB.
+
+### Fixed — a withdrawal no longer delays the next advertisement by
+an MRAI interval (issue #101)
+
+The MRAI pacing applies to UPDATEs that carry advertisements, and the
+withdrawal path already transmitted without waiting for the interval
+— but `send_withdrawal` still recorded its timestamp in the
+`last_sent` map that anchors the next advertisement's due time. A
+withdraw at t=95 pushed a re-announcement's slot from t=100 (one
+interval after the t=0 advertisement) to t=195, so a
+withdraw→re-announce flap near the boundary waited a full extra
+interval before the fresh UPDATE could leave. The withdrawal no longer
+consumes the interval: the next advertisement is paced against the
+last UPDATE that actually carried one. PARITY.md gains the MRAI
+section (lr ships the RFC 4271 §10 suggested 30 s eBGP / 5 s iBGP
+defaults; FRR defaults `advertisement-interval` to 0 and BIRD does
+not implement MRAI), so the convergence-time divergence against a
+BIRD or FRR peer is documented before anyone measures it as a bug.
+
+### Fixed — the `--graceful-restart` banner names the effective
+default (issue #101)
+
+The `lr-daemon --help` banner claimed `--graceful-restart SEC
+(default 120; 0 disables)` while the resolved config defaults the
+field to 0 — graceful restart off unless the flag or the
+`graceful_restart_time` key sets it. An operator reading the banner
+expected a 120 s restart window the daemon never advertised. The
+banner now says `(default 0; off until set)`, a test pins the banner
+against `DaemonConfig::with_defaults()`, and the reference doc drops
+the stale sentence about a 120 s parser fallback that no longer
+exists.
+
+### Documentation — the OSPF auth examples are loadable `.lr`
+configuration (issue #101)
+
+The two authentication examples in `docs/lr-daemon-reference.md` were
+still fenced and formatted as the removed TOML dialect
+(`[ospf.auth]` section headers, `key = value` assignments) — a reader
+who copied either example into a file got the TOML removal error. The
+blocks now show the native `ospf_auth { }` DSL form the daemon loads,
+and both examples pass `lr-daemon config check` verbatim. The
+remaining toml-fenced blocks in the tree are Cargo dependency
+snippets, not daemon configuration.
+
 ### Fixed — an immediate MRAI send drops the set the interval queued
 earlier (issue #101)
 

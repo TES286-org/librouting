@@ -439,6 +439,20 @@ struct PendingMraiUpdate {
     due_ms: u64,
 }
 
+/// Which local surface a non-BGP install path is registering — the
+/// one map its own contribution lives in, so
+/// [`DefaultRouter::other_contribution_present`] does not count the
+/// fresh entry as the other side. The BGP-side origination paths use
+/// [`DefaultRouter::peer_paths_only_hold`] instead.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LocalContribution {
+    /// [`DefaultRouter::install_static`] — the `static_routes` map.
+    Static,
+    /// [`DefaultRouter::install_connected`] — the `connected_routes`
+    /// map.
+    Connected,
+}
+
 /// Per-session MRAI state. `last_sent` is keyed by prefix so unrelated routes
 /// are never delayed by a busy peer; this matches RFC 4271 §9.2.1.1's
 /// per-destination model.
@@ -2048,12 +2062,40 @@ impl DefaultRouter {
     /// Install a locally originated [`Route`] into the Loc-RIB,
     /// record it on the originated set, emit a `RouteInstalled`
     /// event, and run the export pipeline so the Adj-RIB-Out picks
-    /// it up. Shared between [`Self::originate_family`] and
-    /// [`Self::originate_family_with_route_map`].
+    /// it up. Shared between [`Self::originate_family`],
+    /// [`Self::originate_family_with_route_map`],
+    /// [`Self::originate_with_attributes`] and
+    /// [`Self::originate_labeled`].
+    ///
+    /// A key only peer paths contribute to re-runs the merged
+    /// decision process instead of the direct install: the wholesale
+    /// `install_set` of the single new route evicted every peer path
+    /// for the key from the Loc-RIB (an Add-Path runner-up, a second
+    /// peer's path) until the next event re-ranked the key. The
+    /// reselect the redistribution path runs keeps the peer
+    /// contributions ranked alongside the origination — every
+    /// candidate is a BGP path, the originated copy (`proto == 2`)
+    /// wins the BGP layer, and the peer paths keep their Loc-RIB
+    /// slots.
+    ///
+    /// A key a *non-BGP* surface also contributes to (a static, a
+    /// connected route, a protocol-direct OSPF/Babel route) keeps the
+    /// direct install: the merged ranking for a mixed set reduces to
+    /// the zebra-layer winner, whose distance order could drop the
+    /// originated path from the export set, but a `network`
+    /// statement must keep advertising its route while the other
+    /// protocol wins the forwarding slot (bgpd still advertises its
+    /// locally originated path when zebra prefers the OSPF copy —
+    /// the shape `direct_ospf_route_is_not_exported_to_bgp_without_a_pipe`
+    /// pins).
     fn install_originated(&mut self, route: Route) -> RouteKey {
         let key = route.key.clone();
-        self.loc_rib.install_set(&key, vec![route.clone()]);
         self.originated.insert(key.clone(), route.clone());
+        if self.peer_paths_only_hold(&key) {
+            self.reselect(&key);
+            return key;
+        }
+        self.loc_rib.install_set(&key, vec![route.clone()]);
         self.pending_events
             .push(RouterEvent::RouteInstalled(route.clone()));
         self.export_selection(&key, &[route]);
@@ -2148,12 +2190,7 @@ impl DefaultRouter {
             path_id: 0,
             tag: None,
         };
-        self.loc_rib.install_set(&key, vec![route.clone()]);
-        self.originated.insert(key.clone(), route.clone());
-        self.pending_events
-            .push(RouterEvent::RouteInstalled(route.clone()));
-        self.export_selection(&key, &[route]);
-        key
+        self.install_originated(route)
     }
 
     /// Originate a labelled BGP route (RFC 8277). The label stack is
@@ -2200,12 +2237,7 @@ impl DefaultRouter {
             path_id: 0,
             tag: None,
         };
-        self.loc_rib.install_set(&key, vec![route.clone()]);
-        self.originated.insert(key.clone(), route.clone());
-        self.pending_events
-            .push(RouterEvent::RouteInstalled(route.clone()));
-        self.export_selection(&key, &[route]);
-        key
+        self.install_originated(route)
     }
 
     /// Remove a locally originated route and withdraw it everywhere
@@ -2273,8 +2305,20 @@ impl DefaultRouter {
             path_id: 0,
             tag,
         };
-        self.loc_rib.install_set(&key, vec![route.clone()]);
         self.static_routes.insert(key.clone(), route.clone());
+        if self.other_contribution_present(&key, LocalContribution::Static) {
+            // Another surface already contributes to this key: the
+            // merged decision process ranks every contribution
+            // (the reselect the redistribution and protocol-runtime
+            // paths run), so the events, the redistribution pipe, the
+            // BMP monitor and the egress diff all run against the
+            // fresh ranking — the wholesale `install_set` of the
+            // single static would instead drop every other path for
+            // the key from the Loc-RIB.
+            self.reselect(&key);
+            return key;
+        }
+        self.loc_rib.install_set(&key, vec![route.clone()]);
         self.pending_events
             .push(RouterEvent::RouteInstalled(route.clone()));
         // Push the static through any matching `[[redistribute]]
@@ -2368,8 +2412,17 @@ impl DefaultRouter {
             path_id: 0,
             tag: None,
         };
-        self.loc_rib.install_set(&key, vec![route.clone()]);
         self.connected_routes.insert(key.clone(), route.clone());
+        if self.other_contribution_present(&key, LocalContribution::Connected) {
+            // Same shape as [`Self::install_static`]: a key another
+            // surface contributes to re-ranks through the merged
+            // decision process, so the Loc-RIB set, the events, the
+            // redistribution pipe, the BMP monitor and the egress
+            // diff all reflect the fresh ranking.
+            self.reselect(&key);
+            return key;
+        }
+        self.loc_rib.install_set(&key, vec![route.clone()]);
         self.pending_events
             .push(RouterEvent::RouteInstalled(route.clone()));
         // Push the connected route through any matching
@@ -2794,18 +2847,29 @@ impl DefaultRouter {
                 path_id: 0,
                 tag: None,
             };
-            self.loc_rib.install_set(&key, vec![route.clone()]);
             self.originated.insert(key.clone(), route.clone());
-            self.pending_events
-                .push(RouterEvent::RouteInstalled(route.clone()));
-            // Flush the export pipeline for the aggregate: this
-            // origination fires from `apply_selection` (a specific
-            // just arrived) while the peer sessions are already
-            // Established — without the flush the aggregate sits in
-            // the Loc-RIB but is never queued into any Adj-RIB-Out
-            // (the session-up full sync has already run). Mirrors
-            // the `export_selection` tail of `originate_family`.
-            self.export_selection(&key, std::slice::from_ref(&route));
+            if self.peer_paths_only_hold(&key) {
+                // Peer paths contribute to the aggregate's own key:
+                // rank them against the fresh origination (the same
+                // reselect [`Self::install_originated`] runs) so the
+                // aggregate wins the BGP layer while the peer paths
+                // keep their Loc-RIB slots, instead of the wholesale
+                // `install_set` below dropping them.
+                self.reselect(&key);
+            } else {
+                self.loc_rib.install_set(&key, vec![route.clone()]);
+                self.pending_events
+                    .push(RouterEvent::RouteInstalled(route.clone()));
+                // Flush the export pipeline for the aggregate: this
+                // origination fires from `apply_selection` (a specific
+                // just arrived) while the peer sessions are already
+                // Established — without the flush the aggregate sits
+                // in the Loc-RIB but is never queued into any
+                // Adj-RIB-Out (the session-up full sync has already
+                // run). Mirrors the `export_selection` tail of
+                // `originate_family`.
+                self.export_selection(&key, std::slice::from_ref(&route));
+            }
         } else if !has_specific && already_originated {
             self.unoriginate(&key);
         }
@@ -3534,6 +3598,59 @@ impl DefaultRouter {
         if let Some(st) = self.exchange_plane_state.get_mut(&origin.peer) {
             st.records.remove(&key.prefix);
         }
+    }
+
+    /// True when peer paths (Adj-RIB-In) hold `key` and no non-BGP
+    /// surface does — the shape in which every candidate the merged
+    /// decision process would rank is a BGP path, so
+    /// [`Self::reselect`] installs the full ranked set (all-BGP
+    /// branch) instead of the zebra-layer winner alone. The
+    /// origination install paths re-rank exactly this shape: the
+    /// direct install otherwise replaces the whole path set for the
+    /// key and evicts the peer paths from the Loc-RIB, while for any
+    /// mixed set the reselect would reduce the key to the zebra
+    /// winner and could drop the originated path from the export set
+    /// (a `network` statement must keep advertising while another
+    /// protocol wins the forwarding slot — bgpd still advertises its
+    /// locally originated path when zebra prefers the other copy).
+    fn peer_paths_only_hold(&self, key: &RouteKey) -> bool {
+        self.adj_rib_in.contains_key(key)
+            && !self.static_routes.contains_key(key)
+            && !self.connected_routes.contains_key(key)
+            && !self.direct_rib.contains_key(key)
+            && !self.redistributed_bgp.contains_key(key)
+    }
+
+    /// True when a contribution other than `except` holds a candidate
+    /// for `key`: a peer path (Adj-RIB-In), a locally originated
+    /// route, a static, a connected, a protocol-direct route (OSPF /
+    /// Babel runtimes) or a redistribution copy.
+    ///
+    /// The static and connected installs call this after registering
+    /// their own contribution and use it to pick between the direct
+    /// install (a key with no other contributor keeps the historical
+    /// single-route `install_set`) and the merged decision process
+    /// ([`Self::reselect`]): a key another surface contributes to must
+    /// re-rank, because installing the single new route wholesale
+    /// would evict every other path for the key from the Loc-RIB
+    /// until the next event re-ranked it. The redistribution path
+    /// ([`Self::redistribute_route`]) and the protocol-runtime path
+    /// ([`Self::apply_runtime_delta`]) run the same check; the
+    /// origination installs rank through
+    /// [`Self::peer_paths_only_hold`] instead (their advertised path
+    /// must survive a losing distance, see there).
+    fn other_contribution_present(&self, key: &RouteKey, except: LocalContribution) -> bool {
+        self.adj_rib_in.contains_key(key)
+            || self.direct_rib.contains_key(key)
+            || self.redistributed_bgp.contains_key(key)
+            || match except {
+                LocalContribution::Static => {
+                    self.originated.contains_key(key) || self.connected_routes.contains_key(key)
+                }
+                LocalContribution::Connected => {
+                    self.originated.contains_key(key) || self.static_routes.contains_key(key)
+                }
+            }
     }
 
     /// Re-run the decision process for one prefix and propagate deltas.
@@ -4525,11 +4642,15 @@ impl DefaultRouter {
                 false
             };
         if sent {
-            self.mrai
-                .entry(session)
-                .or_default()
-                .last_sent
-                .insert(key.clone(), self.now_ms);
+            // RFC 4271 §9.2.1.1 paces *advertisements* only — the
+            // interval does not apply to withdrawals, so a withdrawal
+            // must not anchor `last_sent`: a withdraw followed by a
+            // re-announce inside the same window would otherwise wait
+            // a full interval past the withdrawal before the fresh
+            // advertisement could leave, even though the previous
+            // advertisement is already `interval_ms` old. The next
+            // advertisement is paced against the last UPDATE that
+            // carried one.
             let dest = RouteOrigin {
                 proto: 0,
                 peer: session,

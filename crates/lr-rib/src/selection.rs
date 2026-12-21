@@ -95,13 +95,17 @@ impl RouteSelector {
                 // The BGP layer: `BestPath::compare` is the pairwise
                 // form of the decision process `select_bgp` runs. A
                 // tie keeps the first-seen path, the same winner
-                // `min_by` would pick.
+                // `min_by` would pick — an `Equal` pair (two Add-Path
+                // paths from one peer whose every decision step
+                // matches) must not let the later-iterated path take
+                // the slot, or the winner depends on map iteration
+                // order and re-selects churn the Adj-RIB-Out.
                 bgp_best = Some(match bgp_best {
                     None => r,
                     Some(incumbent) => {
                         match lr_bgp::best_path::BestPath::compare(r, incumbent, &bgp_cfg) {
-                            core::cmp::Ordering::Greater => incumbent,
-                            _ => r,
+                            core::cmp::Ordering::Less => r,
+                            _ => incumbent,
                         }
                     }
                 });
@@ -184,12 +188,36 @@ mod tests {
 
     #[test]
     fn younger_age_wins_on_tie() {
+        // The age tiebreak lives in `RouteSelector::compare`, which
+        // ranks the non-BGP protocols' winners (and the zebra layer);
+        // the BGP layer runs `BestPath::compare`, whose decision
+        // steps have no age. Two same-metric OSPF candidates: the
+        // earlier arrival (smaller `age_ms` stamp) keeps the slot.
         let routes = [
-            route(Preference::new(20, 100), Protocol::Bgp, 100),
-            route(Preference::new(20, 100), Protocol::Bgp, 50),
+            route(Preference::new(110, 100), Protocol::Ospfv2, 100),
+            route(Preference::new(110, 100), Protocol::Ospfv2, 50),
         ];
         let best = RouteSelector::select(&routes).unwrap();
         assert_eq!(best.age_ms, 50);
+    }
+
+    #[test]
+    fn bgp_tie_keeps_the_first_seen_path() {
+        // Two BGP candidates whose every decision step ties (same
+        // peer, same attributes, no age inside `BestPath::compare`)
+        // are an `Ordering::Equal` pair. The winner must be the
+        // first-seen path — the same winner `select_bgp`'s `min_by`
+        // picks — not whichever path map iteration happened to visit
+        // later. A tie that flipped with iteration order made every
+        // re-select churn the Adj-RIB-Out for Add-Path peers.
+        let first = route(Preference::new(20, 100), Protocol::Bgp, 100);
+        let second = route(Preference::new(20, 100), Protocol::Bgp, 50);
+        let routes = [first.clone(), second];
+        assert_eq!(RouteSelector::select(&routes).unwrap().age_ms, first.age_ms);
+        assert_eq!(
+            RouteSelector::select_bgp(&routes).unwrap().age_ms,
+            first.age_ms
+        );
     }
 
     #[test]

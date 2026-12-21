@@ -1723,6 +1723,77 @@ fn originated_route_beats_learned_path_with_shorter_as_path() {
     );
 }
 
+/// The reverse of `originated_route_beats_learned_path_with_shorter_as_path`:
+/// the learned path is already in the Adj-RIB-In when the operator
+/// originates the same prefix. The origination used to install its
+/// single route wholesale, evicting the peer paths from the Loc-RIB set
+/// (invisible to `iter_paths`, the BMP export and the Add-Path
+/// runner-ups) until the next event re-ranked the key; the install now
+/// re-runs the merged decision process, so every contribution holds a
+/// rank slot and the originated copy wins the BGP layer.
+#[test]
+fn originating_over_a_learned_path_keeps_the_peer_contribution() {
+    let (mut a, a_session, mut b, b_session) = ebgp_pair();
+    // The Loc-RIB keeps `add_path_max_paths` ranked paths per key;
+    // the default 1 stores only the best, which would hide the
+    // preservation this test pins.
+    a.set_add_path_max_paths(6);
+    establish(&mut a, a_session, &mut b, b_session);
+    let prefix = Prefix::new_v4([198, 51, 100, 0], 24);
+
+    // The learned path lands first.
+    b.originate(prefix, Some(IpAddr::V4([192, 0, 2, 10])));
+    let advertisement = b.drain_output(b_session);
+    assert!(!advertisement.is_empty());
+    a.feed_input(a_session, &advertisement).unwrap();
+    let key = RouteKey::new(prefix, NlriFamily::IPV4_UNICAST);
+    assert_eq!(
+        a.loc_rib.paths(&key).len(),
+        1,
+        "the learned path is the key's only contribution"
+    );
+
+    // Originate on top of it.
+    a.originate(prefix, Some(IpAddr::V4([192, 0, 2, 1])));
+    let paths = a.loc_rib.paths(&key);
+    assert_eq!(
+        paths.len(),
+        2,
+        "the origination must rank alongside the learned path, not replace it: {paths:?}"
+    );
+    assert_eq!(
+        a.loc_rib.best(&key).unwrap().origin.proto,
+        2,
+        "the locally originated copy wins the BGP layer"
+    );
+
+    // The peer still sees the fresh advertisement (the originated
+    // path — split horizon keeps the learned copy away from its
+    // origin session).
+    let out = a.drain_output(a_session);
+    assert!(!out.is_empty(), "the origination is advertised");
+
+    // And the learned path still falls back when the origination is
+    // withdrawn — the Adj-RIB-In entry is intact.
+    let originated_key = a
+        .originated
+        .keys()
+        .find(|k| k.prefix == prefix)
+        .cloned()
+        .unwrap();
+    a.unoriginate(&originated_key);
+    assert_eq!(
+        a.loc_rib.paths(&key).len(),
+        1,
+        "the learned path is the only remaining contribution"
+    );
+    assert_eq!(
+        a.loc_rib.best(&key).unwrap().origin.proto,
+        0,
+        "withdrawing the origination falls back to the learned path"
+    );
+}
+
 #[test]
 fn originate_family_with_route_map_next_hop_v6_unaffected_by_route_map() {
     // The route-map's `set` actions do not touch the family; an IPv6
@@ -1891,6 +1962,70 @@ fn mrai_immediate_send_drops_the_stale_pending_set() {
     assert!(
         stale.is_empty(),
         "a stale pending set was re-sent after the fresh UPDATE"
+    );
+}
+
+/// RFC 4271 §9.2.1.1 paces advertisements only. A withdrawal used to
+/// anchor `last_sent` like an advertisement does, so a
+/// withdraw→re-announce flap near the interval boundary waited a full
+/// extra interval before the fresh UPDATE could leave — the withdrawal
+/// at t=95 pushed the re-announcement's due time from t=100 (one
+/// interval after the t=0 advertisement) to t=195. The re-announcement
+/// is paced against the last UPDATE that actually carried an
+/// advertisement.
+#[test]
+fn mrai_withdrawal_does_not_delay_the_reannouncement() {
+    let mut a = DefaultRouter::new();
+    let mut b = DefaultRouter::new();
+    let a_session = a
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]))
+                .with_mrai_ms(100),
+        )
+        .unwrap();
+    let b_session = b
+        .add_session(SessionConfig::bgp(
+            Asn(64513),
+            Asn(64512),
+            RouterId::from_v4([10, 0, 0, 2]),
+        ))
+        .unwrap();
+    a.start_session(a_session).unwrap();
+    b.start_session(b_session).unwrap();
+    let a_open = a.drain_output(a_session);
+    let b_open = b.drain_output(b_session);
+    a.feed_input(a_session, &b_open).unwrap();
+    b.feed_input(b_session, &a_open).unwrap();
+    let a_keepalive = a.drain_output(a_session);
+    let b_keepalive = b.drain_output(b_session);
+    a.feed_input(a_session, &b_keepalive).unwrap();
+    b.feed_input(b_session, &a_keepalive).unwrap();
+
+    let prefix = Prefix::new_v4([203, 0, 113, 0], 24);
+    // t=0: the first advertisement transmits immediately and anchors
+    // the interval (the next advertisement is due at t=100).
+    a.tick(Instant(0));
+    let key = a.originate(prefix, Some(IpAddr::V4([192, 0, 2, 1])));
+    let advertisement = a.drain_output(a_session);
+    assert!(!advertisement.is_empty());
+    b.feed_input(b_session, &advertisement).unwrap();
+
+    // t=95: the withdrawal bypasses MRAI and leaves at once.
+    a.tick(Instant(95));
+    a.unoriginate(&key);
+    let withdrawal = a.drain_output(a_session);
+    assert!(!withdrawal.is_empty(), "withdrawals bypass MRAI");
+    b.feed_input(b_session, &withdrawal).unwrap();
+
+    // t=100: one full interval after the *advertisement*. The
+    // re-announcement is due now — a withdrawal anchoring `last_sent`
+    // would instead queue it until t=195.
+    a.tick(Instant(100));
+    a.originate(prefix, Some(IpAddr::V4([192, 0, 2, 2])));
+    let replacement = a.drain_output(a_session);
+    assert!(
+        !replacement.is_empty(),
+        "the re-announcement is paced against the last advertisement, not the withdrawal"
     );
 }
 
@@ -8157,6 +8292,38 @@ fn connected_wins_over_static_same_prefix() {
         "connected (admin distance 0) wins over static (admin distance 1)"
     );
     assert_eq!(best.preference, Preference::new(0, 0));
+}
+
+/// The reverse install order of `connected_wins_over_static_same_prefix`:
+/// the connected route is already in the Loc-RIB when the static for
+/// the same prefix arrives. The static install used to replace the
+/// whole set for the key with its single route, so the connected route
+/// (admin distance 0, the FIB row the kernel already holds) vanished
+/// from the Loc-RIB — the order of two installs decided the best path,
+/// not the distance table. The install now re-ranks through the merged
+/// decision process and the connected route keeps the slot.
+#[test]
+fn static_install_over_a_connected_route_keeps_the_connected_best() {
+    let mut r = router_for_connected_tests();
+    let prefix = Prefix::new_v4([10, 0, 0, 0], 24);
+    let family = NlriFamily::IPV4_UNICAST;
+
+    r.install_connected(prefix, family, Some(IpAddr::V4([10, 0, 0, 1])), 0, 1);
+    r.install_static(prefix, family, None, 0, None);
+
+    let best = r
+        .rib_snapshot()
+        .into_iter()
+        .find(|rt| rt.key.prefix == prefix)
+        .unwrap();
+    assert_eq!(
+        best.protocol,
+        Protocol::Connected,
+        "the connected route (admin distance 0) keeps the Loc-RIB slot over the later static"
+    );
+    // Both contributions stay registered for their own removal paths.
+    assert_eq!(r.static_routes().len(), 1);
+    assert_eq!(r.connected_routes().len(), 1);
 }
 
 /// Uninstalling a connected route removes it from the connected map
