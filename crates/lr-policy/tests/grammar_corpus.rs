@@ -275,6 +275,26 @@ fn s3_2_builtin_function_names_compile() {
     }
 }
 
+/// §3.4 — a bare prefix-set item covers the prefix and every
+/// more-specific; `{len,len}` pins the exact length (the divergence
+/// from BIRD's own plain item, which is exact).
+#[test]
+fn s3_4_prefix_set_item_bounds() {
+    let covering = "if net ~ [ 10.0.0.0/8 ] then accept; reject;";
+    compile("s3_4_covering", covering).expect("must compile");
+
+    let exact = "if net ~ [ 10.0.0.0/8{8,8} ] then accept; reject;";
+    compile("s3_4_exact", exact).expect("must compile");
+}
+
+/// §3.4 — a bare prefix on the RHS (no set literal) is a plain
+/// net-in-net test in both languages.
+#[test]
+fn s3_4_bare_prefix_rhs() {
+    let body = "if net ~ 10.0.0.0/8 then accept; reject;";
+    compile("s3_4_bare", body).expect("must compile");
+}
+
 /// §3.2 — `defined()` and `exists()` accept exactly one argument;
 /// zero or two is a parse error.
 #[test]

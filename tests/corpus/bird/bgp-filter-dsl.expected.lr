@@ -11,6 +11,6 @@ peer upstream {
     peer_as 64513;
     import_filter import_upstream;
 }
-filter import_upstream {if net ~ [ 10.0.0.0/8{8,32}, 192.0.2.0/24 ] then accept;
+filter import_upstream {if net ~ [ 10.0.0.0/8{8,32}, 192.0.2.0/24{24,24} ] then accept;
 bgp.local_pref = 200;
 accept;}

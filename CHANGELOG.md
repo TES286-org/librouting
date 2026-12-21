@@ -17,6 +17,47 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the ingress UPDATE path gates on the negotiated family
+(issue #101)
+
+The egress side has always refused to advertise a family the session
+does not carry (`update_family_active` in `advertise.rs`: enabled in
+`mp_families` AND advertised by the peer's OPEN). Ingress consulted
+no such gate — any decodable MP_REACH_NLRI route installed into the
+RIB, so a peer that never negotiated IPv6 could inject IPv6 routes,
+where RFC 4760 §8 requires both speakers to advertise the capability.
+`update_family_active` is now the one gate both directions consult
+(it moved to `BgpPeer` and is public). A plain or labelled MP_REACH
+for an uncarried family skips its routes (a skip, not a
+treat-as-withdraw: no route of an inactive family can have been
+installed on the session) and logs the family, the way FRR ignores
+an update for an unconfigured AFI/SAFI with a log. ROUTE-REFRESH for
+an uncarried family is ignored per RFC 2918 §4 — the <AFI, SAFI>
+"should be one of the <AFI, SAFI> that the peer has advertised" —
+so the router is not asked to re-advertise an Adj-RIB-Out the egress
+gate refuses anyway. An MP_REACH for a family the codec does not
+model now logs the AFI/SAFI instead of vanishing silently.
+
+### Fixed — BIRD prefix-set items keep their exact-length meaning
+(issue #101)
+
+BIRD's plain prefix-set item is an exact-length match
+(`filter/config.Y`, `fprefix`: `lo = hi = pxlen`); lr's own plain
+item covers the prefix and every more-specific (a deliberate DSL
+design, `filter_dsl_grammar.md` §3.4). The BIRD filter translator
+passed set items through verbatim, so a ported `if net ~ [
+10.0.0.0/8 ] then accept;` silently became permit-all for the whole
+10/8 space where BIRD accepted one /8 — the deny direction was
+equally over-broad. The translator now pins a plain BIRD item to
+`{len,len}`, maps BIRD's covering `P/L+` to lr's plain item, and
+reports BIRD's super-prefix `P/L-` (the prefixes that cover the
+item) as unfaithful — lr's prefix-set lower bound never drops below
+the item's own length, so the form has no lr spelling. The rewrite
+runs on the emitted text, so a `define` whose value is a prefix set
+is pinned the same way. `filter_dsl_grammar.md` §3.4 and COMPAT.md
+document the item semantics on both sides, and the `PrefixSet` AST
+doc comment no longer claims a bare item is an exact match.
+
 ### Fixed — a cross-protocol Loc-RIB tie keeps the first-seen path
 (issue #101)
 

@@ -479,6 +479,26 @@ The AS-path row is a flat membership test, not BIRD's AS-path regex: there is no
 `!~` is the negation of `~` for every overload. Both share precedence level 4
 (see §4).
 
+The `prefix` row is where lr's own semantics depart from BIRD's — a divergence
+to know before porting a filter by hand:
+
+- A bare item covers the prefix and every more-specific: `net ~ [ 10.0.0.0/8 ]`
+  matches any prefix inside 10/8, down to the /32. BIRD's plain item is an
+  exact-length match (`filter/config.Y`, `fprefix`: `lo = hi = pxlen`); BIRD
+  spells the covering form `10.0.0.0/8+`.
+- Pin the length for an exact match: `net ~ [ 10.0.0.0/8{8,8} ]` accepts only
+  the /8 itself, and `{16,24}` bounds the length range the way BIRD's
+  `10.0.0.0/8{16,24}` does.
+- A bare prefix on the RHS (no set literal) is a plain net-in-net test in both
+  languages: `net ~ 10.0.0.0/8` covers the more-specifics in BIRD
+  (`net_in_netX`) and in lr.
+
+The BIRD translator (`crates/lr-cli/src/translate_bird_filter.rs`) pins a
+translated plain BIRD item to `{len,len}` and drops the `+` from a covering
+item, so a converted filter keeps the behaviour it had on BIRD. BIRD's
+super-prefix form `P/L-` has no lr equivalent; the translator reports it as
+unfaithful.
+
 ### 3.5 Truthiness
 
 `if` and `&&`/`||` apply the following truthiness rules:
