@@ -131,7 +131,7 @@ target/release/lrctl --socket /tmp/lr-first/b.sock routes show 203.0.113.0/24
 total 2
   proto=bgp routes=1
   proto=direct routes=1
-203.0.113.0/24 via 192.0.2.1 proto=Bgp metric=1 path-id=0
+203.0.113.0/24 via 192.0.2.1 proto=Bgp metric=1 path-id=0 as-path=64513 origin=igp
 ```
 
 The `proto=direct` line is the daemon's connected-route enumeration

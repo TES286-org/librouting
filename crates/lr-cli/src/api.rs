@@ -980,7 +980,11 @@ mod imp {
                     // Labelled routes (RFC 8277 BGP-LU, RFC 8665 OSPF
                     // prefix-SIDs) append `label=<top>` — the MPLS
                     // label the kernel mirror installs, what `show
-                    // mpls table` on FRR would print.
+                    // mpls table` on FRR would print. BGP rows carry
+                    // their live path attributes (the
+                    // `show route` tail: as-path, origin, local-pref,
+                    // med, communities) so an operator can read what a
+                    // peer advertised without an offline MRT dump.
                     // The dump reads through the shared Loc-RIB handle
                     // (per-family shard locks) — an API
                     // client dumping routes never waits behind the
@@ -988,7 +992,7 @@ mod imp {
                     for route in deps.rib.iter_paths() {
                         let _ = writeln!(
                             out,
-                            "{} via {} proto={:?} metric={} path-id={}{}",
+                            "{} via {} proto={:?} metric={} path-id={}{}{}",
                             route.key.prefix,
                             route
                                 .next_hop
@@ -1000,7 +1004,8 @@ mod imp {
                             match route_label(&route) {
                                 Some(label) => format!(" label={label}"),
                                 None => String::new(),
-                            }
+                            },
+                            crate::show::route_attr_tail(&route)
                         );
                     }
                 }

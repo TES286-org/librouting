@@ -1085,6 +1085,7 @@ fn render_routes_count_from(block: &RoutesCountBlock, color: bool) -> String {
 }
 
 /// Fields of one path in the daemon's line-oriented route dump.
+#[derive(Debug)]
 pub(super) struct RouteRow<'a> {
     pub(super) prefix: &'a str,
     pub(super) next_hop: &'a str,
@@ -1092,6 +1093,12 @@ pub(super) struct RouteRow<'a> {
     pub(super) metric: &'a str,
     pub(super) path_id: &'a str,
     pub(super) label: Option<&'a str>,
+    /// The trailing `key=value` tokens the daemon appends for BGP
+    /// rows (as-path, origin, local-pref, med, communities,
+    /// large-communities) — every value a single token, so each
+    /// field splits on whitespace without breaking the tail apart.
+    /// Empty for rows without attributes (OSPF, Babel, static).
+    pub(super) attrs: Vec<&'a str>,
 }
 
 impl<'a> RouteRow<'a> {
@@ -1101,13 +1108,34 @@ impl<'a> RouteRow<'a> {
         if fields.next()? != "via" {
             return None;
         }
+        let next_hop = fields.next()?;
+        let proto = fields.next()?.strip_prefix("proto=")?;
+        let metric = fields.next()?.strip_prefix("metric=")?;
+        let path_id = fields.next()?.strip_prefix("path-id=")?;
+        // The token after path-id is either `label=<n>` (a labelled
+        // route) or the first tail token (an attribute field on an
+        // unlabelled row) — or nothing on a bare row.
+        let after_path_id: Option<&'a str> = fields.next();
+        let label = match after_path_id {
+            Some(f) => f.strip_prefix("label="),
+            None => None,
+        };
+        let mut attrs: Vec<&'a str> = Vec::new();
+        if label.is_none() {
+            // The token failed the label strip: it opens the tail.
+            if let Some(first) = after_path_id {
+                attrs.push(first);
+            }
+        }
+        attrs.extend(fields);
         Some(Self {
             prefix,
-            next_hop: fields.next()?,
-            proto: fields.next()?.strip_prefix("proto=")?,
-            metric: fields.next()?.strip_prefix("metric=")?,
-            path_id: fields.next()?.strip_prefix("path-id=")?,
-            label: fields.next().and_then(|field| field.strip_prefix("label=")),
+            next_hop,
+            proto,
+            metric,
+            path_id,
+            label,
+            attrs,
         })
     }
 }
@@ -1170,6 +1198,7 @@ fn render_routes_table(body: &str, color: bool) -> String {
     let mut metric_w = "METRIC".len();
     let mut path_id_w = "PATH-ID".len();
     let mut has_label = false;
+    let mut has_attrs = false;
     for row in &rows {
         prefix_w = prefix_w.max(row.prefix.len());
         next_hop_w = next_hop_w.max(row.next_hop.len());
@@ -1177,6 +1206,7 @@ fn render_routes_table(body: &str, color: bool) -> String {
         metric_w = metric_w.max(row.metric.len());
         path_id_w = path_id_w.max(row.path_id.len());
         has_label |= row.label.is_some();
+        has_attrs |= !row.attrs.is_empty();
     }
 
     let mut out = String::with_capacity(rows.len() * 96);
@@ -1197,6 +1227,9 @@ fn render_routes_table(body: &str, color: bool) -> String {
             paint(color, ansi::DIM, "LABEL"),
             width = path_id_w + 2 - "PATH-ID".len()
         );
+    }
+    if has_attrs {
+        let _ = write!(out, "  {}", paint(color, ansi::DIM, "ATTRS"));
     }
     out.push('\n');
 
@@ -1225,6 +1258,12 @@ fn render_routes_table(body: &str, color: bool) -> String {
                 "",
                 width = path_id_w + 2 - row.path_id.len()
             );
+        }
+        if !row.attrs.is_empty() {
+            // The path-attribute tail joins the row after LABEL (or
+            // PATH-ID on unlabelled rows): one visual column, the
+            // same `key=value` spelling the plain view carries.
+            let _ = write!(out, "  {}", paint(color, ansi::WHITE, &row.attrs.join(" ")));
         }
         out.push('\n');
     }
@@ -1618,6 +1657,35 @@ mod tests {
         assert!(out.contains("203.0.113.0/24"), "out: {out}");
         assert!(out.contains("192.0.2.1"), "out: {out}");
         assert!(out.contains("Bgp"), "out: {out}");
+    }
+
+    /// A row carrying the BGP path-attribute tail renders it as the
+    /// ATTRS column (the tail is one token per field, so the row's
+    /// column layout survives), and a row without a tail stays
+    /// untouched — no empty column on a tail-less dump.
+    #[test]
+    fn routes_pretty_renders_the_attribute_tail() {
+        let with_tail = "203.0.113.0/24 via 192.0.2.1 proto=Bgp metric=0 path-id=0 \
+                          as-path=64512,65001,{65002,65003} origin=igp local-pref=100 \
+                          med=10 communities=65000:1,no-export large-communities=65000:1:2\n";
+        let out = render_routes(with_tail, false);
+        assert!(out.contains("ATTRS"), "out: {out}");
+        assert!(
+            out.contains("as-path=64512,65001,{65002,65003}"),
+            "out: {out}"
+        );
+        assert!(out.contains("local-pref=100"), "out: {out}");
+        assert!(out.contains("communities=65000:1,no-export"), "out: {out}");
+
+        let labelled = "198.51.100.0/24 via 192.0.2.2 proto=Bgp metric=0 path-id=0 label=16000 as-path=64513 origin=egp\n";
+        let (rows, skipped) = parse_route_rows(labelled);
+        assert_eq!(skipped, 0, "the labelled row parses: {rows:?}");
+        assert_eq!(rows[0].label, Some("16000"));
+        assert_eq!(rows[0].attrs, ["as-path=64513", "origin=egp"]);
+
+        let bare = "203.0.113.0/24 via 192.0.2.1 proto=Ospfv2 metric=20 path-id=0\n";
+        let out_bare = render_routes(bare, false);
+        assert!(!out_bare.contains("ATTRS"), "out: {out_bare}");
     }
 
     /// A dump whose lines drift from the row format is not silently

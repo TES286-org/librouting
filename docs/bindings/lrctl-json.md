@@ -154,6 +154,13 @@ matches exactly. An empty result returns `[]` with exit code 0.
 `protocol` uses the daemon's spelling. `metric` and `path_id` are
 numbers. `next_hop` is `null` when the route has no next hop. `label`
 holds the numeric top MPLS label when present and `null` otherwise.
+A BGP row that carries the well-known path attributes appends one
+field per attribute — `as_path` (the comma-joined AS list, a set
+braced), `origin` (`igp`, `egp` or `incomplete`), `local_pref`, `med`,
+`communities` and `large_communities` (comma-joined lists, the
+well-known names spelled `no-export` and friends) — each a string or
+number and absent when the route does not carry the attribute; rows
+from OSPF, Babel and static carry none of them.
 
 ```json
 [
@@ -163,7 +170,13 @@ holds the numeric top MPLS label when present and `null` otherwise.
     "protocol": "Bgp",
     "metric": 0,
     "path_id": 0,
-    "label": null
+    "label": null,
+    "as_path": "64512,65001,{65002,65003}",
+    "origin": "igp",
+    "local_pref": 100,
+    "med": 10,
+    "communities": "65000:1,no-export",
+    "large_communities": "65000:1:2"
   }
 ]
 ```

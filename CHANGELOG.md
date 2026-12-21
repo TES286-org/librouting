@@ -17,6 +17,22 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Added — live path attributes on the `routes` and `show route`
+lines (issue #101)
+
+The status surface printed no path attributes anywhere: an operator
+could not read what a peer actually advertised — or why a candidate
+lost the election — short of an offline MRT dump. A BGP row that
+carries the well-known attributes now appends them to both the
+runtime API `routes` line and the `show route` line:
+`as-path=` (the comma-joined AS list, a set braced), `origin=`,
+`local-pref=`, `med=`, `communities=` and `large-communities=`
+(comma-joined), each present only when the route carries it. The
+`lrctl` table gains an ATTRS column under the pretty view, and the
+JSON form carries one field per attribute (`as_path`, `local_pref`,
+`med`, `communities`, `large_communities`); rows from OSPF, Babel
+and static carry none of them.
+
 ### Fixed — every netlink read waits under a timeout (issue #101)
 
 The ACK-style netlink paths (`RtNetlink::sendmsg_and_recv` and its
