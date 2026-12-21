@@ -470,3 +470,79 @@ fn policy_name_references_fail_the_check() {
     assert!(stdout.contains("OK (dialect lr)"), "stdout: {stdout}");
     let _ = std::fs::remove_file(&path);
 }
+
+/// The filter bodies the daemon compiles at boot and at reload
+/// (`daemon_policy::build_filters`): a body that does not parse used
+/// to pass the check — the check only resolved names — and kill the
+/// daemon at startup with a positioned diagnostic the operator never
+/// saw at editing time.
+#[test]
+fn filter_body_compile_error_fails_the_check() {
+    // A filter body with a syntax error: the route-field assignment
+    // has no right-hand side.
+    let path = fixture(
+        "filter-body",
+        "bgp {\n\
+         local_as 64512;\n\
+         peer_as 64513;\n\
+         router_id \"10.0.0.1\";\n\
+         }\n\
+         filter in {\n\
+         bgp.local_pref = ;\n\
+         accept;\n\
+         }\n",
+    );
+    let (code, stdout, stderr) = check(&["config", "check", path.to_str().unwrap()]);
+    assert_eq!(code, 1, "stdout: {stdout}");
+    assert!(
+        stderr.contains("filter 'in'"),
+        "the diagnostic names the filter: {stderr}"
+    );
+    assert!(!stdout.contains("OK"), "no success report: {stdout}");
+    let _ = std::fs::remove_file(&path);
+
+    // The same shape compiles: the check stays green for a body the
+    // daemon would accept.
+    let path = fixture(
+        "filter-body-good",
+        "bgp {\n\
+         local_as 64512;\n\
+         peer_as 64513;\n\
+         router_id \"10.0.0.1\";\n\
+         }\n\
+         filter in {\n\
+         bgp.local_pref = 200;\n\
+         accept;\n\
+         }\n",
+    );
+    let (code, stdout, stderr) = check(&["config", "check", path.to_str().unwrap()]);
+    assert_eq!(code, 0, "stderr: {stderr}");
+    assert!(stdout.contains("OK (dialect lr)"), "stdout: {stdout}");
+    let _ = std::fs::remove_file(&path);
+}
+
+/// The list bodies the daemon compiles into the policy set
+/// (`daemon_policy::build_policy_set`): an `as-path-list` pattern the
+/// matcher rejects fails the check here instead of at boot. The
+/// name-resolution half is covered above; this is the value half.
+#[test]
+fn route_map_list_body_error_fails_the_check() {
+    let path = fixture(
+        "as-path-body",
+        "bgp {\n\
+         local_as 64512;\n\
+         peer_as 64513;\n\
+         router_id \"10.0.0.1\";\n\
+         }\n\
+         as-path-list bad {\n\
+         pattern \"_6451[\";\n\
+         }\n",
+    );
+    let (code, _stdout, stderr) = check(&["config", "check", path.to_str().unwrap()]);
+    assert_eq!(code, 1);
+    assert!(
+        stderr.contains("as-path-list 'bad'"),
+        "the diagnostic names the list: {stderr}"
+    );
+    let _ = std::fs::remove_file(&path);
+}

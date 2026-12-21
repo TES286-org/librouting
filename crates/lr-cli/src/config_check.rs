@@ -5,12 +5,18 @@
 //! conventions and exit codes.
 //!
 //! The checker loads through [`crate::daemon_config::load_config_file`]
-//! — the same entry point startup and reload use — and then runs
-//! [`DaemonConfig::finalize`], so "check passes" is exactly "a daemon
-//! would accept this file": template inheritance, cross-section name
-//! references (route-map → prefix-list, peer → filter), RPKI intervals
-//! and every other `finalize` invariant are exercised here at
-//! config-editing time instead of at boot.
+//! — the same entry point startup and reload use — then runs
+//! [`DaemonConfig::finalize`] and compiles the policy plane through
+//! [`crate::daemon_policy::build_policy_set`] and
+//! [`crate::daemon_policy::build_filters`], so "check passes" is
+//! exactly "a daemon would accept this file": template inheritance,
+//! cross-section name references (route-map → prefix-list, peer →
+//! filter), RPKI intervals, the route-map list bodies and every other
+//! `finalize` invariant are exercised here at config-editing time
+//! instead of at boot — and so is the compilation of each `[[filter]]`
+//! and `[[filter_function]]` body, which the daemon performs at boot
+//! and at reload. A filter that does not compile fails the check with
+//! the same positioned diagnostic the daemon would print.
 //!
 //! This also pins the IR-equality property the DSL migration relies
 //! on: whatever frontend produced the file (the TOML subset today, the
@@ -91,6 +97,22 @@ fn config_check_cmd(args: &[String]) -> ExitCode {
     // the cross-section references and validates every section's
     // invariants. A failure here would fail the daemon at boot.
     if let Err(e) = cfg.finalize() {
+        eprintln!("config check: {path}: {e}");
+        return ExitCode::from(1);
+    }
+    // Compile the policy plane exactly like startup and the reload
+    // pre-check do (`daemon_peer_reload` runs the same pair before
+    // applying any unit): the route-map half (list bodies, regex
+    // patterns, per-entry validation) and the filter half (every
+    // `[[filter]]` body, with the shared `[[filter_function]]`
+    // preamble in front of it). A body that does not compile fails
+    // the check here — with the same sentence the daemon's wiring
+    // reports — instead of passing the check and stopping the boot.
+    if let Err(e) = crate::daemon_policy::build_policy_set(&cfg) {
+        eprintln!("config check: {path}: {e}");
+        return ExitCode::from(1);
+    }
+    if let Err(e) = crate::daemon_policy::build_filters(&cfg) {
         eprintln!("config check: {path}: {e}");
         return ExitCode::from(1);
     }

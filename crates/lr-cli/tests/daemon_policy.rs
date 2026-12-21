@@ -591,6 +591,79 @@ peer_as 64513;
     let _ = a;
 }
 
+/// A `[[bgp.network_route_map]]` whose entries match nothing also
+/// suppresses origination: FRR route-maps end in an implicit deny, so
+/// `route_map_apply` returns `RMAP_DENYMATCH` for a no-match
+/// evaluation, and `bgp_static_update` withdraws the route. The peer
+/// never installs it, exactly like the explicit-deny case above.
+#[test]
+fn network_route_map_fallthrough_suppresses_origination() {
+    let port_a = free_port();
+    let port_b = free_port();
+    let cfg_a = std::env::temp_dir().join(format!("lr-nrm-f-{}.lr", std::process::id()));
+    std::fs::write(
+        &cfg_a,
+        format!(
+            r#"bgp {{
+local_as 64512;
+router_id "10.0.0.1";
+listen_addr "127.0.0.1:{port_a}";
+local_address "192.0.2.1";
+networks ["203.0.113.0/24"];
+ebgp_policy "accept-all";
+}}
+prefix-list "elsewhere" {{
+prefix "198.51.100.0/24";
+}}
+route-map "skip" {{
+entry 10;
+match_prefix "elsewhere";
+permit true;
+}}
+bgp.network_route_map {{
+prefix "203.0.113.0/24";
+route_map "skip";
+}}
+peer {{
+remote "127.0.0.1:{port_b}";
+peer_as 64513;
+}}"#,
+        ),
+    )
+    .unwrap();
+
+    let a = Daemon::spawn(&["--config", cfg_a.to_str().unwrap()], "nrm-f-a");
+    let b = Daemon::spawn(
+        &[
+            "--local-as",
+            "64513",
+            "--peer-as",
+            "64512",
+            "--router-id",
+            "10.0.0.2",
+            "--listen",
+            &format!("127.0.0.1:{port_b}"),
+            "--local-address",
+            "192.0.2.2",
+            "--ebgp-policy",
+            "accept-all",
+        ],
+        "nrm-f-b",
+    );
+
+    wait_log_all(
+        &a.log,
+        &["network 203.0.113.0/24 suppressed by route-map skip (deny verdict)"],
+    );
+    let b_quiet = wait_quiet(&b.log);
+    assert!(
+        !b_quiet.contains("route installed 203.0.113.0/24"),
+        "the implicit deny must suppress origination so the peer never installs the route; log: {b_quiet}"
+    );
+    std::fs::remove_file(&cfg_a).ok();
+    let _ = a;
+}
+
 /// A `[[bgp.network_route_map]]` that names an unknown route-map
 /// fails closed at startup (the finalize step rejects the config).
 /// The daemon's stderr carries the diagnostic the operator needs.
