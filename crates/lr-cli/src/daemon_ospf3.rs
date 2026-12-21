@@ -107,7 +107,7 @@ use lr_ospf::lsa::v3::{
     originate_v3_intra_area_prefix_lsa, originate_v3_link_lsa, originate_v3_network_lsa,
     originate_v3_router_lsa, V3LinkLsaBody, V3Prefix, V3RouterLsaBody, LINK_TYPE_POINTTOPOINT,
     LINK_TYPE_TRANSIT, LS_TYPE_INTRA_PREFIX, LS_TYPE_LINK, LS_TYPE_NETWORK, LS_TYPE_ROUTER,
-    ROUTER_BIT_B, ROUTER_BIT_E, ROUTER_BIT_V6,
+    ROUTER_BIT_B, ROUTER_BIT_E,
 };
 use lr_ospf::lsa::Lsa;
 use lr_ospf::lsa::{
@@ -2376,19 +2376,13 @@ impl Ospf3Daemon {
                     let originated = if self.extended_lsas {
                         originate_v3_e_router_lsa(
                             rid,
-                            ROUTER_BIT_V6,
+                            0,
                             OSPF_V3_OPTIONS_DEFAULT,
                             Vec::new(),
                             Some(seq),
                         )
                     } else {
-                        originate_v3_router_lsa(
-                            rid,
-                            ROUTER_BIT_V6,
-                            OSPF_V3_OPTIONS_DEFAULT,
-                            &[],
-                            Some(seq),
-                        )
+                        originate_v3_router_lsa(rid, 0, OSPF_V3_OPTIONS_DEFAULT, &[], Some(seq))
                     };
                     if let Some(mut lsa) = originated {
                         lsa.header.ls_age = lr_ospf::lsdb::MAX_AGE_SECS;
@@ -2455,7 +2449,7 @@ impl Ospf3Daemon {
                 if let Some(seq) = e_seq {
                     if let Some(mut lsa) = originate_v3_e_router_lsa(
                         rid,
-                        ROUTER_BIT_V6,
+                        0,
                         OSPF_V3_OPTIONS_DEFAULT,
                         Vec::new(),
                         Some(seq),
@@ -4168,17 +4162,22 @@ impl Ospf3Daemon {
                 }
             }
         }
-        // RFC 5340 §4.8: a router is V6-capable; E (ASBR) follows the
-        // actual redistribution state — FRR `ospf6_router_lsa_originate`
-        // sets it from IS_OSPF_ASBR, BIRD from `p->asbr`. Claiming it
-        // unconditionally makes peers track a phantom ASBR; omitting it
-        // while originating 0x4005s hides every external route (the
-        // v2 wire form of this bug was caught by
-        // tests/interop/redistribute_bird.sh). B (ABR) rides the same
-        // word: more than one attached v3 area. Regular areas only in
-        // slice 1 — the finalizer rejects stub/NSSA v3 areas via the
-        // v2 policy path.
-        let mut bits = ROUTER_BIT_V6;
+        // RFC 5340 §A.4.3: the router-type byte carries B/E/V/Nt —
+        // there is no V6 bit in it. The IPv6 capability rides the
+        // 24-bit Options word (`OSPF_V3_OPTIONS_DEFAULT`: V6|R|E), and
+        // both E (ASBR) and B (ABR) follow the actual router state —
+        // FRR `ospf6_router_lsa_originate` sets E from IS_OSPF_ASBR,
+        // BIRD from `p->asbr`. Claiming E unconditionally makes peers
+        // track a phantom ASBR; omitting it while originating 0x4005s
+        // hides every external route (the v2 wire form of this bug was
+        // caught by tests/interop/redistribute_bird.sh). B rides the
+        // same word: more than one attached v3 area. Regular areas
+        // only in slice 1 — the finalizer rejects stub/NSSA v3 areas
+        // via the v2 policy path. A plain router sets no type bits at
+        // all (an earlier revision set the V bit here believing it was
+        // the V6 capability — the value peers read as a virtual-link
+        // endpoint, marking the area transit-capable).
+        let mut bits = 0u8;
         if router.ospf_is_asbr() {
             bits |= ROUTER_BIT_E;
         }

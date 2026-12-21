@@ -768,7 +768,7 @@ use crate::lsa::{
     V3RouterLsaBody, LINK_TYPE_POINTTOPOINT, LINK_TYPE_TRANSIT, LINK_TYPE_VIRTUAL,
     LS_TYPE_E_INTER_PREFIX, LS_TYPE_E_INTRA_PREFIX, LS_TYPE_E_LINK, LS_TYPE_E_NETWORK,
     LS_TYPE_E_ROUTER, LS_TYPE_INTER_PREFIX, LS_TYPE_INTRA_PREFIX, LS_TYPE_LINK, LS_TYPE_NETWORK,
-    LS_TYPE_ROUTER, PREFIX_OPT_NU,
+    LS_TYPE_ROUTER, OSPF_V3_OPT_R, OSPF_V3_OPT_V6, PREFIX_OPT_NU,
 };
 
 /// One vertex in the v3 SPF tree. Unlike v2, the Network vertex needs
@@ -1174,6 +1174,38 @@ impl V3Topology {
             })
             .unwrap_or(false)
     }
+
+    /// RFC 5340 §4.8.1: a Router-LSA whose Options word carries no
+    /// V6-bit excludes the router from the IPv6 routing calculation
+    /// (§A.2 "If this bit is clear, the router/link should be excluded
+    /// from IPv6 routing calculations") — every transit link into it
+    /// is ignored. Erratum 2078 narrows the step-2b gate to the
+    /// V6-bit alone; the R-bit is handled where the router's own
+    /// links are examined. A router with no merged Router-LSA fails
+    /// the back-link gates instead, so it reports `true` here and
+    /// those gates drop it.
+    fn router_v6_capable(&self, rid: u32) -> bool {
+        self.router_lsas
+            .get(&rid)
+            .map(|b| b.options & OSPF_V3_OPT_V6 != 0)
+            .unwrap_or(true)
+    }
+
+    /// RFC 5340 §4.8.1 (erratum 2078): a router *other than the root*
+    /// whose Options word carries no R-bit keeps its place on the
+    /// tree as a destination, but its links are ignored — it
+    /// "can participate in OSPF topology distribution without being
+    /// used to forward transit traffic" (§2.5). The root is exempt:
+    /// the local router's own R-bit never gates the calculation it
+    /// originates.
+    fn router_forwarding_capable(&self, rid: u32, root: u32) -> bool {
+        rid == root
+            || self
+                .router_lsas
+                .get(&rid)
+                .map(|b| b.options & OSPF_V3_OPT_R != 0)
+                .unwrap_or(false)
+    }
 }
 
 /// Run the OSPFv3 intra-area shortest-path calculation (RFC 5340 §4.8)
@@ -1324,10 +1356,25 @@ fn run_spf_v3_mode_with_srv6(
                 let Some(body) = topo.router_lsas.get(&rid) else {
                     continue;
                 };
+                // RFC 5340 §4.8.1 (erratum 2078): a router other than
+                // the root whose R-bit is clear stays on the tree as a
+                // destination — the vertex and its distance were
+                // already recorded — but its links are not examined,
+                // so no traffic transits through it. BIRD's
+                // `spfa_process_rt` gates at the same place ("skip
+                // links from non-routing nodes"); FRR pops the vertex,
+                // installs it and skips its links
+                // (`ospf6_router_is_stub_router`).
+                if !topo.router_forwarding_capable(rid, root) {
+                    continue;
+                }
                 for link in &body.links {
                     match link.link_type {
                         x if x == LINK_TYPE_POINTTOPOINT || x == LINK_TYPE_VIRTUAL => {
                             let target = V3VertexId::Router(link.neighbor_router_id);
+                            if !topo.router_v6_capable(link.neighbor_router_id) {
+                                continue;
+                            }
                             if !topo.has_backlink(link.neighbor_router_id, rid) {
                                 continue;
                             }
@@ -1413,6 +1460,13 @@ fn run_spf_v3_mode_with_srv6(
                     // router) must not enter the tree through this
                     // edge.
                     let target = V3VertexId::Router(r);
+                    // RFC 5340 §4.8.1: a Router-LSA without the V6-bit
+                    // is excluded from the IPv6 calculation — the same
+                    // candidate gate the p2p arm applies (erratum 2078
+                    // keeps it on the link, not on the pop).
+                    if !topo.router_v6_capable(r) {
+                        continue;
+                    }
                     let Some(backlink) = topo.interface_on_network(r, dr_rid, dr_ifid) else {
                         continue;
                     };

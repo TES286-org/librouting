@@ -22,7 +22,7 @@ fn prefix64(addr_hi: u16) -> V3Prefix {
 #[test]
 fn router_lsa_body_wire_shape() {
     let body = V3RouterLsaBody {
-        bits: ROUTER_BIT_B | ROUTER_BIT_E | ROUTER_BIT_V6,
+        bits: ROUTER_BIT_B | ROUTER_BIT_E | ROUTER_BIT_V,
         options: 0x13,
         links: vec![V3RouterLink {
             link_type: LINK_TYPE_POINTTOPOINT,
@@ -149,14 +149,8 @@ fn originate_v3_router_lsa_shape() {
         neighbor_interface_id: 3,
         neighbor_router_id: 0x0a00_0002,
     }];
-    let lsa = originate_v3_router_lsa(
-        0x0a00_0001,
-        ROUTER_BIT_B | ROUTER_BIT_V6,
-        0x13,
-        &links,
-        None,
-    )
-    .unwrap();
+    let lsa = originate_v3_router_lsa(0x0a00_0001, ROUTER_BIT_B | ROUTER_BIT_V, 0x13, &links, None)
+        .unwrap();
     assert_eq!(lsa.header.ls_type, LS_TYPE_ROUTER);
     assert_eq!(lsa.header.link_state_id, 0);
     assert_eq!(lsa.header.advertising_router, 0x0a00_0001);
@@ -164,7 +158,7 @@ fn originate_v3_router_lsa_shape() {
     assert_eq!(lsa.header.options, 0, "v3 headers carry no options byte");
     assert!(lsa.checksum_ok(), "LSA checksum must verify");
     let decoded = V3RouterLsaBody::decode(&lsa.body).unwrap();
-    assert_eq!(decoded.bits, ROUTER_BIT_B | ROUTER_BIT_V6);
+    assert_eq!(decoded.bits, ROUTER_BIT_B | ROUTER_BIT_V);
     assert_eq!(decoded.options, 0x13);
     assert_eq!(decoded.links, links);
     let next = originate_v3_router_lsa(

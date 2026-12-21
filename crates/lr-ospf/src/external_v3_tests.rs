@@ -5,7 +5,7 @@ use crate::lsa::v3::{
 };
 use crate::lsa::v3::{
     originate_v3_intra_area_prefix_lsa, originate_v3_link_lsa, originate_v3_router_lsa,
-    LINK_TYPE_POINTTOPOINT, ROUTER_BIT_V6,
+    LINK_TYPE_POINTTOPOINT,
 };
 use crate::spf::run_spf_v3;
 
@@ -50,11 +50,11 @@ fn v3_p2p_lsdb(r1: u32, r2: u32) -> Lsdb {
         neighbor_router_id: to,
     };
     db.install(
-        originate_v3_router_lsa(r1, ROUTER_BIT_V6, 0x13, &[mk(5, 3, r2)], None).unwrap(),
+        originate_v3_router_lsa(r1, 0, 0x13, &[mk(5, 3, r2)], None).unwrap(),
         0,
     );
     db.install(
-        originate_v3_router_lsa(r2, ROUTER_BIT_V6, 0x13, &[mk(3, 5, r1)], None).unwrap(),
+        originate_v3_router_lsa(r2, 0, 0x13, &[mk(3, 5, r1)], None).unwrap(),
         0,
     );
     db.install(

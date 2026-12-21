@@ -68,12 +68,37 @@ pub const LR_OSPF_ROUTER_LSA_FLAG_E: u8 = 0x02;
 /// B bit — area border router.
 pub const LR_OSPF_ROUTER_LSA_FLAG_B: u8 = 0x01;
 
-/// v3 Router-LSA B bit (border router, RFC 5340 §A.4.2).
+/// v3 Router-LSA B bit (border router, RFC 5340 §A.4.3).
 pub const LR_OSPF_V3_ROUTER_BIT_B: u8 = 0x01;
 /// v3 Router-LSA E bit (ASBR).
 pub const LR_OSPF_V3_ROUTER_BIT_E: u8 = 0x02;
-/// v3 Router-LSA V6 bit (router is IPv6-capable).
-pub const LR_OSPF_V3_ROUTER_BIT_V6: u8 = 0x04;
+/// v3 Router-LSA V bit — endpoint of a fully adjacent virtual link
+/// using the described area as transit (RFC 5340 §A.4.3). The earlier
+/// name for this constant (`LR_OSPF_V3_ROUTER_BIT_V6`) misread the
+/// byte: the IPv6 capability is an Options-word bit
+/// (`LR_OSPF_V3_OPT_V6`), never a router-type bit.
+pub const LR_OSPF_V3_ROUTER_BIT_V: u8 = 0x04;
+/// v3 Router-LSA Nt bit — NSSA border router unconditionally
+/// translating type-7 LSAs into type-5 LSAs.
+pub const LR_OSPF_V3_ROUTER_BIT_NT: u8 = 0x10;
+
+// ---- OSPFv3 Options-word bits (RFC 5340 §A.2) ----
+
+/// v3 Options V6 bit — an LSA without it is excluded from the IPv6
+/// routing calculation (RFC 5340 §A.2/§4.8.1).
+pub const LR_OSPF_V3_OPT_V6: u32 = 0x01;
+/// v3 Options E bit — AS-external-LSA flooding capability.
+pub const LR_OSPF_V3_OPT_E: u32 = 0x02;
+/// v3 Options multicast bit (reserved as "x" by RFC 5340 §A.2).
+pub const LR_OSPF_V3_OPT_MC: u32 = 0x04;
+/// v3 Options N bit — type-7 LSA handling capability.
+pub const LR_OSPF_V3_OPT_N: u32 = 0x08;
+/// v3 Options R bit — the originator is an active router; a
+/// Router-LSA without it participates in topology distribution but
+/// is excluded from transit during the SPF calculation.
+pub const LR_OSPF_V3_OPT_R: u32 = 0x10;
+/// v3 Options DC bit — demand-circuit capability.
+pub const LR_OSPF_V3_OPT_DC: u32 = 0x20;
 
 // ---- Router-LSA link types (RFC 2328 §A.4.2) ----
 

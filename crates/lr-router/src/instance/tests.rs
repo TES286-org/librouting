@@ -1084,7 +1084,7 @@ fn ospfv3_routes_publish_as_ipv6_with_link_local_next_hop() {
 
     use lr_ospf::lsa::v3::{
         originate_v3_intra_area_prefix_lsa, originate_v3_link_lsa, originate_v3_router_lsa,
-        LINK_TYPE_POINTTOPOINT, ROUTER_BIT_V6,
+        LINK_TYPE_POINTTOPOINT,
     };
     let mut ll2 = [0u8; 16];
     ll2[0] = 0xfe;
@@ -1094,7 +1094,7 @@ fn ospfv3_routes_publish_as_ipv6_with_link_local_next_hop() {
     // Intra-Area-Prefix-LSA (one /64).
     let router_lsa = originate_v3_router_lsa(
         r2,
-        ROUTER_BIT_V6,
+        0,
         0x13,
         &[lr_ospf::lsa::v3::V3RouterLink {
             link_type: LINK_TYPE_POINTTOPOINT,
@@ -1134,7 +1134,7 @@ fn ospfv3_routes_publish_as_ipv6_with_link_local_next_hop() {
     // the outbound edge from the root vertex.
     let own_lsa = originate_v3_router_lsa(
         0x0a00_0001,
-        ROUTER_BIT_V6,
+        0,
         0x13,
         &[lr_ospf::lsa::v3::V3RouterLink {
             link_type: LINK_TYPE_POINTTOPOINT,
@@ -1171,10 +1171,10 @@ fn ospfv3_flooded_lsas_carry_v3_wire_shape() {
     let h = r
         .add_session(SessionConfig::ospfv3(r1, 0).with_ospf_mtu(1500))
         .expect("v3 session");
-    use lr_ospf::lsa::v3::{originate_v3_router_lsa, LINK_TYPE_POINTTOPOINT, ROUTER_BIT_V6};
+    use lr_ospf::lsa::v3::{originate_v3_router_lsa, LINK_TYPE_POINTTOPOINT};
     let lsa = originate_v3_router_lsa(
         r2,
-        ROUTER_BIT_V6,
+        0,
         0x13,
         &[lr_ospf::lsa::v3::V3RouterLink {
             link_type: LINK_TYPE_POINTTOPOINT,
@@ -5241,7 +5241,7 @@ fn ospfv3_srv6_locator_publishes_with_receive_on() {
         Srv6EndSidSubTlv, Srv6LocatorTlv, PREFIX_OPT_AC, SRV6_CAP_O_FLAG,
     };
     use lr_ospf::lsa::v3::{
-        originate_v3_link_lsa, originate_v3_router_lsa, LINK_TYPE_POINTTOPOINT, ROUTER_BIT_V6,
+        originate_v3_link_lsa, originate_v3_router_lsa, LINK_TYPE_POINTTOPOINT,
     };
     let mut ll2 = [0u8; 16];
     ll2[0] = 0xfe;
@@ -5249,7 +5249,7 @@ fn ospfv3_srv6_locator_publishes_with_receive_on() {
     ll2[15] = 2;
     let router_lsa = originate_v3_router_lsa(
         r2,
-        ROUTER_BIT_V6,
+        0,
         0x13,
         &[lr_ospf::lsa::v3::V3RouterLink {
             link_type: LINK_TYPE_POINTTOPOINT,
@@ -5294,7 +5294,7 @@ fn ospfv3_srv6_locator_publishes_with_receive_on() {
     // adjacency-up; the SPF needs the outbound edge).
     let own_lsa = originate_v3_router_lsa(
         0x0a00_0001,
-        ROUTER_BIT_V6,
+        0,
         0x13,
         &[lr_ospf::lsa::v3::V3RouterLink {
             link_type: LINK_TYPE_POINTTOPOINT,
@@ -5369,7 +5369,7 @@ fn ospf_v3_srv6_db_cache_populated_after_recompute() {
         Srv6EndSidSubTlv, Srv6LocatorTlv, PREFIX_OPT_AC, SRV6_CAP_O_FLAG,
     };
     use lr_ospf::lsa::v3::{
-        originate_v3_link_lsa, originate_v3_router_lsa, LINK_TYPE_POINTTOPOINT, ROUTER_BIT_V6,
+        originate_v3_link_lsa, originate_v3_router_lsa, LINK_TYPE_POINTTOPOINT,
     };
     let mut ll2 = [0u8; 16];
     ll2[0] = 0xfe;
@@ -5377,7 +5377,7 @@ fn ospf_v3_srv6_db_cache_populated_after_recompute() {
     ll2[15] = 2;
     let router_lsa = originate_v3_router_lsa(
         r2,
-        ROUTER_BIT_V6,
+        0,
         0x13,
         &[lr_ospf::lsa::v3::V3RouterLink {
             link_type: LINK_TYPE_POINTTOPOINT,
@@ -5417,7 +5417,7 @@ fn ospf_v3_srv6_db_cache_populated_after_recompute() {
         originate_v3_srv6_locator_lsa(r2, 0, std::slice::from_ref(&locator_tlv), None).unwrap();
     let own_lsa = originate_v3_router_lsa(
         0x0a00_0001,
-        ROUTER_BIT_V6,
+        0,
         0x13,
         &[lr_ospf::lsa::v3::V3RouterLink {
             link_type: LINK_TYPE_POINTTOPOINT,
@@ -5477,7 +5477,7 @@ fn ospf_v3_srv6_db_cache_hit_skips_reprojection() {
         Srv6EndSidSubTlv, Srv6LocatorTlv, PREFIX_OPT_AC, SRV6_CAP_O_FLAG,
     };
     use lr_ospf::lsa::v3::{
-        originate_v3_link_lsa, originate_v3_router_lsa, LINK_TYPE_POINTTOPOINT, ROUTER_BIT_V6,
+        originate_v3_link_lsa, originate_v3_router_lsa, LINK_TYPE_POINTTOPOINT,
     };
     let mut ll2 = [0u8; 16];
     ll2[0] = 0xfe;
@@ -5485,7 +5485,7 @@ fn ospf_v3_srv6_db_cache_hit_skips_reprojection() {
     ll2[15] = 2;
     let router_lsa = originate_v3_router_lsa(
         r2,
-        ROUTER_BIT_V6,
+        0,
         0x13,
         &[lr_ospf::lsa::v3::V3RouterLink {
             link_type: LINK_TYPE_POINTTOPOINT,
@@ -5525,7 +5525,7 @@ fn ospf_v3_srv6_db_cache_hit_skips_reprojection() {
         originate_v3_srv6_locator_lsa(r2, 0, std::slice::from_ref(&locator_tlv), None).unwrap();
     let own_lsa = originate_v3_router_lsa(
         0x0a00_0001,
-        ROUTER_BIT_V6,
+        0,
         0x13,
         &[lr_ospf::lsa::v3::V3RouterLink {
             link_type: LINK_TYPE_POINTTOPOINT,
@@ -5592,7 +5592,7 @@ fn ospf_v3_srv6_db_cache_invalidated_on_body_change() {
         Srv6EndSidSubTlv, Srv6LocatorTlv, PREFIX_OPT_AC, SRV6_CAP_O_FLAG,
     };
     use lr_ospf::lsa::v3::{
-        originate_v3_link_lsa, originate_v3_router_lsa, LINK_TYPE_POINTTOPOINT, ROUTER_BIT_V6,
+        originate_v3_link_lsa, originate_v3_router_lsa, LINK_TYPE_POINTTOPOINT,
     };
     let mut ll2 = [0u8; 16];
     ll2[0] = 0xfe;
@@ -5600,7 +5600,7 @@ fn ospf_v3_srv6_db_cache_invalidated_on_body_change() {
     ll2[15] = 2;
     let router_lsa = originate_v3_router_lsa(
         r2,
-        ROUTER_BIT_V6,
+        0,
         0x13,
         &[lr_ospf::lsa::v3::V3RouterLink {
             link_type: LINK_TYPE_POINTTOPOINT,
@@ -5640,7 +5640,7 @@ fn ospf_v3_srv6_db_cache_invalidated_on_body_change() {
         originate_v3_srv6_locator_lsa(r2, 0, std::slice::from_ref(&locator_tlv), None).unwrap();
     let own_lsa = originate_v3_router_lsa(
         0x0a00_0001,
-        ROUTER_BIT_V6,
+        0,
         0x13,
         &[lr_ospf::lsa::v3::V3RouterLink {
             link_type: LINK_TYPE_POINTTOPOINT,
@@ -5759,7 +5759,7 @@ fn ospf_v3_srv6_db_cache_invalidated_on_sequence_only_reinstall() {
         Srv6EndSidSubTlv, Srv6LocatorTlv, PREFIX_OPT_AC, SRV6_CAP_O_FLAG,
     };
     use lr_ospf::lsa::v3::{
-        originate_v3_link_lsa, originate_v3_router_lsa, LINK_TYPE_POINTTOPOINT, ROUTER_BIT_V6,
+        originate_v3_link_lsa, originate_v3_router_lsa, LINK_TYPE_POINTTOPOINT,
     };
     let mut ll2 = [0u8; 16];
     ll2[0] = 0xfe;
@@ -5767,7 +5767,7 @@ fn ospf_v3_srv6_db_cache_invalidated_on_sequence_only_reinstall() {
     ll2[15] = 2;
     let router_lsa = originate_v3_router_lsa(
         r2,
-        ROUTER_BIT_V6,
+        0,
         0x13,
         &[lr_ospf::lsa::v3::V3RouterLink {
             link_type: LINK_TYPE_POINTTOPOINT,
@@ -5807,7 +5807,7 @@ fn ospf_v3_srv6_db_cache_invalidated_on_sequence_only_reinstall() {
         originate_v3_srv6_locator_lsa(r2, 0, std::slice::from_ref(&locator_tlv), None).unwrap();
     let own_lsa = originate_v3_router_lsa(
         0x0a00_0001,
-        ROUTER_BIT_V6,
+        0,
         0x13,
         &[lr_ospf::lsa::v3::V3RouterLink {
             link_type: LINK_TYPE_POINTTOPOINT,
@@ -5896,7 +5896,7 @@ fn ospfv3_inter_area_and_external_routes_published() {
     use lr_ospf::abr::originate_v3_inter_area_prefix_lsa;
     use lr_ospf::lsa::v3::{
         originate_v3_as_external_lsa, originate_v3_link_lsa, originate_v3_router_lsa,
-        V3ExternalDestination, LINK_TYPE_POINTTOPOINT, ROUTER_BIT_V6,
+        V3ExternalDestination, LINK_TYPE_POINTTOPOINT,
     };
     let mut ll2 = [0u8; 16];
     ll2[0] = 0xfe;
@@ -5909,12 +5909,12 @@ fn ospfv3_inter_area_and_external_routes_published() {
         neighbor_interface_id: 5,
         neighbor_router_id: 0x0a00_0001,
     };
-    let router_lsa = originate_v3_router_lsa(r2, ROUTER_BIT_V6, 0x13, &[link], None).unwrap();
+    let router_lsa = originate_v3_router_lsa(r2, 0, 0x13, &[link], None).unwrap();
     let link_lsa = originate_v3_link_lsa(r2, 3, 1, 0x13, ll2, vec![], None).unwrap();
     // The root's own Router-LSA (adjacency-up origination).
     let own_lsa = originate_v3_router_lsa(
         0x0a00_0001,
-        ROUTER_BIT_V6,
+        0,
         0x13,
         &[lr_ospf::lsa::v3::V3RouterLink {
             link_type: LINK_TYPE_POINTTOPOINT,
@@ -6075,7 +6075,7 @@ fn ospfv3_external_route_tag_published() {
 
     use lr_ospf::lsa::v3::{
         originate_v3_as_external_lsa, originate_v3_link_lsa, originate_v3_router_lsa,
-        V3ExternalDestination, LINK_TYPE_POINTTOPOINT, ROUTER_BIT_V6,
+        V3ExternalDestination, LINK_TYPE_POINTTOPOINT,
     };
     let mut ll2 = [0u8; 16];
     ll2[0] = 0xfe;
@@ -6088,11 +6088,11 @@ fn ospfv3_external_route_tag_published() {
         neighbor_interface_id: 5,
         neighbor_router_id: 0x0a00_0001,
     };
-    let router_lsa = originate_v3_router_lsa(r2, ROUTER_BIT_V6, 0x13, &[link], None).unwrap();
+    let router_lsa = originate_v3_router_lsa(r2, 0, 0x13, &[link], None).unwrap();
     let link_lsa = originate_v3_link_lsa(r2, 3, 1, 0x13, ll2, vec![], None).unwrap();
     let own_lsa = originate_v3_router_lsa(
         0x0a00_0001,
-        ROUTER_BIT_V6,
+        0,
         0x13,
         &[lr_ospf::lsa::v3::V3RouterLink {
             link_type: LINK_TYPE_POINTTOPOINT,
@@ -6224,7 +6224,6 @@ fn ospfv3_external_forwarding_address_next_hop() {
     use lr_ospf::lsa::v3::{
         originate_v3_as_external_lsa, originate_v3_intra_area_prefix_lsa, originate_v3_link_lsa,
         originate_v3_router_lsa, V3ExternalDestination, V3Prefix, LINK_TYPE_POINTTOPOINT,
-        ROUTER_BIT_V6,
     };
     let mut ll2 = [0u8; 16];
     ll2[0] = 0xfe;
@@ -6237,11 +6236,11 @@ fn ospfv3_external_forwarding_address_next_hop() {
         neighbor_interface_id: 5,
         neighbor_router_id: 0x0a00_0001,
     };
-    let router_lsa = originate_v3_router_lsa(r2, ROUTER_BIT_V6, 0x13, &[link], None).unwrap();
+    let router_lsa = originate_v3_router_lsa(r2, 0, 0x13, &[link], None).unwrap();
     let link_lsa = originate_v3_link_lsa(r2, 3, 1, 0x13, ll2, vec![], None).unwrap();
     let own_lsa = originate_v3_router_lsa(
         0x0a00_0001,
-        ROUTER_BIT_V6,
+        0,
         0x13,
         &[lr_ospf::lsa::v3::V3RouterLink {
             link_type: LINK_TYPE_POINTTOPOINT,
@@ -6330,7 +6329,7 @@ fn ospfv3_abr_originates_inter_area_prefix() {
 
     use lr_ospf::lsa::v3::{
         originate_v3_intra_area_prefix_lsa, originate_v3_link_lsa, originate_v3_router_lsa,
-        V3Prefix, LINK_TYPE_POINTTOPOINT, ROUTER_BIT_V6,
+        V3Prefix, LINK_TYPE_POINTTOPOINT,
     };
     let mk_link = |ifid: u32, nifid: u32, nrid: u32| lr_ospf::lsa::v3::V3RouterLink {
         link_type: LINK_TYPE_POINTTOPOINT,
@@ -6340,11 +6339,8 @@ fn ospfv3_abr_originates_inter_area_prefix() {
         neighbor_router_id: nrid,
     };
     let own_lsa =
-        originate_v3_router_lsa(r1.as_u32(), ROUTER_BIT_V6, 0x13, &[mk_link(5, 3, r2)], None)
-            .unwrap();
-    let r2_lsa =
-        originate_v3_router_lsa(r2, ROUTER_BIT_V6, 0x13, &[mk_link(3, 5, r1.as_u32())], None)
-            .unwrap();
+        originate_v3_router_lsa(r1.as_u32(), 0, 0x13, &[mk_link(5, 3, r2)], None).unwrap();
+    let r2_lsa = originate_v3_router_lsa(r2, 0, 0x13, &[mk_link(3, 5, r1.as_u32())], None).unwrap();
     let mut ll2 = [0u8; 16];
     ll2[0] = 0xfe;
     ll2[1] = 0x80;
@@ -6415,7 +6411,7 @@ fn ospfv3_abr_originates_inter_area_router() {
 
     use lr_ospf::lsa::v3::{
         originate_v3_as_external_lsa, originate_v3_link_lsa, originate_v3_router_lsa,
-        V3ExternalDestination, LINK_TYPE_POINTTOPOINT, ROUTER_BIT_V6,
+        V3ExternalDestination, LINK_TYPE_POINTTOPOINT,
     };
     let mk_link = |ifid: u32, nifid: u32, nrid: u32| lr_ospf::lsa::v3::V3RouterLink {
         link_type: LINK_TYPE_POINTTOPOINT,
@@ -6425,19 +6421,17 @@ fn ospfv3_abr_originates_inter_area_router() {
         neighbor_router_id: nrid,
     };
     let own_lsa =
-        originate_v3_router_lsa(r1.as_u32(), ROUTER_BIT_V6, 0x13, &[mk_link(5, 3, r2)], None)
-            .unwrap();
+        originate_v3_router_lsa(r1.as_u32(), 0, 0x13, &[mk_link(5, 3, r2)], None).unwrap();
     // r1 - r2 - r3 chain in area 1: r3 is intra-area reachable there.
     let r2_lsa = originate_v3_router_lsa(
         r2,
-        ROUTER_BIT_V6,
+        0,
         0x13,
         &[mk_link(3, 5, r1.as_u32()), mk_link(4, 6, r3)],
         None,
     )
     .unwrap();
-    let r3_lsa =
-        originate_v3_router_lsa(r3, ROUTER_BIT_V6, 0x13, &[mk_link(6, 4, r2)], None).unwrap();
+    let r3_lsa = originate_v3_router_lsa(r3, 0, 0x13, &[mk_link(6, 4, r2)], None).unwrap();
     let r3_link = originate_v3_link_lsa(r3, 6, 1, 0x13, [0xfe; 16], vec![], None).unwrap();
     let r2_link = originate_v3_link_lsa(r2, 3, 1, 0x13, [0xfe; 16], vec![], None).unwrap();
     let r2_link2 = originate_v3_link_lsa(r2, 4, 1, 0x13, [0xfe; 16], vec![], None).unwrap();
@@ -6491,7 +6485,7 @@ fn ospfv3_srv6_locator_inert_without_receive() {
 
     use lr_ospf::lsa::srv6::{locator_route_type, originate_v3_srv6_locator_lsa, Srv6LocatorTlv};
     use lr_ospf::lsa::v3::{
-        originate_v3_link_lsa, originate_v3_router_lsa, LINK_TYPE_POINTTOPOINT, ROUTER_BIT_V6,
+        originate_v3_link_lsa, originate_v3_router_lsa, LINK_TYPE_POINTTOPOINT,
     };
     let mut ll2 = [0u8; 16];
     ll2[0] = 0xfe;
@@ -6499,7 +6493,7 @@ fn ospfv3_srv6_locator_inert_without_receive() {
     ll2[15] = 2;
     let router_lsa = originate_v3_router_lsa(
         r2,
-        ROUTER_BIT_V6,
+        0,
         0x13,
         &[lr_ospf::lsa::v3::V3RouterLink {
             link_type: LINK_TYPE_POINTTOPOINT,
@@ -6530,7 +6524,7 @@ fn ospfv3_srv6_locator_inert_without_receive() {
         originate_v3_srv6_locator_lsa(r2, 0, std::slice::from_ref(&tlv), None).unwrap();
     let own_lsa = originate_v3_router_lsa(
         0x0a00_0001,
-        ROUTER_BIT_V6,
+        0,
         0x13,
         &[lr_ospf::lsa::v3::V3RouterLink {
             link_type: LINK_TYPE_POINTTOPOINT,
@@ -6571,7 +6565,7 @@ fn ospfv3_srv6_iap_prefix_beats_locator_for_the_same_prefix() {
     use lr_ospf::lsa::srv6::{locator_route_type, originate_v3_srv6_locator_lsa, Srv6LocatorTlv};
     use lr_ospf::lsa::v3::{
         originate_v3_intra_area_prefix_lsa, originate_v3_link_lsa, originate_v3_router_lsa,
-        V3Prefix, V3RouterLink, LINK_TYPE_POINTTOPOINT, LS_TYPE_ROUTER, ROUTER_BIT_V6,
+        V3Prefix, V3RouterLink, LINK_TYPE_POINTTOPOINT, LS_TYPE_ROUTER,
     };
     let link = |metric: u16, ifid: u32, nifid: u32, nrid: u32| V3RouterLink {
         link_type: LINK_TYPE_POINTTOPOINT,
@@ -6589,23 +6583,16 @@ fn ospfv3_srv6_iap_prefix_beats_locator_for_the_same_prefix() {
     };
     // r1 - 10 - r2 - 10 - r3.
     let lsas = vec![
-        originate_v3_router_lsa(
-            0x0a00_0001,
-            ROUTER_BIT_V6,
-            0x13,
-            &[link(10, 5, 3, r2)],
-            None,
-        )
-        .unwrap(),
+        originate_v3_router_lsa(0x0a00_0001, 0, 0x13, &[link(10, 5, 3, r2)], None).unwrap(),
         originate_v3_router_lsa(
             r2,
-            ROUTER_BIT_V6,
+            0,
             0x13,
             &[link(10, 3, 5, 0x0a00_0001), link(10, 6, 7, r3)],
             None,
         )
         .unwrap(),
-        originate_v3_router_lsa(r3, ROUTER_BIT_V6, 0x13, &[link(10, 7, 6, r2)], None).unwrap(),
+        originate_v3_router_lsa(r3, 0, 0x13, &[link(10, 7, 6, r2)], None).unwrap(),
         originate_v3_link_lsa(0x0a00_0001, 5, 1, 0x13, ll(1), vec![], None).unwrap(),
         originate_v3_link_lsa(r2, 3, 1, 0x13, ll(2), vec![], None).unwrap(),
         originate_v3_link_lsa(r2, 6, 1, 0x13, ll(22), vec![], None).unwrap(),
@@ -6645,14 +6632,8 @@ fn ospfv3_srv6_iap_prefix_beats_locator_for_the_same_prefix() {
         None,
     )
     .unwrap();
-    let own_lsa = originate_v3_router_lsa(
-        0x0a00_0001,
-        ROUTER_BIT_V6,
-        0x13,
-        &[link(10, 5, 3, r2)],
-        None,
-    )
-    .unwrap();
+    let own_lsa =
+        originate_v3_router_lsa(0x0a00_0001, 0, 0x13, &[link(10, 5, 3, r2)], None).unwrap();
     let bytes = ospf3_lsu_bytes(r2, 0, lsas)
         .into_iter()
         .chain(ospf3_lsu_bytes(r3, 0, vec![iap]))
@@ -6688,7 +6669,7 @@ fn ospfv3_srv6_unsupported_algorithm_not_installed() {
 
     use lr_ospf::lsa::srv6::{locator_route_type, originate_v3_srv6_locator_lsa, Srv6LocatorTlv};
     use lr_ospf::lsa::v3::{
-        originate_v3_link_lsa, originate_v3_router_lsa, LINK_TYPE_POINTTOPOINT, ROUTER_BIT_V6,
+        originate_v3_link_lsa, originate_v3_router_lsa, LINK_TYPE_POINTTOPOINT,
     };
     let mut ll2 = [0u8; 16];
     ll2[0] = 0xfe;
@@ -6696,7 +6677,7 @@ fn ospfv3_srv6_unsupported_algorithm_not_installed() {
     ll2[15] = 2;
     let router_lsa = originate_v3_router_lsa(
         r2,
-        ROUTER_BIT_V6,
+        0,
         0x13,
         &[lr_ospf::lsa::v3::V3RouterLink {
             link_type: LINK_TYPE_POINTTOPOINT,
@@ -6727,7 +6708,7 @@ fn ospfv3_srv6_unsupported_algorithm_not_installed() {
         originate_v3_srv6_locator_lsa(r2, 0, std::slice::from_ref(&tlv), None).unwrap();
     let own_lsa = originate_v3_router_lsa(
         0x0a00_0001,
-        ROUTER_BIT_V6,
+        0,
         0x13,
         &[lr_ospf::lsa::v3::V3RouterLink {
             link_type: LINK_TYPE_POINTTOPOINT,

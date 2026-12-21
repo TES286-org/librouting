@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::lsa::v3::{
-    originate_v3_router_lsa, V3RouterLink, LINK_TYPE_POINTTOPOINT, LS_TYPE_ROUTER, ROUTER_BIT_V6,
+    originate_v3_router_lsa, V3RouterLink, LINK_TYPE_POINTTOPOINT, LS_TYPE_ROUTER,
 };
 use crate::lsdb::Lsdb;
 use crate::neighbor::{NeighborState, OspfNeighbor};
@@ -919,12 +919,13 @@ fn v3_exchange(rid: u32, lsdb: &Lsdb) -> DbExchange {
 /// Originate a v3 Router-LSA (RFC 5340 §A.4.3, LS type 0x2001) for one
 /// point-to-point link. The v3 Router-LSA body shape is `bits(1) |
 /// options(3) | links` (no link-count field; descriptors run to the
-/// end of the LSA), and a regular IPv6 router sets
-/// [`ROUTER_BIT_V6`] plus [`ROUTER_BIT_E`] if it originates
+/// end of the LSA). A regular IPv6 router sets no router-type bits —
+/// the V6 and R capabilities ride the Options word
+/// (`OSPF_V3_OPTIONS_DEFAULT`) — plus `ROUTER_BIT_E` if it originates
 /// AS-external LSAs.
 fn v3_lsdb_with(router_id: u32, links: &[V3RouterLink]) -> Lsdb {
     let mut lsdb = Lsdb::new();
-    let bits = ROUTER_BIT_V6;
+    let bits = 0;
     let options = OSPF_V3_OPTIONS_DEFAULT;
     if let Some(lsa) = originate_v3_router_lsa(router_id, bits, options, links, None) {
         lsdb.install(lsa, 0);
@@ -1002,7 +1003,7 @@ fn v3_header_paging_uses_v3_aware_overhead() {
     for i in 0..3u32 {
         let lsa = originate_v3_router_lsa(
             0x0a00_0001 + i,
-            ROUTER_BIT_V6,
+            0,
             OSPF_V3_OPTIONS_DEFAULT,
             &[v3_p2p_link(1, 100 + i, 0x0a00_0001 + ((i + 1) % 3))],
             None,

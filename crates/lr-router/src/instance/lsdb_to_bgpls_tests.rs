@@ -487,7 +487,7 @@ fn v3_router_lsa_emits_node_nlri_with_4_byte_igp_router_id() {
     let mut db = Lsdb::new();
     let lsa = originate_v3_router_lsa(
         0x01020304,
-        lr_ospf::lsa::v3::ROUTER_BIT_V6,
+        0,
         0,
         &[v3_router_link_p2p(1, 2, 0x05060708)],
         None,
@@ -526,7 +526,7 @@ fn v3_p2p_link_emits_link_nlri_with_link_local_remote_id() {
     let mut db = Lsdb::new();
     let lsa = originate_v3_router_lsa(
         0x01020304,
-        lr_ospf::lsa::v3::ROUTER_BIT_V6,
+        0,
         0,
         &[v3_router_link_p2p(1, 2, 0x05060708)],
         None,
@@ -577,7 +577,7 @@ fn v3_transit_link_emits_link_nlri_with_dr_pseudonode() {
     // The other router has a transit link to the DR.
     let rtr = originate_v3_router_lsa(
         0x01020304,
-        lr_ospf::lsa::v3::ROUTER_BIT_V6,
+        0,
         0,
         &[v3_router_link_transit(1, 42, 0x05060708)],
         None,
