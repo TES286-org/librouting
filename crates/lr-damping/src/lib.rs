@@ -308,6 +308,16 @@ impl DampingTable {
     /// Decay all entries up to `now_s`. Routes whose FoM drops below the
     /// reuse threshold become un-suppressed. Returns the list of newly-
     /// un-suppressed prefixes (so the embedder can re-inject them).
+    ///
+    /// Entries whose figure of merit has decayed to zero and that are
+    /// not suppressed are reaped: RFC 2439 §4.8.1 treats such a route
+    /// as one "down long enough that the figure of merit reached zero
+    /// and the damping structure was deleted" — the next transition
+    /// allocates a fresh structure instead of reusing the stale one.
+    /// Without the reap, every prefix that ever flapped kept its entry
+    /// (the key plus the structure) for the lifetime of the table —
+    /// a slow, unbounded growth on a churning view, since the only
+    /// removal path was the operator's `forget`.
     pub fn decay_all(&mut self, now_s: u64) -> Vec<Prefix> {
         let cfg = self.cfg.clone();
         let mut reactivated = Vec::new();
@@ -318,6 +328,12 @@ impl DampingTable {
                 reactivated.push(entry.prefix);
             }
         }
+        // Reap after the decay pass: a fully-decayed entry carries no
+        // state worth keeping (FoM 0, not suppressed — an entry that
+        // just reactivated still has 0 < FoM < reuse_threshold and
+        // survives with its history).
+        self.inner
+            .retain(|_, e| e.suppressed || e.figure_of_merit > 0.0);
         reactivated
     }
 
@@ -707,5 +723,78 @@ mod tests {
         }
         let fom = t.entries().next().unwrap().figure_of_merit;
         assert_eq!(fom, DEFAULT_UPPER_LIMIT as f64);
+    }
+}
+
+#[cfg(test)]
+mod reap_tests {
+    use super::*;
+
+    fn p(s: &str) -> Prefix {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn decay_all_reaps_fully_decayed_unsuppressed_entries() {
+        // RFC 2439 §4.8.1: a route "down long enough that the figure
+        // of merit reached zero" has its damping structure deleted and
+        // is treated as a new route on the next transition. One flap
+        // (FoM 1000), then enough intervals for the withdrawn decay
+        // factor to take the FoM under the <1.0 clamp: the entry must
+        // leave the table, not linger forever.
+        let mut t = DampingTable::new(DampingConfig {
+            // Halve the FoM every interval: 1000 -> 500 -> 250 -> ...
+            decay_factor_active: 0.5,
+            decay_factor_withdrawn: 0.5,
+            ..DampingConfig::default()
+        })
+        .unwrap();
+        t.on_withdraw(&p("198.51.100.0/24"), 0);
+        assert_eq!(t.entries().count(), 1, "the flap allocates a structure");
+        // Ten intervals halve the FoM ten times: under 1.0, clamped to
+        // zero by decay_to_now.
+        t.decay_all(300);
+        assert_eq!(
+            t.entries().count(),
+            0,
+            "a fully-decayed entry is reaped (RFC 2439 §4.8.1)"
+        );
+        // The prefix is gone but behaves as a new route: the next
+        // withdraw allocates a fresh structure with one penalty.
+        t.on_withdraw(&p("198.51.100.0/24"), 300);
+        let entry = t.entries().next().unwrap().clone();
+        assert_eq!(entry.flap_count, 1, "the reaped history restarts at one");
+        assert!((entry.figure_of_merit - 1000.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn decay_all_keeps_entries_that_still_carry_history() {
+        // A route with FoM still above zero keeps its structure — the
+        // history (flap count, remaining penalty) survives.
+        let mut t = DampingTable::new(DampingConfig {
+            decay_factor_active: 0.9,
+            decay_factor_withdrawn: 0.9,
+            ..DampingConfig::default()
+        })
+        .unwrap();
+        t.on_withdraw(&p("198.51.100.0/24"), 0);
+        t.on_announce(&p("198.51.100.0/24"), 0);
+        t.on_withdraw(&p("198.51.100.0/24"), 0);
+        t.on_announce(&p("198.51.100.0/24"), 0);
+        t.on_withdraw(&p("198.51.100.0/24"), 0);
+        t.decay_all(30); // one interval: 3000 -> 2700
+        assert_eq!(t.entries().count(), 1);
+        let entry = t.entries().next().unwrap().clone();
+        assert_eq!(entry.flap_count, 3, "the live history survives the reap");
+        assert!(entry.figure_of_merit > 0.0);
+        // A suppressed entry keeps its structure even at the moment
+        // its FoM crosses the reuse threshold — the caller re-injects
+        // it from the returned list.
+        let reactivated = t.decay_all(30 * 40);
+        assert!(
+            reactivated.contains(&p("198.51.100.0/24")),
+            "the reuse transition still reports the prefix"
+        );
+        assert!(!t.is_suppressed(&p("198.51.100.0/24")));
     }
 }

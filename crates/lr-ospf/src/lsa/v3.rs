@@ -38,14 +38,46 @@ pub const LS_TYPE_LINK: u16 = 0x0008;
 /// Intra-Area-Prefix-LSA (0x2009) — area scope.
 pub const LS_TYPE_INTRA_PREFIX: u16 = 0x2009;
 
-/// Router-LSA bits (RFC 5340 §A.4.3): the router is an area border
-/// router.
+/// Router-LSA bits (RFC 5340 §A.4.3): the first body byte is
+/// `0|Nt|x|V|E|B` — the router-type bits, *not* capability flags.
+/// The V6 and R capabilities ride the 24-bit Options word (see the
+/// [`OSPF_V3_OPT_*`] constants); a speaker that wants to signal
+/// "IPv6-capable" sets `OSPF_V3_OPT_V6` there, never a bits-byte
+/// flag.
 pub const ROUTER_BIT_B: u8 = 0x01;
 /// Router-LSA bits: the router is an AS boundary router.
 pub const ROUTER_BIT_E: u8 = 0x02;
-/// Router-LSA bits: the router is fully capable of IPv6 (a cleared V6
-/// bit excludes the router from IPv6 routing calculations, §4.8).
-pub const ROUTER_BIT_V6: u8 = 0x04;
+/// Router-LSA bits: the router is an endpoint of a fully adjacent
+/// virtual link using the described area as transit (V is for
+/// virtual link endpoint). A receiver also reads this bit to set the
+/// area's TransitCapability (RFC 2328 §16.1 step 2 carried into
+/// RFC 5340 §4.8).
+pub const ROUTER_BIT_V: u8 = 0x04;
+/// Router-LSA bits: an NSSA border router unconditionally translating
+/// type-7 LSAs into type-5 LSAs (Nt is for NSSA translation).
+pub const ROUTER_BIT_NT: u8 = 0x10;
+
+/// OSPFv3 Options-word bits (RFC 5340 §A.2), the 24-bit field that
+/// follows the router-type byte in Router-LSAs (and rides Hello and
+/// Database Description packets). LSA-relevant to the SPF: a
+/// Router-LSA whose V6 or R option is clear excludes the router from
+/// the IPv6 calculation per §4.8.1 (erratum 2078).
+pub const OSPF_V3_OPT_V6: u32 = 0x01;
+/// Options-word bits: AS-external-LSA flooding capability (clear in
+/// stub and NSSA areas).
+pub const OSPF_V3_OPT_E: u32 = 0x02;
+/// Options-word bits: multicast capability (the bit OSPFv2 called MC;
+/// RFC 5340 §A.2 marks it reserved as "x" for OSPFv3).
+pub const OSPF_V3_OPT_MC: u32 = 0x04;
+/// Options-word bits: type-7 LSA handling capability (NSSA).
+pub const OSPF_V3_OPT_N: u32 = 0x08;
+/// Options-word bits: the originator is an active router — a router
+/// whose Router-LSA carries this bit clear participates in topology
+/// distribution but is excluded from transit during the SPF
+/// calculation (RFC 5340 §2.5, §4.8.1 erratum 2078).
+pub const OSPF_V3_OPT_R: u32 = 0x10;
+/// Options-word bits: demand-circuit capability.
+pub const OSPF_V3_OPT_DC: u32 = 0x20;
 
 /// Router-LSA link types (RFC 5340 §A.4.3). Unlike v2 there is no stub
 /// type: stub prefixes ride Intra-Area-Prefix-LSAs.

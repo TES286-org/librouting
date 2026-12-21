@@ -97,6 +97,7 @@ files of the `lr-cli` binary crate, which is not a library.
 | Dijkstra SPF for v2 and v3 | yes | `lr-ospf::spf` |
 | OSPFv2 SPF checks transit links in both directions (RFC 2328 §16.1) | yes | `lr-ospf::spf::run_spf` |
 | OSPFv3 SPF checks transit links in both directions (RFC 2328 §16.1 carried through RFC 5340 §4.8) | yes | `lr-ospf::spf::run_spf_v3` |
+| OSPFv3 SPF examines the Router-LSA Options word: a router without the V6-bit is excluded from the IPv6 calculation entirely, and a router without the R-bit stays reachable as a destination while its links are ignored — no traffic transits through it (RFC 5340 §4.8.1 as corrected by erratum 2078, §A.2, §2.5) | yes | `lr-ospf::spf::V3Topology::router_v6_capable`, `lr-ospf::spf::V3Topology::router_forwarding_capable` |
 | Self-LSA origination: Router-LSA, Network-LSA, refresh | yes | `lr-ospf::origination` |
 | ABR summary-LSAs and ASBR summaries (§12.4.3, §16.2) | yes | `lr-ospf::abr` |
 | AS-external routes and type-5 calculation (§16.4) | yes | `lr-ospf::external` |

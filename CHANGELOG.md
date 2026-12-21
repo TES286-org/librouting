@@ -17,6 +17,75 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the OSPFv3 SPF examines the Router-LSA Options word
+(issue #101)
+
+RFC 5340 carries the V6 and R capabilities in the 24-bit Options word
+of the Router-LSA (§A.2), not in the router-type byte (§A.4.3,
+`0|Nt|x|V|E|B`); lr modelled 0x04 of the type byte as a "V6 bit", which
+is the V bit (virtual-link endpoint) on the wire. Two defects followed.
+The SPF consulted neither word: a Router-LSA with a clear V6-bit kept
+its router in the IPv6 calculation as full transit, and a clear R-bit
+kept transit flowing through a non-forwarding speaker. The calculation
+now applies the two §4.8.1 gates as corrected by erratum 2078 — a
+Router-LSA without the V6-bit has every transit link into it ignored
+(the router never enters the tree), and a router other than the root
+whose R-bit is clear keeps its place on the tree as a destination while
+its links are skipped ("participate in OSPF topology distribution
+without being used to forward transit traffic", §2.5). BIRD's `rt.c`
+applies both gates at these exact points (citing the erratum); FRR
+installs the stub router and skips its links. On the origination side
+the daemon set the phantom "V6" type bit, announcing a virtual-link
+endpoint in every v3 Router-LSA and E-Router-LSA — peers set the area's
+TransitCapability from it. The daemon now originates B/E only; the
+V6/R capabilities were already carried by the Options word
+(`OSPF_V3_OPTIONS_DEFAULT` = V6|E|R). The constants follow the wire
+(`ROUTER_BIT_V`, `ROUTER_BIT_NT`, the `OSPF_V3_OPT_*` set), and the FFI
+mirrors the correction (`LR_OSPF_V3_ROUTER_BIT_V` replaces
+`LR_OSPF_V3_ROUTER_BIT_V6`, plus the `LR_OSPF_V3_OPT_*` constants).
+
+### Fixed — SRv6 and kernel-contract corrections (issue #101)
+
+Four defects confirmed against first-hand references. `Locator::
+contains_sid` compared all `block_bytes()` bytes as whole bytes before
+masking the partial one — for a non-octet-aligned locator (RFC 8986
+§3.1 lets the operator pick any length, e.g. /33) any externally
+sourced SID (BGP-LS, an OSPF SRv6 Locator TLV, a kernel dump) carrying
+function bits in the partial byte mismatched the locator's zeroed copy,
+so the masked comparison below was dead code and every such SID was
+classified outside. The BSD `NET_RT_DUMP` parser never read `rtm_flags`:
+route(4) host entries carry RTF_HOST and no netmask sockaddr (FreeBSD's
+`dump_route_entry` emits the mask only for network routes; xnu mirrors
+it through `rt_mask`), so every host route entered the mirror as a /0
+default route, shadowing the whole address family. `End.DT6` was
+modelled as "tolerates table, requires nothing" while the kernel
+(Linux 6.6 `seg6_action_table`, `CONFIG_NET_L3_MASTER_DEV`) lists both
+table and vrftable as optional and its `seg6_end_dt6_build` demands
+exactly one — every L3VPN `vrftable` route was rejected locally though
+the kernel accepts it, and a route with neither selector passed the
+local contract only to EINVAL on the wire; the encoder now tolerates
+both selectors and enforces the exactly-one XOR locally, and the module
+docs no longer claim a stray attribute answers EINVAL (4.14, 6.6 and
+master all silently drop attributes the descriptor does not list — the
+local rejection is a fail-fast improvement, and End.X's OIF steering
+only exists on kernels after 6.16). The BFD keyed-MD5/SHA1 verification
+compared the recomputed digest bytewise, leaking the matching-prefix
+length — the only secret-derived value on the wire; it now folds the
+XOR of every byte into one accumulator, the shape lr-babel's Babel-HMAC
+verify already uses.
+
+### Fixed — the damping decay ticker reaps fully-decayed entries
+(issue #101)
+
+RFC 2439 §4.8.1 deletes the damping structure of a route "down long
+enough that the figure of merit reached zero"; `decay_all` only decayed
+and un-suppressed, so the only removal path was the operator's
+`forget` — every prefix that ever flapped kept its entry for the
+lifetime of the table, a slow unbounded growth on a churning view. The
+decay pass now reaps entries whose figure of merit sits at zero and
+that are not suppressed; entries that still carry history survive
+untouched.
+
 ### Fixed — the ingress UPDATE path gates on the negotiated family
 (issue #101)
 

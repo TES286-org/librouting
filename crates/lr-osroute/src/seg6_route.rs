@@ -242,13 +242,18 @@ impl ParamSet {
 /// parameter contract (net/ipv6/seg6_local.c `seg6_action_table`):
 ///
 /// - End: no params.
-/// - End.X: requires NH6; OIF tolerated (optional steering).
+/// - End.X: requires NH6; OIF tolerated (steering — post-6.16
+///   kernels pass it to the lookup; older kernels ignore it).
 /// - End.T: requires TABLE.
 /// - End.DX2: requires OIF.
 /// - End.DX6: requires NH6.
 /// - End.DX4: requires NH4.
-/// - End.DT6: TABLE tolerated (required on pre-6.x kernels that
-///   lacked the L3-master-dev form, so emitters should always set it).
+/// - End.DT6: TABLE XOR VRFTABLE — the legacy lookup-table form
+///   (`attrs = TABLE` on kernels without `CONFIG_NET_L3_MASTER_DEV`)
+///   or the VRF form (`attrs = 0`, both in `optattrs`, the build step
+///   demanding exactly one — `seg6_end_dt6_build`'s "table or
+///   vrftable must be specified"). The XOR itself is enforced below
+///   in [`Seg6Netlink::build_seg6local_request`].
 /// - End.DT4: requires VRFTABLE (`CONFIG_NET_L3_MASTER_DEV` only —
 ///   a non-L3-master kernel has no descriptor and the install fails
 ///   with EINVAL).
@@ -264,6 +269,16 @@ impl ParamSet {
 ///   attribute carries the PSP/USP/USD bits at runtime instead of a
 ///   distinct action code) — rejected with a descriptive error
 ///   instead of a wire-level EINVAL.
+///
+/// The `requires`/`tolerates` sets mirror the descriptor's
+/// `attrs`/`optattrs`: a missing required attribute fails the
+/// kernel's `parse_nla_action` with EINVAL. A stray attribute in
+/// neither set, however, is *silently ignored* by the kernel (4.14,
+/// 6.6 and current master all parse only the listed attributes) —
+/// the encoder rejects such routes locally anyway, so a typo'd
+/// parameter surfaces as a descriptive error here instead of a
+/// route that installs fine while quietly dropping the operator's
+/// intent.
 fn kernel_action_for(behavior: Behavior) -> Result<KernelAction, Seg6RouteError> {
     let action = match behavior {
         Behavior::End => KernelAction {
@@ -298,8 +313,15 @@ fn kernel_action_for(behavior: Behavior) -> Result<KernelAction, Seg6RouteError>
         },
         Behavior::EndDT6 => KernelAction {
             code: 7, // SEG6_LOCAL_ACTION_END_DT6
+            // Both forms are optattrs on L3-master-dev kernels
+            // (Linux 6.6 `seg6_action_table`: attrs = 0, optattrs =
+            // COUNTERS | TABLE | VRFTABLE, with
+            // `seg6_end_dt6_build` demanding exactly one — see the
+            // XOR check in `build_seg6local_request`). Kernels
+            // without CONFIG_NET_L3_MASTER_DEV require TABLE and
+            // ignore VRFTABLE.
             requires: ParamSet::NONE,
-            tolerates: ParamSet::TABLE,
+            tolerates: ParamSet::TABLE.union(ParamSet::VRFTABLE),
         },
         // End.DT4 (RFC 8986 §4.8): decap an inner IPv4 packet and
         // look it up in a VRF-bound table. The kernel's
@@ -562,34 +584,40 @@ pub struct Seg6LocalRoute {
     pub nh6: Option<[u8; 16]>,
     /// Optional input interface index. The kernel uapi defines
     /// `SEG6_LOCAL_IIF`, but no mainline `seg6_action_table`
-    /// descriptor consumes it — a route that sets `iif` is rejected
-    /// by the encoder with a descriptive error (the kernel would
-    /// answer a bare `EINVAL` after the round trip) rather than
-    /// silently mis-encoded. The field stays so a future kernel
-    /// action can adopt it with one mapping entry.
+    /// descriptor consumes it — the kernel silently drops attributes
+    /// a descriptor does not list, so a route that sets `iif` would
+    /// install with the parameter ignored. The encoder rejects it
+    /// with a descriptive error instead, so the typo surfaces here
+    /// rather than as a route that quietly does something else. The
+    /// field stays so a future kernel action can adopt it with one
+    /// mapping entry.
     pub iif: Option<u32>,
     /// Optional output interface index (the `End.DX2` parameter; an
-    /// optional `End.X` steering parameter).
+    /// optional `End.X` steering parameter — kernels after 6.16 pass
+    /// it to the next-hop lookup, older ones ignore it).
     pub oif: Option<u32>,
     /// Optional table ID — the `SEG6_LOCAL_TABLE` parameter used by
-    /// `End.T` and the legacy `End.DT6` path. NOT accepted by
+    /// `End.T` and the legacy `End.DT6` form. NOT accepted by
     /// `End.DT4` / `End.DT46` (their descriptors require
-    /// [`Seg6LocalRoute::vrf_table`] instead —
-    /// `parse_nla_action` answers `EINVAL` for a stray `table` on
-    /// those behaviors).
+    /// [`Seg6LocalRoute::vrf_table`] instead — the kernel silently
+    /// drops a stray `table` on those behaviors, so the encoder
+    /// rejects it with a descriptive error rather than letting the
+    /// parameter vanish).
     pub table: Option<u32>,
     /// Optional VRF table ID — the `SEG6_LOCAL_VRFTABLE` parameter
     /// used by `End.DT4`, `End.DT46` and the L3-master-dev form of
-    /// `End.DT6`. The argument is a routing-table id bound to a VRF
-    /// device (Linux `CONFIG_NET_L3_MASTER_DEV`); the kernel
-    /// additionally requires the VRF's strict-mode sysctl
-    /// (`net.vrf.strict_mode=1`) for the install to succeed — see
-    /// iproute2's `ip-route.8.in` `End.DT4 vrftable TABLEID`
-    /// description. Mutually exclusive with [`Seg6LocalRoute::table`]
-    /// in practice: every kernel action descriptor accepts at most
-    /// one of the two, and an `End.T` route setting `vrf_table` (or
-    /// an `End.DT4` route setting `table`) is rejected by the
-    /// encoder with a descriptive error before the wire.
+    /// `End.DT6` (with `End.DT6`, exactly one of [`Self::table`] and
+    /// `vrf_table` must be set — the kernel's `seg6_end_dt6_build`
+    /// answers EINVAL with "table or vrftable must be specified"
+    /// for both absent and both present). The argument is a
+    /// routing-table id bound to a VRF device (Linux
+    /// `CONFIG_NET_L3_MASTER_DEV`); the kernel additionally requires
+    /// the VRF's strict-mode sysctl (`net.vrf.strict_mode=1`) for the
+    /// install to succeed — see iproute2's `ip-route.8.in`
+    /// `End.DT4 vrftable TABLEID` description. For every behavior
+    /// other than `End.DT6`, setting both `table` and `vrf_table` is
+    /// rejected by the encoder before the wire (at most one of the
+    /// two is ever accepted).
     pub vrf_table: Option<u32>,
     /// Optional SRv6 Routing Header — the `SEG6_LOCAL_SRH`
     /// parameter required by `End.B6.Insert` (RFC 8986 §4.14) and
@@ -1159,6 +1187,23 @@ impl Seg6Netlink {
                     route.behavior
                 )));
             }
+        }
+        // End.DT6 is the one action whose two lookup selectors are
+        // both optional at the `parse_nla_action` level: the kernel's
+        // `seg6_end_dt6_build` (CONFIG_NET_L3_MASTER_DEV) then demands
+        // exactly one — "table or vrftable must be specified" — with
+        // both absent AND both present failing. The legacy form
+        // (table) is the only one kernels without
+        // CONFIG_NET_L3_MASTER_DEV accept.
+        if route.behavior == Behavior::EndDT6 && route.table.is_some() == route.vrf_table.is_some()
+        {
+            return Err(Seg6RouteError::UnsupportedAction(
+                "End.DT6 needs exactly one of the table (legacy lookup form) or \
+                 vrf_table (L3-master-dev VRF form) parameters — the kernel's \
+                 seg6_end_dt6_build answers EINVAL with \"table or vrftable must \
+                 be specified\" when both are absent or both are present"
+                    .to_string(),
+            ));
         }
 
         let mut encap = Vec::new();

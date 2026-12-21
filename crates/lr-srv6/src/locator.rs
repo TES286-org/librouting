@@ -103,14 +103,21 @@ impl Locator {
     /// whenever `block_bits` was not a multiple of 8.
     pub fn contains_sid(&self, sid: Sid) -> bool {
         let n = self.block_bytes();
-        if sid.as_bytes()[..n] != self.addr[..n] {
+        let rem = self.block_bits % 8;
+        // The last byte is only partially network bits when
+        // `block_bits` is not a multiple of 8, so only the full bytes
+        // before it compare as whole bytes — the locator's own copy of
+        // that byte has its host bits zeroed, so comparing it whole
+        // would reject every externally sourced SID (BGP-LS, OSPF,
+        // a kernel dump) that carries function bits there.
+        let full = if rem == 0 { n } else { n - 1 };
+        if sid.as_bytes()[..full] != self.addr[..full] {
             return false;
         }
-        // Compare the remaining bits of the partial byte, if any.
-        let rem = self.block_bits % 8;
         if rem == 0 {
             return true;
         }
+        // Compare the network bits of the partial byte.
         let mask = !((1u16 << (8 - rem)) - 1) as u8;
         (sid.as_bytes()[n - 1] & mask) == (self.addr[n - 1] & mask)
     }
@@ -365,5 +372,35 @@ mod audit_tests {
         tail_match.copy_from_slice(sid.as_bytes());
         tail_match[5] ^= 0x01;
         assert!(loc.contains_sid(Sid::from_octets(tail_match)));
+    }
+
+    #[test]
+    fn contains_sid_admits_an_external_sid_with_function_bits_in_the_partial_byte() {
+        // The locator's own address carries its host bits zeroed
+        // (masked on construction), but an externally sourced SID —
+        // BGP-LS, an OSPF SRv6 Locator TLV, a kernel dump — may carry
+        // function/argument bits inside the locator's partial byte.
+        // A /33 locator pins only the top bit of byte 4; every SID
+        // whose byte 4 has that bit set is inside, not only the ones
+        // that happen to copy the locator's zeroed host bits.
+        let loc = Locator::from_str("2001:db8:8000::/33").unwrap();
+        // 2001:db8:9fff::1 — byte 4 is 0x9f (top bit set), host bits
+        // 0x1f set. Inside the /33, but not buildable by
+        // `sid_with_tail` (which zeroes the partial byte's host bits).
+        let external = Sid::from_str("2001:db8:9fff::1").unwrap();
+        assert!(
+            loc.contains_sid(external),
+            "an external SID with function bits in the partial byte is inside"
+        );
+        // 2001:db8:7fff::1 — byte 4 is 0x7f (top bit clear): the
+        // first 33 bits differ from the locator, so it is outside.
+        let below = Sid::from_str("2001:db8:7fff::1").unwrap();
+        assert!(!loc.contains_sid(below));
+        // An octet-aligned locator still compares whole bytes.
+        let aligned = Locator::from_str("2001:db8::/32").unwrap();
+        let in_aligned = Sid::from_str("2001:db8:ffff::1").unwrap();
+        let out_aligned = Sid::from_str("2001:db9::1").unwrap();
+        assert!(aligned.contains_sid(in_aligned));
+        assert!(!aligned.contains_sid(out_aligned));
     }
 }

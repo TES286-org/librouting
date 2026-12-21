@@ -1717,7 +1717,7 @@ typedef struct OpaqueIpAddr IpAddr;
 #define LR_OSPF_ROUTER_LSA_FLAG_B 1
 
 /**
- * v3 Router-LSA B bit (border router, RFC 5340 §A.4.2).
+ * v3 Router-LSA B bit (border router, RFC 5340 §A.4.3).
  */
 #define LR_OSPF_V3_ROUTER_BIT_B 1
 
@@ -1727,9 +1727,52 @@ typedef struct OpaqueIpAddr IpAddr;
 #define LR_OSPF_V3_ROUTER_BIT_E 2
 
 /**
- * v3 Router-LSA V6 bit (router is IPv6-capable).
+ * v3 Router-LSA V bit — endpoint of a fully adjacent virtual link
+ * using the described area as transit (RFC 5340 §A.4.3). The earlier
+ * name for this constant (`LR_OSPF_V3_ROUTER_BIT_V6`) misread the
+ * byte: the IPv6 capability is an Options-word bit
+ * (`LR_OSPF_V3_OPT_V6`), never a router-type bit.
  */
-#define LR_OSPF_V3_ROUTER_BIT_V6 4
+#define LR_OSPF_V3_ROUTER_BIT_V 4
+
+/**
+ * v3 Router-LSA Nt bit — NSSA border router unconditionally
+ * translating type-7 LSAs into type-5 LSAs.
+ */
+#define LR_OSPF_V3_ROUTER_BIT_NT 16
+
+/**
+ * v3 Options V6 bit — an LSA without it is excluded from the IPv6
+ * routing calculation (RFC 5340 §A.2/§4.8.1).
+ */
+#define LR_OSPF_V3_OPT_V6 1
+
+/**
+ * v3 Options E bit — AS-external-LSA flooding capability.
+ */
+#define LR_OSPF_V3_OPT_E 2
+
+/**
+ * v3 Options multicast bit (reserved as "x" by RFC 5340 §A.2).
+ */
+#define LR_OSPF_V3_OPT_MC 4
+
+/**
+ * v3 Options N bit — type-7 LSA handling capability.
+ */
+#define LR_OSPF_V3_OPT_N 8
+
+/**
+ * v3 Options R bit — the originator is an active router; a
+ * Router-LSA without it participates in topology distribution but
+ * is excluded from transit during the SPF calculation.
+ */
+#define LR_OSPF_V3_OPT_R 16
+
+/**
+ * v3 Options DC bit — demand-circuit capability.
+ */
+#define LR_OSPF_V3_OPT_DC 32
 
 #define LR_OSPF_LINK_TYPE_POINT_TO_POINT 1
 

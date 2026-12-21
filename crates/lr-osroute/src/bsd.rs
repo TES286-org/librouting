@@ -626,6 +626,20 @@ fn parse_route_dump(buf: &[u8]) -> Result<Vec<KernelRoute>, OsRouteError> {
             continue; // only route entries carry RTM_GET in a dump
         }
         let addrs = u32::from_ne_bytes([msg[12], msg[13], msg[14], msg[15]]);
+        // The router-type flags (RTF_HOST distinguishes a host entry
+        // from a network entry, route(4)). FreeBSD's dump path
+        // (sys/net/rtsock.c `dump_route_entry`) emits the netmask
+        // sockaddr only for network routes — `(rtflags & RTF_HOST) ?
+        // NULL : w->mask` — and xnu's `sysctl_dumpentry` mirrors it
+        // (`rt_mask(rt)`, NULL for host routes). A host entry's
+        // prefix length is therefore the family maximum, not the /0
+        // the missing netmask would suggest.
+        let flags = u32::from_ne_bytes([
+            msg[layout::OFF_FLAGS],
+            msg[layout::OFF_FLAGS + 1],
+            msg[layout::OFF_FLAGS + 2],
+            msg[layout::OFF_FLAGS + 3],
+        ]);
         // sockaddrs start after the header (OpenBSD: rtm_hdrlen may extend it).
         #[cfg(target_os = "openbsd")]
         let hdr = u16::from_ne_bytes([msg[4], msg[5]]) as usize;
@@ -687,7 +701,15 @@ fn parse_route_dump(buf: &[u8]) -> Result<Vec<KernelRoute>, OsRouteError> {
             }
         }
         let Some(addr) = dst else { continue };
-        let plen = mask.as_deref().map(mask_to_prefix_len).unwrap_or(0);
+        let host_route = flags & RTF_HOST != 0;
+        let plen = if host_route {
+            match addr {
+                IpAddr::V4(_) => 32,
+                IpAddr::V6(_) => 128,
+            }
+        } else {
+            mask.as_deref().map(mask_to_prefix_len).unwrap_or(0)
+        };
         let prefix = match addr {
             IpAddr::V4(b) => Prefix::new_v4(b, plen.min(32)),
             IpAddr::V6(b) => Prefix::new_v6(b, plen.min(128)),
@@ -872,6 +894,95 @@ mod tests {
         assert_eq!(routes[0].next_hop, Some(IpAddr::V4([192, 0, 2, 1])));
     }
 
+    /// RTF_HOST picks the prefix length when the netmask sockaddr is
+    /// absent: a host entry decodes at the family maximum, a network
+    /// entry without RTF_HOST keeps the netmask-derived length (and
+    /// an AF_UNSPEC zero-length mask stays the /0 default route).
+    #[test]
+    fn dump_parser_reads_rtf_host_for_the_prefix_length() {
+        /// `mask`: `None` — no netmask sockaddr; `Some(None)` — an
+        /// AF_UNSPEC zero-length mask (the default-route shape);
+        /// `Some(Some(bytes))` — a sockaddr_in mask with the given
+        /// leading bytes.
+        fn v4_entry(dst: [u8; 4], flags: u32, mask: Option<Option<[u8; 4]>>) -> Vec<u8> {
+            let mut buf = vec![0u8; layout::HDR];
+            let sockaddr = |a: [u8; 4]| {
+                let mut s = vec![0u8; roundup(8)];
+                s[0] = 8;
+                s[1] = AF_INET;
+                s[4..8].copy_from_slice(&a);
+                s
+            };
+            let mask_sa = mask.map(|m| {
+                let mut s = vec![0u8; roundup(8)];
+                s[0] = 8;
+                match m {
+                    None => s[1] = 0, // AF_UNSPEC: the zero-length mask
+                    Some(bytes) => {
+                        s[1] = AF_INET;
+                        s[4..8].copy_from_slice(&bytes);
+                    }
+                }
+                s
+            });
+            let dst_sa = sockaddr(dst);
+            let gw_sa = sockaddr([192, 0, 2, 1]);
+            let mut total = layout::HDR + dst_sa.len() + gw_sa.len();
+            if let Some(m) = &mask_sa {
+                total += m.len();
+            }
+            buf[0..2].copy_from_slice(&(total as u16).to_ne_bytes());
+            buf[2] = layout::RTM_VERSION;
+            buf[3] = RTM_GET;
+            let mut addrs = RTA_DST | RTA_GATEWAY;
+            if mask_sa.is_some() {
+                addrs |= RTA_NETMASK;
+            }
+            buf[layout::OFF_ADDRS..layout::OFF_ADDRS + 4].copy_from_slice(&addrs.to_ne_bytes());
+            buf[layout::OFF_FLAGS..layout::OFF_FLAGS + 4].copy_from_slice(&flags.to_ne_bytes());
+            buf.extend_from_slice(&dst_sa);
+            buf.extend_from_slice(&gw_sa);
+            if let Some(m) = mask_sa {
+                buf.extend_from_slice(&m);
+            }
+            buf
+        }
+        // A host route: RTF_HOST set, no netmask sockaddr (the shape
+        // every BSD's dump emits for host entries).
+        let mut buf = v4_entry([10, 0, 0, 1], RTF_UP | RTF_HOST | RTF_STATIC, None);
+        // A network route without RTF_HOST and an AF_UNSPEC mask: the
+        // default route, /0.
+        buf.extend_from_slice(&v4_entry(
+            [0, 0, 0, 0],
+            RTF_UP | RTF_GATEWAY | RTF_STATIC,
+            Some(None),
+        ));
+        // A network route with a real /24 mask: unchanged by the fix.
+        buf.extend_from_slice(&v4_entry(
+            [192, 0, 2, 0],
+            RTF_UP | RTF_STATIC,
+            Some(Some([255, 255, 255, 0])),
+        ));
+
+        let routes = parse_route_dump(&buf).unwrap();
+        assert_eq!(routes.len(), 3);
+        assert_eq!(
+            routes[0].prefix.to_string(),
+            "10.0.0.1/32",
+            "RTF_HOST with no netmask decodes at the family maximum"
+        );
+        assert_eq!(
+            routes[1].prefix.to_string(),
+            "0.0.0.0/0",
+            "an AF_UNSPEC zero-length mask stays the default route"
+        );
+        assert_eq!(
+            routes[2].prefix.to_string(),
+            "192.0.2.0/24",
+            "a netmask-derived prefix length is unchanged"
+        );
+    }
+
     /// A `NET_RT_DUMP` buffer walks entries at exactly `rtm_msglen`:
     /// a v6 entry with unpadded 28-byte sockaddrs is 4 mod 8 on
     /// macOS (xnu packs entries at their `SYSCTL_OUT` length, each
@@ -880,7 +991,12 @@ mod tests {
     /// misparsed. Two such entries must both come back intact.
     /// The synthetic shape is macOS's wire form (the 92-byte header
     /// plus two natural 28-byte sockaddrs); the 8-byte BSDs never
-    /// emit it, so the pin is macOS-only.
+    /// emit it, so the pin is macOS-only. The entries carry RTF_HOST
+    /// and no netmask sockaddr — the host-route shape every BSD's
+    /// dump emits (FreeBSD `dump_route_entry`: netmask NULL when
+    /// RTF_HOST; xnu `sysctl_dumpentry`: `rt_mask(rt)` NULL) — so
+    /// their prefix length is the family maximum, not the /0 a bare
+    /// missing-netmask read produced before the fix.
     #[cfg(target_os = "macos")]
     #[test]
     fn dump_parser_steps_entries_at_their_exact_length() {
@@ -903,6 +1019,9 @@ mod tests {
             buf[3] = RTM_GET;
             let addrs = RTA_DST | RTA_GATEWAY;
             buf[layout::OFF_ADDRS..layout::OFF_ADDRS + 4].copy_from_slice(&addrs.to_ne_bytes());
+            let host_flags = RTF_UP | RTF_HOST | RTF_STATIC;
+            buf[layout::OFF_FLAGS..layout::OFF_FLAGS + 4]
+                .copy_from_slice(&host_flags.to_ne_bytes());
             buf.extend_from_slice(&dst);
             buf.extend_from_slice(&gw);
             buf
@@ -919,13 +1038,13 @@ mod tests {
 
         let routes = parse_route_dump(&buf).unwrap();
         assert_eq!(routes.len(), 2, "both entries must parse");
-        assert_eq!(routes[0].prefix.to_string(), "2001:db8::1/0");
+        assert_eq!(routes[0].prefix.to_string(), "2001:db8::1/128");
         assert_eq!(
             routes[0].next_hop,
             Some(IpAddr::V6([
                 0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1
             ]))
         );
-        assert_eq!(routes[1].prefix.to_string(), "2001:db8::2/0");
+        assert_eq!(routes[1].prefix.to_string(), "2001:db8::2/128");
     }
 }

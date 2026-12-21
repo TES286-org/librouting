@@ -22,7 +22,7 @@ use crate::external::ExternalMetricType;
 use crate::lsa::v3::{
     originate_v3_as_external_lsa, originate_v3_intra_area_prefix_lsa, originate_v3_link_lsa,
     originate_v3_nssa_lsa, originate_v3_router_lsa, V3ExternalDestination, V3Prefix,
-    LINK_TYPE_POINTTOPOINT, LS_TYPE_ROUTER, ROUTER_BIT_V6,
+    LINK_TYPE_POINTTOPOINT, LS_TYPE_ROUTER,
 };
 use crate::lsa::{LsaKey, LS_TYPE_E_TYPE_7, PREFIX_OPT_P};
 use crate::spf::run_spf_v3;
@@ -71,11 +71,11 @@ fn v3_p2p_lsdb(r1: u32, r2: u32) -> Lsdb {
         neighbor_router_id: to,
     };
     db.install(
-        originate_v3_router_lsa(r1, ROUTER_BIT_V6, 0x13, &[mk(5, 3, r2)], None).unwrap(),
+        originate_v3_router_lsa(r1, 0, 0x13, &[mk(5, 3, r2)], None).unwrap(),
         0,
     );
     db.install(
-        originate_v3_router_lsa(r2, ROUTER_BIT_V6, 0x13, &[mk(3, 5, r1)], None).unwrap(),
+        originate_v3_router_lsa(r2, 0, 0x13, &[mk(3, 5, r1)], None).unwrap(),
         0,
     );
     db.install(
@@ -564,10 +564,7 @@ fn v3_nssa_skips_unreachable_asbr() {
     let (r1, _r2) = (0x0a00_0001, 0x0a00_0002);
     let mut db = Lsdb::new();
     // r1's router-LSA only — no path to ASBR 5.
-    db.install(
-        originate_v3_router_lsa(r1, ROUTER_BIT_V6, 0x13, &[], None).unwrap(),
-        0,
-    );
+    db.install(originate_v3_router_lsa(r1, 0, 0x13, &[], None).unwrap(), 0);
     db.install(
         originate_v3_link_lsa(r1, 5, 1, 0x13, fe80(1), vec![], None).unwrap(),
         0,

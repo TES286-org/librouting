@@ -674,6 +674,81 @@ fn seg6local_route_attaches_nh6_for_end_dx6() {
 }
 
 #[test]
+fn seg6local_end_dt6_requires_exactly_one_lookup_selector() {
+    // Linux 6.6 `seg6_action_table[SEG6_LOCAL_ACTION_END_DT6]`
+    // (CONFIG_NET_L3_MASTER_DEV) lists BOTH table and vrftable as
+    // optional attributes and `seg6_end_dt6_build` then demands
+    // exactly one — "table or vrftable must be specified" — failing
+    // when both are absent and when both are present. The encoder
+    // surfaces that contract locally instead of a kernel round trip.
+    let sid = Sid::from_str("fcbb:bb00::1").unwrap();
+    // Neither: rejected.
+    let err = test_netlink()
+        .build_seg6local_request(
+            RTM_NEWROUTE,
+            ADD_ROUTE_FLAGS,
+            &Seg6LocalRoute::new(sid, Behavior::EndDT6),
+        )
+        .unwrap_err();
+    match &err {
+        Seg6RouteError::UnsupportedAction(s) => {
+            assert!(
+                s.contains("exactly one"),
+                "error names the XOR contract: {s}"
+            );
+        }
+        other => panic!("expected UnsupportedAction, got {:?}", other),
+    }
+    // Both: rejected the same way.
+    let err = test_netlink()
+        .build_seg6local_request(
+            RTM_NEWROUTE,
+            ADD_ROUTE_FLAGS,
+            &Seg6LocalRoute::new(sid, Behavior::EndDT6)
+                .with_table(100)
+                .with_vrf_table(200),
+        )
+        .unwrap_err();
+    match &err {
+        Seg6RouteError::UnsupportedAction(s) => {
+            assert!(
+                s.contains("exactly one"),
+                "error names the XOR contract: {s}"
+            );
+        }
+        other => panic!("expected UnsupportedAction, got {:?}", other),
+    }
+}
+
+#[test]
+fn seg6local_route_attaches_vrftable_for_end_dt6_l3_master_form() {
+    // The L3-master-dev form of End.DT6 (`ip -6 route add ...
+    // encap seg6local action End.DT6 vrftable N`): the vrftable
+    // parameter carries the VRF device's table id and the request
+    // must carry SEG6_LOCAL_VRFTABLE (uapi 9) as an encap sibling.
+    let sid = Sid::from_str("fcbb:bb00::1").unwrap();
+    let route = Seg6LocalRoute::new(sid, Behavior::EndDT6).with_vrf_table(200);
+    let req = test_netlink()
+        .build_seg6local_request(RTM_NEWROUTE, ADD_ROUTE_FLAGS, &route)
+        .unwrap();
+    let encap = find_attr(&req, RTA_ENCAP).unwrap();
+    let vrf_attr = find_encap_attr(encap, SEG6_LOCAL_VRFTABLE)
+        .expect("End.DT6 vrftable form carries SEG6_LOCAL_VRFTABLE");
+    assert_eq!(
+        u32::from_ne_bytes(vrf_attr.try_into().unwrap()),
+        200,
+        "the vrftable id rides the 4-byte u32 attribute"
+    );
+    assert!(
+        find_encap_attr(encap, SEG6_LOCAL_TABLE).is_none(),
+        "the vrftable form carries no SEG6_LOCAL_TABLE"
+    );
+    // End.DT6: IANA 18 -> SEG6_LOCAL_ACTION_END_DT6 (7).
+    let action_attr = find_encap_attr(encap, SEG6LOCAL_ACTION).unwrap();
+    assert_eq!(u32::from_ne_bytes(action_attr.try_into().unwrap()), 7);
+}
+
+#[test]
 fn seg6local_route_attaches_table_for_end_dt6() {
     let sid = Sid::from_str("fcbb:bb00::1").unwrap();
     let route = Seg6LocalRoute::new(sid, Behavior::EndDT6).with_table(100);

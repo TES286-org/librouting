@@ -2,7 +2,7 @@ use super::*;
 use crate::lsa::v3::{
     originate_v3_intra_area_prefix_lsa, originate_v3_link_lsa, originate_v3_network_lsa,
     originate_v3_router_lsa, originate_v3_router_lsa_fragment, LINK_TYPE_POINTTOPOINT,
-    LINK_TYPE_TRANSIT, LS_TYPE_ROUTER, ROUTER_BIT_V6,
+    LINK_TYPE_TRANSIT, LS_TYPE_ROUTER,
 };
 
 /// Two routers on a p2p link (interface ids 5 and 3), each with one
@@ -17,7 +17,7 @@ fn v3_p2p_two_routers_exchange_prefixes() {
     db.install(
         originate_v3_router_lsa(
             0x0a00_0001,
-            ROUTER_BIT_V6,
+            0,
             0x13,
             &[crate::lsa::v3::V3RouterLink {
                 link_type: LINK_TYPE_POINTTOPOINT,
@@ -35,7 +35,7 @@ fn v3_p2p_two_routers_exchange_prefixes() {
     db.install(
         originate_v3_router_lsa(
             0x0a00_0002,
-            ROUTER_BIT_V6,
+            0,
             0x13,
             &[crate::lsa::v3::V3RouterLink {
                 link_type: LINK_TYPE_POINTTOPOINT,
@@ -134,22 +134,16 @@ fn v3_three_hop_chain_inherits_next_hop() {
         neighbor_router_id: nrid,
     };
     db.install(
-        originate_v3_router_lsa(r1, ROUTER_BIT_V6, 0x13, &[link(10, 5, 3, r2)], None).unwrap(),
+        originate_v3_router_lsa(r1, 0, 0x13, &[link(10, 5, 3, r2)], None).unwrap(),
         0,
     );
     db.install(
-        originate_v3_router_lsa(
-            r2,
-            ROUTER_BIT_V6,
-            0x13,
-            &[link(10, 3, 5, r1), link(10, 6, 7, r3)],
-            None,
-        )
-        .unwrap(),
+        originate_v3_router_lsa(r2, 0, 0x13, &[link(10, 3, 5, r1), link(10, 6, 7, r3)], None)
+            .unwrap(),
         0,
     );
     db.install(
-        originate_v3_router_lsa(r3, ROUTER_BIT_V6, 0x13, &[link(10, 7, 6, r2)], None).unwrap(),
+        originate_v3_router_lsa(r3, 0, 0x13, &[link(10, 7, 6, r2)], None).unwrap(),
         0,
     );
     // Link-LSAs for every interface.
@@ -208,7 +202,7 @@ fn v3_transit_network_resolves_members() {
     db.install(
         originate_v3_router_lsa(
             r1,
-            ROUTER_BIT_V6,
+            0,
             0x13,
             &[crate::lsa::v3::V3RouterLink {
                 link_type: LINK_TYPE_TRANSIT,
@@ -225,7 +219,7 @@ fn v3_transit_network_resolves_members() {
     db.install(
         originate_v3_router_lsa(
             r2,
-            ROUTER_BIT_V6,
+            0,
             0x13,
             &[crate::lsa::v3::V3RouterLink {
                 link_type: LINK_TYPE_TRANSIT,
@@ -242,7 +236,7 @@ fn v3_transit_network_resolves_members() {
     db.install(
         originate_v3_router_lsa(
             r3,
-            ROUTER_BIT_V6,
+            0,
             0x13,
             &[crate::lsa::v3::V3RouterLink {
                 link_type: LINK_TYPE_TRANSIT,
@@ -334,7 +328,7 @@ fn v3_network_edge_requires_attached_router_backlink() {
     db.install(
         originate_v3_router_lsa(
             r1,
-            ROUTER_BIT_V6,
+            0,
             0x13,
             &[crate::lsa::v3::V3RouterLink {
                 link_type: LINK_TYPE_TRANSIT,
@@ -351,7 +345,7 @@ fn v3_network_edge_requires_attached_router_backlink() {
     db.install(
         originate_v3_router_lsa(
             r2,
-            ROUTER_BIT_V6,
+            0,
             0x13,
             &[crate::lsa::v3::V3RouterLink {
                 link_type: LINK_TYPE_TRANSIT,
@@ -368,7 +362,7 @@ fn v3_network_edge_requires_attached_router_backlink() {
     db.install(
         originate_v3_router_lsa(
             r3,
-            ROUTER_BIT_V6,
+            0,
             0x13,
             &[crate::lsa::v3::V3RouterLink {
                 link_type: LINK_TYPE_POINTTOPOINT,
@@ -438,7 +432,7 @@ fn v3_network_edge_relaxes_with_attached_router_backlink() {
     db.install(
         originate_v3_router_lsa(
             r1,
-            ROUTER_BIT_V6,
+            0,
             0x13,
             &[crate::lsa::v3::V3RouterLink {
                 link_type: LINK_TYPE_TRANSIT,
@@ -455,7 +449,7 @@ fn v3_network_edge_relaxes_with_attached_router_backlink() {
     db.install(
         originate_v3_router_lsa(
             r2,
-            ROUTER_BIT_V6,
+            0,
             0x13,
             &[crate::lsa::v3::V3RouterLink {
                 link_type: LINK_TYPE_TRANSIT,
@@ -472,7 +466,7 @@ fn v3_network_edge_relaxes_with_attached_router_backlink() {
     db.install(
         originate_v3_router_lsa(
             r3,
-            ROUTER_BIT_V6,
+            0,
             0x13,
             &[crate::lsa::v3::V3RouterLink {
                 link_type: LINK_TYPE_TRANSIT,
@@ -545,7 +539,7 @@ fn v3_la_prefixes_are_reachable_unless_nu_is_set() {
         neighbor_router_id: r2,
     };
     db.install(
-        originate_v3_router_lsa(r1, ROUTER_BIT_V6, 0x13, &[link], None).unwrap(),
+        originate_v3_router_lsa(r1, 0, 0x13, &[link], None).unwrap(),
         0,
     );
     let back = crate::lsa::v3::V3RouterLink {
@@ -556,7 +550,7 @@ fn v3_la_prefixes_are_reachable_unless_nu_is_set() {
         neighbor_router_id: r1,
     };
     db.install(
-        originate_v3_router_lsa(r2, ROUTER_BIT_V6, 0x13, &[back], None).unwrap(),
+        originate_v3_router_lsa(r2, 0, 0x13, &[back], None).unwrap(),
         0,
     );
     db.install(
@@ -618,7 +612,7 @@ fn v3_missing_link_lsa_yields_no_next_hop() {
         neighbor_router_id: r2,
     };
     db.install(
-        originate_v3_router_lsa(r1, ROUTER_BIT_V6, 0x13, &[link], None).unwrap(),
+        originate_v3_router_lsa(r1, 0, 0x13, &[link], None).unwrap(),
         0,
     );
     let back = crate::lsa::v3::V3RouterLink {
@@ -629,7 +623,7 @@ fn v3_missing_link_lsa_yields_no_next_hop() {
         neighbor_router_id: r1,
     };
     db.install(
-        originate_v3_router_lsa(r2, ROUTER_BIT_V6, 0x13, &[back], None).unwrap(),
+        originate_v3_router_lsa(r2, 0, 0x13, &[back], None).unwrap(),
         0,
     );
     // Only r1's Link-LSA: r2's link-local is unknown.
@@ -698,7 +692,7 @@ fn v3_locator_route_follows_the_advertising_router() {
     db.install(
         originate_v3_router_lsa(
             r1,
-            ROUTER_BIT_V6,
+            0,
             0x13,
             &[crate::lsa::v3::V3RouterLink {
                 link_type: LINK_TYPE_POINTTOPOINT,
@@ -715,7 +709,7 @@ fn v3_locator_route_follows_the_advertising_router() {
     db.install(
         originate_v3_router_lsa(
             r2,
-            ROUTER_BIT_V6,
+            0,
             0x13,
             &[crate::lsa::v3::V3RouterLink {
                 link_type: LINK_TYPE_POINTTOPOINT,
@@ -1131,7 +1125,7 @@ fn v3_locator_with_unreachable_advertising_router_dropped_for_every_route_type()
     db.install(
         originate_v3_router_lsa(
             r1,
-            ROUTER_BIT_V6,
+            0,
             0x13,
             &[crate::lsa::v3::V3RouterLink {
                 link_type: LINK_TYPE_POINTTOPOINT,
@@ -1210,13 +1204,11 @@ fn v3_p2p_lsdb(
         neighbor_router_id: to,
     };
     db.install(
-        originate_v3_router_lsa(r1, ROUTER_BIT_V6, 0x13, &[mk(r1, ifid1, ifid2, r2)], None)
-            .unwrap(),
+        originate_v3_router_lsa(r1, 0, 0x13, &[mk(r1, ifid1, ifid2, r2)], None).unwrap(),
         0,
     );
     db.install(
-        originate_v3_router_lsa(r2, ROUTER_BIT_V6, 0x13, &[mk(r2, ifid2, ifid1, r1)], None)
-            .unwrap(),
+        originate_v3_router_lsa(r2, 0, 0x13, &[mk(r2, ifid2, ifid1, r1)], None).unwrap(),
         0,
     );
     let ll1 = fe80(1);
@@ -1356,7 +1348,7 @@ fn v3_inter_area_prefix_best_candidate_wins() {
     db.install(
         originate_v3_router_lsa(
             r1,
-            ROUTER_BIT_V6,
+            0,
             0x13,
             &[mk_link(5, 3, r2), mk_link(6, 8, r4), mk_link(7, 9, r5)],
             None,
@@ -1365,15 +1357,15 @@ fn v3_inter_area_prefix_best_candidate_wins() {
         0,
     );
     db.install(
-        originate_v3_router_lsa(r2, ROUTER_BIT_V6, 0x13, &[back(3, 5, r1)], None).unwrap(),
+        originate_v3_router_lsa(r2, 0, 0x13, &[back(3, 5, r1)], None).unwrap(),
         0,
     );
     db.install(
-        originate_v3_router_lsa(r4, ROUTER_BIT_V6, 0x13, &[back(8, 6, r1)], None).unwrap(),
+        originate_v3_router_lsa(r4, 0, 0x13, &[back(8, 6, r1)], None).unwrap(),
         0,
     );
     db.install(
-        originate_v3_router_lsa(r5, ROUTER_BIT_V6, 0x13, &[back(9, 7, r1)], None).unwrap(),
+        originate_v3_router_lsa(r5, 0, 0x13, &[back(9, 7, r1)], None).unwrap(),
         0,
     );
     db.install(
@@ -1449,7 +1441,7 @@ fn v3_e_lsa_topology_matches_legacy() {
     legacy.install(
         originate_v3_router_lsa(
             r1,
-            ROUTER_BIT_V6,
+            0,
             0x13,
             &[crate::lsa::v3::V3RouterLink {
                 link_type: LINK_TYPE_POINTTOPOINT,
@@ -1466,7 +1458,7 @@ fn v3_e_lsa_topology_matches_legacy() {
     legacy.install(
         originate_v3_router_lsa(
             r2,
-            ROUTER_BIT_V6,
+            0,
             0x13,
             &[crate::lsa::v3::V3RouterLink {
                 link_type: LINK_TYPE_POINTTOPOINT,
@@ -1502,25 +1494,13 @@ fn v3_e_lsa_topology_matches_legacy() {
 
     let mut ext = Lsdb::new();
     ext.install(
-        crate::lsa::originate_v3_e_router_lsa(
-            r1,
-            ROUTER_BIT_V6,
-            0x13,
-            vec![e_link(10, 5, 3, r2)],
-            None,
-        )
-        .unwrap(),
+        crate::lsa::originate_v3_e_router_lsa(r1, 0, 0x13, vec![e_link(10, 5, 3, r2)], None)
+            .unwrap(),
         0,
     );
     ext.install(
-        crate::lsa::originate_v3_e_router_lsa(
-            r2,
-            ROUTER_BIT_V6,
-            0x13,
-            vec![e_link(10, 3, 5, r1)],
-            None,
-        )
-        .unwrap(),
+        crate::lsa::originate_v3_e_router_lsa(r2, 0, 0x13, vec![e_link(10, 3, 5, r1)], None)
+            .unwrap(),
         0,
     );
     ext.install(
@@ -1590,7 +1570,7 @@ fn v3_e_lsa_preference_and_legacy_ignoring() {
     db.install(
         originate_v3_router_lsa(
             r1,
-            ROUTER_BIT_V6,
+            0,
             0x13,
             &[crate::lsa::v3::V3RouterLink {
                 link_type: LINK_TYPE_POINTTOPOINT,
@@ -1608,7 +1588,7 @@ fn v3_e_lsa_preference_and_legacy_ignoring() {
     db.install(
         originate_v3_router_lsa(
             r2,
-            ROUTER_BIT_V6,
+            0,
             0x13,
             &[crate::lsa::v3::V3RouterLink {
                 link_type: LINK_TYPE_POINTTOPOINT,
@@ -1623,14 +1603,8 @@ fn v3_e_lsa_preference_and_legacy_ignoring() {
         0,
     );
     db.install(
-        crate::lsa::originate_v3_e_router_lsa(
-            r2,
-            ROUTER_BIT_V6,
-            0x13,
-            vec![e_link(42, 3, 5, r1)],
-            None,
-        )
-        .unwrap(),
+        crate::lsa::originate_v3_e_router_lsa(r2, 0, 0x13, vec![e_link(42, 3, 5, r1)], None)
+            .unwrap(),
         0,
     );
     db.install(
@@ -1654,14 +1628,8 @@ fn v3_e_lsa_preference_and_legacy_ignoring() {
     // §6.2's "stored, re-flooded, not used for the SPF".
     let mut e_only = Lsdb::new();
     e_only.install(
-        crate::lsa::originate_v3_e_router_lsa(
-            r2,
-            ROUTER_BIT_V6,
-            0x13,
-            vec![e_link(10, 3, 5, r1)],
-            None,
-        )
-        .unwrap(),
+        crate::lsa::originate_v3_e_router_lsa(r2, 0, 0x13, vec![e_link(10, 3, 5, r1)], None)
+            .unwrap(),
         0,
     );
     let none = run_spf_v3(&e_only, r1);
@@ -1687,7 +1655,7 @@ fn summary_routes_v3_e_inter_area_prefix() {
     db.install(
         originate_v3_router_lsa(
             r1,
-            ROUTER_BIT_V6,
+            0,
             0x13,
             &[crate::lsa::v3::V3RouterLink {
                 link_type: LINK_TYPE_POINTTOPOINT,
@@ -1704,7 +1672,7 @@ fn summary_routes_v3_e_inter_area_prefix() {
     db.install(
         originate_v3_router_lsa(
             r2,
-            ROUTER_BIT_V6,
+            0,
             0x13,
             &[crate::lsa::v3::V3RouterLink {
                 link_type: LINK_TYPE_POINTTOPOINT,
@@ -1760,24 +1728,22 @@ fn v3_fragmented_router_lsa_merges_links_across_fragments() {
     };
     // r1: single fragment with the link to r2.
     db.install(
-        originate_v3_router_lsa(r1, ROUTER_BIT_V6, 0x13, &[link(10, 5, 3, r2)], None).unwrap(),
+        originate_v3_router_lsa(r1, 0, 0x13, &[link(10, 5, 3, r2)], None).unwrap(),
         0,
     );
     // r2: fragment 0 — back-link to r1.
     db.install(
-        originate_v3_router_lsa_fragment(r2, 0, ROUTER_BIT_V6, 0x13, &[link(10, 3, 5, r1)], None)
-            .unwrap(),
+        originate_v3_router_lsa_fragment(r2, 0, 0, 0x13, &[link(10, 3, 5, r1)], None).unwrap(),
         0,
     );
     // r2: fragment 1 — forward link to r3.
     db.install(
-        originate_v3_router_lsa_fragment(r2, 1, ROUTER_BIT_V6, 0x13, &[link(10, 6, 7, r3)], None)
-            .unwrap(),
+        originate_v3_router_lsa_fragment(r2, 1, 0, 0x13, &[link(10, 6, 7, r3)], None).unwrap(),
         0,
     );
     // r3: single fragment with the back-link to r2.
     db.install(
-        originate_v3_router_lsa(r3, ROUTER_BIT_V6, 0x13, &[link(10, 7, 6, r2)], None).unwrap(),
+        originate_v3_router_lsa(r3, 0, 0x13, &[link(10, 7, 6, r2)], None).unwrap(),
         0,
     );
     // Link-LSAs for every interface.
@@ -1852,15 +1818,14 @@ fn v3_fragmented_router_lsa_first_fragment_seen_supplies_bits_and_options() {
         neighbor_router_id: nrid,
     };
     db.install(
-        originate_v3_router_lsa(r1, ROUTER_BIT_V6, 0x13, &[link(10, 5, 3, r2)], None).unwrap(),
+        originate_v3_router_lsa(r1, 0, 0x13, &[link(10, 5, 3, r2)], None).unwrap(),
         0,
     );
     // r2's only fragment carries Link State ID 5 (a non-zero fragment
     // number is unusual but legal per §4.4.2 — the receiver must merge
     // any fragment the router originates into the virtual vertex).
     db.install(
-        originate_v3_router_lsa_fragment(r2, 5, ROUTER_BIT_V6, 0x13, &[link(10, 3, 5, r1)], None)
-            .unwrap(),
+        originate_v3_router_lsa_fragment(r2, 5, 0, 0x13, &[link(10, 3, 5, r1)], None).unwrap(),
         0,
     );
     db.install(
@@ -1908,7 +1873,7 @@ fn v3_fragmented_router_lsa_merge_is_lsdb_order_stable() {
         neighbor_router_id: nrid,
     };
     db.install(
-        originate_v3_router_lsa(r1, ROUTER_BIT_V6, 0x13, &[link(10, 5, 3, r2)], None).unwrap(),
+        originate_v3_router_lsa(r1, 0, 0x13, &[link(10, 5, 3, r2)], None).unwrap(),
         0,
     );
     // Install fragment 1 BEFORE fragment 0 — Lsdb::iter visits by
@@ -1917,7 +1882,7 @@ fn v3_fragmented_router_lsa_merge_is_lsdb_order_stable() {
         originate_v3_router_lsa_fragment(
             r2,
             1,
-            ROUTER_BIT_V6,
+            0,
             0x11, // intentionally different — fragment 1 should not win
             &[link(15, 6, 7, 0x0a00_0003)],
             None,
@@ -1926,8 +1891,7 @@ fn v3_fragmented_router_lsa_merge_is_lsdb_order_stable() {
         0,
     );
     db.install(
-        originate_v3_router_lsa_fragment(r2, 0, ROUTER_BIT_V6, 0x13, &[link(10, 3, 5, r1)], None)
-            .unwrap(),
+        originate_v3_router_lsa_fragment(r2, 0, 0, 0x13, &[link(10, 3, 5, r1)], None).unwrap(),
         0,
     );
     db.install(
@@ -1974,14 +1938,8 @@ fn v3_extended_fragmented_e_router_lsa_merges_links_across_fragments() {
     let (r1, r2, r3) = (0x0a00_0001, 0x0a00_0002, 0x0a00_0003);
     // r1: single E-Router-LSA fragment with the link to r2.
     db.install(
-        crate::lsa::originate_v3_e_router_lsa(
-            r1,
-            ROUTER_BIT_V6,
-            0x13,
-            vec![e_link(10, 5, 3, r2)],
-            None,
-        )
-        .unwrap(),
+        crate::lsa::originate_v3_e_router_lsa(r1, 0, 0x13, vec![e_link(10, 5, 3, r2)], None)
+            .unwrap(),
         0,
     );
     // r2: E-Router-LSA fragment 0 — back-link to r1.
@@ -1989,7 +1947,7 @@ fn v3_extended_fragmented_e_router_lsa_merges_links_across_fragments() {
         crate::lsa::originate_v3_e_router_lsa_fragment(
             r2,
             0,
-            ROUTER_BIT_V6,
+            0,
             0x13,
             vec![e_link(10, 3, 5, r1)],
             None,
@@ -2002,7 +1960,7 @@ fn v3_extended_fragmented_e_router_lsa_merges_links_across_fragments() {
         crate::lsa::originate_v3_e_router_lsa_fragment(
             r2,
             1,
-            ROUTER_BIT_V6,
+            0,
             0x13,
             vec![e_link(10, 6, 7, r3)],
             None,
@@ -2012,14 +1970,8 @@ fn v3_extended_fragmented_e_router_lsa_merges_links_across_fragments() {
     );
     // r3: single E-Router-LSA fragment with the back-link to r2.
     db.install(
-        crate::lsa::originate_v3_e_router_lsa(
-            r3,
-            ROUTER_BIT_V6,
-            0x13,
-            vec![e_link(10, 7, 6, r2)],
-            None,
-        )
-        .unwrap(),
+        crate::lsa::originate_v3_e_router_lsa(r3, 0, 0x13, vec![e_link(10, 7, 6, r2)], None)
+            .unwrap(),
         0,
     );
     // E-Link-LSAs for every interface.
@@ -2083,4 +2035,301 @@ fn v3_extended_fragmented_e_router_lsa_merges_links_across_fragments() {
         .expect("r3's prefix becomes a route");
     assert_eq!(route.metric, 20);
     assert_eq!(route.next_hop.first().copied(), Some(IpAddr::V6(fe80(2))));
+}
+
+// ---------------------------------------------------------------------------
+// RFC 5340 §4.8.1 Options-word gates (erratum 2078): the V6-bit drops
+// the transit link into a router at relax time; the R-bit keeps the
+// router on the tree as a destination but skips its links. Both bits
+// live in the 24-bit Options word — the router-type byte carries only
+// B/E/V/Nt.
+// ---------------------------------------------------------------------------
+
+/// A Router-LSA whose Options word carries no V6-bit is excluded from
+/// the IPv6 calculation: the transit link into it is ignored
+/// (RFC 5340 §A.2 "If this bit is clear, the router/link should be
+/// excluded from IPv6 routing calculations", §4.8.1 as corrected by
+/// erratum 2078), so neither the router nor the prefixes behind it
+/// become routes.
+#[test]
+fn v3_v6_bit_clear_router_is_excluded_from_the_ipv6_spf() {
+    let mut db = Lsdb::new();
+    let (r1, r2, r3) = (0x0a00_0001, 0x0a00_0002, 0x0a00_0003);
+    let link = |metric: u16, ifid: u32, nifid: u32, nrid: u32| crate::lsa::v3::V3RouterLink {
+        link_type: LINK_TYPE_POINTTOPOINT,
+        metric,
+        interface_id: ifid,
+        neighbor_interface_id: nifid,
+        neighbor_router_id: nrid,
+    };
+    db.install(
+        originate_v3_router_lsa(r1, 0, 0x13, &[link(10, 5, 3, r2)], None).unwrap(),
+        0,
+    );
+    // r2: 0x12 = R|E — V6 clear.
+    db.install(
+        originate_v3_router_lsa(r2, 0, 0x12, &[link(10, 3, 5, r1), link(10, 6, 7, r3)], None)
+            .unwrap(),
+        0,
+    );
+    db.install(
+        originate_v3_router_lsa(r3, 0, 0x13, &[link(10, 7, 6, r2)], None).unwrap(),
+        0,
+    );
+    db.install(
+        originate_v3_link_lsa(r1, 5, 1, 0x13, fe80(1), vec![], None).unwrap(),
+        0,
+    );
+    db.install(
+        originate_v3_link_lsa(r2, 3, 1, 0x13, fe80(2), vec![], None).unwrap(),
+        0,
+    );
+    let p3 = net64(3);
+    db.install(
+        originate_v3_intra_area_prefix_lsa(r3, 1, LS_TYPE_ROUTER, 0, r3, vec![p3.clone()], None)
+            .unwrap(),
+        0,
+    );
+
+    let spf = run_spf_v3(&db, r1);
+    assert!(
+        !spf.vertices.contains_key(&V3VertexId::Router(r2)),
+        "the V6-clear router never enters the tree"
+    );
+    assert!(
+        spf.routes.iter().all(|r| r.prefix != route_of(&p3)),
+        "prefixes behind a V6-clear router stay unreachable"
+    );
+}
+
+/// A Router-LSA whose Options word carries no R-bit keeps the router
+/// on the tree as a destination — the vertex, its distance and its
+/// own prefixes stand — but the router's links are ignored, so no
+/// destination behind it is reachable through it (RFC 5340 §2.5 "an
+/// OSPF speaker can participate in OSPF topology distribution without
+/// being used to forward transit traffic", §4.8.1 erratum 2078).
+#[test]
+fn v3_r_bit_clear_router_is_a_destination_but_not_transit() {
+    let mut db = Lsdb::new();
+    let (r1, r2, r3) = (0x0a00_0001, 0x0a00_0002, 0x0a00_0003);
+    let link = |metric: u16, ifid: u32, nifid: u32, nrid: u32| crate::lsa::v3::V3RouterLink {
+        link_type: LINK_TYPE_POINTTOPOINT,
+        metric,
+        interface_id: ifid,
+        neighbor_interface_id: nifid,
+        neighbor_router_id: nrid,
+    };
+    db.install(
+        originate_v3_router_lsa(r1, 0, 0x13, &[link(10, 5, 3, r2)], None).unwrap(),
+        0,
+    );
+    // r2: 0x03 = V6|E — R clear. Its own prefix must still resolve.
+    db.install(
+        originate_v3_router_lsa(r2, 0, 0x03, &[link(10, 3, 5, r1), link(10, 6, 7, r3)], None)
+            .unwrap(),
+        0,
+    );
+    db.install(
+        originate_v3_router_lsa(r3, 0, 0x13, &[link(10, 7, 6, r2)], None).unwrap(),
+        0,
+    );
+    db.install(
+        originate_v3_link_lsa(r1, 5, 1, 0x13, fe80(1), vec![], None).unwrap(),
+        0,
+    );
+    db.install(
+        originate_v3_link_lsa(r2, 3, 1, 0x13, fe80(2), vec![], None).unwrap(),
+        0,
+    );
+    let p2 = net64(2);
+    let p3 = net64(3);
+    db.install(
+        originate_v3_intra_area_prefix_lsa(r2, 1, LS_TYPE_ROUTER, 0, r2, vec![p2.clone()], None)
+            .unwrap(),
+        0,
+    );
+    db.install(
+        originate_v3_intra_area_prefix_lsa(r3, 1, LS_TYPE_ROUTER, 0, r3, vec![p3.clone()], None)
+            .unwrap(),
+        0,
+    );
+
+    let spf = run_spf_v3(&db, r1);
+    // r2 itself: reachable destination, own prefix resolved.
+    let v2v = V3VertexId::Router(r2);
+    assert_eq!(
+        spf.vertices.get(&v2v),
+        Some(&10),
+        "the R-clear router stays on the tree as a destination"
+    );
+    let route2 = spf
+        .routes
+        .iter()
+        .find(|r| r.prefix == route_of(&p2))
+        .expect("the R-clear router's own prefix stays reachable");
+    assert_eq!(route2.next_hop.first().copied(), Some(IpAddr::V6(fe80(2))));
+    // r3 behind r2: not reachable — r2's links were ignored.
+    assert!(
+        !spf.vertices.contains_key(&V3VertexId::Router(r3)),
+        "nothing transits through an R-clear router"
+    );
+    assert!(
+        spf.routes.iter().all(|r| r.prefix != route_of(&p3)),
+        "prefixes behind an R-clear router stay unreachable"
+    );
+}
+
+/// The root is exempt from both Options-word gates: the local
+/// router's own V6/R bits never gate the calculation it originates
+/// (RFC 5340 §4.8.1 erratum 2078 — "other than the root"). A root
+/// whose Router-LSA advertises neither bit still computes its
+/// neighbors' routes.
+#[test]
+fn v3_root_options_bits_do_not_gate_its_own_calculation() {
+    let mut db = Lsdb::new();
+    let (r1, r2) = (0x0a00_0001, 0x0a00_0002);
+    let link = |metric: u16, ifid: u32, nifid: u32, nrid: u32| crate::lsa::v3::V3RouterLink {
+        link_type: LINK_TYPE_POINTTOPOINT,
+        metric,
+        interface_id: ifid,
+        neighbor_interface_id: nifid,
+        neighbor_router_id: nrid,
+    };
+    // The root advertises options 0 — neither V6 nor R.
+    db.install(
+        originate_v3_router_lsa(r1, 0, 0x00, &[link(10, 5, 3, r2)], None).unwrap(),
+        0,
+    );
+    db.install(
+        originate_v3_router_lsa(r2, 0, 0x13, &[link(10, 3, 5, r1)], None).unwrap(),
+        0,
+    );
+    db.install(
+        originate_v3_link_lsa(r1, 5, 1, 0x13, fe80(1), vec![], None).unwrap(),
+        0,
+    );
+    db.install(
+        originate_v3_link_lsa(r2, 3, 1, 0x13, fe80(2), vec![], None).unwrap(),
+        0,
+    );
+    let p2 = net64(2);
+    db.install(
+        originate_v3_intra_area_prefix_lsa(r2, 1, LS_TYPE_ROUTER, 0, r2, vec![p2.clone()], None)
+            .unwrap(),
+        0,
+    );
+
+    let spf = run_spf_v3(&db, r1);
+    let v2v = V3VertexId::Router(r2);
+    assert_eq!(
+        spf.vertices.get(&v2v),
+        Some(&10),
+        "the root's own bits never gate its calculation"
+    );
+    assert!(
+        spf.routes.iter().any(|r| r.prefix == route_of(&p2)),
+        "the neighbor's prefix still becomes a route"
+    );
+}
+
+/// The network arm applies the same V6-bit candidate gate the p2p arm
+/// does: a member of a transit segment whose Router-LSA carries no
+/// V6 option is not relaxed into the tree through the Network-LSA.
+#[test]
+fn v3_network_edge_excludes_v6_bit_clear_member() {
+    let mut db = Lsdb::new();
+    let (r1, r2, r3) = (0x0a00_0001, 0x0a00_0002, 0x0a00_0003);
+    let transit = |ifid: u32| crate::lsa::v3::V3RouterLink {
+        link_type: LINK_TYPE_TRANSIT,
+        metric: 10,
+        interface_id: ifid,
+        neighbor_interface_id: 9,
+        neighbor_router_id: r2,
+    };
+    db.install(
+        originate_v3_router_lsa(r1, 0, 0x13, &[transit(5)], None).unwrap(),
+        0,
+    );
+    db.install(
+        originate_v3_router_lsa(r2, 0, 0x13, &[transit(9)], None).unwrap(),
+        0,
+    );
+    // r3 rides the segment with V6 clear (0x12 = R|E).
+    db.install(
+        originate_v3_router_lsa(r3, 0, 0x12, &[transit(7)], None).unwrap(),
+        0,
+    );
+    db.install(
+        originate_v3_network_lsa(r2, 9, 0x13, &[r1, r2, r3], None).unwrap(),
+        0,
+    );
+    db.install(
+        originate_v3_link_lsa(r1, 5, 1, 0x13, fe80(1), vec![], None).unwrap(),
+        0,
+    );
+    db.install(
+        originate_v3_link_lsa(r2, 9, 1, 0x13, fe80(2), vec![], None).unwrap(),
+        0,
+    );
+    db.install(
+        originate_v3_link_lsa(r3, 7, 1, 0x13, fe80(3), vec![], None).unwrap(),
+        0,
+    );
+    let p3 = net64(3);
+    db.install(
+        originate_v3_intra_area_prefix_lsa(r3, 1, LS_TYPE_ROUTER, 0, r3, vec![p3.clone()], None)
+            .unwrap(),
+        0,
+    );
+
+    let spf = run_spf_v3(&db, r1);
+    assert_eq!(
+        spf.vertices.get(&V3VertexId::Router(r2)),
+        Some(&10),
+        "the V6-capable DR rides the segment"
+    );
+    assert!(
+        !spf.vertices.contains_key(&V3VertexId::Router(r3)),
+        "the V6-clear member is not relaxed through the network"
+    );
+    assert!(
+        spf.routes.iter().all(|r| r.prefix != route_of(&p3)),
+        "the V6-clear member's prefix stays unreachable"
+    );
+}
+
+/// The Extended-LSA mode (RFC 8362) applies the same gates: an
+/// E-Router-LSA whose Options word carries no V6-bit excludes the
+/// speaker from the IPv6 calculation, exactly as the legacy
+/// Router-LSA does (RFC 8362 §4.1 inherits the RFC 5340 §4.8.1
+/// semantics).
+#[test]
+fn v3_extended_e_router_v6_bit_clear_excludes_the_speaker() {
+    let mut db = Lsdb::new();
+    let (r1, r2) = (0x0a00_0001, 0x0a00_0002);
+    db.install(
+        crate::lsa::originate_v3_e_router_lsa(r1, 0, 0x13, vec![e_link(10, 5, 3, r2)], None)
+            .unwrap(),
+        0,
+    );
+    // r2: 0x12 = R|E — V6 clear.
+    db.install(
+        crate::lsa::originate_v3_e_router_lsa(r2, 0, 0x12, vec![e_link(10, 3, 5, r1)], None)
+            .unwrap(),
+        0,
+    );
+    db.install(
+        originate_v3_link_lsa(r1, 5, 1, 0x13, fe80(1), vec![], None).unwrap(),
+        0,
+    );
+    db.install(
+        originate_v3_link_lsa(r2, 3, 1, 0x13, fe80(2), vec![], None).unwrap(),
+        0,
+    );
+
+    let spf = run_spf_v3_extended(&db, r1);
+    assert!(
+        !spf.vertices.contains_key(&V3VertexId::Router(r2)),
+        "a V6-clear E-Router-LSA excludes the speaker in extended mode"
+    );
 }

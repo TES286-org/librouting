@@ -44309,8 +44309,36 @@
       "value": "2"
     },
     {
-      "name": "LR_OSPF_V3_ROUTER_BIT_V6",
+      "name": "LR_OSPF_V3_ROUTER_BIT_V",
       "value": "4"
+    },
+    {
+      "name": "LR_OSPF_V3_ROUTER_BIT_NT",
+      "value": "16"
+    },
+    {
+      "name": "LR_OSPF_V3_OPT_V6",
+      "value": "1"
+    },
+    {
+      "name": "LR_OSPF_V3_OPT_E",
+      "value": "2"
+    },
+    {
+      "name": "LR_OSPF_V3_OPT_MC",
+      "value": "4"
+    },
+    {
+      "name": "LR_OSPF_V3_OPT_N",
+      "value": "8"
+    },
+    {
+      "name": "LR_OSPF_V3_OPT_R",
+      "value": "16"
+    },
+    {
+      "name": "LR_OSPF_V3_OPT_DC",
+      "value": "32"
     },
     {
       "name": "LR_OSPF_LINK_TYPE_POINT_TO_POINT",

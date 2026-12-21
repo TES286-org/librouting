@@ -21,8 +21,9 @@ impl OspfVersion {
 
 /// The default OSPFv3 Options set a regular router advertises in
 /// Hellos, DBDs and router/network/link LSAs: V6 | E | R
-/// (RFC 5340 §A.2 — 0x01 | 0x02 | 0x10).
-pub const OSPF_V3_OPTIONS_DEFAULT: u32 = 0x01 | 0x02 | 0x10;
+/// (RFC 5340 §A.2).
+pub const OSPF_V3_OPTIONS_DEFAULT: u32 =
+    crate::lsa::OSPF_V3_OPT_V6 | crate::lsa::OSPF_V3_OPT_E | crate::lsa::OSPF_V3_OPT_R;
 
 /// OSPF packet header. v2 and v3 share the leading fields but differ in
 /// length: v2 (RFC 2328 §A.3.1) is 24 bytes (AuType + 64-bit authentication
