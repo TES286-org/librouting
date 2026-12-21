@@ -17,6 +17,23 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the FFI design doc matches the shipped header; the header
+defines `LR_ABI_VERSION` (issue #101)
+
+`ffi_design.md` §9 claimed there is no LDP entry point and that
+`lr-ffi` does not depend on `lr-bmp`, `lr-bfd` or `lr-mrt` — both
+false for a long time: the LDP codec plus discovery and engine state,
+the BMP / BFD / MRT codec families are all exported (132 entry points
+across the four). §10 still named an `AbiMismatch` variant that does
+not exist and told embedders to compare `lr_abi_version()` against a
+`LR_ABI_VERSION` macro the header did not define — the check was
+impossible to run as documented. The header now defines the macro
+(`build.rs` injects `lr_core::ABI_VERSION`, so the constant cannot
+drift from the library), both C and C++ test harnesses assert
+`lr_abi_version() == LR_ABI_VERSION`, §9/§10 describe the real
+surface, §8 gains the thread-confinement rule for the stateful
+handles outside the table, and `scripts/abi.json` is refreshed.
+
 ### Added — live path attributes on the `routes` and `show route`
 lines (issue #101)
 

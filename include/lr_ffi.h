@@ -29,6 +29,15 @@
 #define LR_ERR_CODEC (-5)
 #define LR_ERR_OTHER (-6)
 
+/* The ABI version this header advertises — the same value
+ * lr_abi_version() returns at runtime. An embedder guards against a
+ * header/library skew by comparing the two at startup; a mismatch
+ * means the loaded shared library was built from different source
+ * than the header compiled against. build.rs injects the value from
+ * lr_core::ABI_VERSION, so the constant cannot drift from the
+ * library. */
+#define LR_ABI_VERSION 2
+
 /* Wire protocol ids for lr_router_add_redistribution_pipe (LrProtocol). */
 #define LR_PROTO_BGP 0
 #define LR_PROTO_OSPF 1

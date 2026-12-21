@@ -81,9 +81,13 @@ static void mux_iter_cb(lr_route_t route, void *user) {
 }
 
 int main(void) {
-    /* ABI version */
+    /* ABI version: the header's constant and the library's runtime
+     * value must agree — the header/library skew check an embedder
+     * runs at startup (LR_ABI_VERSION is generated from
+     * lr_core::ABI_VERSION). */
     uint32_t v = lr_abi_version();
     check(v != 0, "abi_version > 0");
+    check(v == LR_ABI_VERSION, "header LR_ABI_VERSION matches the library");
 
     /* ------------------------------------------------------------------
      * ABI correctness section (issue #101): surfaces whose header

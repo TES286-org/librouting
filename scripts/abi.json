@@ -42169,6 +42169,10 @@
       "value": "(-6)"
     },
     {
+      "name": "LR_ABI_VERSION",
+      "value": "2"
+    },
+    {
       "name": "LR_PROTO_BGP",
       "value": "0"
     },

@@ -161,12 +161,13 @@ entry points' own doc comments refer to. Every one of them is a
 preprocessor macro rather than an enum, so the set can grow without
 breaking a C consumer.
 
-There is deliberately no `LR_ABI_VERSION` macro and no
-`LR_ERR_ABI_MISMATCH`. Error values reach C as `int32_t` return codes
-plus `lr_last_error()`; §10 gives the convention and
-[`crates/lr-ffi/src/error.rs`](../crates/lr-ffi/src/error.rs) names the
-values on the Rust side. Adding a macro to `after_includes` is an
-additive header change, which the ABI freeze allows.
+There is deliberately no `LR_ERR_ABI_MISMATCH`: error values reach C
+as `int32_t` return codes plus `lr_last_error()`, and §10 gives the
+convention. The header *does* define `LR_ABI_VERSION` — the constant
+`lr_abi_version()` returns at runtime, generated from
+`lr_core::ABI_VERSION` by `build.rs`, so it cannot drift from the
+library the header was built with. Adding a macro to `after_includes`
+is an additive header change, which the ABI freeze allows.
 
 ## 5. The opaque-handle pattern
 
@@ -321,6 +322,15 @@ thread: the damping table is behind its own `Arc<Mutex>`, and destroying
 the handle releases only the embedder's reference while the hook keeps
 its own.
 
+Every stateful handle outside the table — the BGP peer, the incremental
+codec families, the Babel tables, the LDP discovery and engine — is
+confined to one thread: the Rust object behind it carries mutable state
+with no lock (`lr_bgp_peer_t` is a plain `&mut` borrow away from a data
+race), so calls from two threads at once are undefined behaviour. The
+stateless entry points — the one-shot decoders, the address helpers —
+retain no state between calls, so any thread may call them. The
+per-handle doc comments in the header restate the rule where it bites.
+
 The last-error string is thread-local
 ([`crates/lr-ffi/src/error.rs`](../crates/lr-ffi/src/error.rs)), so
 `lr_last_error()` reports the most recent failure on the calling thread
@@ -339,25 +349,26 @@ the thread. An entry point for an engine would advertise a capability the
 library does not have, since an embedder cannot run one without also
 writing the daemon's loop.
 
-### LDP
+### LDP, BMP, BFD and MRT
 
-There is no LDP entry point. `lr-router` has no LDP session kind — the
-LDP engine is daemon-driven, over UDP/TCP discovery and transport — so a
-session-creation call would advertise a capability the library does not
-have.
+The codecs and the state machines are exposed. `lr-ffi` depends on
+every codec crate
+([`crates/lr-ffi/Cargo.toml`](../crates/lr-ffi/Cargo.toml)), so the
+LDP codec (`lr_ldp_decode`) plus its discovery and engine state
+(`lr_ldp_discovery_*`, `lr_ldp_engine_*`), the BMP codec family
+(`lr_bmp_decode`, `lr_bmp_codec_*`), the BFD packet and auth surface
+(`lr_bfd_decode`, `lr_bfd_auth_*`) and the MRT reader and encoders
+(`lr_mrt_decode`, `lr_mrt_reader_*`, `lr_mrt_encode_*`) are all
+reachable through the C ABI.
 
-### BMP, BFD and MRT
-
-`lr-ffi` does not depend on `lr-bmp`, `lr-bfd` or `lr-mrt`
-([`crates/lr-ffi/Cargo.toml`](../crates/lr-ffi/Cargo.toml)), so none of
-those codecs is reachable through the C ABI. The daemon is their only
-consumer.
-
-The codec entry points that _are_ exported are `lr_bgp_decode`,
-`lr_ospf_decode_v2`, `lr_babel_decode`, the `lr_bgp_encode_*` family, and
-`lr_srv6_encode_srh` / `lr_srv6_decode_srh`. Read
-[`include/lr_ffi.h`](../include/lr_ffi.h) for the current list rather
-than a list copied here.
+What is not exposed is the engines' I/O. The LDP engine, the BFD
+supervisor and the BMP collector are daemon-driven: the daemon owns
+the sockets, the timers and the thread. No entry point advertises a
+capability the library does not have — an embedder driving the LDP
+engine through the C ABI feeds it datagrams and ticks it, the same
+contract the daemon's loop keeps. Read
+[`include/lr_ffi.h`](../include/lr_ffi.h) for the current entry point
+list rather than a list copied here.
 
 ### The exchange-plane surface
 
@@ -414,18 +425,23 @@ contract. Two names need care:
 - **`-3`** is also the documented code for a malformed argument on many
   entry points, not only for a string that was not valid UTF-8.
 - **`-5`** is `LR_ERR_CODEC`. It is **not** a general
-  error code: only the two SRv6 codec entry points return it for their
-  own encode/decode failures, as their doc comments in the header state
-  ([`crates/lr-ffi/src/srv6.rs`](../crates/lr-ffi/src/srv6.rs)).
-  `LrError::AbiMismatch` is declared but no entry point returns it when
-  versions disagree.
+  error code: only the codec-class entry points return it for their own
+  encode/decode failures — the SRv6 SRH pair, the wire decoders
+  (`lr_bgp_decode`, `lr_bfd_decode`, `lr_ospf_decode_*`, `lr_babel_*`,
+  `lr_ldp_decode`, `lr_bmp_decode`), the `lr_*_codec_*` /
+  `lr_mrt_reader_*` families and the packet feeders, as their doc
+  comments in the header state. There is no `AbiMismatch` variant and
+  no entry point performs a compatibility check — the ABI check is the
+  embedder's, below.
 
 ### Checking the ABI version
 
 `lr_abi_version()` returns `lr_core::ABI_VERSION`
-([`crates/lr-core/src/lib.rs`](../crates/lr-core/src/lib.rs)). There is no
-`LR_ABI_VERSION` macro in the header and no entry point performs a
-compatibility check, so an embedder that cares calls `lr_abi_version()`
-at startup and compares it against the value it compiled the header
-from. A mismatch means the loaded shared library was built from different
-source than the header.
+([`crates/lr-core/src/lib.rs`](../crates/lr-core/src/lib.rs)), and the
+header defines the same value as the `LR_ABI_VERSION` macro (`build.rs`
+generates it from `lr_core::ABI_VERSION`, so the constant cannot drift
+from the library). An embedder that cares calls `lr_abi_version()` at
+startup and compares it against the macro the header it compiled
+against carries. A mismatch means the loaded shared library was built
+from different source than the header; nothing resets or degrades on
+its own — the embedder decides what to do.
