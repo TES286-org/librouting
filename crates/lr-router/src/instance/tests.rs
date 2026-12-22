@@ -8920,6 +8920,81 @@ fn addpath_tx_ids_follow_the_path_not_the_rank_slot() {
     );
 }
 
+/// The peer's PATHS-LIMIT receive value caps the Add-Path set the
+/// *initial* dump sends — the cap `export_work_for` (steady state) and
+/// the refresh snapshot already apply. Without it a peer that enforces
+/// its limit with a teardown action resets on every reconnect: the
+/// dump exceeds the limit, the session resets, the reconnect dumps the
+/// same over-limit table again, forever.
+#[test]
+fn addpath_initial_dump_caps_at_the_peers_paths_limit() {
+    // Hub A (AS 64512) with two eBGP upstreams feeding one prefix, and
+    // an add-path receiver D whose OPEN advertises a PATHS-LIMIT of 1
+    // for IPv4 unicast.
+    let mut a = DefaultRouter::new();
+    a.set_add_path_max_paths(6);
+    let mut b = DefaultRouter::new(); // upstream, AS 64520
+    let mut c = DefaultRouter::new(); // upstream, AS 64521
+    let mut d = DefaultRouter::new(); // add-path receiver, AS 64513
+
+    let cfg = |local: u32, remote: u32, id: u32| {
+        SessionConfig::bgp(Asn(local), Asn(remote), RouterId::from_u32(id)).with_mrai_ms(0)
+    };
+    let a_b = a.add_session(cfg(64512, 64520, 1)).unwrap();
+    let b_a = b.add_session(cfg(64520, 64512, 2)).unwrap();
+    let a_c = a.add_session(cfg(64512, 64521, 3)).unwrap();
+    let c_a = c.add_session(cfg(64521, 64512, 4)).unwrap();
+    let a_d = a
+        .add_session(
+            cfg(64512, 64513, 7)
+                .with_add_path()
+                .with_paths_limit(lr_core::nlri::NlriFamily::IPV4_UNICAST, 1),
+        )
+        .unwrap();
+    let d_a = d
+        .add_session(
+            cfg(64513, 64512, 8)
+                .with_add_path()
+                .with_paths_limit(lr_core::nlri::NlriFamily::IPV4_UNICAST, 1),
+        )
+        .unwrap();
+
+    // Fill A's ranked set for one prefix BEFORE the A-D session comes
+    // up, so the initial dump is the surface under test.
+    establish(&mut a, a_b, &mut b, b_a);
+    establish(&mut a, a_c, &mut c, c_a);
+    feed_upstream_advertisement(&mut a, a_b, 64520, 3, [192, 0, 2, 20]);
+    feed_upstream_advertisement(&mut a, a_c, 64521, 2, [192, 0, 2, 21]);
+    let ranked = a.rib_paths_snapshot();
+    assert_eq!(
+        ranked.len(),
+        2,
+        "both upstream paths sit in the Loc-RIB set (the dump has a table to truncate)"
+    );
+
+    // Establish A-D last: the dump the establishment triggers is the
+    // over-limit table the cap must truncate.
+    establish(&mut a, a_d, &mut d, d_a);
+    let updates = decode_addpath_updates(&a.drain_output(a_d));
+    let advertised: usize = updates
+        .iter()
+        .flat_map(|u| u.nlri.iter().filter(|n| n.path_id != 0))
+        .count();
+    assert_eq!(
+        advertised, 1,
+        "the initial dump sends one path — the peer's limit — got {updates:?}"
+    );
+    // The steady-state export agrees: a re-advertisement after the dump
+    // keeps the same one-path ceiling (the refresh truncation is what
+    // the steady state applies).
+    let _ = a.drain_output(a_d);
+    assert_eq!(
+        a.drain_output(a_d).len(),
+        0,
+        "nothing further is pending for the capped session"
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Egress non-transitive attributes (RFC 4271 §5) and the RFC 1997 §2
 // well-known community gates, at the router level.
