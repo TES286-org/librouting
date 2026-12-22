@@ -2537,9 +2537,9 @@ impl DaemonConfig {
                 .parse()
                 .map_err(|_| format!("[[static.route]] bad prefix '{prefix_str}'"))?;
             if let Some(nh_str) = route.next_hop.as_deref() {
-                let nh: std::net::IpAddr = nh_str.parse().map_err(|_| {
-                    format!("[[static.route]] {prefix_str}: bad next_hop '{nh_str}'")
-                })?;
+                let nh: std::net::IpAddr = nh_str
+                    .parse()
+                    .map_err(|_| format!("[[static.route]] {prefix_str}: bad next_hop '{nh_str}'"))?;
                 let prefix_is_v4 = prefix.addr.is_ipv4();
                 let nh_is_v4 = nh.is_ipv4();
                 if prefix_is_v4 != nh_is_v4 {
@@ -2741,9 +2741,7 @@ impl DaemonConfig {
             let route_map_name = spec
                 .route_map
                 .as_deref()
-                .ok_or_else(|| {
-                    format!("[[bgp.network_route_map]] {prefix_text} without 'route_map'")
-                })?
+                .ok_or_else(|| format!("[[bgp.network_route_map]] {prefix_text} without 'route_map'"))?
                 .to_string();
             if !network_set.contains(prefix_text) {
                 return Err(format!(
@@ -4043,10 +4041,41 @@ fn unescape_string(value: &str) -> String {
     out
 }
 
+/// Split an array literal's inner text into element strings on the
+/// commas that separate elements — not the commas inside a quoted
+/// element. A flat `split(',')` cut through a quoted element: an
+/// RFC 8277 labelled network whose label stack is comma-separated
+/// inside the one element (`"10.0.0.0/8 100,200,3"`) parsed as
+/// three elements (`"10.0.0.0/8 100"`, `"200"`, `"3"`), silently —
+/// `config check` green, the extra entries failing only at
+/// origination time. Quotes protect the separator inside one
+/// element the same way they protect `#` in inline comments.
+fn split_array_items(inner: &str) -> Vec<&str> {
+    let mut items = Vec::new();
+    let mut start = 0usize;
+    let mut quote: Option<char> = None;
+    for (i, c) in inner.char_indices() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None => {
+                if c == '"' || c == '\'' {
+                    quote = Some(c);
+                } else if c == ',' {
+                    items.push(&inner[start..i]);
+                    start = i + c.len_utf8();
+                }
+            }
+        }
+    }
+    items.push(&inner[start..]);
+    items
+}
+
 fn parse_str_array(value: &str) -> Vec<String> {
     let inner = value.trim_start_matches('[').trim_end_matches(']');
-    inner
-        .split(',')
+    split_array_items(inner)
+        .into_iter()
         .map(|item| unquote_toml_value(item).to_string())
         .filter(|item| !item.is_empty())
         .collect()
@@ -6322,8 +6351,8 @@ fn apply_ospf_key(
                 }
                 _ => {
                     return Err(format!(
-                    "unknown [[ospf.area]] key '{key}' (typo protection; OSPF config fails closed)"
-                ))
+                        "unknown [[ospf.area]] key '{key}' (typo protection; OSPF config fails closed)"
+                    ))
                 }
             }
         }

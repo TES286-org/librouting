@@ -27,8 +27,10 @@
 # Protocol set (top level)
 # ---------------------------------------------------------------------
 # Multi-protocol combinations: bgp, ospf and babel can run in
-# one process sharing one Loc-RIB. `protocol bgp,ospf;` (string form,
-# mirrors the CLI) or `protocols [bgp, ospf];` (list form). Cross-
+# one process sharing one Loc-RIB. `protocol "bgp,ospf";` (string
+# form, mirrors the CLI — the quotes are required: the comma inside
+# an unquoted value ends the statement) or `protocols [bgp, ospf];`
+# (list form). Cross-
 # protocol advertisement into BGP stays opt-in (redistribute blocks);
 # bmp and ldp cannot combine. A single name (or omitting the key
 # entirely) keeps the classic single-protocol daemon:

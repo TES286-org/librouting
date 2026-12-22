@@ -3224,7 +3224,7 @@ fn network_route_map_missing_prefix_fails() {
     .unwrap();
     let err = cfg.finalize().expect_err("missing prefix");
     assert!(
-        err.contains("[[bgp.network_route_map]] without 'prefix'"),
+        err.contains("bgp.network_route_map block without 'prefix'"),
         "unexpected error: {err}"
     );
 }
@@ -3241,7 +3241,7 @@ fn network_route_map_missing_route_map_fails() {
     .unwrap();
     let err = cfg.finalize().expect_err("missing route_map");
     assert!(
-        err.contains("[[bgp.network_route_map]] 198.51.100.0/24 without 'route_map'"),
+        err.contains("bgp.network_route_map 198.51.100.0/24 without 'route_map'"),
         "unexpected error: {err}"
     );
 }
@@ -4715,4 +4715,41 @@ fn ospf_sr_boolean_diagnostics_name_the_real_table_paths() {
             parse_toml_subset(text, &mut cfg).expect_err("the typo'd boolean must fail the parse");
         assert!(err.contains(needle), "expected '{needle}' in: {err}");
     }
+}
+
+/// A quoted array element keeps the commas it contains: an RFC 8277
+/// labelled network's label stack is comma-separated inside the one
+/// element (`"10.0.0.0/8 100,200,3"`), and a flat `split(',')`
+/// through the quotes silently turned that one entry into three —
+/// `config check` green, the stack broken at origination time only.
+/// The split that separates elements must not cut through a quoted
+/// element, the same protection `#`-stripping gives comments.
+#[test]
+fn quoted_array_elements_keep_their_commas() {
+    // The DSL statement (the operator-facing surface).
+    let mut cfg = DaemonConfig::with_defaults();
+    crate::config_dsl::parse_dsl_text(
+        "bgp { labeled_networks [\"198.51.100.0/24 100\", \"10.0.0.0/8 100,200,3\"]; }",
+        None,
+        &mut cfg,
+    )
+    .unwrap();
+    assert_eq!(
+        cfg.labeled_networks,
+        vec![
+            "198.51.100.0/24 100".to_string(),
+            "10.0.0.0/8 100,200,3".to_string()
+        ],
+        "the multi-label entry arrives as one element"
+    );
+    // The split still separates: unquoted items, quoted items without
+    // commas and mixed shapes all keep their element boundaries.
+    assert_eq!(
+        parse_str_array("[a, \"b\", \"c,d\", e]"),
+        vec!["a", "b", "c,d", "e"]
+    );
+    // An unclosed quote keeps the rest of the literal as one
+    // element, quote and all (no panic, no silent loss — the odd
+    // value then fails at the consumer that can name it).
+    assert_eq!(parse_str_array("[\"a,b"), vec!["\"a,b"]);
 }
