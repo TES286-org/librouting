@@ -1069,7 +1069,7 @@ fn roa_warn_hook_accepts_and_logs_the_invalid_route() {
 
     // A Valid route (origin AS 64512) stays quiet: the arm warns on
     // Invalid only.
-    let _ = crate::daemon_logger::init_logger(crate::daemon_logger::LogConfig {
+    crate::daemon_logger::init_logger(crate::daemon_logger::LogConfig {
         default_level: crate::daemon_logger::Severity::Info,
         file: Some(path.clone()),
         ..Default::default()

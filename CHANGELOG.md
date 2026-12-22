@@ -17,6 +17,66 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — an unspecified Minlen/Maxlen ORF entry matches the exact
+length only (issue #101)
+
+RFC 5292 §4 Table 1 row 1: when an Address-Prefix ORF entry carries
+both Minlen and Maxlen unspecified (zero), the NLRI match condition is
+`NLRI.length == ORF.length` — the entry's own length. The matcher
+treated the zero tuple as "any more-specific inside the ORF prefix", so
+a peer that sent the common unspecified form of an entry had every /25
+../32 inside it withheld, instead of only the exact-length prefix the
+entry names. The three bounded rows of Table 1 are unchanged, and the
+decoder and encoder now hold the §2 value constraint the wire carries:
+a specified Minlen sits strictly above the entry's own Length
+(`0 <= Length < Minlen <= Maxlen`) — a violating entry decodes as the
+`OrfAction::Unknown` shape RFC 5291 §6 removes, and the encoder never
+emits one. The end-to-end ORF labs' PERMIT fixtures pinned the old
+"unspecified bounds match every more-specific" behaviour; the entries
+now spell the cover-the-specifics form the RFC gives it (unspecified
+Minlen, Maxlen at the family width).
+
+### Fixed — the Add-Path initial dump honours the peer's PATHS-LIMIT
+(issue #101)
+
+The steady-state export and the refresh snapshot both truncate the
+per-prefix Add-Path set to the peer's advertised receive limit; the
+initial dump did not — a session established over a full table sent
+every ranked path the Loc-RIB held. A peer that enforces its limit
+with the teardown action then reset on every reconnect: the dump
+exceeds the limit, the session goes down, the reconnect dumps the same
+over-limit table again, forever. The dump now truncates each prefix's
+ranked set to the limit, and a redistribution copy stays out of a set
+already filled to it.
+
+### Fixed — a 4-byte ASN in a community assignment fails closed
+(issue #101)
+
+RFC 1997 communities carry a 2-byte AS number, but the filter DSL
+parser accepted a community literal with a u32 ASN and the write path
+dropped an out-of-range element silently. For
+`bgp.communities = [ 70000:1 ]` the surviving list was empty, so the
+assignment wrote an empty COMMUNITIES attribute — every community the
+route carried was wiped, the opposite of the one the filter asked for.
+The interpreter and the VM now reject the value at evaluation and fail
+closed (the route is rejected with the out-of-range message as the
+reason, and what the route already carried stays intact) — the same
+posture the route-map path holds at parse time. The RFC 8092
+large-community field still accepts a 4-byte ASN.
+
+### Fixed — `roa_invalid_action = "warn"` accepts with a warning
+(issue #101)
+
+The warn arm of the built-in RFC 6811 validation compiled to a plain
+`accept;` — behaviourally identical to `"accept"`: the config knob
+existed, the startup banner named it, but no warning ever fired. The
+arm is now a Rust import hook reading the same validation context the
+DSL arms read: one warning per Invalid route names the prefix and the
+origin AS, the route is kept, the filter DSL still sees
+`roa.state == "invalid"`, and the validation cost still lands in the
+`__roa_validate` histogram the metrics endpoint scrapes. The reject
+and accept arms stay tiny DSL filters.
+
 ### Documentation — the operator-facing claims the code backs (issue #101)
 
 Three doc/example claims did not match the implementation. The BFD
