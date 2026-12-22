@@ -44,6 +44,12 @@
 //!   `bgp community-list standard` → `community-list` blocks
 //! - `network PREFIX` (FRR) / `route PREFIX` inside `protocol static`
 //!   (BIRD) → `networks`
+//! - FRR `ip route PREFIX GATEWAY [tag N] [(1-255)]` / `ipv6 route
+//!   PREFIX GATEWAY [qualifiers]` → `static.route` rows (address
+//!   gateway → `next_hop`, `blackhole`/`Null0` → the missing
+//!   `next_hop`, `tag` → `tag`, the administrative distance →
+//!   `metric` with a note); interface-form gateways, `reject` and the
+//!   per-nexthop qualifiers carry unmapped notes
 //! - `ip prefix-list … seq … permit|deny` → `prefix-list` blocks
 //! - BIRD `filter NAME { … }` / `function NAME(…) { … }` → `filter`
 //!   bodies in the lr filter DSL (fail-closed: a
@@ -181,7 +187,7 @@ use std::process::ExitCode;
 
 use crate::daemon_config::{
     self, AggregateSpec, BabelInterfaceSpec, DaemonConfig, FilterSpec, NetworkRouteMapSpec,
-    OspfAreaSpec, OspfIfSpec, PeerSpec, RedistributeSpec, RoaSpec,
+    OspfAreaSpec, OspfIfSpec, PeerSpec, RedistributeSpec, RoaSpec, StaticRouteSpec,
 };
 use crate::daemon_policy::{AsPathListSpec, CommunityListSpec, PrefixListSpec, RouteMapSpec};
 use crate::translate_bird_filter::{self, BirdFilterSource, FilterRow, RoaRow};
@@ -410,6 +416,24 @@ pub(super) struct ConfigOut {
     /// unmapped note — lr's `[[aggregate]]` has no per-aggregate
     /// route-map surface today.
     aggregates: Vec<AggregateSpec>,
+    /// FRR `ip route` / `ipv6 route` (staticd, `staticd/static_vty.c`
+    /// `ip_route_cmd` / `ipv6_route_cmd`) → the daemon's own
+    /// `[[static.route]]` rows: address gateways map onto `next_hop`,
+    /// `blackhole` and the `Null0` interface onto the missing
+    /// `next_hop` (the daemon's own doc names both spellings), `tag N`
+    /// onto `tag`, and FRR's administrative `distance` onto lr's
+    /// `metric` (the right half of `Preference`, the knob that ranks
+    /// within the static protocol) with a note — FRR's distance ranks
+    /// the route against *every* protocol, so a floating static's
+    /// cross-protocol precedence cannot carry over unchanged. An
+    /// interface-form gateway, `reject` (ICMP unreachable — lr
+    /// blackholes silently) and the per-nexthop qualifiers
+    /// (`vrf`/`table`/`label`/`nexthop-vrf`/`weight`/`color`/`bfd`/
+    /// `segments`/`metric`) carry unmapped notes; a second gateway
+    /// line for a prefix already converted keeps the first and notes
+    /// the rest (FRR models the repeats as one multipath route, lr's
+    /// static holds one next hop).
+    static_routes: Vec<StaticRouteSpec>,
     /// FRR `redistribute <proto> [metric M] [route-map NAME]` (inside
     /// `router bgp` + `address-family …`) → `[[redistribute]]` rows.
     /// Sources `bgp`, `ospf`, `ospf3`, `babel`, `static`, `connected`
@@ -2458,6 +2482,9 @@ fn translate_frr(text: &str) -> ConfigOut {
                         .push(format!("{line} (expanded community lists unsupported)"));
                 }
             }
+            "ip" if tokens.len() >= 4 && tokens[1] == "route" => {
+                parse_frr_static_route(&mut out, &tokens[2..], line);
+            }
             "ip" if tokens.len() >= 4 && tokens[1] == "prefix-list" => {
                 parse_frr_prefix_list(&mut out, line);
             }
@@ -2471,6 +2498,13 @@ fn translate_frr(text: &str) -> ConfigOut {
             // the families never collide on a single route).
             "ipv6" if tokens.len() >= 4 && tokens[1] == "prefix-list" => {
                 parse_frr_prefix_list(&mut out, line);
+            }
+            // `ipv6 route X:X::X:X/M <gateway|INTERFACE|Null0>
+            // [qualifiers]` — the v6 twin of `ip route` above; the one
+            // parse helper covers both (the `from X:X::X:X/M`
+            // source-specific form is a qualifier it notes).
+            "ipv6" if tokens.len() >= 4 && tokens[1] == "route" => {
+                parse_frr_static_route(&mut out, &tokens[2..], line);
             }
             "ip" if iface_ctx.is_some() && tokens.len() >= 3 && tokens[1] == "ospf" => {
                 // `ip ospf cost|hello-interval|dead-interval|priority|
@@ -2793,6 +2827,23 @@ fn translate_frr(text: &str) -> ConfigOut {
             // starts from an empty `[[redistribute]]` set, so the
             // removal is a no-op; consume silently instead of noting.
             "no" if tokens.len() >= 2 && tokens[1] == "redistribute" => {}
+            // `no ip route …` / `no ipv6 route …` — staticd's removal
+            // form (the `[no]` prefix in `ip_route_cmd`). Unlike `no
+            // redistribute` (lr starts from an empty set, so the
+            // removal is a no-op) a static-route removal may cancel a
+            // route this very file added earlier, and the rendered
+            // config builds its `static.route` set from the additions
+            // alone — the operator has to review which rows survive,
+            // so the line stays visible as a note.
+            "no" if tokens.len() >= 4
+                && (tokens[1] == "ip" || tokens[1] == "ipv6")
+                && tokens[2] == "route" =>
+            {
+                out.unmapped_global.push(format!(
+                    "{line} — a static-route removal cannot carry into the \
+                     generated config; review the static route rows it names"
+                ));
+            }
             // `no bgp ebgp-requires-policy` — FRR 7.4+ defaults to
             // `ebgp-requires-policy` on (traditional profile); turning
             // it off is lr's `ebgp_policy "accept-all"` mode (the RFC
@@ -2986,6 +3037,235 @@ fn parse_frr_prefix_list(out: &mut ConfigOut, line: &str) {
     }
     out.prefix_lists
         .push((name, seq, permit, prefix.to_string(), ge, le));
+}
+
+/// One FRR static-route line — `ip route …` / `ipv6 route …` after the
+/// `route` keyword, i.e. `tokens[0]` is the destination prefix. The
+/// grammar (`staticd/static_vty.c`, `ip_route_cmd` / `ipv6_route_cmd`):
+///
+/// ```text
+/// ip route  <A.B.C.D/M | A.B.C.D A.B.C.D> <GATEWAY | INTERFACE | Null0 | reject | blackhole>
+///           [{ tag N | (1-255) | metric N | vrf NAME | label WORD | table N
+///            | nexthop-vrf NAME | weight N | color N | bfd … | segments … }]
+/// ipv6 route X:X::X:X/M [from X:X::X:X/M] <GATEWAY | INTERFACE | Null0>
+///           [{ … the same qualifier set … }]
+/// ```
+///
+/// A gateway that parses as an address maps onto `next_hop`;
+/// `blackhole` and `Null0` map onto the missing `next_hop` (the
+/// daemon's `apply_static_route_key` names both spellings); `reject`
+/// blackholes too but carries a note (FRR answers with an ICMP
+/// unreachable, lr drops silently). The dotted-quad mask form folds
+/// into one CIDR prefix. The qualifiers lr has no surface for carry
+/// notes; the administrative distance (a bare 1–255 number) maps onto
+/// `metric` with a note — FRR's distance ranks the route against every
+/// protocol, lr's `metric` ranks within the static protocol only, so a
+/// floating static's precedence cannot carry over unchanged.
+fn parse_frr_static_route(out: &mut ConfigOut, toks: &[&str], line: &str) {
+    // The dotted-quad mask form (`A.B.C.D A.B.C.D`) folds into one CIDR
+    // prefix; the helper returns None when the destination is neither
+    // a CIDR nor the mask pair.
+    let (prefix, gateway_idx) = match static_prefix_with_mask(toks) {
+        Some((p, next)) => (p, next),
+        None => {
+            out.unmapped_global.push(format!(
+                "{line} — a static route needs a CIDR destination \
+                 (A.B.C.D/M or X:X::X:X/M; the dotted-mask form folds in)"
+            ));
+            return;
+        }
+    };
+    let mut rest = &toks[gateway_idx..];
+    // `from X:X::X:X/M` — the source-specific prefix FRR's
+    // `ipv6_route_cmd` accepts between the destination and the
+    // gateway. lr has no source-specific routing surface, so it
+    // becomes a note and the gateway scan shifts past it.
+    if rest.first() == Some(&"from") {
+        out.unmapped_global.push(format!(
+            "{line} — the source-specific 'from' prefix has no lr \
+             equivalent; the destination route alone converts"
+        ));
+        rest = rest.get(2..).unwrap_or(&[]);
+    }
+    let Some(gate_tok) = rest.first().copied() else {
+        return;
+    };
+    let mut row = StaticRouteSpec {
+        prefix: Some(prefix),
+        ..StaticRouteSpec::default()
+    };
+    let gate = gate_tok.trim_end_matches(';');
+    match gate {
+        "blackhole" | "Null0" => {
+            // The daemon treats a missing next_hop as the blackhole
+            // (FRR `Null0` is the same discard, `apply_static_route_key`
+            // spells out the parity).
+        }
+        "reject" => {
+            out.unmapped_global.push(format!(
+                "{line} — 'reject' blackholes in lr without the ICMP \
+                 unreachable FRR sends"
+            ));
+        }
+        _ => {
+            if gate.parse::<std::net::IpAddr>().is_ok() {
+                row.next_hop = Some(gate.to_string());
+            } else {
+                // An interface-form gateway (`eth0`, a vlan subinterface,
+                // …) is a reachable direct route in FRR; mapping it onto
+                // the missing next_hop would install a blackhole
+                // instead. lr's `next_hop` takes an address, so the row
+                // is left out and named.
+                out.unmapped_global.push(format!(
+                    "{line} — the interface-form gateway '{gate}' has no \
+                     lr static-route surface (next_hop takes an address); \
+                     the route is not converted"
+                ));
+                return;
+            }
+        }
+    }
+    // Qualifier scan. `tag N` maps onto the row's tag; a bare 1–255
+    // number is FRR's administrative distance; every other qualifier
+    // names a field lr does not model.
+    let mut notes: Vec<String> = Vec::new();
+    let mut i = 1;
+    while i < rest.len() {
+        let t = rest[i];
+        match t {
+            "tag" => match rest.get(i + 1).and_then(|s| s.parse::<u32>().ok()) {
+                Some(v) => {
+                    row.tag = Some(v);
+                    i += 2;
+                }
+                None => {
+                    notes.push(format!("'{t}' without its value"));
+                    i += 1;
+                }
+            },
+            "metric" => {
+                notes.push(format!(
+                    "'metric {}' has no separate lr surface (the static \
+                     row's metric ranks within the protocol)",
+                    rest.get(i + 1).copied().unwrap_or("?")
+                ));
+                i += 2;
+            }
+            "vrf" | "table" | "label" | "nexthop-vrf" | "color" | "profile" => {
+                notes.push(format!(
+                    "'{t} {}' has no lr static-route surface",
+                    rest.get(i + 1).copied().unwrap_or("?")
+                ));
+                i += 2;
+            }
+            "weight" => {
+                notes.push(format!(
+                    "per-nexthop 'weight {}' has no lr surface (one \
+                     next hop per row)",
+                    rest.get(i + 1).copied().unwrap_or("?")
+                ));
+                i += 2;
+            }
+            "bfd" => {
+                // `bfd [{multi-hop|source ADDR|profile NAME}]` —
+                // liveness-protected gateways cannot carry; consume
+                // the keyword arguments so they are not misread as
+                // bare distances.
+                notes.push("'bfd' protection has no lr static-route surface".into());
+                i += 1;
+                while matches!(rest.get(i), Some(&"multi-hop" | &"source" | &"profile")) {
+                    i += if rest[i] == "source" || rest[i] == "profile" {
+                        2
+                    } else {
+                        1
+                    };
+                }
+            }
+            "segments" => {
+                notes.push("SRv6 'segments' steering has no lr static-route surface".into());
+                i += 2;
+            }
+            "onlink" => {
+                notes.push(
+                    "'onlink' (gateway forced onto the interface) \
+                            carries no meaning once the interface form itself \
+                            does not convert"
+                        .into(),
+                );
+                i += 1;
+            }
+            other => match other.parse::<u8>() {
+                Ok(d) if (1..=255).contains(&d) => {
+                    // FRR's administrative distance. lr's `metric` is
+                    // the within-protocol ranking half of Preference —
+                    // the closest surface, but the cross-protocol
+                    // precedence a floating static encodes cannot
+                    // carry, so the value maps and the approximation is
+                    // named.
+                    row.metric = Some(u32::from(d));
+                    notes.push(format!(
+                        "distance {d} maps onto metric {d} — lr ranks it \
+                         within the static protocol, FRR ranks the route \
+                         against every protocol"
+                    ));
+                    i += 1;
+                }
+                _ => {
+                    notes.push(format!("unrecognised qualifier '{other}'"));
+                    i += 1;
+                }
+            },
+        }
+    }
+    // FRR accumulates repeated `ip route PREFIX gw` lines as the
+    // nexthops of one multipath route; lr's static row holds one next
+    // hop keyed by the prefix, so the first line converts and every
+    // further line stays visible as the note it is.
+    if out
+        .static_routes
+        .iter()
+        .any(|r| r.prefix.as_deref() == row.prefix.as_deref())
+    {
+        out.unmapped_global.push(format!(
+            "{line} — a second next hop for {} (FRR models the repeats \
+             as one multipath route; lr's static row holds one)",
+            row.prefix.as_deref().unwrap_or("<unset>")
+        ));
+        return;
+    }
+    for n in notes {
+        out.unmapped_global
+            .push(format!("{line} — {n} (static route still converts)"));
+    }
+    out.static_routes.push(row);
+}
+
+/// Fold the dotted-quad mask form of an FRR static route into one CIDR
+/// prefix. `toks` starts at the destination. Returns the folded prefix
+/// text and the index of the token *after* the destination — or `None`
+/// when the destination is neither a CIDR nor the `A.B.C.D A.B.C.D`
+/// mask pair.
+fn static_prefix_with_mask(toks: &[&str]) -> Option<(String, usize)> {
+    let dest = toks.first()?.trim_end_matches(';');
+    if dest.contains('/') {
+        return Some((dest.to_string(), 1));
+    }
+    // `A.B.C.D A.B.C.D` — the second quad is the mask. The route FRR
+    // installs covers the destination AND-masked by the mask, with the
+    // mask's leading-one count as the length; a mask whose set bits are
+    // not one contiguous top run cannot fold into a CIDR length, so
+    // such a line is for the caller to note.
+    let a: std::net::Ipv4Addr = dest.parse().ok()?;
+    let mask_tok = toks.get(1)?;
+    let m: std::net::Ipv4Addr = mask_tok.parse().ok()?;
+    let mask = u32::from(m);
+    let ones = mask.count_ones();
+    if mask.trailing_zeros() != 32 - ones {
+        return None;
+    }
+    let net = u32::from(a) & mask;
+    let net = std::net::Ipv4Addr::from(net);
+    Some((format!("{net}/{ones}"), 2))
 }
 
 /// One `ip ospf …` or `ospfv3 …` directive inside an FRR `interface
@@ -4018,6 +4298,13 @@ fn to_daemon_config(out: &ConfigOut) -> Result<(DaemonConfig, Vec<String>), Stri
     }
     for nr in &out.network_route_maps {
         cfg.network_route_maps.push(nr.clone());
+    }
+    // FRR `ip route` / `ipv6 route` — the parse side built the
+    // daemon's own `static.route` rows (prefix, next_hop, metric,
+    // tag); the daemon's finalize validates each row (bad prefix,
+    // family mismatch) exactly as a hand-written one.
+    for route in &out.static_routes {
+        cfg.static_routes.push(route.clone());
     }
     // FRR `redistribute <proto> [metric M] [route-map NAME]` (inside
     // `router bgp` / `router ospf`/`ospfv3`): the daemon's

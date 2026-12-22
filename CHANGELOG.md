@@ -17,6 +17,32 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — FRR static routes convert instead of vanishing (issue #101)
+
+`lr translate frr` had no arm for `ip route` / `ipv6 route`, so an
+FRR config's static routes produced neither output nor an `# UNMAPPED:`
+note — a silent drop that violated the converter's own never-silent
+contract while the daemon shipped the `[[static.route]]` surface they
+map onto. An address gateway now converts onto `next_hop`, `blackhole`
+and the `Null0` interface onto the missing `next_hop` (both spellings
+the daemon's own static-route schema documents), `tag N` onto `tag`,
+and the legacy `A.B.C.D A.B.C.D` mask form folds into one CIDR
+destination. The administrative distance (FRR's bare 1–255 qualifier)
+maps onto the row's `metric` with a note naming the approximation: FRR
+ranks the distance against every protocol, lr's metric ranks within
+the static protocol, so a floating static's precedence cannot carry
+over unchanged. Interface-form gateways (a reachable direct route in
+FRR — converting it to the missing next_hop would install a blackhole
+instead), `reject` (lr blackholes without the ICMP unreachable), the
+per-nexthop qualifiers (`vrf`, `table`, `label`, `nexthop-vrf`,
+`weight`, `color`, `bfd`, `segments`, `metric`, the v6 `from`
+source-specific prefix) and a second gateway line for an already
+converted prefix (FRR models the repeats as one multipath route; lr's
+row holds one next hop) each carry an unmapped note, and `no ip route`
+lines stay visible — a removal may cancel a route the same file adds.
+The module doc's six mangled `redistribute <proto> [metric M]`
+spellings (a lost `[m`) are restored alongside.
+
 ### Fixed — a filter that falls off the end drops the route, BIRD's
 implicit verdict (issue #101)
 

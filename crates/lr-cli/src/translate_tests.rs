@@ -898,6 +898,134 @@ fn frr_network_and_route_map_set_clauses() {
 }
 
 #[test]
+fn frr_ip_route_address_gateway_maps_to_static_route() {
+    let dsl = render(translate_frr(
+        "router bgp 64512\n\
+             neighbor 192.168.1.2 remote-as 64513\n\
+             ip route 10.0.0.0/8 192.0.2.1\n\
+             ipv6 route 2001:db8:1::/48 2001:db8::2\n",
+    ));
+    let cfg = roundtrip(&dsl);
+    assert_eq!(cfg.static_routes.len(), 2);
+    assert_eq!(cfg.static_routes[0].prefix.as_deref(), Some("10.0.0.0/8"));
+    assert_eq!(cfg.static_routes[0].next_hop.as_deref(), Some("192.0.2.1"));
+    assert_eq!(
+        cfg.static_routes[1].prefix.as_deref(),
+        Some("2001:db8:1::/48")
+    );
+    assert_eq!(
+        cfg.static_routes[1].next_hop.as_deref(),
+        Some("2001:db8::2")
+    );
+    // The emitted DSL spells the rows the operator can re-check.
+    assert!(dsl.contains("route \"10.0.0.0/8\""), "got:\n{dsl}");
+    assert!(dsl.contains("next_hop \"192.0.2.1\""), "got:\n{dsl}");
+}
+
+#[test]
+fn frr_ip_route_null0_and_blackhole_map_to_missing_next_hop() {
+    let dsl = render(translate_frr(
+        "ip route 10.0.0.0/8 Null0\n\
+             ip route 192.0.2.0/24 blackhole\n",
+    ));
+    let cfg = roundtrip(&dsl);
+    assert_eq!(cfg.static_routes.len(), 2);
+    assert!(cfg.static_routes.iter().all(|r| r.next_hop.is_none()));
+}
+
+#[test]
+fn frr_ip_route_tag_and_distance_map_onto_tag_and_metric() {
+    let dsl = render(translate_frr(
+        "ip route 203.0.113.0/24 198.51.100.1 tag 99 200\n",
+    ));
+    let cfg = roundtrip(&dsl);
+    assert_eq!(cfg.static_routes.len(), 1);
+    assert_eq!(cfg.static_routes[0].tag, Some(99));
+    assert_eq!(cfg.static_routes[0].metric, Some(200));
+    // The distance->metric approximation is named, not silent.
+    assert!(
+        dsl.contains("distance 200 maps onto metric 200"),
+        "the approximation note must appear: {dsl}"
+    );
+}
+
+#[test]
+fn frr_ip_route_dotted_mask_form_folds_to_cidr() {
+    let dsl = render(translate_frr("ip route 10.1.2.3 255.255.255.0 192.0.2.1\n"));
+    let cfg = roundtrip(&dsl);
+    assert_eq!(
+        cfg.static_routes[0].prefix.as_deref(),
+        Some("10.1.2.0/24"),
+        "the mask folds into the network address: {dsl}"
+    );
+    assert_eq!(cfg.static_routes[0].next_hop.as_deref(), Some("192.0.2.1"));
+}
+
+#[test]
+fn frr_ip_route_interface_gateway_and_reject_carry_notes() {
+    let dsl = render(translate_frr(
+        "ip route 10.0.0.0/8 eth0\n\
+             ip route 192.0.2.0/24 reject\n",
+    ));
+    // Neither row converts: an interface gateway would blackhole, and
+    // `reject` loses the ICMP unreachable. Both stay visible instead
+    // of silently dropping.
+    assert!(dsl.contains("interface-form gateway 'eth0'"), "{dsl}");
+    assert!(dsl.contains("'reject' blackholes"), "{dsl}");
+    let cfg = roundtrip(&dsl);
+    // The `reject` row still installs as a blackhole (the closest
+    // behaviour, with its loss named above); the interface row does
+    // not convert at all.
+    assert_eq!(cfg.static_routes.len(), 1);
+    assert_eq!(cfg.static_routes[0].prefix.as_deref(), Some("192.0.2.0/24"));
+    assert!(cfg.static_routes[0].next_hop.is_none());
+}
+
+#[test]
+fn frr_ip_route_second_gateway_line_notes_the_multipath_loss() {
+    let dsl = render(translate_frr(
+        "ip route 10.0.0.0/8 192.0.2.1\n\
+             ip route 10.0.0.0/8 192.0.2.2\n",
+    ));
+    let cfg = roundtrip(&dsl);
+    assert_eq!(cfg.static_routes.len(), 1);
+    assert_eq!(
+        cfg.static_routes[0].next_hop.as_deref(),
+        Some("192.0.2.1"),
+        "the first gateway converts, the rest is noted: {dsl}"
+    );
+    assert!(
+        dsl.contains("a second next hop for 10.0.0.0/8"),
+        "the multipath loss must be visible: {dsl}"
+    );
+}
+
+#[test]
+fn frr_no_ip_route_carries_a_note() {
+    let dsl = render(translate_frr("no ip route 10.0.0.0/8 192.0.2.1\n"));
+    assert!(
+        dsl.contains("static-route removal cannot carry"),
+        "the removal form stays visible: {dsl}"
+    );
+    let cfg = roundtrip(&dsl);
+    assert!(cfg.static_routes.is_empty());
+}
+
+#[test]
+fn frr_ip_route_unmapped_qualifiers_are_noted() {
+    let dsl = render(translate_frr(
+        "ip route 10.0.0.0/8 192.0.2.1 vrf CUSTOMERS table 100\n\
+             ipv6 route 2001:db8:1::/48 from 2001:db8::/64 2001:db8::2\n",
+    ));
+    assert!(dsl.contains("'vrf CUSTOMERS'"), "{dsl}");
+    assert!(dsl.contains("'table 100'"), "{dsl}");
+    assert!(dsl.contains("'from' prefix"), "{dsl}");
+    // The routes themselves still convert.
+    let cfg = roundtrip(&dsl);
+    assert_eq!(cfg.static_routes.len(), 2);
+}
+
+#[test]
 fn frr_as_path_regex_pattern_carries_an_unmapped_note() {
     // An FRR as-path regex (`_6500[0-9]_`) cannot be expressed in the
     // lr dialect (anchors, separators, decimal AS numbers only): the
