@@ -17,6 +17,49 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — a filter that falls off the end drops the route, BIRD's
+implicit verdict (issue #101)
+
+`daemon_policy::map_verdict` mapped a filter body that ended without
+an `accept` or `reject` onto Keep, so `filter f { if net ~ 10.0.0.0/8
+then accept; }` kept every route outside 10/8 — the inverse of BIRD,
+whose interpreter answers a body without a terminal statement with
+the error path and rejects the route ("Filter did not return accept
+nor reject. Make up your mind"). The comment on the export-side twin
+claimed "the BIRD default for a filter with no matching statement is
+accept"; it is not. Every daemon surface now takes the implicit
+reject — the BGP and Babel import/export hooks, the Babel export
+walk and the kernel FIB export filter — which also makes a BIRD
+filter ported through the translator faithful verbatim (COMPAT.md's
+promise) and agrees with the route-map path, where an entry that
+matches nothing is already an implicit deny. A filter that wants to
+keep unmatched routes states it: end the body with `accept;`.
+`EvalResult::Fallthrough` stays a distinct variant at the library and
+FFI layer, where an embedder may still grade it differently.
+
+### Fixed — an attribute-list framing error withdraws the routes
+instead of resetting the session (issue #101)
+
+RFC 7606 §4 assigns treat-as-withdraw to the two framing errors inside
+a path-attribute list: the last attribute's declared length overruns
+the Total Attribute Length, or fewer than three (four with the
+Extended Length bit) octets remain for an attribute header. The codec
+answered both with an Attribute Length Error NOTIFICATION, so a single
+defective UPDATE tore the session down — the neighbour-oscillation
+surface RFC 7606 was written to close. The Total Attribute Length
+still locates the NLRI, so the codec now salvages the message (the
+Withdrawn Routes section, the attributes parsed before the defect and
+the NLRI located through the declared lengths), surfaces it as
+`BgpError::TreatAsWithdraw { update, reason, consumed }`, and
+`BgpPeer::feed_bytes` withdraws every route the message advertises
+while the session stays up and the message after the defective frame
+still parses. The §3j/§5.2 gate keeps the session reset when the
+message locates no reachable NLRI at all, and an MP_REACH_NLRI value
+defect behind the salvage still resets (§7.11, the strongest action
+wins, §3h). Alongside: the Total Attribute Length overrun of
+RFC 4271 §6.3 — a message-level framing break, unchanged by RFC 7606
+§3b — answers Malformed Attribute List, not Attribute Length Error.
+
 ### Fixed — the filter peephole keeps an `AssignVar` join point honest
 (issue #101)
 

@@ -5,9 +5,12 @@
 //!
 //! - *session reset* — the framing is broken and the NLRI cannot be
 //!   located; the codec raises these while parsing (the Malformed
-//!   Attribute List / Attribute Length / Invalid Network Field
-//!   NOTIFICATIONs, and the MP_REACH_NLRI / MP_UNREACH_NLRI framing
-//!   failures the FSM checks before it consults this module).
+//!   Attribute List / Invalid Network Field NOTIFICATIONs, and the
+//!   MP_REACH_NLRI / MP_UNREACH_NLRI framing failures the FSM checks
+//!   before it consults this module). An attribute-list framing
+//!   error whose Total Attribute Length still locates the NLRI is
+//!   *not* in this class: RFC 7606 §4 makes it treat-as-withdraw and
+//!   the codec salvages the message.
 //! - *treat-as-withdraw* — the attribute is one a route's validity
 //!   depends on, so every route the message advertises is withdrawn
 //!   from the Adj-RIB-In while the session stays up.
@@ -28,11 +31,13 @@
 //!   can forge one; the session should survive it (the reasoning
 //!   draft-scudder-idr-optional-transitive codified).
 //! - The RFC 7606 §5.2 escalation — session reset when a defective
-//!   message carries no reachable NLRI — cannot arise here: the codec
-//!   validates the message framing before the FSM runs this module,
-//!   so the NLRI field is always locatable by the time an attribute
-//!   defect is found. Withdrawing the routes of a message that
-//!   carries none is a no-op, which is what BIRD and FRRouting do.
+//!   message carries no reachable NLRI — is applied by the codec at
+//!   the salvage point (§4 defects with no locatable NLRI reset the
+//!   session) but not by this module: a value defect found here is
+//!   graded on an NLRI the codec already located, and withdrawing the
+//!   routes of a message that carries none is a no-op — the shape
+//!   BIRD takes (FRRouting resets instead; both readings satisfy
+//!   the §5.2 MUST because the no-op cannot strand a stale route).
 //!
 //! A malformed AS4_PATH or AS4_AGGREGATOR is an attribute discard
 //! (RFC 6793 §6); the FSM's AS_PATH normalization already drops the

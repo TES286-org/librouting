@@ -75,6 +75,16 @@ pub enum BgpEvent {
     TransportFatal,
     TransportClose,
     Message(BgpMessage),
+    /// An UPDATE whose path-attribute list carried a framing error
+    /// that RFC 7606 §4 answers with treat-as-withdraw: the codec
+    /// salvaged the message (the Withdrawn Routes section, the
+    /// attributes parsed before the defect, and the NLRI located
+    /// through the declared lengths) instead of resetting the
+    /// session. In Established every route the message advertises is
+    /// withdrawn (RFC 7606 §2) and the session stays up; outside
+    /// Established the event is the state violation any unsolicited
+    /// UPDATE is.
+    TreatAsWithdraw(Box<crate::message::update::Update>, &'static str),
     ParseError(BgpNotification),
     TimerConnectRetry,
     TimerHoldExpired,
@@ -806,6 +816,18 @@ impl BgpPeer {
                     break;
                 }
                 Err(BgpError::Truncated) => break,
+                Err(BgpError::TreatAsWithdraw { update, reason, .. }) => {
+                    // Wire-boundary accounting (FRR parity): the frame
+                    // decoded far enough to be classified and salvaged.
+                    self.msg_stats
+                        .count_received(&BgpMessage::Update((*update).clone()));
+                    // RFC 7606 §4: a framing error inside the
+                    // attribute list withdraws the message's routes but
+                    // keeps the session. Parsing continues with the
+                    // message after the defective frame — the codec
+                    // already dropped it from the carryover.
+                    actions.extend(self.step(BgpEvent::TreatAsWithdraw(update, reason)));
+                }
                 Err(BgpError::Codec(s)) => {
                     actions.extend(self.step(BgpEvent::ParseError(BgpNotification::new(
                         crate::error::BgpErrorCode::Update as u8,
@@ -1795,33 +1817,20 @@ impl BgpPeer {
                 } else {
                     unreachable!()
                 };
-                let (actions, fatal) = self.handle_update_in_established(&update);
-                my_actions.extend(actions);
-                if let Some(n) = fatal {
-                    // RFC 4271 §6.3 as narrowed by RFC 7606 §5.3: a
-                    // framing error the MP decoders found — send the
-                    // NOTIFICATION, close the transport, go Idle. The
-                    // hold timer is not re-armed for a dying session.
-                    self.send_msg(&BgpMessage::Notification(n));
-                    self.established = false;
-                    my_actions.push(BgpAction::Close);
-                    BgpState::Idle
-                } else {
-                    // Feasibility: re-arm the hold timer — any valid message
-                    // refreshes it (RFC 4271 §4.4), except when the negotiated
-                    // Hold Time is zero: §4.4 leaves those sessions with no
-                    // hold timer at all, so arming a zero-interval timer
-                    // would fire it on the next tick and tear the session
-                    // down after the first UPDATE.
-                    if self.negotiated_hold_time > 0 {
-                        my_actions.push(BgpAction::CancelTimer(timer_ids::HOLD));
-                        my_actions.push(BgpAction::SetTimer(
-                            timer_ids::HOLD,
-                            TimerSpec::once((self.negotiated_hold_time as u64) * 1000),
-                        ));
-                    }
-                    BgpState::Established
-                }
+                let (actions, fatal) = self.handle_update_in_established(&update, None);
+                self.update_aftermath(actions, fatal, &mut my_actions)
+            }
+            (BgpState::Established, BgpEvent::TreatAsWithdraw(ref update, reason)) => {
+                // RFC 7606 §4: the codec salvaged a framing-defective
+                // UPDATE. The message's own withdrawals and any
+                // MP_UNREACH_NLRI in the parsed prefix are processed
+                // like any UPDATE's, and every route the message
+                // advertises — the plain NLRI plus a successfully
+                // parsed MP_REACH_NLRI — is withdrawn (§2); the session
+                // stays up and the hold timer refreshes like any valid
+                // message (RFC 4271 §4.4).
+                let (actions, fatal) = self.handle_update_in_established(update, Some(reason));
+                self.update_aftermath(actions, fatal, &mut my_actions)
             }
             (BgpState::Established, BgpEvent::TimerKeepalive) => {
                 self.enqueue_keepalive();
@@ -1968,7 +1977,12 @@ impl BgpPeer {
             // the state — RFC 4271 §4.5): the peer is misbehaving — the
             // session tears down so the embedder can re-establish cleanly.
             (BgpState::OpenSent, BgpEvent::Message(BgpMessage::Update(_)))
-            | (BgpState::OpenConfirm, BgpEvent::Message(BgpMessage::Update(_))) => {
+            | (BgpState::OpenConfirm, BgpEvent::Message(BgpMessage::Update(_)))
+            // A salvaged UPDATE (RFC 7606 §4) is still an UPDATE:
+            // before Established it is the same state violation the
+            // plain form is, and the salvage verdict is moot.
+            | (BgpState::OpenSent, BgpEvent::TreatAsWithdraw(_, _))
+            | (BgpState::OpenConfirm, BgpEvent::TreatAsWithdraw(_, _)) => {
                 self.enqueue_notification(BgpErrorCode::FsmError, fsm_error_subcode(self.state));
                 self.established = false;
                 my_actions.push(BgpAction::Close);
@@ -2141,6 +2155,44 @@ impl BgpPeer {
         self.sent_notification.as_ref()
     }
 
+    /// The Established tail shared by every UPDATE arrival — the
+    /// plain form and the RFC 7606 §4 salvaged form: on a fatal
+    /// NOTIFICATION send it, close the transport and go Idle; on a
+    /// processed message re-arm the hold timer (RFC 4271 §4.4).
+    fn update_aftermath(
+        &mut self,
+        actions: Vec<BgpAction>,
+        fatal: Option<BgpNotification>,
+        my_actions: &mut Vec<BgpAction>,
+    ) -> BgpState {
+        my_actions.extend(actions);
+        if let Some(n) = fatal {
+            // RFC 4271 §6.3 as narrowed by RFC 7606 §5.3: a
+            // framing error the MP decoders found — send the
+            // NOTIFICATION, close the transport, go Idle. The
+            // hold timer is not re-armed for a dying session.
+            self.send_msg(&BgpMessage::Notification(n));
+            self.established = false;
+            my_actions.push(BgpAction::Close);
+            BgpState::Idle
+        } else {
+            // Feasibility: re-arm the hold timer — any valid message
+            // refreshes it (RFC 4271 §4.4), except when the negotiated
+            // Hold Time is zero: §4.4 leaves those sessions with no
+            // hold timer at all, so arming a zero-interval timer
+            // would fire it on the next tick and tear the session
+            // down after the first UPDATE.
+            if self.negotiated_hold_time > 0 {
+                my_actions.push(BgpAction::CancelTimer(timer_ids::HOLD));
+                my_actions.push(BgpAction::SetTimer(
+                    timer_ids::HOLD,
+                    TimerSpec::once((self.negotiated_hold_time as u64) * 1000),
+                ));
+            }
+            BgpState::Established
+        }
+    }
+
     /// Extract routes from an inbound UPDATE (RFC 4271 §9.1.1 "update
     /// filtering" stage-0: pure decode-to-route conversion, no policy).
     ///
@@ -2157,9 +2209,17 @@ impl BgpPeer {
     ///   [`crate::best_path::BestPath`]).
     /// - `Preference::metric` carries the AS-path length so cross-protocol
     ///   merging has a comparable figure of merit.
+    ///
+    /// `defect` is `Some(reason)` when the codec salvaged this message
+    /// from an RFC 7606 §4 attribute-list framing error: the routes it
+    /// advertises are withdrawn instead of installed, while the
+    /// message's own withdrawals (the Withdrawn Routes section and any
+    /// MP_UNREACH_NLRI in the parsed attribute prefix) are processed
+    /// normally.
     fn handle_update_in_established(
         &mut self,
         u: &Update,
+        defect: Option<&'static str>,
     ) -> (Vec<BgpAction>, Option<BgpNotification>) {
         let mut actions: Vec<BgpAction> = Vec::new();
 
@@ -2338,11 +2398,25 @@ impl BgpPeer {
         // Decoded once here: the treat-as-withdraw walk below and the
         // announcement path at the end consume the same result. A
         // framing failure returns the NOTIFICATION that resets the
-        // session (RFC 7606 §5.3/§7.11).
+        // session (RFC 7606 §5.3/§7.11) — including on a salvaged
+        // message: RFC 7606 §3h applies the strongest approach, and a
+        // defective MP_REACH_NLRI outranks the attribute-list defect.
         let mp_reach = match self.decode_mp_reach(u) {
             Ok(d) => d,
             Err(n) => return (actions, Some(n)),
         };
+
+        // --- RFC 7606 §4: a codec-salvaged framing defect ---
+        // The attribute list could not be walked to its end, but the
+        // declared lengths located the NLRI (the codec checked that at
+        // least one reachable NLRI field exists, §3j/§5.2). Every route
+        // the message advertises is withdrawn; the value-level
+        // validation below is moot — the verdict is already the
+        // strongest an attribute can earn.
+        if let Some(reason) = defect {
+            actions.extend(self.treat_as_withdraw_actions(u, &mp_reach, reason));
+            return (actions, None);
+        }
 
         // --- Attribute validation (RFC 4271 §6.3 / RFC 7606) ---
         // Flag conflicts, malformed values, unrecognized well-known

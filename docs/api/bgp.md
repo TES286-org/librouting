@@ -151,11 +151,22 @@ returns `UpdateVerdict::Withdraw(reason)` — every route in the message
 is withdrawn, the session stays up, the reason is logged — or
 `UpdateVerdict::Discard(attrs)` — the listed attributes are dropped
 and processing continues. `BgpPeer` applies the verdict itself; the
-function is public for replay tooling and tests. Framing failures the
-codec or the MP_REACH_NLRI / MP_UNREACH_NLRI decoders find still reset
-the session with the RFC 4271 §6.3 NOTIFICATION (a repeated MP
-attribute is a Malformed Attribute List error; a bad Withdrawn Routes
-or NLRI field is Invalid Network Field).
+function is public for replay tooling and tests.
+
+RFC 7606 §4 splits the framing failures the same way. An attribute-list
+error whose Total Attribute Length still locates the NLRI (the last
+attribute overruns the list, or fewer than 3 — 4 with the Extended
+Length bit — octets remain for an attribute header) is treat-as-withdraw
+too: the codec decodes the NLRI through the declared lengths and
+`BgpCodec::decode_bgp` / `decode_slice` surface
+`BgpError::TreatAsWithdraw { update, reason, consumed }` carrying the
+salvaged message. `BgpPeer::feed_bytes` turns it into the withdrawal
+actions and keeps the session; the frame is consumed either way.
+Framing the message cannot recover from still resets the session with
+the RFC 4271 §6.3 NOTIFICATION: a Total Attribute Length too large for
+the message, a bad Withdrawn Routes or NLRI field (Invalid Network
+Field), a repeated MP attribute, and the MP_REACH_NLRI /
+MP_UNREACH_NLRI framing failures.
 
 All of these live on `DefaultRouter` and return `Result<_, String>`
 unless noted. The session mutators must be called after `add_session`

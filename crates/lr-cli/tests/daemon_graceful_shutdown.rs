@@ -188,6 +188,7 @@ networks ["198.51.100.0/24"];
 }}
 filter "tag-gs" {{
 bgp.communities += [ 65535:0 ];
+accept;
 }}
 peer {{
 address "127.0.0.1";
@@ -321,6 +322,7 @@ networks ["198.51.100.0/24"];
 }}
 filter "tag-gs" {{
 bgp.communities += [ 65535:0 ];
+accept;
 }}
 peer {{
 address "127.0.0.1";

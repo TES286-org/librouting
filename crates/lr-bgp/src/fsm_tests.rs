@@ -5071,3 +5071,153 @@ fn open_refuses_a_session_whose_capability_cannot_be_carried() {
     );
     assert!(a.msg_stats.open_sent == 0, "no OPEN was sent");
 }
+
+/// One RFC 7606 §4 framing-defective UPDATE frame: a clean ORIGIN, an
+/// AS_PATH attribute whose declared length overruns the Total Attribute
+/// Length, and the plain NLRI the declared lengths still locate.
+fn framing_defective_update_frame() -> Vec<u8> {
+    let attrs: Vec<u8> = [
+        0x40u8, 1, 1, 0, // ORIGIN (IGP)
+        0x40, 2, 10, 0x00, 0x01, 0x02, // AS_PATH claims 10, 3 remain
+    ]
+    .to_vec();
+    let mut frame = vec![0xffu8; 16];
+    let body_len = 2 + 2 + attrs.len() + 4;
+    frame.extend_from_slice(&(19 + body_len as u16).to_be_bytes());
+    frame.push(crate::message::BgpMessageType::Update as u8);
+    frame.extend_from_slice(&0u16.to_be_bytes()); // Withdrawn Routes Length
+    frame.extend_from_slice(&(attrs.len() as u16).to_be_bytes());
+    frame.extend_from_slice(&attrs);
+    frame.extend_from_slice(&[24, 10, 0, 0]); // NLRI 10.0.0.0/24
+    frame
+}
+
+/// RFC 7606 §4 in the FSM: an UPDATE whose attribute list carries a
+/// framing defect withdraws the routes it advertises, logs the
+/// treat-as-withdraw (§6), and keeps the session Established — the
+/// message after the defective frame in the same byte stream is still
+/// processed.
+#[test]
+fn framing_defective_update_withdraws_and_keeps_the_session() {
+    let (mut a, mut b) = make_peer_pair();
+    establish(&mut a, &mut b);
+    let mut bytes = framing_defective_update_frame();
+    // A KEEPALIVE rides behind the defective UPDATE in the same feed.
+    let mut keepalive = vec![0xffu8; 16];
+    keepalive.extend_from_slice(&19u16.to_be_bytes());
+    keepalive.push(crate::message::BgpMessageType::Keepalive as u8);
+    bytes.extend_from_slice(&keepalive);
+
+    let actions = a.feed_bytes(&bytes).unwrap();
+    let withdrawn: Vec<_> = actions
+        .iter()
+        .filter_map(|a| match a {
+            BgpAction::WithdrawRoute { key, .. } => Some(key.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        withdrawn,
+        vec![lr_core::rib::RouteKey::new(
+            lr_core::addr::Prefix::new_v4([10, 0, 0, 0], 24),
+            NlriFamily::IPV4_UNICAST,
+        )],
+        "the advertised route is treated as withdrawn (RFC 7606 §2)"
+    );
+    assert!(
+        !actions
+            .iter()
+            .any(|a| matches!(a, BgpAction::InstallRoute(_))),
+        "a framing-defective message installs nothing"
+    );
+    assert!(
+        actions.iter().any(|a| matches!(
+            a,
+            BgpAction::Emit(lr_core::event::Event::Log(ref text))
+                if text.contains("treated as withdraw")
+        )),
+        "RFC 7606 §6 asks for a log line naming the defect"
+    );
+    assert!(a.is_established(), "the session survives the defect");
+    assert!(
+        !actions.iter().any(|a| matches!(a, BgpAction::Close)),
+        "no transport close for a treat-as-withdraw"
+    );
+}
+
+/// The salvage processes the message's own withdrawals too: a
+/// defective UPDATE that also lists withdrawn routes withdraws both
+/// the announced and the already-withdrawn prefixes (the FRR shape:
+/// the Withdrawn Routes section is processed, then every route the
+/// message advertises is withdrawn).
+#[test]
+fn framing_defective_update_processes_its_own_withdrawals() {
+    let (mut a, mut b) = make_peer_pair();
+    establish(&mut a, &mut b);
+    let mut frame = framing_defective_update_frame();
+    // Rewrite the Withdrawn Routes section: 198.51.100.0/24 (7 octets:
+    // length + 3 address octets).
+    let withdrawn: [u8; 4] = [24, 198, 51, 100];
+    let body_len = 2 + withdrawn.len() + 2 + 10 + 4;
+    frame.clear();
+    frame.extend_from_slice(&[0xffu8; 16]);
+    frame.extend_from_slice(&(19 + body_len as u16).to_be_bytes());
+    frame.push(crate::message::BgpMessageType::Update as u8);
+    frame.extend_from_slice(&(withdrawn.len() as u16).to_be_bytes());
+    frame.extend_from_slice(&withdrawn);
+    frame.extend_from_slice(&10u16.to_be_bytes());
+    frame.extend_from_slice(&[
+        0x40u8, 1, 1, 0, // ORIGIN (IGP)
+        0x40, 2, 10, 0x00, 0x01, 0x02, // the §4 tail overrun
+    ]);
+    frame.extend_from_slice(&[24, 10, 0, 0]);
+
+    let actions = a.feed_bytes(&frame).unwrap();
+    let mut keys: Vec<_> = actions
+        .iter()
+        .filter_map(|a| match a {
+            BgpAction::WithdrawRoute { key, .. } => Some(key.clone()),
+            _ => None,
+        })
+        .collect();
+    keys.sort_by_key(|k| format!("{:?}", k.prefix));
+    assert_eq!(
+        keys,
+        vec![
+            lr_core::rib::RouteKey::new(
+                lr_core::addr::Prefix::new_v4([10, 0, 0, 0], 24),
+                NlriFamily::IPV4_UNICAST,
+            ),
+            lr_core::rib::RouteKey::new(
+                lr_core::addr::Prefix::new_v4([198, 51, 100, 0], 24),
+                NlriFamily::IPV4_UNICAST,
+            ),
+        ],
+        "both the message's own withdrawal and the salvaged announcement \
+         are withdrawn"
+    );
+    assert!(a.is_established());
+}
+
+/// Before Established a salvaged UPDATE is still an UPDATE: the state
+/// violation applies (RFC 4271 §8.2.2/§8.2.3), the session tears down
+/// with the Finite State Machine Error NOTIFICATION.
+#[test]
+fn framing_defective_update_before_established_is_an_fsm_error() {
+    let (mut a, _b) = make_peer_pair();
+    a.step(BgpEvent::ManualStart);
+    a.step(BgpEvent::TransportOpen);
+    assert_eq!(a.state(), BgpState::OpenSent);
+    let _ = a.drain_outgoing();
+    let bytes = framing_defective_update_frame();
+    let actions = a.feed_bytes(&bytes).unwrap();
+    assert!(
+        actions.iter().any(|a| matches!(a, BgpAction::Close)),
+        "an UPDATE-shaped message in OpenSent closes the transport"
+    );
+    assert_eq!(a.state(), BgpState::Idle);
+    let out = a.drain_outgoing();
+    assert_eq!(out[18], 3, "a NOTIFICATION was queued");
+    assert_eq!(out[19], BgpErrorCode::FsmError as u8, "the FSM Error code");
+    assert_eq!(out[20], 1, "the subcode names OpenSent");
+}

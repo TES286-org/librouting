@@ -249,4 +249,26 @@ pub enum BgpError {
     Truncated,
     /// Wire parse failed for a non-protocol reason (codec bug).
     Codec(String),
+    /// The UPDATE's path-attribute list carries a framing error that
+    /// RFC 7606 §4 answers with treat-as-withdraw instead of a session
+    /// reset: the last attribute's length exceeds the Total Attribute
+    /// Length, or fewer than three (four with the Extended Length bit)
+    /// octets remain for an attribute header. The Total Attribute
+    /// Length still locates the NLRI field, so the message is
+    /// salvaged and every route it advertises is withdrawn
+    /// (RFC 7606 §2) while the session stays up.
+    ///
+    /// The payload is the salvaged message — the Withdrawn Routes
+    /// section, the attributes parsed before the defect, and the NLRI
+    /// located through the declared lengths — the log reason
+    /// (RFC 7606 §6 asks for one), and `consumed`: the whole frame's
+    /// byte count including the 19-octet header. Streaming decoders
+    /// drop that many bytes so the message after the defective one
+    /// still parses; an embedder reading from its own buffer does the
+    /// same.
+    TreatAsWithdraw {
+        update: Box<crate::message::update::Update>,
+        reason: &'static str,
+        consumed: usize,
+    },
 }

@@ -98,6 +98,12 @@ reports the filter as untranslatable instead of approximating it. See
 [`filter_dsl_grammar.md`](filter_dsl_grammar.md) §3.4 for the item
 semantics on both sides.
 
+The implicit end-of-body verdict needs no closing: BIRD rejects a
+filter that ends without `accept` or `reject`, and the lr daemon takes
+the same verdict (see [`filter_dsl_grammar.md`](filter_dsl_grammar.md)
+§3.1), so a translated body is faithful verbatim — the `where`-clause
+form keeps the explicit `reject;` the translator already emits.
+
 ## Dialect defaults
 
 BIRD and FRR differ from lr's own defaults in ways that would change a

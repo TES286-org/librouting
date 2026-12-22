@@ -1208,3 +1208,203 @@ fn update_decodes_padded_nlri_to_the_canonical_prefix() {
     let re = BgpCodec::new().encode_vec(&decoded).unwrap();
     assert_eq!(re, canonical);
 }
+
+/// Build an UPDATE frame from raw sections: `withdrawn` bytes, the
+/// declared Total Attribute Length (`attr_len` — may disagree with
+/// `attrs.len()`), the attribute bytes and the NLRI bytes. The frame is
+/// used by the RFC 7606 §4 defect tests.
+fn raw_update_frame(withdrawn: &[u8], attr_len: u16, attrs: &[u8], nlri: &[u8]) -> Vec<u8> {
+    let mut frame = vec![0xffu8; 16];
+    let body_len = 2 + withdrawn.len() + 2 + attrs.len() + nlri.len();
+    frame.extend_from_slice(&(19 + body_len as u16).to_be_bytes());
+    frame.push(crate::message::BgpMessageType::Update as u8);
+    frame.extend_from_slice(&(withdrawn.len() as u16).to_be_bytes());
+    frame.extend_from_slice(withdrawn);
+    frame.extend_from_slice(&attr_len.to_be_bytes());
+    frame.extend_from_slice(attrs);
+    frame.extend_from_slice(nlri);
+    frame
+}
+
+/// A clean ORIGIN (IGP) attribute — 4 octets.
+const CLEAN_ORIGIN: [u8; 4] = [0x40, 1, 1, 0];
+
+/// An attribute list whose tail defect is an overrun: ORIGIN parses,
+/// then an AS_PATH attribute whose declared length (10) exceeds the
+/// octets remaining inside the declared Total Attribute Length (3).
+fn tail_overrun_attrs() -> Vec<u8> {
+    [CLEAN_ORIGIN.as_slice(), &[0x40u8, 2, 10, 0x00, 0x01, 0x02]].concat()
+}
+
+/// RFC 7606 §4, first case: the last attribute's declared length makes
+/// the walk exceed the Total Attribute Length. The declared lengths
+/// still locate the NLRI, so the message is salvaged as
+/// treat-as-withdraw — the NLRI entries and the attributes parsed
+/// before the defect ride the error, and the session need not reset.
+#[test]
+fn update_tail_attribute_overrun_is_salvaged_as_withdraw() {
+    let attrs = tail_overrun_attrs();
+    let frame = raw_update_frame(&[], attrs.len() as u16, &attrs, &[24, 10, 0, 0]);
+    let err = BgpCodec::new().decode_slice(&frame).unwrap_err();
+    let BgpError::TreatAsWithdraw { update, reason, .. } = err else {
+        panic!("expected a salvaged treat-as-withdraw, got {err:?}");
+    };
+    assert!(
+        reason.contains("Total Attribute Length"),
+        "the reason names the §4 case: {reason}"
+    );
+    assert_eq!(
+        update.nlri,
+        vec![Nlri::plain(Prefix::new_v4([10, 0, 0, 0], 24))],
+        "the NLRI located through the declared lengths is carried"
+    );
+    assert!(
+        update.attributes.get(AttrType::Origin).is_some(),
+        "the attributes parsed before the defect are carried"
+    );
+    assert!(
+        update.attributes.get(AttrType::AsPath).is_none(),
+        "the defective attribute is not"
+    );
+}
+
+/// RFC 7606 §4, second case: fewer than three octets remain when
+/// beginning to parse an attribute. Same salvage: the NLRI located
+/// through the Total Attribute Length is carried and the session
+/// survives.
+#[test]
+fn update_truncated_attribute_header_is_salvaged_as_withdraw() {
+    // ORIGIN parses; then only 2 octets remain.
+    let attrs: Vec<u8> = [CLEAN_ORIGIN.as_slice(), &[0x40u8, 2]].concat();
+    let frame = raw_update_frame(&[], attrs.len() as u16, &attrs, &[24, 10, 0, 0]);
+    let err = BgpCodec::new().decode_slice(&frame).unwrap_err();
+    let BgpError::TreatAsWithdraw { reason, update, .. } = err else {
+        panic!("expected a salvaged treat-as-withdraw, got {err:?}");
+    };
+    assert!(
+        reason.contains("fewer than three octets"),
+        "the reason names the §4 case: {reason}"
+    );
+    assert_eq!(
+        update.nlri,
+        vec![Nlri::plain(Prefix::new_v4([10, 0, 0, 0], 24))]
+    );
+}
+
+/// RFC 7606 §4 with the Extended Length bit set: the truncated tail
+/// needs four octets for the extended header, not three.
+#[test]
+fn update_truncated_extended_length_header_is_salvaged_as_withdraw() {
+    // ORIGIN parses; then 3 octets remain with the Extended Length bit
+    // set on the flags byte (0x10).
+    let attrs: Vec<u8> = [CLEAN_ORIGIN.as_slice(), &[0x50u8, 2, 0]].concat();
+    let frame = raw_update_frame(&[], attrs.len() as u16, &attrs, &[24, 10, 0, 0]);
+    let err = BgpCodec::new().decode_slice(&frame).unwrap_err();
+    assert!(
+        matches!(err, BgpError::TreatAsWithdraw { .. }),
+        "expected a salvaged treat-as-withdraw, got {err:?}"
+    );
+}
+
+/// RFC 7606 §3j/§5.2: a framing defect on a message that locates no
+/// reachable NLRI at all — neither the plain section nor a
+/// successfully parsed MP_REACH_NLRI — cannot be treated as withdraw;
+/// the session resets with the Malformed Attribute List error.
+#[test]
+fn update_framing_defect_without_any_reachable_nlri_resets_the_session() {
+    let attrs = tail_overrun_attrs();
+    let frame = raw_update_frame(&[], attrs.len() as u16, &attrs, &[]);
+    let err = BgpCodec::new().decode_slice(&frame).unwrap_err();
+    let BgpError::Notification(n) = err else {
+        panic!("expected a NOTIFICATION, got {err:?}");
+    };
+    assert_eq!(
+        n.error_subcode,
+        crate::error::BgpUpdateErrorSubcode::MalformedAttributeList as u8,
+        "the §4-without-NLRI reset is the Malformed Attribute List error"
+    );
+}
+
+/// The same §4 defect, but the plain NLRI is itself syntactically
+/// broken (a prefix length above 32): treat-as-withdraw is impossible
+/// (RFC 7606 §3j), and the Invalid Network Field reset of RFC 4271
+/// §6.3 applies — the broken NLRI outranks the salvage.
+#[test]
+fn update_framing_defect_with_broken_nlri_resets_the_session() {
+    let attrs = tail_overrun_attrs();
+    // NLRI: prefix length 33 is invalid for IPv4.
+    let frame = raw_update_frame(&[], attrs.len() as u16, &attrs, &[33, 10, 0, 0]);
+    let err = BgpCodec::new().decode_slice(&frame).unwrap_err();
+    let BgpError::Notification(n) = err else {
+        panic!("expected a NOTIFICATION, got {err:?}");
+    };
+    assert_eq!(
+        n.error_subcode,
+        crate::error::BgpUpdateErrorSubcode::InvalidNetworkField as u8
+    );
+}
+
+/// RFC 7606 §4 with a defect behind a successfully parsed MP_REACH_NLRI
+/// and no plain NLRI: the MP routes are locatable, so the message is
+/// salvaged (treat-as-withdraw covers them) instead of resetting.
+#[test]
+fn update_framing_defect_behind_mp_reach_is_salvaged() {
+    // MP_REACH_NLRI for <IPv4, Unicast>: header (0x80, 14, 11) then
+    // AFI 1, SAFI 1, next-hop len 4, next hop 192.0.2.1, reserved 0,
+    // and one NLRI 10.0.0.0/24 — 11 value octets.
+    let mp: [u8; 14] = [0x80, 14, 11, 0, 1, 1, 4, 192, 0, 2, 1, 0, 24, 10];
+    // ORIGIN parses behind it, then only 2 octets remain.
+    let attrs: Vec<u8> = [mp.as_slice(), CLEAN_ORIGIN.as_slice(), &[0x40u8, 2]].concat();
+    let frame = raw_update_frame(&[], attrs.len() as u16, &attrs, &[]);
+    let err = BgpCodec::new().decode_slice(&frame).unwrap_err();
+    let BgpError::TreatAsWithdraw { update, .. } = err else {
+        panic!("expected a salvaged treat-as-withdraw, got {err:?}");
+    };
+    assert!(
+        update.attributes.get(AttrType::MpReachNlri).is_some(),
+        "the MP_REACH parsed before the defect is carried"
+    );
+}
+
+/// RFC 4271 §6.3 (RFC 7606 §3b leaves it unchanged): a Total Attribute
+/// Length too large for the message is the Malformed Attribute List
+/// error, not Attribute Length Error — the framing is broken at the
+/// message level and no NLRI can be located, so the session resets.
+#[test]
+fn update_total_attribute_length_overrun_is_malformed_attribute_list() {
+    let frame = raw_update_frame(&[], 100, &CLEAN_ORIGIN, &[24, 10, 0, 0]);
+    let err = BgpCodec::new().decode_slice(&frame).unwrap_err();
+    let BgpError::Notification(n) = err else {
+        panic!("expected a NOTIFICATION, got {err:?}");
+    };
+    assert_eq!(n.error_code, crate::error::BgpErrorCode::Update as u8);
+    assert_eq!(
+        n.error_subcode,
+        crate::error::BgpUpdateErrorSubcode::MalformedAttributeList as u8,
+        "§3b pins the Malformed Attribute List subcode"
+    );
+}
+
+/// A salvaged UPDATE consumes its frame: a KEEPALIVE that follows the
+/// defective message in the same byte stream still decodes through the
+/// streaming `decode_bgp` path the FSM drives.
+#[test]
+fn update_salvage_consumes_the_frame_and_the_stream_continues() {
+    let attrs = tail_overrun_attrs();
+    let mut frame = raw_update_frame(&[], attrs.len() as u16, &attrs, &[24, 10, 0, 0]);
+    // A KEEPALIVE behind the defective UPDATE in the same buffer.
+    let mut keepalive = vec![0xffu8; 16];
+    keepalive.extend_from_slice(&19u16.to_be_bytes());
+    keepalive.push(crate::message::BgpMessageType::Keepalive as u8);
+    frame.extend_from_slice(&keepalive);
+
+    let mut codec = BgpCodec::new();
+    let mut r = lr_core::buf::ReadBuf::new(&frame);
+    let err = codec.decode_bgp(&mut r).unwrap_err();
+    assert!(matches!(err, BgpError::TreatAsWithdraw { .. }));
+    let next = codec.decode_bgp(&mut r).unwrap().unwrap();
+    assert!(
+        matches!(next, crate::message::BgpMessage::Keepalive(_)),
+        "the KEEPALIVE behind the defective frame must still decode, got {next:?}"
+    );
+}

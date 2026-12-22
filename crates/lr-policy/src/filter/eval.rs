@@ -26,9 +26,13 @@ pub enum EvalResult {
     /// Filter rejected the route. The optional reason is the
     /// `reject with "reason"` payload; `None` for bare `reject;`.
     Reject(Option<String>),
-    /// Filter fell through with no terminal statement. Callers
-    /// decide the implicit verdict — typically reject (BIRD
-    /// behaviour) but a route-map-wrapped filter might use Continue.
+    /// Filter fell through with no terminal statement. The daemon
+    /// hooks map this onto the implicit verdict BIRD's filter
+    /// interpreter takes — reject (BIRD: a body that ends without
+    /// `accept`/`reject` returns the error path, which rejects) —
+    /// so a fall-through drops the route in every direction. The
+    /// variant stays distinct at this layer for embedders and the
+    /// FFI, which may grade it differently.
     Fallthrough,
 }
 
