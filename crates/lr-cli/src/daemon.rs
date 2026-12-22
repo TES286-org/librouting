@@ -683,7 +683,7 @@ fn apply_cross_protocol_config(
             for text in &spec.allow {
                 let p: Prefix = text
                     .parse()
-                    .map_err(|_| format!("[[redistribute]] bad allow prefix '{text}'"))?;
+                    .map_err(|_| format!("redistribute allow: bad prefix '{text}'"))?;
                 allow.push(p);
             }
             pipe = pipe.with_allow_prefixes(allow);
@@ -705,10 +705,10 @@ fn apply_cross_protocol_config(
         let text = spec
             .prefix
             .as_deref()
-            .ok_or_else(|| "[[aggregate]] without 'prefix'".to_string())?;
+            .ok_or_else(|| "aggregate block without 'prefix'".to_string())?;
         let prefix: Prefix = text
             .parse()
-            .map_err(|_| format!("[[aggregate]] bad prefix '{text}'"))?;
+            .map_err(|_| format!("aggregate block: bad prefix '{text}'"))?;
         let options = lr_router::AggregateOptions {
             summary_only: spec.summary_only,
             as_set: spec.as_set,
@@ -742,10 +742,10 @@ fn apply_cross_protocol_config(
         let text = spec
             .prefix
             .as_deref()
-            .ok_or_else(|| "[[static.route]] without 'prefix'".to_string())?;
+            .ok_or_else(|| "static route without 'prefix'".to_string())?;
         let prefix: Prefix = text
             .parse()
-            .map_err(|_| format!("[[static.route]] bad prefix '{text}'"))?;
+            .map_err(|_| format!("static route: bad prefix '{text}'"))?;
         let family = match prefix.addr {
             IpAddr::V4(_) => NlriFamily::IPV4_UNICAST,
             IpAddr::V6(_) => NlriFamily::IPV6_UNICAST,

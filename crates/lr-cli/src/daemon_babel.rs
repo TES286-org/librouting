@@ -1474,7 +1474,7 @@ pub(crate) fn resolve_babel_interfaces(cfg: &DaemonConfig) -> Result<Vec<BabelIf
         }
     }
     if out.is_empty() {
-        return Err("no system interface matched any [[babel.interface]] pattern".to_string());
+        return Err("no system interface matched any babel interface pattern".to_string());
     }
     Ok(out)
 }
@@ -2514,8 +2514,9 @@ fn drain_babel_reload(
                     }
                 }
                 BabelIfOp::Add(mut iface) => {
-                    // Session + source identity + link-cost params —
-                    // the same sequence the startup path runs.
+                    // Session + source identity + link-cost params +
+                    // local addresses — the same sequence the startup
+                    // path runs.
                     let sc = SessionConfig::babel(lr_ip(iface.transports[0].local));
                     let h = {
                         let mut r = router.write().unwrap();
@@ -2545,6 +2546,21 @@ fn drain_babel_reload(
                         iface.rtt_cost,
                         iface.rxcost,
                     );
+                    // The startup sequence's last step: every address
+                    // this interface bound for Babel (the v6 transport's
+                    // address and the dual-stack v4 one). An IHU naming a
+                    // different destination (RFC 8966 §4.6.6 — a
+                    // multicast sender aggregates IHUs for several
+                    // neighbours into one packet) is then ignored instead
+                    // of re-pointing our txcost. A reload-added session
+                    // without it kept the embedder default (empty) and
+                    // accepted every IHU.
+                    let locals: Vec<lr_core::addr::IpAddr> =
+                        iface.transports.iter().map(|t| lr_ip(t.local)).collect();
+                    router
+                        .write()
+                        .unwrap()
+                        .set_babel_local_addresses(h, &locals);
                     if !iface.auth_debug_line.is_empty() {
                         log_info!(Component::Daemon, "{}", iface.auth_debug_line);
                     }

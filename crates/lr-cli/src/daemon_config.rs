@@ -2531,15 +2531,15 @@ impl DaemonConfig {
     fn finalize_static_routes(&mut self) -> Result<(), String> {
         for route in &self.static_routes {
             let Some(prefix_str) = route.prefix.as_deref() else {
-                return Err("[[static.route]] without 'prefix'".to_string());
+                return Err("static route without 'prefix'".to_string());
             };
             let prefix: lr_core::addr::Prefix = prefix_str
                 .parse()
-                .map_err(|_| format!("[[static.route]] bad prefix '{prefix_str}'"))?;
+                .map_err(|_| format!("static route: bad prefix '{prefix_str}'"))?;
             if let Some(nh_str) = route.next_hop.as_deref() {
-                let nh: std::net::IpAddr = nh_str.parse().map_err(|_| {
-                    format!("[[static.route]] {prefix_str}: bad next_hop '{nh_str}'")
-                })?;
+                let nh: std::net::IpAddr = nh_str
+                    .parse()
+                    .map_err(|_| format!("static route {prefix_str}: bad next_hop '{nh_str}'"))?;
                 let prefix_is_v4 = prefix.addr.is_ipv4();
                 let nh_is_v4 = nh.is_ipv4();
                 if prefix_is_v4 != nh_is_v4 {
@@ -2576,15 +2576,15 @@ impl DaemonConfig {
             let source = spec
                 .source
                 .as_deref()
-                .ok_or_else(|| "[[redistribute]] without 'source'".to_string())?;
+                .ok_or_else(|| "redistribute block without 'source'".to_string())?;
             let target = spec
                 .target
                 .as_deref()
-                .ok_or_else(|| "[[redistribute]] without 'target'".to_string())?;
+                .ok_or_else(|| "redistribute block without 'target'".to_string())?;
             let source_proto =
-                parse_daemon_protocol(source).map_err(|e| format!("[[redistribute]] {e}"))?;
+                parse_daemon_protocol(source).map_err(|e| format!("redistribute block: {e}"))?;
             let target_proto =
-                parse_daemon_protocol(target).map_err(|e| format!("[[redistribute]] {e}"))?;
+                parse_daemon_protocol(target).map_err(|e| format!("redistribute block: {e}"))?;
             use lr_core::rib::Protocol;
             match target_proto {
                 Protocol::Bgp | Protocol::Ospfv2 | Protocol::Ospfv3 => {}
@@ -2685,7 +2685,7 @@ impl DaemonConfig {
             // diagnostic on the `config check` path.
             for text in &spec.allow {
                 if text.parse::<lr_core::addr::Prefix>().is_err() {
-                    return Err(format!("[[redistribute]] bad allow prefix '{text}'"));
+                    return Err(format!("redistribute allow: bad prefix '{text}'"));
                 }
             }
         }
@@ -2702,12 +2702,12 @@ impl DaemonConfig {
             let text = spec
                 .prefix
                 .as_deref()
-                .ok_or_else(|| "[[aggregate]] without 'prefix'".to_string())?;
+                .ok_or_else(|| "aggregate block without 'prefix'".to_string())?;
             let prefix: lr_core::addr::Prefix = text
                 .parse()
-                .map_err(|_| format!("[[aggregate]] bad prefix '{text}'"))?;
+                .map_err(|_| format!("aggregate block: bad prefix '{text}'"))?;
             if !seen.insert(prefix) {
-                return Err(format!("[[aggregate]] {text} declared twice (duplicate)"));
+                return Err(format!("aggregate {text} declared twice (duplicate)"));
             }
         }
         Ok(())
@@ -2734,16 +2734,14 @@ impl DaemonConfig {
             let prefix_text = spec
                 .prefix
                 .as_deref()
-                .ok_or_else(|| "[[bgp.network_route_map]] without 'prefix'".to_string())?;
+                .ok_or_else(|| "bgp.network_route_map block without 'prefix'".to_string())?;
             let prefix: lr_core::addr::Prefix = prefix_text
                 .parse()
-                .map_err(|_| format!("[[bgp.network_route_map]] bad prefix '{prefix_text}'"))?;
+                .map_err(|_| format!("bgp.network_route_map: bad prefix '{prefix_text}'"))?;
             let route_map_name = spec
                 .route_map
                 .as_deref()
-                .ok_or_else(|| {
-                    format!("[[bgp.network_route_map]] {prefix_text} without 'route_map'")
-                })?
+                .ok_or_else(|| format!("bgp.network_route_map {prefix_text} without 'route_map'"))?
                 .to_string();
             if !network_set.contains(prefix_text) {
                 return Err(format!(
@@ -2877,21 +2875,21 @@ impl DaemonConfig {
             std::collections::BTreeSet::new();
         for spec in &self.roas {
             let Some(prefix_text) = spec.prefix.as_deref() else {
-                return Err("[[roa]] without 'prefix'".to_string());
+                return Err("roa block without 'prefix'".to_string());
             };
             let prefix: lr_core::addr::Prefix = prefix_text
                 .parse()
-                .map_err(|_| format!("[[roa]] bad prefix '{prefix_text}'"))?;
+                .map_err(|_| format!("roa block: bad prefix '{prefix_text}'"))?;
             let asn = spec
                 .asn
-                .ok_or_else(|| format!("[[roa]] {prefix_text} without 'asn' (RFC 6482 §3.2)"))?;
+                .ok_or_else(|| format!("roa block {prefix_text} without 'asn' (RFC 6482 §3.2)"))?;
             // The RoaEntry invariant: max_length >= prefix_len and ≤
             // family width. RoaEntry::with_max_length enforces this
             // and produces the canonical error string the daemon
             // surfaces in its startup log.
             let _entry = match spec.max_length {
                 Some(ml) => lr_bgp::RoaEntry::with_max_length(prefix, ml, lr_core::addr::Asn(asn))
-                    .map_err(|e| format!("[[roa]] {prefix_text}: {e}"))?,
+                    .map_err(|e| format!("roa block {prefix_text}: {e}"))?,
                 None => lr_bgp::RoaEntry::exact(prefix, lr_core::addr::Asn(asn)),
             };
             if !seen.insert((prefix, asn)) {
@@ -2914,8 +2912,8 @@ impl DaemonConfig {
     fn finalize_roa_sources(&mut self) -> Result<(), String> {
         for (i, src) in self.roa_sources.iter().enumerate() {
             let label = match (src.path.as_deref(), src.url.as_deref()) {
-                (Some(p), _) => format!("[[bgp.roa_source]] path \"{p}\""),
-                (_, Some(u)) => format!("[[bgp.roa_source]] url \"{u}\""),
+                (Some(p), _) => format!("bgp.roa_source path \"{p}\""),
+                (_, Some(u)) => format!("bgp.roa_source url \"{u}\""),
                 _ => {
                     return Err(format!(
                         "[[bgp.roa_source]] #{}: missing 'path' or 'url'",
@@ -3037,16 +3035,16 @@ impl DaemonConfig {
         let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
         for spec in &self.filters {
             let Some(name) = spec.name.as_deref() else {
-                return Err("[[filter]] without 'name'".to_string());
+                return Err("filter without 'name'".to_string());
             };
             if name.is_empty() {
-                return Err("[[filter]] with empty 'name'".to_string());
+                return Err("filter with empty 'name'".to_string());
             }
             if !seen.insert(name.to_string()) {
-                return Err(format!("[[filter]] name '{name}' declared twice"));
+                return Err(format!("filter name '{name}' declared twice"));
             }
             if spec.body.as_deref().map(str::is_empty).unwrap_or(true) {
-                return Err(format!("[[filter]] '{name}' without 'body'"));
+                return Err(format!("filter '{name}' without 'body'"));
             }
         }
         // Resolve the kernel FIB filter name at config-check time so a
@@ -3086,16 +3084,16 @@ impl DaemonConfig {
         }
         for iface in &self.babel_interfaces {
             let Some(name) = iface.name.as_deref() else {
-                return Err("[[babel.interface]] without 'name'".to_string());
+                return Err("babel interface without 'name'".to_string());
             };
             if name.is_empty() {
-                return Err("[[babel.interface]] with empty 'name'".to_string());
+                return Err("babel interface with empty 'name'".to_string());
             }
             // Validate the glob pattern is well-formed (no stray
             // backslashes). BIRD's patmatch treats `\` as an escape,
             // so a trailing `\` is a syntax error in the pattern itself.
             if let Err(e) = glob_pattern_validate(name) {
-                return Err(format!("[[babel.interface]] bad pattern '{name}': {e}"));
+                return Err(format!("babel interface: bad pattern '{name}': {e}"));
             }
             // RFC 8966 §A.2: the Hello and Update intervals schedule the
             // periodic Hellos / Updates the engine's ticker divides by
@@ -3275,7 +3273,7 @@ impl DaemonConfig {
         let mut seen_locators = std::collections::BTreeSet::new();
         for loc in &self.ospf_srv6_locators {
             let Some(text) = loc.prefix.as_deref() else {
-                return Err("[[ospf.srv6_locator]] without 'prefix'".to_string());
+                return Err("ospf srv6_locator without 'prefix'".to_string());
             };
             let prefix: lr_core::addr::Prefix = text
                 .parse()
@@ -3407,7 +3405,7 @@ impl DaemonConfig {
         let mut seen = std::collections::BTreeSet::new();
         for area in &self.ospf_areas {
             let Some(id) = area.id else {
-                return Err("[[ospf.area]] without 'id'".to_string());
+                return Err("ospf area without 'id'".to_string());
             };
             if !seen.insert(id) {
                 return Err(format!("area {} declared twice", area_label(id)));
@@ -3430,12 +3428,12 @@ impl DaemonConfig {
         let declared = |id: u32| id == 0 || seen.contains(&id);
         for iface in &mut self.ospf_interfaces {
             if iface.name.as_deref().is_none_or(str::is_empty) {
-                return Err("[[ospf.interface]] without 'name'".to_string());
+                return Err("ospf interface without 'name'".to_string());
             }
             let area = iface.area.unwrap_or(self.ospf_area);
             if !declared(area) {
                 return Err(format!(
-                    "interface {}: area {} is not declared ([[ospf.area]])",
+                    "interface {}: area {} is not declared (declare it as an ospf area block)",
                     iface.label(),
                     area_label(area)
                 ));
@@ -3453,23 +3451,23 @@ impl DaemonConfig {
         }
         for spec in &self.ospf_prefix_sids {
             let Some(prefix) = spec.prefix.as_deref().filter(|p| !p.is_empty()) else {
-                return Err("[[ospf.prefix_sid]] without 'prefix'".to_string());
+                return Err("ospf prefix_sid without 'prefix'".to_string());
             };
             prefix
                 .parse::<lr_core::addr::Prefix>()
-                .map_err(|_| format!("[[ospf.prefix_sid]] bad prefix '{prefix}'"))?;
+                .map_err(|_| format!("ospf prefix_sid: bad prefix '{prefix}'"))?;
             spec.sid
-                .ok_or_else(|| format!("[[ospf.prefix_sid]] {prefix} without 'sid'"))?;
+                .ok_or_else(|| format!("ospf prefix_sid {prefix} without 'sid'"))?;
         }
         for spec in &self.ospf_mapping_servers {
             let Some(prefix) = spec.prefix.as_deref().filter(|p| !p.is_empty()) else {
-                return Err("[[ospf.mapping_server]] without 'prefix'".to_string());
+                return Err("ospf mapping_server without 'prefix'".to_string());
             };
             prefix
                 .parse::<lr_core::addr::Prefix>()
-                .map_err(|_| format!("[[ospf.mapping_server]] bad prefix '{prefix}'"))?;
+                .map_err(|_| format!("ospf mapping_server: bad prefix '{prefix}'"))?;
             spec.sid
-                .ok_or_else(|| format!("[[ospf.mapping_server]] {prefix} without 'sid'"))?;
+                .ok_or_else(|| format!("ospf mapping_server {prefix} without 'sid'"))?;
         }
         if !self.ospf_prefix_sids.is_empty() || !self.ospf_mapping_servers.is_empty() {
             // FRR's default SRGB (16000/8000) applies when the
@@ -3519,7 +3517,7 @@ impl DaemonConfig {
                     .as_deref()
                     .unwrap_or("")
                     .parse::<lr_core::addr::Prefix>()
-                    .map_err(|_| "[[ospf.mapping_server]] bad prefix".to_string())?;
+                    .map_err(|_| "ospf mapping_server: bad prefix".to_string())?;
                 if parsed.prefix_len > 32 {
                     return Err(format!(
                         "[[ospf.mapping_server]] bad prefix length {}",
@@ -3661,13 +3659,13 @@ impl DaemonConfig {
         }
         for iface in &self.ldp_interfaces {
             if iface.name.as_deref().is_none_or(str::is_empty) {
-                return Err("[[ldp.interface]] without 'name'".to_string());
+                return Err("ldp interface without 'name'".to_string());
             }
         }
         for peer in &self.ldp_targeted {
             let spec = peer.address.as_deref().unwrap_or_default();
             if spec.is_empty() {
-                return Err("[[ldp.targeted]] without 'address'".to_string());
+                return Err("ldp targeted without 'address'".to_string());
             }
             // RFC 7552 §5.2: link-local addresses MUST NOT be used as
             // targeted-Hello source or destination. Reject them at
@@ -3684,17 +3682,17 @@ impl DaemonConfig {
         }
         for bind in &self.ldp_binds {
             let Some(p) = bind.prefix.as_deref() else {
-                return Err("[[ldp.bind]] without 'prefix'".to_string());
+                return Err("ldp bind without 'prefix'".to_string());
             };
             if p.parse::<lr_core::addr::Prefix>().is_err() {
-                return Err(format!("[[ldp.bind]] invalid prefix '{p}'"));
+                return Err(format!("ldp bind: invalid prefix '{p}'"));
             }
         }
         let mut seen_prefixes = std::collections::BTreeSet::new();
         for bind in &self.ldp_binds {
             let p = bind.prefix.as_deref().unwrap_or_default();
             if !seen_prefixes.insert(p.to_string()) {
-                return Err(format!("[[ldp.bind]] prefix {p} bound twice"));
+                return Err(format!("ldp bind: prefix {p} bound twice"));
             }
         }
         // Label allocation: an explicit label must sit in the
@@ -4043,10 +4041,41 @@ fn unescape_string(value: &str) -> String {
     out
 }
 
+/// Split an array literal's inner text into element strings on the
+/// commas that separate elements — not the commas inside a quoted
+/// element. A flat `split(',')` cut through a quoted element: an
+/// RFC 8277 labelled network whose label stack is comma-separated
+/// inside the one element (`"10.0.0.0/8 100,200,3"`) parsed as
+/// three elements (`"10.0.0.0/8 100"`, `"200"`, `"3"`), silently —
+/// `config check` green, the extra entries failing only at
+/// origination time. Quotes protect the separator inside one
+/// element the same way they protect `#` in inline comments.
+fn split_array_items(inner: &str) -> Vec<&str> {
+    let mut items = Vec::new();
+    let mut start = 0usize;
+    let mut quote: Option<char> = None;
+    for (i, c) in inner.char_indices() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None => {
+                if c == '"' || c == '\'' {
+                    quote = Some(c);
+                } else if c == ',' {
+                    items.push(&inner[start..i]);
+                    start = i + c.len_utf8();
+                }
+            }
+        }
+    }
+    items.push(&inner[start..]);
+    items
+}
+
 fn parse_str_array(value: &str) -> Vec<String> {
     let inner = value.trim_start_matches('[').trim_end_matches(']');
-    inner
-        .split(',')
+    split_array_items(inner)
+        .into_iter()
         .map(|item| unquote_toml_value(item).to_string())
         .filter(|item| !item.is_empty())
         .collect()
@@ -6322,8 +6351,8 @@ fn apply_ospf_key(
                 }
                 _ => {
                     return Err(format!(
-                    "unknown [[ospf.area]] key '{key}' (typo protection; OSPF config fails closed)"
-                ))
+                        "unknown ospf area key '{key}' (typo protection; OSPF config fails closed)"
+                    ))
                 }
             }
         }

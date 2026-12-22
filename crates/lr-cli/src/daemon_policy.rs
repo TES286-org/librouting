@@ -433,7 +433,7 @@ fn render_filter_function_preamble(
     for func in funcs {
         let name = func.name.as_deref().unwrap_or("");
         if name.is_empty() {
-            return Err("a [[filter_function]] is missing its 'name'".to_string());
+            return Err("a filter-function block is missing its 'name'".to_string());
         }
         if !seen.insert(name.to_string()) {
             return Err(format!("filter function '{name}' declared twice"));
@@ -845,10 +845,10 @@ pub(crate) fn build_roa_table(cfg: &DaemonConfig) -> Result<lr_bgp::RoaTable, St
         let prefix = spec.prefix.as_deref().unwrap_or("");
         let asn = spec
             .asn
-            .ok_or_else(|| format!("[[roa]] {prefix} without 'asn'"))?;
+            .ok_or_else(|| format!("roa block {prefix} without 'asn'"))?;
         builder
             .add(prefix, spec.max_length, asn)
-            .map_err(|e| format!("[[roa]] {prefix}: {e}"))?;
+            .map_err(|e| format!("roa block {prefix}: {e}"))?;
     }
     Ok(builder.build())
 }

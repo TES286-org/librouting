@@ -17,6 +17,104 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the filter peephole keeps an `AssignVar` join point honest
+(issue #101)
+
+The short-circuit operators compile `x = a && b;` to a jump whose
+target is the `AssignVar` itself, so the assignment is a control-flow
+join exactly like a `StoreVar` can be. The `StoreVar` arm of the
+peephole constant-propagation pass already refused to re-enter the
+fall-through literal into the constant map at a join point; the
+`AssignVar` arm did not, so `Push(Bool(false))` from the short-circuit
+tail poisoned the map and a later `if x` folded to the wrong constant
+— the optimised VM rejected routes the interpreter accepts (and vice
+versa for `||`), violating the pass's own bit-identical contract. The
+guard is the one `StoreVar` carries; two equivalence-table rows pin
+the shape for both operators.
+
+### Fixed — the FFI byte-buffer bounds checks survive a wrapping C
+argument (issue #101)
+
+`lr_read_buf_advance`, `lr_read_buf_get_bytes` and
+`lr_write_buf_patch` compared `pos + n` / `at + len` against the
+buffer length. The addition wraps before the comparison when overflow
+checks are off (the release profile), so a huge length or offset
+taken straight from C slipped the check: `advance` reported success
+with a wrapped cursor, `get_bytes` and `patch` reached the slice and
+panicked — an abort under `panic = "abort"` that kills the embedding
+process and defeats the catch_unwind barrier. The comparisons go
+through `checked_add` now, and regression tests drive each entry
+point with values near `usize::MAX`.
+
+### Fixed — a v3 external destination rejects `prefix_len` above 128
+(issue #101)
+
+`lr_ospf_v3_external_dest_new` accepted any `prefix_len` and stored
+it; `V3Prefix::encode` then sliced `ceil(len/32)*4` bytes out of a
+16-byte address, so a length above 128 sliced past the array and
+panicked — an abort in the release profile, reachable by an embedding
+caller with any value the validator did not clamp. The FFI entry point
+rejects the range up front, matching the wire format's own bound.
+
+### Fixed — a Babel interface added by reload arms the local-address
+gate (issue #101)
+
+The reload `Add` arm rebuilt a new interface's session with the
+startup sequence's first steps (session, source identity, link-cost
+params) but stopped before the last one: `set_babel_local_addresses`
+never ran, so the runtime kept the embedder default (an empty set) and
+accepted every IHU — RFC 8966 §4.6.6's "an IHU is destined to a single
+neighbour" gate was off, and a multicast IHU naming another neighbour
+could re-point the session's txcost. The reload arm now runs the same
+final step the startup path runs.
+
+### Fixed — an LDP binding added by reload reserves its label out of
+the transit pool (issue #101)
+
+`[[ldp.bind]]` labels were seeded into the transit allocator's
+reserved set once, at `LdpEngine::new`. A binding added by SIGHUP —
+explicit or auto-picked inside `label_min..=label_max` — never
+entered the set, so a later transit allocation could hand the same
+value to a FEC: one incoming label serving two FECs whose pop and
+swap state overwrite each other. The reload's advertise arm reserves
+the label before advertising the binding; a live transit FEC that
+already holds the value is displaced onto a fresh label (the RFC
+5036 §3.5.7.1.1 label-change flow: withdraw upstream, re-allocate,
+re-advertise, swap event pair), or withdrawn when the range is
+exhausted.
+
+### Fixed — a reload re-arms the inbound gate when the strictness
+moves (issue #101)
+
+The listener gate's source-matching strictness was derived at startup
+and lived in the gate closure; a reload that reshapes the peer set (a
+bare-listen daemon gaining a known-address peer, a strict table
+dropping to the address-less form) never rebuilt the gate, and the
+re-arm that the auth and GTSM paths already had did not cover the
+strictness — the accept-any posture kept serving, the surface the
+startup strictness fix closed. The strictness is part of the armed
+identity each listener records now (with the auth set and the GTSM
+filter), a change to it re-arms every shared address, and the re-arm
+derives from the configuration being applied rather than the previous
+generation's snapshot.
+
+### Fixed — a quoted array element keeps the commas it contains
+(issue #101)
+
+The array-value parser split elements on every comma, including the
+commas inside a quoted element: an RFC 8277 labelled network whose
+label stack is comma-separated inside the one element
+(`"10.0.0.0/8 100,200,3"`) parsed as three elements — silently, with
+`config check` green and the stack broken at origination time only.
+Quotes now protect the separator inside one element the same way they
+protect `#` in inline comments. The template's protocol-list example
+also spelled the multi-name statement without the quotes the lexer
+requires (`protocol "bgp,ospf";`, not `protocol bgp,ospf;` — the
+unquoted comma ends the statement), and the configuration validation
+errors no longer tell DSL users to go fix a `[[table]]` spelling the
+TOML dialect used: the messages name the block the way every
+frontend's config spells it.
+
 ### Fixed — a value flag ending the command line names its missing
 value (issue #101)
 

@@ -138,6 +138,28 @@ fn prefix_addr_bytes_len_rounding() {
     assert_eq!(V3Prefix::addr_bytes_len(128), 16);
 }
 
+/// An out-of-range `prefix_len` used to slice past the 16-byte
+/// address (`ceil(200/32)×4 = 28` bytes) and panic. The encoder
+/// clamps the slice to the full address, like the SRv6 locator
+/// encoder in the same tree; the decoder rejects the result on the
+/// wire, so the value is never accepted into an LSDB.
+#[test]
+fn prefix_encode_never_panics_above_128() {
+    let p = V3Prefix {
+        prefix_len: 200,
+        options: 0,
+        metric: 1,
+        addr: [0u8; 16],
+    };
+    let mut wire = Vec::new();
+    p.encode(&mut wire);
+    assert_eq!(wire.len(), 4 + 16, "length byte, options, metric, 16 bytes");
+    assert_eq!(wire[0], 200, "the length byte is not rewritten");
+    // The decode side rejects the frame, so the clamp cannot leak
+    // an invalid prefix into an LSDB.
+    assert!(V3Prefix::decode(&wire, 0).is_none());
+}
+
 /// The originated v3 Router-LSA carries type 0x2001, LS ID 0 and a
 /// valid Fletcher checksum; re-origination advances the sequence.
 #[test]

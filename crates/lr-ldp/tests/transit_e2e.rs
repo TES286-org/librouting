@@ -474,6 +474,131 @@ fn transit_withdrawal_releases_and_withdraws_upstream() {
 }
 
 #[test]
+fn runtime_binding_reservation_displaces_a_live_transit_fec() {
+    // The reload twin of the startup `reserved_labels` seeding: a
+    // binding whose label arrives after the engine is running must
+    // take its value out of the transit pool — displacing a live
+    // transit FEC that already holds it (the RFC 5036 §3.5.7.1.1
+    // label-change flow: withdraw upstream, re-allocate,
+    // re-advertise) instead of leaving one incoming label serving two
+    // FECs.
+    let mut lab = Lab::new(|cfg| {
+        cfg.label_min = 16;
+        cfg.label_max = 1048575;
+    });
+    let mut now_ms = 0u64;
+    wait_for_session_up(&mut lab, &mut now_ms);
+
+    // C originates fec(1); B allocates 16 for it and A learns it.
+    lab.speakers[2]
+        .engine
+        .advertise_mapping(fec(1), GenericLabel(24000));
+    for _ in 0..100 {
+        let events = lab.pump_n(1, &mut now_ms);
+        if events.iter().any(|(i, ev)| {
+            *i == 0 && matches!(ev, EngineEvent::MappingLearned { prefix, .. } if *prefix == fec(1))
+        }) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        lab.speakers[1].engine.transit_label_of(&fec(1)),
+        Some(GenericLabel(16))
+    );
+
+    // A binding added by reload claims 16 — the value B's transit
+    // FEC holds.
+    let displaced = lab.speakers[1]
+        .engine
+        .reserve_binding_label(GenericLabel(16));
+    assert_eq!(displaced, Some(fec(1)));
+
+    // The pump round carries the displacement: the removal event
+    // clears the old swap, the change event installs the fresh one,
+    // and A ends on the fresh label.
+    let mut b_removed = false;
+    let mut a_fresh = None;
+    for _ in 0..100 {
+        let events = lab.pump_n(1, &mut now_ms);
+        for (i, ev) in events {
+            match (i, ev) {
+                (1, EngineEvent::TransitSwapRemoved { prefix, in_label }) => {
+                    assert_eq!(prefix, fec(1));
+                    assert_eq!(in_label, GenericLabel(16));
+                    b_removed = true;
+                }
+                (
+                    1,
+                    EngineEvent::TransitSwapChanged {
+                        prefix, in_label, ..
+                    },
+                ) => {
+                    assert_eq!(prefix, fec(1));
+                    assert_eq!(in_label, GenericLabel(17));
+                }
+                (0, EngineEvent::MappingLearned { prefix, label, .. }) if prefix == fec(1) => {
+                    a_fresh = Some(label);
+                }
+                _ => {}
+            }
+        }
+        if b_removed && a_fresh.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(b_removed, "the old swap state was reported removed");
+    assert_eq!(
+        a_fresh,
+        Some(GenericLabel(17)),
+        "A learned the fresh transit label"
+    );
+    assert_eq!(
+        lab.speakers[1].engine.transit_label_of(&fec(1)),
+        Some(GenericLabel(17))
+    );
+
+    // The reserved value never serves another FEC: C originates
+    // fec(2) and B's allocation is not 16. (The displacement's
+    // upstream withdrawal echoes through the three engines — the
+    // originator's transit for the re-advertised mapping tears down
+    // and re-learns too — so the exact fresh value depends on where
+    // the echo settles; the reserved value itself must never come
+    // back out of the pool.)
+    lab.speakers[2]
+        .engine
+        .advertise_mapping(fec(2), GenericLabel(24001));
+    let mut b2 = None;
+    for _ in 0..100 {
+        let events = lab.pump_n(1, &mut now_ms);
+        for (i, ev) in events {
+            if let (
+                1,
+                EngineEvent::TransitSwapChanged {
+                    prefix, in_label, ..
+                },
+            ) = (i, ev)
+            {
+                if prefix == fec(2) {
+                    b2 = Some(in_label);
+                }
+            }
+        }
+        if b2.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let b2 = b2.expect("B allocated a transit label for the new FEC");
+    assert_ne!(
+        b2,
+        GenericLabel(16),
+        "the binding's reserved value was handed to another FEC"
+    );
+}
+
+#[test]
 fn transit_skips_bound_fecs_and_honors_hop_count_cap() {
     // B has an explicit binding for fec(4) — a learned mapping for the
     // same FEC must NOT trigger a second (transit) allocation, and the

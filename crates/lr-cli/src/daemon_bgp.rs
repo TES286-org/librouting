@@ -1573,6 +1573,13 @@ pub(crate) fn run_bgp_daemon(
     // `listeners[i]`; the reactor slot id is filled in when the
     // listener is attached (the attach confirms the registration).
     let mut armed_listeners: Vec<daemon_peer_reload::ArmedListener> = Vec::new();
+    // The inbound gate's source-matching strictness for this
+    // configuration, derived once at function scope: the armed
+    // identity each listener records and the gate closure the
+    // reload-context attach builds both read this one value, so the
+    // record and the gate cannot disagree (see
+    // `ArmedListener::strict`).
+    let strict_gate = strict_inbound(cfg);
     if !cfg.listen_addrs.is_empty() {
         // Fail closed: if session authentication is configured but cannot
         // be armed on a listener (missing kernel support, bad key), stop
@@ -1662,6 +1669,7 @@ pub(crate) fn run_bgp_daemon(
                 addr: addr.clone(),
                 auth: inbound_auth.clone(),
                 gtsm: inbound_gtsm,
+                strict: strict_gate,
                 id: usize::MAX, // filled in at the attach below
             })
             .collect();
@@ -1717,7 +1725,6 @@ pub(crate) fn run_bgp_daemon(
     // multi-protocol mode) the supervisor's daemon-wide reload both
     // reach it through the engine registry.
     {
-        let strict_gate = strict_inbound(cfg);
         // Attach the startup listeners first: the attach confirms
         // each registration (the reactor's own acknowledgement) and
         // returns the slot id the armed identity records, so the

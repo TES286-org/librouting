@@ -277,7 +277,8 @@ mod tests {
     use crate::core::lr_ip_addr_t;
     use crate::core_buf::{
         lr_read_buf_free, lr_read_buf_new, lr_write_buf_free, lr_write_buf_new,
-        lr_write_buf_position, lr_write_buf_put_u16_be, lr_write_buf_put_u8,
+        lr_write_buf_position, lr_write_buf_put_bytes, lr_write_buf_put_u16_be,
+        lr_write_buf_put_u8,
     };
 
     unsafe fn bytes_to_vec(b: &mut lr_bytes_t) -> Vec<u8> {
@@ -333,6 +334,38 @@ mod tests {
         // Buffer is empty; patching at offset 0 with len 4 must fail.
         let rc = unsafe { lr_write_buf_patch(w, 0, patch.as_ptr(), 4) };
         assert_eq!(rc, LR_ERR_OTHER);
+        unsafe { lr_write_buf_free(w) };
+    }
+
+    /// `at` and `len` come straight from C. A plain `at + len`
+    /// bound wraps before the comparison when overflow checks are
+    /// off, so a huge `at` used to reach the slice and panic — an
+    /// abort in the release profile that kills the embedding
+    /// process. The checked add must reject the wrapped range
+    /// before the slice.
+    #[test]
+    fn ffi_write_buf_patch_rejects_wrapping_range() {
+        let w = lr_write_buf_new(8);
+        let patch = [0x11u8, 0x22];
+        assert_eq!(unsafe { lr_write_buf_put_bytes(w, patch.as_ptr(), 2) }, 0);
+
+        // `at + len` wraps: at = usize::MAX - 1, len = 2.
+        let rc = unsafe { lr_write_buf_patch(w, usize::MAX - 1, patch.as_ptr(), 2) };
+        assert_eq!(rc, LR_ERR_OTHER);
+        // `at` alone at the top of the range.
+        let rc = unsafe { lr_write_buf_patch(w, usize::MAX, patch.as_ptr(), 0) };
+        assert_eq!(rc, LR_ERR_OTHER);
+
+        // The written bytes are untouched and the in-range path
+        // still works.
+        let mut out = lr_bytes_t {
+            ptr: std::ptr::null_mut(),
+            len: 0,
+            cap: 0,
+        };
+        assert_eq!(unsafe { lr_write_buf_written(w, &raw mut out) }, 0);
+        let bytes = unsafe { bytes_to_vec(&mut out) };
+        assert_eq!(bytes, vec![0x11, 0x22]);
         unsafe { lr_write_buf_free(w) };
     }
 

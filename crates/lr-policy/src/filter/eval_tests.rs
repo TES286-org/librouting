@@ -1503,6 +1503,37 @@ fn latch_during_statement_expressions_overrides_flow() {
     assert_eq!(run_vm(src, &mut r), EvalResult::Accept);
 }
 
+/// `x = a && b;` compiles the short-circuit so the `Jump(Le)`
+/// lands directly on the `AssignVar` — the assignment itself is a
+/// control-flow join. The fall-through `Push(Bool(false))` only
+/// describes the short-circuit path; on the jump path `x` holds
+/// the truthy value of `b`. The constant map must not adopt the
+/// fall-through literal (`StoreVar` already carries this guard).
+/// Route: local_pref 100 makes the left operand true, med 0 makes
+/// the right one true — `x` is true, so the interpreter accepts.
+/// The optimised VM used to fold `x` to the fall-through `false`
+/// and reject.
+#[test]
+fn assign_var_join_point_not_constant_folded() {
+    let src = "let x = false; x = bgp.local_pref > 50 && bgp.med < 10; if x then accept; reject;";
+    let mut r = route_with("203.0.113.0/24", 100, 0);
+    assert_eq!(run(src, &mut r.clone()), EvalResult::Accept);
+    assert_eq!(run_vm(src, &mut r), EvalResult::Accept);
+    // The `||` form: both operands false on this route (local_pref
+    // 42, med 100), so `x` is false and both engines must reject.
+    // The fall-through literal here is `Push(Bool(true))`; folding
+    // it into the map used to flip the verdict to accept.
+    let src = "let x = true; x = bgp.local_pref > 50 || bgp.med < 10; if x then accept; reject;";
+    let mut r = route_with("203.0.113.0/24", 42, 100);
+    assert_eq!(run(src, &mut r.clone()), EvalResult::Reject(None));
+    assert_eq!(run_vm(src, &mut r), EvalResult::Reject(None));
+    // …and with the left operand true the jump path must keep the
+    // assignment dynamic on both engines.
+    let mut r = route_with("203.0.113.0/24", 100, 100);
+    assert_eq!(run(src, &mut r.clone()), EvalResult::Accept);
+    assert_eq!(run_vm(src, &mut r), EvalResult::Accept);
+}
+
 /// Every source in the equivalence table must produce identical
 /// verdicts AND identical post-evaluation route state under both
 /// engines.
@@ -1575,6 +1606,11 @@ fn vm_matches_interpreter_on_policy_table() {
             "if net !~ 203.0.113.0/24 then accept; reject;",
             "if net !~ [ 198.51.100.0/24, 203.0.113.0/24 ] then accept; reject;",
             "if net ~ 10.0.0.0/8 && net !~ 203.0.113.0/24 then accept; reject;",
+            // An assignment whose value is a short-circuit makes the
+            // AssignVar itself a jump target; the fall-through
+            // literal must not enter the constant map.
+            "let x = false; x = bgp.local_pref > 50 && bgp.med < 10; if x then accept; reject;",
+            "let x = true; x = bgp.local_pref > 50 || bgp.med < 10; if x then accept; reject;",
         ];
 
     // Route matrix: plain BGP route, one with communities and a
