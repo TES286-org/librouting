@@ -1057,8 +1057,11 @@ fn sighup_rearm_listener_on_same_address() {
 fn sighup_rearms_the_accept_any_gate_with_a_strict_one() {
     let dir = std::env::temp_dir().join(format!("lr-daemon-pr-gate-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    // 18625: this file's own port (see `sighup_moves_the_listener`).
-    let port = 18625u16;
+    // 18629: this file's own port (see `sighup_moves_the_listener`).
+    // 18625/18626 belong to `concurrent_reloads_serialize_on_the_listener`,
+    // whose daemon holds both ports for the whole storm — a share would
+    // race the two tests' daemons for one bind.
+    let port = 18629u16;
 
     // Startup: a bare listener, no peer table — the accept-any form
     // (finalize synthesizes the implicit address-less peer).
