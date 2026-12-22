@@ -880,6 +880,64 @@ fn bird_assignment_idiom_delete_into_attribute() {
     assert_eq!(StubCtx.bgp_communities(&r), communities_to(&[(65000, 2)]));
 }
 
+/// RFC 1997 communities carry a 2-byte AS number. An assignment whose
+/// literal exceeds the bound fails the evaluation — fail closed, like
+/// the route-map path at parse time — instead of dropping the value
+/// silently at the write, which for `bgp.communities = [ 70000:1 ]`
+/// left an empty list to assign: every community the route carried
+/// was wiped, the opposite of the set the filter asked for.
+#[test]
+fn community_assignment_with_4byte_asn_fails_closed() {
+    let mut r = with_communities(
+        route_with("203.0.113.0/24", 100, 0),
+        &[(64512, 100), (65000, 2)],
+    );
+    assert_eq!(
+        run("bgp.communities = [ 70000:1 ]; accept;", &mut r),
+        EvalResult::Reject(Some(
+            "filter eval error at line 1 col 1: community 70000:1 has a component out of u16 range".into()
+        ))
+    );
+    // The route keeps what it carried: the rejected assignment never
+    // reached the write.
+    assert_eq!(
+        StubCtx.bgp_communities(&r),
+        communities_to(&[(64512, 100), (65000, 2)])
+    );
+    // A mixed set fails on the out-of-range element only after the
+    // in-range ones were collected — one bad value rejects the route.
+    assert_eq!(
+        run("bgp.communities = [ 64512:1, 70000:2 ]; accept;", &mut r),
+        EvalResult::Reject(Some(
+            "filter eval error at line 1 col 1: community 70000:2 has a component out of u16 range".into()
+        ))
+    );
+    // The `+=` arm enforces the same bound.
+    assert_eq!(
+        run("bgp.communities += [ 70000:1 ]; accept;", &mut r),
+        EvalResult::Reject(Some(
+            "filter eval error at line 1 col 1: community 70000:1 has a component out of u16 range".into()
+        ))
+    );
+    // The in-range spelling still lands on the route.
+    assert_eq!(
+        run("bgp.communities = [ 65000:2 ]; accept;", &mut r),
+        EvalResult::Accept,
+    );
+    assert_eq!(StubCtx.bgp_communities(&r), communities_to(&[(65000, 2)]));
+    // A 4-byte ASN belongs on the RFC 8092 large-community field,
+    // whose assignment accepts it.
+    assert_eq!(
+        run("bgp.large_communities = [ 70000:1:2 ]; accept;", &mut r),
+        EvalResult::Accept,
+    );
+    assert_eq!(
+        StubCtx.bgp_large_communities(&r),
+        vec![(70000, 1, 2)],
+        "a 4-byte ASN rides the large-community field"
+    );
+}
+
 #[test]
 fn as_path_delete_and_filter() {
     let mut r = route_with("203.0.113.0/24", 100, 0);
