@@ -895,7 +895,8 @@ fn community_assignment_with_4byte_asn_fails_closed() {
     assert_eq!(
         run("bgp.communities = [ 70000:1 ]; accept;", &mut r),
         EvalResult::Reject(Some(
-            "filter eval error at line 1 col 1: community 70000:1 has a component out of u16 range".into()
+            "filter eval error at line 1 col 1: community 70000:1 has a component out of u16 range"
+                .into()
         ))
     );
     // The route keeps what it carried: the rejected assignment never
@@ -909,14 +910,16 @@ fn community_assignment_with_4byte_asn_fails_closed() {
     assert_eq!(
         run("bgp.communities = [ 64512:1, 70000:2 ]; accept;", &mut r),
         EvalResult::Reject(Some(
-            "filter eval error at line 1 col 1: community 70000:2 has a component out of u16 range".into()
+            "filter eval error at line 1 col 1: community 70000:2 has a component out of u16 range"
+                .into()
         ))
     );
     // The `+=` arm enforces the same bound.
     assert_eq!(
         run("bgp.communities += [ 70000:1 ]; accept;", &mut r),
         EvalResult::Reject(Some(
-            "filter eval error at line 1 col 1: community 70000:1 has a component out of u16 range".into()
+            "filter eval error at line 1 col 1: community 70000:1 has a component out of u16 range"
+                .into()
         ))
     );
     // The in-range spelling still lands on the route.

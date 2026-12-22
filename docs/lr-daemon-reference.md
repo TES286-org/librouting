@@ -512,7 +512,7 @@ warning, not a value.
 | `orf` | string | — | RFC 5291 `afi:safi:type:mode` list |
 | `orf_entries` | string | — | RFC 5291 §6 address-prefix entries to send |
 | `roa_validate` | bool | false | |
-| `roa_invalid_action` | enum | `reject` | `warn`, `accept` |
+| `roa_invalid_action` | enum | `reject` | `warn` logs one line per Invalid route and accepts; `accept` is silent |
 
 ### `[kernel]`
 

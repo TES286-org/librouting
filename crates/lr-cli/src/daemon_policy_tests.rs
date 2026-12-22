@@ -972,3 +972,125 @@ fn filter_fallthrough_drops_the_route() {
         "the matched branch's accept still accepts"
     );
 }
+
+/// The `roa_invalid_action = "warn"` arm of the built-in ROA
+/// validation: an Invalid route is kept, and one warning names the
+/// prefix and the origin AS. The regression this guards against: the
+/// arm compiled to a plain `accept;` — behaviourally identical to
+/// `"accept"`, no warning ever fired, and the operator who picked
+/// `warn` had no signal at all.
+#[test]
+fn roa_warn_hook_accepts_and_logs_the_invalid_route() {
+    use lr_bgp::roa::RoaEntry;
+    use lr_bgp::RoaStore;
+    use lr_core::attr::{AttrTag, Attribute};
+    use lr_core::rib::Route;
+    use lr_policy::hooks::{HookVerdict, ImportHook};
+
+    let _guard = crate::daemon_logger::LOGGER_TEST_GUARD.lock().unwrap();
+
+    // A ROA authorizes 203.0.113.0/24 for AS 64512; the route below
+    // arrives with origin AS 64513 — RFC 6811 §2's Invalid shape.
+    let store = std::sync::Arc::new(RoaStore::new());
+    store.add_static(RoaEntry::exact(
+        lr_core::addr::Prefix::new_v4([203, 0, 113, 0], 24),
+        lr_core::addr::Asn(64512),
+    ));
+    let ctx = std::sync::Arc::new(DaemonFilterContext::new(std::sync::Arc::clone(&store)));
+    let hist = std::sync::Arc::new(crate::metrics::DurationHistogram::new());
+    let hook = RoaWarnImportHook {
+        ctx,
+        stats: Some(std::sync::Arc::clone(&hist)),
+    };
+
+    // A route for the ROA'd prefix whose AS_PATH ends in AS 64513.
+    let mut route = Route {
+        key: lr_core::rib::RouteKey::new(
+            lr_core::addr::Prefix::new_v4([203, 0, 113, 0], 24),
+            lr_core::nlri::NlriFamily::IPV4_UNICAST,
+        ),
+        origin: lr_core::rib::RouteOrigin { proto: 0, peer: 1 },
+        protocol: lr_core::rib::Protocol::Bgp,
+        preference: lr_core::rib::Preference::new(20, 100),
+        next_hop: None,
+        attributes: {
+            let mut attrs = lr_core::attr::Attributes::new();
+            let mut path = vec![2u8, 1];
+            path.extend_from_slice(&64513u32.to_be_bytes());
+            attrs.insert(Attribute {
+                tag: AttrTag::raw(2),
+                flags: 0x40,
+                value: path,
+            });
+            attrs
+        },
+        age_ms: 0,
+        path_id: 0,
+        tag: None,
+    };
+
+    // Capture the file destination the warn line lands on.
+    let path = std::env::temp_dir().join(format!(
+        "lr-roa-warn-test-{}-{}.log",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos(),
+    ));
+    let _ = std::fs::remove_file(&path);
+    crate::daemon_logger::init_logger(crate::daemon_logger::LogConfig {
+        default_level: crate::daemon_logger::Severity::Info,
+        file: Some(path.clone()),
+        ..Default::default()
+    })
+    .expect("logger installs the file destination");
+
+    // The verdict the warn arm promises: the Invalid route is kept.
+    assert!(matches!(hook.on_import(&mut route), HookVerdict::Keep));
+
+    // Reset before reading: the record is written synchronously, and
+    // the reset closes the fd so no later test writes into it.
+    let _ = crate::daemon_logger::init_logger(crate::daemon_logger::LogConfig::default());
+    let logged = std::fs::read_to_string(&path).unwrap_or_default();
+    let _ = std::fs::remove_file(&path);
+    assert!(
+        logged.contains("203.0.113.0/24") && logged.contains("AS 64513"),
+        "the warning names the prefix and the origin AS: {logged}"
+    );
+    assert!(
+        logged.contains("INVALID"),
+        "the warning names the RFC 6811 outcome: {logged}"
+    );
+
+    // The validation cost still lands in the histogram the metrics
+    // endpoint scrapes under `__roa_validate`.
+    assert_eq!(hist.count(), 1, "one evaluation recorded");
+
+    // A Valid route (origin AS 64512) stays quiet: the arm warns on
+    // Invalid only.
+    let _ = crate::daemon_logger::init_logger(crate::daemon_logger::LogConfig {
+        default_level: crate::daemon_logger::Severity::Info,
+        file: Some(path.clone()),
+        ..Default::default()
+    })
+    .expect("logger re-installs");
+    let mut valid = route.clone();
+    // Rewrite the AS_PATH with the authorized origin AS 64512.
+    let mut as_path = vec![2u8, 1];
+    as_path.extend_from_slice(&64512u32.to_be_bytes());
+    valid.attributes.insert(Attribute {
+        tag: AttrTag::raw(2),
+        flags: 0x40,
+        value: as_path,
+    });
+    assert!(matches!(hook.on_import(&mut valid), HookVerdict::Keep));
+    let _ = crate::daemon_logger::init_logger(crate::daemon_logger::LogConfig::default());
+    let logged = std::fs::read_to_string(&path).unwrap_or_default();
+    let _ = std::fs::remove_file(&path);
+    assert!(
+        !logged.contains("INVALID"),
+        "a Valid route produces no warning: {logged}"
+    );
+    assert_eq!(hist.count(), 2, "the second evaluation recorded");
+}

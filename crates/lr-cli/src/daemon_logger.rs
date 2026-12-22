@@ -309,6 +309,14 @@ impl LogConfig {
 static LOG_CONFIG: OnceLock<Mutex<LogConfig>> = OnceLock::new();
 static LOG_FILE: Mutex<Option<fs::File>> = Mutex::new(None);
 
+/// Serializes every test that installs a logger configuration or
+/// writes through the LOG_FILE destination. The tests inside this
+/// module and any other test module that captures log output share
+/// the one mutex: `cargo test` runs tests in parallel, and the static
+/// destination is process-wide.
+#[cfg(test)]
+pub(crate) static LOGGER_TEST_GUARD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Install the logger configuration. Call once at startup, before any
 /// `log_*!` macro fires. Re-call on a config reload to replace the
 /// active configuration and reopen the file destination — the BGP,
@@ -759,8 +767,11 @@ mod tests {
     /// `LOG_FILE` is shared across tests in the same binary, so a
     /// file-touching test that re-opens the file would close the fd
     /// another test just opened. Holding this guard for the whole
-    /// test body keeps the file-touching tests strictly serial.
-    static LOG_FILE_TEST_GUARD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    /// test body keeps the file-touching tests strictly serial — and
+    /// the same file-scope [`LOGGER_TEST_GUARD`] covers the other
+    /// test modules that capture log output, so every LOG_FILE
+    /// consumer serializes on one mutex.
+    use super::LOGGER_TEST_GUARD as LOG_FILE_TEST_GUARD;
 
     fn unique_log_path(label: &str) -> std::path::PathBuf {
         // The tempdir name carries the test name; the file name

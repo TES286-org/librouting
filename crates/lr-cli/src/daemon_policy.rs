@@ -659,6 +659,65 @@ impl lr_policy::hooks::ImportHook for FilterImportHook {
     }
 }
 
+/// The `roa_invalid_action = "warn"` arm of the built-in ROA
+/// validation: the Invalid route is kept, and one warning per route
+/// names the prefix and the origin AS (RFC 6811 §2's validation
+/// outcome; FRR's `rpki` logs the same shape per invalid route). The
+/// reject and accept arms stay tiny DSL filters; the warn arm needs a
+/// side effect the DSL has no statement for, so it reads the same
+/// validation through the shared [`DaemonFilterContext`] the DSL
+/// filter's `roa.state` reads — one code path, one outcome spelling.
+///
+/// Router-wide like the DSL arms: `sessions` does not exist here
+/// because the hook installs with `None` semantics (every BGP
+/// session).
+pub(crate) struct RoaWarnImportHook {
+    /// The validation reader — the same `Arc` the `__roa_validate`
+    /// DSL filter would carry, so the ROA store, its snapshot
+    /// semantics and the metric series the warn arm records into are
+    /// the ones the other arms use.
+    pub ctx: std::sync::Arc<DaemonFilterContext>,
+    /// Latency histogram for the validation cost, registered under
+    /// `__roa_validate` like the DSL arms — the scraping operator sees
+    /// the same series whichever action the config picked. `None` when
+    /// the metrics endpoint is off.
+    pub stats: Option<std::sync::Arc<crate::metrics::DurationHistogram>>,
+}
+
+impl lr_policy::hooks::ImportHook for RoaWarnImportHook {
+    fn name(&self) -> &str {
+        "__roa_validate"
+    }
+    fn on_import(&self, route: &mut lr_core::rib::Route) -> lr_policy::hooks::HookVerdict {
+        use lr_policy::filter::RoaStateLit;
+        let run = || {
+            let state = self.ctx.roa_state(route);
+            if state == RoaStateLit::Invalid {
+                let origin = lr_policy::bgp::origin_as(route);
+                log_warn!(
+                    Component::Rpki,
+                    "roa: {} origin {} is INVALID; accepted \
+                     (roa_invalid_action = \"warn\")",
+                    route.key.prefix,
+                    match &origin {
+                        Some(asn) => format!("AS {}", asn.0),
+                        None => "no single AS".to_string(),
+                    }
+                );
+            }
+        };
+        match &self.stats {
+            Some(hist) => {
+                let t0 = std::time::Instant::now();
+                run();
+                hist.record(t0.elapsed().as_nanos() as u64);
+            }
+            None => run(),
+        }
+        lr_policy::hooks::HookVerdict::Keep
+    }
+}
+
 /// Map an [`EvalResult`] onto the hook verdict shared by both
 /// directions: `accept` keeps the route, `reject` and a fall-through
 /// drop it. The implicit verdict matches BIRD — a filter that ends
