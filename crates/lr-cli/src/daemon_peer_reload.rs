@@ -86,7 +86,7 @@ use crate::bgp_reactor;
 use crate::bind_tcp_reuse;
 use crate::daemon_bfd::{self, BfdFlags};
 use crate::daemon_config::{DaemonConfig, PeerSpec};
-use crate::daemon_policy::{self, LivePolicyState, RouteMapSpec, SharedPolicyState};
+use crate::daemon_policy::{self, LivePolicyState, SharedPolicyState};
 
 /// Upper bound on waiting for a stopped connector thread to acknowledge
 /// its exit: the sleep slices are ≤100 ms, the dial timeout 5 s, the
@@ -2053,9 +2053,14 @@ fn policy_config_changed(current: &DaemonConfig, fresh: &DaemonConfig) -> bool {
 /// hooks resolve against. Everything else in a [`PeerSpec`] — timers,
 /// transport, capability knobs, labels, admin state — reaches the
 /// session through the peer plan, not through the policy re-apply.
-fn peer_policy_bindings(
-    peers: &[PeerSpec],
-) -> Vec<(Option<&str>, Option<&str>, Option<&str>, Option<&str>)> {
+type PeerBindings<'a> = (
+    Option<&'a str>,
+    Option<&'a str>,
+    Option<&'a str>,
+    Option<&'a str>,
+);
+
+fn peer_policy_bindings(peers: &[PeerSpec]) -> Vec<PeerBindings<'_>> {
     peers
         .iter()
         .map(|p| {
@@ -2072,6 +2077,7 @@ fn peer_policy_bindings(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::daemon_policy::RouteMapSpec;
     use lr_router::SessionHandle;
 
     /// A config with one peer whose import/export policy bindings are
