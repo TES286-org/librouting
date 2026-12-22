@@ -296,10 +296,19 @@ fn pass_propagate_and_fold(code: &[Instr], spans: &[Span]) -> (Vec<Instr>, Vec<S
             Instr::AssignVar(name) => {
                 // `name = expr;` — the assignment may change `name`'s
                 // value. Drop it from the constant map; if the new
-                // value is also a known literal, re-add it.
+                // value is also a known literal, re-add it. The
+                // short-circuit operators compile `name = a && b;`
+                // to a jump whose target is this very AssignVar,
+                // so the assignment is a join point exactly like a
+                // StoreVar can be: the fall-through literal (the
+                // `Push(Bool(false))` of the short-circuit tail)
+                // describes only one of the incoming paths and
+                // must not enter the map.
                 var_map.remove(name);
-                if let Some(v) = last_push_value {
-                    var_map.insert(name.clone(), v);
+                if !jump_targets[i] {
+                    if let Some(v) = last_push_value {
+                        var_map.insert(name.clone(), v);
+                    }
                 }
                 (Instr::AssignVar(name.clone()), 1)
             }
