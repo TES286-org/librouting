@@ -1474,7 +1474,7 @@ pub(crate) fn resolve_babel_interfaces(cfg: &DaemonConfig) -> Result<Vec<BabelIf
         }
     }
     if out.is_empty() {
-        return Err("no system interface matched any [[babel.interface]] pattern".to_string());
+        return Err("no system interface matched any babel interface pattern".to_string());
     }
     Ok(out)
 }
