@@ -1043,6 +1043,83 @@ fn sighup_rearm_listener_on_same_address() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A strictness-only change re-arms the listener: a daemon configured
+/// with a bare listener (no peer table names a source — the
+/// historical accept-any form) arms an accept-any gate, and a reload
+/// that introduces a peer with a known address must re-arm the
+/// listener with the strict gate. Without the re-arm the listener
+/// keeps accepting any source onto the implicit peer's session — the
+/// surface the startup strictness fix closed, reopened through the
+/// reload path. The auth set and the GTSM filter are identical
+/// across both configurations; the strictness alone drives the
+/// re-arm.
+#[test]
+fn sighup_rearms_the_accept_any_gate_with_a_strict_one() {
+    let dir = std::env::temp_dir().join(format!("lr-daemon-pr-gate-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // 18625: this file's own port (see `sighup_moves_the_listener`).
+    let port = 18625u16;
+
+    // Startup: a bare listener, no peer table — the accept-any form
+    // (finalize synthesizes the implicit address-less peer).
+    let conf = dir.join("daemon.lr");
+    std::fs::write(
+        &conf,
+        format!(
+            "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             listen_addr \"127.0.0.1:{port}\";\n\
+             ebgp_policy \"accept-all\";\n\
+             }}\n"
+        ),
+    )
+    .unwrap();
+    let mut a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "gate-a");
+    wait_log_all(&a.log, &["listening on"]);
+
+    // Pre-reload: the accept-any gate takes a connection from an
+    // arbitrary source onto the implicit peer's session.
+    let sock = connect_with_retry(port).expect("the accept-any gate must accept");
+    wait_log_all(&a.log, &["inbound connection from 127.0.0.1"]);
+    drop(sock);
+
+    // Reload: the fresh table names a peer with a known address —
+    // strict. The gate is baked into the listener at the attach, so
+    // the reload must replace the listener.
+    std::fs::write(
+        &conf,
+        format!(
+            "bgp {{\n\
+             local_as 64512;\n\
+             router_id \"10.0.0.1\";\n\
+             listen_addr \"127.0.0.1:{port}\";\n\
+             ebgp_policy \"accept-all\";\n\
+             }}\n\
+             peer {{\n\
+             address \"127.0.0.99\";\n\
+             peer_as 64513;\n\
+             }}\n"
+        ),
+    )
+    .unwrap();
+    a.signal(SIGHUP);
+    wait_log_all(
+        &a.log,
+        &[&format!("reload: listener replaced on 127.0.0.1:{port}")],
+    );
+
+    // Post-reload: the strict gate refuses a source no configured
+    // peer matches.
+    let sock = connect_addr_with_retry(("127.0.0.1", port))
+        .expect("the re-armed listener must keep serving the address");
+    wait_log_all(&a.log, &["rejected: no configured peer matches"]);
+    drop(sock);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A GTSM-only change re-arms the listener (issue #101): the RFC 5082
 /// min-TTL filter is a socket option on the listener socket, so a
 /// reload that only changes the peer's hop count must replace the
