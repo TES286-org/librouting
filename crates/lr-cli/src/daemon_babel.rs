@@ -567,7 +567,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
         }
     };
 
-    // ---- the event loop (ROADMAP async-I/O) ----
+    // ---- the event loop. ----
     // One `mio::Poll` drives every Babel datagram socket. A readable
     // event drains that socket's receive queue; the poll timeout is
     // the earliest periodic deadline (the next announcement, the route

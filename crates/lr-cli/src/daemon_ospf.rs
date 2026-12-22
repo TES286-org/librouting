@@ -1694,10 +1694,10 @@ pub(super) fn run_ospf_daemon(
         "ospf main loop started ({} interface(s))",
         daemon.interfaces.len()
     );
-    // ---- Main loop (ROADMAP async-I/O: the engine runs on a mio
-    // event loop — `ospf_engine_loop`; a readable event on an
-    // interface socket wakes the pump immediately instead of up to
-    // the old 50 ms sleep later). ----
+    // ---- Main loop: the engine runs on a mio event loop —
+    // `ospf_engine_loop`; a readable event on an interface socket
+    // wakes the pump immediately instead of up to the old 50 ms sleep
+    // later. ----
     #[cfg(target_family = "unix")]
     let fds: Vec<i32> = daemon
         .interfaces

@@ -1718,7 +1718,7 @@ pub(crate) fn run_bgp_daemon(
         }
     }
 
-    // ---- BGP session reactor (ROADMAP async-I/O, first slice) ----
+    // ---- BGP session reactor. ----
     // One event loop drives every established BGP session: the
     // listener and the connectors submit their connected sockets and
     // the reactor pumps them with readiness events, replacing the

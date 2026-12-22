@@ -1,6 +1,5 @@
 //! OSPF engine event loop — the shared shape the OSPFv2 and OSPFv3
-//! daemons run their main loop on (ROADMAP async-I/O item, the last
-//! transport surface).
+//! daemons run their main loop on.
 //!
 //! Before this module both engine loops were a 50 ms poll-and-sleep:
 //! pump every interface socket (a `recv_from` sweep that hit every

@@ -1397,7 +1397,7 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
     // back to the engine loop (drained once per pump iteration).
     let (dial_tx, dial_results) = mpsc::channel();
 
-    // ---- The event loop's poll (the ROADMAP async-I/O conversion). ----
+    // ---- The event loop's poll. ----
     //
     // One `mio::Poll` drives every transport surface: both UDP
     // discovery sockets, the TCP listener and every session stream

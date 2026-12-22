@@ -1,12 +1,11 @@
 //! BGP session reactor — one event loop for every established BGP
-//! session and the inbound listener (ROADMAP async-I/O item).
+//! session and the inbound listener.
 //!
 //! Before the reactor, each established BGP session ran on a *thread
 //! per socket* whose read timeout (200 ms) was the poll cadence: an
 //! idle session woke five times a second to check for bytes that were
 //! not there, and the session count a process could hold was bounded
-//! by thread stacks and per-thread wakeups — the ROADMAP "Scaling"
-//! async-I/O entry names exactly this.
+//! by thread stacks and per-thread wakeups.
 //!
 //! The reactor replaces the per-session threads with a single thread
 //! that owns a `mio::Poll`:
@@ -41,10 +40,11 @@
 //!   output (KEEPALIVEs, retransmissions — queued by the ticker
 //!   thread's `tick`), and router-side closes (collision resolution).
 //!
-//! OSPF and Babel transports stay on their own threads for now (the
-//! ROADMAP's sequencing: their raw-socket and UDP-plus-multicast
-//! shapes wrap differently); the runtime API and the metrics endpoint
-//! keep their hand-rolled loops. Nothing in the
+//! OSPF and Babel transports wrap differently (raw sockets, the UDP
+//! and multicast pair) and run their own mio engine loops — one
+//! thread per engine; the runtime API and the metrics endpoint accept
+//! through the shared mio accept reactor
+//! ([`crate::accept_reactor`]). Nothing in the
 //! library crates depends on this module — it is an implementation
 //! detail of the `lr-daemon` BGP engine.
 //!
