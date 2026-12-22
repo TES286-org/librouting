@@ -86,7 +86,7 @@ use crate::bgp_reactor;
 use crate::bind_tcp_reuse;
 use crate::daemon_bfd::{self, BfdFlags};
 use crate::daemon_config::{DaemonConfig, PeerSpec};
-use crate::daemon_policy::{self, LivePolicyState, SharedPolicyState};
+use crate::daemon_policy::{self, LivePolicyState, RouteMapSpec, SharedPolicyState};
 
 /// Upper bound on waiting for a stopped connector thread to acknowledge
 /// its exit: the sleep slices are ≤100 ms, the dial timeout 5 s, the
@@ -2021,6 +2021,23 @@ fn to_std_ip(ip: lr_core::addr::IpAddr) -> std::net::IpAddr {
 /// Whether any policy-carrying section of the configuration changed
 /// between the running config and the fresh one — the trigger for
 /// recompiling and soft-reconfiguring.
+///
+/// The peers table counts through its policy bindings alone: the
+/// per-peer `import`/`export` route-maps and `import_filter`/
+/// `export_filter` names are what [`daemon_policy::build_live_policy_state`]
+/// binds onto each session. A purely mechanical peer edit — a rename,
+/// a `shutdown` flip, a hold-time change, an added or removed peer —
+/// changes none of those bindings (an added peer's session establishes
+/// under the fresh policy on its own; a removed peer's sessions are
+/// torn down by the plan), so answering `true` over the whole-table
+/// comparison made every such edit re-import or route-refresh every
+/// surviving peer's full Adj-RIB-In for nothing, and the report's
+/// "policy recompiled" line pointed the operator at a policy edit that
+/// never happened. Both sides of the comparison are post-`finalize`
+/// configs, so template `extends` chains have already folded into the
+/// compared fields. The field split mirrors [`classify_peer_change`],
+/// which treats exactly these four keys as the in-place policy
+/// surface.
 fn policy_config_changed(current: &DaemonConfig, fresh: &DaemonConfig) -> bool {
     current.route_maps != fresh.route_maps
         || current.prefix_lists != fresh.prefix_lists
@@ -2028,13 +2045,89 @@ fn policy_config_changed(current: &DaemonConfig, fresh: &DaemonConfig) -> bool {
         || current.community_lists != fresh.community_lists
         || current.filters != fresh.filters
         || current.filter_functions != fresh.filter_functions
-        || current.peers != fresh.peers
+        || peer_policy_bindings(&current.peers) != peer_policy_bindings(&fresh.peers)
+}
+
+/// The per-session policy bindings of a peers table, in file order:
+/// for each peer the route-map and filter names its import and export
+/// hooks resolve against. Everything else in a [`PeerSpec`] — timers,
+/// transport, capability knobs, labels, admin state — reaches the
+/// session through the peer plan, not through the policy re-apply.
+fn peer_policy_bindings(
+    peers: &[PeerSpec],
+) -> Vec<(Option<&str>, Option<&str>, Option<&str>, Option<&str>)> {
+    peers
+        .iter()
+        .map(|p| {
+            (
+                p.import.as_deref(),
+                p.export.as_deref(),
+                p.import_filter.as_deref(),
+                p.export_filter.as_deref(),
+            )
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use lr_router::SessionHandle;
+
+    /// A config with one peer whose import/export policy bindings are
+    /// spelled — the shape `policy_config_changed` discriminates on.
+    fn config_with_policy(import: Option<&str>, export_filter: Option<&str>) -> DaemonConfig {
+        let mut cfg = DaemonConfig::with_defaults();
+        cfg.peers.push(PeerSpec {
+            remote: Some("192.0.2.2:179".to_string()),
+            import: import.map(str::to_string),
+            export_filter: export_filter.map(str::to_string),
+            ..PeerSpec::default()
+        });
+        cfg
+    }
+
+    #[test]
+    fn mechanical_peer_edits_do_not_rearm_the_policy() {
+        // A rename, a `shutdown` flip and a hold-time change leave the
+        // policy bindings untouched — none of them may trigger the
+        // soft re-configure / RFC 2918 full-table re-request the gate
+        // drives.
+        let mut current = config_with_policy(Some("RM-IN"), Some("f-out"));
+        current.peers[0].name = Some("edge-1".to_string());
+        current.peers[0].hold_time = Some(90);
+        let mut fresh = config_with_policy(Some("RM-IN"), Some("f-out"));
+        fresh.peers[0].name = Some("edge-1-renamed".to_string());
+        fresh.peers[0].shutdown = Some(true);
+        fresh.peers[0].hold_time = Some(180);
+        assert!(!policy_config_changed(&current, &fresh));
+    }
+
+    #[test]
+    fn a_peer_policy_binding_change_rearms_the_policy() {
+        let current = config_with_policy(Some("RM-IN"), None);
+        let fresh = config_with_policy(Some("RM-IN-NEW"), None);
+        assert!(policy_config_changed(&current, &fresh));
+        let current = config_with_policy(None, None);
+        let fresh = config_with_policy(None, Some("f-out"));
+        assert!(policy_config_changed(&current, &fresh));
+    }
+
+    #[test]
+    fn a_route_map_edit_alone_rearms_the_policy() {
+        let mut current = DaemonConfig::with_defaults();
+        let mut fresh = DaemonConfig::with_defaults();
+        current.route_maps.push(RouteMapSpec {
+            name: "RM-IN".to_string(),
+            ..Default::default()
+        });
+        fresh.route_maps.push(RouteMapSpec {
+            name: "RM-IN".to_string(),
+            permit: Some(true),
+            ..Default::default()
+        });
+        assert!(policy_config_changed(&current, &fresh));
+    }
 
     fn spec(remote: Option<&str>, address: Option<&str>) -> PeerSpec {
         PeerSpec {

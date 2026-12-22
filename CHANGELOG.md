@@ -17,6 +17,27 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — a mechanical peer edit no longer re-requests every peer's
+full Adj-RIB-In (issue #101)
+
+`policy_config_changed` — the reload's trigger for recompiling the
+policy and soft-reconfiguring — compared the whole `peers` table, so a
+purely mechanical peer edit (a rename, a `shutdown` toggle, a
+hold-time change, an added or removed peer) re-imported or
+route-refreshed every surviving peer's entire Adj-RIB-In through
+RFC 2918 ROUTE-REFRESH for nothing, and the reload report's "policy
+recompiled" line pointed the operator at a policy edit that never
+happened. The gate now compares the policy bindings the reload
+actually re-applies: the route-map and filter tables plus the
+per-peer `import` / `export` / `import_filter` / `export_filter`
+names — the exact field split `classify_peer_change` already draws
+between in-place policy and session-restarting knobs. Both sides of
+the comparison are post-finalize configs, so a template `extends`
+edit that changes a binding still trips the gate; a template edit
+that changes only timers no longer does. This is the behaviour the
+reload table in `lr-daemon.md` §"What a reload re-applies" already
+documents — the code now agrees with it.
+
 ### Fixed — FRR static routes convert instead of vanishing (issue #101)
 
 `lr translate frr` had no arm for `ip route` / `ipv6 route`, so an

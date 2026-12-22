@@ -409,7 +409,10 @@ fn sighup_toggles_peer_shutdown() {
     let mut a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "shut-a");
     wait_log_all(&a.log, &["session #1 → Established"]);
 
-    // Down: the session closes, the connector parks.
+    // Down: the session closes, the connector parks. The toggle is a
+    // mechanical peer edit — no policy binding moved — so the reload
+    // must not re-compile the policy or re-request the peer's full
+    // Adj-RIB-In (RFC 2918) either: the session is closing anyway.
     write_conf(true);
     a.signal(SIGHUP);
     wait_log_all(
@@ -417,6 +420,13 @@ fn sighup_toggles_peer_shutdown() {
         &["reload: peer 127.0.0.1:18391 admin-down (shutdown = true)"],
     );
     wait_log_all(&b.log, &["NOTIFICATION code=6"]);
+    {
+        let text = std::fs::read_to_string(&a.log).unwrap_or_default();
+        assert!(
+            !text.contains("reload: policy recompiled"),
+            "a shutdown-only edit must not re-arm the policy; log:\n{text}"
+        );
+    }
 
     // Up: the connector restarts and the SAME session re-arms and
     // establishes (the admin-down path quiesces the sessions rather
