@@ -114,6 +114,16 @@ pub unsafe extern "C" fn lr_ospf_v3_external_dest_new(
                 set_last_error("lr_ospf_v3_external_dest_new: prefix_v6 is NULL".into());
                 return std::ptr::null_mut();
             }
+            // The wire encoder slices `ceil(len/32) * 4` bytes out of
+            // a 16-byte address; a length above 128 would slice past
+            // it and panic (an abort in the release profile). The
+            // decoder rejects > 128; the constructor must too.
+            if prefix_len > 128 {
+                set_last_error(format!(
+                    "lr_ospf_v3_external_dest_new: prefix_len {prefix_len} out of range 0..=128"
+                ));
+                return std::ptr::null_mut();
+            }
             let b = unsafe { std::slice::from_raw_parts(prefix_v6, 16) };
             let mut octets = [0u8; 16];
             octets.copy_from_slice(b);
@@ -1259,6 +1269,27 @@ mod tests {
             d.is_null(),
             "v3 external dest must reject both-NULL prefixes"
         );
+    }
+
+    /// `prefix_len > 128` used to be accepted here and later sliced
+    /// past the 16-byte address at LSA encode time — a panic, and an
+    /// abort in the release profile that kills the embedding
+    /// process. The decoder rejects such lengths on the wire; the
+    /// constructor must reject them at the handle boundary.
+    #[test]
+    fn v3_external_dest_new_rejects_prefix_len_above_128() {
+        let addr: [u8; 16] = [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        for bad in [129u8, 200, 255] {
+            let d = unsafe {
+                lr_ospf_v3_external_dest_new(std::ptr::null(), addr.as_ptr(), bad, 100, 0)
+            };
+            assert!(d.is_null(), "prefix_len {bad} must be rejected");
+        }
+        // The boundary itself is accepted.
+        let d =
+            unsafe { lr_ospf_v3_external_dest_new(std::ptr::null(), addr.as_ptr(), 128, 100, 0) };
+        assert!(!d.is_null(), "prefix_len 128 is a legal /128");
+        unsafe { lr_ospf_v3_external_dest_free(d) };
     }
 
     #[test]

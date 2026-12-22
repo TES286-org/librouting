@@ -122,11 +122,17 @@ impl V3Prefix {
 
     /// Encode into `out` (appended). The address is truncated to the
     /// wire size — host bits are the caller's responsibility.
+    ///
+    /// A `prefix_len` above 128 encodes the full 16 address bytes —
+    /// the decoder (and the RFC) reject such a prefix; the encoder
+    /// never panics on out-of-range input. Every in-tree constructor
+    /// validates the length; this clamp keeps a library embedder's
+    /// `Prefix::new_v6(.., 200)` from slicing past the address.
     pub fn encode(&self, out: &mut Vec<u8>) {
         out.push(self.prefix_len);
         out.push(self.options);
         out.extend_from_slice(&self.metric.to_be_bytes());
-        let n = Self::addr_bytes_len(self.prefix_len);
+        let n = Self::addr_bytes_len(self.prefix_len.min(128));
         out.extend_from_slice(&self.addr[..n]);
     }
 
