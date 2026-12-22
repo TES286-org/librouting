@@ -510,8 +510,9 @@ route-map "to-customer" {
 #         range_size 4;            # consecutive prefixes covered
 #     }
 #
-#     # Non-backbone areas must be declared before interfaces reference
-#     # them; the backbone (area 0) is implicit and always "normal".
+#     # A non-backbone area may appear anywhere in the file — the daemon
+#     # collects every area before it resolves interface references; the
+#     # backbone (area 0) is implicit and always "normal".
 #     area 1 {
 #         type "stub";             # normal | stub | nssa
 #         no_summary true;         # totally-stubby / totally-NSSA
@@ -611,7 +612,7 @@ route-map "to-customer" {
 #         type "wired";            # "wired" (default) | "wireless" | "tunnel"
 #         rxcost 96;               # BIRD default 96 wired, 256 wireless
 #         hello_interval_ms 4s;    # BIRD default 4000 ms wired
-#         update_interval_ms 16s;  # 4x hello by default
+#         update_interval_ms 12s;  # default is 3x hello
 #         rtt_cost 0;              # RTT-based cost (off when 0)
 #         rtt_min 10ms;            # lower RTT bound (us), BIRD 10 ms
 #         rtt_max 120ms;           # upper RTT bound (us), BIRD 120 ms

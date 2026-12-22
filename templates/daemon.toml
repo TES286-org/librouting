@@ -474,8 +474,9 @@ permit = false
 # no_php = true               # NP flag on the range's Prefix-SID
                               # (default PHP)
 
-# Non-backbone areas must be declared before interfaces reference them;
-# the backbone (area 0) is implicit and always "normal".
+# A non-backbone area may appear anywhere in the file — the daemon
+# collects every area before it resolves interface references; the
+# backbone (area 0) is implicit and always "normal".
 # [[ospf.area]]
 # id = 1                      # integer or dotted quad ("0.0.0.1")
 # type = "stub"               # normal (default) | stub | nssa
@@ -740,7 +741,7 @@ permit = false
 # type = "wired"              # "wired" (default) | "wireless" | "tunnel"
 # rxcost = 96                 # BIRD default 96 wired, 256 wireless
 # hello_interval_ms = 4000    # BIRD default 4000 ms wired
-# # update_interval_ms = 16000 # 4x hello by default
+# # update_interval_ms = 12000 # default is 3x hello
 # # rtt_cost = 0              # RTT-based cost (off when 0)
 # # rtt_min_us = 10000        # lower RTT bound (us), BIRD default 10 ms
 # # rtt_max_us = 120000       # upper RTT bound (us), BIRD default 120 ms

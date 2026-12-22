@@ -17,6 +17,22 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Documentation — the operator-facing claims the code backs (issue #101)
+
+Three doc/example claims did not match the implementation. The BFD
+example said "a peer block can override any of these" over the timer
+triple — the per-peer keys are `bfd`, `bfd_multihop` and
+`bfd_strict_mode`; `bfd_min_tx_ms` / `bfd_min_rx_ms` /
+`bfd_multiplier` are router-wide `[bgp]` keys every BFD session
+shares, and writing a timer into a peer block answers with the
+unknown-key warning. The template and the ABR/NSSA example claimed
+"non-backbone areas must be declared before interfaces reference
+them" — the finalize step collects every area before it resolves any
+interface reference, so order is irrelevant. The templates' Babel
+`update_interval_ms` comments said "4x hello by default" — the
+default (RFC 8966 §A.2, `babel_update_interval_ms`) is three times the
+hello interval.
+
 ### Fixed — the remaining validation errors name the DSL's blocks, not
 the TOML dialect's tables (issue #101)
 
