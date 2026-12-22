@@ -117,7 +117,15 @@ impl WriteBufStorage {
     /// `at + len` overflows the written-so-far range. Used by
     /// `lr_write_buf_patch` in `core_extras_2.rs`.
     pub(crate) fn patch(&mut self, at: usize, data: &[u8]) -> Result<(), ()> {
-        if at + data.len() > self.buf.len() {
+        // `checked_add`: a plain `at + data.len()` wraps before the
+        // comparison in a release build without overflow checks,
+        // letting a huge `at` reach the slice below and panic (the
+        // release profile aborts, killing the embedding process).
+        // The caller passes `at` straight from C.
+        if !at
+            .checked_add(data.len())
+            .is_some_and(|end| end <= self.buf.len())
+        {
             return Err(());
         }
         self.buf[at..at + data.len()].copy_from_slice(data);
@@ -253,7 +261,12 @@ pub unsafe extern "C" fn lr_read_buf_advance(r: lr_read_buf_t, n: usize) -> i32 
             let Some(s) = borrow_read_buf_mut(r) else {
                 return LR_ERR_NULL;
             };
-            if s.pos + n > s.buf.len() {
+            // `checked_add`: a plain `s.pos + n` wraps before the
+            // comparison in a release build without overflow
+            // checks, so a huge `n` slipped the check, reported
+            // success and left the cursor wrapped. The entry point
+            // takes `n` straight from C; it must stay defensive.
+            if !s.pos.checked_add(n).is_some_and(|end| end <= s.buf.len()) {
                 set_last_error(format!(
                     "ReadBuf advance overflow: pos={}, advance={}, len={}",
                     s.pos,
@@ -429,7 +442,7 @@ pub unsafe extern "C" fn lr_read_buf_get_bytes(
             if out.is_null() {
                 return LR_ERR_NULL;
             }
-            if s.pos + n > s.buf.len() {
+            if !s.pos.checked_add(n).is_some_and(|end| end <= s.buf.len()) {
                 return 1;
             }
             let bytes = s.buf[s.pos..s.pos + n].to_vec();
@@ -709,6 +722,46 @@ mod tests {
         // Try to read 5 bytes — only 2 remain.
         let rc = unsafe { lr_read_buf_get_bytes(r, 5, &raw mut out) };
         assert_eq!(rc, 1);
+        unsafe { lr_read_buf_free(r) };
+    }
+
+    /// `advance` and `get_bytes` take their length straight from C.
+    /// A plain `pos + n` bound wraps before the comparison when
+    /// overflow checks are off, so a huge `n` used to slip the check,
+    /// report success and wrap the cursor (`advance`) or panic on the
+    /// slice (`get_bytes`, an abort under `panic = "abort"`). The
+    /// subtractive comparison must reject the wrapped range outright.
+    #[test]
+    fn ffi_read_buf_huge_length_rejected_not_wrapped() {
+        let data: [u8; 4] = [1, 2, 3, 4];
+        let r = unsafe { lr_read_buf_new(data.as_ptr(), data.len()) };
+
+        // `pos=0, n=usize::MAX`: the sum wraps to `usize::MAX - 0` on
+        // 64-bit and stays above len — but `pos=1, n=usize::MAX`
+        // wraps to 0 and is the shape that slipped through.
+        assert_eq!(unsafe { lr_read_buf_advance(r, usize::MAX) }, LR_ERR_OTHER);
+        assert_eq!(unsafe { lr_read_buf_advance(r, 1) }, 0);
+        assert_eq!(
+            unsafe { lr_read_buf_advance(r, usize::MAX) },
+            LR_ERR_OTHER,
+            "1 + usize::MAX wraps to 0 without the checked add"
+        );
+        assert_eq!(unsafe { lr_read_buf_position(r) }, 1);
+
+        let mut out = lr_bytes_t {
+            ptr: std::ptr::null_mut(),
+            len: 0,
+            cap: 0,
+        };
+        assert_eq!(
+            unsafe { lr_read_buf_get_bytes(r, usize::MAX, &raw mut out) },
+            1
+        );
+        assert_eq!(unsafe { lr_read_buf_position(r) }, 1);
+
+        // The in-range path still works.
+        assert_eq!(unsafe { lr_read_buf_advance(r, 3) }, 0);
+        assert_eq!(unsafe { lr_read_buf_position(r) }, 4);
         unsafe { lr_read_buf_free(r) };
     }
 
