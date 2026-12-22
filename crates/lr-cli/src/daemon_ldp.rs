@@ -1861,6 +1861,26 @@ impl LdpDaemon {
         for op in ops {
             match op {
                 RebindOp::Advertise { prefix, label } => {
+                    // RFC 5036 label-space discipline: the binding's
+                    // label leaves the transit allocator's pool — the
+                    // reload twin of the startup seeding
+                    // (`reserved_labels` in `run_ldp`). Without it a
+                    // label added mid-run (explicit or auto-picked
+                    // inside label_min..=label_max) could later be
+                    // handed to a transit FEC: one incoming label, two
+                    // FECs. A transit FEC that already holds the value
+                    // is displaced onto a fresh label (or withdrawn
+                    // when the range is exhausted) — the engine's
+                    // event pair moves the kernel mirror with it.
+                    if let Some(displaced) = self.engine.reserve_binding_label(label) {
+                        log_warn!(
+                            Component::Ldp,
+                            "binding label {} displaced transit FEC {} onto a fresh \
+                             label (the binding claims its value)",
+                            label.0,
+                            displaced
+                        );
+                    }
                     self.engine.advertise_mapping(prefix, label);
                     #[cfg(target_os = "linux")]
                     {

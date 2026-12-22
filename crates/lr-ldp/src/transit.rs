@@ -128,6 +128,30 @@ impl TransitAllocator {
         Some(label)
     }
 
+    /// The FEC whose live allocation currently holds `label`, when
+    /// any. A value held only by a reservation (or by nothing)
+    /// answers `None`.
+    pub fn holder_of(&self, label: u32) -> Option<Prefix> {
+        self.allocated
+            .iter()
+            .find(|(_, l)| l.0 == label)
+            .map(|(p, _)| *p)
+    }
+
+    /// Reserve `label` for an embedder binding added at runtime —
+    /// the twin of the `reserved` set [`Self::new`] seeds. Values
+    /// outside the platform-writable window are ignored (the daemon
+    /// config rejects those anyway, and the allocation range is
+    /// clamped inside the window, so transit can never hand one
+    /// out).
+    pub fn reserve(&mut self, label: u32) {
+        const PLATFORM_MIN: u32 = 16;
+        const PLATFORM_MAX: u32 = 1_048_575;
+        if (PLATFORM_MIN..=PLATFORM_MAX).contains(&label) {
+            self.used.insert(label);
+        }
+    }
+
     /// Release the label for `prefix` (last downstream binding gone).
     /// Returns the released label, if any.
     pub fn release(&mut self, prefix: &Prefix) -> Option<GenericLabel> {
@@ -238,6 +262,33 @@ mod tests {
         // But a release makes room again.
         a.release(&p(2));
         assert_eq!(a.allocate(p(4)), Some(GenericLabel(17)));
+    }
+
+    #[test]
+    fn runtime_reservation_excludes_future_allocation() {
+        // The reload twin of the startup `reserved` seeding: a
+        // binding added mid-run must take its label out of the pool
+        // before the next allocation walks over it.
+        let mut a = TransitAllocator::new(16, 20, &[16]);
+        assert_eq!(a.allocate(p(1)), Some(GenericLabel(17)));
+        a.reserve(19);
+        assert_eq!(a.allocate(p(2)), Some(GenericLabel(18)));
+        assert_eq!(a.allocate(p(3)), Some(GenericLabel(20)));
+        assert_eq!(a.allocate(p(4)), None, "19 stayed reserved");
+        // An out-of-window value is a harmless no-op (transit can
+        // never hand it out; the daemon config rejects it anyway).
+        a.reserve(5);
+        assert_eq!(a.holder_of(5), None);
+    }
+
+    #[test]
+    fn holder_of_answers_the_live_fec_only() {
+        let mut a = TransitAllocator::new(16, 20, &[16]);
+        assert_eq!(a.holder_of(16), None, "a bare reservation holds no FEC");
+        assert_eq!(a.allocate(p(1)), Some(GenericLabel(17)));
+        assert_eq!(a.holder_of(17), Some(p(1)));
+        a.release(&p(1));
+        assert_eq!(a.holder_of(17), None, "a released value is not held");
     }
 
     #[test]

@@ -1935,6 +1935,111 @@ impl LdpEngine {
         self.send_withdraw_all(prefix);
     }
 
+    /// Reserve an embedder binding's label out of the transit label
+    /// space — the runtime twin of the `reserved_labels` config
+    /// [`LdpEngine::new`] consumes (a binding added after startup
+    /// must be excluded from future allocation exactly as one
+    /// present at startup is, or the same incoming label serves two
+    /// FECs and their pop and swap state overwrite each other).
+    ///
+    /// A live transit allocation holding the value is displaced: the
+    /// upstream advertisement is withdrawn, the FEC re-allocates a
+    /// fresh label and re-advertises (the RFC 5036 §3.5.7.1.1
+    /// label-change flow), and the swap event pair tells the embedder
+    /// to move its dataplane state. A range that cannot re-serve the
+    /// FEC tears it down instead, the `transit_on_unlearn` shape.
+    /// Returns the displaced FEC, if any, for the log.
+    pub fn reserve_binding_label(&mut self, label: GenericLabel) -> Option<Prefix> {
+        let prefix = self.transit_allocator.holder_of(label.0)?;
+        let old = self
+            .transit_allocator
+            .release(&prefix)
+            .expect("holder_of answered an allocated FEC");
+        self.transit_allocator.reserve(label.0);
+        let nh = self.transit.get(&prefix).and_then(|fec| fec.nh);
+        let Some(nh) = nh else {
+            // No downstream binding (a race with a teardown that
+            // had not reached the allocator yet): nothing was
+            // advertised, so the release is the whole teardown.
+            self.transit.remove(&prefix);
+            self.events.push_back(EngineEvent::TransitSwapRemoved {
+                prefix,
+                in_label: old,
+            });
+            return Some(prefix);
+        };
+        match self.transit_allocator.allocate(prefix) {
+            Some(fresh) => {
+                self.withdraw_transit_mapping(prefix);
+                if let Some(binding) = self
+                    .transit
+                    .get(&prefix)
+                    .and_then(|fec| fec.bindings.get(&nh).cloned())
+                {
+                    let message_id = self.alloc_id();
+                    self.advertise_transit(prefix, fresh, nh, &binding, message_id);
+                }
+                if let Some(next_hop) = self.peer_reach_addr(nh) {
+                    // The embedder's swap route moves to the fresh
+                    // in-label: the removal event clears the old one,
+                    // this event installs the new.
+                    self.events.push_back(EngineEvent::TransitSwapRemoved {
+                        prefix,
+                        in_label: old,
+                    });
+                    let out_label = self
+                        .transit
+                        .get(&prefix)
+                        .and_then(|fec| fec.bindings.get(&nh))
+                        .map(|b| b.label);
+                    if let Some(out_label) = out_label {
+                        self.events.push_back(EngineEvent::TransitSwapChanged {
+                            prefix,
+                            in_label: fresh,
+                            next_hop,
+                            out_label,
+                        });
+                    }
+                }
+                Some(prefix)
+            }
+            None => {
+                // The range cannot re-serve the displaced FEC: the
+                // teardown shape — withdraw upstream, drop the FEC,
+                // release the reflected bindings.
+                let reflected: Vec<(LdpId, GenericLabel)> = self
+                    .transit
+                    .get(&prefix)
+                    .map(|fec| fec.bindings.iter().map(|(&id, b)| (id, b.label)).collect())
+                    .unwrap_or_default();
+                self.transit.remove(&prefix);
+                self.withdraw_transit_mapping(prefix);
+                for (id, out_label) in reflected {
+                    if self.lib.unlearn(id, &FecKey::new(prefix)).is_some() {
+                        let message_id = self.alloc_id();
+                        if let Some(st) = self.sessions.get_mut(&id) {
+                            st.session.send_label_release(LabelReleaseMsg {
+                                message_id,
+                                fec: crate::tlv::Fec::prefix(prefix),
+                                label: Some(out_label),
+                                status: None,
+                                unknown_tlvs: Vec::new(),
+                            });
+                        }
+                        self.flush_session(id, peer_conn_of(&self.sessions, id));
+                    }
+                }
+                self.events
+                    .push_back(EngineEvent::TransitLabelExhausted { prefix });
+                self.events.push_back(EngineEvent::TransitSwapRemoved {
+                    prefix,
+                    in_label: old,
+                });
+                Some(prefix)
+            }
+        }
+    }
+
     /// Label Withdraw for a FEC to every operational peer, without
     /// consulting the advertised LIB half — the transit teardown path
     /// (a transit allocation is engine state, not an embedder
