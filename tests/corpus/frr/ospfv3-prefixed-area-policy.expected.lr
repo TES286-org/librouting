@@ -2,7 +2,7 @@
 # Lines the converter could not map are kept as UNMAPPED comments.
 # Review the result before pointing lr-daemon at it.
 # UNMAPPED: router ospfv3: a daemon loading this config infers the protocol set from its content (ospf areas/interfaces activate the ospf engine)
-# UNMAPPED: ospfv3 network 2001:db8::/32 area 2 — lr keys [[ospf.interface]] by interface name; map the matching interface manually
+# UNMAPPED: ospfv3 network 2001:db8::/32 area 2 — lr keys its ospf interface blocks by interface name; map the matching interface manually
 
 bgp {
     router_id "10.0.0.5";

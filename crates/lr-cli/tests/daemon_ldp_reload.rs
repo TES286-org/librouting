@@ -497,7 +497,10 @@ fn sighup_reports_restart_required_keys() {
     // Steady state: the unedited file reloads zero bind ops and
     // raises no restart-required line (no false positives).
     d.signal(SIGHUP);
-    let text = wait_log_all(&d.log, &["ldp: reloaded [[ldp.bind]] (0 op(s) queued"]);
+    let text = wait_log_all(
+        &d.log,
+        &["ldp: reloaded the ldp bind table (0 op(s) queued"],
+    );
     assert!(
         !text.contains("require a restart"),
         "unedited file must not raise restart-required lines: {text}"
@@ -511,7 +514,7 @@ fn sighup_reports_restart_required_keys() {
         &["ldp: keepalive / hold-time / port changes require a restart"],
     );
     assert!(
-        text.contains("ldp: reloaded [[ldp.bind]] (0 op(s) queued"),
+        text.contains("ldp: reloaded the ldp bind table (0 op(s) queued"),
         "the bind diff still runs after the edit: {text}"
     );
 

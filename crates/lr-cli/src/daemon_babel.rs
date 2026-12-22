@@ -81,7 +81,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
     if ifaces.is_empty() {
         log_error!(
             Component::Babel,
-            "--protocol babel requires --local-address (IPv6 link-local or IPv4) or a [[babel.interface]] block matching a system interface"
+            "--protocol babel requires --local-address (IPv6 link-local or IPv4) or a babel interface block matching a system interface"
         );
         return ExitCode::from(2);
     }
@@ -1409,7 +1409,7 @@ pub(crate) fn resolve_babel_interfaces(cfg: &DaemonConfig) -> Result<Vec<BabelIf
             .as_deref()
             .or_else(|| cfg.listen_addr())
             .ok_or_else(|| {
-                "requires --local-address (IPv6 link-local or IPv4) or a [[babel.interface]] block"
+                "requires --local-address (IPv6 link-local or IPv4) or a babel interface block"
                     .to_string()
             })?
             .to_string();
@@ -1422,7 +1422,7 @@ pub(crate) fn resolve_babel_interfaces(cfg: &DaemonConfig) -> Result<Vec<BabelIf
         Ok(s) => s,
         Err(e) => {
             return Err(format!(
-                "interface enumeration unavailable ({e}); cannot resolve [[babel.interface]] blocks"
+                "interface enumeration unavailable ({e}); cannot resolve babel interface blocks"
             ));
         }
     };
@@ -2214,7 +2214,7 @@ fn build_babel_iface_unit(
         .find(|s| crate::daemon_config::glob_match(s.name.as_deref().unwrap_or(""), &entry.name))
         .ok_or_else(|| {
             format!(
-                "interface {}: no [[babel.interface]] pattern matches",
+                "interface {}: no babel interface pattern matches",
                 entry.name
             )
         })?;
@@ -2257,7 +2257,7 @@ pub(crate) fn plan_babel_reload(
         if fresh.babel_interfaces.is_empty() != target_manual {
             lines.push(
                 "babel: interface mode change (manual single-socket <-> \
-                 [[babel.interface]] blocks) requires a restart"
+                 babel interface blocks) requires a restart"
                     .into(),
             );
         } else {
@@ -2271,14 +2271,14 @@ pub(crate) fn plan_babel_reload(
             }
             if *old_port != fresh.babel_port {
                 lines.push(
-                    "babel: [babel] port change requires a restart (the manual \
+                    "babel: the babel port change requires a restart (the manual \
                      path's transport binds it)"
                         .into(),
                 );
             }
             if *old_group != fresh.babel_group {
                 lines.push(
-                    "babel: [babel] group change requires a restart (the manual \
+                    "babel: the babel group change requires a restart (the manual \
                      path's transport joins it)"
                         .into(),
                 );
@@ -2852,7 +2852,7 @@ fn build_babel_auth_interface_for(
         let Some(secret) = &spec.secret else {
             log_error!(
                 Component::Babel,
-                "[[babel.key]] without 'secret' on {label} (fail closed)"
+                "babel key without 'secret' on {label} (fail closed)"
             );
             return (None, String::new());
         };

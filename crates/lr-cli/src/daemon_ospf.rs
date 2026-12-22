@@ -997,7 +997,7 @@ pub(super) fn run_ospf_daemon(
         log_error!(
             Component::Ospf,
             "--protocol ospf needs at least one interface \
-             (--ospf-interface NAME or [[ospf.interface]] tables)"
+             (--ospf-interface NAME or ospf interface blocks)"
         );
         return ExitCode::from(2);
     }

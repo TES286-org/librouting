@@ -52,6 +52,7 @@ routes.
 | `import all` / `export all` | the accept-all eBGP policy |
 | Prefix lists, as-path access lists, community lists, route-maps | the matching lr policy tables |
 | `network PREFIX` (FRR), BIRD static `route` | `networks`, locally originated |
+| FRR `ip route` / `ipv6 route` | a `static { route … }` block per line — an address gateway onto `next_hop`, `blackhole`/`Null0` onto the missing `next_hop`, `tag N` onto `tag`, the dotted-quad mask form folded into one CIDR destination, and the administrative distance onto `metric` with a note (FRR ranks it against every protocol, lr within the static protocol). Interface-form gateways, `reject`, the per-nexthop qualifiers and a second gateway for a converted prefix are noted, and `no ip route` lines stay visible |
 | `network PREFIX route-map NAME` (FRR) | `networks` (prefix kept; route-map noted) |
 | BIRD `ipv4`/`ipv6` channels, FRR `address-family` plus `activate` | `mp_families` |
 | BIRD `protocol ospf v3` / FRR `router ospfv3` | `ospf_version = "v3"` — the converted config runs the OSPFv3 wire format directly; lr runs one OSPF engine per process, so a config carrying both versions is noted and keeps the first |

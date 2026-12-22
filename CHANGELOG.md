@@ -17,6 +17,88 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Documentation — the operator-facing claims the code backs (issue #101)
+
+Three doc/example claims did not match the implementation. The BFD
+example said "a peer block can override any of these" over the timer
+triple — the per-peer keys are `bfd`, `bfd_multihop` and
+`bfd_strict_mode`; `bfd_min_tx_ms` / `bfd_min_rx_ms` /
+`bfd_multiplier` are router-wide `[bgp]` keys every BFD session
+shares, and writing a timer into a peer block answers with the
+unknown-key warning. The template and the ABR/NSSA example claimed
+"non-backbone areas must be declared before interfaces reference
+them" — the finalize step collects every area before it resolves any
+interface reference, so order is irrelevant. The templates' Babel
+`update_interval_ms` comments said "4x hello by default" — the
+default (RFC 8966 §A.2, `babel_update_interval_ms`) is three times the
+hello interval.
+
+### Fixed — the remaining validation errors name the DSL's blocks, not
+the TOML dialect's tables (issue #101)
+
+The first pass over the finalize-path messages left roughly half the
+surface spelling `[[table]]` headers — the notation of a dialect that
+no longer loads. A DSL operator chasing "bad [[ospf.prefix_sid]] sid
+falls outside the SRGB range" found a spelling their own config cannot
+write. Every frontend-facing message now names the block the way the
+`.lr` DSL spells it ("ospf prefix-sid", "babel interface", "ldp bind",
+"bgp.rpki", "redistribute block", "ospf_auth"), covering the
+redistribute, network-route-map, ROA, RPKI, kernel, Babel, OSPF
+(auth, SR, interfaces), LDP and peer-section validation and
+unknown-key errors, the per-section "key outside a … table" guards,
+the OSPF/Babel/LDP startup validation lines, the LDP reload log line,
+the translator's UNMAPPED notes and the CLI usage text. The messages
+that only fire inside the one-way `config to-dsl` converter keep the
+table notation — that reader's input is a table. The corpus goldens
+and the pinned tests follow the new wording.
+
+### Fixed — a mechanical peer edit no longer re-requests every peer's
+full Adj-RIB-In (issue #101)
+
+`policy_config_changed` — the reload's trigger for recompiling the
+policy and soft-reconfiguring — compared the whole `peers` table, so a
+purely mechanical peer edit (a rename, a `shutdown` toggle, a
+hold-time change, an added or removed peer) re-imported or
+route-refreshed every surviving peer's entire Adj-RIB-In through
+RFC 2918 ROUTE-REFRESH for nothing, and the reload report's "policy
+recompiled" line pointed the operator at a policy edit that never
+happened. The gate now compares the policy bindings the reload
+actually re-applies: the route-map and filter tables plus the
+per-peer `import` / `export` / `import_filter` / `export_filter`
+names — the exact field split `classify_peer_change` already draws
+between in-place policy and session-restarting knobs. Both sides of
+the comparison are post-finalize configs, so a template `extends`
+edit that changes a binding still trips the gate; a template edit
+that changes only timers no longer does. This is the behaviour the
+reload table in `lr-daemon.md` §"What a reload re-applies" already
+documents — the code now agrees with it.
+
+### Fixed — FRR static routes convert instead of vanishing (issue #101)
+
+`lr translate frr` had no arm for `ip route` / `ipv6 route`, so an
+FRR config's static routes produced neither output nor an `# UNMAPPED:`
+note — a silent drop that violated the converter's own never-silent
+contract while the daemon shipped the `[[static.route]]` surface they
+map onto. An address gateway now converts onto `next_hop`, `blackhole`
+and the `Null0` interface onto the missing `next_hop` (both spellings
+the daemon's own static-route schema documents), `tag N` onto `tag`,
+and the legacy `A.B.C.D A.B.C.D` mask form folds into one CIDR
+destination. The administrative distance (FRR's bare 1–255 qualifier)
+maps onto the row's `metric` with a note naming the approximation: FRR
+ranks the distance against every protocol, lr's metric ranks within
+the static protocol, so a floating static's precedence cannot carry
+over unchanged. Interface-form gateways (a reachable direct route in
+FRR — converting it to the missing next_hop would install a blackhole
+instead), `reject` (lr blackholes without the ICMP unreachable), the
+per-nexthop qualifiers (`vrf`, `table`, `label`, `nexthop-vrf`,
+`weight`, `color`, `bfd`, `segments`, `metric`, the v6 `from`
+source-specific prefix) and a second gateway line for an already
+converted prefix (FRR models the repeats as one multipath route; lr's
+row holds one next hop) each carry an unmapped note, and `no ip route`
+lines stay visible — a removal may cancel a route the same file adds.
+The module doc's six mangled `redistribute <proto> [metric M]`
+spellings (a lost `[m`) are restored alongside.
+
 ### Fixed — a filter that falls off the end drops the route, BIRD's
 implicit verdict (issue #101)
 

@@ -336,7 +336,7 @@ fn config_check_rejects_simple_without_password() {
         "lr-daemon config check should exit non-zero for simple without password; output:\n{combined}"
     );
     assert!(
-        combined.contains("[ospf.auth] type = \"simple\" requires a 'password' key"),
+        combined.contains("ospf_auth type = \"simple\" requires a 'password' key"),
         "expected the missing-password rejection; got:\n{combined}"
     );
 }
@@ -375,7 +375,7 @@ fn config_check_rejects_crypto_without_key() {
         "lr-daemon config check should exit non-zero for crypto without key; output:\n{combined}"
     );
     assert!(
-        combined.contains("[ospf.auth] type = \"crypto\" requires a non-empty 'key' key"),
+        combined.contains("ospf_auth type = \"crypto\" requires a non-empty 'key' key"),
         "expected the missing-key rejection; got:\n{combined}"
     );
 }
@@ -414,7 +414,7 @@ fn config_check_rejects_crypto_without_key_id() {
         "lr-daemon config check should exit non-zero for crypto without key_id; output:\n{combined}"
     );
     assert!(
-        combined.contains("[ospf.auth] type = \"crypto\" requires a 'key_id' key"),
+        combined.contains("ospf_auth type = \"crypto\" requires a 'key_id' key"),
         "expected the missing-key_id rejection; got:\n{combined}"
     );
 }

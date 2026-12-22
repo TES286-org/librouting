@@ -243,7 +243,7 @@ babel {
     fn unknown_key_posture_matches_the_toml_frontend() {
         // Protocol/policy sections fail closed (typo protection).
         let err = parse("ospf { hold_time_typo 30; }").unwrap_err();
-        assert!(err.contains("unknown [ospf] key"), "{err}");
+        assert!(err.contains("unknown ospf key"), "{err}");
         // [bgp] and top level tolerate unknown keys with a warning
         // (forward compatibility), exactly like the TOML frontend.
         let cfg = parse("bgp { hold_time_typo 30; }").unwrap();

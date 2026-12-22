@@ -2,7 +2,7 @@
 # Lines the converter could not map are kept as UNMAPPED comments.
 # Review the result before pointing lr-daemon at it.
 # UNMAPPED: router ospf: a daemon loading this config infers the protocol set from its content (ospf areas/interfaces activate the ospf engine)
-# UNMAPPED: network 10.0.0.0/24 area 0 — lr keys [[ospf.interface]] by interface name; map the matching interface manually
+# UNMAPPED: network 10.0.0.0/24 area 0 — lr keys its ospf interface blocks by interface name; map the matching interface manually
 # UNMAPPED: ospf area 2: area 2 range 10.2.0.0/16 — lr has no area-range knob (filter summaries manually)
 # UNMAPPED: ospf interface eth0: ip ospf authentication … — no lr equivalent (FRR OSPF interface option)
 # UNMAPPED: ospf interface eth0: ip ospf authentication-key … — no lr equivalent (FRR OSPF interface option)

@@ -25,7 +25,8 @@ ospf {
     hello_interval 10s;
     dead_interval 40s;
 
-    # Non-backbone areas are declared before interfaces reference them.
+    # A non-backbone area may appear anywhere in the file — the daemon
+    # collects every area before it resolves interface references.
     area 1 {
         type "stub";          # normal | stub | nssa
         no_summary true;      # totally-stubby: suppress all type-3s

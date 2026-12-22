@@ -39,7 +39,11 @@ bgp {
 }
 ```
 
-A peer block can override any of these:
+A peer block carries the per-peer BFD keys — `bfd` to enable its
+session, `bfd_multihop` (RFC 5883 multihop: UDP 4784, no TTL check)
+and `bfd_strict_mode`. The timer triple is router-wide: it lives in
+the `bgp` block only, and every BFD session the daemon runs shares
+it:
 
 ```lr
 peer "core-1" {
