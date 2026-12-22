@@ -17,6 +17,26 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — a filter that falls off the end drops the route, BIRD's
+implicit verdict (issue #101)
+
+`daemon_policy::map_verdict` mapped a filter body that ended without
+an `accept` or `reject` onto Keep, so `filter f { if net ~ 10.0.0.0/8
+then accept; }` kept every route outside 10/8 — the inverse of BIRD,
+whose interpreter answers a body without a terminal statement with
+the error path and rejects the route ("Filter did not return accept
+nor reject. Make up your mind"). The comment on the export-side twin
+claimed "the BIRD default for a filter with no matching statement is
+accept"; it is not. Every daemon surface now takes the implicit
+reject — the BGP and Babel import/export hooks, the Babel export
+walk and the kernel FIB export filter — which also makes a BIRD
+filter ported through the translator faithful verbatim (COMPAT.md's
+promise) and agrees with the route-map path, where an entry that
+matches nothing is already an implicit deny. A filter that wants to
+keep unmatched routes states it: end the body with `accept;`.
+`EvalResult::Fallthrough` stays a distinct variant at the library and
+FFI layer, where an embedder may still grade it differently.
+
 ### Fixed — an attribute-list framing error withdraws the routes
 instead of resetting the session (issue #101)
 

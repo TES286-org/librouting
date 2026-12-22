@@ -429,7 +429,7 @@ fn babel_import_hook_runtime_error_drops_route() {
 }
 
 /// The export-side `BabelFilter::accepts` mirrors the import-side
-/// verdict: accept / fallthrough → true, reject → false.
+/// verdict: accept → true, reject and fall-through → false.
 #[test]
 fn babel_export_filter_accepts_routes() {
     let cfg = parse(
@@ -904,4 +904,71 @@ fn as_path_list_pattern_outside_the_dialect_fails_the_load() {
     // The dialect itself still loads.
     let cfg = parse("[[as-path-list]]\nname = \"only-ours\"\npattern = \"^65001$\"\n");
     build_policy_set(&cfg).unwrap();
+}
+
+/// A body that ends without a terminal statement drops the route —
+/// BIRD's implicit verdict (a BIRD filter that falls off the end
+/// rejects), and the same fail-closed posture the route-map path
+/// takes (an entry that matches nothing is an implicit deny). Before
+/// the fix a fall-through kept the route, so a mutation-only filter
+/// was a silent permit-all and a ported BIRD filter inverted the
+/// fall-through case.
+#[test]
+fn filter_fallthrough_drops_the_route() {
+    use lr_policy::hooks::{HookVerdict, ImportHook};
+
+    // A mutation-only body: no terminal statement on any path.
+    let cfg = parse("[[filter]]\nname = \"mutate\"\nbody = \"bgp.local_pref = 200;\"\n");
+    let roa = std::sync::Arc::new(lr_bgp::RoaStore::new());
+    let f = build_babel_filter(&cfg, &Some("mutate".into()), &roa)
+        .unwrap()
+        .unwrap();
+    let hook = BabelFilterImportHook {
+        inner: BabelFilter {
+            name: f.name.clone(),
+            compiled: f.compiled.clone(),
+            ctx: f.ctx.clone(),
+        },
+        stats: None,
+    };
+    let mut route = lr_core::rib::Route {
+        key: lr_core::rib::RouteKey::new(
+            lr_core::addr::Prefix::new_v4([192, 0, 2, 0], 24),
+            lr_core::nlri::NlriFamily::IPV4_UNICAST,
+        ),
+        origin: lr_core::rib::RouteOrigin { proto: 0, peer: 1 },
+        protocol: lr_core::rib::Protocol::Babel,
+        preference: lr_core::rib::Preference::new(20, 100),
+        next_hop: None,
+        attributes: lr_core::attr::Attributes::new(),
+        age_ms: 0,
+        path_id: 0,
+        tag: None,
+    };
+    assert!(
+        matches!(hook.on_import(&mut route), HookVerdict::Drop),
+        "a fall-through must drop the route (BIRD's implicit verdict)"
+    );
+
+    // The export path agrees: a fall-through is not accepted.
+    assert!(
+        !f.accepts(&route),
+        "the export verdict matches the import one"
+    );
+
+    // A conditional body whose `accept` sits inside an unmatched
+    // branch falls through too, and drops.
+    let cfg = parse("[[filter]]\nname = \"cond\"\nbody = \"if net ~ 10.0.0.0/8 then accept;\"\n");
+    let f = build_babel_filter(&cfg, &Some("cond".into()), &roa)
+        .unwrap()
+        .unwrap();
+    assert!(
+        !f.accepts(&route),
+        "192.0.2.0/24 does not match the branch and the fall-through drops it"
+    );
+    route.key.prefix = lr_core::addr::Prefix::new_v4([10, 0, 0, 0], 8);
+    assert!(
+        f.accepts(&route),
+        "the matched branch's accept still accepts"
+    );
 }

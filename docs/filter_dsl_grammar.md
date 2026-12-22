@@ -364,15 +364,20 @@ declarations.
 
 If the body falls off the end without hitting `accept` or `reject`, the filter
 returns `Fallthrough`. The daemon maps every `EvalResult` through
-`daemon_policy::map_verdict`, which turns both `Accept` and `Fallthrough` into
-`HookVerdict::Keep` and `Reject` into `HookVerdict::Drop`; a `Fallthrough` in
-either direction therefore keeps the route rather than dropping it.
+`daemon_policy::map_verdict`, which turns `Accept` into `HookVerdict::Keep` and
+both `Reject` and `Fallthrough` into `HookVerdict::Drop`; a `Fallthrough` in
+either direction therefore drops the route rather than keeping it. This is
+BIRD's implicit verdict — a BIRD filter that ends without a terminal statement
+rejects the route — so a filter ported from BIRD keeps the behaviour it had
+there, and the two policy surfaces of the daemon agree (an FRR route-map entry
+that matches nothing is an implicit deny too). A filter that wants to keep
+unmatched routes states it: end the body with `accept;`.
 
 A runtime error — undefined variable, type mismatch, division by zero,
 arithmetic overflow, a user-function call depth past `MAX_CALL_DEPTH` (§6) —
 evaluates to `Reject` with the error text as the reason string (BIRD: "If there
-is a runtime error in filter, the route is rejected"). A filter that fails on a
-taken branch is therefore fail-closed in both directions: the route is
+is a runtime error in filter, the route is rejected"). A filter that fails on
+a taken branch is therefore fail-closed in both directions: the route is
 dropped, never silently kept.
 
 ### 3.2 Built-in functions

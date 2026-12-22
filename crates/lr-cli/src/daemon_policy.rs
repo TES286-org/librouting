@@ -588,8 +588,9 @@ impl FilterContext for DaemonFilterContext {
 }
 
 /// A BGP-style import hook wrapping a compiled DSL filter. Routes
-/// matching `accept` are kept; `reject` drops them; `fallthrough`
-/// defers to the next hook in the chain.
+/// matching `accept` are kept; `reject` drops them; a body that ends
+/// without a terminal statement drops them too (the implicit verdict
+/// BIRD's filter interpreter takes).
 ///
 /// A configured peer's import filter applies only to routes learned
 /// from that peer's sessions (BIRD `protocol bgp { import filter ... }`
@@ -659,13 +660,18 @@ impl lr_policy::hooks::ImportHook for FilterImportHook {
 }
 
 /// Map an [`EvalResult`] onto the hook verdict shared by both
-/// directions: `accept`/`fallthrough` keep the route, `reject` drops
-/// it.
+/// directions: `accept` keeps the route, `reject` and a fall-through
+/// drop it. The implicit verdict matches BIRD — a filter that ends
+/// without hitting `accept` or `reject` rejects the route (BIRD's
+/// interpreter answers "Filter did not return accept nor reject.
+/// Make up your mind" with the error path, which rejects) — and the
+/// route-map path of the same daemon (an FRR route-map entry that
+/// matches nothing is an implicit deny).
 fn map_verdict(result: EvalResult) -> lr_policy::hooks::HookVerdict {
     match result {
         EvalResult::Accept => lr_policy::hooks::HookVerdict::Keep,
         EvalResult::Reject(_) => lr_policy::hooks::HookVerdict::Drop,
-        EvalResult::Fallthrough => lr_policy::hooks::HookVerdict::Keep,
+        EvalResult::Fallthrough => lr_policy::hooks::HookVerdict::Drop,
     }
 }
 
@@ -684,9 +690,11 @@ pub(crate) struct BabelFilter {
 }
 
 impl BabelFilter {
-    /// True when the route is accepted by the filter (`accept` or
-    /// `fallthrough`); false when rejected. The export path uses this
-    /// to skip routes the operator does not want announced over Babel.
+    /// True when the route is accepted by the filter; false when
+    /// rejected or when the body ends without a terminal statement
+    /// (the implicit verdict BIRD's filter interpreter takes). The
+    /// export path uses this to skip routes the operator does not
+    /// want announced over Babel.
     pub fn accepts(&self, route: &lr_core::rib::Route) -> bool {
         filter_accepts(&self.compiled, self.ctx.as_ref(), route)
     }
@@ -721,12 +729,13 @@ fn compile_named_filter(
     )))
 }
 
-/// True when `compiled` accepts the route (`accept` or `fallthrough`).
-/// A `reject` — explicit or produced by a runtime error (undefined
-/// variable, type error, overflow; the engines map every error to
-/// `Reject`) — drops it. The BIRD default for a filter with no
-/// matching statement is accept, and both Babel and the kernel mirror
-/// follow that.
+/// True when `compiled` accepts the route. A `reject`, a runtime
+/// error (undefined variable, type error, overflow; the engines map
+/// every error to `Reject`) and a fall-through all drop it — the
+/// same fail-closed verdicts [`map_verdict`] grades the hook
+/// directions with, and the implicit verdict BIRD's filter
+/// interpreter takes (a body that ends without a terminal statement
+/// rejects the route).
 fn filter_accepts(
     compiled: &lr_policy::filter::bytecode::CompiledFilter,
     ctx: &DaemonFilterContext,
@@ -734,7 +743,7 @@ fn filter_accepts(
 ) -> bool {
     let mut tmp = route.clone();
     let verdict = lr_policy::filter::bytecode::execute(compiled, &mut tmp, ctx);
-    !matches!(verdict, EvalResult::Reject(_))
+    matches!(verdict, EvalResult::Accept)
 }
 
 /// Look up the named filter in the daemon's `[[filter]]` tables and
