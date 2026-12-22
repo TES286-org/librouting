@@ -343,7 +343,7 @@ fn lrctl_routes_show_and_filter() {
         filtered.trim(),
         concat!(
             r#"[{"prefix":"203.0.113.0/24","next_hop":null,"protocol":"Bgp","#,
-            r#""metric":0,"path_id":0,"label":null}]"#,
+            r#""metric":0,"path_id":0,"label":null,"origin":"igp"}]"#,
         ),
     );
 

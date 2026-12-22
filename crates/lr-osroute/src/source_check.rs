@@ -525,10 +525,21 @@ mod imp {
     /// attributes, `RTA_PREFSRC`, `RTA_OIF`, optionally
     /// `RTA_GATEWAY` / `RTA_MULTIPATH`); uncorrelated datagrams are
     /// skipped up to the shared budget, and exhaustion reports
-    /// `None` (the diagnostic falls back to `Ok`).
+    /// `None` (the diagnostic falls back to `Ok`). Every read waits
+    /// for readability first under the shared `linux::ACK_TIMEOUT_MS`
+    /// bound (OS-INTEGRATION.md guideline 5), so a silent kernel ends
+    /// the diagnostic instead of parking the calling thread on a
+    /// blocking `recv`.
     fn recv_reply(fd: i32, pid: u32, seq: u32) -> Option<Vec<u8>> {
         let mut skipped = 0usize;
         loop {
+            match crate::linux::poll_readable(fd, crate::linux::ACK_TIMEOUT_MS) {
+                // A silent kernel (or a poll failure) reads as "no
+                // reply": the documented fallback for this diagnostic
+                // is `Ok`, the same answer exhaustion gives.
+                crate::linux::Readable::Yes => {}
+                crate::linux::Readable::Timeout | crate::linux::Readable::Failed(_) => return None,
+            }
             let mut out = vec![0u8; 8192];
             let n =
                 unsafe { libc_recv(fd, out.as_mut_ptr() as *mut core::ffi::c_void, out.len(), 0) };

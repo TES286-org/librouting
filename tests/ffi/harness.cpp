@@ -30,9 +30,13 @@ static void check(bool cond, const char* what) {
 int main() {
     using namespace librouting;
 
-    // ABI version
+    // ABI version: the header's constant and the library's runtime
+    // value must agree — the header/library skew check an embedder
+    // runs at startup (LR_ABI_VERSION is generated from
+    // lr_core::ABI_VERSION).
     std::uint32_t v = lr_abi_version();
     check(v != 0, "abi_version > 0");
+    check(v == LR_ABI_VERSION, "header LR_ABI_VERSION matches the library");
 
     // D5.4 encoder surface (stateless — before the router lifecycle).
     {

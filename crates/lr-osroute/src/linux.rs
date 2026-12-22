@@ -266,9 +266,26 @@ impl RtNetlink {
             OsRouteError("rtnetlink: request shorter than an nlmsghdr".to_string())
         })?;
         self.sendmsg(buf)?;
-        // Read response. Allocate a generous buffer.
+        // Read response. Allocate a generous buffer. Every read waits
+        // for readability first under [`ACK_TIMEOUT_MS`] — a kernel
+        // that lost the request (or never had a reply to send) fails
+        // with a typed error instead of parking the calling thread on
+        // a blocking `recv`, the bound OS-INTEGRATION.md guideline 5
+        // asks for and the dump path already keeps.
         let mut skipped = 0usize;
         loop {
+            match poll_readable(self.fd, ACK_TIMEOUT_MS) {
+                Readable::Yes => {}
+                Readable::Timeout => {
+                    return Err(OsRouteError(format!(
+                        "rtnetlink: no reply within {} ms of the request",
+                        ACK_TIMEOUT_MS
+                    )));
+                }
+                Readable::Failed(e) => {
+                    return Err(OsRouteError(format!("poll: {e}")));
+                }
+            }
             let mut out = vec![0u8; 8192];
             let n = unsafe {
                 libc_recv(
@@ -717,6 +734,53 @@ impl OsRouteTable for RtNetlink {
 /// enough that a source flooding forgeries fails fast. Matches the
 /// BSD backend's reply-skip budget.
 pub(crate) const CORRELATION_SKIP_LIMIT: usize = 8;
+
+/// Upper bound on one wait for a correlated reply on the ACK-style
+/// paths (add/delete/MPLS/seg6/source probes) — the same budget the
+/// dump path polls under. A kernel that has not answered by then has
+/// lost the request (or never had a reply to send); the caller fails
+/// with a typed error instead of blocking forever.
+pub(crate) const ACK_TIMEOUT_MS: i32 = 2000;
+
+/// Outcome of one bounded wait for readability on a netlink socket.
+#[derive(Debug)]
+pub(crate) enum Readable {
+    /// A datagram is waiting; `recv` will not block.
+    Yes,
+    /// No datagram arrived within the budget.
+    Timeout,
+    /// `poll(2)` failed; the string is the formatted error.
+    Failed(String),
+}
+
+/// Wait up to `timeout_ms` for a datagram on `fd`. Every blocking
+/// read on the netlink paths runs under this bound
+/// (OS-INTEGRATION.md guideline 5: "a blocking read needs a
+/// timeout"), so an unanswering peer of the socket fails the caller
+/// with a typed error rather than wedging its thread. `EINTR`
+/// restarts the wait with the full budget.
+pub(crate) fn poll_readable(fd: i32, timeout_ms: i32) -> Readable {
+    loop {
+        let mut pfd = libc_pollfd {
+            fd,
+            events: POLLIN,
+            revents: 0,
+        };
+        // SAFETY: `pfd` is a valid single-element pollfd array.
+        let rc = unsafe { libc_poll(&mut pfd, 1, timeout_ms) };
+        if rc < 0 {
+            let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
+            if errno == EINTR {
+                continue;
+            }
+            return Readable::Failed(std::io::Error::last_os_error().to_string());
+        }
+        if rc == 0 {
+            return Readable::Timeout;
+        }
+        return Readable::Yes;
+    }
+}
 
 /// The `nlmsg_seq` carried by a request buffer's `nlmsghdr`, or
 /// `None` when the buffer is shorter than a header (a programming
@@ -1622,5 +1686,32 @@ mod tests {
         // `recv` can return a datagram as short as one malformed
         // message.
         assert!(!reply_is_correlated(&[0u8; 12], pid, seq));
+    }
+
+    /// A fresh netlink socket with nothing to read: the bounded wait
+    /// must report `Timeout` (after the budget, not forever). Before
+    /// the ACK path ran its `recv` bare, a kernel that lost the
+    /// request parked the calling thread indefinitely; this pins the
+    /// bound that closes it (OS-INTEGRATION.md guideline 5). The
+    /// `Yes` arm runs under the live-kernel tests that exercise the
+    /// bounded paths end to end (the `source_check` loopback probes,
+    /// every ACK the interop labs install); the `Failed` arm is the
+    /// two-line errno propagation of `poll(2)` and needs no socket.
+    #[test]
+    fn poll_readable_times_out_on_a_silent_socket() {
+        let rt = RtNetlink::connect().expect("netlink socket");
+        let started = std::time::Instant::now();
+        match poll_readable(rt.fd, 120) {
+            Readable::Timeout => {}
+            other => panic!("expected Timeout on a silent socket, got {other:?}"),
+        }
+        // The budget was honoured (it may wake earlier only if a
+        // stray datagram arrives — which would have failed the match
+        // above, so reaching here means the full wait ran).
+        assert!(
+            started.elapsed() >= std::time::Duration::from_millis(100),
+            "the wait must consume its budget, not return immediately"
+        );
+        drop(rt);
     }
 }

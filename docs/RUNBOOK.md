@@ -141,7 +141,7 @@ rib-entries 1
 > sessions
 #1 name=transit-a direction=in kind=bgp local-as=64512 peer-as=64513 state=Established established=true peer-id=10.0.0.2 hold-time=90 adj-rib-in=1 updates-rx=2 updates-tx=2
 > routes
-203.0.113.0/24 via 192.0.2.1 proto=Bgp metric=0 path-id=0
+203.0.113.0/24 via 192.0.2.1 proto=Bgp metric=0 path-id=0 as-path=64513 origin=igp
 > mrt /tmp/rib.mrt
 mrt-dump /tmp/rib.mrt records=1
 > reload
@@ -189,7 +189,13 @@ matching two neighbours refuses with `error: ambiguous session name
 path-id=<n>`, using `(none)` when the route has no next hop. A labelled
 route — RFC 8277 BGP-LU, RFC 8665 OSPF prefix-SID — appends
 `label=<top>`: the MPLS label the kernel mirror installs. `path-id` is
-the RFC 7911 Add-Path identifier and is 0 without Add-Path.
+the RFC 7911 Add-Path identifier and is 0 without Add-Path. A BGP row
+carrying the well-known path attributes appends them —
+`as-path=<list>` (comma-joined, a set braced), `origin=`, `local-pref=`,
+`med=`, `communities=` and `large-communities=` (comma-joined) — each
+present only when the route carries it, so an operator reads what a
+peer advertised straight off the line; rows from OSPF, Babel and
+static carry none of them.
 
 `mrt PATH` writes the current Loc-RIB as an RFC 6396 `TABLE_DUMP_V2`
 file and answers `mrt-dump <path> records=<n>`; a write failure answers
@@ -214,9 +220,11 @@ does) is the single-session deep dive;
 `show route count` / FRR `show ip route summary` parity); `show memory`
 prints `uptime-secs`, `rss-bytes` and `vsize-bytes`. `show route
 [prefix] [all] [protocol <name>]` prints one line per best path
-(`all` adds the ranked path set and a `best=` marker); `show protocols
-[name]` lists BGP sessions and the OSPF/Babel engines. `show ospf
-[name]` prints the area table, and its `neighbors`, `interface`,
+(`all` adds the ranked path set and a `best=` marker); a BGP row ends
+with its live path attributes (the same `as-path=` / `origin=` /
+`local-pref=` / `med=` / `communities=` tail `routes` carries); `show
+protocols [name]` lists BGP sessions and the OSPF/Babel engines. `show
+ospf [name]` prints the area table, and its `neighbors`, `interface`,
 `topology`, `state` and `lsadb` subcommands expose the adjacency FSM,
 interface timers, SPF tree, computed routes and LSA headers. `show
 babel [name]` prints interface/neighbour/route counts, and its
