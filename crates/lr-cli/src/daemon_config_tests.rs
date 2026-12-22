@@ -341,7 +341,7 @@ fn kernel_section_rejects_unknown_keys() {
     let mut cfg = DaemonConfig::with_defaults();
     let err = parse_toml_subset("[kernel]\nexport_filtr = \"x\"\n", &mut cfg).unwrap_err();
     assert!(
-        err.contains("unknown [kernel] key"),
+        err.contains("unknown kernel key"),
         "a typo in the FIB policy must fail closed: {err}"
     );
 }
@@ -1360,7 +1360,7 @@ fn ospf_sr_receive_parses_and_defaults_off() {
     let mut cfg = DaemonConfig::with_defaults();
     cfg.protocol = "ospf".to_string();
     let err = parse_toml_subset("[ospf]\nsr_recieve = true\n", &mut cfg).unwrap_err();
-    assert!(err.contains("unknown [ospf] key"), "{err}");
+    assert!(err.contains("unknown ospf key"), "{err}");
 }
 
 #[test]
@@ -2013,9 +2013,7 @@ fn babel_key_interface_scope_rejects_bad_pattern() {
         &mut cfg,
     );
     assert!(err.is_err(), "{err:?}");
-    assert!(err
-        .unwrap_err()
-        .contains("bad [[babel.key]] interface pattern"));
+    assert!(err.unwrap_err().contains("bad babel key interface pattern"));
 }
 
 #[test]
@@ -2026,7 +2024,7 @@ fn babel_key_interface_scope_unknown_key_fails_closed() {
         &mut cfg,
     );
     assert!(err.is_err(), "{err:?}");
-    assert!(err.unwrap_err().contains("unknown [[babel.key]] key"));
+    assert!(err.unwrap_err().contains("unknown babel key"));
 }
 
 #[test]
@@ -2039,10 +2037,7 @@ fn babel_key_interface_scope_must_overlap_an_interface_block() {
     )
     .unwrap();
     let err = cfg.finalize().unwrap_err();
-    assert!(
-        err.contains("matches no [[babel.interface]] block"),
-        "{err}"
-    );
+    assert!(err.contains("matches no babel interface block"), "{err}");
 }
 
 #[test]
@@ -2054,7 +2049,7 @@ fn babel_key_interface_scope_without_interface_blocks_rejected() {
     )
     .unwrap();
     let err = cfg.finalize().unwrap_err();
-    assert!(err.contains("no [[babel.interface]] blocks"), "{err}");
+    assert!(err.contains("no babel interface blocks"), "{err}");
 }
 
 #[test]
@@ -2398,7 +2393,7 @@ fn roa_source_unknown_key_fails_closed() {
     );
     assert!(err.is_err());
     let err = err.unwrap_err();
-    assert!(err.contains("unknown [[bgp.roa_source]] key"), "{err}");
+    assert!(err.contains("unknown bgp.roa_source key"), "{err}");
 }
 
 #[test]
@@ -2933,7 +2928,7 @@ fn rpki_unknown_key_fails_closed() {
     let mut cfg = DaemonConfig::with_defaults();
     let err = parse_toml_subset("[bgp.rpki]\ncache_host = \"1.2.3.4\"\n", &mut cfg).unwrap_err();
     assert!(
-        err.contains("unknown [bgp.rpki] key 'cache_host'"),
+        err.contains("unknown bgp.rpki key 'cache_host'"),
         "error should name the bad key: {err}"
     );
 }
@@ -3065,7 +3060,7 @@ fn redistribute_unknown_key_fails_closed() {
     )
     .unwrap_err();
     assert!(
-        err.contains("unknown [[redistribute]] key 'metrik'"),
+        err.contains("unknown redistribute key 'metrik'"),
         "error should name the bad key: {err}"
     );
 }
@@ -3133,7 +3128,7 @@ fn aggregate_unknown_key_fails_closed() {
     )
     .unwrap_err();
     assert!(
-        err.contains("unknown [[aggregate]] key 'foo'"),
+        err.contains("unknown aggregate key 'foo'"),
         "error should name the bad key: {err}"
     );
 }
@@ -3296,7 +3291,7 @@ fn network_route_map_unknown_key_fails_closed() {
     )
     .unwrap_err();
     assert!(
-        err.contains("unknown [[bgp.network_route_map]] key 'foo'"),
+        err.contains("unknown bgp.network_route_map key 'foo'"),
         "error should name the bad key: {err}"
     );
 }
@@ -3331,7 +3326,7 @@ fn network_route_map_empty_route_map_name_fails() {
     )
     .unwrap_err();
     assert!(
-        err.contains("[[bgp.network_route_map]] route_map is empty"),
+        err.contains("bgp.network_route_map route_map is empty"),
         "unexpected error: {err}"
     );
 }
@@ -3349,7 +3344,7 @@ fn network_route_map_bad_prefix_fails() {
     )
     .unwrap_err();
     assert!(
-        err.contains("bad [[bgp.network_route_map]] prefix 'not-a-prefix'"),
+        err.contains("bad bgp.network_route_map prefix 'not-a-prefix'"),
         "unexpected error: {err}"
     );
 }

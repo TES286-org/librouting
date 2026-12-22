@@ -293,7 +293,7 @@ const USAGE_TEXT: &str = "lr-daemon — reference librouting BGP daemon\n\n\
          bird | frr (BIRD/FRR files support the lr: comment\n  \
          directives as the lr-specific extension channel)\n  \
          --peer ADDR:PORT         Remote BGP peer to connect to (repeatable;\n  \
-         all peers share --peer-as; per-peer settings need [[peer]])\n  \
+         all peers share --peer-as; per-peer settings need a peer block)\n  \
          --listen ADDR:PORT       Accept inbound BGP connections\n  \
          --network PREFIX         Locally originate PREFIX (repeatable)\n  \
          --mrt-feed FILE          Install routes from an MRT RIB dump\n  \
@@ -432,7 +432,7 @@ const USAGE_TEXT: &str = "lr-daemon — reference librouting BGP daemon\n\n\
                                   claims for every exchange-plane session\n  \
                                   (default: unset; one of: provider |\n  \
                                   customer | rs | rs-client | peer | unset).\n  \
-                                  Per-peer override: [[peer]]\n  \
+                                  Per-peer override: the peer block\n  \
                                   exchange_plane_policy_role.\n  \
          The config also accepts: route-map blocks + bgp network_route_map\n  \
                                   for FRR `network PREFIX route-map NAME`\n  \
@@ -664,11 +664,11 @@ fn apply_cross_protocol_config(
         let source = spec
             .source
             .as_deref()
-            .ok_or_else(|| "[[redistribute]] without 'source'".to_string())?;
+            .ok_or_else(|| "redistribute block without 'source'".to_string())?;
         let target = spec
             .target
             .as_deref()
-            .ok_or_else(|| "[[redistribute]] without 'target'".to_string())?;
+            .ok_or_else(|| "redistribute block without 'target'".to_string())?;
         let source_proto = parse_daemon_protocol(source)?;
         let target_proto = parse_daemon_protocol(target)?;
         let mut pipe = RedistributionPipe::new(source_proto, target_proto);

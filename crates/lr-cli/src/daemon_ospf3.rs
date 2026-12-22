@@ -1169,7 +1169,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
         log_error!(
             Component::Ospfv3,
             "--protocol ospf needs at least one interface \
-             (--ospf-interface NAME or [[ospf.interface]] tables)"
+             (--ospf-interface NAME or ospf interface blocks)"
         );
         return ExitCode::from(2);
     }

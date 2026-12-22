@@ -1919,7 +1919,7 @@ fn frr_aggregate_address_route_map_carries_unmapped_note() {
     // `route-map NAME` carries an unmapped note — lr's [[aggregate]]
     // has no per-aggregate route-map surface today.
     assert!(
-        dsl.contains("route-map RM-AGG — lr's [[aggregate]] has no per-aggregate attribute hook"),
+        dsl.contains("route-map RM-AGG — lr's aggregate block has no per-aggregate attribute hook"),
         "route-map NAME must surface its own UNMAPPED note"
     );
     // The summary-only/as-set qualifiers are mapped (no UNMAPPED note

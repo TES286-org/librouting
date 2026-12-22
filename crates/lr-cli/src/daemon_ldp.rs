@@ -591,7 +591,7 @@ fn reload_ldp_binds(
         queue.extend(ops);
     }
     lines.push(format!(
-        "ldp: reloaded [[ldp.bind]] ({} op(s) queued — apply on next pump iteration)",
+        "ldp: reloaded the ldp bind table ({} op(s) queued — apply on next pump iteration)",
         n_ops
     ));
     // Restart-required reporting: the keys the bind reload does not

@@ -2278,7 +2278,7 @@ impl DaemonConfig {
             format!("bad hold_time {v} in {where_} (RFC 4271 §4.2: zero or at least 3 seconds)")
         };
         if self.hold_time != 0 && self.hold_time < 3 {
-            return Err(bad("[bgp]", self.hold_time));
+            return Err(bad("bgp", self.hold_time));
         }
         for peer in &self.peers {
             if let Some(v) = peer.hold_time {
@@ -2544,7 +2544,7 @@ impl DaemonConfig {
                 let nh_is_v4 = nh.is_ipv4();
                 if prefix_is_v4 != nh_is_v4 {
                     return Err(format!(
-                        "[[static.route]] {prefix_str}: next_hop family mismatch (prefix is {}, next_hop is {})",
+                        "static route {prefix_str}: next_hop family mismatch (prefix is {}, next_hop is {})",
                         if prefix_is_v4 { "v4" } else { "v6" },
                         if nh_is_v4 { "v4" } else { "v6" },
                     ));
@@ -2590,7 +2590,7 @@ impl DaemonConfig {
                 Protocol::Bgp | Protocol::Ospfv2 | Protocol::Ospfv3 => {}
                 _ => {
                     return Err(format!(
-                        "[[redistribute]] target '{target}' is not supported (expected bgp | ospf | ospf3)"
+                        "redistribute block: target '{target}' is not supported (expected bgp | ospf | ospf3)"
                     ));
                 }
             }
@@ -2603,7 +2603,7 @@ impl DaemonConfig {
                 | Protocol::Connected => {}
                 _ => {
                     return Err(format!(
-                        "[[redistribute]] source '{source}' is not supported \
+                        "redistribute block: source '{source}' is not supported \
                          (expected bgp | ospf | ospf3 | babel | static | connected)"
                     ));
                 }
@@ -2657,7 +2657,7 @@ impl DaemonConfig {
             if let Some(engine) = source_engine {
                 if !runs(engine) || !ospf_version_matches(source_proto) {
                     return Err(format!(
-                        "[[redistribute]] source '{source}' but the daemon does not run the \
+                        "redistribute block: source '{source}' but the daemon does not run the \
                          {engine} engine (add it to --protocol{})",
                         ospf_hint(source_proto)
                     ));
@@ -2670,14 +2670,14 @@ impl DaemonConfig {
             };
             if !runs(target_engine) || !ospf_version_matches(target_proto) {
                 return Err(format!(
-                    "[[redistribute]] target '{target}' but the daemon does not run the \
+                    "redistribute block: target '{target}' but the daemon does not run the \
                      {target_engine} engine (add it to --protocol{})",
                     ospf_hint(target_proto)
                 ));
             }
             if !seen.insert((source.to_string(), target.to_string())) {
                 return Err(format!(
-                    "[[redistribute]] {source} -> {target} declared twice (duplicate pipe)"
+                    "redistribute block: {source} -> {target} declared twice (duplicate pipe)"
                 ));
             }
             // The daemon parses each `allow` entry as a CIDR prefix
@@ -2745,21 +2745,21 @@ impl DaemonConfig {
                 .to_string();
             if !network_set.contains(prefix_text) {
                 return Err(format!(
-                    "[[bgp.network_route_map]] {prefix_text} is not in `networks` \
+                    "bgp.network_route_map {prefix_text} is not in `networks` \
                      (the route-map is a per-network qualifier; add the prefix to \
                      `networks` to originate it)"
                 ));
             }
             if !route_map_set.contains(&route_map_name) {
                 return Err(format!(
-                    "[[bgp.network_route_map]] {prefix_text} names unknown \
-                     route-map '{route_map_name}' (no [[route-map]] with name = \
+                    "bgp.network_route_map {prefix_text} names unknown \
+                     route-map '{route_map_name}' (no route-map block with name = \
                      \"{route_map_name}\" was parsed)"
                 ));
             }
             if !seen.insert((prefix, route_map_name.clone())) {
                 return Err(format!(
-                    "[[bgp.network_route_map]] {prefix_text} route-map \
+                    "bgp.network_route_map {prefix_text} route-map \
                      '{route_map_name}' declared twice (duplicate)"
                 ));
             }
@@ -2894,7 +2894,7 @@ impl DaemonConfig {
             };
             if !seen.insert((prefix, asn)) {
                 return Err(format!(
-                    "[[roa]] {prefix_text} asn {asn} declared twice (duplicate)"
+                    "roa block {prefix_text} asn {asn} declared twice (duplicate)"
                 ));
             }
         }
@@ -2916,7 +2916,7 @@ impl DaemonConfig {
                 (_, Some(u)) => format!("bgp.roa_source url \"{u}\""),
                 _ => {
                     return Err(format!(
-                        "[[bgp.roa_source]] #{}: missing 'path' or 'url'",
+                        "bgp.roa_source #{}: missing 'path' or 'url'",
                         i + 1
                     ));
                 }
@@ -2988,15 +2988,15 @@ impl DaemonConfig {
     fn finalize_rpki(&mut self) -> Result<(), String> {
         if let Some(cache) = &self.rpki.cache {
             if cache.is_empty() {
-                return Err("[bgp.rpki] cache is empty (expected \"host:port\")".to_string());
+                return Err("bgp.rpki cache is empty (expected \"host:port\")".to_string());
             }
             let Some((host, port)) = cache.rsplit_once(':') else {
                 return Err(format!(
-                    "[bgp.rpki] cache '{cache}' lacks a port (expected \"host:port\")"
+                    "bgp.rpki cache '{cache}' lacks a port (expected \"host:port\")"
                 ));
             };
             if host.is_empty() {
-                return Err(format!("[bgp.rpki] cache '{cache}' lacks a host"));
+                return Err(format!("bgp.rpki cache '{cache}' lacks a host"));
             }
             // A v6 literal may carry the port in `[..]:port` form —
             // strip the brackets before the reachability-agnostic
@@ -3004,7 +3004,7 @@ impl DaemonConfig {
             let host = host.trim_start_matches('[').trim_end_matches(']');
             let port: u16 = port
                 .parse()
-                .map_err(|_| format!("[bgp.rpki] cache '{cache}' has a bad port"))?;
+                .map_err(|_| format!("bgp.rpki cache '{cache}' has a bad port"))?;
             if host.parse::<std::net::IpAddr>().is_err() && host.contains(':') {
                 return Err(format!(
                     "[bgp.rpki] cache '{cache}': unbracketed IPv6 literal (use \"[host]:{port}\")"
@@ -3018,7 +3018,7 @@ impl DaemonConfig {
         ];
         for (name, value) in intervals {
             if value == Some(0) {
-                return Err(format!("[bgp.rpki] {name} must be non-zero (RFC 8210 §6)"));
+                return Err(format!("bgp.rpki {name} must be non-zero (RFC 8210 §6)"));
             }
         }
         Ok(())
@@ -3053,7 +3053,7 @@ impl DaemonConfig {
         if let Some(name) = &self.kernel_export_filter {
             if !seen.contains(name) {
                 return Err(format!(
-                    "[kernel] export_filter '{name}' is not a declared [[filter]]"
+                    "kernel export_filter '{name}' is not a declared filter"
                 ));
             }
         }
@@ -3105,18 +3105,18 @@ impl DaemonConfig {
             // fail-closed instead of crashing a running daemon.
             if iface.hello_interval_ms == Some(0) {
                 return Err(format!(
-                    "[[babel.interface]] {name}: hello_interval must be > 0 (RFC 8966 §A.2)"
+                    "babel interface {name}: hello_interval must be > 0 (RFC 8966 §A.2)"
                 ));
             }
             if iface.update_interval_ms == Some(0) {
                 return Err(format!(
-                    "[[babel.interface]] {name}: update_interval must be > 0 (RFC 8966 §A.2)"
+                    "babel interface {name}: update_interval must be > 0 (RFC 8966 §A.2)"
                 ));
             }
             if let (Some(min), Some(max)) = (iface.rtt_min_us, iface.rtt_max_us) {
                 if min >= max {
                     return Err(format!(
-                        "[[babel.interface]] {name}: rtt_min ({min}us) must be < rtt_max ({max}us) (RFC 8966 §A.2.4)"
+                        "babel interface {name}: rtt_min ({min}us) must be < rtt_max ({max}us) (RFC 8966 §A.2.4)"
                     ));
                 }
             }
@@ -3132,7 +3132,7 @@ impl DaemonConfig {
             };
             if self.babel_interfaces.is_empty() {
                 return Err(format!(
-                    "[[babel.key]] interface '{pat}' declared but no [[babel.interface]] blocks exist to scope it to"
+                    "babel key interface '{pat}' declared but no babel interface blocks exist to scope it to"
                 ));
             }
             let overlaps = self.babel_interfaces.iter().any(|iface| {
@@ -3141,7 +3141,7 @@ impl DaemonConfig {
             });
             if !overlaps {
                 return Err(format!(
-                    "[[babel.key]] interface pattern '{pat}' matches no [[babel.interface]] block"
+                    "babel key interface pattern '{pat}' matches no babel interface block"
                 ));
             }
         }
@@ -3349,7 +3349,7 @@ impl DaemonConfig {
                             .is_some_and(|p| v6_prefix_contains(&p, &sid))
                     }) {
                         return Err(format!(
-                            "ospf interface {}: srv6_end_x '{text}' falls outside every [[ospf.srv6_locator]] prefix (RFC 9513 §9)",
+                            "ospf interface {}: srv6_end_x '{text}' falls outside every ospf srv6-locator prefix (RFC 9513 §9)",
                             spec.label()
                         ));
                     }
@@ -3394,7 +3394,7 @@ impl DaemonConfig {
                             })
                     }) {
                         return Err(format!(
-                            "ospf interface {}: srv6_end_x_lan '{text}' falls outside every [[ospf.srv6_locator]] prefix (RFC 9513 §9)",
+                            "ospf interface {}: srv6_end_x_lan '{text}' falls outside every ospf srv6-locator prefix (RFC 9513 §9)",
                             spec.label()
                         ));
                     }
@@ -3447,7 +3447,7 @@ impl DaemonConfig {
         // originates SIDs (that is what a future mapping server or
         // Adj-SID slice builds on).
         if (self.ospf_srgb_base.is_some()) != (self.ospf_srgb_range.is_some()) {
-            return Err("[ospf] srgb_base and srgb_range must be set together".to_string());
+            return Err("ospf srgb_base and srgb_range must be set together".to_string());
         }
         for spec in &self.ospf_prefix_sids {
             let Some(prefix) = spec.prefix.as_deref().filter(|p| !p.is_empty()) else {
@@ -3482,14 +3482,14 @@ impl DaemonConfig {
             // debug build panicked instead of refusing.
             if u64::from(base) + u64::from(range) - 1 > 1_048_575 {
                 return Err(format!(
-                    "[ospf] srgb_base {base} + srgb_range {range} overflows the MPLS label space"
+                    "ospf srgb_base {base} + srgb_range {range} overflows the MPLS label space"
                 ));
             }
             for spec in &self.ospf_prefix_sids {
                 let sid = spec.sid.unwrap_or(0);
                 if sid >= range {
                     return Err(format!(
-                        "[[ospf.prefix_sid]] sid {sid} falls outside the SRGB range 0..={}",
+                        "ospf prefix-sid {sid} falls outside the SRGB range 0..={}",
                         range - 1
                     ));
                 }
@@ -3505,7 +3505,7 @@ impl DaemonConfig {
                     || u64::from(sid) + u64::from(size) > u64::from(range)
                 {
                     return Err(format!(
-                        "[[ospf.mapping_server]] range sid {sid} + size {size} falls outside \
+                        "ospf mapping-server range sid {sid} + size {size} falls outside \
                          the SRGB range 0..={}",
                         range - 1
                     ));
@@ -3520,14 +3520,14 @@ impl DaemonConfig {
                     .map_err(|_| "ospf mapping_server: bad prefix".to_string())?;
                 if parsed.prefix_len > 32 {
                     return Err(format!(
-                        "[[ospf.mapping_server]] bad prefix length {}",
+                        "ospf mapping-server: bad prefix length {}",
                         parsed.prefix_len
                     ));
                 }
                 let space: u64 = 1u64 << (32 - u32::from(parsed.prefix_len));
                 if u64::from(size) > space {
                     return Err(format!(
-                        "[[ospf.mapping_server]] range_size {size} exceeds the /{} address space",
+                        "ospf mapping-server: range_size {size} exceeds the /{} address space",
                         parsed.prefix_len
                     ));
                 }
@@ -3538,7 +3538,7 @@ impl DaemonConfig {
             if let Some(sid) = spec.adj_sid {
                 if !(16..=1_048_575).contains(&sid) {
                     return Err(format!(
-                        "[[ospf.interface]] adj_sid {sid} outside the MPLS label range 16..=1048575"
+                        "ospf interface: adj_sid {sid} outside the MPLS label range 16..=1048575"
                     ));
                 }
             }
@@ -3560,7 +3560,7 @@ impl DaemonConfig {
         // closed instead of silently ignoring the block.
         if self.ospf_version == "v3" && self.ospf_auth.effective_type() == "simple" {
             return Err(
-                "[ospf.auth] type = \"simple\" is not valid for OSPFv3 (RFC 5340 §A.3.1 \
+                "ospf_auth type = \"simple\" is not valid for OSPFv3 (RFC 5340 §A.3.1 \
                  removed the auth_data field from the header); use type = \"crypto\" \
                  (RFC 7166 authentication trailer) for v3 cryptographic authentication"
                     .into(),
@@ -3569,7 +3569,7 @@ impl DaemonConfig {
         match self.ospf_auth.effective_type() {
             "simple" => {
                 if self.ospf_auth.password.is_none() {
-                    return Err("[ospf.auth] type = \"simple\" requires a 'password' key \
+                    return Err("ospf_auth type = \"simple\" requires a 'password' key \
                      (RFC 2328 §D.2 — set password = \"\" for an all-zero credential)"
                         .into());
                 }
@@ -3594,7 +3594,7 @@ impl DaemonConfig {
                 // is almost certainly a typo; fail closed.
                 if self.ospf_auth.key_id.is_none() {
                     return Err(
-                        "[ospf.auth] type = \"crypto\" requires a 'key_id' key (RFC 2328 §D.3.1, \
+                        "ospf_auth type = \"crypto\" requires a 'key_id' key (RFC 2328 §D.3.1, \
                          0..=255)"
                             .into(),
                     );
@@ -3603,7 +3603,7 @@ impl DaemonConfig {
                 // zero-pads short keys; missing key is a typo.
                 if self.ospf_auth.key.as_deref().is_none_or(str::is_empty) {
                     return Err(
-                        "[ospf.auth] type = \"crypto\" requires a non-empty 'key' key \
+                        "ospf_auth type = \"crypto\" requires a non-empty 'key' key \
                          (RFC 2328 §D.3 / RFC 5709 §3.3 — the HMAC secret)"
                             .into(),
                     );
@@ -3674,7 +3674,7 @@ impl DaemonConfig {
             if let Some((lr_core::addr::IpAddr::V6(octets), _)) = parse_targeted_spec(spec) {
                 if (u16::from_be_bytes([octets[0], octets[1]]) & 0xffc0) == 0xfe80 {
                     return Err(format!(
-                        "[[ldp.targeted]] {spec}: link-local addresses must not be \
+                        "ldp targeted {spec}: link-local addresses must not be \
                          used for targeted discovery (RFC 7552 §5.2)"
                     ));
                 }
@@ -3728,27 +3728,27 @@ impl DaemonConfig {
                 self.ldp_binds[idx].label = next_auto;
             } else if self.ldp_binds[idx].label > 1048575 {
                 return Err(format!(
-                    "[[ldp.bind]] label {} out of range (16..=1048575, RFC 3032)",
+                    "ldp bind: label {} out of range (16..=1048575, RFC 3032)",
                     self.ldp_binds[idx].label
                 ));
             } else if self.ldp_binds[idx].label < 16 {
                 return Err(format!(
-                    "[[ldp.bind]] label {} is reserved (RFC 3032 §1.2: 0..=15)",
+                    "ldp bind: label {} is reserved (RFC 3032 §1.2: 0..=15)",
                     self.ldp_binds[idx].label
                 ));
             }
         }
         if self.ldp_keepalive_time == 0 {
-            return Err("[ldp] keepalive_time must be non-zero (RFC 5036 §3.5.3)".to_string());
+            return Err("ldp keepalive_time must be non-zero (RFC 5036 §3.5.3)".to_string());
         }
         if self.ldp_link_hold == 0 || self.ldp_targeted_hold == 0 {
-            return Err("[ldp] hold times must be non-zero (RFC 5036 §3.5.2.1)".to_string());
+            return Err("ldp hold times must be non-zero (RFC 5036 §3.5.2.1)".to_string());
         }
         if self.ldp_interfaces.is_empty() && self.ldp_targeted.is_empty() {
             return Err(
                 "--protocol ldp needs at least one discovery source: an interface \
-                 (--ldp-interface / [[ldp.interface]]) or a targeted peer \
-                 (--ldp-targeted / [[ldp.targeted]])"
+                 (--ldp-interface / ldp interface blocks) or a targeted peer \
+                 (--ldp-targeted / ldp targeted blocks)"
                     .to_string(),
             );
         }
@@ -4731,7 +4731,7 @@ pub(crate) fn apply_config_key(
 ) -> Result<(), String> {
     if section == "peer" {
         let Some(peer) = cfg.peers.last_mut() else {
-            return Err(format!("line {}: key outside a [[peer]] table", lineno + 1));
+            return Err(format!("line {}: key outside a peer block", lineno + 1));
         };
         if !apply_peer_key(peer, key, value).map_err(|e| format!("line {}: {}", lineno + 1, e))? {
             cfg.warnings.push(format!(
@@ -5216,7 +5216,7 @@ fn apply_policy_key(
     match section {
         "prefix-list" => {
             let Some(list) = cfg.prefix_lists.last_mut() else {
-                return Err("key outside a [[prefix-list]] table".into());
+                return Err("key outside a prefix-list block".into());
             };
             match key {
                 "name" => list.name = value.to_string(),
@@ -5236,7 +5236,7 @@ fn apply_policy_key(
         }
         "as-path-list" => {
             let Some(list) = cfg.as_path_lists.last_mut() else {
-                return Err("key outside a [[as-path-list]] table".into());
+                return Err("key outside an as-path-list block".into());
             };
             match key {
                 "name" => list.name = value.to_string(),
@@ -5254,7 +5254,7 @@ fn apply_policy_key(
         }
         "community-list" => {
             let Some(list) = cfg.community_lists.last_mut() else {
-                return Err("key outside a [[community-list]] table".into());
+                return Err("key outside a community-list block".into());
             };
             match key {
                 "name" => list.name = value.to_string(),
@@ -5272,7 +5272,7 @@ fn apply_policy_key(
         }
         "route-map" => {
             let Some(map) = cfg.route_maps.last_mut() else {
-                return Err("key outside a [[route-map]] table".into());
+                return Err("key outside a route-map block".into());
             };
             match key {
                 "name" => map.name = value.to_string(),
@@ -5332,7 +5332,7 @@ fn apply_kernel_key(
         }
         _ => {
             return Err(format!(
-                "unknown [kernel] key '{key}' (typo protection; kernel export fails closed)"
+                "unknown kernel key '{key}' (typo protection; kernel export fails closed)"
             ))
         }
     }
@@ -5395,7 +5395,7 @@ fn apply_babel_key(
         },
         "babel.key" => {
             let Some(k) = cfg.babel_keys.last_mut() else {
-                return Err("key outside a [[babel.key]] table".into());
+                return Err("key outside a babel key block".into());
             };
             match key {
                 "secret" => k.secret = Some(value.to_string()),
@@ -5409,22 +5409,20 @@ fn apply_babel_key(
                 }
                 "interface" => {
                     if let Err(e) = glob_pattern_validate(value) {
-                        return Err(format!(
-                            "bad [[babel.key]] interface pattern '{value}': {e}"
-                        ));
+                        return Err(format!("bad babel key interface pattern '{value}': {e}"));
                     }
                     k.interface = Some(value.to_string());
                 }
                 _ => {
                     return Err(format!(
-                        "unknown [[babel.key]] key '{key}' (typo protection; Babel config fails closed)"
+                        "unknown babel key '{key}' (typo protection; Babel config fails closed)"
                     ))
                 }
             }
         }
         "babel.interface" => {
             let Some(iface) = cfg.babel_interfaces.last_mut() else {
-                return Err("key outside a [[babel.interface]] table".into());
+                return Err("key outside a babel interface block".into());
             };
             match key {
                 "name" => iface.name = Some(value.to_string()),
@@ -5507,7 +5505,7 @@ fn apply_babel_key(
                 }
                 _ => {
                     return Err(format!(
-                        "unknown [[babel.interface]] key '{key}' (typo protection; Babel config fails closed)"
+                        "unknown babel interface key '{key}' (typo protection; Babel config fails closed)"
                     ))
                 }
             }
@@ -5532,7 +5530,7 @@ fn apply_roa_key(
         return Ok(false);
     }
     let Some(roa) = cfg.roas.last_mut() else {
-        return Err("key outside a [[roa]] table".into());
+        return Err("key outside a roa block".into());
     };
     match key {
         "prefix" => {
@@ -5557,7 +5555,7 @@ fn apply_roa_key(
         }
         _ => {
             return Err(format!(
-                "unknown [[roa]] key '{key}' (typo protection; ROA config fails closed)"
+                "unknown roa key '{key}' (typo protection; ROA config fails closed)"
             ))
         }
     }
@@ -5579,7 +5577,7 @@ fn apply_roa_source_key(
         return Ok(false);
     }
     let Some(src) = cfg.roa_sources.last_mut() else {
-        return Err("key outside a [[bgp.roa_source]] table".into());
+        return Err("key outside a bgp.roa_source block".into());
     };
     match key {
         "path" | "file" => {
@@ -5642,7 +5640,7 @@ fn apply_roa_source_key(
         }
         _ => {
             return Err(format!(
-                "unknown [[bgp.roa_source]] key '{key}' (typo protection; ROA loader config fails closed)"
+                "unknown bgp.roa_source key '{key}' (typo protection; ROA loader config fails closed)"
             ));
         }
     }
@@ -5664,7 +5662,7 @@ fn apply_static_route_key(
         return Ok(false);
     }
     let Some(route) = cfg.static_routes.last_mut() else {
-        return Err("key outside a [[static.route]] table".into());
+        return Err("key outside a static route block".into());
     };
     match key {
         "prefix" => {
@@ -5702,11 +5700,9 @@ fn apply_static_route_key(
                     .map_err(|_| format!("bad static route tag '{value}' (u32)"))?,
             );
         }
-        _ => {
-            return Err(format!(
-                "unknown [[static.route]] key '{key}' (typo protection; static route config fails closed)"
-            ))
-        }
+        _ => return Err(format!(
+            "unknown static route key '{key}' (typo protection; static route config fails closed)"
+        )),
     }
     Ok(true)
 }
@@ -5725,7 +5721,7 @@ fn apply_filter_key(
         return Ok(false);
     }
     let Some(filter) = cfg.filters.last_mut() else {
-        return Err("key outside a [[filter]] table".into());
+        return Err("key outside a filter block".into());
     };
     match key {
         "name" => filter.name = Some(value.to_string()),
@@ -5737,7 +5733,7 @@ fn apply_filter_key(
         "description" | "desc" => filter.description = Some(value.to_string()),
         _ => {
             return Err(format!(
-                "unknown [[filter]] key '{key}' (typo protection; filter config fails closed)"
+                "unknown filter key '{key}' (typo protection; filter config fails closed)"
             ))
         }
     }
@@ -5761,7 +5757,7 @@ fn apply_filter_function_key(
         return Ok(false);
     }
     let Some(func) = cfg.filter_functions.last_mut() else {
-        return Err("key outside a [[filter_function]] table".into());
+        return Err("key outside a filter-function block".into());
     };
     match key {
         "name" => func.name = Some(value.to_string()),
@@ -5772,7 +5768,7 @@ fn apply_filter_function_key(
         "body" => func.body = Some(unescape_string(value)),
         _ => {
             return Err(format!(
-                "unknown [[filter_function]] key '{key}' (typo protection; filter function config fails closed)"
+                "unknown filter-function key '{key}' (typo protection; filter function config fails closed)"
             ))
         }
     }
@@ -5971,7 +5967,7 @@ fn apply_redistribute_key(
         return Ok(false);
     }
     let Some(spec) = cfg.redistributes.last_mut() else {
-        return Err("key outside a [[redistribute]] table".into());
+        return Err("key outside a redistribute block".into());
     };
     match key {
         "source" => {
@@ -6017,7 +6013,7 @@ fn apply_redistribute_key(
         }
         _ => {
             return Err(format!(
-                "unknown [[redistribute]] key '{key}' (typo protection; redistribution fails closed)"
+                "unknown redistribute key '{key}' (typo protection; redistribution fails closed)"
             ));
         }
     }
@@ -6037,7 +6033,7 @@ fn apply_aggregate_key(
         return Ok(false);
     }
     let Some(spec) = cfg.aggregates.last_mut() else {
-        return Err("key outside an [[aggregate]] table".into());
+        return Err("key outside an aggregate block".into());
     };
     match key {
         "prefix" => {
@@ -6055,7 +6051,7 @@ fn apply_aggregate_key(
         }
         _ => {
             return Err(format!(
-                "unknown [[aggregate]] key '{key}' (typo protection; aggregation fails closed)"
+                "unknown aggregate key '{key}' (typo protection; aggregation fails closed)"
             ));
         }
     }
@@ -6077,26 +6073,26 @@ fn apply_network_route_map_key(
         return Ok(false);
     }
     let Some(spec) = cfg.network_route_maps.last_mut() else {
-        return Err("key outside an [[bgp.network_route_map]] table".into());
+        return Err("key outside a bgp.network_route_map block".into());
     };
     match key {
         "prefix" => {
             let v = unquote_toml_value(value);
-            let p: lr_core::addr::Prefix = v.parse().map_err(|_| {
-                format!("bad [[bgp.network_route_map]] prefix '{v}' (expected CIDR)")
-            })?;
+            let p: lr_core::addr::Prefix = v
+                .parse()
+                .map_err(|_| format!("bad bgp.network_route_map prefix '{v}' (expected CIDR)"))?;
             spec.prefix = Some(p.to_string());
         }
         "route_map" => {
             let v = unquote_toml_value(value);
             if v.is_empty() {
-                return Err("[[bgp.network_route_map]] route_map is empty".to_string());
+                return Err("bgp.network_route_map route_map is empty".to_string());
             }
             spec.route_map = Some(v.to_string());
         }
         _ => {
             return Err(format!(
-                "unknown [[bgp.network_route_map]] key '{key}' (typo protection; the route-map qualifier fails closed)"
+                "unknown bgp.network_route_map key '{key}' (typo protection; the route-map qualifier fails closed)"
             ));
         }
     }
@@ -6120,7 +6116,7 @@ fn apply_rpki_key(
     match key {
         "cache" => {
             if value.is_empty() {
-                return Err("[bgp.rpki] cache must be \"host:port\"".to_string());
+                return Err("bgp.rpki cache must be \"host:port\"".to_string());
             }
             cfg.rpki.cache = Some(value.to_string());
         }
@@ -6146,7 +6142,7 @@ fn apply_rpki_key(
         }
         _ => {
             return Err(format!(
-                "unknown [bgp.rpki] key '{key}' (typo protection; rpki config fails closed)"
+                "unknown bgp.rpki key '{key}' (typo protection; rpki config fails closed)"
             ));
         }
     }
@@ -6324,13 +6320,13 @@ fn apply_ospf_key(
             }
             _ => {
                 return Err(format!(
-                    "unknown [ospf] key '{key}' (typo protection; OSPF config fails closed)"
+                    "unknown ospf key '{key}' (typo protection; OSPF config fails closed)"
                 ))
             }
         },
         "ospf.area" => {
             let Some(area) = cfg.ospf_areas.last_mut() else {
-                return Err("key outside a [[ospf.area]] table".into());
+                return Err("key outside an ospf area block".into());
             };
             match key {
                 "id" => {
@@ -6400,13 +6396,13 @@ fn apply_ospf_key(
             }
             _ => {
                 return Err(format!(
-                    "unknown [ospf.auth] key '{key}' (typo protection; OSPF config fails closed)"
+                    "unknown ospf_auth key '{key}' (typo protection; OSPF config fails closed)"
                 ));
             }
         },
         "ospf.interface" => {
             let Some(iface) = cfg.ospf_interfaces.last_mut() else {
-                return Err("key outside a [[ospf.interface]] table".into());
+                return Err("key outside an ospf interface block".into());
             };
             match key {
                 "name" => iface.name = Some(value.to_string()),
@@ -6500,14 +6496,14 @@ fn apply_ospf_key(
                 }
                 _ => {
                     return Err(format!(
-                        "unknown [[ospf.interface]] key '{key}' (typo protection; OSPF config fails closed)"
+                        "unknown ospf interface key '{key}' (typo protection; OSPF config fails closed)"
                     ))
                 }
             }
         }
         "ospf.mapping_server" => {
             let Some(ms) = cfg.ospf_mapping_servers.last_mut() else {
-                return Err("key outside a [[ospf.mapping_server]] table".into());
+                return Err("key outside an ospf mapping-server block".into());
             };
             match key {
                 "prefix" => ms.prefix = Some(value.to_string()),
@@ -6524,14 +6520,14 @@ fn apply_ospf_key(
                 "no_php" => ms.no_php = Some(parse_bool_key("ospf.mapping_server.no_php", value)?),
                 _ => {
                     return Err(format!(
-                        "unknown [[ospf.mapping_server]] key '{key}' (typo protection; OSPF config fails closed)"
+                        "unknown ospf mapping-server key '{key}' (typo protection; OSPF config fails closed)"
                     ))
                 }
             }
         }
         "ospf.prefix_sid" => {
             let Some(sid) = cfg.ospf_prefix_sids.last_mut() else {
-                return Err("key outside a [[ospf.prefix_sid]] table".into());
+                return Err("key outside an ospf prefix-sid block".into());
             };
             match key {
                 "prefix" => sid.prefix = Some(value.to_string()),
@@ -6546,14 +6542,14 @@ fn apply_ospf_key(
                 "no_php" => sid.no_php = Some(parse_bool_key("ospf.prefix_sid.no_php", value)?),
                 _ => {
                     return Err(format!(
-                        "unknown [[ospf.prefix_sid]] key '{key}' (typo protection; OSPF config fails closed)"
+                        "unknown ospf prefix-sid key '{key}' (typo protection; OSPF config fails closed)"
                     ))
                 }
             }
         }
         "ospf.srv6_locator" => {
             let Some(loc) = cfg.ospf_srv6_locators.last_mut() else {
-                return Err("key outside a [[ospf.srv6_locator]] table".into());
+                return Err("key outside an ospf srv6-locator block".into());
             };
             match key {
                 "prefix" => loc.prefix = Some(value.to_string()),
@@ -6610,7 +6606,7 @@ fn apply_ospf_key(
                 }
                 _ => {
                     return Err(format!(
-                        "unknown [[ospf.srv6_locator]] key '{key}' (typo protection; OSPF config fails closed)"
+                        "unknown ospf srv6-locator key '{key}' (typo protection; OSPF config fails closed)"
                     ))
                 }
             }
@@ -6826,33 +6822,29 @@ fn apply_ldp_key(
         },
         "ldp.interface" => {
             let Some(iface) = cfg.ldp_interfaces.last_mut() else {
-                return Err("key outside a [[ldp.interface]] table".into());
+                return Err("key outside an ldp interface block".into());
             };
             match key {
                 "name" => iface.name = Some(value.to_string()),
-                _ => {
-                    return Err(format!(
-                        "unknown [[ldp.interface]] key '{key}' (typo protection; LDP config fails closed)"
-                    ))
-                }
+                _ => return Err(format!(
+                    "unknown ldp interface key '{key}' (typo protection; LDP config fails closed)"
+                )),
             }
         }
         "ldp.targeted" => {
             let Some(peer) = cfg.ldp_targeted.last_mut() else {
-                return Err("key outside a [[ldp.targeted]] table".into());
+                return Err("key outside an ldp targeted block".into());
             };
             match key {
                 "address" => peer.address = Some(normalize_addr_value(value)),
-                _ => {
-                    return Err(format!(
-                        "unknown [[ldp.targeted]] key '{key}' (typo protection; LDP config fails closed)"
-                    ))
-                }
+                _ => return Err(format!(
+                    "unknown ldp targeted key '{key}' (typo protection; LDP config fails closed)"
+                )),
             }
         }
         "ldp.bind" => {
             let Some(bind) = cfg.ldp_binds.last_mut() else {
-                return Err("key outside a [[ldp.bind]] table".into());
+                return Err("key outside an ldp bind block".into());
             };
             match key {
                 "prefix" => bind.prefix = Some(value.to_string()),
@@ -6861,8 +6853,8 @@ fn apply_ldp_key(
                 }
                 _ => {
                     return Err(format!(
-                    "unknown [[ldp.bind]] key '{key}' (typo protection; LDP config fails closed)"
-                ))
+                        "unknown ldp bind key '{key}' (typo protection; LDP config fails closed)"
+                    ))
                 }
             }
         }

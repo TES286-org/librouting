@@ -1567,7 +1567,7 @@ fn absorb_babel_line(proto: &mut BabelProtoCapture, line: &str) {
             // Protocol-level keys/other statements: keep visible.
             t if !t.is_empty() && !is_brace_noise(trimmed) => {
                 proto.iface_notes.push(format!(
-                    "protocol-level babel statement `{t}` — lr carries it per [[babel.interface]]"
+                    "protocol-level babel statement `{t}` — lr carries it per babel interface block"
                 ));
             }
             _ => {}
@@ -2593,7 +2593,7 @@ fn translate_frr(text: &str) -> ConfigOut {
                     && tokens[3] == "area" =>
             {
                 out.unmapped_global.push(format!(
-                    "ospfv3 network {} area {} — lr keys [[ospf.interface]] by interface name; map the matching interface manually",
+                    "ospfv3 network {} area {} — lr keys its ospf interface blocks by interface name; map the matching interface manually",
                     tokens[2], tokens[4]
                 ));
             }
@@ -2632,7 +2632,7 @@ fn translate_frr(text: &str) -> ConfigOut {
             // a hint instead of silently dropping.
             "network" if tokens.len() >= 4 && tokens[2] == "area" && in_router_ospf => {
                 out.unmapped_global.push(format!(
-                    "network {} area {} — lr keys [[ospf.interface]] by interface name; map the matching interface manually",
+                    "network {} area {} — lr keys its ospf interface blocks by interface name; map the matching interface manually",
                     tokens[1], tokens[3]
                 ));
             }
@@ -2783,7 +2783,7 @@ fn translate_frr(text: &str) -> ConfigOut {
                         "route-map" => {
                             if let Some(name) = tokens.get(i + 1) {
                                 out.unmapped_global.push(format!(
-                                    "aggregate-address {prefix} route-map {name} — lr's [[aggregate]] has no per-aggregate attribute hook; route-map dropped"
+                                    "aggregate-address {prefix} route-map {name} — lr's aggregate block has no per-aggregate attribute hook; route-map dropped"
                                 ));
                                 i += 2;
                             } else {
@@ -3434,7 +3434,7 @@ fn apply_frr_ospf_area(tokens: &[&str], out: &mut ConfigOut) {
         }
         "export-list" | "import-list" | "filter-list" => {
             notes.push(format!(
-                "area {id} {kind_or_sub} … — lr has no area-list knob (use [[filter]] instead)"
+                "area {id} {kind_or_sub} … — lr has no area-list knob (use a filter block instead)"
             ));
         }
         "" => {
@@ -3976,7 +3976,7 @@ fn resolve_redistribute_route_maps(out: &mut ConfigOut) {
         }
         if !reasons.is_empty() {
             out.unmapped_global.push(format!(
-                "{line} — route-map {rm_name} cannot be translated to [[redistribute]] \
+                "{line} — route-map {rm_name} cannot be translated to the redistribute \
                  allow list ({}); route-map dropped",
                 reasons.join(", ")
             ));

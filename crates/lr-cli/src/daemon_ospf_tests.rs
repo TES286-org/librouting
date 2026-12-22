@@ -583,7 +583,7 @@ bogus_key = 1
     let mut cfg = DaemonConfig::with_defaults();
     let err = parse_toml_subset(toml, &mut cfg).unwrap_err();
     assert!(
-        err.contains("unknown [ospf.auth] key 'bogus_key'"),
+        err.contains("unknown ospf_auth key 'bogus_key'"),
         "unknown key rejected (typo protection), got: {err}"
     );
 }

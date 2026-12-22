@@ -3257,7 +3257,7 @@ mod babel_reload_tests {
         assert!(
             lines
                 .iter()
-                .any(|l| l.contains("[babel] port change requires a restart")),
+                .any(|l| l.contains("babel port change requires a restart")),
             "the port line is reported: {lines:?}"
         );
         assert!(

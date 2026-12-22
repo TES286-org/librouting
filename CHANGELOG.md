@@ -17,6 +17,25 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the remaining validation errors name the DSL's blocks, not
+the TOML dialect's tables (issue #101)
+
+The first pass over the finalize-path messages left roughly half the
+surface spelling `[[table]]` headers — the notation of a dialect that
+no longer loads. A DSL operator chasing "bad [[ospf.prefix_sid]] sid
+falls outside the SRGB range" found a spelling their own config cannot
+write. Every frontend-facing message now names the block the way the
+`.lr` DSL spells it ("ospf prefix-sid", "babel interface", "ldp bind",
+"bgp.rpki", "redistribute block", "ospf_auth"), covering the
+redistribute, network-route-map, ROA, RPKI, kernel, Babel, OSPF
+(auth, SR, interfaces), LDP and peer-section validation and
+unknown-key errors, the per-section "key outside a … table" guards,
+the OSPF/Babel/LDP startup validation lines, the LDP reload log line,
+the translator's UNMAPPED notes and the CLI usage text. The messages
+that only fire inside the one-way `config to-dsl` converter keep the
+table notation — that reader's input is a table. The corpus goldens
+and the pinned tests follow the new wording.
+
 ### Fixed — a mechanical peer edit no longer re-requests every peer's
 full Adj-RIB-In (issue #101)
 
