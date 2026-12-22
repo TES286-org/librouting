@@ -27,8 +27,13 @@
 //!
 //! Runtime evaluation errors (type mismatches, unknown functions,
 //! runaway recursion, ...) abort the filter and surface as
-//! `LR_FILTER_FALLTHROUGH` — identical to the daemon's behaviour;
-//! configuration mistakes are caught by `lr_filter_compile` instead.
+//! `LR_FILTER_REJECT` with the error text as the reason payload — the
+//! daemon takes the same fail-closed verdict, and a broken filter never
+//! reports accept. A body that ends without a terminal statement
+//! reports `LR_FILTER_FALLTHROUGH` verbatim: the library does not grade
+//! it, the embedder does (the daemon rejects — BIRD's implicit
+//! verdict). Configuration mistakes are caught by `lr_filter_compile`
+//! instead.
 //!
 //! # Safety
 //!
