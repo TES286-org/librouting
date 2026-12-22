@@ -113,6 +113,30 @@ impl Protocol {
             Self::Other(_) => "unknown",
         }
     }
+
+    /// True when `name` selects this protocol in the `show route
+    /// protocol <name>` filter: either the BIRD-style spelling
+    /// ([`Protocol::bird_name`]) or the daemon's own spelling — the
+    /// `proto=` value the `routes` line prints (`Bgp`, `Ospfv2`, …).
+    /// An operator who just read `proto=Bgp` off a `routes` dump can
+    /// paste that token into the selector and get an answer instead
+    /// of a silently empty view. `Other` routes answer the BIRD
+    /// spelling only (`unknown`); their `Debug` form carries the
+    /// protocol number and is not a stable selector.
+    pub fn matches_selector(self, name: &str) -> bool {
+        if self.bird_name() == name {
+            return true;
+        }
+        matches!(
+            (self, name),
+            (Self::Bgp, "Bgp")
+                | (Self::Ospfv2, "Ospfv2")
+                | (Self::Ospfv3, "Ospfv3")
+                | (Self::Babel, "Babel")
+                | (Self::Static, "Static")
+                | (Self::Connected, "Connected")
+        )
+    }
 }
 
 /// Admin preference (lower wins). Combines admin distance (left) and
@@ -185,5 +209,49 @@ impl Route {
             && self.attributes == other.attributes
             && self.path_id == other.path_id
             && self.tag == other.tag
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The selector accepts the BIRD spelling and the daemon's own
+    /// `proto=` spelling for every protocol the daemon can print, and
+    /// nothing else: `BGP` is not a case-folded match (neither surface
+    /// prints it), and `Other` routes answer the BIRD spelling only.
+    #[test]
+    fn protocol_selector_accepts_both_spelled_surfaces() {
+        let table = [
+            (Protocol::Bgp, "bgp", "Bgp"),
+            (Protocol::Ospfv2, "ospf", "Ospfv2"),
+            (Protocol::Ospfv3, "ospf3", "Ospfv3"),
+            (Protocol::Babel, "babel", "Babel"),
+            (Protocol::Static, "static", "Static"),
+            (Protocol::Connected, "direct", "Connected"),
+        ];
+        for (proto, bird, daemon) in table {
+            assert!(proto.matches_selector(bird), "{proto:?} / {bird}");
+            assert!(proto.matches_selector(daemon), "{proto:?} / {daemon}");
+            let upper = bird.to_uppercase();
+            assert!(!proto.matches_selector(&upper), "{proto:?} / {upper}");
+            // Every other protocol's spelling — either surface — must
+            // not select this protocol's routes.
+            for (other, other_bird, other_daemon) in table {
+                if other == proto {
+                    continue;
+                }
+                assert!(
+                    !proto.matches_selector(other_bird),
+                    "{proto:?} must not match {other:?}'s BIRD spelling"
+                );
+                assert!(
+                    !proto.matches_selector(other_daemon),
+                    "{proto:?} must not match {other:?}'s daemon spelling"
+                );
+            }
+        }
+        assert!(Protocol::Other(3).matches_selector("unknown"));
+        assert!(!Protocol::Other(3).matches_selector("Other(3)"));
     }
 }

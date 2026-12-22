@@ -33,7 +33,7 @@ pub struct SafetyConfig {
     /// router's own address (RFC 4271 §6.7).
     pub reject_invalid_next_hop: bool,
     /// Reject routes whose AS_PATH is empty when received from an eBGP peer
-    /// (the peer should have prepended its AS).
+    /// (the peer should have prepended its AS). Default: `false`.
     pub reject_empty_as_path_ebgp: bool,
     /// Reject routes whose ORIGIN attribute is missing or invalid.
     pub reject_invalid_origin: bool,
@@ -50,7 +50,9 @@ pub struct SafetyConfig {
     pub reject_martian_prefix: bool,
     /// Reject routes whose LOCAL_PREF exceeds `max_local_pref` (default
     /// 4294967295 — the wire maximum). Useful to prevent DoS via
-    /// enormous LOCAL_PREF.
+    /// enormous LOCAL_PREF. Default: `false` (the default ceiling is
+    /// the wire maximum, so the check bites only once an operator
+    /// lowers `max_local_pref`).
     pub reject_oversized_local_pref: bool,
     pub max_local_pref: u32,
     /// ASNs exempt from the AS_PATH loop checks (`reject_as_loop` and
@@ -60,10 +62,11 @@ pub struct SafetyConfig {
     /// confederation merge. Default: empty.
     pub as_loop_exceptions: Vec<Asn>,
     /// Prefixes that bypass the martian check. A route is exempt when
-    /// its prefix is exactly contained in any entry — so listing
-    /// `169.254.0.0/16` admits that prefix without admitting
-    /// `169.254.1.0/24`. Use this instead of disabling the whole
-    /// martian check. Default: empty.
+    /// its prefix is equal to or a subnet of any entry — so listing
+    /// `169.254.0.0/16` admits `169.254.1.0/24` too (the same
+    /// containment [`SafetyNet::is_martian_exempt`] applies; narrow
+    /// the entry to narrow the exemption). Use this instead of
+    /// disabling the whole martian check. Default: empty.
     pub martian_exceptions: Vec<lr_core::addr::Prefix>,
     /// Per-AFI martian toggle. When `reject_martian_prefix` is `true`,
     /// `reject_martian_v4` controls the IPv4 martian list and

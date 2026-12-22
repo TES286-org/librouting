@@ -17,6 +17,70 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — a value flag ending the command line names its missing
+value (issue #101)
+
+Every value-taking `lr-daemon` flag parses behind a
+`--flag if i + 1 < args.len()` guard. A flag that ends the command
+line matched no arm and fell through to `unknown arg`, sending the
+operator hunting a flag-name typo when the flag was spelled right and
+its value was simply absent. Three flags (`--config`,
+`--config-dialect`, `--protocol`) already answered with a richer
+"needs a value" diagnostic; the remaining ~90 spellings (six arms
+carry a short alias next to the long one) now do too, through one
+list-driven path. A unit test re-derives the flag list from the parse's
+guarded arms so the two cannot drift.
+
+### Fixed — `allowas-in N` admits the excessive-loop gate up to N
+(issue #101)
+
+The per-peer local-AS tolerance matched the strict `AsLoop` violation
+only. Running an allowas-in deployment the documented way — safety
+`reject_as_loop` off, the count gate (`max_as_path_loops`, default 3)
+still armed — a path carrying the local AS four times was rejected by
+`ExcessiveAsLoop` even with `allow_local_as = 5` on the peer. FRR's
+`neighbor X allowas-in N` admits up to N occurrences whichever loop
+knob would have fired; the tolerance now covers both loop-family
+violations with the same count ceiling, and the excessive variant's
+own exception-adjusted count is used so `as_loop_exceptions` stay
+honoured. PARITY.md names the gate interaction.
+
+### Fixed — equal-deadline timers fire in id order (issue #101)
+
+`TimerQueue`'s entry ordering compared `fire_at` only while its
+`PartialEq` also compared the id, so two entries with the same
+deadline compared `Equal` without being `==` — a `core::cmp` contract
+violation whose observable half was the heap: same-deadline firing
+order was unspecified (a three-timer arm fired 9, 4, 6 in the red
+run). The comparator now tie-breaks on the timer id, so the
+earlier-armed timer fires first. `ReadBuf::advance` asserted
+`self.pos + n <= len`; the addition wraps before the comparison in a
+release build without overflow checks, so the comparison now goes
+through `checked_add` (every current caller is bounded; the assert
+stays honest).
+
+### Fixed and documentation — the operator surface names its own
+spellings (issue #101)
+
+Four small gaps where a surface contradicted itself. A typo'd boolean
+in `[[ospf.prefix_sid]]`, `[[ospf.mapping_server]]` or
+`[[ospf.srv6_locator]]` answered `bad srv6.sid.node …` — a key path
+that exists in no documented schema; the labels now name the table the
+key sits in. `show route protocol <name>` matched the BIRD names only
+while the `routes` line prints the daemon's own spelling
+(`proto=Bgp`), so piping the token just read into the selector
+returned a silently empty view; `Protocol::matches_selector` accepts
+both spellings (case exact — `BGP` matches nothing, the posture FRR's
+`show ip route <kind>` takes). `docs/api/policy.md` claimed every
+safety check defaults to on; two are off (`reject_empty_as_path_ebgp`,
+`reject_oversized_local_pref`) and the page plus the field docs now
+say so, along with the `martian_exceptions` containment the field doc
+misstated. A library or FFI caller constructing
+`SetAction::AddCommunity` with a 4-byte ASN got a silent no-op; the
+drop now logs a `tracing::warn!` naming the value and the large
+community that carries it (the daemon's route-map parser already
+rejects the spelling at parse time).
+
 ### Fixed — the FFI design doc matches the shipped header; the header
 defines `LR_ABI_VERSION` (issue #101)
 

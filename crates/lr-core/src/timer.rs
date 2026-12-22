@@ -37,8 +37,17 @@ impl PartialOrd for Entry {
 impl Ord for Entry {
     fn cmp(&self, other: &Self) -> Ordering {
         // BinaryHeap is a max-heap; we want the earliest fire_at first, so
-        // reverse the ordering.
-        other.fire_at.cmp(&self.fire_at)
+        // reverse the ordering. The id tie-break makes the order total
+        // where two timers share a deadline: `Ord` and `PartialEq` then
+        // agree on what "equal" means (the core::cmp contract requires
+        // it), and same-deadline firing order is deterministic — the
+        // smaller id (the earlier-armed timer) fires first. Without the
+        // tie-break the heap's order among equal deadlines was
+        // unspecified and `eq`/`cmp` contradicted each other.
+        other
+            .fire_at
+            .cmp(&self.fire_at)
+            .then_with(|| other.id.0.cmp(&self.id.0))
     }
 }
 
@@ -157,5 +166,34 @@ mod tests {
         q.cancel(a);
         assert_eq!(q.len(), 1);
         assert_eq!(q.tick(Instant(100)), vec![b]);
+    }
+}
+
+#[cfg(test)]
+mod ord_tests {
+    use super::*;
+
+    /// Two timers sharing a deadline fire in id order, every time the
+    /// queue is built: the old comparator ignored the id, so `Ord`
+    /// said Equal while `PartialEq` said unequal (a core::cmp contract
+    /// violation) and the heap picked either one first.
+    #[test]
+    fn equal_deadline_timers_fire_in_id_order() {
+        for _ in 0..64 {
+            let mut q = TimerQueue::new();
+            q.arm(Instant(0), TimerId(9), TimerSpec::once(100));
+            q.arm(Instant(0), TimerId(4), TimerSpec::once(100));
+            q.arm(Instant(0), TimerId(6), TimerSpec::once(100));
+            assert_eq!(
+                q.tick(Instant(100)),
+                vec![TimerId(4), TimerId(6), TimerId(9)],
+                "same-deadline order must be deterministic"
+            );
+        }
+        // The earliest deadline still wins outright, whatever the ids.
+        let mut q = TimerQueue::new();
+        q.arm(Instant(0), TimerId(1), TimerSpec::once(200));
+        q.arm(Instant(0), TimerId(9), TimerSpec::once(50));
+        assert_eq!(q.tick(Instant(200)), vec![TimerId(9), TimerId(1)]);
     }
 }

@@ -124,6 +124,11 @@ All three express the same pair of alternatives:
 - `N` admits up to N occurrences: any `u32` in lr, 1 to 10 in FRR, any
   number in BIRD. `"any"`, `allowas-any` and BIRD's argument-less form
   disable the check entirely.
+- lr's tolerance relaxes both of its own loop gates — the strict
+  any-occurrence check (`safety.reject_as_loop`) and the count check
+  (`safety.reject_excessive_as_loop` past `max_as_path_loops`) — so a
+  peer with `allow_local_as = N` admits up to N occurrences whichever
+  gate would have fired.
 - Not modelled: FRR's `allowas-in origin`, which accepts only routes
   originated with the local AS — a different predicate from occurrence
   counting.

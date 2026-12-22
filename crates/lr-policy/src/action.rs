@@ -120,12 +120,24 @@ pub fn apply_set_checked(action: &SetAction, route: &mut Route) -> Result<(), Ap
         SetAction::SetNextHop(ip) => route.next_hop = Some(*ip),
         SetAction::PrependAs(asn) => crate::bgp::prepend_as(route, *asn),
         SetAction::AddCommunity(asn, local) => {
-            // RFC 1997 communities carry a 2-byte AS number; larger ASNs
-            // cannot be encoded and are silently dropped.
+            // RFC 1997 communities carry a 2-byte AS number; a larger
+            // ASN cannot be encoded. The daemon's route-map parser
+            // rejects the value at parse time, so this arm only fires
+            // for an embedder constructing the action directly — and
+            // the drop is logged rather than silent, because a
+            // programmatic typo deserves the same visibility a config
+            // typo gets.
             if asn.0 <= u16::MAX as u32 {
                 crate::bgp::add_community(
                     route,
                     lr_bgp::path::communities::Community::new(asn.0 as u16, *local),
+                );
+            } else {
+                tracing::warn!(
+                    "set community {}:{} dropped - RFC 1997 communities carry \
+                     a 2-byte AS number (use a large community for a 4-byte ASN)",
+                    asn.0,
+                    local
                 );
             }
         }
@@ -220,6 +232,33 @@ mod tests {
         let mut r = empty_route();
         apply_set_checked(&SetAction::SetMetric(31337), &mut r).unwrap();
         assert_eq!(r.preference.metric, 31337);
+    }
+
+    /// A 4-byte ASN cannot ride an RFC 1997 community: the action is
+    /// a no-op on the route (and logs a warning naming the dropped
+    /// value — the daemon's route-map parser rejects the spelling at
+    /// parse time, so the log is the embedder's only signal).
+    #[test]
+    fn add_community_with_4byte_asn_is_a_logged_noop() {
+        let mut r = empty_route();
+        apply_set_checked(
+            &SetAction::AddCommunity(lr_core::addr::Asn(70000), 1),
+            &mut r,
+        )
+        .unwrap();
+        let attrs: lr_bgp::path::PathAttributes = r.attributes.clone().into();
+        assert!(
+            attrs.communities().is_empty(),
+            "an out-of-range community must not reach the route"
+        );
+        // A 2-byte ASN still lands.
+        apply_set_checked(
+            &SetAction::AddCommunity(lr_core::addr::Asn(64512), 1),
+            &mut r,
+        )
+        .unwrap();
+        let attrs: lr_bgp::path::PathAttributes = r.attributes.clone().into();
+        assert_eq!(attrs.communities().len(), 1);
     }
 
     #[test]

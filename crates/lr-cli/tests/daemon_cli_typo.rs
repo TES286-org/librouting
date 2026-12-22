@@ -120,13 +120,28 @@ fn cli_zero_router_id_fails() {
 /// A value-taking flag as the last argument is a *missing value*, not
 /// an unknown flag: the parse names the flag and the missing value
 /// instead of the old "unknown arg: --config", which sent the
-/// operator looking for a flag-name typo.
+/// operator looking for a flag-name typo. The three flags with a
+/// value vocabulary keep their richer message; one representative
+/// from every other flag family rides the generic list-driven path
+/// (the unit suite pins the list against the parse's guarded arms).
 #[test]
 fn cli_value_flag_as_last_argument_needs_a_value() {
     for (flag, needle) in [
         ("--config", "--config needs a value"),
         ("--config-dialect", "--config-dialect needs a value"),
         ("--protocol", "--protocol needs a value"),
+        ("--local-as", "--local-as needs a value"),
+        ("--peer", "--peer needs a value"),
+        ("--network", "--network needs a value"),
+        ("--hold-time", "--hold-time needs a value"),
+        ("--md5-key", "--md5-key needs a value"),
+        ("--metrics-addr", "--metrics-addr needs a value"),
+        ("--ospf-interface", "--ospf-interface needs a value"),
+        ("--babel-port", "--babel-port needs a value"),
+        ("--ldp-bind", "--ldp-bind needs a value"),
+        ("--rpki-cache", "--rpki-cache needs a value"),
+        ("--tcp-ao-key", "--tcp-ao-key needs a value"),
+        ("--user", "--user needs a value"),
     ] {
         let (code, out) = run(&[flag]);
         assert_eq!(code, 2, "{flag}: {out}");

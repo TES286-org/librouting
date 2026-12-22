@@ -286,10 +286,12 @@ stable for scripts and the `json` output is an array of objects
 
 `show route` prints the best path per prefix. `all` adds the full
 ranked path set and marks the winner with `best=true`; a bare prefix
-selects that exact prefix, and `protocol <name>` filters on the
-BIRD protocol spelling (`bgp`, `ospf`, `ospf3`, `babel`, `static`,
-`direct`). `show route count` is the same view as `show routes
-count`.
+selects that exact prefix, and `protocol <name>` accepts both
+spellings the daemon itself prints: the BIRD protocol name (`bgp`,
+`ospf`, `ospf3`, `babel`, `static`, `direct`) and the `proto=` value
+the `routes` line carries (`Bgp`, `Ospfv2`, …) — a token read off a
+`routes` dump can be pasted straight into the selector. `show route
+count` is the same view as `show routes count`.
 
 `show protocols` lists every configured BGP session (with its peer
 label) plus one line per running OSPF or Babel engine. The optional
