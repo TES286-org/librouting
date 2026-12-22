@@ -5700,9 +5700,11 @@ fn apply_static_route_key(
                     .map_err(|_| format!("bad static route tag '{value}' (u32)"))?,
             );
         }
-        _ => return Err(format!(
+        _ => {
+            return Err(format!(
             "unknown static route key '{key}' (typo protection; static route config fails closed)"
-        )),
+        ))
+        }
     }
     Ok(true)
 }
@@ -6826,9 +6828,11 @@ fn apply_ldp_key(
             };
             match key {
                 "name" => iface.name = Some(value.to_string()),
-                _ => return Err(format!(
+                _ => {
+                    return Err(format!(
                     "unknown ldp interface key '{key}' (typo protection; LDP config fails closed)"
-                )),
+                ))
+                }
             }
         }
         "ldp.targeted" => {
@@ -6837,9 +6841,11 @@ fn apply_ldp_key(
             };
             match key {
                 "address" => peer.address = Some(normalize_addr_value(value)),
-                _ => return Err(format!(
+                _ => {
+                    return Err(format!(
                     "unknown ldp targeted key '{key}' (typo protection; LDP config fails closed)"
-                )),
+                ))
+                }
             }
         }
         "ldp.bind" => {
