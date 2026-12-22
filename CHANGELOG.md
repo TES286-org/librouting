@@ -17,6 +17,29 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — an attribute-list framing error withdraws the routes
+instead of resetting the session (issue #101)
+
+RFC 7606 §4 assigns treat-as-withdraw to the two framing errors inside
+a path-attribute list: the last attribute's declared length overruns
+the Total Attribute Length, or fewer than three (four with the
+Extended Length bit) octets remain for an attribute header. The codec
+answered both with an Attribute Length Error NOTIFICATION, so a single
+defective UPDATE tore the session down — the neighbour-oscillation
+surface RFC 7606 was written to close. The Total Attribute Length
+still locates the NLRI, so the codec now salvages the message (the
+Withdrawn Routes section, the attributes parsed before the defect and
+the NLRI located through the declared lengths), surfaces it as
+`BgpError::TreatAsWithdraw { update, reason, consumed }`, and
+`BgpPeer::feed_bytes` withdraws every route the message advertises
+while the session stays up and the message after the defective frame
+still parses. The §3j/§5.2 gate keeps the session reset when the
+message locates no reachable NLRI at all, and an MP_REACH_NLRI value
+defect behind the salvage still resets (§7.11, the strongest action
+wins, §3h). Alongside: the Total Attribute Length overrun of
+RFC 4271 §6.3 — a message-level framing break, unchanged by RFC 7606
+§3b — answers Malformed Attribute List, not Attribute Length Error.
+
 ### Fixed — the filter peephole keeps an `AssignVar` join point honest
 (issue #101)
 

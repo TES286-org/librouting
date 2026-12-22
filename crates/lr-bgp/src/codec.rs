@@ -131,7 +131,7 @@ impl BgpCodec {
         // Append incoming bytes to the carryover, then attempt decode.
         self.carryover.extend_from_slice(buf);
         let rx_v4 = self.rx_add_path(NlriFamily::IPV4_UNICAST);
-        match try_decode_frame(&self.carryover, rx_v4, self.max_len())? {
+        match self.frame_result(try_decode_frame(&self.carryover, rx_v4, self.max_len()))? {
             Some((n, msg)) => {
                 // Drain the consumed prefix.
                 self.carryover.drain(0..n);
@@ -151,12 +151,40 @@ impl BgpCodec {
         let all = src.remaining();
         src.advance(all);
         let rx_v4 = self.rx_add_path(NlriFamily::IPV4_UNICAST);
-        match try_decode_frame(&self.carryover, rx_v4, self.max_len())? {
+        match self.frame_result(try_decode_frame(&self.carryover, rx_v4, self.max_len()))? {
             Some((n, msg)) => {
                 self.carryover.drain(0..n);
                 Ok(Some(msg))
             }
             None => Ok(None),
+        }
+    }
+
+    /// Post-process one `try_decode_frame` result: a salvaged UPDATE
+    /// (RFC 7606 §4) consumed its frame, so the carryover must drop it
+    /// before the error escapes — the caller keeps pulling frames off
+    /// the same stream after acting on the salvage, and a defective
+    /// frame left in the buffer would fail every later decode. Every
+    /// other error keeps the frame in place: those errors are fatal
+    /// for the session and the carryover dies with it.
+    fn frame_result(
+        &mut self,
+        result: Result<Option<(usize, BgpMessage)>, BgpError>,
+    ) -> Result<Option<(usize, BgpMessage)>, BgpError> {
+        match result {
+            Err(BgpError::TreatAsWithdraw {
+                update,
+                reason,
+                consumed,
+            }) => {
+                self.carryover.drain(0..consumed);
+                Err(BgpError::TreatAsWithdraw {
+                    update,
+                    reason,
+                    consumed,
+                })
+            }
+            other => other,
         }
     }
 
@@ -282,8 +310,9 @@ impl Decoder<BgpMessage> for BgpCodec {
         let all = src.remaining();
         src.advance(all);
         let rx_v4 = self.rx_add_path(NlriFamily::IPV4_UNICAST);
-        let result =
-            try_decode_frame(&self.carryover, rx_v4, self.max_len()).map_err(|e| match e {
+        let result = self
+            .frame_result(try_decode_frame(&self.carryover, rx_v4, self.max_len()))
+            .map_err(|e| match e {
                 BgpError::Notification(n) => {
                     lr_core::error::ParseError::invalid(BgpHeader::LEN, "bgp.body.notification")
                         .with_detail(format!("code={} sub={}", n.error_code, n.error_subcode))
@@ -291,6 +320,15 @@ impl Decoder<BgpMessage> for BgpCodec {
                 BgpError::Truncated => lr_core::error::ParseError::truncated("bgp.body"),
                 BgpError::Codec(s) => {
                     lr_core::error::ParseError::invalid(BgpHeader::LEN, "bgp.body").with_detail(s)
+                }
+                // The generic trait path has no per-route verdict to
+                // carry: a salvaged UPDATE (RFC 7606 §4) surfaces as
+                // an invalid frame, the same flattening the
+                // NOTIFICATION arm applies. The FSM path
+                // (`decode_bgp`) receives the salvage payload.
+                BgpError::TreatAsWithdraw { reason, .. } => {
+                    lr_core::error::ParseError::invalid(BgpHeader::LEN, "bgp.body")
+                        .with_detail(reason)
                 }
             })?;
         match result {
@@ -313,7 +351,21 @@ fn decode_body(kind: u8, body: &[u8], rx_v4_add_path: bool) -> Result<BgpMessage
     })?;
     match kind {
         BgpMessageType::Open => Ok(BgpMessage::Open(decode_open(body)?)),
-        BgpMessageType::Update => Ok(BgpMessage::Update(decode_update(body, rx_v4_add_path)?)),
+        BgpMessageType::Update => match decode_update(body, rx_v4_add_path) {
+            Ok(u) => Ok(BgpMessage::Update(u)),
+            // Attach the frame's whole length so the streaming decode
+            // paths can drop the defective frame from the carryover
+            // and the next message still parses. `decode_update` sets
+            // the placeholder 0 — it sees only its own body.
+            Err(BgpError::TreatAsWithdraw { update, reason, .. }) => {
+                Err(BgpError::TreatAsWithdraw {
+                    update,
+                    reason,
+                    consumed: body.len() + BgpHeader::LEN,
+                })
+            }
+            Err(e) => Err(e),
+        },
         BgpMessageType::Notification => Ok(BgpMessage::Notification(decode_notification(body))),
         BgpMessageType::Keepalive => {
             // RFC 4271 §6.1: a KEEPALIVE whose Length is not 19 is a
@@ -467,15 +519,52 @@ fn decode_update(body: &[u8], rx_v4_add_path: bool) -> Result<Update, BgpError> 
     let attr_len = u16::from_be_bytes([body[i], body[i + 1]]) as usize;
     i += 2;
     if i + attr_len > body.len() {
+        // RFC 4271 §6.3 (unchanged by RFC 7606 §3b): a Total
+        // Attribute Length too large for the message is the
+        // Malformed Attribute List error — the same subcode the
+        // Withdrawn Routes Length overrun above answers with. The
+        // framing is broken at the message level, so the session
+        // resets; §4's treat-as-withdraw applies only to defects
+        // inside the attribute list.
         return Err(BgpError::Notification(BgpNotification::new(
             crate::error::BgpErrorCode::Update as u8,
-            crate::error::BgpUpdateErrorSubcode::AttributeLengthError as u8,
+            crate::error::BgpUpdateErrorSubcode::MalformedAttributeList as u8,
             vec![],
         )));
     }
     let attr_bytes = &body[i..i + attr_len];
-    let attributes = decode_path_attributes(attr_bytes)?;
+    let (attributes, defect) = decode_path_attributes(attr_bytes)?;
     i += attr_len;
+    // RFC 7606 §4: a framing error inside the attribute list is
+    // treat-as-withdraw, and the Total Attribute Length locates the
+    // start of the NLRI field — so the NLRI is parsed here even though
+    // the attribute walk stopped early. The gate mirrors FRR's
+    // `bgp_attr_parse` tail: treat-as-withdraw needs at least one
+    // locatable reachable NLRI field (the plain section or a
+    // successfully parsed MP_REACH_NLRI, §3j/§5.2); a defective
+    // message that carries neither cannot have its routes located, so
+    // the session resets with the Malformed Attribute List error.
+    if let Some(defect) = defect {
+        let nlri = decode_nlri_set(&body[i..], rx_v4_add_path).map_err(invalid_network_field)?;
+        if nlri.is_empty() && !mp_reach_carries_nlri(&attributes) {
+            return Err(BgpError::Notification(BgpNotification::new(
+                crate::error::BgpErrorCode::Update as u8,
+                crate::error::BgpUpdateErrorSubcode::MalformedAttributeList as u8,
+                defect.reason().as_bytes().to_vec(),
+            )));
+        }
+        return Err(BgpError::TreatAsWithdraw {
+            update: Box::new(Update {
+                withdrawn,
+                attributes,
+                nlri,
+            }),
+            reason: defect.reason(),
+            // Placeholder: `decode_body` fills the whole frame length
+            // (header included) — this function only sees its body.
+            consumed: 0,
+        });
+    }
     let nlri = decode_nlri_set(&body[i..], rx_v4_add_path).map_err(invalid_network_field)?;
     Ok(Update {
         withdrawn,
@@ -537,27 +626,70 @@ fn invalid_network_field(reason: String) -> BgpError {
     ))
 }
 
-fn decode_path_attributes(bytes: &[u8]) -> Result<PathAttributes, BgpError> {
+/// True when the attribute set carries an MP_REACH_NLRI (RFC 4760)
+/// whose NLRI portion is non-empty — the layout is AFI(2) SAFI(1)
+/// next-hop-length(1) next-hop(len) reserved(1) NLRI(rest), so the
+/// NLRI part is non-empty exactly when the value outlives the
+/// next-hop block. RFC 7606 §3j/§5.2: an attribute-list defect on a
+/// message that locates no reachable NLRI at all resets the session
+/// instead of being treated as withdraw.
+fn mp_reach_carries_nlri(attributes: &PathAttributes) -> bool {
+    attributes
+        .get(AttrType::MpReachNlri)
+        .is_some_and(|attr| attr.value.len() > 4 && attr.value.len() > 4 + attr.value[3] as usize)
+}
+
+/// The RFC 7606 §4 framing defects inside a path-attribute list. Both
+/// leave the Total Attribute Length — and with it the start of the
+/// NLRI field — locatable, so the message is salvageable for a
+/// treat-as-withdraw walk instead of resetting the session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AttributeListDefect {
+    /// Fewer than three octets remain (four with the Extended Length
+    /// bit set) when beginning to parse an attribute.
+    TruncatedAttributeHeader,
+    /// The length of the last attribute would cause the Total
+    /// Attribute Length to be exceeded.
+    TailAttributeOverrun,
+}
+
+impl AttributeListDefect {
+    /// The log reason (RFC 7606 §6 asks for one when a route is
+    /// affected by a malformed attribute).
+    fn reason(self) -> &'static str {
+        match self {
+            Self::TruncatedAttributeHeader => {
+                "fewer than three octets remain for an attribute header (RFC 7606 §4)"
+            }
+            Self::TailAttributeOverrun => {
+                "the last attribute's length exceeds the Total Attribute Length (RFC 7606 §4)"
+            }
+        }
+    }
+}
+
+/// Decode the attribute list. `Ok((attributes, None))` is a clean walk.
+/// `Ok((attributes, Some(defect)))` is the RFC 7606 §4 shape: the
+/// returned attributes are the prefix parsed before the defect, and
+/// the caller must treat every route the message advertises as
+/// withdrawn — the Total Attribute Length still locates the NLRI, so
+/// the message is salvageable. The repeated-MP_* check keeps its
+/// session-reset NOTIFICATION (RFC 7606 §3g).
+fn decode_path_attributes(
+    bytes: &[u8],
+) -> Result<(PathAttributes, Option<AttributeListDefect>), BgpError> {
     let mut out = PathAttributes::new();
     let mut i = 0;
     while i < bytes.len() {
         if i + 3 > bytes.len() {
-            return Err(BgpError::Notification(BgpNotification::new(
-                crate::error::BgpErrorCode::Update as u8,
-                crate::error::BgpUpdateErrorSubcode::AttributeLengthError as u8,
-                vec![],
-            )));
+            return Ok((out, Some(AttributeListDefect::TruncatedAttributeHeader)));
         }
         let flags = PathAttrFlags(bytes[i]);
         let ty_byte = bytes[i + 1];
         let len_size = if flags.extended_length() { 2 } else { 1 };
         let attr_len = if flags.extended_length() {
             if i + 4 > bytes.len() {
-                return Err(BgpError::Notification(BgpNotification::new(
-                    crate::error::BgpErrorCode::Update as u8,
-                    crate::error::BgpUpdateErrorSubcode::AttributeLengthError as u8,
-                    vec![],
-                )));
+                return Ok((out, Some(AttributeListDefect::TruncatedAttributeHeader)));
             }
             u16::from_be_bytes([bytes[i + 2], bytes[i + 3]]) as usize
         } else {
@@ -565,11 +697,7 @@ fn decode_path_attributes(bytes: &[u8]) -> Result<PathAttributes, BgpError> {
         };
         let value_start = i + 2 + len_size;
         if value_start + attr_len > bytes.len() {
-            return Err(BgpError::Notification(BgpNotification::new(
-                crate::error::BgpErrorCode::Update as u8,
-                crate::error::BgpUpdateErrorSubcode::AttributeLengthError as u8,
-                vec![],
-            )));
+            return Ok((out, Some(AttributeListDefect::TailAttributeOverrun)));
         }
         let value = bytes[value_start..value_start + attr_len].to_vec();
         let attr = PathAttribute {
@@ -619,7 +747,7 @@ fn decode_path_attributes(bytes: &[u8]) -> Result<PathAttributes, BgpError> {
         out.insert(attr);
         i = value_start + attr_len;
     }
-    Ok(out)
+    Ok((out, None))
 }
 
 fn decode_notification(body: &[u8]) -> BgpNotification {
