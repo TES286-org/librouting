@@ -70,6 +70,14 @@ the FIB mirror with rows the kernel never sent. The same correlation
 guards the source-resolution query (`source_check.rs`) and the MPLS
 (`mpls_route.rs`) and SRv6 (`seg6_route.rs`) netlink sockets.
 
+Every read waits for readability under a timeout before it calls
+`recv`: the ACK-style paths (add/delete, MPLS, SRv6, the
+source-resolution probe) poll for two seconds, the dump path for the
+same budget while it loops to `NLMSG_DONE`. A kernel that lost the
+request (or never had a reply to send) fails the caller with a typed
+error instead of parking its thread on a blocking `recv` — the
+guideline 5 bound the BSD backend has kept since it first shipped.
+
 Adds carry `NLM_F_CREATE | NLM_F_REPLACE`, so a missing route is created
 and an existing best route for the prefix is replaced atomically. When
 `if_index` is zero the backend omits `RTA_OIF` (the kernel rejects a

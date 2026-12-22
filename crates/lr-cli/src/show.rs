@@ -1339,6 +1339,10 @@ fn push_route_line(out: &mut String, route: &Route, best: Option<bool>) {
     if let Some(best) = best {
         let _ = write!(out, " best={best}");
     }
+    // The live path attributes ride last: every key is a single
+    // token, so the line's `key=value` shape survives downstream
+    // parsers.
+    out.push_str(&route_attr_tail(route));
     out.push('\n');
 }
 
@@ -1350,6 +1354,101 @@ fn route_label(route: &Route) -> Option<u32> {
     ))?;
     let stack = lr_mpls::LabelStack::decode_4octet(&attr.value).ok()?;
     stack.labels().first().map(|l| l.value)
+}
+
+/// The live BGP path attributes of a route, for the tail of the
+/// `show route` and `routes` lines: `as-path=`, `origin=`,
+/// `local-pref=`, `med=`, `communities=`, `large-communities=` —
+/// every key present only when the route carries the attribute, so
+/// an OSPF or Babel row (whose bag holds the private ingress tags,
+/// never the well-known BGP set) stays unchanged. The values are
+/// single tokens (AS list and community list comma-joined) so the
+/// line's `key=value` shape survives the `lrctl` parsers that split
+/// on whitespace.
+///
+/// This is the visibility the RIB otherwise hides: without it an
+/// operator cannot see what a peer actually advertised — or why a
+/// candidate lost the election — short of an offline MRT dump.
+///
+/// The AS list carries bare numbers (`Asn`'s Display spells the
+/// `AS<n>` error-message form): the line stays machine-greppable the
+/// way `ip as-path` listings are.
+pub(crate) fn route_attr_tail(route: &Route) -> String {
+    use lr_bgp::path::{AsPath, AttrType, Community, LargeCommunity, Origin, OriginKind};
+    let bag = &route.attributes;
+    let tag = |t: AttrType| lr_core::attr::AttrTag(t.to_u8());
+    let mut out = String::new();
+    if let Some(a) = bag.get(tag(AttrType::AsPath)) {
+        if let Some(path) = AsPath::decode_4(&a.value) {
+            let rendered = path
+                .segments
+                .iter()
+                .map(|seg| match seg.kind {
+                    lr_bgp::path::AsPathType::Set | lr_bgp::path::AsPathType::ConfedSet => {
+                        // A set renders braced, the same spelling the
+                        // `AsPath` Display uses inside braces.
+                        format!(
+                            "{{{}}}",
+                            seg.ases
+                                .iter()
+                                .map(|a| a.0.to_string())
+                                .collect::<Vec<_>>()
+                                .join(",")
+                        )
+                    }
+                    _ => seg
+                        .ases
+                        .iter()
+                        .map(|a| a.0.to_string())
+                        .collect::<Vec<_>>()
+                        .join(","),
+                })
+                .collect::<Vec<_>>()
+                .join(",");
+            if !rendered.is_empty() {
+                let _ = write!(out, " as-path={rendered}");
+            }
+        }
+    }
+    if let Some(a) = bag.get(tag(AttrType::Origin)) {
+        if let Some(origin) = Origin::decode(&a.value) {
+            let name = match origin.0 {
+                OriginKind::Igp => "igp",
+                OriginKind::Egp => "egp",
+                OriginKind::Incomplete => "incomplete",
+            };
+            let _ = write!(out, " origin={name}");
+        }
+    }
+    if let Some(lp) = bag.get_u32_be(tag(AttrType::LocalPref)) {
+        let _ = write!(out, " local-pref={lp}");
+    }
+    if let Some(med) = bag.get_u32_be(tag(AttrType::MultiExitDisc)) {
+        let _ = write!(out, " med={med}");
+    }
+    if let Some(a) = bag.get(tag(AttrType::Communities)) {
+        let set = Community::decode_set(&a.value);
+        if !set.is_empty() {
+            let rendered = set
+                .iter()
+                .map(|c| c.to_string())
+                .collect::<Vec<_>>()
+                .join(",");
+            let _ = write!(out, " communities={rendered}");
+        }
+    }
+    if let Some(a) = bag.get(tag(AttrType::LargeCommunities)) {
+        let set = LargeCommunity::decode_set(&a.value);
+        if !set.is_empty() {
+            let rendered = set
+                .iter()
+                .map(|c| c.to_string())
+                .collect::<Vec<_>>()
+                .join(",");
+            let _ = write!(out, " large-communities={rendered}");
+        }
+    }
+    out
 }
 
 fn lsdb_from_lsas(lsas: &[Lsa]) -> lr_ospf::lsdb::Lsdb {
@@ -2547,6 +2646,94 @@ mod tests {
         );
         let body = dispatch("show route all", &cx).expect("show route all matched");
         assert!(body.contains("best=true"), "body: {body}");
+    }
+
+    /// A BGP route carrying the live attribute bag renders its path
+    /// attributes on the `show route` line: the AS list (a sequence
+    /// and a set), the origin, LOCAL_PREF, MED and the community
+    /// sets. Without the tail an operator cannot read what a peer
+    /// advertised short of an offline MRT dump.
+    #[test]
+    fn show_route_carries_the_live_path_attributes() {
+        use lr_bgp::path::{
+            AsPath, AsPathSegment, AsPathType, AttrType, Community, LargeCommunity, LocalPref, Med,
+            Origin, OriginKind, PathAttrFlags, PathAttribute, PathAttributes,
+        };
+        let router = make_router_with_session();
+        let rib = router.read().unwrap().rib_handle();
+        // The bag a session's Adj-RIB-In produces: a two-AS sequence
+        // plus an AS set, IGP origin, LOCAL_PREF, MED, a custom and a
+        // well-known community, and one large community.
+        let mut path =
+            AsPath::from_sequence([lr_core::addr::Asn(64512), lr_core::addr::Asn(65001)]);
+        path.segments.push(AsPathSegment {
+            kind: AsPathType::Set,
+            ases: vec![lr_core::addr::Asn(65002), lr_core::addr::Asn(65003)],
+        });
+        let wk = PathAttrFlags::new().set_transitive(true);
+        let mut bag = PathAttributes::new();
+        bag.insert(PathAttribute::new(wk, AttrType::AsPath, path.encode_4()));
+        bag.insert(PathAttribute::new(
+            wk,
+            AttrType::Origin,
+            Origin::new(OriginKind::Igp).encode().to_vec(),
+        ));
+        bag.insert(PathAttribute::new(
+            wk,
+            AttrType::LocalPref,
+            LocalPref(100).encode().to_vec(),
+        ));
+        bag.insert(PathAttribute::new(
+            PathAttrFlags::new().set_optional(true),
+            AttrType::MultiExitDisc,
+            Med(10).encode().to_vec(),
+        ));
+        bag.insert(PathAttribute::new(
+            PathAttrFlags::new().set_optional(true).set_transitive(true),
+            AttrType::Communities,
+            Community::encode_set(&[Community::new(65000, 1), Community::NO_EXPORT]),
+        ));
+        bag.insert(PathAttribute::new(
+            PathAttrFlags::new().set_optional(true).set_transitive(true),
+            AttrType::LargeCommunities,
+            LargeCommunity::encode_set(&[LargeCommunity::new(65000, 1, 2)]),
+        ));
+        let route = Route {
+            key: lr_core::rib::RouteKey::new(
+                Prefix::new_v4([198, 51, 100, 0], 24),
+                lr_core::nlri::NlriFamily::IPV4_UNICAST,
+            ),
+            origin: lr_core::rib::RouteOrigin { proto: 0, peer: 1 },
+            protocol: Protocol::Bgp,
+            preference: lr_core::rib::Preference::new(20, 0),
+            next_hop: Some(IpAddr::V4([192, 0, 2, 1])),
+            attributes: bag.into(),
+            age_ms: 0,
+            path_id: 0,
+            tag: None,
+        };
+        rib.install(route);
+        let info = test_info();
+        let status_lines: Arc<dyn Fn() -> Vec<String> + Send + Sync> = Arc::new(Vec::new);
+        let cx = ctx(
+            &router,
+            &rib,
+            &info,
+            &status_lines,
+            std::time::Instant::now(),
+        );
+        let body = dispatch("show route 198.51.100.0/24", &cx).expect("show route matched");
+        assert!(
+            body.contains(
+                "as-path=64512,65001,{65002,65003} origin=igp local-pref=100 med=10 \
+                 communities=65000:1,no-export large-communities=65000:1:2"
+            ),
+            "body: {body}"
+        );
+        // The originated 203.0.113.0/24 row carries no BGP bag: its
+        // line stays free of the tail.
+        let body2 = dispatch("show route 203.0.113.0/24", &cx).expect("show route 2 matched");
+        assert!(!body2.contains("as-path="), "body2: {body2}");
     }
 
     #[test]

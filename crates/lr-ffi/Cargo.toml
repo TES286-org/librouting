@@ -45,3 +45,7 @@ lr-osroute = { workspace = true }
 
 [build-dependencies]
 cbindgen = "0.29"
+# Single source for the LR_ABI_VERSION constant the header advertises:
+# build.rs injects it into after_includes, so the value cannot drift
+# from the library the header was generated with.
+lr-core = { workspace = true }

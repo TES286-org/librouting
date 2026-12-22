@@ -29,7 +29,7 @@ fn main() {
             exclude: vec!["LrError".to_string(), "lr_error_t".to_string()],
             ..Default::default()
         },
-        after_includes: Some(
+        after_includes: Some(format!(
             r#"
 /* Return codes for every lr_* entry point: 0 on success, negative on
  * failure. These mirror the Rust `LrError` enum, which is deliberately
@@ -51,6 +51,15 @@ fn main() {
 #define LR_ERR_PANIC (-4)
 #define LR_ERR_CODEC (-5)
 #define LR_ERR_OTHER (-6)
+
+/* The ABI version this header advertises — the same value
+ * lr_abi_version() returns at runtime. An embedder guards against a
+ * header/library skew by comparing the two at startup; a mismatch
+ * means the loaded shared library was built from different source
+ * than the header compiled against. build.rs injects the value from
+ * lr_core::ABI_VERSION, so the constant cannot drift from the
+ * library. */
+#define LR_ABI_VERSION {abi}
 
 /* Wire protocol ids for lr_router_add_redistribution_pipe (LrProtocol). */
 #define LR_PROTO_BGP 0
@@ -107,8 +116,9 @@ typedef struct lr_afi_safi_t lr_nlri_family_t;
  * the lifetime). Define `IpAddr` as an opaque struct so the header
  * compiles cleanly. */
 typedef struct OpaqueIpAddr IpAddr;
-"#.to_string(),
-        ),
+"#,
+            abi = lr_core::ABI_VERSION,
+        )),
         ..Default::default()
     };
 

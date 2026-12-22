@@ -1758,6 +1758,15 @@ fn parse_routes_body(body: &str) -> JValue {
         } else {
             route.push("label", JValue::Null);
         }
+        // The BGP path-attribute tail: each `key=value` token becomes
+        // its own field (`as_path`, `origin`, `local_pref`, `med`,
+        // `communities`, `large_communities`) — a row without
+        // attributes (OSPF, Babel, static) carries none of them.
+        for field in row.attrs {
+            if let Some((key, value)) = field.split_once('=') {
+                push_typed(&mut route, &key.replace('-', "_"), value);
+            }
+        }
         routes.push(JValue::Object(route));
     }
     JValue::Array(routes)
@@ -2142,6 +2151,36 @@ mod route_output_tests {
                 r#"{"prefix":"203.0.113.0/24","next_hop":null,"protocol":"Bgp","#,
                 r#""metric":200,"path_id":4294967295,"label":null}]"#,
             ),
+        );
+    }
+
+    /// The BGP path-attribute tail becomes one JSON field per
+    /// attribute (`as_path` numeric-joined, `local_pref` typed), a
+    /// labelled row keeps both label and tail, and a tail-less row
+    /// carries none of the keys.
+    #[test]
+    fn attribute_tail_becomes_json_fields() {
+        let body = concat!(
+            "203.0.113.0/24 via 192.0.2.1 proto=Bgp metric=0 path-id=0 label=16000 ",
+            "as-path=64512,65001,{65002,65003} origin=igp local-pref=100 med=10 ",
+            "communities=65000:1,no-export large-communities=65000:1:2\n",
+            "198.51.100.0/24 via 192.0.2.2 proto=Ospfv2 metric=20 path-id=0\n",
+        );
+        let json = parse_routes_body(body).to_json();
+        assert!(
+            json.contains(concat!(
+                r#""label":16000,"as_path":"64512,65001,{65002,65003}","#,
+                r#""origin":"igp","local_pref":100,"med":10,"#,
+                r#""communities":"65000:1,no-export","#,
+                r#""large_communities":"65000:1:2"}"#
+            )),
+            "json: {json}"
+        );
+        assert!(
+            json.contains(
+                r#"{"prefix":"198.51.100.0/24","next_hop":"192.0.2.2","protocol":"Ospfv2""#
+            ),
+            "the bare row still parses: {json}"
         );
     }
 

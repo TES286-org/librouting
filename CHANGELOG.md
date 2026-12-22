@@ -81,6 +81,52 @@ drop now logs a `tracing::warn!` naming the value and the large
 community that carries it (the daemon's route-map parser already
 rejects the spelling at parse time).
 
+### Fixed — the FFI design doc matches the shipped header; the header
+defines `LR_ABI_VERSION` (issue #101)
+
+`ffi_design.md` §9 claimed there is no LDP entry point and that
+`lr-ffi` does not depend on `lr-bmp`, `lr-bfd` or `lr-mrt` — both
+false for a long time: the LDP codec plus its discovery and engine
+state and the BMP / BFD / MRT codec families are all exported through
+the C ABI (the header carries every one of them; see
+`include/lr_ffi.h`). §10 still named an `AbiMismatch` variant that does
+not exist and told embedders to compare `lr_abi_version()` against a
+`LR_ABI_VERSION` macro the header did not define — the check was
+impossible to run as documented. The header now defines the macro
+(`build.rs` injects `lr_core::ABI_VERSION`, so the constant cannot
+drift from the library), both C and C++ test harnesses assert
+`lr_abi_version() == LR_ABI_VERSION`, §9/§10 describe the real
+surface, §8 gains the thread-confinement rule for the stateful
+handles outside the table, and `scripts/abi.json` is refreshed.
+
+### Added — live path attributes on the `routes` and `show route`
+lines (issue #101)
+
+The status surface printed no path attributes anywhere: an operator
+could not read what a peer actually advertised — or why a candidate
+lost the election — short of an offline MRT dump. A BGP row that
+carries the well-known attributes now appends them to both the
+runtime API `routes` line and the `show route` line:
+`as-path=` (the comma-joined AS list, a set braced), `origin=`,
+`local-pref=`, `med=`, `communities=` and `large-communities=`
+(comma-joined), each present only when the route carries it. The
+`lrctl` table gains an ATTRS column under the pretty view, and the
+JSON form carries one field per attribute (`as_path`, `local_pref`,
+`med`, `communities`, `large_communities`); rows from OSPF, Babel
+and static carry none of them.
+
+### Fixed — every netlink read waits under a timeout (issue #101)
+
+The ACK-style netlink paths (`RtNetlink::sendmsg_and_recv` and its
+MPLS / SRv6 / source-probe siblings) called `recv` bare: a kernel
+that lost the request parked the calling thread — the daemon's kernel
+mirror — on a blocking read with no bound, the shape
+OS-INTEGRATION.md guideline 5 forbids and the dump path had already
+polled under. Every read now waits for readability first under a
+shared two-second budget (`linux::poll_readable`), and a silent
+kernel fails the caller with a typed error; the source-resolution
+diagnostic answers `None`, its documented fallback.
+
 ### Fixed — a network route-map fall-through suppresses origination
 (issue #101)
 

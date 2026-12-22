@@ -516,9 +516,25 @@ impl MplsNetlink {
         // `nlmsg_seq` and this socket's port ID is accepted — the
         // same correlation `linux::RtNetlink` applies (see
         // `linux::reply_is_correlated`). Uncorrelated datagrams are
-        // skipped, up to the shared budget.
+        // skipped, up to the shared budget. Every read waits for
+        // readability first under the shared `linux::ACK_TIMEOUT_MS`
+        // bound (OS-INTEGRATION.md guideline 5), so an unanswering
+        // kernel fails with a typed error instead of parking this
+        // thread on a blocking `recv`.
         let mut skipped = 0usize;
         loop {
+            match crate::linux::poll_readable(self.fd, crate::linux::ACK_TIMEOUT_MS) {
+                crate::linux::Readable::Yes => {}
+                crate::linux::Readable::Timeout => {
+                    return Err(MplsRouteError::Syscall(format!(
+                        "netlink: no reply within {} ms of the request",
+                        crate::linux::ACK_TIMEOUT_MS
+                    )));
+                }
+                crate::linux::Readable::Failed(e) => {
+                    return Err(MplsRouteError::Syscall(format!("poll: {e}")));
+                }
+            }
             let mut out = vec![0u8; 8192];
             let n = unsafe {
                 libc_recv(
