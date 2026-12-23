@@ -224,31 +224,15 @@ pub(crate) fn run_bgp_daemon(
         // library default is already true; setting it explicitly makes
         // the off switch take effect).
         r.best_path_config_mut().graceful_shutdown_least_preferred = cfg.graceful_shutdown;
+        // The shared per-peer gates (see
+        // `DaemonConfig::validate_peer_startup_gates`): startup, the
+        // reload validation pass and `config check` report the
+        // identical messages.
+        if let Err(e) = cfg.validate_peer_startup_gates() {
+            log_error!(Component::Bgp, "error: {e}");
+            return ExitCode::from(2);
+        }
         for spec in &cfg.peers {
-            if cfg.explicit_peers && !spec.is_outbound() && !spec.is_inbound() {
-                log_error!(
-                    Component::Bgp,
-                    "peer {}: 'remote' or 'address' is required",
-                    spec.label()
-                );
-                return ExitCode::from(2);
-            }
-            if cfg.effective_peer_as(spec) == 0 {
-                log_error!(
-                    Component::Bgp,
-                    "peer {}: no peer AS configured (set peer_as or the global --peer-as)",
-                    spec.label()
-                );
-                return ExitCode::from(2);
-            }
-            if spec.is_inbound() && cfg.listen_addrs.is_empty() {
-                log_error!(
-                    Component::Bgp,
-                    "peer {}: inbound peers require --listen",
-                    spec.label()
-                );
-                return ExitCode::from(2);
-            }
             let auth = match build_peer_tcp_auth(cfg, spec) {
                 Ok(a) => a,
                 Err(e) => {

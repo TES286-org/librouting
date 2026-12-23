@@ -109,6 +109,22 @@ logging, safety, bgp_ls), the two `set [ospf] version` hints, and two
 operator-facing daemon lines. All now name the block the way the
 `.lr` DSL spells it; the pinned tests follow the new wording.
 
+### Fixed — `config check` runs the daemon's own startup gates
+(issue #101)
+
+`config check` promised "a passing check is exactly a daemon would
+accept this file", but it stopped after `finalize` and the policy
+compile: the per-peer daemon gates (a peer with no reachable address,
+no peer AS, or an inbound peer without a listener) and the safety
+block's own finalisation (a bad ASN or prefix spelling in an exception
+list) each passed the check and stopped the boot — or the SIGHUP —
+instead. The three gates move into one shared validator
+(`DaemonConfig::validate_peer_startup_gates`) that startup, the
+reload validation pass and `config check` all run, with the identical
+messages; the check finalises the safety block the same way
+`daemon_peer_reload::safety_net_of` does at startup and on every
+reload.
+
 ### Fixed — an unspecified Minlen/Maxlen ORF entry matches the exact
 length only (issue #101)
 

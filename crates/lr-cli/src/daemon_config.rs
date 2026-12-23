@@ -3765,6 +3765,38 @@ impl DaemonConfig {
         }
     }
 
+    /// The per-peer daemon gates the BGP engine runs at startup and
+    /// the reload validation pass re-runs against a fresh
+    /// configuration: an explicit peer needs a `remote` or an
+    /// `address` to reach (or be reached at), every peer needs a peer
+    /// AS (per-peer or the global), and an inbound peer needs a
+    /// listener. `config check` runs the same pair so a file that
+    /// passes the check is one the daemon accepts — the spelling of
+    /// each message is shared verbatim by all three callers.
+    pub fn validate_peer_startup_gates(&self) -> Result<(), String> {
+        for spec in &self.peers {
+            if self.explicit_peers && !spec.is_outbound() && !spec.is_inbound() {
+                return Err(format!(
+                    "peer {}: 'remote' or 'address' is required",
+                    spec.label()
+                ));
+            }
+            if self.effective_peer_as(spec) == 0 {
+                return Err(format!(
+                    "peer {}: no peer AS configured (set peer_as or the global --peer-as)",
+                    spec.label()
+                ));
+            }
+            if spec.is_inbound() && self.listen_addrs.is_empty() {
+                return Err(format!(
+                    "peer {}: inbound peers require --listen",
+                    spec.label()
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// BFD fast-fail resolved for one peer (per-peer override of the
     /// `[bgp]` / `--bfd` global).
     pub fn effective_bfd(&self, peer: &PeerSpec) -> bool {

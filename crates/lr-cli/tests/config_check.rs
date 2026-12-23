@@ -546,3 +546,72 @@ fn route_map_list_body_error_fails_the_check() {
     );
     let _ = std::fs::remove_file(&path);
 }
+
+/// The per-peer daemon gates and the safety block's finalisation run
+/// at startup and at every reload; the check runs them too, so a file
+/// that passes is one the daemon accepts — the exact contract this
+/// file's header states. Before the shared gates, a peer without a
+/// reachable address, without a peer AS or an inbound peer without a
+/// listener — and a safety block with a bad exception spelling —
+/// passed the check and stopped the boot (or the SIGHUP) instead.
+#[test]
+fn daemon_startup_gates_and_safety_finalisation_fail_the_check() {
+    // A peer with no peer AS (neither per-peer nor global).
+    let path = fixture(
+        "gates-no-as",
+        "bgp {\n\
+         local_as 64512;\n\
+         router_id \"10.0.0.1\";\n\
+         }\n\
+         peer {\n\
+         remote \"192.0.2.2:179\";\n\
+         }\n",
+    );
+    let (code, _stdout, stderr) = check(&["config", "check", path.to_str().unwrap()]);
+    assert_eq!(code, 1);
+    assert!(
+        stderr.contains("no peer AS configured"),
+        "the diagnostic names the gate: {stderr}"
+    );
+    let _ = std::fs::remove_file(&path);
+
+    // An inbound peer with no listener.
+    let path = fixture(
+        "gates-no-listen",
+        "bgp {\n\
+         local_as 64512;\n\
+         peer_as 64513;\n\
+         router_id \"10.0.0.1\";\n\
+         }\n\
+         peer {\n\
+         address \"192.0.2.2\";\n\
+         }\n",
+    );
+    let (code, _stdout, stderr) = check(&["config", "check", path.to_str().unwrap()]);
+    assert_eq!(code, 1);
+    assert!(
+        stderr.contains("inbound peers require --listen"),
+        "the diagnostic names the gate: {stderr}"
+    );
+    let _ = std::fs::remove_file(&path);
+
+    // A safety block whose exception list has a bad ASN spelling.
+    let path = fixture(
+        "gates-bad-safety",
+        "bgp {\n\
+         local_as 64512;\n\
+         peer_as 64513;\n\
+         router_id \"10.0.0.1\";\n\
+         }\n\
+         safety {\n\
+         as_loop_exceptions [ \"not-an-as\" ];\n\
+         }\n",
+    );
+    let (code, _stdout, stderr) = check(&["config", "check", path.to_str().unwrap()]);
+    assert_eq!(code, 1);
+    assert!(
+        stderr.contains("as_loop_exceptions"),
+        "the diagnostic names the bad spelling: {stderr}"
+    );
+    let _ = std::fs::remove_file(&path);
+}

@@ -100,6 +100,25 @@ fn config_check_cmd(args: &[String]) -> ExitCode {
         eprintln!("config check: {path}: {e}");
         return ExitCode::from(1);
     }
+    // The per-peer daemon gates the BGP engine runs at startup and the
+    // reload validation pass re-runs: a peer without a reachable
+    // address, without a peer AS, or an inbound peer without a
+    // listener boots nothing. The check names the same defects with
+    // the same messages — a file that passes here is one the daemon
+    // accepts.
+    if let Err(e) = cfg.validate_peer_startup_gates() {
+        eprintln!("config check: {path}: {e}");
+        return ExitCode::from(1);
+    }
+    // The safety block's own finalisation — the validation
+    // `daemon_peer_reload::safety_net_of` runs at startup and on every
+    // reload (a bad ASN or prefix spelling in an exception list fails
+    // both). The check names the same defect instead of passing a
+    // config the daemon would refuse.
+    if let Err(e) = crate::daemon_peer_reload::safety_net_of(&cfg) {
+        eprintln!("config check: {path}: {e}");
+        return ExitCode::from(1);
+    }
     // Compile the policy plane exactly like startup and the reload
     // pre-check do (`daemon_peer_reload` runs the same pair before
     // applying any unit): the route-map half (list bodies, regex

@@ -1241,19 +1241,12 @@ impl BgpReloadContext {
                 fresh.router_id
             ));
         }
+        // The shared per-peer gates (see
+        // `DaemonConfig::validate_peer_startup_gates`): startup, this
+        // validation pass and `config check` report the identical
+        // messages.
+        fresh.validate_peer_startup_gates()?;
         for spec in &fresh.peers {
-            if fresh.effective_peer_as(spec) == 0 {
-                return Err(format!(
-                    "peer {}: no peer AS configured (set peer_as or the global --peer-as)",
-                    spec.label()
-                ));
-            }
-            if spec.is_inbound() && fresh.listen_addrs.is_empty() {
-                return Err(format!(
-                    "peer {}: inbound peers require --listen",
-                    spec.label()
-                ));
-            }
             build_peer_tcp_auth(fresh, spec)
                 .map_err(|e| format!("peer {}: {}", spec.label(), e))?;
             // BFD prerequisites for the peers that will need a *new*
