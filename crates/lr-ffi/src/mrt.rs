@@ -44,9 +44,9 @@ const LR_ERR_OTHER: i32 = LrError::Other as i32;
 /// hostile count cannot abort the process inside the allocation
 /// (`panic = "abort"` makes the capacity overflow uncatchable). Each
 /// entry's `attr_len` is checked against the u16 Attribute Length
-/// field it must fit on the wire (RFC 6396 §4.3.4) — a longer buffer
-/// can never be encoded, and `to_vec()` on it aborts on the capacity
-/// overflow.
+/// field it must fit on the wire (RFC 6396 §4.3.4) — a larger value
+/// can never be encoded, and a hostile length would otherwise abort
+/// inside `to_vec()` on the capacity overflow.
 ///
 /// `Err(())` means the last-error string is set and the caller
 /// should answer its codec error code.

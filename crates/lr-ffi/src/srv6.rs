@@ -48,7 +48,7 @@ pub extern "C" fn lr_srv6_encode_srh(data: *const u8, len: usize, out: *mut lr_b
             // caller takes `len` straight from C.
             if len / 16 > crate::srv6_constants::LR_SRV6_MAX_SEGMENTS {
                 set_last_error(format!(
-                    "SRH input length {len} carries more than {} segments",
+                    "SRH input length {len} carries more than the {}-segment maximum",
                     crate::srv6_constants::LR_SRV6_MAX_SEGMENTS
                 ));
                 return -1;
@@ -821,6 +821,10 @@ mod tests {
         let rc = lr_srv6_encode_srh(one_sid.as_ptr(), hostile_len, &mut out);
         assert_eq!(rc, -1);
         assert!(out.ptr.is_null());
+        assert_eq!(
+            crate::srv6_constants::lr_srv6_srh_last_err_code(),
+            crate::srv6_constants::LR_SRV6_SRH_ERR_TOO_MANY_SEGMENTS
+        );
         // The maximum itself is accepted.
         let max_sids = [0u8; 16 * crate::srv6_constants::LR_SRV6_MAX_SEGMENTS];
         let rc = lr_srv6_encode_srh(max_sids.as_ptr(), max_sids.len(), &mut out);

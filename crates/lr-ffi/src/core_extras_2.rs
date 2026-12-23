@@ -374,7 +374,27 @@ mod tests {
         };
         assert_eq!(unsafe { lr_write_buf_written(w, &raw mut out) }, 0);
         let bytes = unsafe { bytes_to_vec(&mut out) };
-        assert_eq!(bytes, patch);
+        assert_eq!(bytes, vec![0x11, 0x22]);
+        unsafe { lr_write_buf_free(w) };
+    }
+
+    /// `cap` comes straight from C. `Vec::with_capacity(cap)` used to
+    /// abort on a hostile capacity (the overflow is uncatchable under
+    /// `panic = "abort"`); the pre-allocation is capped at 1 MiB and
+    /// the buffer still grows geometrically from there.
+    #[test]
+    fn ffi_write_buf_new_caps_hostile_capacity() {
+        let w = lr_write_buf_new(usize::MAX);
+        assert!(!w.is_null());
+        assert!(
+            unsafe { lr_write_buf_capacity(w) } <= 1 << 20,
+            "the pre-allocation must be capped"
+        );
+        let body = [0x44u8; 4];
+        assert_eq!(
+            unsafe { lr_write_buf_put_bytes(w, body.as_ptr(), body.len()) },
+            0
+        );
         unsafe { lr_write_buf_free(w) };
     }
 

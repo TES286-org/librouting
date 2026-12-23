@@ -1071,8 +1071,8 @@ pub unsafe extern "C" fn lr_route_selector_select_bgp(
 ///
 /// Returns 0 on success, `LR_ERR_NULL` (-1) on a NULL LocRib / NULL
 /// routes / NULL key / a zero count / a NULL array entry,
-/// `LR_ERR_OTHER` (-6) on a malformed key or a repeated route
-/// handle.
+/// `LR_ERR_OTHER` (-6) on a malformed key, a repeated route handle,
+/// or a route whose key does not match the supplied `key`.
 ///
 /// # Safety
 /// `r` must be a valid LocRib handle. `routes` (when `count > 0`)
@@ -1099,9 +1099,18 @@ pub unsafe extern "C" fn lr_loc_rib_install_set(
             if routes.is_null() {
                 return LR_ERR_NULL;
             }
+            let key_c: lr_route_key_t = unsafe { *key };
+            let key = match crate::core::try_route_key_from_c(&key_c) {
+                Ok(k) => k,
+                Err(e) => {
+                    set_last_error(e);
+                    return LR_ERR_OTHER;
+                }
+            };
             // Validate the whole array before consuming any handle so
-            // the error contract above holds: NULL entry or a repeated
-            // handle => nothing is consumed.
+            // the error contract above holds: NULL entry, repeated
+            // handle, or a route filed under another key => nothing is
+            // consumed.
             let mut seen = std::collections::HashSet::with_capacity(count.min(1024));
             for i in 0..count {
                 let h = unsafe { *routes.add(i) };
@@ -1112,16 +1121,19 @@ pub unsafe extern "C" fn lr_loc_rib_install_set(
                     set_last_error("duplicate route handle in install_set input".into());
                     return LR_ERR_OTHER;
                 }
-            }
-            let key_c: lr_route_key_t = unsafe { *key };
-            let key = match crate::core::try_route_key_from_c(&key_c) {
-                Ok(k) => k,
-                Err(e) => {
-                    set_last_error(e);
+                // `LocRib::install_set` only debug-asserts that every
+                // route is filed under `key`; in a release build a
+                // mismatch would install the route under the wrong key.
+                if unsafe { &(*(h as *const Route)).key } != &key {
+                    set_last_error("route handle key does not match the install_set key".into());
                     return LR_ERR_OTHER;
                 }
-            };
-            let mut ranked: Vec<Route> = Vec::with_capacity(count);
+            }
+            // Cap the pre-allocation: `count` comes straight from C, so
+            // a hostile count must not abort inside `Vec::with_capacity`
+            // (uncatchable under `panic = "abort"`). Larger sets still
+            // work; the Vec grows geometrically.
+            let mut ranked: Vec<Route> = Vec::with_capacity(count.min(1024));
             for i in 0..count {
                 let h = unsafe { *routes.add(i) };
                 // The validation pass guarantees `h` is non-NULL; the
@@ -1307,9 +1319,9 @@ pub unsafe extern "C" fn lr_loc_rib_iter_paths(
 ///
 /// The `prefix_out` the callback receives points at a library-owned
 /// 16-byte buffer: the first 4 bytes carry an IPv4 prefix, all 16 an
-/// IPv6 one. The buffer is valid only for the duration of the
-/// callback — a callback that writes past 16 bytes corrupts the
-/// caller's stack.
+/// IPv6 one. The buffer lives on the library's stack and is valid only
+/// for the duration of the callback — writing past 16 bytes is
+/// undefined behaviour.
 ///
 /// # Safety
 /// `r` must be a valid LocRib handle. `cb` must be a non-NULL function
@@ -1976,6 +1988,29 @@ mod tests {
         assert_eq!(rc, 0);
         assert_eq!(unsafe { lr_loc_rib_paths(rib, &key) }, 1);
         unsafe { lr_loc_rib_free(rib) };
+    }
+
+    /// Every route handle must be filed under the supplied key. A
+    /// mismatched route is rejected with `LR_ERR_OTHER` before any
+    /// handle is consumed — `LocRib::install_set` only debug-asserts
+    /// key equality, so a release build would otherwise install the
+    /// route under the wrong key.
+    #[test]
+    fn ffi_loc_rib_install_set_key_mismatch_consumes_nothing() {
+        let rib = lr_loc_rib_new();
+        let key = build_key_v4([203, 0, 113, 0], 24);
+        let r1 = build_route_with_metric([203, 0, 113, 0], 24, 100);
+        let r2 = build_route_with_metric([198, 51, 100, 0], 24, 200);
+        let routes = [r1, r2];
+        let rc = unsafe { lr_loc_rib_install_set(rib, &key, routes.as_ptr(), routes.len()) };
+        assert_eq!(rc, LR_ERR_OTHER);
+        assert_eq!(unsafe { lr_loc_rib_paths(rib, &key) }, 0);
+        // Nothing consumed: the caller still owns both handles.
+        unsafe {
+            crate::policy_objects::lr_route_free(r1);
+            crate::policy_objects::lr_route_free(r2);
+            lr_loc_rib_free(rib);
+        }
     }
 
     #[test]

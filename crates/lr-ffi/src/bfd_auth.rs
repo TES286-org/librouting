@@ -674,7 +674,7 @@ mod tests {
 
     /// The documented `LR_ERR_OTHER` for a packet shorter than the
     /// digest length: the library's sign_packet silently returns on
-    /// that shape, so the old check (only `len == 0`) let a 1..16
+    /// that shape, so the old check (only `len == 0`) let a 1..19
     /// byte buffer go back unsigned under a success code.
     #[test]
     fn ffi_keyed_auth_sign_packet_rejects_short_packet() {

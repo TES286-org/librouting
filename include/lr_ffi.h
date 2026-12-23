@@ -18917,8 +18917,8 @@ int64_t lr_route_selector_select_bgp(const lr_route_t *routes, uintptr_t count);
  *
  * Returns 0 on success, `LR_ERR_NULL` (-1) on a NULL LocRib / NULL
  * routes / NULL key / a zero count / a NULL array entry,
- * `LR_ERR_OTHER` (-6) on a malformed key or a repeated route
- * handle.
+ * `LR_ERR_OTHER` (-6) on a malformed key, a repeated route handle,
+ * or a route whose key does not match the supplied `key`.
  *
  * # Safety
  * `r` must be a valid LocRib handle. `routes` (when `count > 0`)
@@ -19010,9 +19010,9 @@ int64_t lr_loc_rib_iter_paths(lr_loc_rib_t r, void (*cb)(lr_route_t route, void 
  *
  * The `prefix_out` the callback receives points at a library-owned
  * 16-byte buffer: the first 4 bytes carry an IPv4 prefix, all 16 an
- * IPv6 one. The buffer is valid only for the duration of the
- * callback — a callback that writes past 16 bytes corrupts the
- * caller's stack.
+ * IPv6 one. The buffer lives on the library's stack and is valid only
+ * for the duration of the callback — writing past 16 bytes is
+ * undefined behaviour.
  *
  * # Safety
  * `r` must be a valid LocRib handle. `cb` must be a non-NULL function
