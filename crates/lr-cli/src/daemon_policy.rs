@@ -659,6 +659,54 @@ impl lr_policy::hooks::ImportHook for FilterImportHook {
     }
 }
 
+/// The import-hook name the router-wide RFC 6811 validation installs
+/// under — the identity the startup installation and the reload's
+/// in-place replacement both key on.
+pub(crate) const ROA_VALIDATE_HOOK_NAME: &str = "__roa_validate";
+
+/// Build the router-wide ROA validation import hook for one
+/// `roa_invalid_action` setting — the one construction the startup
+/// installation and a configuration reload that re-arms the hook both
+/// run, so both build the identical arm for the same string (the
+/// reload replaces the hook in place, keeping its chain position).
+///
+/// The reject and accept arms are a tiny DSL filter so the same code
+/// path runs as user-supplied filters; the warn arm needs a
+/// per-route log line the DSL has no statement for, so it is the Rust
+/// [`RoaWarnImportHook`] reading the same validation context.
+/// `Err` carries the internal-filter compile failure (a daemon bug —
+/// startup logs it and installs nothing; a reload refuses).
+pub(crate) fn build_roa_import_hook(
+    action: &str,
+    roa_store: &std::sync::Arc<lr_bgp::RoaStore>,
+    registry: Option<&std::sync::Arc<crate::metrics::FilterMetricsRegistry>>,
+) -> Result<Box<dyn lr_policy::hooks::ImportHook>, String> {
+    let ctx = std::sync::Arc::new(DaemonFilterContext::new(std::sync::Arc::clone(roa_store)));
+    let stats = registry.map(|r| {
+        r.lookup_or_register(
+            crate::metrics::FilterDirection::Import,
+            ROA_VALIDATE_HOOK_NAME,
+        )
+    });
+    if action == "warn" {
+        return Ok(Box::new(RoaWarnImportHook { ctx, stats }));
+    }
+    let body = if action == "reject" {
+        "if roa.state == \"invalid\" then { reject; } accept;"
+    } else {
+        "accept;"
+    };
+    let f = dsl::compile(ROA_VALIDATE_HOOK_NAME, body)
+        .map_err(|e| format!("internal ROA filter compile error: {e}"))?;
+    Ok(Box::new(FilterImportHook {
+        compiled: dsl::bytecode::compile(&f),
+        filter: f,
+        ctx,
+        stats,
+        sessions: None,
+    }))
+}
+
 /// The `roa_invalid_action = "warn"` arm of the built-in ROA
 /// validation: the Invalid route is kept, and one warning per route
 /// names the prefix and the origin AS (RFC 6811 §2's validation

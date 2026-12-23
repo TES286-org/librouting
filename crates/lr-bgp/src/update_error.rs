@@ -49,10 +49,17 @@ use crate::path::{well_known, AttrType};
 /// Session facts the per-attribute checks depend on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UpdateSession {
-    /// True on an iBGP session. LOCAL_PREF, ORIGINATOR_ID and
-    /// CLUSTER_LIST are iBGP-only attributes: from an external peer
-    /// they are discarded (RFC 4271 §5.1.5, RFC 4456 §8).
+    /// True on an iBGP session. ORIGINATOR_ID and CLUSTER_LIST are
+    /// iBGP-only attributes: from an external peer they are discarded
+    /// (RFC 4456 §8) — and a confederation-external peer is external
+    /// for them, the attributes being scoped to the member-AS.
     pub internal: bool,
+    /// True when the peer sits in a neighboring member AS of the same
+    /// confederation. RFC 5065 §5.2 lifts the restriction against
+    /// sending LOCAL_PREF to exactly this direction, so the attribute
+    /// is accepted from a confederation-external peer the way an
+    /// iBGP one accepts it.
+    pub confederation: bool,
     /// True when the 4-octet AS number capability was negotiated both
     /// ways (RFC 6793): AGGREGATOR carries a 4-octet AS instead of 2.
     pub asn4: bool,
@@ -230,10 +237,14 @@ pub fn validate_update(u: &Update, session: &UpdateSession) -> UpdateVerdict {
             AttrType::NextHop => len != 4,
             AttrType::MultiExitDisc => len != 4,
             AttrType::LocalPref => {
-                if session.internal {
+                // RFC 4271 §5.1.5: ignored from an external peer —
+                // unless the peer is in a neighboring member AS of the
+                // same confederation, where RFC 5065 §5.2 lifts the
+                // restriction and the attribute carries the
+                // confederation-wide metric.
+                if session.internal || session.confederation {
                     len != 4
                 } else {
-                    // RFC 4271 §5.1.5: ignored from an external peer.
                     discard.push(ty);
                     false
                 }
@@ -420,6 +431,7 @@ mod tests {
             &u,
             &UpdateSession {
                 internal: false,
+                confederation: false,
                 asn4: true,
             },
         );
@@ -445,6 +457,7 @@ mod tests {
             &u,
             &UpdateSession {
                 internal: false,
+                confederation: false,
                 asn4: true,
             },
         );
@@ -471,6 +484,7 @@ mod tests {
             &u,
             &UpdateSession {
                 internal: false,
+                confederation: false,
                 asn4: false,
             },
         );
@@ -492,6 +506,7 @@ mod tests {
             &u,
             &UpdateSession {
                 internal: false,
+                confederation: false,
                 asn4: true,
             },
         );
@@ -508,6 +523,7 @@ mod tests {
             &u,
             &UpdateSession {
                 internal: false,
+                confederation: false,
                 asn4: false,
             },
         );
@@ -530,6 +546,7 @@ mod tests {
             &u,
             &UpdateSession {
                 internal: false,
+                confederation: false,
                 asn4: true,
             },
         );
@@ -551,6 +568,7 @@ mod tests {
             &u,
             &UpdateSession {
                 internal: false,
+                confederation: false,
                 asn4: true,
             },
         );
@@ -572,6 +590,7 @@ mod tests {
                 &u,
                 &UpdateSession {
                     internal: false,
+                    confederation: false,
                     asn4: false
                 }
             ),
@@ -589,6 +608,7 @@ mod tests {
                 &u,
                 &UpdateSession {
                     internal: false,
+                    confederation: false,
                     asn4: true
                 }
             ),
@@ -607,6 +627,7 @@ mod tests {
                 &u,
                 &UpdateSession {
                     internal: false,
+                    confederation: false,
                     asn4: true
                 }
             ),
@@ -632,6 +653,7 @@ mod tests {
                 &u,
                 &UpdateSession {
                     internal: false,
+                    confederation: false,
                     asn4: true
                 }
             ),
@@ -651,6 +673,7 @@ mod tests {
                 &u,
                 &UpdateSession {
                     internal: false,
+                    confederation: false,
                     asn4: true
                 }
             ),
@@ -668,6 +691,7 @@ mod tests {
                 &u,
                 &UpdateSession {
                     internal: false,
+                    confederation: false,
                     asn4: true
                 }
             ),
@@ -687,6 +711,7 @@ mod tests {
                 &u,
                 &UpdateSession {
                     internal: false,
+                    confederation: false,
                     asn4: true
                 }
             ),
@@ -701,6 +726,7 @@ mod tests {
                 &u,
                 &UpdateSession {
                     internal: false,
+                    confederation: false,
                     asn4: true
                 }
             ),
@@ -716,6 +742,7 @@ mod tests {
     fn malformed_aigp_is_discarded_not_withdrawn() {
         let session = UpdateSession {
             internal: false,
+            confederation: false,
             asn4: true,
         };
 
@@ -767,6 +794,7 @@ mod tests {
                 &update(attrs, &[203]),
                 &UpdateSession {
                     internal: false,
+                    confederation: false,
                     asn4: true
                 }
             ),
@@ -787,6 +815,7 @@ mod tests {
                 &u,
                 &UpdateSession {
                     internal: false,
+                    confederation: false,
                     asn4: true
                 }
             ),
@@ -803,6 +832,7 @@ mod tests {
                     &u,
                     &UpdateSession {
                         internal: false,
+                        confederation: false,
                         asn4: true
                     }
                 ),
@@ -822,6 +852,7 @@ mod tests {
                 &u,
                 &UpdateSession {
                     internal: false,
+                    confederation: false,
                     asn4: true
                 }
             ),
@@ -838,6 +869,7 @@ mod tests {
                 &u,
                 &UpdateSession {
                     internal: false,
+                    confederation: false,
                     asn4: true
                 }
             ),
@@ -859,6 +891,7 @@ mod tests {
                 &u,
                 &UpdateSession {
                     internal: false,
+                    confederation: false,
                     asn4: true
                 }
             ),
@@ -876,6 +909,7 @@ mod tests {
                 &u,
                 &UpdateSession {
                     internal: false,
+                    confederation: false,
                     asn4: true
                 }
             ),
@@ -890,6 +924,7 @@ mod tests {
                 &u,
                 &UpdateSession {
                     internal: true,
+                    confederation: false,
                     asn4: true
                 }
             ),
@@ -904,11 +939,68 @@ mod tests {
                 &u,
                 &UpdateSession {
                     internal: true,
+                    confederation: false,
                     asn4: true
                 }
             ),
             UpdateVerdict::Withdraw(_)
         ));
+    }
+
+    /// RFC 5065 §5.2: a peer in a neighboring member AS of the same
+    /// confederation may send LOCAL_PREF — the attribute is accepted
+    /// (with its length still enforced), while the RFC 4456 §8
+    /// reflection attributes stay member-AS-scoped and are discarded
+    /// from the same session.
+    #[test]
+    fn local_pref_from_a_confederation_peer_is_accepted() {
+        // LOCAL_PREF from a confederation-external session: kept.
+        let mut attrs = valid_announcement(true);
+        attrs.insert(attr(AttrType::LocalPref, WK, &[0, 0, 0, 200]));
+        let u = update(attrs, &[203]);
+        assert_eq!(
+            validate_update(
+                &u,
+                &UpdateSession {
+                    internal: false,
+                    confederation: true,
+                    asn4: true
+                }
+            ),
+            UpdateVerdict::Discard(vec![])
+        );
+        // Wrong length from the same session: malformed, as on iBGP.
+        let mut attrs = valid_announcement(true);
+        attrs.insert(attr(AttrType::LocalPref, WK, &[0, 0, 0]));
+        let u = update(attrs, &[203]);
+        assert!(matches!(
+            validate_update(
+                &u,
+                &UpdateSession {
+                    internal: false,
+                    confederation: true,
+                    asn4: true
+                }
+            ),
+            UpdateVerdict::Withdraw(_)
+        ));
+        // ORIGINATOR_ID / CLUSTER_LIST from the same session: still
+        // discarded (RFC 4456 §8 — scoped to the member-AS).
+        let mut attrs = valid_announcement(true);
+        attrs.insert(attr(AttrType::OriginatorId, ONT, &[10, 0, 0, 1]));
+        attrs.insert(attr(AttrType::ClusterList, ONT, &[10, 0, 0, 1]));
+        let u = update(attrs, &[203]);
+        assert_eq!(
+            validate_update(
+                &u,
+                &UpdateSession {
+                    internal: false,
+                    confederation: true,
+                    asn4: true
+                }
+            ),
+            UpdateVerdict::Discard(vec![AttrType::OriginatorId, AttrType::ClusterList])
+        );
     }
 
     #[test]
@@ -923,6 +1015,7 @@ mod tests {
                 &u,
                 &UpdateSession {
                     internal: false,
+                    confederation: false,
                     asn4: true
                 }
             ),
@@ -937,6 +1030,7 @@ mod tests {
                 &u,
                 &UpdateSession {
                     internal: true,
+                    confederation: false,
                     asn4: true
                 }
             ),
@@ -950,6 +1044,7 @@ mod tests {
                 &u,
                 &UpdateSession {
                     internal: true,
+                    confederation: false,
                     asn4: true
                 }
             ),
@@ -973,6 +1068,7 @@ mod tests {
                     &u,
                     &UpdateSession {
                         internal: false,
+                        confederation: false,
                         asn4: true
                     }
                 ),
@@ -989,6 +1085,7 @@ mod tests {
                         &u,
                         &UpdateSession {
                             internal: false,
+                            confederation: false,
                             asn4: true
                         }
                     ),
@@ -1006,6 +1103,7 @@ mod tests {
                         &u,
                         &UpdateSession {
                             internal: false,
+                            confederation: false,
                             asn4: true
                         }
                     ),
@@ -1027,6 +1125,7 @@ mod tests {
                 &u,
                 &UpdateSession {
                     internal: false,
+                    confederation: false,
                     asn4: false
                 }
             ),
@@ -1044,6 +1143,7 @@ mod tests {
                 &u,
                 &UpdateSession {
                     internal: false,
+                    confederation: false,
                     asn4: false
                 }
             ),
@@ -1062,6 +1162,7 @@ mod tests {
                 &u,
                 &UpdateSession {
                     internal: false,
+                    confederation: false,
                     asn4: true
                 }
             ),
@@ -1079,6 +1180,7 @@ mod tests {
                 &u,
                 &UpdateSession {
                     internal: false,
+                    confederation: false,
                     asn4: true
                 }
             ),
@@ -1097,6 +1199,7 @@ mod tests {
                 &u,
                 &UpdateSession {
                     internal: false,
+                    confederation: false,
                     asn4: false
                 }
             ),
@@ -1115,6 +1218,7 @@ mod tests {
                 &u,
                 &UpdateSession {
                     internal: false,
+                    confederation: false,
                     asn4: true
                 }
             ),

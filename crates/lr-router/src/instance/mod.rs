@@ -1082,6 +1082,14 @@ impl DefaultRouter {
         self.safety = Some(net);
     }
 
+    /// Remove the installed safety net — the configuration that armed
+    /// it is gone. A no-op when none is installed. The reload path
+    /// pairs this with [`Self::set_safety_net`] so a configuration
+    /// reload can re-arm, re-point or drop the net without a restart.
+    pub fn clear_safety_net(&mut self) {
+        self.safety = None;
+    }
+
     /// The installed safety net, when one was configured. The daemon's
     /// reload path reads it to re-point the local AS on a
     /// speaker-identity change (the AS_PATH loop check counts against
@@ -1093,6 +1101,12 @@ impl DefaultRouter {
     /// Access the hook chain to register import/selection/export hooks.
     pub fn hooks_mut(&mut self) -> &mut HookChain {
         &mut self.hooks
+    }
+
+    /// The installed hook chain, read-only — the reload's in-place
+    /// hook replacement locates its slot by name through this.
+    pub fn hooks(&self) -> &HookChain {
+        &self.hooks
     }
 
     /// Enable or disable RFC 8212 default eBGP route behaviors.
@@ -1285,6 +1299,12 @@ impl DefaultRouter {
     /// Access the BGP best-path configuration knobs.
     pub fn best_path_config_mut(&mut self) -> &mut BestPathConfig {
         &mut self.best_path_cfg
+    }
+
+    /// The BGP best-path configuration knobs, read-only — the reload
+    /// path's reporting reads what the write side set.
+    pub fn best_path_config(&self) -> &BestPathConfig {
+        &self.best_path_cfg
     }
 
     /// RFC 7911: how many paths per prefix the decision process keeps in

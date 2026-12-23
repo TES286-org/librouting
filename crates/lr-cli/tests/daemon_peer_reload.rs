@@ -551,6 +551,97 @@ fn sighup_invalid_reload_changes_nothing() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A SIGHUP that edits a router-global posture knob applies it live —
+/// the honest-reload contract issue #101 asks for: the report names
+/// the transition, the daemon keeps running the same process, and a
+/// steady-state reload over the already-applied posture reports
+/// nothing for it (the pre-reload behaviour silently kept the
+/// startup value running while reporting success).
+#[test]
+fn sighup_replays_the_router_global_posture() {
+    let dir = std::env::temp_dir().join(format!("lr-daemon-pr-posture-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // 18351: this file's port ladder (daemon_collision and
+    // daemon_multi_peer own 18301+ through 18331+; the replace test
+    // owns 18381+; the atomic test 18341).
+    let port_b = 18351u16;
+
+    let _b = listener_daemon("post-b", "64513", "10.0.0.2", port_b, None);
+
+    let conf = dir.join("daemon.lr");
+    let write_config = |enforce: &str, gs: &str| {
+        std::fs::write(
+            &conf,
+            format!(
+                "bgp {{\n\
+                 local_as 64512;\n\
+                 peer_as 64513;\n\
+                 router_id \"10.0.0.1\";\n\
+                 ebgp_policy \"accept-all\";\n\
+                 enforce_first_as {enforce};\n\
+                 graceful_shutdown {gs};\n\
+                 }}\n\
+                 peer {{\n\
+                 remote \"127.0.0.1:{port_b}\";\n\
+                 }}\n"
+            ),
+        )
+        .unwrap();
+    };
+    write_config("false", "true");
+    let mut a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "post-a");
+    wait_log_all(&a.log, &["session #1 → Established"]);
+
+    // Flip both knobs in one SIGHUP: the report names each transition.
+    write_config("true", "false");
+    a.signal(SIGHUP);
+    let text = wait_log_all(&a.log, &["reload: enforce-first-as false -> true"]);
+    assert!(
+        text.contains("graceful-shutdown true -> false"),
+        "the graceful-shutdown flip is named too; log:\n{text}"
+    );
+    assert!(
+        !text.contains("reload: peer 127.0.0.1:18351"),
+        "a posture-only edit must not touch the peer; log:\n{text}"
+    );
+    assert_eq!(
+        text.matches("librouting daemon (lr-daemon)").count(),
+        1,
+        "a posture replay must not restart the daemon; log:\n{text}"
+    );
+
+    // A steady-state reload over the already-applied posture reports
+    // nothing posture-wise: one occurrence of each transition line
+    // stays, and no new one appears. The unconditional per-reload
+    // note (`reload: note:`) fires once per SIGHUP — wait for its
+    // second occurrence so the second reload has finished before the
+    // counts are read.
+    a.signal(SIGHUP);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let text = loop {
+        let text = std::fs::read_to_string(&a.log).unwrap_or_default();
+        if text.matches("reload: note:").count() >= 2 {
+            break text;
+        }
+        if Instant::now() >= deadline {
+            panic!("the second SIGHUP did not reload in time; log:\n{text}");
+        }
+        thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(
+        text.matches("reload: enforce-first-as").count(),
+        1,
+        "the posture report must not repeat on a steady-state reload; log:\n{text}"
+    );
+    assert_eq!(
+        text.matches("reload: bestpath").count(),
+        1,
+        "the bestpath report must not repeat either; log:\n{text}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A speaker-identity change that the lab peer CAN accept — a
 /// router-id change (the peer does not enforce the remote bgp-id) —
 /// restarts every session and re-establishes with the fresh identity:

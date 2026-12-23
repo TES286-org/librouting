@@ -433,19 +433,10 @@ fn in_circular_range(seq: u32, lo: u32, hi: u32) -> bool {
     off <= span
 }
 
-/// Constant-time equality for MAC digests: the comparison time must
-/// not depend on the number of matching leading bytes.
+/// Constant-time equality for MAC digests: the shared helper in
+/// [`crate::auth`] (one implementation, both authentication classes).
 #[cfg(feature = "keyed-auth")]
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (x, y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
-}
+use crate::auth::constant_time_eq;
 
 #[cfg(all(test, feature = "keyed-auth"))]
 mod tests {
@@ -707,7 +698,7 @@ mod tests {
 
 #[cfg(all(test, feature = "keyed-auth"))]
 mod constant_time_tests {
-    use super::constant_time_eq;
+    use crate::auth::constant_time_eq;
 
     #[test]
     fn constant_time_eq_matches_slice_equality() {

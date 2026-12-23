@@ -741,6 +741,59 @@ fn confederation_external_prepends_confed_sequence() {
     assert_eq!(segs[1].ases, vec![Asn(64500)]);
 }
 
+/// RFC 5065 §5.2: the restriction against sending LOCAL_PREF to a
+/// peer in a neighboring member AS of the same confederation is
+/// lifted, so the attribute crosses the member-AS boundary — the
+/// route arrives with the default 100 injected (it carried none), the
+/// same metric propagation iBGP keeps. The RFC 4271 §5 non-transitive
+/// reflection attributes still cross no AS boundary: neither
+/// ORIGINATOR_ID nor CLUSTER_LIST survives egress toward the
+/// confederation-external peer, exactly as toward plain eBGP.
+#[test]
+fn confederation_external_carries_local_pref() {
+    let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    cfg.confederation = Some(ConfederationConfig::new(vec![64512, 64513, 64514]));
+    let mut peer = established_peer(cfg);
+    // A route carrying the iBGP-only reflection attributes: they must
+    // not survive the member-AS boundary.
+    let mut route = bgp_route(&[64500], [192, 0, 2, 1], [203, 0, 113, 0], 24, 0);
+    let mut attrs: PathAttributes = route.attributes.clone().into();
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_optional(true),
+        AttrType::OriginatorId,
+        RouterId::from_v4([10, 1, 1, 1]).to_v4_bytes().to_vec(),
+    ));
+    let cluster: Vec<u8> = RouterId::from_v4([10, 0, 0, 1]).to_v4_bytes().to_vec();
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_optional(true),
+        AttrType::ClusterList,
+        cluster,
+    ));
+    route.attributes = attrs.into();
+    assert!(peer.advertise(&route));
+    let bytes = peer.drain_outgoing();
+    let mut dec = crate::codec::BgpCodec::new();
+    let mut r = lr_core::buf::ReadBuf::new(&bytes);
+    match dec.decode(&mut r) {
+        Ok(Some(BgpMessage::Update(u))) => {
+            assert_eq!(
+                u.attributes.local_pref(),
+                Some(LocalPref(100)),
+                "LOCAL_PREF must cross the confederation member-AS boundary (RFC 5065 §5.2)"
+            );
+            assert!(
+                u.attributes.get(AttrType::OriginatorId).is_none(),
+                "ORIGINATOR_ID is optional non-transitive (RFC 4271 §5)"
+            );
+            assert!(
+                u.attributes.get(AttrType::ClusterList).is_none(),
+                "CLUSTER_LIST is optional non-transitive (RFC 4271 §5)"
+            );
+        }
+        _ => panic!("UPDATE did not decode"),
+    }
+}
+
 /// RFC 5065 §4.1(c)(1) + §4: advertising to a true eBGP peer (outside
 /// the confederation) strips every AS_CONFED_* segment and prepends the
 /// confederation identifier — not the private Member-AS — as a plain
@@ -1016,6 +1069,7 @@ fn advertise_bgpls_carries_mandatory_attributes() {
     // treated as withdrawn (RFC 7606 §3d).
     let session = crate::update_error::UpdateSession {
         internal: false,
+        confederation: false,
         asn4: peer.codec.asn4_active(),
     };
     assert_eq!(
@@ -1049,6 +1103,7 @@ fn advertise_bgpls_ibgp_carries_local_pref() {
     assert_eq!(lp.value, 100u32.to_be_bytes().to_vec());
     let session = crate::update_error::UpdateSession {
         internal: true,
+        confederation: false,
         asn4: peer.codec.asn4_active(),
     };
     assert_eq!(
@@ -1071,6 +1126,7 @@ fn withdraw_bgpls_passes_the_validator_without_mandatory_attributes() {
     assert!(updates[0].attributes.get(AttrType::MpUnreachNlri).is_some());
     let session = crate::update_error::UpdateSession {
         internal: false,
+        confederation: false,
         asn4: peer.codec.asn4_active(),
     };
     assert_eq!(
@@ -1128,6 +1184,7 @@ fn advertise_bgpls_fragments_large_sets() {
     );
     let session = crate::update_error::UpdateSession {
         internal: false,
+        confederation: false,
         asn4: peer.codec.asn4_active(),
     };
     let mut seen = 0;
@@ -1162,6 +1219,7 @@ fn withdraw_bgpls_fragments_large_sets() {
     );
     let session = crate::update_error::UpdateSession {
         internal: false,
+        confederation: false,
         asn4: peer.codec.asn4_active(),
     };
     let mut seen = 0;
@@ -1203,6 +1261,7 @@ fn advertise_bgpls_with_attr_keeps_mandatory_attributes() {
     );
     let session = crate::update_error::UpdateSession {
         internal: false,
+        confederation: false,
         asn4: peer.codec.asn4_active(),
     };
     assert_eq!(

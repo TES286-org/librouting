@@ -106,6 +106,26 @@ pub struct AuthKey {
     pub data: Vec<u8>,
 }
 
+/// Constant-time equality for authentication material: the comparison
+/// time must not depend on the number of matching leading bytes, so a
+/// remote observer cannot bisect the shared secret one byte at a time
+/// from response timing. RFC 5880 §6.7 spells no timing requirement —
+/// the passwords travel in cleartext on the wire anyway — but the
+/// keyed-hash digests already compare this way, and the local secret
+/// is no more public for being sent in clear than a digest is.
+/// Different lengths answer `false` before the scan (the length is
+/// public: it is the section's own `Auth Len`).
+pub(crate) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
 impl AuthKey {
     pub fn new(key_id: u8, data: Vec<u8>) -> Self {
         Self { key_id, data }
@@ -318,6 +338,18 @@ impl AuthSection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn constant_time_eq_matches_slice_equality() {
+        // The helper the Simple Password arm and the keyed-hash
+        // verification both consume: same verdicts as slice
+        // equality, whatever the mismatch position.
+        assert!(constant_time_eq(b"abcdef", b"abcdef"));
+        assert!(!constant_time_eq(b"xbcdef", b"abcdef"));
+        assert!(!constant_time_eq(b"abcdex", b"abcdef"));
+        assert!(!constant_time_eq(b"abc", b"abcdef"));
+        assert!(constant_time_eq(b"", b""));
+    }
 
     #[test]
     fn iana_type_codes() {

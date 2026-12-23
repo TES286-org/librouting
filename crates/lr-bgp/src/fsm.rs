@@ -2427,6 +2427,10 @@ impl BgpPeer {
         let negotiated_asn4 = self.codec.asn4_active();
         let session = crate::update_error::UpdateSession {
             internal: topo.role.is_internal(),
+            // RFC 5065 §5.2: a neighboring member AS of the same
+            // confederation may send LOCAL_PREF; the receive-side
+            // validation accepts it through this flag.
+            confederation: topo.role == PeerRole::ConfederationExternal,
             asn4: negotiated_asn4,
         };
         let discard = match crate::update_error::validate_update(u, &session) {

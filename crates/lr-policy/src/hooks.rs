@@ -192,11 +192,20 @@ pub struct GracefulShutdownExportHook {
     /// configuration reload can replace its contents without
     /// rebuilding the hook chain.
     exempt: Option<Arc<RwLock<std::collections::BTreeSet<u64>>>>,
+    /// Shared kill switch — the damping hook's pattern: the daemon
+    /// installs this hook unconditionally and flips the flag when
+    /// the configuration reload turns `graceful_shutdown` off or
+    /// back on, instead of rebuilding the chain. `None` means the
+    /// rewrite is always on (the embedder-built shape).
+    enabled: Option<Arc<std::sync::atomic::AtomicBool>>,
 }
 
 impl GracefulShutdownExportHook {
     pub fn new() -> Self {
-        Self { exempt: None }
+        Self {
+            exempt: None,
+            enabled: None,
+        }
     }
 
     /// Destination-scoped variant: routes exported to any of
@@ -220,7 +229,18 @@ impl GracefulShutdownExportHook {
     ) -> Self {
         Self {
             exempt: Some(sessions),
+            enabled: None,
         }
+    }
+
+    /// [`Self::new`] plus a shared enabled flag: `false` leaves the
+    /// §3.1 rewrite inert (the hook keeps its position on the chain
+    /// and answers `Keep` for every route) until the flag flips back.
+    /// Consumed as a builder: `with_shared_exempt_sessions(...)
+    ///     .with_shared_enabled(flag)`.
+    pub fn with_shared_enabled(mut self, enabled: Arc<std::sync::atomic::AtomicBool>) -> Self {
+        self.enabled = Some(enabled);
+        self
     }
 
     /// The exempt session ids, if any.
@@ -228,9 +248,21 @@ impl GracefulShutdownExportHook {
         self.exempt.as_ref().map(|s| s.read().unwrap().clone())
     }
 
+    /// True when the §3.1 rewrite is currently armed: a shared flag
+    /// answers its own state; the embedder-built (no-flag) shape is
+    /// always armed.
+    fn enabled(&self) -> bool {
+        self.enabled
+            .as_ref()
+            .is_none_or(|f| f.load(std::sync::atomic::Ordering::Relaxed))
+    }
+
     /// The §3.1 rewrite itself, shared by `on_export` and
     /// `on_export_to`.
     fn apply(&self, route: &mut Route) -> HookVerdict {
+        if !self.enabled() {
+            return HookVerdict::Keep;
+        }
         // Take ownership of the attribute bag without cloning so we
         // can use the high-level PathAttributes accessors mutably.
         // The conversion is infallible (From<Attributes> for
@@ -306,25 +338,51 @@ impl ExportHook for GracefulShutdownExportHook {
 #[derive(Debug, Clone)]
 pub struct GracefulShutdownImportHook {
     low_local_pref: u32,
+    /// Shared kill switch — [`GracefulShutdownExportHook`]'s pattern:
+    /// the daemon installs this hook unconditionally and flips the
+    /// flag when a configuration reload toggles `graceful_shutdown`.
+    /// `None` means the §4.1 rewrite is always on (the
+    /// embedder-built shape).
+    enabled: Option<Arc<std::sync::atomic::AtomicBool>>,
 }
 
 impl GracefulShutdownImportHook {
     /// The RECOMMENDED low LOCAL_PREF (RFC 8326 §4: "The RECOMMENDED
     /// value is 0"; FRR `BGP_GSHUT_LOCAL_PREF`).
     pub fn new() -> Self {
-        Self { low_local_pref: 0 }
+        Self {
+            low_local_pref: 0,
+            enabled: None,
+        }
     }
 
     /// Use a different low LOCAL_PREF value.
     pub fn with_low_local_pref(value: u32) -> Self {
         Self {
             low_local_pref: value,
+            enabled: None,
         }
+    }
+
+    /// [`Self::new`] plus a shared enabled flag: `false` leaves the
+    /// §4.1 rewrite inert until the flag flips back.
+    pub fn with_shared_enabled(mut self, enabled: Arc<std::sync::atomic::AtomicBool>) -> Self {
+        self.enabled = Some(enabled);
+        self
     }
 
     /// The configured low LOCAL_PREF value.
     pub fn low_local_pref(&self) -> u32 {
         self.low_local_pref
+    }
+
+    /// True when the §4.1 rewrite is currently armed: a shared flag
+    /// answers its own state; the embedder-built (no-flag) shape is
+    /// always armed.
+    fn enabled(&self) -> bool {
+        self.enabled
+            .as_ref()
+            .is_none_or(|f| f.load(std::sync::atomic::Ordering::Relaxed))
     }
 }
 
@@ -340,6 +398,9 @@ impl ImportHook for GracefulShutdownImportHook {
     }
 
     fn on_import(&self, route: &mut Route) -> HookVerdict {
+        if !self.enabled() {
+            return HookVerdict::Keep;
+        }
         // Same ownership dance as the export hook: take the attribute
         // bag, consult it through the typed view, put it back either
         // way.

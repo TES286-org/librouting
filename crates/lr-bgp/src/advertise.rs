@@ -331,11 +331,20 @@ impl BgpPeer {
             }
         }
 
-        // --- LOCAL_PREF: iBGP only (RFC 4271 §5.1.4 / §9.1.2.2) ---
+        // --- LOCAL_PREF: iBGP and the confederation interior
+        // (RFC 4271 §5.1.4 / §9.1.2.2, RFC 5065 §5.2) ---
         // LOCAL_PREF is well-known discretionary → optional bit MUST be 0.
         // Peers such as BIRD/FRR validate well-known attribute flags and
-        // reset the session on a malformed optional bit.
-        if topo.role.is_internal() {
+        // reset the session on a malformed optional bit. RFC 5065 §5.2
+        // lifts the restriction against sending LOCAL_PREF to a peer in
+        // a neighboring member AS of the same confederation, so the
+        // attribute crosses that boundary too — the confederation-wide
+        // metric propagates instead of degrading to per-member-AS
+        // preferences the moment a route crosses a member-AS line.
+        if matches!(
+            topo.role,
+            PeerRole::Ibgp | PeerRole::ConfederationInternal | PeerRole::ConfederationExternal
+        ) {
             if attrs.local_pref().is_none() {
                 attrs.insert(PathAttribute::new(
                     PathAttrFlags::new().set_transitive(true),
@@ -345,19 +354,19 @@ impl BgpPeer {
             }
         } else {
             attrs.remove(AttrType::LocalPref);
-            // RFC 4271 §5: the optional non-transitive reflection
-            // attributes cross no AS boundary. BIRD's
-            // `bgp_export_originator_id` / `bgp_export_cluster_list`
-            // unset both toward every peer outside the local member-AS;
-            // FRR's `subgroup_announce_check` clears them on every
-            // non-iBGP→iBGP direction. A route-server client keeps
-            // nothing either — RFC 7947 §2.5 transparency covers
-            // AS_PATH / NEXT_HOP / MED, not the reflection attributes
-            // of a member-AS the client is not part of.
-            if !matches!(topo.role, PeerRole::Ibgp | PeerRole::ConfederationInternal) {
-                attrs.remove(AttrType::OriginatorId);
-                attrs.remove(AttrType::ClusterList);
-            }
+        }
+        // RFC 4271 §5: the optional non-transitive reflection
+        // attributes cross no AS boundary. BIRD's
+        // `bgp_export_originator_id` / `bgp_export_cluster_list`
+        // unset both toward every peer outside the local member-AS;
+        // FRR's `subgroup_announce_check` clears them on every
+        // non-iBGP→iBGP direction. A route-server client keeps
+        // nothing either — RFC 7947 §2.5 transparency covers
+        // AS_PATH / NEXT_HOP / MED, not the reflection attributes
+        // of a member-AS the client is not part of.
+        if !matches!(topo.role, PeerRole::Ibgp | PeerRole::ConfederationInternal) {
+            attrs.remove(AttrType::OriginatorId);
+            attrs.remove(AttrType::ClusterList);
         }
 
         // --- NEXT_HOP ---

@@ -928,9 +928,12 @@ impl BfdSession {
                 false
             }
             (Some(key), Some(section)) => {
+                // The password comparison runs in constant time — the
+                // same posture the keyed-hash digests hold — so the
+                // mismatch timing never narrows the candidate prefix.
                 if section.auth_type != AuthType::SimplePassword
                     || section.key_id != key.key_id
-                    || section.data != key.data
+                    || !crate::auth::constant_time_eq(&section.data, &key.data)
                 {
                     mismatch(&mut self.pending_events);
                     false
