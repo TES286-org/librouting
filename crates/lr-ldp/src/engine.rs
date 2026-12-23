@@ -1942,15 +1942,25 @@ impl LdpEngine {
     /// present at startup is, or the same incoming label serves two
     /// FECs and their pop and swap state overwrite each other).
     ///
-    /// A live transit allocation holding the value is displaced: the
-    /// upstream advertisement is withdrawn, the FEC re-allocates a
-    /// fresh label and re-advertises (the RFC 5036 §3.5.7.1.1
-    /// label-change flow), and the swap event pair tells the embedder
-    /// to move its dataplane state. A range that cannot re-serve the
-    /// FEC tears it down instead, the `transit_on_unlearn` shape.
-    /// Returns the displaced FEC, if any, for the log.
+    /// A free label is reserved directly — that is the common case a
+    /// reload-added binding hits (a value no live transit FEC holds),
+    /// and the exact collision the API exists to prevent: without
+    /// the reservation the allocator would later hand the same value
+    /// to a transit FEC. A live transit allocation holding the value
+    /// is displaced: the upstream advertisement is withdrawn, the
+    /// FEC re-allocates a fresh label and re-advertises (the RFC
+    /// 5036 §3.5.7.1.1 label-change flow), and the swap event pair
+    /// tells the embedder to move its dataplane state. A range that
+    /// cannot re-serve the FEC tears it down instead, the
+    /// `transit_on_unlearn` shape. Returns the displaced FEC, if any,
+    /// for the log.
     pub fn reserve_binding_label(&mut self, label: GenericLabel) -> Option<Prefix> {
-        let prefix = self.transit_allocator.holder_of(label.0)?;
+        // A value no live allocation holds: reserve it and be done —
+        // nothing to displace, nothing to re-advertise.
+        let Some(prefix) = self.transit_allocator.holder_of(label.0) else {
+            self.transit_allocator.reserve(label.0);
+            return None;
+        };
         let old = self
             .transit_allocator
             .release(&prefix)
@@ -2870,6 +2880,37 @@ mod tests {
     use crate::tlv::TransportAddress;
     use lr_core::buf::ReadBuf;
     use lr_core::codec::Decoder;
+
+    #[test]
+    fn reserve_binding_label_reserves_a_free_label() {
+        // The reload twin of the startup `reserved_labels` seeding,
+        // for the common shape a reload-added binding hits: a label
+        // no live transit FEC holds. The reservation must actually
+        // land in the allocator — before the fix the `holder_of`
+        // lookup failed, the `?` returned early, and the value stayed
+        // available for a later transit allocation: one incoming
+        // label, two FECs.
+        let local = LdpId::new([3, 3, 3, 3], 0);
+        let mut cfg = LdpEngineConfig::new(local, IpAddr::V4([10, 0, 0, 3]));
+        cfg.label_min = 16;
+        cfg.label_max = 64;
+        let mut engine = LdpEngine::new(cfg);
+        // Label 16 is free: nothing is displaced, the call reserves.
+        assert_eq!(engine.reserve_binding_label(GenericLabel(16)), None);
+        // The value never serves a transit FEC afterwards: the first
+        // allocation walks past it to 17, and the allocator's public
+        // view reports the reservation as used.
+        let p1 = Prefix::new_v4([10, 1, 0, 0], 24);
+        let first = engine
+            .transit_allocator
+            .allocate(p1)
+            .expect("range holds labels");
+        assert_eq!(
+            first,
+            GenericLabel(17),
+            "label 16 was reserved for the binding"
+        );
+    }
 
     #[test]
     fn link_hello_encodes_discovery_parameters() {
