@@ -108,8 +108,12 @@ fn wait_log_all(path: &std::path::Path, needles: &[&str]) -> String {
 fn multi_peer_fanout_and_transit() {
     let dir = std::env::temp_dir().join(format!("lr-daemon-mp-fanout-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let port_b = 18101u16;
-    let port_c = 18102u16;
+    // 18411/18412: this binary's own ladder, disjoint from the ranges
+    // the other e2e binaries own (lrctl.rs's show family runs on
+    // 18101+ under nextest's parallel binaries — the shared range was
+    // a random-red collision: both tests bind fail-closed listeners).
+    let port_b = 18411u16;
+    let port_c = 18412u16;
 
     // B and C first: A's connectors dial them. The subject here is
     // A's multi-peer fan-out, so all three run the RFC 8212
