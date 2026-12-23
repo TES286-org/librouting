@@ -1488,10 +1488,11 @@ pub(crate) struct DaemonConfig {
     pub roa_validate: bool,
     /// Action when a received route is `Invalid` per RFC 6811 §2:
     /// `"reject"` (default — drop the route before Adj-RIB-In),
-    /// `"warn"` (accept with a `config warning` log line; the
-    /// filter DSL still sees `roa.state == "invalid"`), or
-    /// `"accept"` (silent accept — operator who wants RFC 8212
-    /// default-accept must use this; otherwise Invalid is rejected).
+    /// `"warn"` (accept; one warning per route names the prefix and
+    /// the origin AS — the filter DSL still sees
+    /// `roa.state == "invalid"`), or `"accept"` (silent accept —
+    /// operator who wants RFC 8212 default-accept must use this;
+    /// otherwise Invalid is rejected).
     pub roa_invalid_action: String,
 
     /// `[[filter]]` tables — BIRD-like filter bodies attached to

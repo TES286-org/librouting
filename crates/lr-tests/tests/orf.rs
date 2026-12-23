@@ -50,8 +50,15 @@ fn has(router: &DefaultRouter, prefix: Prefix) -> bool {
         .any(|r| r.key.prefix == prefix)
 }
 
-/// B sends a PERMIT ORF for `10.0.0.0/16`; A must withhold its initial
-/// dump until that ORF arrives, then advertise only the matching route.
+/// B sends a PERMIT ORF for `10.0.0.0/16` and every more-specific
+/// inside it; A must withhold its initial dump until that ORF arrives,
+/// then advertise only the matching route. A route outside the /16
+/// matches no entry and is withheld (RFC 5291 §6).
+///
+/// The Maxlen-32 spelling covers the more-specifics: with both Minlen
+/// and Maxlen unspecified, RFC 5292 §4 Table 1 row 1 pins an entry to
+/// the NLRI of its own length only (`NLRI.length == ORF.length`) — the
+/// /16 entry would not match `10.0.0.0/24` at all.
 #[test]
 fn orf_permit_filters_the_peers_adj_rib_out() {
     let permitted = Prefix::new_v4([10, 0, 0, 0], 24);
@@ -78,7 +85,7 @@ fn orf_permit_filters_the_peers_adj_rib_out() {
                     true,
                     Prefix::new_v4([10, 0, 0, 0], 16),
                     0,
-                    0,
+                    32,
                 )],
             ),
         )
@@ -205,7 +212,7 @@ fn orf_defer_waits_for_a_plain_refresh() {
             true,
             Prefix::new_v4([10, 0, 0, 0], 16),
             0,
-            0,
+            32,
         )],
     )
     .unwrap();

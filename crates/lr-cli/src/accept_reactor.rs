@@ -1,6 +1,6 @@
 //! Event-driven accept loops for the daemon's management listeners —
 //! the runtime API's Unix socket and the metrics endpoint's TCP
-//! listener (ROADMAP async-I/O item).
+//! listener.
 //!
 //! Before this module both listeners ran the same poll-and-sleep loop:
 //! a `set_nonblocking(true)` listener polled with `accept()` and

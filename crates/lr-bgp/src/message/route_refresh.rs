@@ -145,6 +145,13 @@ impl AddressPrefixOrf {
     /// specific than the ORF prefix, then the Minlen/Maxlen table
     /// decides. An ORF entry never matches a prefix of the other
     /// address family.
+    ///
+    /// Table 1's first row is the trap: with both Minlen and Maxlen
+    /// unspecified the match condition is `NLRI.length ==
+    /// ORF.length` — the entry's own length, not the more-specifics
+    /// the enclosing test admits. A zero-value tuple therefore pins
+    /// the entry to an exact-length match instead of widening it to
+    /// every more-specific prefix.
     pub fn matches(&self, nlri: &Prefix) -> bool {
         if self.prefix.addr.is_ipv4() != nlri.addr.is_ipv4() {
             return false;
@@ -152,9 +159,16 @@ impl AddressPrefixOrf {
         if nlri.prefix_len < self.prefix.prefix_len || !self.prefix.contains_prefix(nlri) {
             return false;
         }
-        let min_ok = self.min_len == 0 || nlri.prefix_len >= self.min_len;
-        let max_ok = self.max_len == 0 || nlri.prefix_len <= self.max_len;
-        min_ok && max_ok
+        match (self.min_len, self.max_len) {
+            // (un-spec., un-spec.) — Table 1 row 1.
+            (0, 0) => nlri.prefix_len == self.prefix.prefix_len,
+            // (specified, un-spec.) — Table 1 row 2.
+            (min_len, 0) => nlri.prefix_len >= min_len,
+            // (un-spec., specified) — Table 1 row 3.
+            (0, max_len) => nlri.prefix_len <= max_len,
+            // (specified, specified) — Table 1 row 4.
+            (min_len, max_len) => nlri.prefix_len >= min_len && nlri.prefix_len <= max_len,
+        }
     }
 }
 
@@ -278,11 +292,18 @@ impl RouteRefresh {
 mod tests {
     use super::*;
 
+    /// RFC 5292 §4 Table 1 row 1: an entry with both Minlen and Maxlen
+    /// unspecified matches only the NLRI of the entry's own length —
+    /// `NLRI.length == ORF.length` — while still requiring the NLRI to
+    /// be equal to or more specific than the ORF prefix.
     #[test]
-    fn address_prefix_matches_equal_and_more_specific() {
+    fn address_prefix_unspecified_min_and_max_is_exact_length() {
         let orf = AddressPrefixOrf::add(10, true, Prefix::new_v4([192, 0, 2, 0], 24), 0, 0);
         assert!(orf.matches(&Prefix::new_v4([192, 0, 2, 0], 24)));
-        assert!(orf.matches(&Prefix::new_v4([192, 0, 2, 128], 25)));
+        // A more-specific NLRI inside the ORF prefix no longer matches:
+        // row 1 pins the entry to `NLRI.length == ORF.length`.
+        assert!(!orf.matches(&Prefix::new_v4([192, 0, 2, 128], 25)));
+        assert!(!orf.matches(&Prefix::new_v4([192, 0, 2, 16], 30)));
         // Less specific and outside the covering prefix do not match.
         assert!(!orf.matches(&Prefix::new_v4([192, 0, 0, 0], 16)));
         assert!(!orf.matches(&Prefix::new_v4([198, 51, 100, 0], 24)));
@@ -291,6 +312,29 @@ mod tests {
             [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
             32
         )));
+        // A /0 ORF with unspecified bounds likewise pins to the /0 NLRI.
+        let default = AddressPrefixOrf::add(11, true, Prefix::new_v4([0, 0, 0, 0], 0), 0, 0);
+        assert!(default.matches(&Prefix::new_v4([0, 0, 0, 0], 0)));
+        assert!(!default.matches(&Prefix::new_v4([10, 0, 0, 0], 8)));
+    }
+
+    /// Table 1 rows 2–4: each single-bound form tests only its own
+    /// bound; the specified/specified row keeps the interval shape the
+    /// bounded test below pins.
+    #[test]
+    fn address_prefix_single_bound_rows() {
+        // (specified, un-spec.): NLRI.length >= Minlen.
+        let min_only = AddressPrefixOrf::add(1, true, Prefix::new_v4([10, 0, 0, 0], 8), 16, 0);
+        assert!(!min_only.matches(&Prefix::new_v4([10, 0, 0, 0], 8)));
+        assert!(min_only.matches(&Prefix::new_v4([10, 1, 0, 0], 16)));
+        assert!(min_only.matches(&Prefix::new_v4([10, 1, 2, 0], 24)));
+        assert!(min_only.matches(&Prefix::new_v4([10, 1, 2, 128], 25)));
+        // (un-spec., specified): NLRI.length <= Maxlen — the ORF prefix
+        // itself (length 8) is inside the bound and matches.
+        let max_only = AddressPrefixOrf::add(2, true, Prefix::new_v4([10, 0, 0, 0], 8), 0, 24);
+        assert!(max_only.matches(&Prefix::new_v4([10, 0, 0, 0], 8)));
+        assert!(max_only.matches(&Prefix::new_v4([10, 1, 2, 0], 24)));
+        assert!(!max_only.matches(&Prefix::new_v4([10, 1, 2, 128], 25)));
     }
 
     #[test]

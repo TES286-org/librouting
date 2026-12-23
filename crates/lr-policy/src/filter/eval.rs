@@ -1699,6 +1699,15 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
     /// Normalize a community-set RHS: a bare `Communities` value, a
     /// set literal (`CommPattern` items — wildcards are rejected,
     /// nothing concrete to write) or a single pattern element.
+    ///
+    /// A `CommPattern` ASN above 16 bits is rejected here: RFC 1997
+    /// communities carry a 2-byte AS number, and the write path below
+    /// would otherwise drop the value silently — for
+    /// `bgp.communities = [ 70000:1 ]` the surviving list is empty,
+    /// so the assignment wipes every community the route carried
+    /// instead of setting the one the filter asked for. Failing the
+    /// evaluation keeps the DSL path as fail-closed as the route-map
+    /// path, which rejects the spelling at parse time.
     fn communities_from_value(
         &self,
         value: &Value,
@@ -1712,7 +1721,18 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
                 Value::CommPattern {
                     asn: Some(a),
                     val: Some(v),
-                } => out.push((Asn(*a), *v)),
+                } => {
+                    if *a > u16::MAX as u32 {
+                        return Err(self.err(
+                            span,
+                            EvalErrorKind::CommunityOutOfRange {
+                                asn: *a as i64,
+                                val: *v as i64,
+                            },
+                        ));
+                    }
+                    out.push((Asn(*a), *v));
+                }
                 Value::CommPattern { .. } => {
                     return Err(self.err(
                         span,
@@ -1826,6 +1846,10 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
     ) -> Result<(), EvalError> {
         match field.kind {
             RouteFieldKind::BgpCommunities => {
+                // `bgp.communities += <set>` — the same 2-byte ASN
+                // bound the `=` path enforces: an out-of-range value
+                // fails the evaluation instead of being dropped
+                // silently at the write.
                 let cs: Vec<(Asn, u16)> = match value {
                     Value::Communities(cs) => cs,
                     Value::Set(items) => {
@@ -1836,7 +1860,18 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
                                 Value::CommPattern {
                                     asn: Some(a),
                                     val: Some(v),
-                                } => out.push((Asn(a), v)),
+                                } => {
+                                    if a > u16::MAX as u32 {
+                                        return Err(self.err(
+                                            span,
+                                            EvalErrorKind::CommunityOutOfRange {
+                                                asn: a as i64,
+                                                val: v as i64,
+                                            },
+                                        ));
+                                    }
+                                    out.push((Asn(a), v));
+                                }
                                 Value::CommPattern { .. } => {
                                     return Err(self.err(
                                         span,

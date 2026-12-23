@@ -640,35 +640,44 @@ pub(crate) fn run_bgp_daemon(
     if cfg.roa_validate && has_roa_data {
         // Install a built-in import hook that drops Invalid routes
         // (or warns + accepts them) before the user-supplied chain.
-        // Implemented as a tiny DSL filter so the same code path
-        // runs as user-supplied filters.
-        let body = match cfg.roa_invalid_action.as_str() {
-            "reject" => "if roa.state == \"invalid\" then { reject; } accept;",
-            "warn" => "accept;",
-            "accept" => "accept;",
-            _ => "accept;",
-        };
-        match lr_policy::filter::compile("__roa_validate", body) {
-            Ok(f) => {
-                let ctx = std::sync::Arc::new(daemon_policy::DaemonFilterContext::new(
-                    std::sync::Arc::clone(&roa_store),
-                ));
-                let hook = daemon_policy::FilterImportHook {
-                    compiled: lr_policy::filter::bytecode::compile(&f),
-                    filter: f,
-                    ctx,
-                    stats: filter_registry
-                        .as_ref()
-                        .map(|r| r.register(metrics::FilterDirection::Import, "__roa_validate")),
-                    // RFC 6811 validation is router-wide: it must run
-                    // for every BGP session, not just one peer.
-                    sessions: None,
-                };
-                let mut r = router.write().unwrap();
-                r.hooks_mut().import.push(Box::new(hook));
-            }
-            Err(e) => {
-                log_error!(Component::Rpki, "internal ROA filter compile error: {e}");
+        // The reject and accept arms are a tiny DSL filter so the same
+        // code path runs as user-supplied filters; the warn arm needs
+        // a per-route log line the DSL has no statement for, so it is
+        // a Rust hook reading the same validation context
+        // ([`daemon_policy::RoaWarnImportHook`]).
+        let ctx = std::sync::Arc::new(daemon_policy::DaemonFilterContext::new(
+            std::sync::Arc::clone(&roa_store),
+        ));
+        let stats = filter_registry
+            .as_ref()
+            .map(|r| r.register(metrics::FilterDirection::Import, "__roa_validate"));
+        // RFC 6811 validation is router-wide: it must run for every
+        // BGP session, not just one peer.
+        let mut r = router.write().unwrap();
+        if cfg.roa_invalid_action == "warn" {
+            r.hooks_mut()
+                .import
+                .push(Box::new(daemon_policy::RoaWarnImportHook { ctx, stats }));
+        } else {
+            let body = if cfg.roa_invalid_action == "reject" {
+                "if roa.state == \"invalid\" then { reject; } accept;"
+            } else {
+                "accept;"
+            };
+            match lr_policy::filter::compile("__roa_validate", body) {
+                Ok(f) => {
+                    let hook = daemon_policy::FilterImportHook {
+                        compiled: lr_policy::filter::bytecode::compile(&f),
+                        filter: f,
+                        ctx,
+                        stats,
+                        sessions: None,
+                    };
+                    r.hooks_mut().import.push(Box::new(hook));
+                }
+                Err(e) => {
+                    log_error!(Component::Rpki, "internal ROA filter compile error: {e}");
+                }
             }
         }
     }
@@ -1709,7 +1718,7 @@ pub(crate) fn run_bgp_daemon(
         }
     }
 
-    // ---- BGP session reactor (ROADMAP async-I/O, first slice) ----
+    // ---- BGP session reactor. ----
     // One event loop drives every established BGP session: the
     // listener and the connectors submit their connected sockets and
     // the reactor pumps them with readiness events, replacing the

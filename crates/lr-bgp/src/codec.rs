@@ -882,13 +882,16 @@ fn decode_orf_list(
         let prefix_len = r.get_u8().ok_or_else(bad_route_refresh_length)?;
         let nbytes = usize::from(prefix_len).div_ceil(8);
         let raw = r.get_bytes(nbytes).ok_or_else(bad_route_refresh_length)?;
-        // RFC 5292 §3 bounds Length and Maxlen by the family. A
-        // semantic violation is not a framing error: RFC 5291 §6
-        // removes the whole ORF instead, which the router does when it
-        // sees `OrfAction::Unknown`.
+        // RFC 5292 §2/§3: Length and Maxlen are bounded by the family,
+        // and a specified Minlen must sit strictly above the Length and
+        // no higher than a specified Maxlen (`0 <= Length < Minlen <=
+        // Maxlen`). A semantic violation is not a framing error:
+        // RFC 5291 §6 removes the whole ORF instead, which the router
+        // does when it sees `OrfAction::Unknown`.
         let semantic_bad = prefix_len > max_bits
             || min_len > max_bits
             || max_len > max_bits
+            || (min_len != 0 && min_len <= prefix_len)
             || (min_len != 0 && max_len != 0 && min_len > max_len);
         let action = if semantic_bad {
             crate::message::OrfAction::Unknown
@@ -1219,6 +1222,14 @@ fn encode_orf_entry(
     if value.min_len != 0 && value.max_len != 0 && value.min_len > value.max_len {
         return Err(EncodeError::InvalidValue(
             "orf min length exceeds max length",
+        ));
+    }
+    // RFC 5292 §2: a specified Minlen sits strictly above the entry's
+    // own Length (`0 <= Length < Minlen`). The decoder marks a
+    // violation as `OrfAction::Unknown`; the encoder never emits one.
+    if value.min_len != 0 && value.min_len <= value.prefix.prefix_len {
+        return Err(EncodeError::InvalidValue(
+            "orf min length does not sit above the prefix length",
         ));
     }
     out.extend_from_slice(&value.sequence.to_be_bytes());

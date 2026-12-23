@@ -4748,13 +4748,14 @@ impl DefaultRouter {
     /// receive every ranked path of each prefix, single-path peers the
     /// best path only.
     fn on_bgp_established(&mut self, h: u64) {
-        // The families the session speaks, each with its Add-Path mode —
-        // the pair decides which Loc-RIB view to dump. The third flag is
+        // The families the session speaks, each with its Add-Path mode
+        // and the peer's PATHS-LIMIT receive value — the pair decides
+        // which Loc-RIB view to dump and how deep. The third flag is
         // RFC 5291 §6's initial suppression: when the peer advertised
         // that it will send ORF entries for the family, the sender waits
         // for them (or a plain ROUTE-REFRESH) before advertising that
         // family.
-        let families: Vec<(NlriFamily, bool, bool)> = match self.sessions.get(&h) {
+        let families: Vec<(NlriFamily, bool, bool, Option<u16>)> = match self.sessions.get(&h) {
             Some(SessionState::Bgp { peer, .. }) => {
                 let mut fams = vec![NlriFamily::IPV4_UNICAST];
                 for f in &peer.config().mp_families {
@@ -4768,6 +4769,7 @@ impl DefaultRouter {
                             f,
                             peer.add_path_tx_for(f),
                             self.orf_initial_suppressed(h, f),
+                            peer.paths_limit_tx_for(f),
                         )
                     })
                     .collect()
@@ -4775,11 +4777,21 @@ impl DefaultRouter {
             _ => Vec::new(),
         };
         let mut snapshot: Vec<Route> = Vec::new();
-        for (family, add_path_tx, suppressed) in &families {
+        for (family, add_path_tx, suppressed, paths_limit) in &families {
             if *suppressed {
                 continue;
             }
             if *add_path_tx {
+                // draft-ietf-idr-addpath-paths-limit-00 §3/§6: the
+                // peer's advertised receive limit caps how many paths
+                // the sender places in one prefix's Add-Path set. The
+                // steady-state export (`export_work_for`) and the
+                // refresh snapshot already truncate to it; the initial
+                // dump must agree, or a peer enforcing the limit with
+                // a teardown action resets on every reconnect — the
+                // dump exceeds the limit, the session resets, the
+                // reconnect dumps the same table again.
+                let limit = paths_limit.map(usize::from).unwrap_or(usize::MAX);
                 for (key, set) in self.loc_rib.iter_sets() {
                     if key.family != *family {
                         continue;
@@ -4794,7 +4806,11 @@ impl DefaultRouter {
                     if self.summary_only_suppresses(&key) {
                         continue;
                     }
+                    let mut admitted = 0usize;
                     for (slot, route) in set.iter().enumerate() {
+                        if admitted >= limit {
+                            break;
+                        }
                         // Split horizon (RFC 4271 §9.1.3 Phase 3): a
                         // route retained from this very session (e.g.
                         // under graceful restart) is not advertised back
@@ -4822,6 +4838,7 @@ impl DefaultRouter {
                         let mut r = route.clone();
                         r.path_id = slot as u32 + 1;
                         snapshot.push(r);
+                        admitted += 1;
                     }
                 }
             } else {
@@ -4846,21 +4863,34 @@ impl DefaultRouter {
         // otherwise a static aggregate that loses the Loc-RIB slot to
         // its own source is missing from every session established
         // after the pipe installed it.
-        for &(family, add_path_tx, suppressed) in &families {
-            if suppressed {
+        for (family, add_path_tx, suppressed, paths_limit) in &families {
+            if *suppressed {
                 continue;
             }
             for copy in self.redistributed_bgp.values() {
-                if copy.key.family != family
+                if copy.key.family != *family
                     || self.summary_only_suppresses(&copy.key)
                     || copy.origin.peer == h
-                    || !self.orf_permits(h, family, &copy.key.prefix)
+                    || !self.orf_permits(h, *family, &copy.key.prefix)
                     || snapshot.iter().any(|r| Self::same_export_path(r, copy))
                 {
                     continue;
                 }
                 let mut r = copy.clone();
-                if add_path_tx {
+                if *add_path_tx {
+                    // The same PATHS-LIMIT cap the ranked set just
+                    // honoured: a copy for a key the Loc-RIB already
+                    // filled to the peer's limit stays out of the
+                    // dump (the steady-state `export_work_for`
+                    // truncates the whole desired list, copy included).
+                    let limit = paths_limit.map(usize::from).unwrap_or(usize::MAX);
+                    let same_key = snapshot
+                        .iter()
+                        .filter(|existing| existing.key == copy.key)
+                        .count();
+                    if same_key >= limit {
+                        continue;
+                    }
                     r.path_id = snapshot
                         .iter()
                         .filter(|existing| existing.key == copy.key)
@@ -4963,7 +4993,7 @@ impl DefaultRouter {
             // RFC 4724 §4: signal convergence for every completed dump.
             // RFC 5291 §6: a deferred family gets its marker when ORF
             // or the first Route Refresh releases its initial dump.
-            for (family, _, suppressed) in families {
+            for (family, _, suppressed, _) in families {
                 // BGP-LS is published by its separate topology driver.
                 if !suppressed && family != NlriFamily::BGP_LS {
                     peer.send_end_of_rib_for(family);

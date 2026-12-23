@@ -546,7 +546,7 @@ fn orf_route_refresh_roundtrip() {
         action: OrfAction::Add,
         permit: true,
         prefix: Prefix::new_v4([192, 0, 2, 0], 24),
-        min_len: 24,
+        min_len: 25,
         max_len: 28,
     };
     let deny = AddressPrefixOrf {
@@ -789,6 +789,42 @@ fn orf_unknown_type_is_preserved_raw() {
     };
     let decoded = roundtrip(BgpMessage::RouteRefresh(refresh.clone()), false);
     assert_eq!(decoded, BgpMessage::RouteRefresh(refresh));
+}
+
+/// RFC 5292 §2: a specified Minlen sits strictly above the entry's own
+/// Length (`0 <= Length < Minlen <= Maxlen`). An entry whose Minlen is
+/// at or below its Length is a semantic violation, so the decoder keeps
+/// it only as `OrfAction::Unknown` — the shape RFC 5291 §6 removes.
+/// The entry's addressable fields stay intact so the router can still
+/// name it in the removal.
+#[test]
+fn orf_minlen_at_or_below_prefix_length_is_unknown() {
+    use crate::message::route_refresh::OrfAction;
+    // AFI 1, reserved 0, SAFI 1, when IMMEDIATE, type 64, length 11,
+    // then one Address-Prefix entry: Add/PERMIT common octet 0x00,
+    // sequence 1, Minlen 24, Maxlen 28, Length 24, prefix 203.0.113.0.
+    // Minlen == Length violates `Length < Minlen`.
+    let body = [
+        0, 1, 0, 1, 1, 64, 0, 11, 0x00, 0, 0, 0, 1, 24, 28, 24, 203, 0, 113,
+    ];
+    let refresh = decode_route_refresh(&body).expect("the entry decodes");
+    let list = &refresh.orf.as_ref().expect("orf present").lists[0];
+    let crate::message::OrfEntry::AddressPrefix(entry) = &list.entries[0] else {
+        panic!("expected an Address-Prefix entry");
+    };
+    assert_eq!(entry.action, OrfAction::Unknown);
+    assert_eq!(entry.prefix.prefix_len, 24);
+    assert_eq!(entry.min_len, 24);
+    // Minlen above the Length stays a valid entry (Length < Minlen).
+    let body = [
+        0, 1, 0, 1, 1, 64, 0, 11, 0x00, 0, 0, 0, 1, 25, 28, 24, 203, 0, 113,
+    ];
+    let refresh = decode_route_refresh(&body).expect("the entry decodes");
+    let list = &refresh.orf.as_ref().expect("orf present").lists[0];
+    let crate::message::OrfEntry::AddressPrefix(entry) = &list.entries[0] else {
+        panic!("expected an Address-Prefix entry");
+    };
+    assert_eq!(entry.action, OrfAction::Add);
 }
 
 /// A truncated ORF block is an invalid message length (RFC 7313 §5
