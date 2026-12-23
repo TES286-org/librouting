@@ -38,6 +38,51 @@ use crate::handle::lr_bytes_t;
 const LR_ERR_NULL: i32 = LrError::Null as i32;
 const LR_ERR_OTHER: i32 = LrError::Other as i32;
 
+/// Convert a C-side RIB entry array into the library's `RibEntry`
+/// list. `entry_count` comes straight from C: the Vec is pre-sized
+/// from a bounded share of the count and grows geometrically, so a
+/// hostile count cannot abort the process inside the allocation
+/// (`panic = "abort"` makes the capacity overflow uncatchable). Each
+/// entry's `attr_len` is checked against the u16 Attribute Length
+/// field it must fit on the wire (RFC 6396 §4.3.4) — a longer buffer
+/// can never be encoded, and `to_vec()` on it aborts on the capacity
+/// overflow.
+///
+/// `Err(())` means the last-error string is set and the caller
+/// should answer its codec error code.
+unsafe fn rib_entries_from_c(
+    entries: *const lr_mrt_rib_entry_t,
+    entry_count: usize,
+) -> Result<Vec<RibEntry>, ()> {
+    if entries.is_null() || entry_count == 0 {
+        return Ok(Vec::new());
+    }
+    let slice = unsafe { std::slice::from_raw_parts(entries, entry_count) };
+    let mut v = Vec::with_capacity(entry_count.min(4096));
+    for e in slice {
+        let attributes = if e.attributes.is_null() || e.attr_len == 0 {
+            Vec::new()
+        } else {
+            if e.attr_len > u16::MAX as usize {
+                set_last_error(format!(
+                    "rib entry {} attribute length {} exceeds the u16 wire field",
+                    v.len(),
+                    e.attr_len
+                ));
+                return Err(());
+            }
+            unsafe { std::slice::from_raw_parts(e.attributes, e.attr_len) }.to_vec()
+        };
+        v.push(RibEntry {
+            peer_index: e.peer_index,
+            originated_time: e.originated_time,
+            path_id: e.path_id,
+            attributes,
+        });
+    }
+    Ok(v)
+}
+
 /// Opaque `MrtRecord` handle.
 #[repr(C)]
 pub struct OpaqueMrtRecord {
@@ -160,15 +205,32 @@ pub unsafe extern "C" fn lr_mrt_encode_peer_index_table(
             let peer_vec: Vec<PeerEntry> = if peers.is_null() || peer_count == 0 {
                 Vec::new()
             } else {
+                // `peer_count` comes straight from C. The MRT Peer
+                // Index Table carries a u16 PeerCount (RFC 6396
+                // §4.3.2), and the encoder rejects a longer list
+                // after the fact — a hostile count used to reach the
+                // collect() pre-allocation first and abort the
+                // process (uncatchable under `panic = "abort"`).
+                // The bound is enforced up front; the pre-allocation
+                // is capped so the loop's geometric growth covers
+                // the rest.
+                if peer_count > u16::MAX as usize {
+                    set_last_error(format!(
+                        "peer index table exceeds {} peers",
+                        u16::MAX
+                    ));
+                    return LrError::Codec as i32;
+                }
                 let slice = unsafe { std::slice::from_raw_parts(peers, peer_count) };
-                slice
-                    .iter()
-                    .map(|p| PeerEntry {
+                let mut v = Vec::with_capacity(peer_count.min(4096));
+                for p in slice {
+                    v.push(PeerEntry {
                         bgp_id: p.bgp_id,
                         ip: decode_addr(p.ip_addr, p.is_ipv6),
                         asn: Asn::new(p.asn),
-                    })
-                    .collect()
+                    });
+                }
+                v
             };
             let pit = PeerIndexTable {
                 collector_bgp_id,
@@ -228,23 +290,9 @@ pub unsafe extern "C" fn lr_mrt_encode_rib_table(
                 buf.copy_from_slice(src);
                 Prefix::new_v4(buf, prefix_len)
             };
-            let entry_vec: Vec<RibEntry> = if entries.is_null() || entry_count == 0 {
-                Vec::new()
-            } else {
-                let slice = unsafe { std::slice::from_raw_parts(entries, entry_count) };
-                slice
-                    .iter()
-                    .map(|e| RibEntry {
-                        peer_index: e.peer_index,
-                        originated_time: e.originated_time,
-                        path_id: e.path_id,
-                        attributes: if e.attributes.is_null() || e.attr_len == 0 {
-                            Vec::new()
-                        } else {
-                            unsafe { std::slice::from_raw_parts(e.attributes, e.attr_len) }.to_vec()
-                        },
-                    })
-                    .collect()
+            let entry_vec = match unsafe { rib_entries_from_c(entries, entry_count) } {
+                Ok(v) => v,
+                Err(()) => return LrError::Codec as i32,
             };
             let table = RibTable {
                 sequence,
@@ -620,23 +668,9 @@ pub unsafe extern "C" fn lr_mrt_rib_dump_add_table(
                 buf.copy_from_slice(src);
                 Prefix::new_v4(buf, prefix_len)
             };
-            let entry_vec: Vec<RibEntry> = if entries.is_null() || entry_count == 0 {
-                Vec::new()
-            } else {
-                let slice = unsafe { std::slice::from_raw_parts(entries, entry_count) };
-                slice
-                    .iter()
-                    .map(|e| RibEntry {
-                        peer_index: e.peer_index,
-                        originated_time: e.originated_time,
-                        path_id: e.path_id,
-                        attributes: if e.attributes.is_null() || e.attr_len == 0 {
-                            Vec::new()
-                        } else {
-                            unsafe { std::slice::from_raw_parts(e.attributes, e.attr_len) }.to_vec()
-                        },
-                    })
-                    .collect()
+            let entry_vec = match unsafe { rib_entries_from_c(entries, entry_count) } {
+                Ok(v) => v,
+                Err(()) => return LrError::Codec as i32,
             };
             d.add_table(RibTable {
                 sequence,
@@ -1216,6 +1250,86 @@ mod tests {
             LR_MRT_RECORD_PEER_INDEX_TABLE
         );
         unsafe { lr_mrt_record_free(rec) };
+    }
+
+    /// `peer_count`, `entry_count` and each entry's `attr_len` come
+    /// straight from C. The MRT Peer Index Table carries a u16
+    /// PeerCount and each RIB entry a u16 Attribute Length (RFC 6396
+    /// §4.3), so a larger value can never be encoded — the collect()
+    /// pre-allocation used to abort on the capacity overflow
+    /// (uncatchable under `panic = "abort"`) before the encoder's own
+    /// bounds check could fire. The FFI gate answers the codec error
+    /// code without reading the array.
+    #[test]
+    fn ffi_encode_rejects_counts_past_the_wire_fields() {
+        let view = std::ffi::CString::new("master4").unwrap();
+        let ip = [10u8, 0, 0, 1];
+        let peers = [lr_mrt_peer_entry_t {
+            bgp_id: 0x0a000001,
+            ip_addr: ip.as_ptr(),
+            is_ipv6: 0,
+            asn: 64512,
+        }];
+        let mut out = lr_bytes_t {
+            ptr: std::ptr::null_mut(),
+            len: 0,
+            cap: 0,
+        };
+        // One past the u16 PeerCount field.
+        let rc = unsafe {
+            lr_mrt_encode_peer_index_table(
+                1_700_000_000,
+                0x0a000001,
+                view.as_ptr(),
+                peers.as_ptr(),
+                u16::MAX as usize + 1,
+                &raw mut out,
+            )
+        };
+        assert_eq!(rc, LrError::Codec as i32);
+        assert!(out.ptr.is_null());
+
+        // An attribute buffer longer than the u16 Attribute Length
+        // field, on both the direct encode and the dump-append path.
+        let prefix = [10u8, 0, 0, 0];
+        let attrs = [0u8; 8];
+        let entries = [lr_mrt_rib_entry_t {
+            peer_index: 0,
+            originated_time: 1_700_000_000,
+            path_id: 0,
+            attributes: attrs.as_ptr(),
+            attr_len: u16::MAX as usize + 1,
+        }];
+        let rc = unsafe {
+            lr_mrt_encode_rib_table(
+                1_700_000_001,
+                1,
+                prefix.as_ptr(),
+                24,
+                0,
+                0,
+                entries.as_ptr(),
+                entries.len(),
+                &raw mut out,
+            )
+        };
+        assert_eq!(rc, LrError::Codec as i32);
+        assert!(out.ptr.is_null());
+        let dump = unsafe { lr_mrt_rib_dump_new(0x0a000001, std::ptr::null()) };
+        let rc = unsafe {
+            lr_mrt_rib_dump_add_table(
+                dump,
+                1,
+                prefix.as_ptr(),
+                24,
+                0,
+                0,
+                entries.as_ptr(),
+                entries.len(),
+            )
+        };
+        assert_eq!(rc, LrError::Codec as i32);
+        unsafe { lr_mrt_rib_dump_free(dump) };
     }
 
     #[test]

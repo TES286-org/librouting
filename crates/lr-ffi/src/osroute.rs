@@ -1089,7 +1089,14 @@ pub unsafe extern "C" fn lr_tcp_auth_new_ao(
                     return std::ptr::null_mut();
                 }
             };
-            let mut key_vec = Vec::with_capacity(keys_count);
+            // `keys_count` comes straight from C. The pre-allocation
+            // is capped (a TCP-AO key chain holds a handful of keys;
+            // 1024 is already generous) so a hostile count cannot
+            // abort inside `Vec::with_capacity` — the capacity
+            // overflow is uncatchable under `panic = "abort"` —
+            // while an invalid key at index 0 still answers its
+            // error code before any allocation scales with the count.
+            let mut key_vec = Vec::with_capacity(keys_count.min(1024));
             if !keys.is_null() {
                 for i in 0..keys_count {
                     let c = unsafe { *keys.add(i) };

@@ -74,7 +74,10 @@ pub unsafe extern "C" fn lr_write_buf_patch(
 /// Reserve at least `additional` more bytes of capacity. On the
 /// growable FFI buffer this is a no-op when capacity already exceeds
 /// the request; otherwise it triggers a Vec reallocation. Returns 0 on
-/// success, `LR_ERR_NULL` on a NULL handle.
+/// success, `LR_ERR_NULL` on a NULL handle, `LR_ERR_OTHER` when the
+/// reservation fails — `additional` comes straight from C, and a
+/// request whose capacity overflows (or cannot be allocated) must
+/// answer its error code instead of aborting the process.
 ///
 /// # Safety
 /// `w` must be a live handle.
@@ -85,7 +88,15 @@ pub unsafe extern "C" fn lr_write_buf_reserve(w: lr_write_buf_t, additional: usi
             let Some(s) = borrow_write_buf_mut_pub(w) else {
                 return LR_ERR_NULL;
             };
-            s.buf.reserve(additional);
+            // `try_reserve` reports the capacity overflow (or the
+            // allocation failure) instead of aborting — `reserve`
+            // cannot be caught under `panic = "abort"`.
+            if s.buf.try_reserve(additional).is_err() {
+                set_last_error(format!(
+                    "WriteBuf reserve of {additional} bytes failed"
+                ));
+                return LR_ERR_OTHER;
+            }
             0
         },
         LR_ERR_PANIC,
@@ -365,7 +376,26 @@ mod tests {
         };
         assert_eq!(unsafe { lr_write_buf_written(w, &raw mut out) }, 0);
         let bytes = unsafe { bytes_to_vec(&mut out) };
-        assert_eq!(bytes, vec![0x11, 0x22]);
+        assert_eq!(bytes, patch);
+        unsafe { lr_write_buf_free(w) };
+    }
+
+    /// `additional` comes straight from C. `reserve` used to abort
+    /// on the capacity overflow — uncatchable under
+    /// `panic = "abort"`. `try_reserve` answers `LR_ERR_OTHER`, and
+    /// a sane reservation still succeeds.
+    #[test]
+    fn ffi_write_buf_reserve_rejects_capacity_overflow() {
+        let w = lr_write_buf_new(8);
+        // A reservation whose capacity cannot fit a usize.
+        let rc = unsafe { lr_write_buf_reserve(w, usize::MAX) };
+        assert_eq!(rc, LR_ERR_OTHER);
+        // The in-range reservation still works and the buffer keeps
+        // taking writes.
+        let rc = unsafe { lr_write_buf_reserve(w, 64) };
+        assert_eq!(rc, 0);
+        let body = [0x33u8; 4];
+        assert_eq!(unsafe { lr_write_buf_put_bytes(w, body.as_ptr(), body.len()) }, 0);
         unsafe { lr_write_buf_free(w) };
     }
 

@@ -102,8 +102,15 @@ pub(crate) struct WriteBufStorage {
 
 impl WriteBufStorage {
     fn new(cap: usize) -> Self {
+        // `cap` comes straight from C via `lr_write_buf_new`. The
+        // pre-allocation is capped at 1 MiB (every wire buffer the
+        // daemon builds fits far below it, including an
+        // RFC 8654 extended message) so a hostile capacity cannot
+        // abort inside `Vec::with_capacity` — the capacity overflow
+        // is uncatchable under `panic = "abort"`. Larger buffers
+        // still work: the writes grow the Vec geometrically.
         Self {
-            buf: Vec::with_capacity(cap),
+            buf: Vec::with_capacity(cap.min(1 << 20)),
         }
     }
 

@@ -22,7 +22,7 @@ use lr_core::addr::{IpAddr, Prefix};
 
 use crate::babel::{box_frame, lr_babel_frame_t};
 use crate::babel_neighbor::{borrow_route_table, borrow_route_table_mut, lr_babel_route_table_t};
-use crate::error::LrError;
+use crate::error::{set_last_error, LrError};
 use crate::guarded;
 use crate::handle::lr_bytes_t;
 
@@ -136,7 +136,11 @@ pub unsafe extern "C" fn lr_babel_frame_new_from_tlvs(
             } else {
                 unsafe { std::slice::from_raw_parts(tlvs, count) }
             };
-            let mut body = Vec::with_capacity(count);
+            // `count` comes straight from C. The pre-allocation is
+            // capped (a frame's TLV list is small) so a hostile count
+            // cannot abort inside `Vec::with_capacity` under
+            // `panic = "abort"`; the pushes grow the Vec geometrically.
+            let mut body = Vec::with_capacity(count.min(1024));
             for &t in slice {
                 let Some(b) = unbox_tlv(t) else {
                     continue;
@@ -191,6 +195,17 @@ pub unsafe extern "C" fn lr_babel_tlv_new(
     guarded(
         || unsafe {
             let kind_enum = TlvType::from_u8(kind);
+            // The Babel TLV Length field on the wire is u16 (RFC 8966
+            // §4.2), so a value longer than 65535 bytes can never be
+            // encoded — and `to_vec()` on a hostile length aborts on
+            // the capacity overflow (uncatchable under
+            // `panic = "abort"`). Refuse it with an error instead.
+            if !value.is_null() && value_len > u16::MAX as usize {
+                set_last_error(format!(
+                    "TLV value length {value_len} exceeds the u16 wire field"
+                ));
+                return std::ptr::null_mut();
+            }
             let value = if value.is_null() || value_len == 0 {
                 Vec::new()
             } else {
@@ -209,10 +224,26 @@ pub extern "C" fn lr_babel_tlv_pad1() -> lr_babel_tlv_t {
     guarded(|| box_tlv(Tlv::pad1()), std::ptr::null_mut())
 }
 
-/// Construct a PadN TLV (RFC 8966 §4.4.2 — N bytes of zero padding).
+/// Construct a PadN TLV (RFC 8966 §4.4.2 — N bytes of zero
+/// padding). Returns NULL when `n` exceeds the u16 TLV Length field
+/// (a PadN that long can never be encoded).
 #[no_mangle]
 pub extern "C" fn lr_babel_tlv_pad_n(n: usize) -> lr_babel_tlv_t {
-    guarded(|| box_tlv(Tlv::pad_n(n)), std::ptr::null_mut())
+    guarded(
+        || {
+            // Same u16 wire bound as the value path: `vec![0u8; n]`
+            // on a hostile n aborts on the capacity overflow
+            // (uncatchable under `panic = "abort"`).
+            if n > u16::MAX as usize {
+                set_last_error(format!(
+                    "PadN length {n} exceeds the u16 wire field"
+                ));
+                return std::ptr::null_mut();
+            }
+            box_tlv(Tlv::pad_n(n))
+        },
+        std::ptr::null_mut(),
+    )
 }
 
 /// Read the TLV's kind code (`LR_BABEL_TLV_*`). Returns 0 on a NULL
@@ -1028,6 +1059,29 @@ mod tests {
         assert!(!f.is_null());
         assert_eq!(unsafe { lr_babel_frame_tlv_count(f) }, 2);
         unsafe { lr_babel_frame_free(f) };
+    }
+
+    /// `value_len` and `n` come straight from C, and the Babel TLV
+    /// Length field on the wire is u16 (RFC 8966 §4.2) — a longer
+    /// value can never be encoded, and `to_vec()` / `vec![0u8; n]`
+    /// on a hostile length aborts on the capacity overflow
+    /// (uncatchable under `panic = "abort"`). Both entry points
+    /// answer NULL with the length named in the last-error string.
+    #[test]
+    fn ffi_babel_tlv_rejects_lengths_past_the_wire_field() {
+        let value = [0u8; 8];
+        let t = unsafe { lr_babel_tlv_new(1, value.as_ptr(), u16::MAX as usize + 1) };
+        assert!(t.is_null());
+        let t = lr_babel_tlv_pad_n(u16::MAX as usize + 1);
+        assert!(t.is_null());
+        // The boundary itself is accepted.
+        let value = [0u8; 8];
+        let t = unsafe { lr_babel_tlv_new(1, value.as_ptr(), value.len()) };
+        assert!(!t.is_null());
+        unsafe { lr_babel_tlv_free(t) };
+        let t = lr_babel_tlv_pad_n(4);
+        assert!(!t.is_null());
+        unsafe { lr_babel_tlv_free(t) };
     }
 
     #[test]
