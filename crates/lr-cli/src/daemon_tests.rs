@@ -265,6 +265,46 @@ mod babel_router_id_tests {
         assert_eq!(iface.router_id, [127, 0, 0, 1, 0x55, 0x66, 0x77, 0x88]);
     }
 
+    /// The daemon-global `--babel-group` / `[babel] group` knob used
+    /// to be parsed, DSL-round-tripped and reload-diffed but never
+    /// wired: the manual path hardcoded the family default, so a
+    /// configured custom group silently never applied. The transport
+    /// now joins the configured group; the family mismatch a
+    /// v6-group-on-v4-transport would be is a load error, and an
+    /// unset group keeps the family default.
+    #[test]
+    fn babel_iface_manual_joins_the_configured_group() {
+        let mut cfg = DaemonConfig::with_defaults();
+        cfg.babel_port = 0; // ephemeral — port collisions across tests
+        let iface = babel_iface_manual(&cfg, "127.0.0.1", boot()).unwrap();
+        assert_eq!(
+            iface.transports[0].group,
+            "224.0.0.111".parse::<std::net::IpAddr>().unwrap(),
+            "an unset group keeps the IPv4 family default"
+        );
+
+        cfg.babel_group = Some("224.0.0.250".to_string());
+        let iface = babel_iface_manual(&cfg, "127.0.0.1", boot()).unwrap();
+        assert_eq!(
+            iface.transports[0].group,
+            "224.0.0.250".parse::<std::net::IpAddr>().unwrap(),
+            "the manual transport joins the configured group"
+        );
+
+        // A v6 group on a v4 local address is refused at load, not
+        // silently defaulted.
+        cfg.babel_group = Some("ff02::1:6".to_string());
+        let err = match babel_iface_manual(&cfg, "127.0.0.1", boot()) {
+            Err(e) => e,
+            Ok(_) => panic!("a v6 group on a v4 transport must be a load error"),
+        };
+        assert!(err.contains("families differ"), "got: {err}");
+
+        // An unparseable group address is a load error.
+        cfg.babel_group = Some("not-an-address".to_string());
+        assert!(babel_iface_manual(&cfg, "127.0.0.1", boot()).is_err());
+    }
+
     /// The manual-path interface built from a loopback address (which
     /// resolves to `lo`/`lo0` on every Unix) carries the `manual`
     /// marker and now resolves `check_link: true` from the device —

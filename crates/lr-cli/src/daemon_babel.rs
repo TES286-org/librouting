@@ -1569,7 +1569,19 @@ pub(crate) fn babel_iface_manual(
     // no poll, if_index 0) keeps the daemon running.
     let (name, check_link, if_index) = manual_iface_link_state(local);
     let device: Option<&str> = if name.is_empty() { None } else { Some(&name) };
-    let transport = babel_transport_new(local, scope_id, cfg.babel_port, None, "", device)?;
+    // The daemon-global `--babel-group` / `[babel] group` knob: the
+    // manual path used to hardcode the family default, so a configured
+    // custom group silently never applied (and a SIGHUP that changed
+    // it reported a restart requirement for a setting that had never
+    // taken effect).
+    let group: Option<std::net::IpAddr> = match cfg.babel_group.as_deref() {
+        Some(g) => Some(
+            g.parse()
+                .map_err(|_| format!("invalid babel group address: {g}"))?,
+        ),
+        None => None,
+    };
+    let transport = babel_transport_new(local, scope_id, cfg.babel_port, group, "", device)?;
     let (auth, auth_debug_line) =
         build_babel_auth_interface_for(cfg, &cfg.babel_keys.iter().collect::<Vec<_>>(), "");
     Ok(BabelIface {
@@ -1655,7 +1667,10 @@ pub(crate) fn babel_iface_from_spec(
     // log a warning when that condition is detected.
     let extended_next_hop_requested = spec.extended_next_hop.unwrap_or(false);
     let port = spec.port.unwrap_or(cfg.babel_port);
-    let group: Option<std::net::IpAddr> = match spec.group.as_deref() {
+    // The daemon-global `[babel] group` / `--babel-group` is the
+    // default each interface overrides — the same hierarchy `port`
+    // uses (`spec.port.unwrap_or(cfg.babel_port)` above).
+    let group: Option<std::net::IpAddr> = match spec.group.as_deref().or(cfg.babel_group.as_deref()) {
         Some(g) => Some(
             g.parse()
                 .map_err(|_| format!("interface {}: invalid babel group address", entry.name))?,
@@ -1991,7 +2006,14 @@ impl BabelIfEffective {
         Self {
             name: entry.name.clone(),
             port: spec.port.unwrap_or(cfg.babel_port),
-            group: spec.group.as_deref().and_then(|g| g.parse().ok()),
+            // The same per-interface-over-global hierarchy
+            // `babel_iface_from_spec` applies, so the reload diff
+            // sees the group the live transport actually joined.
+            group: spec
+                .group
+                .as_deref()
+                .or(cfg.babel_group.as_deref())
+                .and_then(|g| g.parse().ok()),
             hello_interval_ms: hello,
             update_interval_ms: update,
             rxcost: spec.rxcost.unwrap_or(96),
@@ -2278,8 +2300,8 @@ pub(crate) fn plan_babel_reload(
             }
             if *old_group != fresh.babel_group {
                 lines.push(
-                    "babel: the babel group change requires a restart (the manual \
-                     path's transport joins it)"
+                    "babel: the babel group change requires a restart (the \
+                     transports join it)"
                         .into(),
                 );
             }
