@@ -629,8 +629,8 @@ fn lrctl_version_prints_version() {
 /// - 18101..18118 — the `show …` family;
 /// - 18121..18124 — the ROA `list` / `count` / `bogus` / multi-write
 ///   family;
-/// - 18131..18137 — the session soft-reconfig / refresh-in / bad-op
-///   family.
+/// - 18131..18139 — the session soft-reconfig / refresh-in / bad-op
+///   family, with 18139 for the show-sessions directions test.
 ///
 /// Adding a test means taking an unused port from one of those ranges
 /// (or starting a new one), never reusing a number a live test holds.
@@ -865,7 +865,7 @@ fn lrctl_show_session_handle_renders_deep_dive() {
 /// direction.
 #[test]
 fn lrctl_show_sessions_directions_tags_rows() {
-    let (socket, d) = spawn_show_daemon("directions", "18137");
+    let (socket, d) = spawn_show_daemon("directions", "18139");
     let (ok, stdout, stderr) = lrctl(&[
         "--socket",
         socket.to_str().unwrap(),
