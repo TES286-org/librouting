@@ -592,6 +592,31 @@ pub(crate) fn route_key_from_c(c: &lr_route_key_t) -> RouteKey {
     }
 }
 
+/// Validating variant of [`route_key_from_c`] for entry points whose
+/// contract answers `LR_ERR_OTHER` on a malformed key: a prefix length
+/// above the address family's width (32 for IPv4, 128 for IPv6) on
+/// either the key prefix or the source prefix never reaches the
+/// Loc-RIB — the unchecked `From` conversions pass the value through,
+/// so a v4 key built with `prefix_len = 200` would otherwise install
+/// under a prefix no encoder can render.
+pub(crate) fn try_route_key_from_c(c: &lr_route_key_t) -> Result<RouteKey, String> {
+    let check = |p: &lr_core_prefix_t, slot: &str| -> Result<(), String> {
+        let max = if p.addr.is_ipv6 == 0 { 32 } else { 128 };
+        if p.prefix_len > max {
+            return Err(format!(
+                "{slot} prefix length {} exceeds the address family width {max}",
+                p.prefix_len
+            ));
+        }
+        Ok(())
+    };
+    check(&c.prefix, "key")?;
+    if c.has_source != 0 {
+        check(&c.source_prefix, "source")?;
+    }
+    Ok(route_key_from_c(c))
+}
+
 /// `pub(crate)` inverse of [`route_key_from_c`]: convert a Rust
 /// `RouteKey` to its repr-C layout so FFI iterators that surface
 /// keys to the embedder can fill an `lr_route_key_t` out-parameter

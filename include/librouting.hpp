@@ -6449,7 +6449,7 @@ struct BabelRoute {
     bool installed = false;
 };
 
-// ---- TLV — RFC 8966 §4.4 ----
+// ---- TLV — RFC 8966 §4.3 ----
 
 /// RAII handle to a single Babel TLV.
 class BabelTlv {
@@ -6463,9 +6463,9 @@ public:
         if (!p) throw Error(std::string("lr_babel_tlv_new: ") + lr_last_error());
         return BabelTlv(p);
     }
-    /// Build a Pad1 TLV (RFC 8966 §4.4.1).
+    /// Build a Pad1 TLV (RFC 8966 §4.6.1).
     static BabelTlv pad1() { return BabelTlv(lr_babel_tlv_pad1()); }
-    /// Build a PadN TLV (RFC 8966 §4.4.2).
+    /// Build a PadN TLV (RFC 8966 §4.6.2).
     static BabelTlv pad_n(std::size_t n) { return BabelTlv(lr_babel_tlv_pad_n(n)); }
 
     std::uint8_t kind() const noexcept { return lr_babel_tlv_kind(ptr_.get()); }
@@ -6936,7 +6936,7 @@ private:
     std::unique_ptr<OpaqueBabelReplayProtection, detail::BabelReplayProtectionDeleter> ptr_;
 };
 
-// ---- Message constructors — RFC 8966 §4.4 ----
+// ---- Message constructors — RFC 8966 §4.6 ----
 
 class BabelHello {
 public:
@@ -8860,7 +8860,7 @@ struct BgpAsPathDeleter {
 using BgpAsPathHandle = std::unique_ptr<OpaqueBgpAsPath, BgpAsPathDeleter>;
 
 struct BgpCapabilityArrayDeleter {
-    void operator()(lr_bgp_capability_array_t /*h*/) const noexcept { /* no free — owned by parent */ }
+    void operator()(lr_bgp_capability_array_t h) const noexcept { if (h) lr_bgp_cap_array_free(h); }
 };
 using BgpCapabilityArrayHandle = std::unique_ptr<OpaqueBgpCapArray, BgpCapabilityArrayDeleter>;
 
@@ -9912,8 +9912,8 @@ inline const std::uint8_t* bgp_cap_bytes_ptr(lr_bytes_t_handle b) {
     return lr_bgp_cap_bytes_ptr(b);
 }
 
-inline void bgp_cap_array_free(lr_bgp_capability_array_t arr, std::uintptr_t count) {
-    lr_bgp_cap_array_free(arr, count);
+inline void bgp_cap_array_free(lr_bgp_capability_array_t arr) {
+    lr_bgp_cap_array_free(arr);
 }
 
 inline std::int32_t bgp_decode(const std::uint8_t* data, std::uintptr_t len, struct lr_bytes_t* out) {

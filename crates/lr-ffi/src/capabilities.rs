@@ -926,18 +926,21 @@ pub unsafe extern "C" fn lr_bgp_cap_bytes_ptr(b: lr_bytes_t_handle) -> *const u8
 ///
 /// # Safety
 /// `arr` must have been produced by [`box_cap_array`] and not freed.
-/// `count` must be the count returned alongside the array; passing a
-/// smaller count leaks the trailing capabilities.
 #[no_mangle]
-pub unsafe extern "C" fn lr_bgp_cap_array_free(arr: lr_bgp_capability_array_t, count: usize) {
+pub unsafe extern "C" fn lr_bgp_cap_array_free(arr: lr_bgp_capability_array_t) {
     guarded(
         || unsafe {
             let Some(boxed) = unbox_cap_array(arr) else {
                 return;
             };
             // Free each capability handle individually before dropping
-            // the vector.
-            for h in boxed.iter().take(count) {
+            // the vector. The count the producer handed alongside the
+            // array is redundant — the Vec carries its own length —
+            // and making the caller re-supply it left the Go binding
+            // unable to form the destructor call at all (the
+            // generated destroy() was a silent no-op, so every
+            // decoded capability array leaked).
+            for h in boxed.iter() {
                 if !h.is_null() {
                     let inner: Box<Capability> = Box::from_raw(*h as *mut Capability);
                     drop(inner);
@@ -1434,7 +1437,7 @@ mod tests {
         assert_eq!(out_count, 3);
         assert!(!out_caps.is_null());
         // Free the array (frees each capability + the array itself).
-        unsafe { lr_bgp_cap_array_free(out_caps, out_count) };
+        unsafe { lr_bgp_cap_array_free(out_caps) };
         unsafe { lr_bgp_cap_bytes_free(out) };
         // Free the input capabilities.
         for c in caps {

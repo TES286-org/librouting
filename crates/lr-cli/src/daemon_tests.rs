@@ -265,6 +265,46 @@ mod babel_router_id_tests {
         assert_eq!(iface.router_id, [127, 0, 0, 1, 0x55, 0x66, 0x77, 0x88]);
     }
 
+    /// The daemon-global `--babel-group` / `[babel] group` knob used
+    /// to be parsed, DSL-round-tripped and reload-diffed but never
+    /// wired: the manual path hardcoded the family default, so a
+    /// configured custom group silently never applied. The transport
+    /// now joins the configured group; the family mismatch a
+    /// v6-group-on-v4-transport would be is a load error, and an
+    /// unset group keeps the family default.
+    #[test]
+    fn babel_iface_manual_joins_the_configured_group() {
+        let mut cfg = DaemonConfig::with_defaults();
+        cfg.babel_port = 0; // ephemeral — port collisions across tests
+        let iface = babel_iface_manual(&cfg, "127.0.0.1", boot()).unwrap();
+        assert_eq!(
+            iface.transports[0].group,
+            "224.0.0.111".parse::<std::net::IpAddr>().unwrap(),
+            "an unset group keeps the IPv4 family default"
+        );
+
+        cfg.babel_group = Some("224.0.0.250".to_string());
+        let iface = babel_iface_manual(&cfg, "127.0.0.1", boot()).unwrap();
+        assert_eq!(
+            iface.transports[0].group,
+            "224.0.0.250".parse::<std::net::IpAddr>().unwrap(),
+            "the manual transport joins the configured group"
+        );
+
+        // A v6 group on a v4 local address is refused at load, not
+        // silently defaulted.
+        cfg.babel_group = Some("ff02::1:6".to_string());
+        let err = match babel_iface_manual(&cfg, "127.0.0.1", boot()) {
+            Err(e) => e,
+            Ok(_) => panic!("a v6 group on a v4 transport must be a load error"),
+        };
+        assert!(err.contains("families differ"), "got: {err}");
+
+        // An unparseable group address is a load error.
+        cfg.babel_group = Some("not-an-address".to_string());
+        assert!(babel_iface_manual(&cfg, "127.0.0.1", boot()).is_err());
+    }
+
     /// The manual-path interface built from a loopback address (which
     /// resolves to `lo`/`lo0` on every Unix) carries the `manual`
     /// marker and now resolves `check_link: true` from the device —
@@ -3240,6 +3280,91 @@ mod babel_reload_tests {
             coord.take_plans().is_empty(),
             "no unit ops on a mode switch"
         );
+    }
+
+    /// `[babel] group` is the default each interface inherits (the
+    /// same hierarchy `port` uses); a per-interface override wins,
+    /// an unparseable global is rejected by the builder, and a
+    /// daemon-global group change restarts the inheriting kept unit.
+    #[test]
+    fn babel_group_inherits_global_and_restarts_the_interface() {
+        use lr_osroute::ospf_transport::InterfaceEntry;
+        let lo = lo_name();
+        let cfg = babel_cfg();
+        let coord = coord_with_lo(&cfg);
+        let entry = real_lo_entry();
+        assert_eq!(
+            BabelIfEffective::resolve(&cfg, &entry).group,
+            None,
+            "an unset group resolves to the family default"
+        );
+
+        let mut fresh = cfg.clone();
+        fresh.babel_group = Some("224.0.0.250".to_string());
+        assert_eq!(
+            BabelIfEffective::resolve(&fresh, &entry).group,
+            Some("224.0.0.250".parse().unwrap()),
+            "the effective snapshot inherits [babel] group"
+        );
+        // The builder joins the inherited group on a v4-only interface
+        // (a v6-only address with the same group is a family mismatch
+        // and is skipped by the candidate loop).
+        let v4_entry = InterfaceEntry {
+            name: "lo".into(),
+            v4: vec![std::net::Ipv4Addr::new(127, 0, 0, 1)],
+            v6: vec![],
+            up: true,
+            running: true,
+        };
+        let iface = babel_iface_from_spec(&fresh, &fresh.babel_interfaces[0], &v4_entry, [1; 8])
+            .expect("the inherited group binds on a v4 interface");
+        assert_eq!(
+            iface.transports[0].group,
+            "224.0.0.250".parse::<std::net::IpAddr>().unwrap()
+        );
+
+        // Per-interface group wins over the daemon-global default.
+        let mut overridden = fresh.clone();
+        overridden.babel_interfaces[0].group = Some("224.0.0.251".to_string());
+        assert_eq!(
+            BabelIfEffective::resolve(&overridden, &entry).group,
+            Some("224.0.0.251".parse().unwrap())
+        );
+        let iface = babel_iface_from_spec(
+            &overridden,
+            &overridden.babel_interfaces[0],
+            &v4_entry,
+            [1; 8],
+        )
+        .expect("the per-interface group binds on a v4 interface");
+        assert_eq!(
+            iface.transports[0].group,
+            "224.0.0.251".parse::<std::net::IpAddr>().unwrap()
+        );
+
+        // An unparseable global group is a build error.
+        let mut bad = fresh.clone();
+        bad.babel_group = Some("not-an-address".to_string());
+        let err = match babel_iface_from_spec(&bad, &bad.babel_interfaces[0], &v4_entry, [1; 8]) {
+            Err(e) => e,
+            Ok(_) => panic!("an unparseable global group must fail the build"),
+        };
+        assert!(err.contains("invalid babel group address"), "got: {err}");
+
+        // A group change on a kept interface is an identity change:
+        // the reload plan restarts (Remove + Add) the loopback unit.
+        let lines = plan_babel_reload(&fresh, &coord).expect("valid fresh config");
+        assert!(
+            lines.iter().any(|l| {
+                l.contains(&format!("{lo} restarted (transport identity change"))
+                    && l.contains("port/group")
+            }),
+            "the group change restarts the unit: {lines:?}"
+        );
+        let plans = coord.take_plans();
+        assert_eq!(plans.len(), 1);
+        assert!(matches!(&plans[0].ops[0], BabelIfOp::Remove(name) if name == &lo));
+        assert!(matches!(&plans[0].ops[1], BabelIfOp::Add(_)));
     }
 
     /// A manual-path surface change (the `[babel]` port) is reported

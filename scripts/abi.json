@@ -11059,13 +11059,6 @@
           "is_const": false,
           "is_ptr": false,
           "is_struct": false
-        },
-        {
-          "name": "count",
-          "type": "uintptr_t",
-          "is_const": false,
-          "is_ptr": false,
-          "is_struct": false
         }
       ]
     },
@@ -57907,13 +57900,6 @@
           {
             "name": "arr",
             "type": "lr_bgp_capability_array_t",
-            "is_const": false,
-            "is_ptr": false,
-            "is_struct": false
-          },
-          {
-            "name": "count",
-            "type": "uintptr_t",
             "is_const": false,
             "is_ptr": false,
             "is_struct": false

@@ -627,9 +627,10 @@ fn lrctl_version_prints_version() {
 /// - 18091..18095 — the `lrctl_status` / `routes` / `dump` / `reload`
 ///   family at the top of the file;
 /// - 18101..18118 — the `show …` family;
-/// - 18121..18123 — the ROA `list` / `count` / `bogus` family;
-/// - 18131..18137 — the session soft-reconfig / refresh-in / bad-op
-///   family.
+/// - 18121..18124 — the ROA `list` / `count` / `bogus` / multi-write
+///   family;
+/// - 18131..18139 — the session soft-reconfig / refresh-in / bad-op
+///   family, with 18139 for the show-sessions directions test.
 ///
 /// Adding a test means taking an unused port from one of those ranges
 /// (or starting a new one), never reusing a number a live test holds.
@@ -864,7 +865,7 @@ fn lrctl_show_session_handle_renders_deep_dive() {
 /// direction.
 #[test]
 fn lrctl_show_sessions_directions_tags_rows() {
-    let (socket, d) = spawn_show_daemon("directions", "18137");
+    let (socket, d) = spawn_show_daemon("directions", "18139");
     let (ok, stdout, stderr) = lrctl(&[
         "--socket",
         socket.to_str().unwrap(),
@@ -1705,7 +1706,11 @@ fn lrctl_roa_list_receives_the_whole_multi_write_reply() {
             "--config",
             cfg_path.to_str().unwrap(),
             "--listen",
-            "127.0.0.1:18321",
+            // 18124: the ROA family's range (see the ladder above);
+            // daemon_collision.rs's listeners own 18321+ and nextest
+            // runs both binaries in parallel — the shared 18321 was a
+            // random-red collision.
+            "127.0.0.1:18124",
             "--api-socket",
             socket.to_str().unwrap(),
         ],

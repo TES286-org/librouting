@@ -26,7 +26,8 @@ use crate::handle::lr_bytes_t;
 /// SRH (RFC 8754 §2 wire form) is written to `*out`.
 ///
 /// Returns 0 on success, negative on error:
-/// - `-1`: null pointer or `len` not a multiple of 16.
+/// - `-1`: null pointer, `len` not a multiple of 16, or more SID
+///   bytes than the wire maximum `LR_SRV6_MAX_SEGMENTS` allows.
 /// - `-4`: panic.
 /// - `LR_ERR_CODEC` (-5): SRH encode error (set via `lr_last_error`).
 #[no_mangle]
@@ -38,6 +39,18 @@ pub extern "C" fn lr_srv6_encode_srh(data: *const u8, len: usize, out: *mut lr_b
             }
             if !len.is_multiple_of(16) {
                 set_last_error("SRH input length must be a multiple of 16".into());
+                return -1;
+            }
+            // `len / 16` above the wire maximum would abort inside
+            // `Vec::with_capacity` before `Srh::new` could answer its
+            // own too-many-segments error — an abort under
+            // `panic = "abort"` that defeats the error contract. The
+            // caller takes `len` straight from C.
+            if len / 16 > crate::srv6_constants::LR_SRV6_MAX_SEGMENTS {
+                set_last_error(format!(
+                    "SRH input length {len} carries more than the {}-segment maximum",
+                    crate::srv6_constants::LR_SRV6_MAX_SEGMENTS
+                ));
                 return -1;
             }
             let slice = unsafe { core::slice::from_raw_parts(data, len) };
@@ -786,6 +799,37 @@ mod tests {
     fn ffi_srh_encode_rejects_null() {
         let rc = lr_srv6_encode_srh(core::ptr::null(), 0, core::ptr::null_mut());
         assert_eq!(rc, -1);
+    }
+
+    /// `len` comes straight from C. A length above the wire maximum's
+    /// byte width used to reach `Vec::with_capacity(len / 16)` — the
+    /// capacity overflow aborts the process before `Srh::new` can
+    /// answer its own too-many-segments error. The gate answers -1
+    /// with the length named in the last-error string; `data` points
+    /// at one valid SID and nothing is read.
+    #[test]
+    fn ffi_srh_encode_rejects_len_above_the_wire_maximum() {
+        let one_sid = [0u8; 16];
+        let mut out = lr_bytes_t {
+            ptr: std::ptr::null_mut(),
+            len: 0,
+            cap: 0,
+        };
+        // (MAX_SEGMENTS + 1) * 16 bytes: a multiple of 16 one segment
+        // past the maximum.
+        let hostile_len = (crate::srv6_constants::LR_SRV6_MAX_SEGMENTS + 1) * 16;
+        let rc = lr_srv6_encode_srh(one_sid.as_ptr(), hostile_len, &mut out);
+        assert_eq!(rc, -1);
+        assert!(out.ptr.is_null());
+        assert_eq!(
+            crate::srv6_constants::lr_srv6_srh_last_err_code(),
+            crate::srv6_constants::LR_SRV6_SRH_ERR_TOO_MANY_SEGMENTS
+        );
+        // The maximum itself is accepted.
+        let max_sids = [0u8; 16 * crate::srv6_constants::LR_SRV6_MAX_SEGMENTS];
+        let rc = lr_srv6_encode_srh(max_sids.as_ptr(), max_sids.len(), &mut out);
+        assert_eq!(rc, 0);
+        let _ = unsafe { bytes_to_vec(&mut out) };
     }
 
     // ---- Behavior / Sid / Locator type-level tests ----

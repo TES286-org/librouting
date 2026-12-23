@@ -1354,8 +1354,20 @@ class BgpCapabilityArray:
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
+    def free(self) -> None:
+        """Release the underlying ``lr_bgp_capability_array_t`` handle. A no-op on a
+        borrowed wrapper — the owner frees the handle."""
+        if not getattr(self, "_owns", True):
+            return
+        if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
+            _lib.lr_bgp_cap_array_free(self._ptr)
+            self._ptr = None
+
     def __del__(self):
-        pass
+        try:
+            self.free()
+        except Exception:
+            pass
 
     @property
     def ptr(self):

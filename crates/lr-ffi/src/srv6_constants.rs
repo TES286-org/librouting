@@ -173,6 +173,7 @@ mod tests {
         assert_eq!(LR_SRV6_TLV_PADN, 4);
         assert_eq!(LR_SRV6_TLV_PADN, lr_srv6::srh::TLV_PADN);
         assert_eq!(LR_SRV6_TLV_PAD1, lr_srv6::srh::TLV_PAD1);
+        assert_eq!(LR_SRV6_MAX_SEGMENTS, lr_srv6::srh::MAX_SEGMENTS);
     }
 
     #[test]

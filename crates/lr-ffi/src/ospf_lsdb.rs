@@ -670,7 +670,8 @@ pub unsafe extern "C" fn lr_ospf_lsa_header_free(h: lr_ospf_lsa_hdr_box_t) {
 ///
 /// `advertising_router` is the router-id whose self-originated LSAs
 /// to refresh (RFC 2328 §14.1 only refreshes LSAs originated by
-/// this router). Pass 0 to match all LSAs (useful for tests).
+/// this router; the match is exact — an id no LSA carries selects
+/// nothing).
 ///
 /// Writes a freshly-allocated `lr_ospf_lsa_box_t*` array to `*out`
 /// and the count to `*out_count`. The caller owns the array and each

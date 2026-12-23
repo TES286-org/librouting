@@ -38,10 +38,10 @@ pub const LR_BABEL_RTT_SANITY_US: u32 = 600_000_000;
 pub const LR_BABEL_SUBTLV_SOURCE_PREFIX: u8 = 128;
 pub const LR_BABEL_SUBTLV_TIMESTAMP: u8 = 3;
 
-// Hello flag bit (RFC 8966 §4.4.6).
+// Hello flag bit (RFC 8966 §4.6.5).
 pub const LR_BABEL_HELLO_FLAG_UNICAST: u16 = 0x8000;
 
-// Update flag bits (RFC 8966 §4.4.9 — ae=0 default prefix / router-id).
+// Update flag bits (RFC 8966 §4.6.9 — ae=0 default prefix / router-id).
 pub const LR_BABEL_UPDATE_FLAG_PREFIX: u8 = 0x80;
 pub const LR_BABEL_UPDATE_FLAG_ROUTER_ID: u8 = 0x40;
 

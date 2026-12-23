@@ -245,9 +245,9 @@ fn sighup_restarts_reconfigured_peer_sessions() {
     let dir = std::env::temp_dir().join(format!("lr-daemon-pr-restart-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     // 18361: this file's ladder (18361, 18371, 18381/18382, 18391,
-    // 18341, 18351/18352) stays disjoint from every other e2e binary
-    // cargo may run in parallel — daemon_collision and daemon_multi_peer
-    // own 18301+, 18311+, 18321+ and 18331+.
+    // 18341, 18351/18352, 18353) stays disjoint from every other e2e
+    // binary cargo may run in parallel — daemon_collision and
+    // daemon_multi_peer own 18301+, 18311+, 18321+ and 18331+.
     let port_b = 18361u16;
 
     let b = listener_daemon("rst-b", "64513", "10.0.0.2", port_b, None);
@@ -300,8 +300,8 @@ fn sighup_swaps_import_filter_without_session_bounce() {
     let dir = std::env::temp_dir().join(format!("lr-daemon-pr-filter-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     // 18371: see the port note in `sighup_restarts_reconfigured_peer_sessions`.
-    // The full ladder: 18341, 18342, 18351/18352, 18361, 18371,
-    // 18381/18382, 18391 — disjoint from every other e2e binary.
+    // The full ladder: 18341, 18342, 18351/18352, 18353, 18361,
+    // 18371, 18381/18382, 18391 — disjoint from every other e2e binary.
     let port_b = 18371u16;
 
     let _b = listener_daemon(
@@ -561,10 +561,11 @@ fn sighup_invalid_reload_changes_nothing() {
 fn sighup_replays_the_router_global_posture() {
     let dir = std::env::temp_dir().join(format!("lr-daemon-pr-posture-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    // 18351: this file's port ladder (daemon_collision and
+    // 18353: this file's port ladder (daemon_collision and
     // daemon_multi_peer own 18301+ through 18331+; the replace test
-    // owns 18381+; the atomic test 18341).
-    let port_b = 18351u16;
+    // owns 18381+; the atomic test 18341; the add-peer test owns
+    // 18351/18352).
+    let port_b = 18353u16;
 
     let _b = listener_daemon("post-b", "64513", "10.0.0.2", port_b, None);
 
@@ -601,7 +602,7 @@ fn sighup_replays_the_router_global_posture() {
         "the graceful-shutdown flip is named too; log:\n{text}"
     );
     assert!(
-        !text.contains("reload: peer 127.0.0.1:18351"),
+        !text.contains("reload: peer 127.0.0.1:18353"),
         "a posture-only edit must not touch the peer; log:\n{text}"
     );
     assert_eq!(

@@ -22,7 +22,7 @@ use lr_core::addr::{IpAddr, Prefix};
 
 use crate::babel::{box_frame, lr_babel_frame_t};
 use crate::babel_neighbor::{borrow_route_table, borrow_route_table_mut, lr_babel_route_table_t};
-use crate::error::LrError;
+use crate::error::{set_last_error, LrError};
 use crate::guarded;
 use crate::handle::lr_bytes_t;
 
@@ -136,7 +136,11 @@ pub unsafe extern "C" fn lr_babel_frame_new_from_tlvs(
             } else {
                 unsafe { std::slice::from_raw_parts(tlvs, count) }
             };
-            let mut body = Vec::with_capacity(count);
+            // `count` comes straight from C. The pre-allocation is
+            // capped (a frame's TLV list is small) so a hostile count
+            // cannot abort inside `Vec::with_capacity` under
+            // `panic = "abort"`; the pushes grow the Vec geometrically.
+            let mut body = Vec::with_capacity(count.min(1024));
             for &t in slice {
                 let Some(b) = unbox_tlv(t) else {
                     continue;
@@ -180,8 +184,10 @@ pub unsafe extern "C" fn lr_babel_frame_push_tlv(
 // Tlv opaque handle
 // =========================================================================
 
-/// Construct a TLV with a kind and a value (RFC 8966 §4.4). `kind`
-/// is a `LR_BABEL_TLV_*` constant. Returns NULL on a panic.
+/// Construct a TLV with a kind and a value (RFC 8966 §4.3). `kind`
+/// is a `LR_BABEL_TLV_*` constant. `value_len` above 255 is rejected
+/// with NULL whether or not `value` is NULL, because the one-octet
+/// Length field cannot encode it. Returns NULL on a panic.
 #[no_mangle]
 pub unsafe extern "C" fn lr_babel_tlv_new(
     kind: u8,
@@ -191,6 +197,18 @@ pub unsafe extern "C" fn lr_babel_tlv_new(
     guarded(
         || unsafe {
             let kind_enum = TlvType::from_u8(kind);
+            // The Babel TLV Length field is a single octet (RFC 8966
+            // §4.3), so a value longer than 255 bytes can never be
+            // encoded — and `to_vec()` on a hostile length aborts on
+            // the capacity overflow (uncatchable under
+            // `panic = "abort"`). Refuse it with an error instead,
+            // even when `value` is NULL.
+            if value_len > u8::MAX as usize {
+                set_last_error(format!(
+                    "TLV value length {value_len} exceeds the 255-octet wire field"
+                ));
+                return std::ptr::null_mut();
+            }
             let value = if value.is_null() || value_len == 0 {
                 Vec::new()
             } else {
@@ -202,17 +220,31 @@ pub unsafe extern "C" fn lr_babel_tlv_new(
     )
 }
 
-/// Construct a Pad1 TLV (RFC 8966 §4.4.1 — single-byte pad, no
+/// Construct a Pad1 TLV (RFC 8966 §4.6.1 — single-byte pad, no
 /// value field).
 #[no_mangle]
 pub extern "C" fn lr_babel_tlv_pad1() -> lr_babel_tlv_t {
     guarded(|| box_tlv(Tlv::pad1()), std::ptr::null_mut())
 }
 
-/// Construct a PadN TLV (RFC 8966 §4.4.2 — N bytes of zero padding).
+/// Construct a PadN TLV (RFC 8966 §4.6.2 — N bytes of zero
+/// padding). Returns NULL when `n` exceeds the 255-octet TLV Length
+/// field (a PadN that long can never be encoded).
 #[no_mangle]
 pub extern "C" fn lr_babel_tlv_pad_n(n: usize) -> lr_babel_tlv_t {
-    guarded(|| box_tlv(Tlv::pad_n(n)), std::ptr::null_mut())
+    guarded(
+        || {
+            // Same one-octet wire bound as the value path:
+            // `vec![0u8; n]` on a hostile n aborts on the capacity
+            // overflow (uncatchable under `panic = "abort"`).
+            if n > u8::MAX as usize {
+                set_last_error(format!("PadN length {n} exceeds the 255-octet wire field"));
+                return std::ptr::null_mut();
+            }
+            box_tlv(Tlv::pad_n(n))
+        },
+        std::ptr::null_mut(),
+    )
 }
 
 /// Read the TLV's kind code (`LR_BABEL_TLV_*`). Returns 0 on a NULL
@@ -1028,6 +1060,35 @@ mod tests {
         assert!(!f.is_null());
         assert_eq!(unsafe { lr_babel_frame_tlv_count(f) }, 2);
         unsafe { lr_babel_frame_free(f) };
+    }
+
+    /// `value_len` and `n` come straight from C, and the Babel TLV
+    /// Length field on the wire is one octet (RFC 8966 §4.3) — a
+    /// longer value can never be encoded, and `to_vec()` /
+    /// `vec![0u8; n]` on a hostile length aborts on the capacity
+    /// overflow (uncatchable under `panic = "abort"`). Both entry
+    /// points answer NULL with the length named in the last-error
+    /// string, even when `value` is NULL.
+    #[test]
+    fn ffi_babel_tlv_rejects_lengths_past_the_wire_field() {
+        let value = [0u8; 256];
+        let t = unsafe { lr_babel_tlv_new(1, value.as_ptr(), u8::MAX as usize + 1) };
+        assert!(t.is_null());
+        let t = unsafe { lr_babel_tlv_new(1, std::ptr::null(), u8::MAX as usize + 1) };
+        assert!(t.is_null());
+        let t = lr_babel_tlv_pad_n(u8::MAX as usize + 1);
+        assert!(t.is_null());
+        // The boundary itself is accepted.
+        let t = unsafe { lr_babel_tlv_new(1, value.as_ptr(), u8::MAX as usize) };
+        assert!(!t.is_null());
+        unsafe { lr_babel_tlv_free(t) };
+        let t = lr_babel_tlv_pad_n(u8::MAX as usize);
+        assert!(!t.is_null());
+        unsafe { lr_babel_tlv_free(t) };
+        // Empty value with NULL pointer remains valid.
+        let t = unsafe { lr_babel_tlv_new(1, std::ptr::null(), 0) };
+        assert!(!t.is_null());
+        unsafe { lr_babel_tlv_free(t) };
     }
 
     #[test]

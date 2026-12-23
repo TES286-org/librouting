@@ -22,8 +22,38 @@ use std::ffi::{CStr, CString};
 use crate::error::{set_last_error, LrError, LR_ERR_PANIC};
 use crate::guarded;
 use crate::handle::lr_bytes_t;
+use crate::srv6_constants::{LR_SRV6_MAX_SEGMENTS, LR_SRV6_SRH_SEGMENT_LEN};
 
 const LR_ERR_NULL: i32 = LrError::Null as i32;
+
+/// Shared hostile-count gate for the SRH constructors: the caller
+/// takes `count` straight from C, and the constructors build a slice
+/// of `count * 16` bytes plus a `Vec` with capacity `count`. The
+/// constructors reject a larger count up front — a hostile count
+/// would otherwise multiply-wrap the slice length or abort inside
+/// `Vec::with_capacity` (uncatchable under `panic = "abort"`,
+/// defeating the negative-return contract).
+///
+/// The wire maximum is `LR_SRV6_MAX_SEGMENTS` (RFC 8754 §2: the list
+/// length must round-trip `Hdr Ext Len`). Byte-length overflow and an
+/// over-maximum count produce distinct messages: only the latter
+/// names the segment maximum, so `lr_srv6_srh_last_err_code` maps it
+/// to `LR_SRV6_SRH_ERR_TOO_MANY_SEGMENTS`.
+fn srh_check_count(count: usize) -> Result<usize, String> {
+    // `count * 16` wraps in a release build without overflow checks;
+    // the wrapped length is what from_raw_parts would trust.
+    let Some(byte_len) = count.checked_mul(LR_SRV6_SRH_SEGMENT_LEN) else {
+        return Err(format!(
+            "SRH segment byte length for count {count} overflows usize"
+        ));
+    };
+    if count > LR_SRV6_MAX_SEGMENTS {
+        return Err(format!(
+            "SRH segment count {count} exceeds the {LR_SRV6_MAX_SEGMENTS}-segment maximum"
+        ));
+    }
+    Ok(byte_len)
+}
 
 // ---- opaque handles ----
 
@@ -72,8 +102,10 @@ unsafe fn borrow_srh_mut(s: lr_srv6_srh_t) -> Option<&'static mut Srh> {
 /// bytes; `data` must be `count * 16` bytes long. `segments_left`
 /// defaults to `count - 1` (RFC 8754 §4.2 — the sender's view).
 ///
-/// Returns NULL on a panic or on an SRH construction error (empty
-/// segment list, too many segments, segments_left out of range).
+/// Returns NULL on a panic, on an SRH construction error (empty
+/// segment list, too many segments, segments_left out of range) or
+/// on a count above `LR_SRV6_MAX_SEGMENTS` / one whose `count * 16`
+/// byte length does not fit a `usize`.
 ///
 /// # Safety
 /// `data` must point to `count * 16` readable bytes.
@@ -85,7 +117,14 @@ pub unsafe extern "C" fn lr_srv6_srh_new(data: *const u8, count: usize) -> lr_sr
                 set_last_error("SRH segment list is empty".into());
                 return std::ptr::null_mut();
             }
-            let slice = unsafe { std::slice::from_raw_parts(data, count * 16) };
+            let byte_len = match srh_check_count(count) {
+                Ok(n) => n,
+                Err(e) => {
+                    set_last_error(e);
+                    return std::ptr::null_mut();
+                }
+            };
+            let slice = unsafe { std::slice::from_raw_parts(data, byte_len) };
             let mut sids = Vec::with_capacity(count);
             for chunk in slice.as_chunks::<16>().0 {
                 sids.push(Sid::from_octets(*chunk));
@@ -120,7 +159,14 @@ pub unsafe extern "C" fn lr_srv6_srh_new_with_segments_left(
                 set_last_error("SRH segment list is empty".into());
                 return std::ptr::null_mut();
             }
-            let slice = unsafe { std::slice::from_raw_parts(data, count * 16) };
+            let byte_len = match srh_check_count(count) {
+                Ok(n) => n,
+                Err(e) => {
+                    set_last_error(e);
+                    return std::ptr::null_mut();
+                }
+            };
+            let slice = unsafe { std::slice::from_raw_parts(data, byte_len) };
             let mut sids = Vec::with_capacity(count);
             for chunk in slice.as_chunks::<16>().0 {
                 sids.push(Sid::from_octets(*chunk));
@@ -738,6 +784,61 @@ mod tests {
     fn ffi_srh_new_rejects_empty() {
         let srh = unsafe { lr_srv6_srh_new(std::ptr::null(), 0) };
         assert!(srh.is_null());
+    }
+
+    /// `count` comes straight from C. A count whose `count * 16` byte
+    /// length wraps, or one above the wire maximum, used to reach
+    /// `from_raw_parts` / `Vec::with_capacity` — the wrapped length
+    /// trusted an OOB read, and the huge capacity aborted the process
+    /// (uncatchable under `panic = "abort"`). Both constructors now
+    /// answer NULL with the count named in the last-error string.
+    #[test]
+    fn ffi_srh_new_rejects_hostile_count() {
+        let one_sid = sid_bytes("fcbb:bb00::1");
+        // A count whose byte length does not fit a usize (near the
+        // top of the range): checked_mul rejects it before any slice
+        // or Vec is built. `data` points at one valid SID — the call
+        // must not read anything.
+        let srh = unsafe { lr_srv6_srh_new(one_sid.as_ptr(), usize::MAX) };
+        assert!(srh.is_null());
+        // (usize::MAX / 2 + 1) * 16 wraps past usize::MAX.
+        let wrapping = usize::MAX / 2 + 1;
+        let srh = unsafe { lr_srv6_srh_new(one_sid.as_ptr(), wrapping) };
+        assert!(srh.is_null());
+        // Above the wire maximum: the library's own Srh::new bound,
+        // now enforced before the allocation instead of after it.
+        let over_max = LR_SRV6_MAX_SEGMENTS + 1;
+        let srh = unsafe { lr_srv6_srh_new(one_sid.as_ptr(), over_max) };
+        assert!(srh.is_null());
+        assert_eq!(
+            crate::srv6_constants::lr_srv6_srh_last_err_code(),
+            crate::srv6_constants::LR_SRV6_SRH_ERR_TOO_MANY_SEGMENTS
+        );
+        let srh = unsafe { lr_srv6_srh_new_with_segments_left(one_sid.as_ptr(), over_max, 0, 1) };
+        assert!(srh.is_null());
+        assert_eq!(
+            crate::srv6_constants::lr_srv6_srh_last_err_code(),
+            crate::srv6_constants::LR_SRV6_SRH_ERR_TOO_MANY_SEGMENTS
+        );
+        // Wrapping count: distinct error, not classified as a segment
+        // maximum (the count's byte length does not fit a usize).
+        let srh = unsafe { lr_srv6_srh_new(one_sid.as_ptr(), usize::MAX) };
+        assert!(srh.is_null());
+        assert_eq!(
+            crate::srv6_constants::lr_srv6_srh_last_err_code(),
+            crate::srv6_constants::LR_SRV6_SRH_ERR_UNKNOWN
+        );
+        // The boundary itself is accepted: the maximum segment count
+        // is a valid SRH.
+        let max_sids = vec![one_sid; LR_SRV6_MAX_SEGMENTS];
+        let flat: Vec<u8> = max_sids.iter().flat_map(|s| s.iter().copied()).collect();
+        let srh = unsafe { lr_srv6_srh_new(flat.as_ptr(), LR_SRV6_MAX_SEGMENTS) };
+        assert!(!srh.is_null());
+        assert_eq!(
+            unsafe { lr_srv6_srh_segment_count(srh) },
+            LR_SRV6_MAX_SEGMENTS
+        );
+        unsafe { lr_srv6_srh_free(srh) };
     }
 
     #[test]

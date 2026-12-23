@@ -5489,19 +5489,23 @@ lr_babel_frame_t lr_babel_frame_new_from_tlvs(const lr_babel_tlv_t *tlvs, uintpt
 int32_t lr_babel_frame_push_tlv(lr_babel_frame_t frame, lr_babel_tlv_t tlv);
 
 /**
- * Construct a TLV with a kind and a value (RFC 8966 §4.4). `kind`
- * is a `LR_BABEL_TLV_*` constant. Returns NULL on a panic.
+ * Construct a TLV with a kind and a value (RFC 8966 §4.3). `kind`
+ * is a `LR_BABEL_TLV_*` constant. `value_len` above 255 is rejected
+ * with NULL whether or not `value` is NULL, because the one-octet
+ * Length field cannot encode it. Returns NULL on a panic.
  */
 lr_babel_tlv_t lr_babel_tlv_new(uint8_t kind, const uint8_t *value, uintptr_t value_len);
 
 /**
- * Construct a Pad1 TLV (RFC 8966 §4.4.1 — single-byte pad, no
+ * Construct a Pad1 TLV (RFC 8966 §4.6.1 — single-byte pad, no
  * value field).
  */
 lr_babel_tlv_t lr_babel_tlv_pad1(void);
 
 /**
- * Construct a PadN TLV (RFC 8966 §4.4.2 — N bytes of zero padding).
+ * Construct a PadN TLV (RFC 8966 §4.6.2 — N bytes of zero
+ * padding). Returns NULL when `n` exceeds the 255-octet TLV Length
+ * field (a PadN that long can never be encoded).
  */
 lr_babel_tlv_t lr_babel_tlv_pad_n(uintptr_t n);
 
@@ -10309,10 +10313,8 @@ const uint8_t *lr_bgp_cap_bytes_ptr(lr_bytes_t_handle b);
  *
  * # Safety
  * `arr` must have been produced by [`box_cap_array`] and not freed.
- * `count` must be the count returned alongside the array; passing a
- * smaller count leaks the trailing capabilities.
  */
-void lr_bgp_cap_array_free(lr_bgp_capability_array_t arr, uintptr_t count);
+void lr_bgp_cap_array_free(lr_bgp_capability_array_t arr);
 
 /**
  * Decode one BGP message from `data`. Returns 0 on success (and writes a
@@ -11431,7 +11433,10 @@ int32_t lr_write_buf_patch(lr_write_buf_t w, uintptr_t at, const uint8_t *data, 
  * Reserve at least `additional` more bytes of capacity. On the
  * growable FFI buffer this is a no-op when capacity already exceeds
  * the request; otherwise it triggers a Vec reallocation. Returns 0 on
- * success, `LR_ERR_NULL` on a NULL handle.
+ * success, `LR_ERR_NULL` on a NULL handle, `LR_ERR_OTHER` when the
+ * reservation fails — `additional` comes straight from C, and a
+ * request whose capacity overflows (or cannot be allocated) must
+ * answer its error code instead of aborting the process.
  *
  * # Safety
  * `w` must be a live handle.
@@ -16700,7 +16705,8 @@ void lr_ospf_lsa_header_free(lr_ospf_lsa_hdr_box_t h);
  *
  * `advertising_router` is the router-id whose self-originated LSAs
  * to refresh (RFC 2328 §14.1 only refreshes LSAs originated by
- * this router). Pass 0 to match all LSAs (useful for tests).
+ * this router; the match is exact — an id no LSA carries selects
+ * nothing).
  *
  * Writes a freshly-allocated `lr_ospf_lsa_box_t*` array to `*out`
  * and the count to `*out_count`. The caller owns the array and each
@@ -18904,11 +18910,15 @@ int64_t lr_route_selector_select_bgp(const lr_route_t *routes, uintptr_t count);
  *
  * A NULL entry anywhere in the array aborts with `LR_ERR_NULL`
  * **before anything is consumed** — on error every handle stays
- * owned by the caller, on success none does.
+ * owned by the caller, on success none does. The same holds for a
+ * repeated handle: a duplicate never reaches the second
+ * `Box::from_raw` (which would free the same route twice in one
+ * call).
  *
  * Returns 0 on success, `LR_ERR_NULL` (-1) on a NULL LocRib / NULL
  * routes / NULL key / a zero count / a NULL array entry,
- * `LR_ERR_OTHER` (-6) on a malformed key.
+ * `LR_ERR_OTHER` (-6) on a malformed key, a repeated route handle,
+ * or a route whose key does not match the supplied `key`.
  *
  * # Safety
  * `r` must be a valid LocRib handle. `routes` (when `count > 0`)
@@ -18996,12 +19006,18 @@ int64_t lr_loc_rib_iter_paths(lr_loc_rib_t r, void (*cb)(lr_route_t route, void 
  * `(is_ipv6 u8, prefix_len u8, addr 16 bytes)` tuple via the
  * `prefix_out` pointer) plus the number of paths in that set. Returns
  * the number of sets visited, or `LR_ERR_NULL` (-1) on a NULL LocRib
- * / NULL callback / NULL prefix_out.
+ * / NULL callback.
+ *
+ * The `prefix_out` the callback receives points at a library-owned
+ * 16-byte buffer: the first 4 bytes carry an IPv4 prefix, all 16 an
+ * IPv6 one. The buffer lives on the library's stack and is valid only
+ * for the duration of the callback — writing past 16 bytes is
+ * undefined behaviour.
  *
  * # Safety
  * `r` must be a valid LocRib handle. `cb` must be a non-NULL function
- * pointer. `prefix_out` must point to at least 18 writable bytes per
- * call (the FFI writes the first 4 for IPv4, all 16 for IPv6).
+ * pointer that does not retain the `prefix_out` pointer after it
+ * returns.
  */
 int64_t lr_loc_rib_iter_sets(lr_loc_rib_t r, void (*cb)(uint8_t *prefix_out,
                                                         uint8_t prefix_len,
@@ -19642,7 +19658,10 @@ int32_t lr_route_prepend_as(lr_route_t route, uint32_t asn);
 /**
  * Remove `community` from the route's COMMUNITIES attribute (RFC 1997
  * §4). No-op when the route carries no COMMUNITIES or the community
- * is not present.
+ * is not present. A COMMUNITIES entry carries a 2-byte AS number, so
+ * `asn` above 0xffff is answered with `LR_ERR_OTHER` — masking it to
+ * 16 bits would silently remove a different community than the one
+ * the caller named (70000 masks to 4464).
  *
  * # Safety
  * See [`lr_route_atomic_aggregate`].
@@ -22373,7 +22392,8 @@ int32_t lr_router_add_babel_session(lr_router_t r,
  * SRH (RFC 8754 §2 wire form) is written to `*out`.
  *
  * Returns 0 on success, negative on error:
- * - `-1`: null pointer or `len` not a multiple of 16.
+ * - `-1`: null pointer, `len` not a multiple of 16, or more SID
+ *   bytes than the wire maximum `LR_SRV6_MAX_SEGMENTS` allows.
  * - `-4`: panic.
  * - `LR_ERR_CODEC` (-5): SRH encode error (set via `lr_last_error`).
  */
@@ -22672,8 +22692,10 @@ int32_t lr_srv6_srh_last_err_code(void);
  * bytes; `data` must be `count * 16` bytes long. `segments_left`
  * defaults to `count - 1` (RFC 8754 §4.2 — the sender's view).
  *
- * Returns NULL on a panic or on an SRH construction error (empty
- * segment list, too many segments, segments_left out of range).
+ * Returns NULL on a panic, on an SRH construction error (empty
+ * segment list, too many segments, segments_left out of range) or
+ * on a count above `LR_SRV6_MAX_SEGMENTS` / one whose `count * 16`
+ * byte length does not fit a `usize`.
  *
  * # Safety
  * `data` must point to `count * 16` readable bytes.

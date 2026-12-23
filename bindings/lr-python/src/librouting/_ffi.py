@@ -3131,7 +3131,7 @@ int32_t lr_bgp_cap_decode_set(
 void lr_bgp_cap_bytes_free(lr_bytes_t_handle b);
 uintptr_t lr_bgp_cap_bytes_len(lr_bytes_t_handle b);
 const uint8_t * lr_bgp_cap_bytes_ptr(lr_bytes_t_handle b);
-void lr_bgp_cap_array_free(lr_bgp_capability_array_t arr, uintptr_t count);
+void lr_bgp_cap_array_free(lr_bgp_capability_array_t arr);
 int32_t lr_bgp_encode_ipv4_nlri(
     const struct lr_prefix_t * prefixes,
     uintptr_t count,

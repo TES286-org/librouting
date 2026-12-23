@@ -914,11 +914,24 @@ def main() -> int:
     for handle, info in sorted(abi["opaque_types"].items()):
         methods = abi["by_handle"].get(handle, [])
         struct_name = to_handle_struct_name(handle)
+        # The destructor symbol `destroy()` already wraps (and Free()
+        # publishes): a raw method spelling of the same function would
+        # be a second way to free the handle, and the generic method
+        # renderer does not clear `ptr` after the call — a second
+        # call (or GC after it) would double-free. `lr_osroute_destroy`
+        # keeps its raw spelling through CONSUMED_FIRST_HANDLE, which
+        # the renderer special-cases to detach; the plain `_free`
+        # spellings are the ones that must not emit twice.
+        own_free_fn = to_free_fn_name(handle, methods)
         for f in methods:
             if f["name"] in existing_syms:
                 continue
             # Skip exchange-plane-only symbols.
             if f["name"] in EXCHANGE_PLANE_ONLY:
+                continue
+            if (own_free_fn is not None
+                    and f["name"] == own_free_fn
+                    and f["name"] not in CONSUMED_FIRST_HANDLE):
                 continue
             # Skip methods whose non-receiver parameters include a
             # hand-written struct that has neither a `.ptr` field, nor
