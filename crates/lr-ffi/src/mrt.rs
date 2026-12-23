@@ -215,10 +215,7 @@ pub unsafe extern "C" fn lr_mrt_encode_peer_index_table(
                 // is capped so the loop's geometric growth covers
                 // the rest.
                 if peer_count > u16::MAX as usize {
-                    set_last_error(format!(
-                        "peer index table exceeds {} peers",
-                        u16::MAX
-                    ));
+                    set_last_error(format!("peer index table exceeds {} peers", u16::MAX));
                     return LrError::Codec as i32;
                 }
                 let slice = unsafe { std::slice::from_raw_parts(peers, peer_count) };

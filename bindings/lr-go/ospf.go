@@ -234,21 +234,42 @@ func (d *OspfLsdb) Free() {
 	d.destroy()
 }
 
-// Install inserts or replaces `lsa` in the LSDB. The LSDB takes
-// ownership of the LSA handle (the caller should not Free it after
-// a successful Install — transfer it). Returns true if the install
-// changed the database, false if the instance was older or identical.
-func (d *OspfLsdb) Install(lsa *OspfLsaHandle) (bool, error) {
+// Install inserts or replaces `lsa` in the LSDB. `nowMs` is the
+// install instant in milliseconds — the clock the LSDB's RFC 2328
+// §14.1 refresh and aging schedule from (pass 0 only when the LSA's
+// schedule genuinely starts at the epoch: a real clock value is what
+// keeps refresh_due and age_out honest). The LSDB takes ownership of
+// the LSA handle on success (the caller should not Free it after a
+// successful Install — transfer it). Returns true if the install
+// changed the database, false if the instance was older or
+// identical. On error the LSDB did not consume the handle — it stays
+// owned by the caller.
+func (d *OspfLsdb) Install(lsa *OspfLsaHandle, nowMs uint64) (bool, error) {
 	if lsa == nil || lsa.ptr == nil {
 		return false, fmt.Errorf("OspfLsdb.Install: nil LSA handle")
 	}
-	// Transfer ownership: the C side boxes the LSA into the LSDB.
-	// Detach the Go finalizer so the Rust side is the sole owner.
+	if d == nil || d.ptr == nil {
+		return false, fmt.Errorf("OspfLsdb.Install: nil LSDB handle")
+	}
+	// Detach ownership before the call: the C side consumes the
+	// handle on every success path. A documented error (a NULL LSDB
+	// handle) does not consume it, so the handle is handed back
+	// below — a leak the old detach-without-restore shape had on
+	// every error return.
 	ptr := lsa.ptr
 	runtime.SetFinalizer(lsa, nil)
 	lsa.ptr = nil
-	rc := C.lr_ospf_lsdb_install(d.ptr, ptr, 0)
+	rc := C.lr_ospf_lsdb_install(d.ptr, ptr, C.uint64_t(nowMs))
 	if rc < 0 {
+		// The error contract: the LSDB did not consume the handle on
+		// the documented error paths. A panic return (-4,
+		// LR_ERR_PANIC) leaves the consumption state unknowable, so
+		// the handle is dropped (a leak) rather than restored (a
+		// possible double free).
+		if rc != -4 {
+			lsa.ptr = ptr
+			runtime.SetFinalizer(lsa, (*OspfLsaHandle).destroy)
+		}
 		return false, fmt.Errorf("lr_ospf_lsdb_install: %s (rc=%d)", LastError(), int(rc))
 	}
 	return rc != 0, nil

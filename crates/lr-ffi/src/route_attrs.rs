@@ -1336,10 +1336,7 @@ mod tests {
         let r = new_v4_route();
         {
             let route = unsafe { &mut *(r as *mut Route) };
-            policy_bgp::add_community(
-                route,
-                lr_bgp::path::communities::Community::new(4464, 100),
-            );
+            policy_bgp::add_community(route, lr_bgp::path::communities::Community::new(4464, 100));
         }
         // 70000 & 0xffff == 4464: the masked removal used to hit.
         let rc = unsafe { lr_route_remove_community(r, 70000, 100) };

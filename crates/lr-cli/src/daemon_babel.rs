@@ -1670,7 +1670,8 @@ pub(crate) fn babel_iface_from_spec(
     // The daemon-global `[babel] group` / `--babel-group` is the
     // default each interface overrides — the same hierarchy `port`
     // uses (`spec.port.unwrap_or(cfg.babel_port)` above).
-    let group: Option<std::net::IpAddr> = match spec.group.as_deref().or(cfg.babel_group.as_deref()) {
+    let group: Option<std::net::IpAddr> = match spec.group.as_deref().or(cfg.babel_group.as_deref())
+    {
         Some(g) => Some(
             g.parse()
                 .map_err(|_| format!("interface {}: invalid babel group address", entry.name))?,

@@ -235,9 +235,7 @@ pub extern "C" fn lr_babel_tlv_pad_n(n: usize) -> lr_babel_tlv_t {
             // on a hostile n aborts on the capacity overflow
             // (uncatchable under `panic = "abort"`).
             if n > u16::MAX as usize {
-                set_last_error(format!(
-                    "PadN length {n} exceeds the u16 wire field"
-                ));
+                set_last_error(format!("PadN length {n} exceeds the u16 wire field"));
                 return std::ptr::null_mut();
             }
             box_tlv(Tlv::pad_n(n))

@@ -8860,7 +8860,7 @@ struct BgpAsPathDeleter {
 using BgpAsPathHandle = std::unique_ptr<OpaqueBgpAsPath, BgpAsPathDeleter>;
 
 struct BgpCapabilityArrayDeleter {
-    void operator()(lr_bgp_capability_array_t /*h*/) const noexcept { /* no free — owned by parent */ }
+    void operator()(lr_bgp_capability_array_t h) const noexcept { if (h) lr_bgp_cap_array_free(h); }
 };
 using BgpCapabilityArrayHandle = std::unique_ptr<OpaqueBgpCapArray, BgpCapabilityArrayDeleter>;
 
@@ -9912,8 +9912,8 @@ inline const std::uint8_t* bgp_cap_bytes_ptr(lr_bytes_t_handle b) {
     return lr_bgp_cap_bytes_ptr(b);
 }
 
-inline void bgp_cap_array_free(lr_bgp_capability_array_t arr, std::uintptr_t count) {
-    lr_bgp_cap_array_free(arr, count);
+inline void bgp_cap_array_free(lr_bgp_capability_array_t arr) {
+    lr_bgp_cap_array_free(arr);
 }
 
 inline std::int32_t bgp_decode(const std::uint8_t* data, std::uintptr_t len, struct lr_bytes_t* out) {

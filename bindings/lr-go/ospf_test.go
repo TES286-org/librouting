@@ -197,7 +197,7 @@ func TestOspfLsdbInstallGetRemove(t *testing.T) {
 		LsSequenceNumber:  0x80000001,
 		Length:            20,
 	}, nil)
-	changed, err := d.Install(lsa)
+	changed, err := d.Install(lsa, 1_000_000)
 	if err != nil {
 		t.Fatalf("Install: %v", err)
 	}
@@ -1037,4 +1037,72 @@ func TestOspfNeighborStepOneWayDemotes(t *testing.T) {
 	if st, _ := n.State(); st != stateDown {
 		t.Fatalf("after StepKill State = %d, want %d (Down)", st, stateDown)
 	}
+}
+
+// Install pins the LSA's schedule to the caller's clock: the install
+// instant feeds the RFC 2328 §14.1 refresh and the age-out schedule,
+// so an LSA installed at T is refresh-due at T + LSRefreshTime — not
+// at the epoch the old hardcoded 0 pinned every Go-embedded LSA to.
+func TestOspfLsdbInstallCarriesTheClock(t *testing.T) {
+	d := NewOspfLsdb()
+	defer d.Free()
+
+	const installedAt = uint64(4_000_000_000_000) // a real uptime, not the epoch
+	lsa, _ := NewOspfLsa(OspfLsaHeader{
+		LsType:            1,
+		LinkStateID:       0xb,
+		AdvertisingRouter: 0xb,
+		LsSequenceNumber:  0x80000001,
+		Length:            20,
+	}, nil)
+	if _, err := d.Install(lsa, installedAt); err != nil {
+		t.Fatalf("Install: %v", err)
+	}
+
+	// RFC 2328 §14.1: LSRefreshTime is 1800 s. One second before the
+	// window closes the LSA is not due; one second past it, it is.
+	// With the old hardcoded 0 the first call would already report
+	// the LSA due (installedAt + 1_799_000 - 0 > 1_800_000).
+	notYet, err := d.RefreshDue(0xb, installedAt+1_799_000)
+	if err != nil {
+		t.Fatalf("RefreshDue (early): %v", err)
+	}
+	if n := notYet.Len(); n != 0 {
+		t.Fatalf("RefreshDue at T+1799s returned %d LSAs, want 0", n)
+	}
+	notYet.Free()
+
+	due, err := d.RefreshDue(0xb, installedAt+1_801_000)
+	if err != nil {
+		t.Fatalf("RefreshDue (late): %v", err)
+	}
+	if n := due.Len(); n != 1 {
+		t.Fatalf("RefreshDue at T+1801s returned %d LSAs, want 1", n)
+	}
+	due.Free()
+}
+
+// A documented Install error (a closed LSDB handle) does not consume
+// the LSA — the caller keeps owning it. The old shape detached the
+// finalizer before the call, so every error return leaked the handle.
+func TestOspfLsdbInstallErrorKeepsTheLsaOwned(t *testing.T) {
+	d := NewOspfLsdb()
+	d.Free() // the error path: a closed LSDB
+
+	lsa, _ := NewOspfLsa(OspfLsaHeader{
+		LsType:            1,
+		LinkStateID:       0xc,
+		AdvertisingRouter: 0xc,
+		LsSequenceNumber:  0x80000001,
+		Length:            20,
+	}, nil)
+	if _, err := d.Install(lsa, 0); err == nil {
+		t.Fatalf("Install on a closed LSDB returned nil error")
+	}
+	if lsa.ptr == nil {
+		t.Fatalf("the LSA handle was consumed by the failed Install")
+	}
+	// The handle is still owned — freeing it here is the regression
+	// assertion (no double free, no leak).
+	lsa.Free()
 }

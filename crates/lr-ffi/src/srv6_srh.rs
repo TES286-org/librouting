@@ -801,9 +801,7 @@ mod tests {
         let over_max = SRH_FFI_MAX_SEGMENTS + 1;
         let srh = unsafe { lr_srv6_srh_new(one_sid.as_ptr(), over_max) };
         assert!(srh.is_null());
-        let srh = unsafe {
-            lr_srv6_srh_new_with_segments_left(one_sid.as_ptr(), over_max, 0, 1)
-        };
+        let srh = unsafe { lr_srv6_srh_new_with_segments_left(one_sid.as_ptr(), over_max, 0, 1) };
         assert!(srh.is_null());
         // The boundary itself is accepted: the maximum segment count
         // is a valid SRH.
@@ -811,7 +809,10 @@ mod tests {
         let flat: Vec<u8> = max_sids.iter().flat_map(|s| s.iter().copied()).collect();
         let srh = unsafe { lr_srv6_srh_new(flat.as_ptr(), SRH_FFI_MAX_SEGMENTS) };
         assert!(!srh.is_null());
-        assert_eq!(unsafe { lr_srv6_srh_segment_count(srh) }, SRH_FFI_MAX_SEGMENTS);
+        assert_eq!(
+            unsafe { lr_srv6_srh_segment_count(srh) },
+            SRH_FFI_MAX_SEGMENTS
+        );
         unsafe { lr_srv6_srh_free(srh) };
     }
 

@@ -680,7 +680,12 @@ mod tests {
     fn ffi_keyed_auth_sign_packet_rejects_short_packet() {
         let secret = b"0123456789abcdef";
         let a = unsafe {
-            lr_bfd_keyed_auth_new(LR_BFD_AUTH_ALGO_KEYED_SHA1, 1, secret.as_ptr(), secret.len())
+            lr_bfd_keyed_auth_new(
+                LR_BFD_AUTH_ALGO_KEYED_SHA1,
+                1,
+                secret.as_ptr(),
+                secret.len(),
+            )
         };
         // Keyed SHA1's digest is 20 bytes; a packet smaller than that
         // cannot carry the auth section.
@@ -694,7 +699,10 @@ mod tests {
         let mut packet = [0x23u8; 24];
         let rc = unsafe { lr_bfd_keyed_auth_sign_packet(a, packet.as_mut_ptr(), packet.len()) };
         assert_eq!(rc, 0);
-        assert_ne!(packet, [0x23u8; 24], "the trailing 20 bytes hold the digest");
+        assert_ne!(
+            packet, [0x23u8; 24],
+            "the trailing 20 bytes hold the digest"
+        );
         unsafe { lr_bfd_keyed_auth_free(a) };
     }
 }

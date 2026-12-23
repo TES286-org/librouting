@@ -304,6 +304,7 @@ type BgpCapabilityArray struct {
 
 func (x *BgpCapabilityArray) destroy() {
 	if x != nil && x.ptr != nil {
+		C.lr_bgp_cap_array_free(x.ptr)
 		x.ptr = nil
 	}
 }
@@ -3139,10 +3140,6 @@ func (x *BgpAsPath) Encode4(out *C.lr_bytes_t) (int32, error) {
 	return int32(rc), nil
 }
 
-func (x *BgpCapabilityArray) BgpCapArrayFree(count uintptr) {
-	C.lr_bgp_cap_array_free(x.ptr, C.uintptr_t(count))
-}
-
 func (x *BgpCapability) CodeFromU8(v uint8) (uint8, error) {
 	res := C.lr_bgp_capability_code_from_u8(C.uint8_t(v))
 	return uint8(res), nil
@@ -4334,10 +4331,6 @@ func (x *BmpMessage) Payload(out *C.lr_bytes_t) (int32, error) {
 		return 0, fmt.Errorf("lr_bmp_message_payload: %s", LastError())
 	}
 	return int32(rc), nil
-}
-
-func (x *BytesT) BgpCapBytesFree() {
-	C.lr_bgp_cap_bytes_free(x.ptr)
 }
 
 func (x *BytesT) BgpCapBytesLen() (uintptr, error) {
@@ -5591,10 +5584,6 @@ func (x *OspfIfAction) OspfInterfaceActionPeerStateName(out *C.uint8_t, cap uint
 	return int32(rc), nil
 }
 
-func (x *OspfIfAction) OspfInterfaceActionFree() {
-	C.lr_ospf_interface_action_free(x.ptr)
-}
-
 func (x *OspfInterface) State() (uint8, error) {
 	res := C.lr_ospf_interface_state(x.ptr)
 	return uint8(res), nil
@@ -5764,10 +5753,6 @@ func (x *OspfLsaBox) OspfFlushExternalLsa(out *C.lr_ospf_lsa_box_t) (int32, erro
 func (x *OspfLsaBox) OspfLsaMaxageFlush(out *C.lr_ospf_lsa_box_t) (uint8, error) {
 	res := C.lr_ospf_lsa_maxage_flush(x.ptr, out)
 	return uint8(res), nil
-}
-
-func (x *OspfLsaHdrBox) OspfLsaHeaderFree() {
-	C.lr_ospf_lsa_header_free(x.ptr)
 }
 
 func (x *OspfLsdb) OspfIsElectedTranslator(router_id uint32) (uint8, error) {

@@ -92,9 +92,7 @@ pub unsafe extern "C" fn lr_write_buf_reserve(w: lr_write_buf_t, additional: usi
             // allocation failure) instead of aborting — `reserve`
             // cannot be caught under `panic = "abort"`.
             if s.buf.try_reserve(additional).is_err() {
-                set_last_error(format!(
-                    "WriteBuf reserve of {additional} bytes failed"
-                ));
+                set_last_error(format!("WriteBuf reserve of {additional} bytes failed"));
                 return LR_ERR_OTHER;
             }
             0
@@ -395,7 +393,10 @@ mod tests {
         let rc = unsafe { lr_write_buf_reserve(w, 64) };
         assert_eq!(rc, 0);
         let body = [0x33u8; 4];
-        assert_eq!(unsafe { lr_write_buf_put_bytes(w, body.as_ptr(), body.len()) }, 0);
+        assert_eq!(
+            unsafe { lr_write_buf_put_bytes(w, body.as_ptr(), body.len()) },
+            0
+        );
         unsafe { lr_write_buf_free(w) };
     }
 
