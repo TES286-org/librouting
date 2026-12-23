@@ -36,12 +36,13 @@ use lr_core::addr::{Asn, IpAddr};
 use lr_core::rib::Route;
 use lr_policy::{babel as policy_babel, bgp as policy_bgp, ospf as policy_ospf};
 
-use crate::error::{set_last_error, LR_ERR_PANIC};
+use crate::error::{set_last_error, LrError, LR_ERR_PANIC};
 use crate::guarded;
 use crate::handle::lr_route_t;
 
 const LR_ERR_NULL: i32 = -1;
 const LR_ERR_INVALID_HANDLE: i32 = -2;
+const LR_ERR_OTHER: i32 = LrError::Other as i32;
 
 /// Borrow a route handle as `&Route` for read-only access.
 ///
@@ -586,7 +587,10 @@ pub unsafe extern "C" fn lr_route_prepend_as(route: lr_route_t, asn: u32) -> i32
 
 /// Remove `community` from the route's COMMUNITIES attribute (RFC 1997
 /// §4). No-op when the route carries no COMMUNITIES or the community
-/// is not present.
+/// is not present. A COMMUNITIES entry carries a 2-byte AS number, so
+/// `asn` above 0xffff is answered with `LR_ERR_OTHER` — masking it to
+/// 16 bits would silently remove a different community than the one
+/// the caller named (70000 masks to 4464).
 ///
 /// # Safety
 /// See [`lr_route_atomic_aggregate`].
@@ -597,10 +601,15 @@ pub unsafe extern "C" fn lr_route_remove_community(route: lr_route_t, asn: u32, 
             let Some(r) = borrow_route_mut(route) else {
                 return LR_ERR_NULL;
             };
-            // COMMUNITIES (RFC 1997 §4) carry a 2-byte AS — mask to 16 bits
-            // so an out-of-range value does not silently mismatch.
-            let asn16 = (asn & 0xffff) as u16;
-            let community = lr_bgp::path::communities::Community::new(asn16, value);
+            // RFC 1997 §4: the global administrator half is 2 bytes.
+            // Refuse an out-of-range ASN rather than masking it.
+            if asn > 0xffff {
+                set_last_error(format!(
+                    "community ASN {asn} exceeds the 2-byte field RFC 1997 §4 defines"
+                ));
+                return LR_ERR_OTHER;
+            }
+            let community = lr_bgp::path::communities::Community::new(asn as u16, value);
             policy_bgp::remove_community(r, community);
             0
         },
@@ -1314,6 +1323,43 @@ mod tests {
         let rc = unsafe { lr_route_cluster_list_len(r, &raw mut len) };
         assert_eq!(rc, 0);
         assert_eq!(len, 0);
+        unsafe { free_route(r) };
+    }
+
+    /// A COMMUNITIES entry carries a 2-byte AS (RFC 1997 §4). The
+    /// old code masked a 4-byte ASN to 16 bits, so removing
+    /// (70000, 100) silently removed (4464, 100) — a different
+    /// community than the one the caller named. The out-of-range ASN
+    /// is refused with `LR_ERR_OTHER` and the route is untouched.
+    #[test]
+    fn remove_community_refuses_a_4_byte_asn() {
+        let r = new_v4_route();
+        {
+            let route = unsafe { &mut *(r as *mut Route) };
+            policy_bgp::add_community(
+                route,
+                lr_bgp::path::communities::Community::new(4464, 100),
+            );
+        }
+        // 70000 & 0xffff == 4464: the masked removal used to hit.
+        let rc = unsafe { lr_route_remove_community(r, 70000, 100) };
+        assert_eq!(rc, LR_ERR_OTHER);
+        {
+            let route = unsafe { &*(r as *const Route) };
+            let set = policy_bgp::communities(route);
+            assert_eq!(
+                set,
+                vec![lr_bgp::path::communities::Community::new(4464, 100)],
+                "the in-range community survives the refused call"
+            );
+        }
+        // The in-range form removes exactly the named community.
+        let rc = unsafe { lr_route_remove_community(r, 4464, 100) };
+        assert_eq!(rc, 0);
+        {
+            let route = unsafe { &*(r as *const Route) };
+            assert!(policy_bgp::communities(route).is_empty());
+        }
         unsafe { free_route(r) };
     }
 

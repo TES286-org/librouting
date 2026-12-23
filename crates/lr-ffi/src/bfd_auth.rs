@@ -251,7 +251,17 @@ pub unsafe extern "C" fn lr_bfd_keyed_auth_sign_packet(
             if packet.is_null() {
                 return LR_ERR_NULL;
             }
-            if packet_len == 0 {
+            // The doc's short-packet contract: a packet smaller than
+            // the digest length cannot carry the auth section it must
+            // be signed into. The library's sign_packet silently
+            // returns on that shape; the FFI answers the documented
+            // LR_ERR_OTHER instead, so an undersized buffer never
+            // goes on the wire unsigned under a success code.
+            if packet_len < auth.algorithm().digest_len() {
+                set_last_error(format!(
+                    "packet length {packet_len} is shorter than the digest length {}",
+                    auth.algorithm().digest_len()
+                ));
                 return LR_ERR_OTHER;
             }
             let buf = unsafe { std::slice::from_raw_parts_mut(packet, packet_len) };
@@ -659,6 +669,32 @@ mod tests {
             lr_bfd_keyed_auth_verify_inbound(a, std::ptr::null(), 0, std::ptr::null_mut(), 3)
         };
         assert_eq!(rc, LR_ERR_NULL);
+        unsafe { lr_bfd_keyed_auth_free(a) };
+    }
+
+    /// The documented `LR_ERR_OTHER` for a packet shorter than the
+    /// digest length: the library's sign_packet silently returns on
+    /// that shape, so the old check (only `len == 0`) let a 1..16
+    /// byte buffer go back unsigned under a success code.
+    #[test]
+    fn ffi_keyed_auth_sign_packet_rejects_short_packet() {
+        let secret = b"0123456789abcdef";
+        let a = unsafe {
+            lr_bfd_keyed_auth_new(LR_BFD_AUTH_ALGO_KEYED_SHA1, 1, secret.as_ptr(), secret.len())
+        };
+        // Keyed SHA1's digest is 20 bytes; a packet smaller than that
+        // cannot carry the auth section.
+        let mut short = [0u8; 19];
+        let rc = unsafe { lr_bfd_keyed_auth_sign_packet(a, short.as_mut_ptr(), short.len()) };
+        assert_eq!(rc, LR_ERR_OTHER);
+        // Zero-length is the same answer.
+        let rc = unsafe { lr_bfd_keyed_auth_sign_packet(a, short.as_mut_ptr(), 0) };
+        assert_eq!(rc, LR_ERR_OTHER);
+        // A packet at least as long as the digest signs in place.
+        let mut packet = [0x23u8; 24];
+        let rc = unsafe { lr_bfd_keyed_auth_sign_packet(a, packet.as_mut_ptr(), packet.len()) };
+        assert_eq!(rc, 0);
+        assert_ne!(packet, [0x23u8; 24], "the trailing 20 bytes hold the digest");
         unsafe { lr_bfd_keyed_auth_free(a) };
     }
 }

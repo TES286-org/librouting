@@ -1303,12 +1303,18 @@ pub unsafe extern "C" fn lr_loc_rib_iter_paths(
 /// `(is_ipv6 u8, prefix_len u8, addr 16 bytes)` tuple via the
 /// `prefix_out` pointer) plus the number of paths in that set. Returns
 /// the number of sets visited, or `LR_ERR_NULL` (-1) on a NULL LocRib
-/// / NULL callback / NULL prefix_out.
+/// / NULL callback.
+///
+/// The `prefix_out` the callback receives points at a library-owned
+/// 16-byte buffer: the first 4 bytes carry an IPv4 prefix, all 16 an
+/// IPv6 one. The buffer is valid only for the duration of the
+/// callback — a callback that writes past 16 bytes corrupts the
+/// caller's stack.
 ///
 /// # Safety
 /// `r` must be a valid LocRib handle. `cb` must be a non-NULL function
-/// pointer. `prefix_out` must point to at least 18 writable bytes per
-/// call (the FFI writes the first 4 for IPv4, all 16 for IPv6).
+/// pointer that does not retain the `prefix_out` pointer after it
+/// returns.
 #[no_mangle]
 pub unsafe extern "C" fn lr_loc_rib_iter_sets(
     r: lr_loc_rib_t,
