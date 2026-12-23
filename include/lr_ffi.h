@@ -5489,21 +5489,23 @@ lr_babel_frame_t lr_babel_frame_new_from_tlvs(const lr_babel_tlv_t *tlvs, uintpt
 int32_t lr_babel_frame_push_tlv(lr_babel_frame_t frame, lr_babel_tlv_t tlv);
 
 /**
- * Construct a TLV with a kind and a value (RFC 8966 §4.4). `kind`
- * is a `LR_BABEL_TLV_*` constant. Returns NULL on a panic.
+ * Construct a TLV with a kind and a value (RFC 8966 §4.3). `kind`
+ * is a `LR_BABEL_TLV_*` constant. `value_len` above 255 is rejected
+ * with NULL whether or not `value` is NULL, because the one-octet
+ * Length field cannot encode it. Returns NULL on a panic.
  */
 lr_babel_tlv_t lr_babel_tlv_new(uint8_t kind, const uint8_t *value, uintptr_t value_len);
 
 /**
- * Construct a Pad1 TLV (RFC 8966 §4.4.1 — single-byte pad, no
+ * Construct a Pad1 TLV (RFC 8966 §4.6.1 — single-byte pad, no
  * value field).
  */
 lr_babel_tlv_t lr_babel_tlv_pad1(void);
 
 /**
- * Construct a PadN TLV (RFC 8966 §4.4.2 — N bytes of zero
- * padding). Returns NULL when `n` exceeds the u16 TLV Length field
- * (a PadN that long can never be encoded).
+ * Construct a PadN TLV (RFC 8966 §4.6.2 — N bytes of zero
+ * padding). Returns NULL when `n` exceeds the 255-octet TLV Length
+ * field (a PadN that long can never be encoded).
  */
 lr_babel_tlv_t lr_babel_tlv_pad_n(uintptr_t n);
 
