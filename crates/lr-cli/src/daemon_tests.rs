@@ -3282,6 +3282,91 @@ mod babel_reload_tests {
         );
     }
 
+    /// `[babel] group` is the default each interface inherits (the
+    /// same hierarchy `port` uses); a per-interface override wins,
+    /// an unparseable global is rejected by the builder, and a
+    /// daemon-global group change restarts the inheriting kept unit.
+    #[test]
+    fn babel_group_inherits_global_and_restarts_the_interface() {
+        use lr_osroute::ospf_transport::InterfaceEntry;
+        let lo = lo_name();
+        let cfg = babel_cfg();
+        let coord = coord_with_lo(&cfg);
+        let entry = real_lo_entry();
+        assert_eq!(
+            BabelIfEffective::resolve(&cfg, &entry).group,
+            None,
+            "an unset group resolves to the family default"
+        );
+
+        let mut fresh = cfg.clone();
+        fresh.babel_group = Some("224.0.0.250".to_string());
+        assert_eq!(
+            BabelIfEffective::resolve(&fresh, &entry).group,
+            Some("224.0.0.250".parse().unwrap()),
+            "the effective snapshot inherits [babel] group"
+        );
+        // The builder joins the inherited group on a v4-only interface
+        // (a v6-only address with the same group is a family mismatch
+        // and is skipped by the candidate loop).
+        let v4_entry = InterfaceEntry {
+            name: "lo".into(),
+            v4: vec![std::net::Ipv4Addr::new(127, 0, 0, 1)],
+            v6: vec![],
+            up: true,
+            running: true,
+        };
+        let iface = babel_iface_from_spec(&fresh, &fresh.babel_interfaces[0], &v4_entry, [1; 8])
+            .expect("the inherited group binds on a v4 interface");
+        assert_eq!(
+            iface.transports[0].group,
+            "224.0.0.250".parse::<std::net::IpAddr>().unwrap()
+        );
+
+        // Per-interface group wins over the daemon-global default.
+        let mut overridden = fresh.clone();
+        overridden.babel_interfaces[0].group = Some("224.0.0.251".to_string());
+        assert_eq!(
+            BabelIfEffective::resolve(&overridden, &entry).group,
+            Some("224.0.0.251".parse().unwrap())
+        );
+        let iface = babel_iface_from_spec(
+            &overridden,
+            &overridden.babel_interfaces[0],
+            &v4_entry,
+            [1; 8],
+        )
+        .expect("the per-interface group binds on a v4 interface");
+        assert_eq!(
+            iface.transports[0].group,
+            "224.0.0.251".parse::<std::net::IpAddr>().unwrap()
+        );
+
+        // An unparseable global group is a build error.
+        let mut bad = fresh.clone();
+        bad.babel_group = Some("not-an-address".to_string());
+        let err = match babel_iface_from_spec(&bad, &bad.babel_interfaces[0], &v4_entry, [1; 8]) {
+            Err(e) => e,
+            Ok(_) => panic!("an unparseable global group must fail the build"),
+        };
+        assert!(err.contains("invalid babel group address"), "got: {err}");
+
+        // A group change on a kept interface is an identity change:
+        // the reload plan restarts (Remove + Add) the loopback unit.
+        let lines = plan_babel_reload(&fresh, &coord).expect("valid fresh config");
+        assert!(
+            lines.iter().any(|l| {
+                l.contains(&format!("{lo} restarted (transport identity change"))
+                    && l.contains("port/group")
+            }),
+            "the group change restarts the unit: {lines:?}"
+        );
+        let plans = coord.take_plans();
+        assert_eq!(plans.len(), 1);
+        assert!(matches!(&plans[0].ops[0], BabelIfOp::Remove(name) if name == &lo));
+        assert!(matches!(&plans[0].ops[1], BabelIfOp::Add(_)));
+    }
+
     /// A manual-path surface change (the `[babel]` port) is reported
     /// as requiring a restart — the transport binds it.
     #[test]
