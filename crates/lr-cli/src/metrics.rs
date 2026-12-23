@@ -243,6 +243,30 @@ impl FilterMetricsRegistry {
         hist
     }
 
+    /// The histogram for one (direction, filter) series — the series
+    /// [`Self::register`] would append, reusing the existing entry
+    /// when the name is already registered. A reload that rebuilds a
+    /// built-in hook (the ROA validation changing its action) hands
+    /// the replacement the same histogram, so the latency history
+    /// survives instead of starting a duplicate series with identical
+    /// labels.
+    pub fn lookup_or_register(
+        &self,
+        direction: FilterDirection,
+        filter: &str,
+    ) -> Arc<DurationHistogram> {
+        {
+            let entries = self.entries.lock().unwrap();
+            if let Some((_, _, hist)) = entries
+                .iter()
+                .find(|(d, n, _)| *d == direction && n == filter)
+            {
+                return Arc::clone(hist);
+            }
+        }
+        self.register(direction, filter)
+    }
+
     /// Render the full histogram block: HELP/TYPE headers plus the
     /// per-series bucket/sum/count lines, series in registration
     /// order (deterministic across scrapes).

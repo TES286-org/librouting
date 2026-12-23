@@ -52,6 +52,21 @@
 //!   `lrctl status` never serves a stale `local-as` line. The
 //!   daemon process itself keeps running — the unit that restarts
 //!   is the session set, not the process.
+//! - **The router-global posture is one unit, replayed in place.**
+//!   The knobs startup sets once — the RFC 8212 posture, `enforce
+//!   -first-as`, the best-path tiebreakers (`bestpath_compare
+//!   -routerid`, `graceful_shutdown`), the Add-Path cap, the safety
+//!   net and the RFC 6811 validation hook — re-apply on every
+//!   SIGHUP: the plan phase diffs them against the configuration as
+//!   last applied (running every fallible step — the safety block's
+//!   finalisation, the hook's compile — before anything is touched),
+//!   and the apply phase replays the setters, flips the
+//!   graceful-shutdown hooks' shared flag, re-arms / re-points or
+//!   removes the safety net, and replaces the validation hook in
+//!   place (its chain position is the startup one). The router-wide
+//!   setters govern every computation after the swap; the installed
+//!   best paths re-evaluate as routes change — the same mid-run
+//!   semantics FRR's `bgp` subcommands hold.
 //!
 //! Atomicity: the reload validates everything fallible first — the
 //! fresh file parses and finalizes, every peer's auth builds, every
@@ -565,6 +580,15 @@ pub(super) struct BgpReloadContext {
     /// identity each listener records (see [`ArmedListener::strict`])
     /// and is applied from the fresh configuration at the attach.
     pub(super) current_config: Arc<Mutex<DaemonConfig>>,
+    /// The graceful-shutdown hooks' shared flag: a reload that flips
+    /// `graceful_shutdown` flips this in place — the hooks stay
+    /// installed (the startup installs them unconditionally) and the
+    /// §3.1/§4.1 rewrites arm or disarm around the flag.
+    pub(super) gs_enabled: Arc<AtomicBool>,
+    /// The ROA store the reload's RFC 6811 hook re-arm reads — the
+    /// same `Arc` the startup-installed hook validates against, so
+    /// the replacement and the original see one snapshot sequence.
+    pub(super) roa_store: Arc<lr_bgp::RoaStore>,
     /// RFC 4271 §6.8 collision-group allocator for sessions a reload
     /// (re)creates. A collision group must be unique per peer: two
     /// *different* peers sharing one make the resolver treat each
@@ -579,7 +603,327 @@ pub(super) struct BgpReloadContext {
     pub(super) next_collision_group: AtomicU64,
 }
 
+/// What one SIGHUP does with the installed safety net.
+enum SafetyNetChange {
+    /// Neither the block nor the local addresses it reads moved.
+    Unchanged,
+    /// The fresh configuration's safety block is empty — the net
+    /// comes out (the startup shape installs nothing for it).
+    Remove,
+    /// The block (or a local address it carries) changed — the fresh
+    /// net replaces the installed one wholesale.
+    Install(lr_policy::safety::SafetyNet),
+}
+
+/// What one SIGHUP does with the RFC 6811 validation hook.
+enum RoaChange {
+    /// Validate state and action both stand — the chain keeps its
+    /// hook (or its absence).
+    Unchanged,
+    /// Validation turned off, or the fresh configuration has no ROA
+    /// data — the hook comes off the chain.
+    Remove,
+    /// Validation armed (or its action moved while armed) — the fresh
+    /// hook replaces the installed one in place, keeping its chain
+    /// position, or first-installs after the route-map dispatch.
+    Install(Box<dyn lr_policy::hooks::ImportHook>),
+}
+
+/// The router-global posture changes one SIGHUP re-applies: the
+/// knobs startup sets once and the reload previously never touched
+/// (the honest-reload gap — a SIGHUP that edited one of them
+/// reported success and silently kept the startup value running).
+/// Every field carries the (old, new) pair — `None` when the knob did
+/// not move; the apply phase replays it and the report names the
+/// transition.
+pub(super) struct PosturePlan {
+    /// The Add-Path cap on ranked paths per prefix
+    /// (`add_path_max_paths`).
+    add_path_max_paths: Option<(u32, u32)>,
+    /// The RFC 8212 posture (`ebgp_policy`): the strings, so the
+    /// report names them the way the configuration spells them; the
+    /// knob derives as "not accept-all".
+    ebgp_policy: Option<(String, String)>,
+    enforce_first_as: Option<(bool, bool)>,
+    /// `bestpath_compare_routerid` — the deterministic-router-id
+    /// tiebreaker.
+    deterministic_router_id: Option<(bool, bool)>,
+    /// `graceful_shutdown` — the §3.1/§4.1 hooks' shared flag and the
+    /// §4 best-path step move together.
+    graceful_shutdown: Option<(bool, bool)>,
+    safety_net: SafetyNetChange,
+    roa: RoaChange,
+    /// The fresh `roa_invalid_action`, for the report line of an
+    /// armed validation.
+    roa_action: String,
+}
+
+/// The safety net a configuration arms — `None` when its safety
+/// block is empty (the startup shape installs nothing for it). The
+/// net counts the AS_PATH loop check against the local AS and carries
+/// the local addresses the NEXT_HOP check rejects routes for.
+/// Fallible on the block's own finalisation (a bad ASN or prefix
+/// spelling in an exception list).
+pub(super) fn safety_net_of(
+    cfg: &DaemonConfig,
+) -> Result<Option<lr_policy::safety::SafetyNet>, String> {
+    if cfg.safety.is_empty() {
+        return Ok(None);
+    }
+    let safety_cfg = cfg.safety.finalise()?;
+    let mut net = lr_policy::safety::SafetyNet::new(lr_core::addr::Asn(cfg.local_as));
+    net.cfg = safety_cfg;
+    if let Some(la) = &cfg.local_address {
+        if let Ok(addr) = la.parse::<lr_core::addr::IpAddr>() {
+            net = net.with_local_addr(addr);
+        }
+    }
+    if let Some(la6) = &cfg.local_address_v6 {
+        if let Ok(addr) = la6.parse::<lr_core::addr::IpAddr>() {
+            net = net.with_local_addr(addr);
+        }
+    }
+    Ok(Some(net))
+}
+
+/// Plan the router-global posture replay: diff the knobs against the
+/// configuration as last applied and run every fallible step (the
+/// safety block's finalisation, the ROA hook body's compile). Pure —
+/// nothing on the router is touched; an `Err` keeps the running
+/// posture entirely.
+fn plan_global_posture(
+    current: &DaemonConfig,
+    fresh: &DaemonConfig,
+    roa_store: &Arc<lr_bgp::RoaStore>,
+    registry: Option<&Arc<crate::metrics::FilterMetricsRegistry>>,
+) -> Result<PosturePlan, String> {
+    // The plain knobs: each pair is `None` when the value did not
+    // move. Plain `if` spellings — the pairs are plain values, so
+    // lazy transforms buy nothing.
+    let add_path_max_paths = if current.add_path_max_paths != fresh.add_path_max_paths {
+        Some((current.add_path_max_paths, fresh.add_path_max_paths))
+    } else {
+        None
+    };
+    let ebgp_policy = if current.ebgp_policy != fresh.ebgp_policy {
+        Some((current.ebgp_policy.clone(), fresh.ebgp_policy.clone()))
+    } else {
+        None
+    };
+    let enforce_first_as = if current.enforce_first_as != fresh.enforce_first_as {
+        Some((current.enforce_first_as, fresh.enforce_first_as))
+    } else {
+        None
+    };
+    let deterministic_router_id =
+        if current.bestpath_compare_routerid != fresh.bestpath_compare_routerid {
+            Some((
+                current.bestpath_compare_routerid,
+                fresh.bestpath_compare_routerid,
+            ))
+        } else {
+            None
+        };
+    let graceful_shutdown = if current.graceful_shutdown != fresh.graceful_shutdown {
+        Some((current.graceful_shutdown, fresh.graceful_shutdown))
+    } else {
+        None
+    };
+    // The safety net re-arms when the block or one of the local
+    // addresses it carries moved. The local AS is deliberately NOT in
+    // the comparison: a speaker-identity change re-points the
+    // installed net's AS in the identity arm of the peer reload —
+    // rebuilding it here too would re-report an unchanged block.
+    let safety_net = if current.safety != fresh.safety
+        || current.local_address != fresh.local_address
+        || current.local_address_v6 != fresh.local_address_v6
+    {
+        match safety_net_of(fresh)? {
+            Some(net) => SafetyNetChange::Install(net),
+            None => SafetyNetChange::Remove,
+        }
+    } else {
+        SafetyNetChange::Unchanged
+    };
+    // The RFC 6811 hook follows startup's presence rule on both
+    // sides: validation on AND any source of ROA data (the live
+    // store, a loader source, or an RTR cache).
+    let roa = {
+        let armed = |cfg: &DaemonConfig| {
+            cfg.roa_validate
+                && (!roa_store.is_empty()
+                    || !cfg.roa_sources.is_empty()
+                    || cfg.rpki.cache.is_some())
+        };
+        match (armed(current), armed(fresh)) {
+            (false, false) | (true, true) => {
+                if current.roa_invalid_action == fresh.roa_invalid_action {
+                    RoaChange::Unchanged
+                } else {
+                    // The action moved while validation stays armed:
+                    // the hook is replaced with the fresh arm in
+                    // place.
+                    RoaChange::Install(daemon_policy::build_roa_import_hook(
+                        &fresh.roa_invalid_action,
+                        roa_store,
+                        registry,
+                    )?)
+                }
+            }
+            (true, false) => RoaChange::Remove,
+            (false, true) => RoaChange::Install(daemon_policy::build_roa_import_hook(
+                &fresh.roa_invalid_action,
+                roa_store,
+                registry,
+            )?),
+        }
+    };
+    Ok(PosturePlan {
+        add_path_max_paths,
+        ebgp_policy,
+        enforce_first_as,
+        deterministic_router_id,
+        graceful_shutdown,
+        safety_net,
+        roa,
+        roa_action: fresh.roa_invalid_action.clone(),
+    })
+}
+
+/// Apply the planned posture replay, reporting one line per knob that
+/// moved. The router-wide setters take effect for every computation
+/// after this point (future imports, future selections, future
+/// Add-Path dumps); the installed best paths re-evaluate as routes
+/// change — the same mid-run semantics FRR's `bgp` subcommands hold.
+fn apply_global_posture(
+    router: &Arc<RwLock<DefaultRouter>>,
+    gs_enabled: &Arc<AtomicBool>,
+    plan: PosturePlan,
+) -> Vec<String> {
+    let mut lines = Vec::new();
+    let PosturePlan {
+        add_path_max_paths,
+        ebgp_policy,
+        enforce_first_as,
+        deterministic_router_id,
+        graceful_shutdown,
+        safety_net,
+        roa,
+        roa_action,
+    } = plan;
+    {
+        let mut r = router.write().unwrap();
+        if let Some((old, new)) = add_path_max_paths {
+            r.set_add_path_max_paths(new.max(1) as usize);
+            lines.push(format!("reload: add-path max-paths {old} -> {new}"));
+        }
+        if let Some((old, new)) = ebgp_policy {
+            // The RFC 8212 knob derives from the policy string;
+            // "accept-all" is the only spelling that turns it off.
+            r.set_ebgp_requires_policy(new != "accept-all");
+            lines.push(format!("reload: ebgp policy {old} -> {new}"));
+        }
+        if let Some((old, new)) = enforce_first_as {
+            r.set_enforce_first_as(new);
+            lines.push(format!("reload: enforce-first-as {old} -> {new}"));
+        }
+        {
+            let mut moved = Vec::new();
+            if let Some((old, new)) = deterministic_router_id {
+                r.best_path_config_mut().deterministic_router_id = new;
+                moved.push(format!("compare-routerid {old} -> {new}"));
+            }
+            if let Some((old, new)) = graceful_shutdown {
+                r.best_path_config_mut().graceful_shutdown_least_preferred = new;
+                gs_enabled.store(new, Ordering::Relaxed);
+                moved.push(format!(
+                    "graceful-shutdown {old} -> {new} \
+                 (the §3.1/§4.1 hooks' flag and the best-path step follow)"
+                ));
+            }
+            if !moved.is_empty() {
+                lines.push(format!("reload: bestpath: {}", moved.join(", ")));
+            }
+        }
+        match safety_net {
+            SafetyNetChange::Unchanged => {}
+            SafetyNetChange::Remove => {
+                r.clear_safety_net();
+                lines.push(
+                    "reload: safety net removed (the fresh config has no safety block)".into(),
+                );
+            }
+            SafetyNetChange::Install(net) => {
+                r.set_safety_net(net);
+                lines.push("reload: safety net re-armed from the fresh safety block".into());
+            }
+        }
+        match roa {
+            RoaChange::Unchanged => {}
+            RoaChange::Remove => {
+                if let Some(i) = r
+                    .hooks_mut()
+                    .import
+                    .iter()
+                    .position(|h| h.name() == daemon_policy::ROA_VALIDATE_HOOK_NAME)
+                {
+                    r.hooks_mut().import.remove(i);
+                    lines.push("reload: roa validation disarmed (hook removed)".into());
+                }
+            }
+            RoaChange::Install(hook) => {
+                // Replace in place when a hook holds the slot — the
+                // fresh arm keeps the startup position (after the
+                // route-map dispatch, before the per-session filter
+                // dispatch). First installation lands in that same
+                // position: right after the route-map dispatch.
+                let chain = r.hooks_mut();
+                match chain
+                    .import
+                    .iter()
+                    .position(|h| h.name() == daemon_policy::ROA_VALIDATE_HOOK_NAME)
+                {
+                    Some(i) => chain.import[i] = hook,
+                    None => {
+                        let after_dispatch = chain
+                            .import
+                            .iter()
+                            .position(|h| h.name() == "live-route-maps")
+                            .map(|i| i + 1)
+                            .unwrap_or(0);
+                        chain.import.insert(after_dispatch, hook);
+                    }
+                }
+                lines.push(format!(
+                    "reload: roa validation armed (invalid action: {roa_action})"
+                ));
+            }
+        }
+    }
+    lines
+}
+
 impl BgpReloadContext {
+    /// Plan the router-global posture replay against the fresh
+    /// configuration: the knobs startup sets once — the RFC 8212
+    /// posture, `enforce-first-as`, the best-path tiebreakers, the
+    /// Add-Path cap, the graceful-shutdown flag, the safety net, the
+    /// ROA validation hook — diffed against the configuration as
+    /// last applied. Pure: a bad safety block or a hook build
+    /// failure answers `Err` here, before anything is touched.
+    pub(super) fn posture_plan(&self, fresh: &DaemonConfig) -> Result<PosturePlan, String> {
+        let current = self.current_config.lock().unwrap().clone();
+        let registry = self.runtime.filter_metrics.lock().unwrap().clone();
+        plan_global_posture(&current, fresh, &self.roa_store, registry.as_ref())
+    }
+
+    /// Apply the planned posture replay and report it: one line per
+    /// knob that moved. Infallible by construction — every fallible
+    /// step ran in [`Self::posture_plan`].
+    pub(super) fn posture_apply(&self, plan: PosturePlan) -> Vec<String> {
+        apply_global_posture(&self.router, &self.gs_enabled, plan)
+    }
+
     /// The next never-yet-used collision group. Values are unique for
     /// the process lifetime (see the field doc); a restart or add
     /// takes one per peer.
@@ -2133,6 +2477,205 @@ mod tests {
             ..Default::default()
         });
         assert!(policy_config_changed(&current, &fresh));
+    }
+
+    /// The posture replay's plain knobs: the plan diffs them against
+    /// the configuration as last applied, the apply sets them on the
+    /// live router, and a steady-state SIGHUP reports nothing.
+    #[test]
+    fn posture_replays_the_router_global_knobs() {
+        let mut current = DaemonConfig::with_defaults();
+        current.enforce_first_as = false;
+        current.bestpath_compare_routerid = true;
+        current.graceful_shutdown = true;
+        current.add_path_max_paths = 6;
+        current.ebgp_policy = "rfc8212".to_string();
+        let mut fresh = current.clone();
+        fresh.enforce_first_as = true;
+        fresh.bestpath_compare_routerid = false;
+        fresh.graceful_shutdown = false;
+        fresh.add_path_max_paths = 4;
+        fresh.ebgp_policy = "accept-all".to_string();
+        let roa_store = Arc::new(lr_bgp::RoaStore::new());
+        let plan = plan_global_posture(&current, &fresh, &roa_store, None).expect("plan");
+        let router = Arc::new(RwLock::new(DefaultRouter::new()));
+        let gs_enabled = Arc::new(AtomicBool::new(true));
+        let lines = apply_global_posture(&router, &gs_enabled, plan);
+        let joined = lines.join("\n");
+        assert!(
+            joined.contains("enforce-first-as false -> true"),
+            "{joined}"
+        );
+        assert!(
+            joined.contains("compare-routerid true -> false"),
+            "{joined}"
+        );
+        assert!(
+            joined.contains("graceful-shutdown true -> false"),
+            "{joined}"
+        );
+        assert!(joined.contains("add-path max-paths 6 -> 4"), "{joined}");
+        assert!(
+            joined.contains("ebgp policy rfc8212 -> accept-all"),
+            "{joined}"
+        );
+        let r = router.read().unwrap();
+        assert!(r.enforce_first_as());
+        assert!(!r.best_path_config().deterministic_router_id);
+        assert!(!r.best_path_config().graceful_shutdown_least_preferred);
+        assert_eq!(r.add_path_max_paths(), 4);
+        drop(r);
+        assert!(!gs_enabled.load(Ordering::Relaxed));
+        // A steady-state reload over an unchanged posture plans nothing
+        // and reports nothing.
+        let plan = plan_global_posture(&fresh, &fresh, &roa_store, None).expect("plan");
+        assert!(apply_global_posture(&router, &gs_enabled, plan).is_empty());
+    }
+
+    /// The safety net re-arms from the fresh block, and a fresh
+    /// config without one removes the installed net.
+    #[test]
+    fn posture_rearms_or_removes_the_safety_net() {
+        let mut current = DaemonConfig::with_defaults();
+        current.safety.reject_as_loop = Some(true);
+        current.safety.max_as_path_length = Some(40);
+        let fresh_with_edits = {
+            let mut fresh = current.clone();
+            fresh.safety.max_as_path_length = Some(60);
+            fresh
+        };
+        let roa_store = Arc::new(lr_bgp::RoaStore::new());
+        let router = Arc::new(RwLock::new(DefaultRouter::new()));
+        let gs_enabled = Arc::new(AtomicBool::new(true));
+        // Startup installs the current net; the re-arm replaces it.
+        router
+            .write()
+            .unwrap()
+            .set_safety_net(safety_net_of(&current).expect("net").expect("installed"));
+        let plan =
+            plan_global_posture(&current, &fresh_with_edits, &roa_store, None).expect("plan");
+        let lines = apply_global_posture(&router, &gs_enabled, plan);
+        let joined = lines.join("\n");
+        assert!(joined.contains("safety net re-armed"), "{joined}");
+        // The fresh block's finalised form governs the installed net.
+        assert_eq!(
+            router
+                .read()
+                .unwrap()
+                .safety_net()
+                .unwrap()
+                .cfg
+                .max_as_path_length,
+            60
+        );
+        // A fresh config with an empty block removes it.
+        let plan = plan_global_posture(
+            &fresh_with_edits,
+            &DaemonConfig::with_defaults(),
+            &roa_store,
+            None,
+        )
+        .expect("plan");
+        let lines = apply_global_posture(&router, &gs_enabled, plan);
+        assert!(lines.join("\n").contains("safety net removed"));
+        assert!(router.read().unwrap().safety_net().is_none());
+    }
+
+    /// A bad exception list in the fresh safety block refuses the
+    /// whole plan before anything is touched.
+    #[test]
+    fn posture_refuses_a_bad_safety_block() {
+        let mut fresh = DaemonConfig::with_defaults();
+        fresh.safety.as_loop_exceptions = vec!["not-an-as".to_string()];
+        let current = DaemonConfig::with_defaults();
+        let roa_store = Arc::new(lr_bgp::RoaStore::new());
+        let err = match plan_global_posture(&current, &fresh, &roa_store, None) {
+            Err(e) => e,
+            Ok(_) => panic!("a bad exception list must refuse the plan"),
+        };
+        assert!(err.contains("as_loop_exceptions"), "{err}");
+    }
+
+    /// The RFC 6811 hook follows the validation knob and the data
+    /// presence: armed validation installs the hook behind the
+    /// route-map dispatch, a turning-off removes it, and an action
+    /// change replaces the hook in place — the chain position the
+    /// startup installs it at.
+    #[test]
+    fn posture_arms_disarms_and_replaces_the_roa_hook() {
+        // An RTR cache names a source of ROA data on both sides, so
+        // presence follows the knob alone.
+        let roa_store = Arc::new(lr_bgp::RoaStore::new());
+        let mut current = DaemonConfig::with_defaults();
+        current.roa_validate = false;
+        current.roa_invalid_action = "reject".to_string();
+        current.rpki.cache = Some("192.0.2.1:8323".to_string());
+        let mut fresh = current.clone();
+        fresh.roa_validate = true;
+        let router = Arc::new(RwLock::new(DefaultRouter::new()));
+        let gs_enabled = Arc::new(AtomicBool::new(true));
+        // The startup chain shape: the route-map dispatch first.
+        let state = crate::daemon_policy::build_live_policy_state(
+            &DaemonConfig::with_defaults(),
+            None,
+            None,
+            |_| None,
+        )
+        .expect("policy state");
+        let shared: crate::daemon_policy::SharedPolicyState =
+            Arc::new(RwLock::new(Arc::new(state)));
+        router.write().unwrap().hooks_mut().import.push(Box::new(
+            crate::daemon_policy::LiveRouteMapDispatch::new(shared),
+        ));
+        // on: the hook installs behind the dispatch.
+        let plan = plan_global_posture(&current, &fresh, &roa_store, None).expect("plan");
+        let lines = apply_global_posture(&router, &gs_enabled, plan);
+        assert!(lines.join("\n").contains("roa validation armed"));
+        let chain: Vec<String> = router
+            .read()
+            .unwrap()
+            .hooks()
+            .import
+            .iter()
+            .map(|h| h.name().to_string())
+            .collect();
+        assert_eq!(
+            chain,
+            vec!["live-route-maps".to_string(), "__roa_validate".to_string()],
+            "the hook sits behind the route-map dispatch"
+        );
+        // The action moves while armed: replacement in place.
+        let mut action_moved = fresh.clone();
+        action_moved.roa_invalid_action = "warn".to_string();
+        let plan = plan_global_posture(&fresh, &action_moved, &roa_store, None).expect("plan");
+        let lines = apply_global_posture(&router, &gs_enabled, plan);
+        assert!(lines.join("\n").contains("roa validation armed"));
+        let chain: Vec<String> = router
+            .read()
+            .unwrap()
+            .hooks()
+            .import
+            .iter()
+            .map(|h| h.name().to_string())
+            .collect();
+        assert_eq!(
+            chain,
+            vec!["live-route-maps".to_string(), "__roa_validate".to_string()],
+            "the replacement keeps the position"
+        );
+        // off: the hook comes off.
+        let plan = plan_global_posture(&action_moved, &current, &roa_store, None).expect("plan");
+        apply_global_posture(&router, &gs_enabled, plan);
+        assert!(
+            router
+                .read()
+                .unwrap()
+                .hooks()
+                .import
+                .iter()
+                .all(|h| h.name() != daemon_policy::ROA_VALIDATE_HOOK_NAME),
+            "the validation hook left the chain"
+        );
     }
 
     fn spec(remote: Option<&str>, address: Option<&str>) -> PeerSpec {

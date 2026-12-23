@@ -17,6 +17,98 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — a SIGHUP replays the router-global BGP posture
+(issue #101)
+
+The router-global knobs startup set once were startup-only: a SIGHUP
+that turned `enforce_first_as` on, switched `ebgp_policy` to
+`accept-all`, moved a bestpath tiebreaker, flipped
+`graceful_shutdown`, changed the Add-Path cap, edited the `[safety]`
+block or toggled `roa_validate` reported success and kept the startup
+value running — exactly the silent-partial application issue #101's
+reload item exists to remove. The reload now plans the posture replay
+against the configuration as last applied (running every fallible
+step — the safety block's finalisation, the ROA hook body's compile —
+before anything is touched), applies it after the peer table settles
+inside the same atomic reload, and reports one line per knob that
+moved: the setters govern every import, selection and Add-Path dump
+after the swap, the RFC 8326 §3.1/§4.1 graceful-shutdown hooks carry
+a shared flag a reload flips in place (they now install unconditionally
+for BGP instead of conditionally), the safety net re-arms from the
+fresh block or comes out when the fresh block is empty, and the RFC
+6811 validation hook is replaced in place — behind the route-map
+dispatch, the position startup installs it at — when validation arms,
+disarms or changes its invalid action. A fresh ROA hook reuses the
+`__roa_validate` latency series instead of starting a duplicate one.
+
+BREAKING CHANGE (Rust surface, per the pre-2.0 semver debt the
+`api-surface` job tracks): `GracefulShutdownExportHook` /
+`GracefulShutdownImportHook` gain `with_shared_enabled` builders (the
+export hook's existing constructors are unchanged),
+`DefaultRouter::clear_safety_net` / `hooks` / `best_path_config`
+join the write-side accessors as read/clear counterparts, and the
+filter-metrics registry gains `lookup_or_register`.
+
+### Fixed — LOCAL_PREF crosses the confederation member-AS boundary
+(RFC 5065 §5.2) (issue #101)
+
+RFC 5065 §5.2 removes the restriction against sending LOCAL_PREF to
+a peer in a neighboring member AS of the same confederation, and the
+module's own egress table promised exactly that — but the egress arm
+keyed on `is_internal()`, which is false for a confederation-external
+peer, so every route crossing a member-AS line left without a
+LOCAL_PREF and the receiving member compared confederation routes on
+AS_PATH length alone. The receive side held the twin defect:
+`validate_update` discarded the attribute from the same session, so a
+conforming neighbour's metric was thrown away at import. Both
+directions now treat the member-AS boundary the way RFC 5065 §5.2
+does — the egress injects the default 100 when the route carries
+none, and a new `UpdateSession::confederation` fact accepts the
+attribute from a neighboring member-AS peer with its length still
+enforced, while ORIGINATOR_ID / CLUSTER_LIST stay member-AS-scoped
+(RFC 4456 §8) exactly as before.
+
+BREAKING CHANGE (Rust surface, per the pre-2.0 semver debt the
+`api-surface` job tracks): `UpdateSession` gains the `confederation`
+field.
+
+### Fixed — the BFD Simple Password verify compares in constant time
+(issue #101)
+
+The keyed MD5/SHA1 verification compared digests through the
+constant-time helper; the Simple Password arm (RFC 5880 §6.7.2) still
+short-circuited a `Vec` equality, so the matching-prefix length of
+the local secret was observable in response timing. The helper moved
+to `lr_bgp::auth` (unconditional — Simple Password works without the
+`keyed-auth` feature) and both authentication classes consume the one
+implementation, whose unit tests now run in every feature shape.
+
+### Fixed — an LDP binding added by reload reserves a free label
+(issue #101)
+
+`LdpEngine::reserve_binding_label` opened with
+`holder_of(label)?` — for a label no live transit FEC holds that
+lookup answers `None` and the early return skipped the reserve call
+entirely. The daemon's reload Advertise arm calls it for every newly
+configured binding, whose label is almost always free, so the exact
+collision the API exists to prevent stayed unprevented: a later
+transit allocation could hand the bound value to a FEC — one incoming
+label, two FECs. A free value now reserves and answers `None`
+(nothing displaced); the displacement flow for a live allocation is
+unchanged.
+
+### Fixed — the remaining validation errors name the DSL's blocks
+(issue #101)
+
+The first pass over the finalize-path messages left a second half of
+the surface still spelling [[table]] headers — the notation of a
+dialect that no longer loads: the bgp next-hop-policy contradictions
+and the rpki cache literal hint, the two ldp label-range errors, the
+six `unknown [section] key` fail-closed guards (babel, damping, ldp,
+logging, safety, bgp_ls), the two `set [ospf] version` hints, and two
+operator-facing daemon lines. All now name the block the way the
+`.lr` DSL spells it; the pinned tests follow the new wording.
+
 ### Fixed — an unspecified Minlen/Maxlen ORF entry matches the exact
 length only (issue #101)
 

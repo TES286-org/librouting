@@ -142,35 +142,24 @@ pub(crate) fn run_bgp_daemon(
         None => Arc::new(RwLock::new(DefaultRouter::new())),
     };
 
-    // Apply the operator's `[safety]` overrides before
+    // Apply the operator's `safety { ... }` overrides before
     // any session is added. The supervisor-created router (multi-
     // protocol mode) gets the same application through
     // `daemon_multi::run_multi_daemon`, so both paths share the
     // safety posture. The local-AS for the safety net is the BGP
-    // local AS — the value the AS_PATH loop check counts against.
-    if !cfg.safety.is_empty() {
-        let safety_cfg = match cfg.safety.finalise() {
-            Ok(c) => c,
-            Err(e) => {
-                log_error!(Component::Bgp, "error: {e}");
-                return ExitCode::from(2);
-            }
-        };
-        let mut net = lr_policy::safety::SafetyNet::new(lr_core::addr::Asn(cfg.local_as));
-        net.cfg = safety_cfg;
-        // Carry the local addresses so the NEXT_HOP check can reject
-        // routes whose next hop is the local router.
-        if let Some(la) = &cfg.local_address {
-            if let Ok(addr) = la.parse::<lr_core::addr::IpAddr>() {
-                net = net.with_local_addr(addr);
-            }
+    // local AS — the value the AS_PATH loop check counts against —
+    // and the local addresses ride the net for the NEXT_HOP check.
+    // `daemon_peer_reload::safety_net_of` is the one construction —
+    // the reload's re-arm builds the identical net.
+    match daemon_peer_reload::safety_net_of(cfg) {
+        Ok(Some(net)) => {
+            router.write().unwrap().set_safety_net(net);
         }
-        if let Some(la6) = &cfg.local_address_v6 {
-            if let Ok(addr) = la6.parse::<lr_core::addr::IpAddr>() {
-                net = net.with_local_addr(addr);
-            }
+        Ok(None) => {}
+        Err(e) => {
+            log_error!(Component::Bgp, "error: {e}");
+            return ExitCode::from(2);
         }
-        router.write().unwrap().set_safety_net(net);
     }
 
     // ---- [[redistribute]] / [[aggregate]]. ----
@@ -638,47 +627,18 @@ pub(crate) fn run_bgp_daemon(
     let has_roa_data =
         !roa_store.is_empty() || !cfg.roa_sources.is_empty() || cfg.rpki.cache.is_some();
     if cfg.roa_validate && has_roa_data {
-        // Install a built-in import hook that drops Invalid routes
-        // (or warns + accepts them) before the user-supplied chain.
-        // The reject and accept arms are a tiny DSL filter so the same
-        // code path runs as user-supplied filters; the warn arm needs
-        // a per-route log line the DSL has no statement for, so it is
-        // a Rust hook reading the same validation context
-        // ([`daemon_policy::RoaWarnImportHook`]).
-        let ctx = std::sync::Arc::new(daemon_policy::DaemonFilterContext::new(
-            std::sync::Arc::clone(&roa_store),
-        ));
-        let stats = filter_registry
-            .as_ref()
-            .map(|r| r.register(metrics::FilterDirection::Import, "__roa_validate"));
-        // RFC 6811 validation is router-wide: it must run for every
-        // BGP session, not just one peer.
+        // Install the built-in import hook (RFC 6811 validation is
+        // router-wide: it must run for every BGP session, not just one
+        // peer) — the one construction the reload's in-place
+        // replacement shares (daemon_policy::build_roa_import_hook).
         let mut r = router.write().unwrap();
-        if cfg.roa_invalid_action == "warn" {
-            r.hooks_mut()
-                .import
-                .push(Box::new(daemon_policy::RoaWarnImportHook { ctx, stats }));
-        } else {
-            let body = if cfg.roa_invalid_action == "reject" {
-                "if roa.state == \"invalid\" then { reject; } accept;"
-            } else {
-                "accept;"
-            };
-            match lr_policy::filter::compile("__roa_validate", body) {
-                Ok(f) => {
-                    let hook = daemon_policy::FilterImportHook {
-                        compiled: lr_policy::filter::bytecode::compile(&f),
-                        filter: f,
-                        ctx,
-                        stats,
-                        sessions: None,
-                    };
-                    r.hooks_mut().import.push(Box::new(hook));
-                }
-                Err(e) => {
-                    log_error!(Component::Rpki, "internal ROA filter compile error: {e}");
-                }
-            }
+        match daemon_policy::build_roa_import_hook(
+            &cfg.roa_invalid_action,
+            &roa_store,
+            filter_registry.as_ref(),
+        ) {
+            Ok(hook) => r.hooks_mut().import.push(hook),
+            Err(e) => log_error!(Component::Rpki, "{e}"),
         }
     }
 
@@ -730,7 +690,7 @@ pub(crate) fn run_bgp_daemon(
 
     // ---- RFC 8326 Graceful Session Shutdown (default-on for BGP). ----
     // The community (`GRACEFUL_SHUTDOWN` / `0xFFFF:0000`) is honoured on
-    // three surfaces, all gated by the global `[bgp] graceful_shutdown`
+    // three surfaces, all gated by the global `bgp graceful_shutdown`
     // knob (default on — RFC 8326 §4 frames the receiver procedure as a
     // SHOULD and FRR ships `bgp graceful-shutdown` opt-in; we follow the
     // same split between "honour the signal" (on by default) and
@@ -748,23 +708,31 @@ pub(crate) fn run_bgp_daemon(
     //     prefix (set alongside the other global knobs above).
     //
     // All three are idempotent and free for routes without the
-    // community. `[bgp] graceful_shutdown = false` skips the hooks and
-    // turns the best-path step off — the plain RFC 4271 decision
-    // process, with the community inert for selection. Embedders that
-    // want a different policy can replace the hook chain.
+    // community. The hooks install unconditionally for BGP and carry
+    // the shared `gs_enabled` flag (the damping hook's pattern):
+    // `graceful_shutdown = false` leaves them inert — the plain
+    // RFC 4271 decision process with the community inert for selection
+    // — and a configuration reload flips the flag in place instead of
+    // rebuilding the chain. Embedders that want a different policy can
+    // still replace the hook chain.
+    let gs_enabled = Arc::new(AtomicBool::new(false));
     if cfg.runs_protocol("bgp") {
-        if cfg.graceful_shutdown {
-            let exempt_count = gs_exempt_sessions.read().unwrap().len();
+        gs_enabled.store(cfg.graceful_shutdown, Ordering::Relaxed);
+        let exempt_count = gs_exempt_sessions.read().unwrap().len();
+        {
             let mut r = router.write().unwrap();
             r.hooks_mut().export.push(Box::new(
                 lr_policy::hooks::GracefulShutdownExportHook::with_shared_exempt_sessions(
                     Arc::clone(&gs_exempt_sessions),
-                ),
+                )
+                .with_shared_enabled(Arc::clone(&gs_enabled)),
             ));
-            r.hooks_mut()
-                .import
-                .push(Box::new(lr_policy::hooks::GracefulShutdownImportHook::new()));
-            drop(r);
+            r.hooks_mut().import.push(Box::new(
+                lr_policy::hooks::GracefulShutdownImportHook::new()
+                    .with_shared_enabled(Arc::clone(&gs_enabled)),
+            ));
+        }
+        if cfg.graceful_shutdown {
             if exempt_count > 0 {
                 log_info!(
                     Component::Bgp,
@@ -780,7 +748,8 @@ pub(crate) fn run_bgp_daemon(
         } else {
             log_info!(
                 Component::Bgp,
-                "rfc8326:      graceful-shutdown disabled (bgp graceful_shutdown = false)"
+                "rfc8326:      graceful-shutdown disabled (bgp graceful_shutdown = false); \
+                 the hooks stay installed but inert — a reload arms them in place"
             );
         }
     }
@@ -1489,8 +1458,10 @@ pub(crate) fn run_bgp_daemon(
                         // follows — the daemon process keeps running.
                         lines.push(
                             "reload: note: peer, auth, BFD and policy changes applied per unit; \
-                             a local AS or router-id change restarts every session with the \
-                             fresh identity"
+                             the router-global posture (RFC 8212, enforce-first-as, bestpath \
+                             knobs, graceful shutdown, the safety net, the ROA validation) \
+                             applies live and re-evaluates as routes change; a local AS or \
+                             router-id change restarts every session with the fresh identity"
                                 .into(),
                         );
                         lines
@@ -1767,6 +1738,11 @@ pub(crate) fn run_bgp_daemon(
                 bfd: Arc::clone(&bfd_supervisor),
                 policy: Arc::clone(&live_policy),
                 gs_exempt: Arc::clone(&gs_exempt_sessions),
+                // The graceful-shutdown flag and the ROA store the
+                // posture replay drives: both created earlier in this
+                // function (the hooks hold clones of the same Arcs).
+                gs_enabled: Arc::clone(&gs_enabled),
+                roa_store: Arc::clone(&roa_store),
                 session_idents: Arc::clone(&session_idents_arc),
                 live_sessions: Arc::clone(&live_sessions),
                 listeners: Mutex::new(armed_listeners),
@@ -1800,8 +1776,17 @@ pub(crate) fn run_bgp_daemon(
         let engine_rpki = rpki.clone();
         let engine_reload: EngineReloadFn =
             Arc::new(move |fresh: &DaemonConfig| -> Result<Vec<String>, String> {
+                // The router-global posture validates first (the
+                // safety block's finalisation, the ROA hook's compile)
+                // and applies last — inside the same reload, after the
+                // peer table settles. A validation failure keeps the
+                // running configuration entirely, the same atomic
+                // contract the peer reload holds; the apply phase is
+                // infallible by construction.
+                let posture = ctx.posture_plan(fresh)?;
                 let lines = ctx.reload_peers(fresh)?;
                 let mut out = lines;
+                out.extend(ctx.posture_apply(posture));
                 if engine_is_embedded {
                     out.extend(resync_damping_reload(
                         &engine_damping,
