@@ -570,7 +570,7 @@ fn logging_section_fail_closed_on_typo() {
     // An unknown key in [logging] fails closed (typo protection).
     let mut cfg = DaemonConfig::with_defaults();
     let err = parse_toml_subset("[logging]\nverbosity = 5\n", &mut cfg).unwrap_err();
-    assert!(err.contains("unknown [logging] key"), "{err}");
+    assert!(err.contains("unknown logging key"), "{err}");
 }
 
 #[test]
@@ -614,7 +614,7 @@ fn safety_section_fail_closed_on_typo() {
     // An unknown key in [safety] fails closed.
     let mut cfg = DaemonConfig::with_defaults();
     let err = parse_toml_subset("[safety]\nverbosity = 5\n", &mut cfg).unwrap_err();
-    assert!(err.contains("unknown [safety] key"), "{err}");
+    assert!(err.contains("unknown safety key"), "{err}");
 
     // A bad boolean fails.
     let mut cfg = DaemonConfig::with_defaults();
@@ -1949,7 +1949,7 @@ fn babel_toml_unknown_key_fails_closed() {
     let mut cfg = DaemonConfig::with_defaults();
     let err = parse_toml_subset("[babel]\ntypo = 1\n", &mut cfg);
     assert!(err.is_err(), "{err:?}");
-    assert!(err.unwrap_err().contains("unknown [babel] key"));
+    assert!(err.unwrap_err().contains("unknown babel key"));
 }
 
 #[test]
@@ -2833,7 +2833,7 @@ fn damping_unknown_key_fails_closed() {
     let mut cfg = DaemonConfig::with_defaults();
     let err = parse_toml_subset("[damping]\nsuppress_treshold = 4000\n", &mut cfg).unwrap_err();
     assert!(
-        err.contains("unknown [damping] key 'suppress_treshold'"),
+        err.contains("unknown damping key 'suppress_treshold'"),
         "error should name the bad key: {err}"
     );
 }

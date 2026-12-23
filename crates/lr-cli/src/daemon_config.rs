@@ -2232,7 +2232,7 @@ impl DaemonConfig {
     fn finalize_next_hop_policy(&mut self) -> Result<(), String> {
         if self.next_hop_preserve && self.next_hop_self {
             return Err(
-                "[bgp] next_hop_preserve and next_hop_self contradict each other \
+                "bgp next_hop_preserve and next_hop_self contradict each other \
                  (one preserves the received NEXT_HOP, the other rewrites it to the \
                  local address); set only one"
                     .to_string(),
@@ -2240,7 +2240,7 @@ impl DaemonConfig {
         }
         if self.next_hop_self_force && !self.next_hop_self {
             return Err(
-                "[bgp] next_hop_self_force without next_hop_self has no effect; \
+                "bgp next_hop_self_force without next_hop_self has no effect; \
                  set next_hop_self too"
                     .to_string(),
             );
@@ -2633,7 +2633,7 @@ impl DaemonConfig {
                 };
             let ospf_hint = |proto: lr_core::rib::Protocol| {
                 if proto == Protocol::Ospfv3 && self.ospf_version != "v3" {
-                    " and set [ospf] version = \"v3\""
+                    " and set the ospf block's version to \"v3\""
                 } else {
                     ""
                 }
@@ -3008,7 +3008,7 @@ impl DaemonConfig {
                 .map_err(|_| format!("bgp.rpki cache '{cache}' has a bad port"))?;
             if host.parse::<std::net::IpAddr>().is_err() && host.contains(':') {
                 return Err(format!(
-                    "[bgp.rpki] cache '{cache}': unbracketed IPv6 literal (use \"[host]:{port}\")"
+                    "bgp.rpki cache '{cache}': unbracketed IPv6 literal (use \"[host]:{port}\")"
                 ));
             }
         }
@@ -3262,7 +3262,7 @@ impl DaemonConfig {
                     .any(|i| i.srv6_end_x_lan.is_some()))
         {
             return Err(
-                "SRv6/Extended-LSA configuration (srv6_*, extended_lsas) is OSPFv3-only (RFC 9513/8362); set [ospf] version = \"v3\""
+                "SRv6/Extended-LSA configuration (srv6_*, extended_lsas) is OSPFv3-only (RFC 9513/8362); set the ospf block's version to \"v3\""
                     .to_string(),
             );
         }
@@ -3708,7 +3708,7 @@ impl DaemonConfig {
             || self.ldp_label_min > self.ldp_label_max
         {
             return Err(format!(
-                "[ldp] label range {}..={} is invalid (both bounds must be \
+                "ldp label range {}..={} is invalid (both bounds must be \
                  16..=1048575 and min <= max, RFC 3032 §1.2)",
                 self.ldp_label_min, self.ldp_label_max
             ));
@@ -3721,7 +3721,7 @@ impl DaemonConfig {
                 }
                 if next_auto > self.ldp_label_max {
                     return Err(format!(
-                        "[ldp] automatic label allocation exhausted the range \
+                        "ldp automatic label allocation exhausted the range \
                          {}..={} — add explicit labels or widen it",
                         self.ldp_label_min, self.ldp_label_max
                     ));
@@ -5390,7 +5390,7 @@ fn apply_babel_key(
             }
             _ => {
                 return Err(format!(
-                    "unknown [babel] key '{key}' (typo protection; Babel config fails closed)"
+                    "unknown babel key '{key}' (typo protection; Babel config fails closed)"
                 ))
             }
         },
@@ -5843,7 +5843,7 @@ fn apply_damping_key(
         }
         _ => {
             return Err(format!(
-                "unknown [damping] key '{key}' (typo protection; damping config fails closed)"
+                "unknown damping key '{key}' (typo protection; damping config fails closed)"
             ));
         }
     }
@@ -6819,7 +6819,7 @@ fn apply_ldp_key(
             }
             _ => {
                 return Err(format!(
-                    "unknown [ldp] key '{key}' (typo protection; LDP config fails closed)"
+                    "unknown ldp key '{key}' (typo protection; LDP config fails closed)"
                 ))
             }
         },
@@ -6936,7 +6936,7 @@ fn apply_logging_key(
         }
         _ => {
             return Err(format!(
-                "unknown [logging] key '{key}' (typo protection; logging config fails closed)"
+                "unknown logging key '{key}' (typo protection; logging config fails closed)"
             ))
         }
     }
@@ -7043,7 +7043,7 @@ fn apply_safety_key(
         }
         _ => {
             return Err(format!(
-                "unknown [safety] key '{key}' (typo protection; safety config fails closed)"
+                "unknown safety key '{key}' (typo protection; safety config fails closed)"
             ))
         }
     }
@@ -7100,7 +7100,7 @@ fn apply_bgp_ls_key(
         }
         _ => {
             return Err(format!(
-                "unknown [bgp_ls] key '{key}' (typo protection; bgp_ls config fails closed)"
+                "unknown bgp_ls key '{key}' (typo protection; bgp_ls config fails closed)"
             ))
         }
     }

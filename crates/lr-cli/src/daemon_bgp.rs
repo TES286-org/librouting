@@ -780,7 +780,7 @@ pub(crate) fn run_bgp_daemon(
         } else {
             log_info!(
                 Component::Bgp,
-                "rfc8326:      graceful-shutdown disabled ([bgp] graceful_shutdown = false)"
+                "rfc8326:      graceful-shutdown disabled (bgp graceful_shutdown = false)"
             );
         }
     }
@@ -2462,7 +2462,7 @@ pub(crate) fn wire_exchange_plane(
     if g.exchange_plane_keys.is_empty() {
         return Err(
             "exchange_plane needs at least one key (--exchange-plane-key id:secret \
-             or [bgp] exchange_plane_keys)"
+             or the bgp exchange_plane_keys)"
                 .to_string(),
         );
     }
