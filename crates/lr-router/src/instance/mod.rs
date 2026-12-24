@@ -6145,6 +6145,7 @@ impl RouterInstance for DefaultRouter {
                     cfg.ospf_interface_ip,
                     cfg.ospf_neighbor_ip,
                     cfg.ospf_rxmt_interval_ms,
+                    cfg.ospf_area_type,
                 );
                 self.sessions.insert(
                     h.0,
@@ -8958,23 +8959,27 @@ impl DefaultRouter {
                 );
                 // BIRD's INM_ADJOK demotion resets the exchange lists so
                 // a later re-adjacency starts a fresh DBD negotiation.
-                // Rebuild with the session's protocol version and
-                // RxmtInterval: a v2-constructed driver on a v3 session
-                // would page with the wrong overhead, and dropping the
-                // interval would silently restore the default.
+                // Rebuild with the session's protocol version,
+                // RxmtInterval and Options: a v2-constructed driver on a
+                // v3 session would page with the wrong overhead, and
+                // dropping either knob would silently restore the
+                // default (the interval, or the area-derived DD
+                // E-bit).
                 let version = if runtime.protocol == Protocol::Ospfv3 {
                     lr_ospf::packet::OspfVersion::V3
                 } else {
                     lr_ospf::packet::OspfVersion::V2
                 };
                 let rxmt_interval_ms = runtime.exchange.rxmt_interval_ms();
+                let options = runtime.exchange.options();
                 runtime.exchange = lr_ospf::exchange::DbExchange::with_version(
                     runtime.router_id,
                     runtime.area_id,
                     runtime.iface_mtu,
                     version,
                 )
-                .with_rxmt_interval(rxmt_interval_ms);
+                .with_rxmt_interval(rxmt_interval_ms)
+                .with_options(options);
             }
             // Entering ExStart emits the initial DBD (§10.3), exactly
             // like the Hello path.
@@ -9027,6 +9032,11 @@ impl DefaultRouter {
     ///   eligibility on this bit; without it a type-5 LSA sits in
     ///   every neighbour's LSDB but computes to nothing (BIRD and FRR
     ///   behaviour, caught live by `tests/interop/redistribute_bird.sh`).
+    ///   A stub area never carries the bit: it refuses type-5 flooding
+    ///   (RFC 2328 §3.6), so an ASBR claim there is the phantom-ASBR
+    ///   shape — FRR clears `ROUTER_LSA_EXTERNAL` for stub areas the
+    ///   same way (`ospf_lsa.c`). An NSSA keeps it (RFC 3101 §2.5: an
+    ///   NSSA ASBR announces itself with the E-bit).
     /// * `B` (ABR) — the router is attached to more than one area
     ///   (§12.4.1 / BIRD `oa_arearange` posture).
     /// * `V` — the router is an endpoint of a virtual link whose
@@ -9041,9 +9051,16 @@ impl DefaultRouter {
             .values()
             .filter(|a| a.protocol == Protocol::Ospfv2)
             .count();
+        // RFC 2328 §3.6: a stub area carries no AS-external routing,
+        // so the Router-LSA E-bit it carries is clear even while the
+        // router redistributes into other attached areas.
+        let stub = self
+            .ospf_areas
+            .get(&area)
+            .is_some_and(|a| a.kind.is_stub());
         lr_ospf::origination::RouterLsaFlags {
             virtual_link: self.ospf_vlinks.keys().any(|&(ta, _)| ta == area),
-            asbr: !self.ospf_externals.is_empty(),
+            asbr: !self.ospf_externals.is_empty() && !stub,
             border: v2_areas > 1,
         }
     }
@@ -9200,6 +9217,9 @@ impl DefaultRouter {
                         None,
                         None,
                         lr_ospf::exchange::RXMT_INTERVAL_MS,
+                        // Virtual links ride the backbone (RFC 2328
+                        // §15) — never a stub area.
+                        OspfAreaType::Normal,
                     );
                     self.sessions.insert(
                         handle.0,

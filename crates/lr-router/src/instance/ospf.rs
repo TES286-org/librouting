@@ -155,6 +155,31 @@ pub(super) fn ospf_area_accepts(kind: &OspfAreaType, lsa: &Lsa) -> bool {
     }
 }
 
+/// The Options word the DD packets of a session in an area of type
+/// `kind` advertise (RFC 2328 §10.8: the E-bit is set if and only if
+/// the attached area is not a stub area; RFC 3101 §3.2 keeps the
+/// N-bit Hello-only, so an NSSA's DDs differ from a stub area's DDs
+/// in nothing). v2 keeps the Opaque-LSA O-bit the Grace-LSA
+/// machinery rides (RFC 5250); v3 keeps the V6 and R bits every
+/// speaker sets (RFC 5340 §A.2).
+pub(super) fn ospf_area_dd_options(v3: bool, kind: &OspfAreaType) -> u32 {
+    if v3 {
+        let base = lr_ospf::lsa::OSPF_V3_OPT_V6 | lr_ospf::lsa::OSPF_V3_OPT_R;
+        if kind.is_stubby() {
+            base
+        } else {
+            base | lr_ospf::lsa::OSPF_V3_OPT_E
+        }
+    } else {
+        let base = u32::from(lr_ospf::lsa::grace::OPTIONS_O_BIT);
+        if kind.is_stubby() {
+            base
+        } else {
+            base | 0x02
+        }
+    }
+}
+
 /// Is this LSA a Grace-LSA (RFC 3623 §2.1 / RFC 5187 §2.1)? The OSPFv2
 /// form is a type-9 (link-local opaque) LSA with Opaque Type 3 in the
 /// LS ID's top octet (RFC 5250 §3.1); the OSPFv3 form is the dedicated
@@ -628,6 +653,7 @@ impl OspfRuntime {
         our_ip: Option<u32>,
         neighbor_ip: Option<u32>,
         rxmt_interval_ms: u64,
+        area_type: OspfAreaType,
     ) -> Self {
         Self {
             router_id,
@@ -660,7 +686,13 @@ impl OspfRuntime {
                     lr_ospf::packet::OspfVersion::V2
                 },
             )
-            .with_rxmt_interval(rxmt_interval_ms),
+            .with_rxmt_interval(rxmt_interval_ms)
+            // RFC 2328 §10.8: the DD E-bit is set if and only if the
+            // attached area is not a stub area — stub and NSSA areas
+            // alike refuse type-5 flooding, so both clear it. The
+            // N-bit never rides a DD packet (RFC 3101 §3.2 reserves
+            // it for Hellos).
+            .with_options(ospf_area_dd_options(v3, &area_type)),
             iface_mtu,
             network_type,
             our_ip: our_ip.unwrap_or(0),

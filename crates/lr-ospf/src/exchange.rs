@@ -184,6 +184,10 @@ pub struct DbExchange {
     /// 16-byte header (RFC 5340 §A.3.1) and 24-bit options.
     version: OspfVersion,
     /// The Options word DD packets advertise (v2: E|O; v3: V6|R|E).
+    /// The E-bit follows the area's `ExternalRoutingCapability`
+    /// (RFC 2328 §10.8: set if and only if the attached area is not
+    /// a stub area) — a caller that knows the area type overrides
+    /// it via [`Self::with_options`].
     options: u32,
     /// Per-neighbor retransmit interval (RFC 2328 Appendix B
     /// `RxmtInterval`; BIRD `rxmtint` / FRR `retransmit-interval`).
@@ -278,9 +282,32 @@ impl DbExchange {
         self
     }
 
+    /// Override the Options word DD packets advertise. The default
+    /// carries the E-bit (v2 `E|O`, v3 `V6|E|R`); RFC 2328 §10.8
+    /// ties the DD E-bit to the attached area's
+    /// `ExternalRoutingCapability` — "The E-bit should be set if and
+    /// only if the attached network belongs to a non-stub area" —
+    /// so a session in a stub area passes the E-bit-clear form
+    /// (BIRD derives its DD Options from `oa->options` the same
+    /// way, `dbdes.c`). An N-bit an NSSA Hello carries never rides
+    /// a DD packet (the Hello-only role RFC 3101 §2.1 gives it).
+    pub fn with_options(mut self, options: u32) -> Self {
+        self.options = options;
+        self
+    }
+
     /// Current retransmit interval in milliseconds.
     pub fn rxmt_interval_ms(&self) -> u64 {
         self.rxmt_interval_ms
+    }
+
+    /// The Options word DD packets advertise (the value the last
+    /// [`Self::with_options`] call installed, or the construction
+    /// default). A rebuild that wants to keep the negotiated
+    /// options — the AdjOK demotion path in `lr-router` — reads
+    /// this before constructing the replacement.
+    pub fn options(&self) -> u32 {
+        self.options
     }
 
     /// Current phase.
