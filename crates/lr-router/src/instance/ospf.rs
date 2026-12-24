@@ -110,11 +110,12 @@ pub(super) struct OspfAreaState {
 /// LSAs; `no_summary` areas refuse every type-3 summary except the
 /// default; type-7 LSAs only exist inside NSSAs. The OSPFv3 shapes of
 /// the same classes (0x4005 AS-external, 0x2004 inter-area-router,
-/// 0x2003 inter-area-prefix — RFC 5340 §A.4.5/§A.4.6/§A.4.7) are
-/// filtered identically, and so are their RFC 8362 Extended forms
-/// (0xC025 E-AS-external, 0xA024 E-inter-area-router, 0xA023
-/// E-inter-area-prefix, 0xA027 E-Type-7); v2 and v3 types are
-/// distinct 16-bit values so one match covers both.
+/// 0x2003 inter-area-prefix, 0x2007 NSSA-external — RFC 5340
+/// §A.4.5/§A.4.6/§A.4.7) are filtered identically, and so are their
+/// RFC 8362 Extended forms (0xC025 E-AS-external, 0xA024
+/// E-inter-area-router, 0xA023 E-inter-area-prefix, 0xA027 E-Type-7);
+/// v2 and v3 types are distinct 16-bit values so one match covers
+/// both.
 pub(super) fn ospf_area_accepts(kind: &OspfAreaType, lsa: &Lsa) -> bool {
     match lsa.header.ls_type {
         t if t == LsaTypeV2::AsExternalLsa as u16
@@ -126,7 +127,10 @@ pub(super) fn ospf_area_accepts(kind: &OspfAreaType, lsa: &Lsa) -> bool {
         {
             !kind.is_stubby()
         }
-        t if t == LsaTypeV2::NssaExternalLsa as u16 || t == lr_ospf::lsa::LS_TYPE_E_TYPE_7 => {
+        t if t == LsaTypeV2::NssaExternalLsa as u16
+            || t == lr_ospf::lsa::v3::LS_TYPE_NSSA
+            || t == lr_ospf::lsa::LS_TYPE_E_TYPE_7 =>
+        {
             kind.is_nssa()
         }
         t if t == LsaTypeV2::SummaryIpLsa as u16

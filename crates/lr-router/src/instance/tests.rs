@@ -8383,6 +8383,97 @@ fn ospf_router_lsa_flags_stub_area_clears_asbr_bit() {
     assert!(r.ospf_router_lsa_flags(2).asbr, "NSSA sees its ASBR (RFC 3101 §2.5)");
 }
 
+/// RFC 3101 §2.4 on the v3 wire: a redistributed v6 external lands as
+/// an area-scoped type-7 (0x2007) in an NSSA area, nothing at all in
+/// a stub area, and the type-5 (0x4005) in a regular area — the v2
+/// path's per-area shapes. A border router that also sources the
+/// type-5 into a regular area clears the type-7's P-bit (no duplicate
+/// translation), and a P-bit needs a forwarding address (§2.3).
+#[test]
+fn ospfv3_redistribute_into_nssa_and_stub_areas() {
+    use lr_ospf::lsa::v3::{V3AsExternalBody, V3ExternalDestination};
+    use lr_ospf::lsa::v3::{LS_TYPE_AS_EXTERNAL, LS_TYPE_NSSA, PREFIX_OPT_P};
+
+    let rid = 0x0a00_0001u32;
+    let mut r = DefaultRouter::new();
+    let r1 = RouterId::from_u32(rid);
+    let _ = r
+        .add_session(SessionConfig::ospfv3(r1, 0).with_ospf_mtu(1500))
+        .unwrap();
+    let _ = r
+        .add_session(
+            SessionConfig::ospfv3(r1, 1).with_ospf_area_type(OspfAreaType::nssa(10)),
+        )
+        .unwrap();
+    let _ = r
+        .add_session(
+            SessionConfig::ospfv3(r1, 2).with_ospf_area_type(OspfAreaType::stub(10)),
+        )
+        .unwrap();
+
+    let p = Prefix::new_v6(
+        [0x20, 0x01, 0x0d, 0xb8, 0xbe, 0xef, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        48,
+    );
+    // No forwarding address: the type-7 still originates, P-bit clear
+    // (§2.3 requires one for a set P-bit) — and this router is a v3
+    // border router with a regular area, so the P-bit would be forced
+    // clear regardless (§2.4).
+    assert!(r.ospf_redistribute_v3(V3ExternalDestination::new(p, 100, false)));
+
+    // Regular area: the type-5.
+    assert!(
+        r.ospf_area_lsa(0, LS_TYPE_AS_EXTERNAL, 1, rid).is_some(),
+        "the regular area carries the type-5"
+    );
+    // NSSA: the area-scoped type-7, P-bit clear, and no type-5 leak.
+    let lsa7 = r
+        .ospf_area_lsa(1, LS_TYPE_NSSA, 1, rid)
+        .expect("the NSSA carries the type-7");
+    let body = V3AsExternalBody::decode(&lsa7.body).unwrap();
+    assert_eq!(
+        body.prefix.options & PREFIX_OPT_P,
+        0,
+        "P-bit clear without a forwarding address (and as a border router)"
+    );
+    assert_eq!(body.metric, 100);
+    assert!(
+        r.ospf_area_lsa(1, LS_TYPE_AS_EXTERNAL, 1, rid).is_none(),
+        "no type-5 inside the NSSA"
+    );
+    // Stub area: nothing at all.
+    assert!(r.ospf_area_lsa(2, LS_TYPE_AS_EXTERNAL, 1, rid).is_none());
+    assert!(r.ospf_area_lsa(2, LS_TYPE_NSSA, 1, rid).is_none());
+
+    // Withdrawal flushes both forms (the type-5 and the type-7 share
+    // the per-prefix Link State ID).
+    assert!(r.ospf_unredistribute_v3(p));
+    assert!(r.ospf_area_lsa(0, LS_TYPE_AS_EXTERNAL, 1, rid).is_none());
+    assert!(r.ospf_area_lsa(1, LS_TYPE_NSSA, 1, rid).is_none());
+
+    // A single-area (non-border) router with a forwarding address
+    // originates the type-7 with the P-bit set, asking the area's
+    // border routers to translate it (§2.4).
+    let mut r = DefaultRouter::new();
+    let _ = r
+        .add_session(
+            SessionConfig::ospfv3(r1, 1).with_ospf_area_type(OspfAreaType::nssa(10)),
+        )
+        .unwrap();
+    let mut dest = V3ExternalDestination::new(p, 100, false);
+    dest.forwarding_addr = Some([0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+    assert!(r.ospf_redistribute_v3(dest));
+    let lsa7 = r
+        .ospf_area_lsa(1, LS_TYPE_NSSA, 1, rid)
+        .expect("the NSSA carries the type-7");
+    let body = V3AsExternalBody::decode(&lsa7.body).unwrap();
+    assert_eq!(
+        body.prefix.options & PREFIX_OPT_P,
+        PREFIX_OPT_P,
+        "P-bit set with a forwarding address on a non-border router"
+    );
+}
+
 /// A stray LS-Ack (one referencing an LSA we never flooded) is accepted
 /// silently per §13.7 step 5 — no panic, no protocol violation, but a
 /// `Log` action is emitted so the operator can correlate it.

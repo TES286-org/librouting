@@ -61,7 +61,8 @@ use lr_ospf::external::{
     originate_summary_asbr_lsa, ExternalDestination, ExternalMetricType,
 };
 use lr_ospf::lsa::v3::{
-    originate_v3_as_external_lsa, originate_v3_inter_area_router_lsa, V3ExternalDestination,
+    originate_v3_as_external_lsa, originate_v3_inter_area_router_lsa, originate_v3_nssa_lsa,
+    V3ExternalDestination,
 };
 use lr_ospf::lsa::{prefix_len_to_mask, Lsa, LsaTypeV2};
 use lr_ospf::lsdb::Lsdb;
@@ -7753,7 +7754,12 @@ impl DefaultRouter {
             let mut flushes = Vec::new();
             if let Some(area) = self.ospf_areas.get(&area_id) {
                 for (key, entry) in area.lsdb.iter() {
-                    if key.ls_type == lr_ospf::lsa::v3::LS_TYPE_AS_EXTERNAL
+                    // Both self-originated forms flush: the AS-scoped
+                    // type-5 (0x4005) of a regular area and the
+                    // area-scoped type-7 (0x2007) an NSSA carried —
+                    // they share the per-prefix Link State ID.
+                    if (key.ls_type == lr_ospf::lsa::v3::LS_TYPE_AS_EXTERNAL
+                        || key.ls_type == lr_ospf::lsa::v3::LS_TYPE_NSSA)
                         && key.advertising_router == router_id
                         && key.link_state_id == ls_id
                     {
@@ -7841,7 +7847,69 @@ impl DefaultRouter {
         };
         let mut changed = false;
         let mut floods: Vec<(u32, Vec<Lsa>)> = Vec::new();
+        // RFC 3101 §2.4 (the v2 twin's rule, on the v3 wire): a border
+        // router that also sources the type-5 into its regular areas
+        // clears the type-7's P-bit, so no other border router
+        // translates a duplicate type-5.
+        let sources_type5_too = self.ospf_is_abr_for(Protocol::Ospfv3)
+            && self
+                .ospf_areas
+                .values()
+                .any(|a| a.protocol == Protocol::Ospfv3 && !a.kind.is_stubby());
         for area_id in v3_areas {
+            let kind = self
+                .ospf_areas
+                .get(&area_id)
+                .map(|a| a.kind)
+                .unwrap_or(OspfAreaType::Normal);
+            // NSSA: an area-scoped type-7 (RFC 3101 §2.4 on the v3
+            // wire — the 0x2007 body is byte-identical to the type-5's
+            // except the P-bit, which rides the prefix-options byte,
+            // RFC 5340 §A.4.1.1). A P-bit needs a forwarding address
+            // (§2.3); without one the type-7 still originates, P-bit
+            // clear — the v2 path's posture.
+            if kind.is_nssa() {
+                let p_bit = !sources_type5_too && dest.forwarding_addr.is_some();
+                let prev = self.ospf_areas.get(&area_id).and_then(|area| {
+                    area.lsdb
+                        .iter()
+                        .find(|(key, _)| {
+                            key.ls_type == lr_ospf::lsa::v3::LS_TYPE_NSSA
+                                && key.advertising_router == router_id
+                                && key.link_state_id == ls_id
+                        })
+                        .map(|(_, entry)| entry.lsa.clone())
+                });
+                let unchanged = prev.as_ref().is_some_and(|lsa| {
+                    lr_ospf::lsa::v3::V3AsExternalBody::decode(&lsa.body).is_some_and(|b| {
+                        (b.prefix.options & lr_ospf::lsa::v3::PREFIX_OPT_P != 0) == p_bit
+                            && b.e_bit == dest.type2
+                            && b.metric == dest.metric
+                            && b.prefix.prefix_len == dest.prefix.prefix_len
+                            && b.forwarding_addr == dest.forwarding_addr
+                            && b.route_tag == dest.route_tag
+                    })
+                });
+                if unchanged {
+                    continue;
+                }
+                let prev_seq = prev.as_ref().map(|lsa| lsa.header.ls_sequence_number);
+                if let Some(lsa) =
+                    originate_v3_nssa_lsa(router_id, ls_id, &dest, p_bit, prev_seq)
+                {
+                    if let Some(area) = self.ospf_areas.get_mut(&area_id) {
+                        if area.lsdb.install(lsa.clone(), self.now_ms).changed() {
+                            floods.push((area_id, vec![lsa]));
+                            changed = true;
+                        }
+                    }
+                }
+                continue;
+            }
+            // Stub areas carry no externals at all (RFC 2328 §3.6).
+            if kind.is_stub() {
+                continue;
+            }
             let prev = self.ospf_areas.get(&area_id).and_then(|area| {
                 area.lsdb
                     .iter()
