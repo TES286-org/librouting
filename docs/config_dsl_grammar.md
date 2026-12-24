@@ -14,7 +14,9 @@ derived from `crates/lr-cli/src/config_dsl/` (`lexer.rs`, `parser.rs`,
 
 The TOML dialect is the legacy input. It no longer loads — every load
 path refuses it with a one-line error — and `lr-daemon config to-dsl`
-is the one-way converter that reads it.
+is the one-way converter that reads it. A `.toml`-named file whose
+content no dialect recognises (an empty or comment-only file) resolves
+to the legacy dialect too, so the refusal still names the migration.
 `toml` in a `--dialect` list selects the legacy dialect (the
 converter reads it; the load paths refuse it).
 
