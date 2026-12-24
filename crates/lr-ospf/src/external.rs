@@ -287,7 +287,35 @@ struct AsbrLeg {
 ///    covering route's metric becomes the internal leg;
 /// 4. build the candidate metric from the metric type (§2.3) and keep
 ///    the best candidate per prefix (§16.4 (6)).
+///
+/// This legacy entry point does not filter self-originated LSAs: the
+/// historical route computation kept the local router's own type-5
+/// entries visible. Callers with a local Router-ID should use
+/// [`external_routes_excluding_self`] to apply §16.4 (2).
 pub fn external_routes(lsdb: &Lsdb, spf_result: &SpfResult) -> Vec<ExternalRoute> {
+    external_routes_mode(lsdb, spf_result, None)
+}
+
+/// RFC 2328 §16.4 (2): compute external route candidates like
+/// [`external_routes`], skipping type-5 LSAs originated by
+/// `local_router_id`. The intra-area routing table already carries
+/// the local router's redistributed prefixes, so re-installing the
+/// self-originated external would duplicate the route and let the
+/// external metric shadow the internal one (BIRD's `ospf_ext_spf` and
+/// FRR's `ospf_ase_calculate_route` both skip self-originated LSAs).
+pub fn external_routes_excluding_self(
+    lsdb: &Lsdb,
+    spf_result: &SpfResult,
+    local_router_id: u32,
+) -> Vec<ExternalRoute> {
+    external_routes_mode(lsdb, spf_result, Some(local_router_id))
+}
+
+fn external_routes_mode(
+    lsdb: &Lsdb,
+    spf_result: &SpfResult,
+    exclude_router: Option<u32>,
+) -> Vec<ExternalRoute> {
     // Fast path: areas without any type-5/type-4 LSAs skip the covering
     // table construction entirely (summary routes are not needed).
     let has_externals = lsdb.iter().any(|(key, _)| {
@@ -351,6 +379,11 @@ pub fn external_routes(lsdb: &Lsdb, spf_result: &SpfResult) -> Vec<ExternalRoute
     let mut best: BTreeMap<Prefix, ExternalRoute> = BTreeMap::new();
     for (key, entry) in lsdb.iter() {
         if key.ls_type != LsaTypeV2::AsExternalLsa as u16 {
+            continue;
+        }
+        // §16.4 (2): a type-5 originated by the calculating router is
+        // not installed as an external route.
+        if exclude_router == Some(key.advertising_router) {
             continue;
         }
         let Some(body) = decode_as_external_body(&entry.lsa.body) else {
@@ -622,7 +655,17 @@ struct ExternalBodyV3 {
 /// ID has lost its addressing semantics (§4.4.3.5), so the ASBR legs
 /// are keyed by the body field.
 pub fn external_routes_v3(lsdb: &Lsdb, spf_result: &SpfResultV3) -> Vec<ExternalRouteV3> {
-    external_routes_v3_mode(lsdb, spf_result, false)
+    external_routes_v3_mode(lsdb, spf_result, false, None)
+}
+
+/// RFC 5340 §4.8.5 / RFC 2328 §16.4 (2) form of [`external_routes_v3`]:
+/// skip external LSAs originated by `local_router_id`.
+pub fn external_routes_v3_excluding_self(
+    lsdb: &Lsdb,
+    spf_result: &SpfResultV3,
+    local_router_id: u32,
+) -> Vec<ExternalRouteV3> {
+    external_routes_v3_mode(lsdb, spf_result, false, Some(local_router_id))
 }
 
 /// The full Extended-LSA mode of [`external_routes_v3`] (RFC 8362
@@ -632,13 +675,24 @@ pub fn external_routes_v3(lsdb: &Lsdb, spf_result: &SpfResultV3) -> Vec<External
 /// forwarding-address covering table admits E-Inter-Area-Prefix
 /// summaries (0xA023).
 pub fn external_routes_v3_extended(lsdb: &Lsdb, spf_result: &SpfResultV3) -> Vec<ExternalRouteV3> {
-    external_routes_v3_mode(lsdb, spf_result, true)
+    external_routes_v3_mode(lsdb, spf_result, true, None)
+}
+
+/// The [`external_routes_v3_extended`] mode with the §16.4 (2)
+/// self-originated external filter for `local_router_id`.
+pub fn external_routes_v3_extended_excluding_self(
+    lsdb: &Lsdb,
+    spf_result: &SpfResultV3,
+    local_router_id: u32,
+) -> Vec<ExternalRouteV3> {
+    external_routes_v3_mode(lsdb, spf_result, true, Some(local_router_id))
 }
 
 fn external_routes_v3_mode(
     lsdb: &Lsdb,
     spf_result: &SpfResultV3,
     extended: bool,
+    exclude_router: Option<u32>,
 ) -> Vec<ExternalRouteV3> {
     // Fast path: areas without any external/ASBR-leg LSA skip the
     // covering table construction entirely (summary routes are not
@@ -712,6 +766,10 @@ fn external_routes_v3_mode(
     for (key, entry) in lsdb.iter() {
         let e_ext = key.ls_type == LS_TYPE_E_AS_EXTERNAL;
         if key.ls_type != LS_TYPE_AS_EXTERNAL && !(extended && e_ext) {
+            continue;
+        }
+        // §16.4 (2) / §4.8.5: skip self-originated external LSAs.
+        if exclude_router == Some(key.advertising_router) {
             continue;
         }
         let body = if e_ext {

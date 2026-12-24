@@ -57,8 +57,8 @@ use lr_bgp::path::{AttrType, Community, PathAttrFlags, PathAttribute, PathAttrib
 use lr_bgp::{BgpAction, BgpEvent, BgpPeer, BgpState, PeerConfig as BgpPeerConfig};
 use lr_ospf::abr::{flush_summary_lsa, originate_v3_inter_area_prefix_lsa, SummaryDestination};
 use lr_ospf::external::{
-    external_routes, flush_external_lsa, originate_external_lsa, originate_summary_asbr_lsa,
-    ExternalDestination, ExternalMetricType,
+    external_routes_excluding_self, flush_external_lsa, originate_external_lsa,
+    originate_summary_asbr_lsa, ExternalDestination, ExternalMetricType,
 };
 use lr_ospf::lsa::v3::{
     originate_v3_as_external_lsa, originate_v3_inter_area_router_lsa, V3ExternalDestination,
@@ -67,7 +67,7 @@ use lr_ospf::lsa::{prefix_len_to_mask, Lsa, LsaTypeV2};
 use lr_ospf::lsdb::Lsdb;
 use lr_ospf::neighbor::{NeighborEvent, NeighborState};
 use lr_ospf::nssa::{
-    flush_nssa_lsa, is_elected_translator_with_reachability, nssa_routes,
+    flush_nssa_lsa, is_elected_translator_with_reachability, nssa_routes_excluding_self,
     originate_nssa_default_lsa, originate_nssa_lsa, NssaCalcOpts, NssaDefault, N_P_BIT,
 };
 use lr_ospf::spf;
@@ -8958,11 +8958,23 @@ impl DefaultRouter {
                 );
                 // BIRD's INM_ADJOK demotion resets the exchange lists so
                 // a later re-adjacency starts a fresh DBD negotiation.
-                runtime.exchange = lr_ospf::exchange::DbExchange::new(
+                // Rebuild with the session's protocol version and
+                // RxmtInterval: a v2-constructed driver on a v3 session
+                // would page with the wrong overhead, and dropping the
+                // interval would silently restore the default.
+                let version = if runtime.protocol == Protocol::Ospfv3 {
+                    lr_ospf::packet::OspfVersion::V3
+                } else {
+                    lr_ospf::packet::OspfVersion::V2
+                };
+                let rxmt_interval_ms = runtime.exchange.rxmt_interval_ms();
+                runtime.exchange = lr_ospf::exchange::DbExchange::with_version(
                     runtime.router_id,
                     runtime.area_id,
                     runtime.iface_mtu,
-                );
+                    version,
+                )
+                .with_rxmt_interval(rxmt_interval_ms);
             }
             // Entering ExStart emits the initial DBD (§10.3), exactly
             // like the Hello path.

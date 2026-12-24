@@ -97,6 +97,7 @@ impl DefaultRouter {
     pub(super) fn ospf_area_table(
         kind: &OspfAreaType,
         border_router: bool,
+        router_id: u32,
         lsdb: &Lsdb,
         spf_result: &spf::SpfResult,
     ) -> BTreeMap<Prefix, OspfTableEntry> {
@@ -153,11 +154,12 @@ impl DefaultRouter {
         }
         match kind {
             OspfAreaType::Normal => {
-                // `external_routes` already resolves §16.4 (6) among
-                // competing type-5 candidates per prefix, so at most one
+                // `external_routes_excluding_self` resolves §16.4 (6)
+                // among competing type-5 candidates per prefix and skips
+                // self-originated LSAs (§16.4 (2)), so at most one
                 // external candidate remains — it only fills prefixes
                 // without an internal route.
-                for r in external_routes(lsdb, spf_result) {
+                for r in external_routes_excluding_self(lsdb, spf_result, router_id) {
                     table.entry(r.prefix).or_insert_with(|| {
                         // RFC 2328 §16.4: the next hop follows the internal
                         // leg — toward the ASBR (or the border router of a
@@ -203,7 +205,7 @@ impl DefaultRouter {
                     border_router,
                     summaries_suppressed: kind.no_summary(),
                 };
-                for r in nssa_routes(lsdb, spf_result, opts) {
+                for r in nssa_routes_excluding_self(lsdb, spf_result, opts, router_id) {
                     table.entry(r.prefix).or_insert_with(|| {
                         // RFC 3101 §2.5: the type-7 next hop follows the
                         // same resolution as the type-5 path — toward
@@ -429,9 +431,13 @@ impl DefaultRouter {
                 // the entry only fills prefixes without an internal or
                 // inter-area route (§11 path preference).
                 for r in if self.ospf_v3_extended_lsas {
-                    lr_ospf::external::external_routes_v3_extended(&area.lsdb, &spf3)
+                    lr_ospf::external::external_routes_v3_extended_excluding_self(
+                        &area.lsdb, &spf3, router_id,
+                    )
                 } else {
-                    lr_ospf::external::external_routes_v3(&area.lsdb, &spf3)
+                    lr_ospf::external::external_routes_v3_excluding_self(
+                        &area.lsdb, &spf3, router_id,
+                    )
                 } {
                     table.entry(r.prefix).or_insert_with(|| OspfTableEntry {
                         metric: r.metric,
@@ -481,9 +487,13 @@ impl DefaultRouter {
                         summaries_suppressed: area.kind.no_summary(),
                     };
                     for r in if self.ospf_v3_extended_lsas {
-                        lr_ospf::nssa::nssa_routes_v3_extended(&area.lsdb, &spf3, opts)
+                        lr_ospf::nssa::nssa_routes_v3_extended_excluding_self(
+                            &area.lsdb, &spf3, opts, router_id,
+                        )
                     } else {
-                        lr_ospf::nssa::nssa_routes_v3(&area.lsdb, &spf3, opts)
+                        lr_ospf::nssa::nssa_routes_v3_excluding_self(
+                            &area.lsdb, &spf3, opts, router_id,
+                        )
                     } {
                         table.entry(r.prefix).or_insert_with(|| OspfTableEntry {
                             metric: r.metric,
@@ -527,7 +537,8 @@ impl DefaultRouter {
                 continue;
             }
             let spf_result = spf::run_spf(&area.lsdb, router_id);
-            let mut table = Self::ospf_area_table(&area.kind, abr, &area.lsdb, &spf_result);
+            let mut table =
+                Self::ospf_area_table(&area.kind, abr, router_id, &area.lsdb, &spf_result);
             if self.ospf_sr_receive {
                 // RFC 8665 reception: project the area's SR state and
                 // attach the resolved labels to the routes they map
@@ -844,6 +855,7 @@ impl DefaultRouter {
                     Self::ospf_area_table(
                         &area.kind,
                         true,
+                        router_id,
                         &area.lsdb,
                         spf_results.get(id).unwrap(),
                     ),

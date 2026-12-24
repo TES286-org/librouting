@@ -628,3 +628,55 @@ fn v3_nssa_p_bit_read_from_prefix_options_byte() {
         "border router installs a P-bit-set default"
     );
 }
+
+/// RFC 3101 §2.5 step (2): the v3 excluding-self entry points drop
+/// self-originated type-7 LSAs in both legacy and Extended-LSA modes.
+#[test]
+fn v3_nssa_routes_excluding_self_skips_only_the_local_asbr() {
+    let (r1, r2) = (0x0a00_0001, 0x0a00_0002);
+    let mut db = v3_p2p_lsdb(r1, r2);
+    let p_peer = ext_prefix([0x20, 0x01, 0x0d, 0xb8, 0xca, 0xfe], 48);
+    let p_own = ext_prefix([0x20, 0x01, 0x0d, 0xb8, 0xca, 0xff], 48);
+    let peer = V3ExternalDestination::new(p_peer, 100, true);
+    // Give the local router's type-7 an intra-area-covered forwarding
+    // address; SPF does not record the root itself as an ASBR vertex.
+    let cover = net64(2);
+    let cover_lsa =
+        originate_v3_intra_area_prefix_lsa(r2, 1, LS_TYPE_ROUTER, 0, r2, vec![cover.clone()], None)
+            .unwrap();
+    db.install(cover_lsa.clone(), 0);
+    let mut own = V3ExternalDestination::new(p_own, 50, true);
+    own.forwarding_addr = Some(cover.addr);
+    db.install(originate_v3_nssa_lsa(r2, 1, &peer, false, None).unwrap(), 0);
+    db.install(originate_v3_nssa_lsa(r1, 2, &own, false, None).unwrap(), 0);
+
+    let spf = run_spf_v3(&db, r1);
+    assert_eq!(nssa_routes_v3(&db, &spf, NssaCalcOpts::default()).len(), 2);
+    let filtered = nssa_routes_v3_excluding_self(&db, &spf, NssaCalcOpts::default(), r1);
+    assert_eq!(filtered.len(), 1);
+    assert_eq!(filtered[0].asbr, r2);
+    assert_eq!(filtered[0].prefix, p_peer);
+    let other = nssa_routes_v3_excluding_self(&db, &spf, NssaCalcOpts::default(), r2);
+    assert_eq!(other.len(), 1);
+    assert_eq!(other[0].asbr, r1);
+
+    let mut ext = v3_p2p_lsdb(r1, r2);
+    ext.install(cover_lsa, 0);
+    ext.install(
+        crate::lsa::originate_v3_e_as_external_lsa(LS_TYPE_E_TYPE_7, r2, 1, &peer, None).unwrap(),
+        0,
+    );
+    ext.install(
+        crate::lsa::originate_v3_e_as_external_lsa(LS_TYPE_E_TYPE_7, r1, 2, &own, None).unwrap(),
+        0,
+    );
+    let spf_ext = crate::spf::run_spf_v3_extended(&ext, r1);
+    assert_eq!(
+        nssa_routes_v3_extended(&ext, &spf_ext, NssaCalcOpts::default()).len(),
+        2
+    );
+    let filtered_ext =
+        nssa_routes_v3_extended_excluding_self(&ext, &spf_ext, NssaCalcOpts::default(), r1);
+    assert_eq!(filtered_ext.len(), 1);
+    assert_eq!(filtered_ext[0].asbr, r2);
+}

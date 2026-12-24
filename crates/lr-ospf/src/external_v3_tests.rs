@@ -322,3 +322,74 @@ fn v3_e_as_external_installs_in_extended_mode() {
     assert_eq!(r.asbr, r2);
     assert_eq!(r.next_hop, Some(lr_core::addr::IpAddr::V6(fe80(2))));
 }
+
+/// RFC 5340 §4.8.5 / RFC 2328 §16.4 (2): the v3 excluding-self
+/// entry points drop external LSAs originated by the local router in
+/// both legacy and Extended-LSA modes.
+#[test]
+fn v3_external_routes_excluding_self_skips_only_the_local_asbr() {
+    let (r1, r2) = (0x0a00_0001, 0x0a00_0002);
+    let mut db = v3_p2p_lsdb(r1, r2);
+    let p_peer = ext_prefix([0x20, 0x01, 0x0d, 0xb8, 0xbe, 0xef], 48);
+    let p_own = ext_prefix([0x20, 0x01, 0x0d, 0xb8, 0xbe, 0xf0], 48);
+    let peer = V3ExternalDestination::new(p_peer, 100, true);
+    // The local router's own external LSA carries a forwarding address
+    // covered by an intra-area prefix so the computation can resolve
+    // it even though SPF never lists the root itself as a vertex.
+    let cover = net64(2);
+    let cover_lsa = originate_v3_intra_area_prefix_lsa(
+        r2,
+        1,
+        crate::lsa::v3::LS_TYPE_ROUTER,
+        0,
+        r2,
+        vec![cover.clone()],
+        None,
+    )
+    .unwrap();
+    db.install(cover_lsa.clone(), 0);
+    let mut own = V3ExternalDestination::new(p_own, 50, true);
+    own.forwarding_addr = Some(cover.addr);
+    db.install(originate_v3_as_external_lsa(r2, 1, &peer, None).unwrap(), 0);
+    db.install(originate_v3_as_external_lsa(r1, 2, &own, None).unwrap(), 0);
+
+    let spf = run_spf_v3(&db, r1);
+    assert_eq!(external_routes_v3(&db, &spf).len(), 2);
+    let filtered = external_routes_v3_excluding_self(&db, &spf, r1);
+    assert_eq!(filtered.len(), 1);
+    assert_eq!(filtered[0].asbr, r2);
+    assert_eq!(filtered[0].prefix, p_peer);
+    let other = external_routes_v3_excluding_self(&db, &spf, r2);
+    assert_eq!(other.len(), 1);
+    assert_eq!(other[0].asbr, r1);
+
+    let mut ext = v3_p2p_lsdb(r1, r2);
+    ext.install(cover_lsa, 0);
+    ext.install(
+        crate::lsa::originate_v3_e_as_external_lsa(
+            crate::lsa::LS_TYPE_E_AS_EXTERNAL,
+            r2,
+            1,
+            &peer,
+            None,
+        )
+        .unwrap(),
+        0,
+    );
+    ext.install(
+        crate::lsa::originate_v3_e_as_external_lsa(
+            crate::lsa::LS_TYPE_E_AS_EXTERNAL,
+            r1,
+            2,
+            &own,
+            None,
+        )
+        .unwrap(),
+        0,
+    );
+    let spf_ext = crate::spf::run_spf_v3_extended(&ext, r1);
+    assert_eq!(external_routes_v3_extended(&ext, &spf_ext).len(), 2);
+    let filtered_ext = external_routes_v3_extended_excluding_self(&ext, &spf_ext, r1);
+    assert_eq!(filtered_ext.len(), 1);
+    assert_eq!(filtered_ext[0].asbr, r2);
+}

@@ -8129,6 +8129,104 @@ fn ospf_session_with_rxmt_interval_clamps_zero_to_one_ms() {
     );
 }
 
+/// RFC 2328 §9.4 step 7 / §10.3: a §10.4 DR-change demotion resets the
+/// exchange driver. The rebuilt driver must keep the session's
+/// protocol version (a v2-constructed exchange on an OSPFv3 session
+/// pages with the wrong overhead and stamps version 2 on the next
+/// initial DBD) and its configured RxmtInterval. Regression for the
+/// reset path that called `DbExchange::new` unconditionally.
+#[test]
+fn ospfv3_dr_demotion_rebuilds_exchange_with_version_and_rxmt_interval() {
+    use lr_ospf::packet::{HelloBody, OspfBody, OspfHeader, OspfPacket, OspfPacketType};
+
+    let mut r = DefaultRouter::new();
+    let our_rid = 0x0A00_0001u32;
+    let peer_rid = 0x0A00_0002u32;
+    let h = r
+        .add_session(
+            SessionConfig::ospfv3(RouterId::from_u32(our_rid), 0)
+                .with_ospf_network_type(crate::session::OspfNetworkType::Broadcast)
+                .with_ospf_interface_ip(our_rid)
+                .with_ospf_neighbor_ip(peer_rid)
+                .with_ospf_mtu(100)
+                .with_ospf_rxmt_interval(30_000),
+        )
+        .unwrap();
+
+    // A v3 Hello listing us is bidirectional; the segment has not
+    // elected a DR yet (0/0), so the neighbour parks at 2-Way.
+    let hello = OspfPacket {
+        header: OspfHeader {
+            version: 3,
+            kind: OspfPacketType::Hello as u8,
+            length: 0,
+            router_id: peer_rid,
+            area_id: 0,
+            checksum: 0,
+            au_type_or_instance: 0,
+            auth_data: 0,
+        },
+        body: OspfBody::Hello(HelloBody {
+            network_mask: 0,
+            hello_interval: 10,
+            options: lr_ospf::packet::OSPF_V3_OPTIONS_DEFAULT,
+            priority: 1,
+            dead_interval: 40,
+            dr: 0,
+            bdr: 0,
+            neighbors: vec![our_rid],
+        }),
+    };
+    let mut hello_bytes = lr_ospf::codec::OspfCodec::v3()
+        .encode_vec(&hello)
+        .expect("encode v3 Hello");
+    let src = [0xfe_u8, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2];
+    let dst = [0xff_u8, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5];
+    lr_ospf::origination::finalize_v3_stream(&mut hello_bytes, &src, &dst);
+    // RFC 2328 §10.2: the first Hello moves Down -> Init, the second
+    // (still listing us) moves Init -> 2-Way.
+    r.feed_input(h, &hello_bytes).unwrap();
+    r.feed_input(h, &hello_bytes).unwrap();
+    let _ = r.drain_output(h);
+
+    // Electing us DR opens the adjacency (2-Way -> ExStart); clearing
+    // the election demotes it and resets the exchange driver.
+    assert!(r.set_ospf_dr_state(h, our_rid, 0).unwrap());
+    let _ = r.drain_output(h);
+    assert!(r.set_ospf_dr_state(h, 0, 0).unwrap());
+    {
+        let SessionState::Ospf { runtime, .. } = r.sessions.get(&h.0).unwrap() else {
+            panic!("expected an OSPF session");
+        };
+        assert_eq!(
+            runtime.exchange.rxmt_interval_ms(),
+            30_000,
+            "demotion must preserve the configured RxmtInterval"
+        );
+    }
+
+    // Re-electing us emits a fresh initial DBD through the rebuilt
+    // driver: it must be an OSPFv3 packet advertising the v3 options.
+    r.tick(Instant(1));
+    assert!(r.set_ospf_dr_state(h, our_rid, 0).unwrap());
+    let out = r.drain_output(h);
+    let mut codec = lr_ospf::codec::OspfCodec::v3();
+    let mut reader = lr_core::buf::ReadBuf::new(&out);
+    let pkt = codec
+        .decode(&mut reader)
+        .expect("decode rebuilt initial DBD")
+        .expect("a complete DBD packet");
+    assert_eq!(pkt.header.version, 3, "rebuilt exchange must stay v3");
+    match pkt.body {
+        OspfBody::DbDesc(d) => assert_eq!(
+            d.options,
+            lr_ospf::packet::OSPF_V3_OPTIONS_DEFAULT,
+            "rebuilt v3 driver advertises the v3 option set"
+        ),
+        other => panic!("expected a DBD, got {other:?}"),
+    }
+}
+
 /// A stray LS-Ack (one referencing an LSA we never flooded) is accepted
 /// silently per §13.7 step 5 — no panic, no protocol violation, but a
 /// `Log` action is emitted so the operator can correlate it.

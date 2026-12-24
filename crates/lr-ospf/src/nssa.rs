@@ -197,11 +197,32 @@ pub struct NssaCalcOpts {
 ///    best candidate per prefix is kept (§16.4 (6); type-5 and type-7
 ///    metrics are directly comparable, §2.5 preamble).
 ///
-/// Like `external_routes`, self-originated LSAs are *not* skipped: the
-/// library installs the redistributing router's own externals so they
-/// stay visible in Loc-RIB (documented deviation from §2.5 step (2) —
-/// the router pipeline models no other external route source).
+/// This legacy entry point does not filter self-originated LSAs (the
+/// historical route computation kept the local router's own type-7
+/// entries visible). Callers with a local Router-ID should use
+/// [`nssa_routes_excluding_self`] to apply RFC 3101 §2.5 step (2).
 pub fn nssa_routes(lsdb: &Lsdb, spf_result: &SpfResult, opts: NssaCalcOpts) -> Vec<ExternalRoute> {
+    nssa_routes_mode(lsdb, spf_result, opts, None)
+}
+
+/// RFC 3101 §2.5 step (2): compute type-7 route candidates skipping
+/// NSSA-LSAs originated by `local_router_id` (the intra-area routing
+/// table already carries the local router's redistributed prefixes).
+pub fn nssa_routes_excluding_self(
+    lsdb: &Lsdb,
+    spf_result: &SpfResult,
+    opts: NssaCalcOpts,
+    local_router_id: u32,
+) -> Vec<ExternalRoute> {
+    nssa_routes_mode(lsdb, spf_result, opts, Some(local_router_id))
+}
+
+fn nssa_routes_mode(
+    lsdb: &Lsdb,
+    spf_result: &SpfResult,
+    opts: NssaCalcOpts,
+    exclude_router: Option<u32>,
+) -> Vec<ExternalRoute> {
     // Fast path: areas without any type-7 LSAs skip the covering table
     // construction entirely.
     if !lsdb
@@ -225,6 +246,10 @@ pub fn nssa_routes(lsdb: &Lsdb, spf_result: &SpfResult, opts: NssaCalcOpts) -> V
     let mut best: BTreeMap<Prefix, ExternalRoute> = BTreeMap::new();
     for (key, entry) in lsdb.iter() {
         if key.ls_type != LsaTypeV2::NssaExternalLsa as u16 {
+            continue;
+        }
+        // §2.5 step (2): ignore self-originated type-7 LSAs.
+        if exclude_router == Some(key.advertising_router) {
             continue;
         }
         let Some(body) = decode_as_external_body(&entry.lsa.body) else {
@@ -452,7 +477,18 @@ pub fn nssa_routes_v3(
     spf_result: &SpfResultV3,
     opts: NssaCalcOpts,
 ) -> Vec<ExternalRouteV3> {
-    nssa_routes_v3_mode(lsdb, spf_result, opts, false)
+    nssa_routes_v3_mode(lsdb, spf_result, opts, false, None)
+}
+
+/// RFC 3101 §2.5 step (2) form of [`nssa_routes_v3`]: skip type-7
+/// LSAs originated by `local_router_id`.
+pub fn nssa_routes_v3_excluding_self(
+    lsdb: &Lsdb,
+    spf_result: &SpfResultV3,
+    opts: NssaCalcOpts,
+    local_router_id: u32,
+) -> Vec<ExternalRouteV3> {
+    nssa_routes_v3_mode(lsdb, spf_result, opts, false, Some(local_router_id))
 }
 
 /// The Extended-LSA mode of [`nssa_routes_v3`] (RFC 8362 §4.6):
@@ -465,7 +501,18 @@ pub fn nssa_routes_v3_extended(
     spf_result: &SpfResultV3,
     opts: NssaCalcOpts,
 ) -> Vec<ExternalRouteV3> {
-    nssa_routes_v3_mode(lsdb, spf_result, opts, true)
+    nssa_routes_v3_mode(lsdb, spf_result, opts, true, None)
+}
+
+/// The [`nssa_routes_v3_extended`] mode with the §2.5 step (2)
+/// self-originated type-7 filter for `local_router_id`.
+pub fn nssa_routes_v3_extended_excluding_self(
+    lsdb: &Lsdb,
+    spf_result: &SpfResultV3,
+    opts: NssaCalcOpts,
+    local_router_id: u32,
+) -> Vec<ExternalRouteV3> {
+    nssa_routes_v3_mode(lsdb, spf_result, opts, true, Some(local_router_id))
 }
 
 fn nssa_routes_v3_mode(
@@ -473,6 +520,7 @@ fn nssa_routes_v3_mode(
     spf_result: &SpfResultV3,
     opts: NssaCalcOpts,
     extended: bool,
+    exclude_router: Option<u32>,
 ) -> Vec<ExternalRouteV3> {
     // Fast path: areas without any type-7 LSAs skip the covering-table
     // construction entirely.
@@ -498,6 +546,10 @@ fn nssa_routes_v3_mode(
     for (key, entry) in lsdb.iter() {
         let e_t7 = key.ls_type == LS_TYPE_E_TYPE_7;
         if key.ls_type != LS_TYPE_NSSA && !(extended && e_t7) {
+            continue;
+        }
+        // §2.5 step (2): ignore self-originated type-7 LSAs.
+        if exclude_router == Some(key.advertising_router) {
             continue;
         }
         // Both LSA forms decode into the same shape — the body is

@@ -668,3 +668,31 @@ fn external_forwarding_address_on_a_connected_covering_is_the_fa_itself() {
         "a connected covering route leaves the FA as its own on-link next hop"
     );
 }
+
+/// RFC 2328 §16.4 (2): the local router's own type-5 LSAs are skipped
+/// by `external_routes_excluding_self`; other ASBRs' LSAs still
+/// install, and the legacy `external_routes` wrapper keeps its
+/// historical unfiltered behaviour.
+#[test]
+fn external_routes_excluding_self_skips_only_the_local_asbr() {
+    let mut lsdb = addressed_pair_lsdb();
+    let peer_dest = ExternalDestination::new(net(0xc6336400, 24), 5, ExternalMetricType::Type1);
+    lsdb.install(originate_external_lsa(2, &peer_dest, None).unwrap(), 0);
+    let own_dest = ExternalDestination::new(net(0xcb007100, 24), 1, ExternalMetricType::Type2);
+    lsdb.install(originate_external_lsa(1, &own_dest, None).unwrap(), 0);
+    let result = run_spf(&lsdb, 1);
+
+    assert_eq!(
+        external_routes(&lsdb, &result).len(),
+        2,
+        "the legacy wrapper keeps both LSAs"
+    );
+    let filtered = external_routes_excluding_self(&lsdb, &result, 1);
+    assert_eq!(filtered.len(), 1);
+    assert_eq!(filtered[0].asbr, 2);
+    assert_eq!(filtered[0].prefix, net(0xc6336400, 24));
+
+    let other = external_routes_excluding_self(&lsdb, &result, 2);
+    assert_eq!(other.len(), 1);
+    assert_eq!(other[0].asbr, 1);
+}

@@ -451,6 +451,37 @@ fn n_p_bit_position() {
     assert_eq!(router_lsa_flags::NT, 0x10);
 }
 
+/// RFC 3101 §2.5 step (2): `nssa_routes_excluding_self` skips
+/// self-originated type-7 LSAs while keeping peers' type-7 routes;
+/// the legacy wrapper stays unfiltered.
+#[test]
+fn nssa_routes_excluding_self_skips_only_the_local_asbr() {
+    let mut lsdb = Lsdb::new();
+    lsdb.install(router_lsa(1, 0, 5, 7), 0);
+    lsdb.install(router_lsa(5, 0, 1, 7), 0);
+    let mut peer = ExternalDestination::new(net(0xc000_0200, 24), 40, ExternalMetricType::Type2);
+    peer.p_bit = false;
+    lsdb.install(originate_nssa_lsa(5, &peer, None).unwrap(), 0);
+    let mut own = ExternalDestination::new(net(0xcb00_7100, 24), 10, ExternalMetricType::Type2);
+    own.p_bit = false;
+    lsdb.install(originate_nssa_lsa(1, &own, None).unwrap(), 0);
+    let spf = run_spf(&lsdb, 1);
+
+    assert_eq!(
+        nssa_routes(&lsdb, &spf, NssaCalcOpts::default()).len(),
+        2,
+        "the legacy wrapper keeps both type-7 LSAs"
+    );
+    let filtered = nssa_routes_excluding_self(&lsdb, &spf, NssaCalcOpts::default(), 1);
+    assert_eq!(filtered.len(), 1);
+    assert_eq!(filtered[0].asbr, 5);
+    assert_eq!(filtered[0].prefix, net(0xc000_0200, 24));
+
+    let other = nssa_routes_excluding_self(&lsdb, &spf, NssaCalcOpts::default(), 5);
+    assert_eq!(other.len(), 1);
+    assert_eq!(other[0].asbr, 1);
+}
+
 #[test]
 fn spf_route_struct_field_coverage() {
     // Keeps the SpfRoute import honest for future next-hop wiring.

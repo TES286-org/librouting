@@ -297,18 +297,10 @@ fn nssa_external_translated_to_type5_via_abr() {
     let mut t = Topology::new(OspfAreaType::nssa(10));
     redistribute_from_z(&mut t, true);
 
-    // Z routes its own type-7 (type-2 metric 40, forwarding address).
-    let z_snap = t.asbr.rib_snapshot();
-    let z_ext = z_snap
-        .iter()
-        .find(|rt| rt.key.prefix == external_net())
-        .expect("type-7 external at the NSSA ASBR");
-    assert_eq!(z_ext.preference.metric, 40);
-    assert_eq!(
-        z_ext.next_hop,
-        Some(lr_core::addr::IpAddr::V4([10, 40, 40, 1])),
-        "forwarding address is the next hop"
-    );
+    // RFC 3101 §2.5 / RFC 2328 §16.4 (2): the ASBR ignores its own
+    // type-7 in route calculation (the redistributed source route is
+    // what stays in its RIB, not an OSPF copy).
+    assert!(!rib_has(&t.asbr, external_net()));
 
     // BR-Y resolves the same external through the ABR's translated
     // type-5: same metric, same forwarding address (RFC 3101 §3.2).
@@ -335,8 +327,8 @@ fn nssa_p_bit_clear_stays_inside_the_nssa() {
     redistribute_from_z(&mut t, false);
 
     assert!(
-        rib_has(&t.asbr, external_net()),
-        "the type-7 still routes inside the NSSA"
+        rib_has(&t.abr, external_net()),
+        "the P-bit-clear type-7 still routes inside the NSSA"
     );
     assert!(
         !rib_has(&t.br_y, external_net()),
