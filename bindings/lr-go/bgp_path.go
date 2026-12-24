@@ -979,9 +979,10 @@ func (a *BgpPathAttrs) HasBabelRouterID() bool {
 	return C.lr_bgp_path_attrs_has_babel_router_id(a.ptr) != 0
 }
 
-// ---- IGP metric (RFC 4271 §9.1.2.2 step 7) ----
+// ---- IGP metric (RFC 4271 §9.1.2.2 step (e)) ----
 
-// SetIgpMetric sets the IGP metric attribute (RFC 4271 §9.1.2.2 step 7).
+// SetIgpMetric sets the IGP metric attribute (RFC 4271 §9.1.2.2
+// step (e)).
 func (a *BgpPathAttrs) SetIgpMetric(metric uint32) error {
 	if err := a.checkHandle("BgpPathAttrs.SetIgpMetric"); err != nil {
 		return err
@@ -994,7 +995,8 @@ func (a *BgpPathAttrs) SetIgpMetric(metric uint32) error {
 	return nil
 }
 
-// IgpMetric reads the IGP metric attribute (RFC 4271 §9.1.2.2 step 7).
+// IgpMetric reads the IGP metric attribute (RFC 4271 §9.1.2.2
+// step (e)).
 func (a *BgpPathAttrs) IgpMetric() (uint32, bool) {
 	if a == nil || a.ptr == nil {
 		return 0, false

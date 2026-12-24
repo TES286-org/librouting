@@ -408,7 +408,7 @@ class TestBabelRedistrib:
 
 
 # ---------------------------------------------------------------------------
-# IGP metric (RFC 4271 §9.1.2.2 step 7).
+# IGP metric (RFC 4271 §9.1.2.2 step (e)).
 # ---------------------------------------------------------------------------
 class TestIgpMetric:
     def test_igp_metric_round_trip(self):

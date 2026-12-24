@@ -67,7 +67,7 @@ func TestBestPathSelectReturnsTheCallersRoute(t *testing.T) {
 	if best.ptr != a.ptr && best.ptr != b.ptr {
 		t.Fatalf("BestPathSelect returned %p, which is none of the caller's routes (%p, %p)", best.ptr, a.ptr, b.ptr)
 	}
-	// RFC 4271 §9.1.2.2 step (c)(1): LOCAL_PREF 200 beats 100.
+	// RFC 4271 §9.1.1: LOCAL_PREF 200 beats 100.
 	if best.ptr != a.ptr {
 		t.Fatalf("BestPathSelect returned the LOCAL_PREF 100 route; want the 200 one")
 	}

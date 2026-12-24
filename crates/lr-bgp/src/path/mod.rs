@@ -267,7 +267,7 @@ pub enum AttrType {
     /// exchange-plane wire attribute, not a private `AttrType`
     /// variant).
     /// librouting-private IGP metric to NEXT_HOP (RFC 4271 §9.1.2.2
-    /// step (g): "the internal distance to the NEXT_HOP") injected by
+    /// step (e): "the interior cost to the NEXT_HOP") injected by
     /// the embedder at route learn time. The comparator reads it via
     /// [`PathAttributes::igp_metric`] for step 7 of the decision
     /// process — lower metric wins; an absent tag is treated as
@@ -291,11 +291,9 @@ pub enum AttrType {
     /// NEXT_HOP). Distances up to 2^32-1 fit; larger values are
     /// truncated and the comparator clamps to `u32::MAX`.
     LrIgpMetric = 246,
-    /// librouting-private peer transport source address (RFC 4271
-    /// §9.1.2.2 step (h): "prefer the route learned from the BGP
-    /// speaker with the lowest IP address as the BGP NEXT_HOP of
-    /// the route"; FRR/BIRD restate it as "prefer paths whose
-    /// NEXT_HOP equals the peer's source address" — a route whose
+    /// librouting-private peer transport source address. The address
+    /// feeds lr's step-8 tiebreak — a tiebreak past the RFC 4271
+    /// §9.1.2.2 (a)-(g) list: a route whose
     /// NEXT_HOP is the peer's own transport source is the route
     /// the peer originated, not one it re-advertises, so the IGP
     /// cost-to-NEXT_HOP is zero by construction). The comparator
@@ -1033,7 +1031,7 @@ impl PathAttributes {
         self.get(AttrType::LrBabelRouterId).is_some()
     }
 
-    /// Attach the IGP metric to NEXT_HOP (RFC 4271 §9.1.2.2 step (g))
+    /// Attach the IGP metric to NEXT_HOP (RFC 4271 §9.1.2.2 step (e))
     /// to this attribute set under the private [`AttrType::LrIgpMetric`]
     /// tag. The tag is never transmitted on the wire; it carries the
     /// IGP distance the embedder computed against its IGP RIB through
@@ -1081,10 +1079,12 @@ impl PathAttributes {
         self.get(AttrType::LrIgpMetric).is_some()
     }
 
-    /// Attach the peer's transport source address (RFC 4271 §9.1.2.2
-    /// step (h)) to this attribute set under the private
-    /// [`AttrType::LrPeerSourceAddress`] tag. The tag is never
-    /// transmitted on the wire; it carries the IP address the peer's
+    /// Attach the peer's transport source address to this attribute
+    /// set under the private
+    /// [`AttrType::LrPeerSourceAddress`] tag — the input to lr's
+    /// step-8 tiebreak (past the RFC 4271 §9.1.2.2 (a)-(g) list).
+    /// The tag is never transmitted on the wire; it carries the IP
+    /// address the peer's
     /// transport-level connection originates from, which is the
     /// address the BGP NEXT_HOP gets compared against at step 8 — a
     /// route whose NEXT_HOP is the peer's own transport source is the

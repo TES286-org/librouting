@@ -601,7 +601,7 @@ func TestBgpPathAttrs_BabelRouterIDRoundTrip(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// IGP metric (RFC 4271 §9.1.2.2 step 7).
+// IGP metric (RFC 4271 §9.1.2.2 step (e)).
 // ---------------------------------------------------------------------------
 
 func TestBgpPathAttrs_IgpMetricRoundTrip(t *testing.T) {

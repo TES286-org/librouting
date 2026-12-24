@@ -463,14 +463,16 @@ fn hold_timer_expiry_resets_session() {
 }
 
 // ===========================================================================
-// RFC 4271 §9.1.2.2 step (h) — best-path step 8 daemon wiring
+// Best-path step 8 (lr's tiebreak past the RFC 4271 §9.1.2.2
+// (a)-(g) list) — daemon wiring
 // ===========================================================================
 
 /// `SessionConfig::with_peer_address` propagates the peer transport
 /// source to `SessionState::Bgp`; the router instance stamps the
 /// address onto every route learned from the session under the private
 /// `LrPeerSourceAddress` attribute tag at `BgpAction::InstallRoute`
-/// time. The best-path comparator's step 8 then compares the route's
+/// time. The best-path comparator's step 8 (lr's tiebreak past the
+/// RFC 4271 §9.1.2.2 (a)-(g) list) then compares the route's
 /// `next_hop` to the peer source — a route whose NEXT_HOP matches its
 /// peer source is the route the peer originated (IGP cost zero by
 /// construction).
