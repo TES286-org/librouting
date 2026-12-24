@@ -340,11 +340,31 @@ pub(super) fn load_config_text(
 ) -> Result<(), String> {
     let dialect = match forced {
         Some(d) => d,
-        None => detect_dialect(text).ok_or_else(|| {
-            "cannot recognise the config dialect (expected the .lr DSL, lr TOML, \
-             BIRD 2 or FRR); force one with --config-dialect lr|toml|bird|frr"
-                .to_string()
-        })?,
+        None => detect_dialect(text)
+            .or_else(|| {
+                // Content no dialect recognises — an empty or
+                // comment-only legacy file, the shapes no detection
+                // rule covers — falls back to the `.toml` extension:
+                // a file the operator names as TOML resolves to the
+                // legacy dialect and answers with the one-line
+                // migration error (or, for `config to-dsl`, the
+                // Convert reader) instead of the generic "cannot
+                // recognise" failure. A detected shape always wins
+                // over the extension, and unrecognisable content in a
+                // non-`.toml` file keeps the generic failure.
+                source
+                    .filter(|(_, p)| {
+                        p.extension()
+                            .and_then(|e| e.to_str())
+                            .is_some_and(|e| e.eq_ignore_ascii_case("toml"))
+                    })
+                    .map(|_| Dialect::Toml)
+            })
+            .ok_or_else(|| {
+                "cannot recognise the config dialect (expected the .lr DSL, lr TOML, \
+                 BIRD 2 or FRR); force one with --config-dialect lr|toml|bird|frr"
+                    .to_string()
+            })?,
     };
     if dialect == Dialect::Lr {
         return crate::config_dsl::parse_dsl_text(text, source, cfg);
@@ -457,6 +477,80 @@ mod tests {
         // (assignments) or anything else.
         let text = "# librouting test config\n# just comments\n";
         assert_eq!(detect_dialect(text), None);
+    }
+
+    /// An empty or comment-only `.toml` file carries no shape
+    /// `detect_dialect` recognises, but the extension names the
+    /// legacy dialect: the load must answer with the one-line
+    /// migration error, not the generic "cannot recognise" failure.
+    #[test]
+    fn empty_toml_file_answers_the_migration_error() {
+        for text in ["", "# a legacy config whose keys were all removed\n"] {
+            let mut cfg = DaemonConfig::with_defaults();
+            let err = load_config_text(
+                text,
+                None,
+                Some(("daemon.toml", std::path::Path::new("daemon.toml"))),
+                &mut cfg,
+                TomlLoad::Reject,
+            )
+            .expect_err("an empty .toml file is the legacy dialect");
+            assert!(
+                err.contains("config to-dsl"),
+                "the migration command is the answer, got: {err}"
+            );
+        }
+    }
+
+    /// The same shape under the one-way converter reads as an empty
+    /// TOML config and converts, instead of failing detection —
+    /// `config to-dsl empty.toml` produces an empty `.lr` file.
+    #[test]
+    fn empty_toml_file_converts_to_an_empty_dsl() {
+        let mut cfg = DaemonConfig::default();
+        load_config_text(
+            "",
+            None,
+            Some(("daemon.toml", std::path::Path::new("daemon.toml"))),
+            &mut cfg,
+            TomlLoad::Convert,
+        )
+        .expect("the Convert reader takes the empty legacy file");
+    }
+
+    /// The extension is the tie-breaker only when detection fails:
+    /// content no dialect recognises keeps the generic failure when
+    /// the file is not `.toml`-named, and the extension never
+    /// overrides a recognised dialect.
+    #[test]
+    fn toml_extension_never_overrides_detection() {
+        // Undetectable content without the legacy extension: the
+        // generic four-dialect failure, as before.
+        let mut cfg = DaemonConfig::default();
+        let err = load_config_text(
+            "hello world\n",
+            None,
+            Some(("config", std::path::Path::new("config"))),
+            &mut cfg,
+            TomlLoad::Reject,
+        )
+        .expect_err("unknown content with no shape fails closed");
+        assert!(
+            err.contains("cannot recognise the config dialect"),
+            "no shape and no legacy extension: {err}"
+        );
+        // A recognised shape wins over the extension: BIRD content
+        // in a .toml-named file loads as BIRD.
+        let mut cfg = DaemonConfig::with_defaults();
+        load_config_text(
+            "router id 10.0.0.1;\n",
+            None,
+            Some(("bird.toml", std::path::Path::new("bird.toml"))),
+            &mut cfg,
+            TomlLoad::Reject,
+        )
+        .expect("detection wins over the extension");
+        assert_eq!(cfg.router_id, "10.0.0.1");
     }
 
     #[test]

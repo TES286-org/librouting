@@ -17,6 +17,20 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — an empty or comment-only `.toml` file answers with the
+migration error (issue #101)
+
+Dialect detection needs a TOML shape (a section header or an
+assignment) to recognise the legacy dialect, so an empty or
+comment-only file named `.toml` fell through to the generic
+"cannot recognise the config dialect" failure instead of the one-line
+TOML removal error that names the migration command. The `.toml`
+extension is now the tie-breaker when detection finds no shape, so
+every `.toml`-named file answers with the migration error (or, under
+`config to-dsl`, reads as an empty legacy config and converts). A
+detected dialect always wins over the extension, and unrecognisable
+content in a file without the extension keeps the generic failure.
+
 ### Fixed — GTSM filters both directions of an actively initiated session
 
 The GTSM connector set the outbound TTL on the socket it dialed with,
