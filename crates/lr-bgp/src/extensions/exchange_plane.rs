@@ -866,7 +866,7 @@ pub fn build_record_set(
         // rank-1 path for this peer (design §5.1). The IGP cost is the
         // local speaker's IGP metric to the route's NEXT_HOP, read from
         // the private `LrIgpMetric` tag the embedder attached from its
-        // IGP RIB (RFC 4271 §9.1.2.2 step (g)); `None` means "no IGP
+        // IGP RIB (RFC 4271 §9.1.2.2 step (e)); `None` means "no IGP
         // RIB wired" and 0 is the documented "off" value. The damping
         // FoM is still future work — the FSM has no access to the
         // daemon's `DampingTable`, so it passes `None` and the record

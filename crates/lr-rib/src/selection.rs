@@ -94,12 +94,13 @@ impl RouteSelector {
             if r.protocol == Protocol::Bgp {
                 // The BGP layer: `BestPath::compare` is the pairwise
                 // form of the decision process `select_bgp` runs. A
-                // tie keeps the first-seen path, the same winner
-                // `min_by` would pick — an `Equal` pair (two Add-Path
-                // paths from one peer whose every decision step
-                // matches) must not let the later-iterated path take
-                // the slot, or the winner depends on map iteration
-                // order and re-selects churn the Adj-RIB-Out.
+                // tie keeps the first-seen path — the incumbent rule
+                // `BestPath::select` itself applies (an `Equal` pair,
+                // two Add-Path paths from one peer whose every
+                // decision step matches, must not let the
+                // later-iterated path take the slot, or the winner
+                // depends on map iteration order and re-selects churn
+                // the Adj-RIB-Out).
                 bgp_best = Some(match bgp_best {
                     None => r,
                     Some(incumbent) => {
@@ -237,7 +238,8 @@ mod tests {
         let metric_better = with_local_pref(route(Preference::new(20, 50), Protocol::Bgp, 0), 100);
         let routes = [preferred, metric_better];
 
-        // RFC 4271 §9.1.2.2 compares LOCAL_PREF before any metric, and
+        // RFC 4271 §9.1.1 sets the degree of preference from
+        // LOCAL_PREF before any metric, and
         // the mixed selector runs that decision process as its BGP
         // layer — the flat admin-and-metric order is gone.
         assert_eq!(

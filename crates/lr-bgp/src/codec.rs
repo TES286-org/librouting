@@ -716,8 +716,9 @@ fn decode_path_attributes(
             // `label_stack()`, ...) no longer match it, and the value
             // rides the normal unrecognized-optional-transitive path
             // (forwarded, never interpreted). Without this the forged
-            // tag would steer the RFC 4271 §9.1.2.2 step (g)/(h)
-            // tiebreaks and the policy DSL's private fields.
+            // tag would steer the best-path tiebreaks (the §9.1.2.2
+            // (e) IGP metric and the peer-source step 8) and the
+            // policy DSL's private fields.
             attr_type: if crate::path::is_private_codepoint(ty_byte) {
                 AttrType::Other(ty_byte)
             } else {

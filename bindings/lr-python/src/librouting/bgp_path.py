@@ -882,11 +882,11 @@ class BgpPathAttrs:
             return False
         return bool(get_lib().lr_bgp_path_attrs_has_babel_router_id(self._ptr))
 
-    # ---- IGP metric (RFC 4271 §9.1.2.2 step 7) ----
+    # ---- IGP metric (RFC 4271 §9.1.2.2 step (e)) ----
 
     def set_igp_metric(self, metric: int) -> None:
-        """Set the IGP metric attribute (RFC 4271 §9.1.2.2 best-path
-        step 7 — the IGP metric to the NEXT_HOP). The value is a
+        """Set the IGP metric attribute (RFC 4271 §9.1.2.2
+        step (e) — the IGP metric to the NEXT_HOP). The value is a
         32-bit unsigned int."""
         if self._ptr is None or self._ptr == ffi.NULL:
             raise LrError("BgpPathAttrs used after close()")
@@ -894,7 +894,8 @@ class BgpPathAttrs:
         _check_rc(rc, "lr_bgp_path_attrs_set_igp_metric")
 
     def igp_metric(self) -> Optional[int]:
-        """Read the IGP metric attribute (RFC 4271 §9.1.2.2 step 7)."""
+        """Read the IGP metric attribute (RFC 4271 §9.1.2.2
+        step (e))."""
         if self._ptr is None or self._ptr == ffi.NULL:
             return None
         out = ffi.new("uint32_t*")

@@ -2204,8 +2204,9 @@ pub(crate) fn build_session_config(g: &DaemonConfig, p: &PeerSpec, rid: RouterId
             );
         }
     }
-    // RFC 4271 §9.1.2.2 step (h): the peer's transport source address
-    // feeds the best-path comparator's step 8 (prefer paths whose
+    // The peer's transport source address feeds the best-path
+    // comparator's step 8 — lr's tiebreak past the RFC 4271 §9.1.2.2
+    // (a)-(g) list (prefer paths whose
     // NEXT_HOP equals the peer source). `expected_peer_ip` already
     // resolves the configured `address`, else the host part of the
     // configured `remote` — both are the address the peer's BGP

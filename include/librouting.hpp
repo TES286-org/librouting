@@ -7747,7 +7747,7 @@ inline bool bgp_path_attrs_has_babel_router_id(const BgpPathAttrsHandle& a) {
     return lr_bgp_path_attrs_has_babel_router_id(a.get()) != 0;
 }
 
-// ---- IGP metric (RFC 4271 §9.1.2.2 step 7) ----
+// ---- IGP metric (RFC 4271 §9.1.2.2 step (e)) ----
 
 inline void bgp_path_attrs_set_igp_metric(const BgpPathAttrsHandle& a,
                                            std::uint32_t metric) {
