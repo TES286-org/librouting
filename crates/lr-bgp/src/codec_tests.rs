@@ -1402,6 +1402,29 @@ fn update_framing_defect_behind_mp_reach_is_salvaged() {
     );
 }
 
+/// RFC 7606 §3j/§5.2: an MP_REACH_NLRI with a next-hop and reserved
+/// octet but no NLRI behind them locates no reachable route, so a
+/// framing defect in the attribute list resets the session instead of
+/// treating the message as withdraw. The empty NLRI boundary sits
+/// immediately after the reserved octet, not before it.
+#[test]
+fn update_framing_defect_behind_empty_mp_reach_resets_the_session() {
+    // MP_REACH_NLRI for <IPv4, Unicast> with no NLRI: AFI 1, SAFI 1,
+    // next-hop len 4, next hop 192.0.2.1, reserved 0 — 9 value octets.
+    let mp: [u8; 12] = [0x80, 14, 9, 0, 1, 1, 4, 192, 0, 2, 1, 0];
+    // ORIGIN parses behind it, then only 2 octets remain.
+    let attrs: Vec<u8> = [mp.as_slice(), CLEAN_ORIGIN.as_slice(), &[0x40u8, 2]].concat();
+    let frame = raw_update_frame(&[], attrs.len() as u16, &attrs, &[]);
+    let err = BgpCodec::new().decode_slice(&frame).unwrap_err();
+    let BgpError::Notification(n) = err else {
+        panic!("expected a session reset, got {err:?}");
+    };
+    assert_eq!(
+        n.error_subcode,
+        crate::error::BgpUpdateErrorSubcode::MalformedAttributeList as u8
+    );
+}
+
 /// RFC 4271 §6.3 (RFC 7606 §3b leaves it unchanged): a Total Attribute
 /// Length too large for the message is the Malformed Attribute List
 /// error, not Attribute Length Error — the framing is broken at the

@@ -535,6 +535,38 @@ filter "in" {
 }
 
 #[cfg(test)]
+mod identity_argument_tests {
+    use super::parse_dsl_text;
+    use crate::daemon_config::DaemonConfig;
+
+    /// An identity argument is accepted only where the grammar gives
+    /// it meaning; blocks without one reject it instead of silently
+    /// dropping it (a dropped `babel key "eth0"` identity would turn
+    /// an interface-scoped RFC 8967 key into a global key).
+    #[test]
+    fn identity_on_blocks_without_one_is_rejected() {
+        for src in [
+            "babel { key \"eth0\" { secret \"s\"; } }",
+            "roa \"203.0.113.0/24\" { prefix 203.0.113.0/24; origin_as 64512; }",
+            "aggregate \"198.51.100.0/24\" { prefix 198.51.100.0/24; }",
+            "bgp \"x\" { local_as 64512; }",
+            "logging \"x\" { level \"debug\"; }",
+        ] {
+            let mut cfg = DaemonConfig::with_defaults();
+            let err = parse_dsl_text(src, None, &mut cfg).expect_err(src);
+            assert!(
+                err.contains("does not take an identity argument"),
+                "{src}: {err}"
+            );
+        }
+        // The accepted sugar still works.
+        let mut cfg = DaemonConfig::with_defaults();
+        parse_dsl_text("babel { interface \"eth0\" { } }", None, &mut cfg).expect("sugar parses");
+        assert_eq!(cfg.babel_interfaces[0].name.as_deref(), Some("eth0"));
+    }
+}
+
+#[cfg(test)]
 mod robustness_probe {
     use super::parse_dsl_text;
     use crate::daemon_config::DaemonConfig;

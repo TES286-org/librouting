@@ -256,6 +256,8 @@ fn ldp_identity() -> LdpReloadIdentity {
         protocol: "ldp".to_string(),
         router_id: "192.0.2.254".to_string(),
         local_as: 65001,
+        ospf_version: "v2".to_string(),
+        labeled_networks: Vec::new(),
     }
 }
 

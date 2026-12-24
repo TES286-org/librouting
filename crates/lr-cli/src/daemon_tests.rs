@@ -2163,6 +2163,12 @@ mod damping_reload_toggle_tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex, RwLock};
 
+    /// The running identity a reload seeds; the test configs carry
+    /// their own local_as/router_id so the defaults are enough.
+    fn reload_identity() -> crate::daemon_config::ReloadIdentity {
+        crate::daemon_config::ReloadIdentity::from_config(&DaemonConfig::with_defaults())
+    }
+
     /// Write a minimal `.lr` config with the `damping` block's
     /// `enabled` line set to the supplied bool. The BGP essentials
     /// (local_as, peer_as, router_id) keep `load_config_file` happy.
@@ -2236,6 +2242,9 @@ mod damping_reload_toggle_tests {
     /// router and populates the `DampingController`.
     #[test]
     fn reload_enables_damping_from_off() {
+        let _logger_guard = crate::daemon_logger::LOGGER_TEST_GUARD
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let cfg_path = temp_config_path("on");
         write_config(&cfg_path, true);
         let (router, current_networks, damping_state) = setup(false);
@@ -2243,6 +2252,7 @@ mod damping_reload_toggle_tests {
         let lines = reload_config(
             Some(cfg_path.to_str().unwrap()),
             None,
+            &reload_identity(),
             &router,
             &current_networks,
             None,
@@ -2272,6 +2282,9 @@ mod damping_reload_toggle_tests {
     /// signals the decay thread to exit.
     #[test]
     fn reload_disables_damping_from_on() {
+        let _logger_guard = crate::daemon_logger::LOGGER_TEST_GUARD
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let cfg_path = temp_config_path("off");
         write_config(&cfg_path, false);
         let (router, current_networks, damping_state) = setup(true);
@@ -2295,6 +2308,7 @@ mod damping_reload_toggle_tests {
         let lines = reload_config(
             Some(cfg_path.to_str().unwrap()),
             None,
+            &reload_identity(),
             &router,
             &current_networks,
             None,
@@ -2336,6 +2350,9 @@ mod damping_reload_toggle_tests {
     /// below it.
     #[test]
     fn reload_invalid_damping_still_applies_the_rest() {
+        let _logger_guard = crate::daemon_logger::LOGGER_TEST_GUARD
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let cfg_path = temp_config_path("invalid");
         // reuse_threshold > suppress_threshold violates the
         // RFC 2439 §4.2 constraint `DampingTable::new` enforces; the
@@ -2359,6 +2376,7 @@ mod damping_reload_toggle_tests {
         let lines = reload_config(
             Some(cfg_path.to_str().unwrap()),
             None,
+            &reload_identity(),
             &router,
             &current_networks,
             None,
@@ -2398,6 +2416,9 @@ mod damping_reload_toggle_tests {
     /// (RFC 2439 §4.8.7).
     #[test]
     fn reload_disable_reimports_held_routes() {
+        let _logger_guard = crate::daemon_logger::LOGGER_TEST_GUARD
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let cfg_path = temp_config_path("held");
         write_config(&cfg_path, false);
         let (router, current_networks, damping_state) = setup(true);
@@ -2439,6 +2460,7 @@ mod damping_reload_toggle_tests {
         let lines = reload_config(
             Some(cfg_path.to_str().unwrap()),
             None,
+            &reload_identity(),
             &router,
             &current_networks,
             None,
@@ -2463,6 +2485,9 @@ mod damping_reload_toggle_tests {
     /// `DampingTable` (a restart is needed to change them).
     #[test]
     fn reload_on_to_on_respawns_decay_thread() {
+        let _logger_guard = crate::daemon_logger::LOGGER_TEST_GUARD
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let cfg_path = temp_config_path("on-on");
         write_config(&cfg_path, true);
         let (router, current_networks, damping_state) = setup(true);
@@ -2477,6 +2502,7 @@ mod damping_reload_toggle_tests {
         let lines = reload_config(
             Some(cfg_path.to_str().unwrap()),
             None,
+            &reload_identity(),
             &router,
             &current_networks,
             None,
@@ -2524,6 +2550,9 @@ mod damping_reload_toggle_tests {
     /// the re-tune.
     #[test]
     fn reload_on_to_on_re_tunes_live_table() {
+        let _logger_guard = crate::daemon_logger::LOGGER_TEST_GUARD
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let cfg_path = temp_config_path("on-on-tuned");
         // A tuned block: a raised suppress threshold and a shorter
         // decay interval.
@@ -2553,6 +2582,7 @@ mod damping_reload_toggle_tests {
         let lines = reload_config(
             Some(cfg_path.to_str().unwrap()),
             None,
+            &reload_identity(),
             &router,
             &current_networks,
             None,
@@ -2588,6 +2618,9 @@ mod damping_reload_toggle_tests {
     /// mention damping.
     #[test]
     fn reload_off_to_off_is_noop() {
+        let _logger_guard = crate::daemon_logger::LOGGER_TEST_GUARD
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let cfg_path = temp_config_path("off-off");
         write_config(&cfg_path, false);
         let (router, current_networks, damping_state) = setup(false);
@@ -2595,6 +2628,7 @@ mod damping_reload_toggle_tests {
         let lines = reload_config(
             Some(cfg_path.to_str().unwrap()),
             None,
+            &reload_identity(),
             &router,
             &current_networks,
             None,
@@ -2623,6 +2657,9 @@ mod damping_reload_toggle_tests {
     /// import chain returns the empty list after the second reload.
     #[test]
     fn reload_off_on_off_cycle_clears_controller() {
+        let _logger_guard = crate::daemon_logger::LOGGER_TEST_GUARD
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let cfg_on = temp_config_path("cycle-on");
         let cfg_off = temp_config_path("cycle-off");
         write_config(&cfg_on, true);
@@ -2633,6 +2670,7 @@ mod damping_reload_toggle_tests {
         reload_config(
             Some(cfg_on.to_str().unwrap()),
             None,
+            &reload_identity(),
             &router,
             &current_networks,
             None,
@@ -2649,6 +2687,7 @@ mod damping_reload_toggle_tests {
         reload_config(
             Some(cfg_off.to_str().unwrap()),
             None,
+            &reload_identity(),
             &router,
             &current_networks,
             None,
@@ -2676,6 +2715,9 @@ mod damping_reload_toggle_tests {
     /// decay-thread respawn).
     #[test]
     fn reload_toggle_visibility_through_hook_chain() {
+        let _logger_guard = crate::daemon_logger::LOGGER_TEST_GUARD
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let cfg_on = temp_config_path("vis-on");
         let cfg_off = temp_config_path("vis-off");
         write_config(&cfg_on, true);
@@ -2749,6 +2791,7 @@ mod damping_reload_toggle_tests {
         reload_config(
             Some(cfg_off.to_str().unwrap()),
             None,
+            &reload_identity(),
             &router,
             &current_networks,
             None,
@@ -2778,6 +2821,7 @@ mod damping_reload_toggle_tests {
         reload_config(
             Some(cfg_on.to_str().unwrap()),
             None,
+            &reload_identity(),
             &router,
             &current_networks,
             None,
@@ -4325,5 +4369,72 @@ mod engine_daemon_level_resync_tests {
             4000,
             "the live table reads the fresh tuning"
         );
+    }
+}
+
+#[cfg(test)]
+mod reload_identity_seed_tests {
+    use super::*;
+    use crate::daemon_config::ReloadIdentity;
+
+    /// A config file that omits the identity flags the daemon booted
+    /// with still reloads: the fresh parse seeds the running
+    /// router-id, local AS and protocol set before `finalize`, so a
+    /// partial file does not fail the speaker-identity gate.
+    #[test]
+    fn reload_config_seeds_the_running_identity() {
+        let _logger_guard = crate::daemon_logger::LOGGER_TEST_GUARD
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let path = std::env::temp_dir().join(format!("lr-reload-seed-{}.lr", std::process::id()));
+        let text = concat!(
+            "peer \"p\" {\n",
+            "    remote \"192.0.2.2:179\";\n",
+            "    peer_as 64513;\n",
+            "}\n",
+        );
+        std::fs::write(&path, text).expect("write temp config");
+        let identity = ReloadIdentity {
+            protocol: "bgp".into(),
+            router_id: "192.0.2.1".into(),
+            local_as: 64512,
+            ospf_version: "v2".into(),
+            labeled_networks: Vec::new(),
+        };
+        // Without the seed the file fails the speaker-identity gate.
+        let mut bare = DaemonConfig::with_defaults();
+        crate::daemon_config::load_config_file(
+            path.to_str().unwrap(),
+            None,
+            &mut bare,
+            crate::compat::TomlLoad::Reject,
+        )
+        .expect("the file parses");
+        let err = bare.finalize().expect_err("unseeded identity fails");
+        assert!(err.contains("router_id is required"), "{err}");
+
+        let router = Arc::new(RwLock::new(DefaultRouter::new()));
+        let current_networks = Arc::new(Mutex::new(network_reload_state(
+            &DaemonConfig::with_defaults(),
+        )));
+        let lines = reload_config(
+            Some(path.to_str().unwrap()),
+            None,
+            &identity,
+            &router,
+            &current_networks,
+            None,
+            None,
+            None,
+            &[],
+            None,
+            PeerHealthReload::Table(None),
+            &[],
+        );
+        assert!(
+            !lines.iter().any(|l| l.contains("keeping current config")),
+            "the seeded reload succeeds: {lines:?}"
+        );
+        let _ = std::fs::remove_file(&path);
     }
 }

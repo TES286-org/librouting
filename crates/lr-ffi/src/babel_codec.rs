@@ -13,6 +13,7 @@ use crate::handle::lr_bytes_t;
 
 const LR_ERR_NULL: i32 = LrError::Null as i32;
 const LR_ERR_CODEC: i32 = LrError::Codec as i32;
+const LR_ERR_OTHER: i32 = LrError::Other as i32;
 
 #[repr(C)]
 pub struct OpaqueBabelCodec {
@@ -74,7 +75,7 @@ pub unsafe extern "C" fn lr_babel_codec_decode_slice(
                 }
                 Ok(None) => {
                     set_last_error("truncated".into());
-                    LR_ERR_NULL
+                    LR_ERR_OTHER
                 }
                 Err(e) => {
                     set_last_error(format!("{e:?}"));
@@ -284,13 +285,14 @@ mod tests {
     }
 
     #[test]
-    fn ffi_codec_decode_truncated_returns_null() {
+    fn ffi_codec_decode_truncated_returns_other() {
         let bytes = [0u8; 3];
         let c = lr_babel_codec_new();
         let mut out: lr_babel_frame_t = std::ptr::null_mut();
         let rc = unsafe { lr_babel_codec_decode_slice(c, bytes.as_ptr(), bytes.len(), &mut out) };
-        assert_eq!(rc, LR_ERR_NULL);
+        assert_eq!(rc, LR_ERR_OTHER);
         assert!(out.is_null());
+        assert_eq!(crate::error::last_error_string(), "truncated");
         unsafe { lr_babel_codec_free(c) };
     }
 

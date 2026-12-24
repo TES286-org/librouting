@@ -509,6 +509,26 @@ fn unknown_keys_and_sections_warn() {
     assert!(cfg.warnings[1].contains("unknown peer key 'peer_typo'"));
 }
 
+/// A malformed prefix-list `ge`/`le` is a parse error, never a silent
+/// exact-match fallback (which would weaken the policy).
+#[test]
+fn malformed_prefix_list_bounds_are_rejected() {
+    let mut cfg = DaemonConfig::with_defaults();
+    for key in ["ge", "le"] {
+        let err = parse_toml_subset(
+            &format!(
+                "[[prefix-list]]\nname = \"customer-space\"\nprefix = \"10.0.0.0/8\"\n{key} = \"1O\"\n"
+            ),
+            &mut cfg,
+        )
+        .expect_err(&format!("bad {key} must be rejected"));
+        assert!(
+            err.contains(&format!("bad prefix-list {key} '1O'")),
+            "{key}: {err}"
+        );
+    }
+}
+
 #[test]
 fn unknown_table_headers_warn() {
     let mut cfg = DaemonConfig::with_defaults();

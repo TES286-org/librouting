@@ -309,27 +309,26 @@ pub(crate) fn run_multi_daemon(cfg: &DaemonConfig, rid: RouterId, set: &[String]
             let current_networks = Arc::clone(&current_networks);
             let config_path = cfg.config_path.clone();
             let config_dialect = cfg.config_dialect.clone();
+            // The running identity the fresh parse seeds (the same
+            // values the snapshot parse used).
+            let identity = crate::daemon_config::ReloadIdentity::from_config(cfg);
+            let surface_engines = crate::daemon_static_surface::SurfaceEngines::from_protocols(set);
             // The daemon-owned surfaces no reload re-applies (the API
             // socket, the metrics endpoint, the kernel mirror, the
-            // privilege drop; the BMP sender only where a BGP engine
-            // runs — it is the engine that spawns it): the startup
-            // file's own snapshot, so a SIGHUP that edits one of
-            // those keys answers with a restart-required line instead
-            // of applying nothing in silence.
-            let with_bmp = set.iter().any(|e| e == "bgp");
+            // privilege drop, startup-only protocol config; the BMP
+            // sender only where a BGP engine runs — it is the engine
+            // that spawns it): the startup file's own snapshot, so a
+            // SIGHUP that edits one of those keys answers with a
+            // restart-required line instead of applying nothing in
+            // silence.
             let static_surface = cfg.config_path.as_deref().and_then(|path| {
                 crate::daemon_static_surface::DaemonStaticSurface::of_file(
                     path,
                     cfg.config_dialect.as_deref(),
-                    &cfg.protocol,
-                    &cfg.router_id,
-                    cfg.local_as,
-                    with_bmp,
+                    &identity,
+                    surface_engines,
                 )
             });
-            // The running identity the fresh file-only parse seeds
-            // (the same values the snapshot parse used).
-            let fresh_identity = (cfg.protocol.clone(), cfg.router_id.clone(), cfg.local_as);
             let engine_reloads = Arc::clone(&runtime_engine_reloads);
             // Multi-protocol supervisor: the damping controller, the
             // ROA layer registry, the `[[bgp.roa_source]]` loader
@@ -360,6 +359,7 @@ pub(crate) fn run_multi_daemon(cfg: &DaemonConfig, rid: RouterId, set: &[String]
                 let mut lines = crate::reload_config(
                     config_path.as_deref(),
                     config_dialect.as_deref(),
+                    &identity,
                     &router,
                     &current_networks,
                     None,
@@ -377,19 +377,18 @@ pub(crate) fn run_multi_daemon(cfg: &DaemonConfig, rid: RouterId, set: &[String]
                 // The daemon-owned surfaces the reload does not
                 // re-apply (the API socket, the metrics endpoint, the
                 // kernel mirror, the BMP sender where a BGP engine
-                // runs, the privilege drop): one restart-required line
-                // per changed group. A steady-state reload over an
-                // unedited file stays quiet.
+                // runs, the privilege drop, startup-only protocol
+                // config): one restart-required line per changed
+                // group. A steady-state reload over an unedited file
+                // stays quiet.
                 if let (Some(base), Some(path)) = (static_surface.as_ref(), config_path.as_deref())
                 {
                     if let Some(fresh_surface) =
                         crate::daemon_static_surface::DaemonStaticSurface::of_file(
                             path,
                             config_dialect.as_deref(),
-                            &fresh_identity.0,
-                            &fresh_identity.1,
-                            fresh_identity.2,
-                            with_bmp,
+                            &identity,
+                            surface_engines,
                         )
                     {
                         lines.extend(crate::daemon_static_surface::static_surface_lines(

@@ -23,7 +23,7 @@ use super::{
     bind_tcp_reuse, dispatch_signals, publish_and_log, resolve, spawn_api, spawn_metrics, Runtime,
 };
 use crate::daemon_config::DaemonConfig;
-use crate::{daemon_logger, signal, Component};
+use crate::{signal, Component};
 
 /// BMP collector mode (`--protocol bmp --listen ADDR:PORT`): the
 /// monitoring-station side of RFC 7854 — accept BMP sessions from
@@ -81,21 +81,78 @@ pub(crate) fn run_bmp_collector(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
         event_bus: lr_router::event_bus::EventBus::new(),
         kernel_mirror: std::sync::OnceLock::new(),
         reload_gate: Arc::new(Mutex::new(())),
-        reload: Arc::new(|| {
-            // BMP collector reload is not supported (the collector is a
-            // passive listener that accepts BMP sessions from routers;
-            // re-binding the listener would drop live sessions). The
-            // log file is still re-opened so the operator's `logrotate`
-            // postrotate SIGHUP works on the BMP daemon — the
-            // `reopen_log_file` helper re-opens the path the live
-            // `[logging] file` carries without touching the rest of
-            // the configuration.
-            let mut lines = vec!["bmp: configuration reload is not supported".to_string()];
-            match daemon_logger::reopen_log_file() {
-                Ok(()) => lines.push("bmp: log file re-opened (SIGHUP)".to_string()),
-                Err(e) => lines.push(format!("bmp: log file reopen failed: {e}")),
+        reload: Arc::new({
+            let config_path = cfg.config_path.clone();
+            let config_dialect = cfg.config_dialect.clone();
+            let identity = crate::daemon_config::ReloadIdentity::from_config(cfg);
+            let surface_engines =
+                crate::daemon_static_surface::SurfaceEngines::from_protocols(&cfg.protocol_set());
+            let static_surface = cfg.config_path.as_deref().and_then(|path| {
+                crate::daemon_static_surface::DaemonStaticSurface::of_file(
+                    path,
+                    cfg.config_dialect.as_deref(),
+                    &identity,
+                    surface_engines,
+                )
+            });
+            move || {
+                // BMP collector reload is not supported (the collector
+                // is a passive listener that accepts BMP sessions from
+                // routers; re-binding the listener would drop live
+                // sessions). The log destination is still re-opened
+                // and the fresh `[logging]` block replayed when the
+                // file parses, and the daemon-owned surfaces are
+                // diffed so an edit that needs a restart is reported
+                // rather than silently ignored.
+                let mut lines = vec!["bmp: configuration reload is not supported".to_string()];
+                let Some(path) = config_path.as_deref() else {
+                    lines.extend(crate::reopen_logging("bmp"));
+                    return lines;
+                };
+                let forced = match config_dialect.as_deref() {
+                    Some(name) => match crate::compat::Dialect::from_flag(name) {
+                        Ok(d) => Some(d),
+                        Err(e) => {
+                            lines.push(format!("bmp: {e} (keeping current config)"));
+                            lines.extend(crate::reopen_logging("bmp"));
+                            return lines;
+                        }
+                    },
+                    None => None,
+                };
+                let mut fresh = DaemonConfig::with_defaults();
+                identity.seed(&mut fresh);
+                if let Err(e) = crate::daemon_config::load_config_file(
+                    path,
+                    forced,
+                    &mut fresh,
+                    crate::compat::TomlLoad::Reject,
+                ) {
+                    lines.push(format!("bmp: {e} (keeping current config)"));
+                    lines.extend(crate::reopen_logging("bmp"));
+                    return lines;
+                }
+                if let Err(e) = fresh.finalize() {
+                    lines.push(format!("bmp: {e} (keeping current config)"));
+                    lines.extend(crate::reopen_logging("bmp"));
+                    return lines;
+                }
+                for w in &fresh.warnings {
+                    lines.push(format!("bmp: config warning: {w}"));
+                }
+                lines.extend(crate::replay_logging("bmp", &fresh));
+                if let Some(base) = static_surface.as_ref() {
+                    let fresh_surface = crate::daemon_static_surface::DaemonStaticSurface::of(
+                        &fresh,
+                        surface_engines,
+                    );
+                    lines.extend(crate::daemon_static_surface::static_surface_lines(
+                        &fresh_surface,
+                        base,
+                    ));
+                }
+                lines
             }
-            lines
         }),
         router: Arc::clone(&router),
         running: Arc::clone(&running),

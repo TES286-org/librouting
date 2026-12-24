@@ -644,6 +644,13 @@ impl BgpPeer {
                         }
                         Some(lr_core::addr::IpAddr::V6(_)) | None => return false,
                     }
+                    // Legacy IPv4 NLRI must not ride alongside a stale
+                    // MP_REACH/MP_UNREACH attribution from the route's
+                    // previous family form (RFC 4760 §3/§4): a v4
+                    // peer would otherwise receive foreign-family NLRI
+                    // in the same UPDATE.
+                    attrs.remove(AttrType::MpReachNlri);
+                    attrs.remove(AttrType::MpUnreachNlri);
                     update.nlri.push(Nlri::new(route.path_id, route.key.prefix));
                 }
                 _ => {

@@ -816,3 +816,40 @@ func TestBabelCodecPackFramesSplit(t *testing.T) {
 		f.Free()
 	}
 }
+
+// DecodeSlice buffers an incomplete frame and reports it as (nil, nil);
+// the bytes completing the frame return it on a later call.
+func TestBabelCodecDecodeSliceBuffersIncomplete(t *testing.T) {
+	codec := NewBabelCodec()
+	defer codec.Free()
+	f, err := codec.DecodeSlice([]byte{0x2A, 0x02, 0x00})
+	if err != nil || f != nil {
+		t.Fatalf("partial header = (%v, %v), want (nil, nil)", f, err)
+	}
+	f, err = codec.DecodeSlice([]byte{0x01})
+	if err != nil || f != nil {
+		t.Fatalf("partial body = (%v, %v), want (nil, nil)", f, err)
+	}
+	f, err = codec.DecodeSlice([]byte{0x00})
+	if err != nil {
+		t.Fatalf("complete frame: %v", err)
+	}
+	if f == nil {
+		t.Fatal("complete frame = nil, want a frame")
+	}
+	if got := f.TlvCount(); got != 1 {
+		t.Errorf("TlvCount = %d, want 1", got)
+	}
+	f.Free()
+}
+
+func TestBabelCodecDecodeSliceRejectsBadMagic(t *testing.T) {
+	codec := NewBabelCodec()
+	defer codec.Free()
+	if f, err := codec.DecodeSlice([]byte{0x00, 0x02, 0x00, 0x01, 0x00}); err == nil {
+		if f != nil {
+			f.Free()
+		}
+		t.Fatal("bad magic decoded without an error")
+	}
+}

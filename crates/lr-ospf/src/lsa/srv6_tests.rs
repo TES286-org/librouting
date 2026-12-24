@@ -717,8 +717,10 @@ fn host_locator_uses_full_address_bytes() {
 }
 
 /// A locator LSA body whose TLV value lies beyond the body is
-/// malformed (None) — never a silent partial parse. An RI body is
-/// not a locator body (the top-level TLV types differ).
+/// malformed (None) — never a silent partial parse. Unrecognized
+/// top-level TLV types are skipped (RFC 9513 §7 uses the RFC 3630
+/// TLV convention), so an RI body yields no locators rather than
+/// failing the whole body.
 #[test]
 fn locator_body_truncation_is_rejected() {
     let locator = Srv6LocatorTlv {
@@ -736,9 +738,44 @@ fn locator_body_truncation_is_rejected() {
     let lsa = originate_v3_srv6_locator_lsa(1, 0, std::slice::from_ref(&locator), None).unwrap();
     assert!(Srv6LocatorLsaBody::decode(&lsa.body).is_some());
     let ri_body = encode_v3_srv6_ri(0, &[], &[]);
-    assert!(Srv6LocatorLsaBody::decode(&ri_body).is_none());
+    let decoded_ri =
+        Srv6LocatorLsaBody::decode(&ri_body).expect("unknown top-level TLV types are skipped");
+    assert!(decoded_ri.locators.is_empty());
     let bad = vec![0x00, 0x01, 0xff, 0xff, 0x01];
     assert!(Srv6LocatorLsaBody::decode(&bad).is_none());
+}
+
+/// An unknown top-level TLV before and after a Locator TLV is
+/// skipped without discarding the locator (RFC 3630 §2.3.1 TLV
+/// convention per RFC 9513 §7). A locator with an unsupported Route
+/// Type is dropped wholesale, not allowed to fail the whole body.
+#[test]
+fn locator_body_skips_unknown_and_ignored_tlvs() {
+    let locator = Srv6LocatorTlv {
+        route_type: locator_route_type::INTRA_AREA,
+        algorithm: 0,
+        locator_len: 48,
+        options: 0,
+        metric: 10,
+        prefix: [0x20, 0x01, 0x0d, 0xb8, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        ..Default::default()
+    };
+    let mut body = Vec::new();
+    // Unknown top-level TLV type 99, value 3 bytes padded to 4.
+    body.extend_from_slice(&[0x00, 0x63, 0x00, 0x03, 1, 2, 3, 0]);
+    locator.encode(&mut body);
+    // Locator TLV with unsupported route type 7 (ignored wholesale).
+    let mut bad_locator = Vec::new();
+    Srv6LocatorTlv {
+        route_type: 7,
+        ..locator.clone()
+    }
+    .encode(&mut bad_locator);
+    body.extend_from_slice(&bad_locator);
+    // Another unknown top-level TLV after the locator.
+    body.extend_from_slice(&[0x12, 0x34, 0x00, 0x00]);
+    let decoded = Srv6LocatorLsaBody::decode(&body).expect("body parses");
+    assert_eq!(decoded.locators, vec![locator]);
 }
 
 /// RFC 9513 §7 carries several Locator TLVs in one LSA body; the

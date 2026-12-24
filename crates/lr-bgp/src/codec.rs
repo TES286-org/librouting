@@ -626,17 +626,18 @@ fn invalid_network_field(reason: String) -> BgpError {
     ))
 }
 
-/// True when the attribute set carries an MP_REACH_NLRI (RFC 4760)
+/// True when the attribute set carries an MP_REACH_NLRI (RFC 4760 §3)
 /// whose NLRI portion is non-empty — the layout is AFI(2) SAFI(1)
 /// next-hop-length(1) next-hop(len) reserved(1) NLRI(rest), so the
 /// NLRI part is non-empty exactly when the value outlives the
-/// next-hop block. RFC 7606 §3j/§5.2: an attribute-list defect on a
-/// message that locates no reachable NLRI at all resets the session
-/// instead of being treated as withdraw.
+/// reserved octet as well as the next-hop block. RFC 7606 §3j/§5.2:
+/// an attribute-list defect on a message that locates no reachable
+/// NLRI at all resets the session instead of being treated as
+/// withdraw.
 fn mp_reach_carries_nlri(attributes: &PathAttributes) -> bool {
     attributes
         .get(AttrType::MpReachNlri)
-        .is_some_and(|attr| attr.value.len() > 4 && attr.value.len() > 4 + attr.value[3] as usize)
+        .is_some_and(|attr| attr.value.len() > 4 && attr.value.len() > 5 + attr.value[3] as usize)
 }
 
 /// The RFC 7606 §4 framing defects inside a path-attribute list. Both

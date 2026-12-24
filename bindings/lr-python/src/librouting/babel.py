@@ -365,6 +365,8 @@ class BabelCodec:
         bytes are needed."""
         out = ffi.new("lr_babel_frame_t*")
         rc = get_lib().lr_babel_codec_decode_slice(self._c, bytes(data), len(data), out)
+        if rc == LR_ERR_OTHER:
+            return None
         _check_rc(rc, "BabelCodec.decode_slice")
         if out[0] == ffi.NULL:
             return None

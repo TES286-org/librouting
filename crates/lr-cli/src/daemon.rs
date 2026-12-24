@@ -1816,10 +1816,56 @@ pub(crate) fn network_reload_state(cfg: &DaemonConfig) -> NetworkReloadState {
     }
 }
 
+/// Re-open the live log destination only, leaving the installed
+/// [`daemon_logger::LogConfig`] untouched. Used where a reload cannot
+/// parse or apply the fresh config (no config file, parse/finalize
+/// failure, or the BMP collector's unsupported full reload): the
+/// standard `logrotate` postrotate SIGHUP still drops the old fd and
+/// re-opens the file the daemon is running with. The `prefix` is the
+/// daemon's report prefix (`reload`, `ospf`, `ospf3`, `ldp`, `bmp`).
+pub(crate) fn reopen_logging(prefix: &str) -> Vec<String> {
+    match daemon_logger::reopen_log_file() {
+        Ok(()) => vec![format!("{prefix}: log file re-opened (SIGHUP)")],
+        Err(e) => vec![format!("{prefix}: log file reopen failed: {e}")],
+    }
+}
+
+/// Replay the fresh `[logging]` block on a SIGHUP reload. When the
+/// fresh block names a file, `init_logger` installs the whole fresh
+/// config (level, format, colour, targets and destination path) and
+/// re-opens the file. When it names no file, fall back to
+/// `reopen_log_file` so a startup `--log-file` destination is
+/// re-opened instead of being dropped. A rejected block or a failed
+/// re-open keeps the current file descriptor alive and reports the
+/// failure line; the rest of the reload proceeds.
+pub(crate) fn replay_logging(prefix: &str, fresh: &DaemonConfig) -> Vec<String> {
+    match fresh.logging.finalise() {
+        Ok(log_cfg) if log_cfg.file.is_some() => {
+            if let Err(e) = daemon_logger::init_logger(log_cfg) {
+                vec![format!(
+                    "{prefix}: log destination rejected ({e}) — keeping current file"
+                )]
+            } else {
+                vec![format!("{prefix}: log destination re-opened (SIGHUP)")]
+            }
+        }
+        Ok(_) => match daemon_logger::reopen_log_file() {
+            Ok(()) => vec![format!("{prefix}: log destination re-opened (SIGHUP)")],
+            Err(e) => vec![format!(
+                "{prefix}: log destination reopen failed ({e}) — keeping current file"
+            )],
+        },
+        Err(e) => vec![format!(
+            "{prefix}: log destination rejected ({e}) — keeping current file"
+        )],
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn reload_config(
     path: Option<&str>,
     dialect: Option<&str>,
+    identity: &daemon_config::ReloadIdentity,
     router: &Arc<RwLock<DefaultRouter>>,
     network_state: &Arc<Mutex<NetworkReloadState>>,
     roa_store: Option<&Arc<lr_bgp::RoaStore>>,
@@ -1867,6 +1913,12 @@ fn reload_config(
     // the same base the startup path uses, so a file that leaves a
     // key unset reloads to the startup semantics rather than zeros.
     let mut fresh = DaemonConfig::with_defaults();
+    // The running speaker identity rides the fresh parse (the file
+    // still overrides every field it carries) — without the seed a
+    // flag-started daemon would parse its own file as a
+    // default-identity config and `finalize` would refuse the reload
+    // for a field the file never mentions.
+    identity.seed(&mut fresh);
     // The reload goes through the same dialect path as startup: a
     // config loaded from a BIRD/FRR file re-parses as BIRD/FRR, so a
     // compat-mode daemon does not break on SIGHUP. The name here is
@@ -1926,63 +1978,12 @@ fn reload_config(
             .iter()
             .map(|w| format!("reload: config warning: {}", w)),
     );
-    // SIGHUP-driven log rotation (issue #92 defects.txt
-    // daemon_logger.rs:L272 future-work item): re-finalise the fresh
-    // `[logging]` block and re-open the file destination so the
-    // standard `logrotate` postrotate contract holds — the daemon
-    // drops the old fd and re-opens the path so the next record lands
-    // in the new file.
-    //
-    // Two cases:
-    // 1. The fresh config *has* a `[logging] file` set (or a
-    //    `--log-file` flag was carried into the config block). Re-call
-    //    `init_logger` with the full fresh `LogConfig` so the path can
-    //    change too (an operator who edits the file path on SIGHUP
-    //    sees the new path take effect).
-    // 2. The fresh config has *no* `[logging] file` (the operator
-    //    passed `--log-file` on the command line at startup, and the
-    //    config file does not re-set it). The fresh `LogConfig.file`
-    //    is `None`, which `init_logger` would treat as "stop logging
-    //    to a file" — closing the destination the operator just
-    //    rotated. Instead, fall back to `reopen_log_file`, which
-    //    re-opens the path the *live* `LOG_CONFIG` carries (the
-    //    startup `--log-file` path) without touching the rest of
-    //    the configuration. This is the operator's expected
-    //    behaviour: `logrotate`'s postrotate SIGHUP re-opens the
-    //    file the daemon was started with.
-    //
-    // A failure to open the new file does NOT abort the reload: the
-    // rest of the configuration is already valid (passed
-    // `fresh.finalize()`), and the operator's investigation path is
-    // the `reload: log destination ...` line in the old log stream /
-    // stderr. The pre-existing file destination (if any) stays open,
-    // so the daemon keeps logging to the old fd.
-    match fresh.logging.finalise() {
-        Ok(log_cfg) if log_cfg.file.is_some() => {
-            if let Err(e) = daemon_logger::init_logger(log_cfg) {
-                lines.push(format!(
-                    "reload: log destination rejected ({e}) — keeping current file"
-                ));
-            } else {
-                lines.push("reload: log destination re-opened (SIGHUP)".to_string());
-            }
-        }
-        Ok(_) => {
-            // Fresh config has no `file` set; the operator's startup
-            // `--log-file` is what we should re-open.
-            match daemon_logger::reopen_log_file() {
-                Ok(()) => lines.push("reload: log destination re-opened (SIGHUP)".to_string()),
-                Err(e) => lines.push(format!(
-                    "reload: log destination reopen failed ({e}) — keeping current file"
-                )),
-            }
-        }
-        Err(e) => {
-            lines.push(format!(
-                "reload: log destination rejected ({e}) — keeping current file"
-            ));
-        }
-    }
+    // SIGHUP-driven log rotation and `[logging]` replay: the shared
+    // helper re-finalises the fresh block, re-opens a named file (or
+    // falls back to re-opening the live path when the block names no
+    // file, preserving a startup `--log-file`), and keeps the current
+    // file descriptor when the block or path is rejected.
+    lines.extend(replay_logging("reload", &fresh));
 
     let (old, old_route_maps, old_digest) = {
         let state = network_state.lock().unwrap();

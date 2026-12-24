@@ -241,9 +241,14 @@ fn ospf_external_propagates_as_scope_with_type4_asbr_leg() {
         "the ABR's intra-area leg to the ASBR resolves the ASBR address"
     );
 
-    // The ASBR keeps its own redistribution in the table.
+    // RFC 2328 §16.4 (2): the ASBR ignores its own AS-external-LSA
+    // in the route calculation. The redistributed source route (not
+    // an OSPF copy) is what stays in the ASBR's RIB.
     let snap_z = t.asbr.rib_snapshot();
-    assert!(snap_z.iter().any(|rt| rt.key.prefix == external_net()));
+    assert!(
+        !snap_z.iter().any(|rt| rt.key.prefix == external_net()),
+        "the ASBR must not re-install its own external as an OSPF route"
+    );
 }
 
 #[test]

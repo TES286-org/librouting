@@ -1474,6 +1474,61 @@ fn ipv4_unicast_without_next_hop_is_withheld() {
     assert!(peer.drain_outgoing().is_empty());
 }
 
+/// A plain IPv4 unicast advertisement strips stale MP_REACH/MP_UNREACH
+/// attributes carried on the route: RFC 4760 §3/§4 families do not
+/// leak into a legacy IPv4 UPDATE.
+#[test]
+fn ipv4_unicast_egress_strips_stale_mp_attributes() {
+    use crate::path::{MpNextHop, MpReach, MpUnreach};
+
+    let cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    let mut peer = established_peer(cfg);
+    let mut route = bgp_route(&[64500], [192, 0, 2, 1], [203, 0, 113, 0], 24, 0);
+    let mut attrs: PathAttributes = route.attributes.clone().into();
+    let v6_prefix = Prefix::new_v6(
+        [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0],
+        64,
+    );
+    let stale_reach = MpReach::new(
+        NlriFamily::IPV6_UNICAST,
+        MpNextHop::V6Global([0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]),
+        vec![Nlri::plain(v6_prefix)],
+    )
+    .encode();
+    let stale_unreach =
+        MpUnreach::new(NlriFamily::IPV6_UNICAST, vec![Nlri::plain(v6_prefix)]).encode();
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_optional(true),
+        AttrType::MpReachNlri,
+        stale_reach,
+    ));
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_optional(true),
+        AttrType::MpUnreachNlri,
+        stale_unreach,
+    ));
+    route.attributes = attrs.into();
+
+    assert!(peer.advertise(&route));
+    let bytes = peer.drain_outgoing();
+    let mut dec = crate::codec::BgpCodec::new();
+    let mut r = lr_core::buf::ReadBuf::new(&bytes);
+    match dec.decode(&mut r) {
+        Ok(Some(BgpMessage::Update(u))) => {
+            assert_eq!(u.nlri.len(), 1, "legacy IPv4 NLRI is carried");
+            assert!(
+                u.attributes.get(AttrType::MpReachNlri).is_none(),
+                "MP_REACH must not leak into a plain IPv4 UPDATE"
+            );
+            assert!(
+                u.attributes.get(AttrType::MpUnreachNlri).is_none(),
+                "MP_UNREACH must not leak into a plain IPv4 UPDATE"
+            );
+        }
+        _ => panic!("UPDATE did not decode"),
+    }
+}
+
 /// Decode the first UPDATE out of a peer's outgoing byte stream (the
 /// egress tests need the encoded form, and the codec is the same one
 /// the transport uses).

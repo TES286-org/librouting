@@ -383,9 +383,17 @@ func NewBabelCodec() *BabelCodec {
 // DecodeSlice feeds one wire slice and returns a BabelFrame when a
 // complete frame is decoded.
 func (c *BabelCodec) DecodeSlice(data []byte) (*BabelFrame, error) {
+	if len(data) == 0 {
+		return nil, nil
+	}
 	var out C.lr_babel_frame_t
 	rc := C.lr_babel_codec_decode_slice(c.ptr,
 		(*C.uint8_t)(unsafe.Pointer(&data[0])), C.size_t(len(data)), &out)
+	// LR_ERR_OTHER (-6) signals an incomplete frame: the bytes are
+	// buffered and the caller should feed more before retrying.
+	if int(rc) == -6 {
+		return nil, nil
+	}
 	if rc != 0 {
 		return nil, babelErr("lr_babel_codec_decode_slice", rc)
 	}

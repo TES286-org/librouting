@@ -17,6 +17,35 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — reload honesty, logging replay and protocol edge cases
+(issue #101)
+
+SIGHUP reloads now report every startup-only protocol surface the
+daemon never re-applies — the protocol set, `[[redistribute]]` /
+`[[aggregate]]`, `labeled_networks`, `[babel] import_kernel_routes`
+and `ospf_version` — as restart-required, gated to the engines that
+consume each key so a daemon never reports a key it did not read.
+The static-file snapshot and fresh reload parse seed the running
+speaker identity, so a flag-started daemon reloads a file that omits
+its identity and still detects file-side edits. Every standalone
+daemon (OSPF, OSPFv3, LDP and the BMP collector) now replays the fresh
+`[logging]` block on SIGHUP instead of only re-opening the file, while
+a reload that cannot parse or support the fresh config still re-opens
+the live destination for log rotation.
+
+OSPF's route calculation now ignores self-originated AS-external and
+NSSA LSAs (RFC 2328 §16.4 (2), RFC 3101 §2.5), an OSPFv3 DR demotion
+rebuilds the exchange driver with the session's version and
+RxmtInterval, and SRv6 Locator LSA bodies skip unknown top-level TLVs
+and drop an invalid locator TLV wholesale (RFC 9513 §7). Plain IPv4
+BGP egress strips stale MP_REACH/MP_UNREACH attributes (RFC 4760
+§3/§4), the MP_REACH empty-NLRI boundary checks the reserved octet,
+Babel FFI decode of an incomplete frame returns `LR_ERR_OTHER` with
+`"truncated"` (mapped to no frame by the Python and Go bindings), a
+malformed prefix-list `ge` / `le` fails closed, and a DSL block that
+takes no identity argument rejects one instead of silently dropping
+it.
+
 ### Fixed — a SIGHUP replays the router-global BGP posture
 (issue #101)
 
