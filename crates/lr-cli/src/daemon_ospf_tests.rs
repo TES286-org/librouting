@@ -1,4 +1,5 @@
 use super::*;
+use crate::daemon_config::DEFAULT_STUB_METRIC;
 use lr_ospf::origination::v2_packet_checksum_ok;
 
 #[test]
@@ -2164,4 +2165,39 @@ fn lsa_sequence_floor_compares_signed() {
         Some(0xffff_ffff)
     );
     assert_eq!(lsa_sequence_floor(None, None), None);
+}
+
+/// A fresh configuration that declares a stub area carries its kind
+/// into the plan: the apply pass anchors a new area with its
+/// configured kind (`with_ospf_area_type`), not Normal — the same
+/// `[[ospf.area]]` mapping startup applies, so a stub area added at
+/// reload never comes up advertising the E-bit.
+#[test]
+fn reload_plan_carries_fresh_area_kinds() {
+    let cfg = reload_cfg_two_interfaces();
+    let coord = super::OspfReloadCoord::new(&cfg);
+    let mut fresh = cfg.clone();
+    // A cost retune queues the plan; the fresh `[[ospf.area]]` table
+    // rides along regardless of the ops (an Add that introduces the
+    // area is the consumer, but the map is what the apply pass reads).
+    fresh.ospf_interfaces[0].cost = Some(50);
+    fresh.ospf_areas = vec![OspfAreaSpec {
+        id: Some(1),
+        kind: Some("stub".into()),
+        ..Default::default()
+    }];
+    let lines = super::plan_ospf_reload(&fresh, &coord).expect("valid fresh config");
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("area type changes require a restart")),
+        "the area-table change is reported as restart required: {lines:?}"
+    );
+    let plans = coord.take_plans();
+    assert_eq!(plans.len(), 1, "one plan queued");
+    assert_eq!(
+        plans[0].area_kinds.get(&1),
+        Some(&lr_router::OspfAreaType::stub(DEFAULT_STUB_METRIC)),
+        "the plan carries area 1's stub kind"
+    );
 }

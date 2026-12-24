@@ -75,8 +75,11 @@
 //! entirely unchanged. The apply-phase steps are infallible by
 //! construction for a finalized BGP config; the one OS-level
 //! exception, a BFD socket bind for a newly enabled `bfd = true`
-//! peer, keeps that peer untouched and reports it instead of
-//! silently running without fast-fail.
+//! peer, leaves that peer's fresh sessions unbuilt and reports it —
+//! the peer is DOWN with the reason in the report, never silently
+//! running without fast-fail (its pre-reload sessions were already
+//! closed by the restart the `bfd` flip classified it into; retry
+//! after fixing the configuration).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::TcpListener as StdTcpListener;

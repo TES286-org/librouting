@@ -61,7 +61,8 @@ use lr_ospf::external::{
     originate_summary_asbr_lsa, ExternalDestination, ExternalMetricType,
 };
 use lr_ospf::lsa::v3::{
-    originate_v3_as_external_lsa, originate_v3_inter_area_router_lsa, V3ExternalDestination,
+    originate_v3_as_external_lsa, originate_v3_inter_area_router_lsa, originate_v3_nssa_lsa,
+    V3ExternalDestination,
 };
 use lr_ospf::lsa::{prefix_len_to_mask, Lsa, LsaTypeV2};
 use lr_ospf::lsdb::Lsdb;
@@ -6145,6 +6146,7 @@ impl RouterInstance for DefaultRouter {
                     cfg.ospf_interface_ip,
                     cfg.ospf_neighbor_ip,
                     cfg.ospf_rxmt_interval_ms,
+                    cfg.ospf_area_type,
                 );
                 self.sessions.insert(
                     h.0,
@@ -7752,7 +7754,12 @@ impl DefaultRouter {
             let mut flushes = Vec::new();
             if let Some(area) = self.ospf_areas.get(&area_id) {
                 for (key, entry) in area.lsdb.iter() {
-                    if key.ls_type == lr_ospf::lsa::v3::LS_TYPE_AS_EXTERNAL
+                    // Both self-originated forms flush: the AS-scoped
+                    // type-5 (0x4005) of a regular area and the
+                    // area-scoped type-7 (0x2007) an NSSA carried —
+                    // they share the per-prefix Link State ID.
+                    if (key.ls_type == lr_ospf::lsa::v3::LS_TYPE_AS_EXTERNAL
+                        || key.ls_type == lr_ospf::lsa::v3::LS_TYPE_NSSA)
                         && key.advertising_router == router_id
                         && key.link_state_id == ls_id
                     {
@@ -7840,7 +7847,67 @@ impl DefaultRouter {
         };
         let mut changed = false;
         let mut floods: Vec<(u32, Vec<Lsa>)> = Vec::new();
+        // RFC 3101 §2.4 (the v2 twin's rule, on the v3 wire): a border
+        // router that also sources the type-5 into its regular areas
+        // clears the type-7's P-bit, so no other border router
+        // translates a duplicate type-5.
+        let sources_type5_too = self.ospf_is_abr_for(Protocol::Ospfv3)
+            && self
+                .ospf_areas
+                .values()
+                .any(|a| a.protocol == Protocol::Ospfv3 && !a.kind.is_stubby());
         for area_id in v3_areas {
+            let kind = self
+                .ospf_areas
+                .get(&area_id)
+                .map(|a| a.kind)
+                .unwrap_or(OspfAreaType::Normal);
+            // NSSA: an area-scoped type-7 (RFC 3101 §2.4 on the v3
+            // wire — the 0x2007 body is byte-identical to the type-5's
+            // except the P-bit, which rides the prefix-options byte,
+            // RFC 5340 §A.4.1.1). A P-bit needs a forwarding address
+            // (§2.3); without one the type-7 still originates, P-bit
+            // clear — the v2 path's posture.
+            if kind.is_nssa() {
+                let p_bit = !sources_type5_too && dest.forwarding_addr.is_some();
+                let prev = self.ospf_areas.get(&area_id).and_then(|area| {
+                    area.lsdb
+                        .iter()
+                        .find(|(key, _)| {
+                            key.ls_type == lr_ospf::lsa::v3::LS_TYPE_NSSA
+                                && key.advertising_router == router_id
+                                && key.link_state_id == ls_id
+                        })
+                        .map(|(_, entry)| entry.lsa.clone())
+                });
+                let unchanged = prev.as_ref().is_some_and(|lsa| {
+                    lr_ospf::lsa::v3::V3AsExternalBody::decode(&lsa.body).is_some_and(|b| {
+                        (b.prefix.options & lr_ospf::lsa::v3::PREFIX_OPT_P != 0) == p_bit
+                            && b.e_bit == dest.type2
+                            && b.metric == dest.metric
+                            && b.prefix.prefix_len == dest.prefix.prefix_len
+                            && b.forwarding_addr == dest.forwarding_addr
+                            && b.route_tag == dest.route_tag
+                    })
+                });
+                if unchanged {
+                    continue;
+                }
+                let prev_seq = prev.as_ref().map(|lsa| lsa.header.ls_sequence_number);
+                if let Some(lsa) = originate_v3_nssa_lsa(router_id, ls_id, &dest, p_bit, prev_seq) {
+                    if let Some(area) = self.ospf_areas.get_mut(&area_id) {
+                        if area.lsdb.install(lsa.clone(), self.now_ms).changed() {
+                            floods.push((area_id, vec![lsa]));
+                            changed = true;
+                        }
+                    }
+                }
+                continue;
+            }
+            // Stub areas carry no externals at all (RFC 2328 §3.6).
+            if kind.is_stub() {
+                continue;
+            }
             let prev = self.ospf_areas.get(&area_id).and_then(|area| {
                 area.lsdb
                     .iter()
@@ -8958,23 +9025,27 @@ impl DefaultRouter {
                 );
                 // BIRD's INM_ADJOK demotion resets the exchange lists so
                 // a later re-adjacency starts a fresh DBD negotiation.
-                // Rebuild with the session's protocol version and
-                // RxmtInterval: a v2-constructed driver on a v3 session
-                // would page with the wrong overhead, and dropping the
-                // interval would silently restore the default.
+                // Rebuild with the session's protocol version,
+                // RxmtInterval and Options: a v2-constructed driver on a
+                // v3 session would page with the wrong overhead, and
+                // dropping either knob would silently restore the
+                // default (the interval, or the area-derived DD
+                // E-bit).
                 let version = if runtime.protocol == Protocol::Ospfv3 {
                     lr_ospf::packet::OspfVersion::V3
                 } else {
                     lr_ospf::packet::OspfVersion::V2
                 };
                 let rxmt_interval_ms = runtime.exchange.rxmt_interval_ms();
+                let options = runtime.exchange.options();
                 runtime.exchange = lr_ospf::exchange::DbExchange::with_version(
                     runtime.router_id,
                     runtime.area_id,
                     runtime.iface_mtu,
                     version,
                 )
-                .with_rxmt_interval(rxmt_interval_ms);
+                .with_rxmt_interval(rxmt_interval_ms)
+                .with_options(options);
             }
             // Entering ExStart emits the initial DBD (§10.3), exactly
             // like the Hello path.
@@ -9027,6 +9098,11 @@ impl DefaultRouter {
     ///   eligibility on this bit; without it a type-5 LSA sits in
     ///   every neighbour's LSDB but computes to nothing (BIRD and FRR
     ///   behaviour, caught live by `tests/interop/redistribute_bird.sh`).
+    ///   A stub area never carries the bit: it refuses type-5 flooding
+    ///   (RFC 2328 §3.6), so an ASBR claim there is the phantom-ASBR
+    ///   shape — FRR clears `ROUTER_LSA_EXTERNAL` for stub areas the
+    ///   same way (`ospf_lsa.c`). An NSSA keeps it (RFC 3101 §2.5: an
+    ///   NSSA ASBR announces itself with the E-bit).
     /// * `B` (ABR) — the router is attached to more than one area
     ///   (§12.4.1 / BIRD `oa_arearange` posture).
     /// * `V` — the router is an endpoint of a virtual link whose
@@ -9041,9 +9117,13 @@ impl DefaultRouter {
             .values()
             .filter(|a| a.protocol == Protocol::Ospfv2)
             .count();
+        // RFC 2328 §3.6: a stub area carries no AS-external routing,
+        // so the Router-LSA E-bit it carries is clear even while the
+        // router redistributes into other attached areas.
+        let stub = self.ospf_areas.get(&area).is_some_and(|a| a.kind.is_stub());
         lr_ospf::origination::RouterLsaFlags {
             virtual_link: self.ospf_vlinks.keys().any(|&(ta, _)| ta == area),
-            asbr: !self.ospf_externals.is_empty(),
+            asbr: !self.ospf_externals.is_empty() && !stub,
             border: v2_areas > 1,
         }
     }
@@ -9200,6 +9280,9 @@ impl DefaultRouter {
                         None,
                         None,
                         lr_ospf::exchange::RXMT_INTERVAL_MS,
+                        // Virtual links ride the backbone (RFC 2328
+                        // §15) — never a stub area.
+                        OspfAreaType::Normal,
                     );
                     self.sessions.insert(
                         handle.0,

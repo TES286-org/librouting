@@ -101,7 +101,8 @@ files of the `lr-cli` binary crate, which is not a library.
 | Self-LSA origination: Router-LSA, Network-LSA, refresh | yes | `lr-ospf::origination` |
 | ABR summary-LSAs and ASBR summaries (§12.4.3, §16.2) | yes | `lr-ospf::abr` |
 | AS-external routes and type-5 calculation (§16.4) | yes | `lr-ospf::external` |
-| Stub, totally-stubby and NSSA areas with type-7 translation | yes | `lr-ospf::nssa` |
+| Stub, totally-stubby and NSSA areas — both the v2 and v3 daemons apply the configured type (Hello/DD E/N bits, LSA admission, ABR defaults, type-7 origination) | yes | `lr-ospf::nssa` (route computation), `lr-router::instance::ospf_ops` (defaults), `daemon_ospf.rs` / `daemon_ospf3.rs` (wiring) |
+| NSSA type-7 → type-5 translation (RFC 3101 §3.2) — v2; v3 NSSAs receive and compute type-7s but originate no translations | partial | `lr-router::instance::ospf_ops::ospf_translate_nssa` |
 | Graceful restart, helper and restarting roles (RFC 3623) | yes | `lr-ospf::gr` |
 | Grace-LSA codec, v2 opaque and v3 link-scoped | yes | `lr-ospf::lsa::grace` |
 | HMAC-SHA authentication (RFC 5709) | yes | `lr-ospf::auth::crypto`; the anti-replay record is per sending neighbour (RFC 2328 §D.5.3, `CryptoAuth::verify_from`) and the v3 record is per neighbour and packet type (RFC 7166 §4.6) |

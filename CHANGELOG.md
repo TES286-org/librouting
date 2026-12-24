@@ -17,6 +17,36 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — OSPF area types reach the OSPFv3 plane (issue #101)
+
+A `[[ospf.area]]` table with `type = "stub"` or `type = "nssa"` loaded
+under `ospf_version = "v3"` was accepted and then silently ignored:
+the v3 daemon never applied the area's type, so the area ran as regular
+— the E-bit set in Hellos and Database Description packets, type-5
+LSAs admitted, no NSSA treatment — while an in-code comment claimed a
+finalizer rejects such configs and the reload coordinator reported the
+change as restart-required (a restart did not apply it either). The v3
+daemon now runs the v2 twin's area-type pass at startup, a reload that
+anchors a new area constructs it with its configured kind, the v3
+Hello Options word follows the area type (E clear for stub and NSSA, N
+set for NSSA — RFC 2328 §10.5 on the v3 Options word, RFC 3101 §2.1),
+a received Hello whose E/N bits disagree with the area is dropped, and
+the v3 Router-LSA E-bit clears for stub areas.
+
+The DD Options word and the Router-LSA E-bit now follow the area type
+on both planes: `DbExchange` gained `with_options` so a stub area's
+Database Description packets carry the E-bit-clear form (RFC 2328
+§10.8), the AdjOK demotion rebuild preserves the live options, and
+`ospf_router_lsa_flags` clears the ASBR E-bit for stub areas (FRR
+clears `ROUTER_LSA_EXTERNAL` the same way; NSSA areas keep it,
+RFC 3101 §2.5). Redistributed v6 externals follow the v3 area type —
+a type-5 in regular areas, an area-scoped type-7 with the §2.4 P-bit
+rule in NSSAs, nothing in stub areas — and v3 NSSAs and totally-NSSA
+areas receive the border-router default (type-7 and type-3 forms
+respectively, RFC 3101 §2.5 step (3) / §2.7). The area admission gate
+covers the legacy v3 type-7 (0x2007): a type-7 can no longer enter a
+regular area's LSDB.
+
 ### Fixed — reload honesty, logging replay and protocol edge cases
 (issue #101)
 

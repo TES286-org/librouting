@@ -110,11 +110,12 @@ pub(super) struct OspfAreaState {
 /// LSAs; `no_summary` areas refuse every type-3 summary except the
 /// default; type-7 LSAs only exist inside NSSAs. The OSPFv3 shapes of
 /// the same classes (0x4005 AS-external, 0x2004 inter-area-router,
-/// 0x2003 inter-area-prefix — RFC 5340 §A.4.5/§A.4.6/§A.4.7) are
-/// filtered identically, and so are their RFC 8362 Extended forms
-/// (0xC025 E-AS-external, 0xA024 E-inter-area-router, 0xA023
-/// E-inter-area-prefix, 0xA027 E-Type-7); v2 and v3 types are
-/// distinct 16-bit values so one match covers both.
+/// 0x2003 inter-area-prefix, 0x2007 NSSA-external — RFC 5340
+/// §A.4.5/§A.4.6/§A.4.7) are filtered identically, and so are their
+/// RFC 8362 Extended forms (0xC025 E-AS-external, 0xA024
+/// E-inter-area-router, 0xA023 E-inter-area-prefix, 0xA027 E-Type-7);
+/// v2 and v3 types are distinct 16-bit values so one match covers
+/// both.
 pub(super) fn ospf_area_accepts(kind: &OspfAreaType, lsa: &Lsa) -> bool {
     match lsa.header.ls_type {
         t if t == LsaTypeV2::AsExternalLsa as u16
@@ -126,7 +127,10 @@ pub(super) fn ospf_area_accepts(kind: &OspfAreaType, lsa: &Lsa) -> bool {
         {
             !kind.is_stubby()
         }
-        t if t == LsaTypeV2::NssaExternalLsa as u16 || t == lr_ospf::lsa::LS_TYPE_E_TYPE_7 => {
+        t if t == LsaTypeV2::NssaExternalLsa as u16
+            || t == lr_ospf::lsa::v3::LS_TYPE_NSSA
+            || t == lr_ospf::lsa::LS_TYPE_E_TYPE_7 =>
+        {
             kind.is_nssa()
         }
         t if t == LsaTypeV2::SummaryIpLsa as u16
@@ -152,6 +156,31 @@ pub(super) fn ospf_area_accepts(kind: &OspfAreaType, lsa: &Lsa) -> bool {
             }
         }
         _ => true,
+    }
+}
+
+/// The Options word the DD packets of a session in an area of type
+/// `kind` advertise (RFC 2328 §10.8: the E-bit is set if and only if
+/// the attached area is not a stub area; RFC 3101 §3.2 keeps the
+/// N-bit Hello-only, so an NSSA's DDs differ from a stub area's DDs
+/// in nothing). v2 keeps the Opaque-LSA O-bit the Grace-LSA
+/// machinery rides (RFC 5250); v3 keeps the V6 and R bits every
+/// speaker sets (RFC 5340 §A.2).
+pub(super) fn ospf_area_dd_options(v3: bool, kind: &OspfAreaType) -> u32 {
+    if v3 {
+        let base = lr_ospf::lsa::OSPF_V3_OPT_V6 | lr_ospf::lsa::OSPF_V3_OPT_R;
+        if kind.is_stubby() {
+            base
+        } else {
+            base | lr_ospf::lsa::OSPF_V3_OPT_E
+        }
+    } else {
+        let base = u32::from(lr_ospf::lsa::grace::OPTIONS_O_BIT);
+        if kind.is_stubby() {
+            base
+        } else {
+            base | 0x02
+        }
     }
 }
 
@@ -628,6 +657,7 @@ impl OspfRuntime {
         our_ip: Option<u32>,
         neighbor_ip: Option<u32>,
         rxmt_interval_ms: u64,
+        area_type: OspfAreaType,
     ) -> Self {
         Self {
             router_id,
@@ -660,7 +690,13 @@ impl OspfRuntime {
                     lr_ospf::packet::OspfVersion::V2
                 },
             )
-            .with_rxmt_interval(rxmt_interval_ms),
+            .with_rxmt_interval(rxmt_interval_ms)
+            // RFC 2328 §10.8: the DD E-bit is set if and only if the
+            // attached area is not a stub area — stub and NSSA areas
+            // alike refuse type-5 flooding, so both clear it. The
+            // N-bit never rides a DD packet (RFC 3101 §3.2 reserves
+            // it for Hellos).
+            .with_options(ospf_area_dd_options(v3, &area_type)),
             iface_mtu,
             network_type,
             our_ip: our_ip.unwrap_or(0),

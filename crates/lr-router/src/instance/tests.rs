@@ -8227,6 +8227,322 @@ fn ospfv3_dr_demotion_rebuilds_exchange_with_version_and_rxmt_interval() {
     }
 }
 
+/// RFC 2328 §10.8: the DD Options word follows the area's
+/// ExternalRoutingCapability — the E-bit rides a DD if and only if the
+/// area is not a stub area. Stub and NSSA areas clear it alike (both
+/// refuse type-5 flooding); the N-bit stays Hello-only (RFC 3101
+/// §3.2), so an NSSA's DD options equal a stub's. v2 keeps the
+/// Opaque O-bit the Grace-LSA machinery needs; v3 keeps V6|R.
+#[test]
+fn ospf_area_dd_options_follow_area_type() {
+    use lr_ospf::lsa::grace::OPTIONS_O_BIT;
+    use lr_ospf::lsa::{OSPF_V3_OPT_E, OSPF_V3_OPT_R, OSPF_V3_OPT_V6};
+
+    let o = u32::from(OPTIONS_O_BIT);
+    // v2: normal keeps E|O, stub and NSSA keep O only.
+    assert_eq!(
+        super::ospf::ospf_area_dd_options(false, &OspfAreaType::Normal),
+        0x02 | o
+    );
+    assert_eq!(
+        super::ospf::ospf_area_dd_options(false, &OspfAreaType::stub(10)),
+        o
+    );
+    assert_eq!(
+        super::ospf::ospf_area_dd_options(false, &OspfAreaType::stub_no_summary(10)),
+        o
+    );
+    assert_eq!(
+        super::ospf::ospf_area_dd_options(false, &OspfAreaType::nssa(10)),
+        o
+    );
+    assert_eq!(
+        super::ospf::ospf_area_dd_options(false, &OspfAreaType::nssa_no_summary(10)),
+        o
+    );
+    // v3: normal keeps V6|E|R, stub and NSSA keep V6|R.
+    let v6r = OSPF_V3_OPT_V6 | OSPF_V3_OPT_R;
+    assert_eq!(
+        super::ospf::ospf_area_dd_options(true, &OspfAreaType::Normal),
+        v6r | OSPF_V3_OPT_E
+    );
+    assert_eq!(
+        super::ospf::ospf_area_dd_options(true, &OspfAreaType::stub(10)),
+        v6r
+    );
+    assert_eq!(
+        super::ospf::ospf_area_dd_options(true, &OspfAreaType::nssa(10)),
+        v6r,
+        "an NSSA's DD options differ from a stub's in nothing — the N-bit never rides a DD"
+    );
+}
+
+/// The area-derived DD options reach the wire: a session constructed
+/// for a stub area emits its initial Database Description with the
+/// E-bit clear (RFC 2328 §10.8), while the default (normal) session
+/// keeps the E-bit set. Both packets are decoded from the session's
+/// drained output, the same bytes a peer would receive.
+#[test]
+fn ospf_stub_area_session_initial_dd_clears_e_bit() {
+    let our_rid: u32 = 0x0A000001;
+    let peer_rid: u32 = 0x0A000002;
+
+    // Normal-area session (area 0, the default): the initial DD
+    // carries E|O.
+    let mut r = DefaultRouter::new();
+    let h = r
+        .add_session(SessionConfig::ospfv2(RouterId::from_u32(our_rid), 0))
+        .unwrap();
+    r.feed_input(h, &ospf_hello_bytes(peer_rid, 0, vec![our_rid]))
+        .unwrap();
+    r.feed_input(h, &ospf_hello_bytes(peer_rid, 0, vec![our_rid]))
+        .unwrap();
+    let out = r.drain_output(h);
+    let mut codec = lr_ospf::codec::OspfCodec::v2();
+    let mut reader = lr_core::buf::ReadBuf::new(&out);
+    let pkt = codec
+        .decode(&mut reader)
+        .expect("decode initial DBD")
+        .expect("a complete DBD packet");
+    match pkt.body {
+        OspfBody::DbDesc(d) => assert_eq!(
+            d.options,
+            0x02 | u32::from(lr_ospf::lsa::grace::OPTIONS_O_BIT),
+            "a normal area's DD keeps the E-bit"
+        ),
+        other => panic!("expected a DBD, got {other:?}"),
+    }
+
+    // Stub-area session (area 1): the initial DD clears the E-bit.
+    let mut r = DefaultRouter::new();
+    let h = r
+        .add_session(
+            SessionConfig::ospfv2(RouterId::from_u32(our_rid), 1)
+                .with_ospf_area_type(OspfAreaType::stub(10)),
+        )
+        .unwrap();
+    r.feed_input(h, &ospf_hello_bytes(peer_rid, 1, vec![our_rid]))
+        .unwrap();
+    r.feed_input(h, &ospf_hello_bytes(peer_rid, 1, vec![our_rid]))
+        .unwrap();
+    let out = r.drain_output(h);
+    let mut codec = lr_ospf::codec::OspfCodec::v2();
+    let mut reader = lr_core::buf::ReadBuf::new(&out);
+    let pkt = codec
+        .decode(&mut reader)
+        .expect("decode initial DBD")
+        .expect("a complete DBD packet");
+    match pkt.body {
+        OspfBody::DbDesc(d) => assert_eq!(
+            d.options,
+            u32::from(lr_ospf::lsa::grace::OPTIONS_O_BIT),
+            "a stub area's DD clears the E-bit (RFC 2328 §10.8)"
+        ),
+        other => panic!("expected a DBD, got {other:?}"),
+    }
+}
+
+/// RFC 2328 §3.6 (with FRR `ospf_lsa.c` clearing
+/// `ROUTER_LSA_EXTERNAL` there): a router redistributing externals
+/// claims the ASBR E-bit in the Router-LSAs of its regular and NSSA
+/// areas (RFC 3101 §2.5 — an NSSA ASBR announces itself with the
+/// E-bit), but never in a stub area's Router-LSA: the stub area
+/// carries no AS-external routing, so the claim would be a phantom
+/// ASBR peers cannot act on.
+#[test]
+fn ospf_router_lsa_flags_stub_area_clears_asbr_bit() {
+    use lr_ospf::external::ExternalDestination;
+    let mut r = DefaultRouter::new();
+    let rid = RouterId::from_u32(0x01010101);
+    let normal = r.add_session(SessionConfig::ospfv2(rid, 0)).unwrap();
+    let _stub = r
+        .add_session(SessionConfig::ospfv2(rid, 1).with_ospf_area_type(OspfAreaType::stub(10)))
+        .unwrap();
+    let _nssa = r
+        .add_session(SessionConfig::ospfv2(rid, 2).with_ospf_area_type(OspfAreaType::nssa(10)))
+        .unwrap();
+    let _ = normal; // anchors for areas 0, 1 and 2
+
+    // Before any redistribution: no area carries the E-bit.
+    assert!(!r.ospf_router_lsa_flags(0).asbr);
+    assert!(!r.ospf_router_lsa_flags(1).asbr);
+    assert!(!r.ospf_router_lsa_flags(2).asbr);
+
+    // Redistribute one external: the regular and NSSA areas carry the
+    // E-bit, the stub area never does.
+    assert!(r.ospf_redistribute(ExternalDestination {
+        prefix: "203.0.113.0/24".parse().unwrap(),
+        metric: 20,
+        metric_type: lr_ospf::external::ExternalMetricType::Type2,
+        forwarding_addr: 0,
+        route_tag: 0,
+        p_bit: false,
+    }));
+    assert!(
+        r.ospf_router_lsa_flags(0).asbr,
+        "regular area sees the ASBR"
+    );
+    assert!(
+        !r.ospf_router_lsa_flags(1).asbr,
+        "stub area never sees the ASBR"
+    );
+    assert!(
+        r.ospf_router_lsa_flags(2).asbr,
+        "NSSA sees its ASBR (RFC 3101 §2.5)"
+    );
+}
+
+/// RFC 3101 §2.4 on the v3 wire: a redistributed v6 external lands as
+/// an area-scoped type-7 (0x2007) in an NSSA area, nothing at all in
+/// a stub area, and the type-5 (0x4005) in a regular area — the v2
+/// path's per-area shapes. A border router that also sources the
+/// type-5 into a regular area clears the type-7's P-bit (no duplicate
+/// translation), and a P-bit needs a forwarding address (§2.3).
+#[test]
+fn ospfv3_redistribute_into_nssa_and_stub_areas() {
+    use lr_ospf::lsa::v3::{V3AsExternalBody, V3ExternalDestination};
+    use lr_ospf::lsa::v3::{LS_TYPE_AS_EXTERNAL, LS_TYPE_NSSA, PREFIX_OPT_P};
+
+    let rid = 0x0a00_0001u32;
+    let mut r = DefaultRouter::new();
+    let r1 = RouterId::from_u32(rid);
+    let _ = r
+        .add_session(SessionConfig::ospfv3(r1, 0).with_ospf_mtu(1500))
+        .unwrap();
+    let _ = r
+        .add_session(SessionConfig::ospfv3(r1, 1).with_ospf_area_type(OspfAreaType::nssa(10)))
+        .unwrap();
+    let _ = r
+        .add_session(SessionConfig::ospfv3(r1, 2).with_ospf_area_type(OspfAreaType::stub(10)))
+        .unwrap();
+
+    let p = Prefix::new_v6(
+        [
+            0x20, 0x01, 0x0d, 0xb8, 0xbe, 0xef, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ],
+        48,
+    );
+    // No forwarding address: the type-7 still originates, P-bit clear
+    // (§2.3 requires one for a set P-bit) — and this router is a v3
+    // border router with a regular area, so the P-bit would be forced
+    // clear regardless (§2.4).
+    assert!(r.ospf_redistribute_v3(V3ExternalDestination::new(p, 100, false)));
+
+    // Regular area: the type-5.
+    assert!(
+        r.ospf_area_lsa(0, LS_TYPE_AS_EXTERNAL, 1, rid).is_some(),
+        "the regular area carries the type-5"
+    );
+    // NSSA: the area-scoped type-7, P-bit clear, and no type-5 leak.
+    let lsa7 = r
+        .ospf_area_lsa(1, LS_TYPE_NSSA, 1, rid)
+        .expect("the NSSA carries the type-7");
+    let body = V3AsExternalBody::decode(&lsa7.body).unwrap();
+    assert_eq!(
+        body.prefix.options & PREFIX_OPT_P,
+        0,
+        "P-bit clear without a forwarding address (and as a border router)"
+    );
+    assert_eq!(body.metric, 100);
+    assert!(
+        r.ospf_area_lsa(1, LS_TYPE_AS_EXTERNAL, 1, rid).is_none(),
+        "no type-5 inside the NSSA"
+    );
+    // Stub area: nothing at all.
+    assert!(r.ospf_area_lsa(2, LS_TYPE_AS_EXTERNAL, 1, rid).is_none());
+    assert!(r.ospf_area_lsa(2, LS_TYPE_NSSA, 1, rid).is_none());
+
+    // Withdrawal flushes both forms (the type-5 and the type-7 share
+    // the per-prefix Link State ID).
+    assert!(r.ospf_unredistribute_v3(p));
+    assert!(r.ospf_area_lsa(0, LS_TYPE_AS_EXTERNAL, 1, rid).is_none());
+    assert!(r.ospf_area_lsa(1, LS_TYPE_NSSA, 1, rid).is_none());
+
+    // A single-area (non-border) router with a forwarding address
+    // originates the type-7 with the P-bit set, asking the area's
+    // border routers to translate it (§2.4).
+    let mut r = DefaultRouter::new();
+    let _ = r
+        .add_session(SessionConfig::ospfv3(r1, 1).with_ospf_area_type(OspfAreaType::nssa(10)))
+        .unwrap();
+    let mut dest = V3ExternalDestination::new(p, 100, false);
+    dest.forwarding_addr = Some([0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+    assert!(r.ospf_redistribute_v3(dest));
+    let lsa7 = r
+        .ospf_area_lsa(1, LS_TYPE_NSSA, 1, rid)
+        .expect("the NSSA carries the type-7");
+    let body = V3AsExternalBody::decode(&lsa7.body).unwrap();
+    assert_eq!(
+        body.prefix.options & PREFIX_OPT_P,
+        PREFIX_OPT_P,
+        "P-bit set with a forwarding address on a non-border router"
+    );
+}
+
+/// RFC 3101 §2.5 step (3) / §2.7 on the v3 wire: a v3 border router
+/// injects the default into an NSSA that still imports summaries as a
+/// type-7 LSA (`::/0`, P-bit clear, LS ID 0), and into a totally-NSSA
+/// (`no_summary`) as an inter-area-prefix summary default (0x2003) —
+/// the same shapes the v2 plane originates.
+#[test]
+fn ospfv3_nssa_and_totally_nssa_defaults() {
+    use lr_ospf::lsa::decode_v3_inter_area_prefix_body;
+    use lr_ospf::lsa::v3::{
+        V3AsExternalBody, V3ExternalDestination, LS_TYPE_INTER_PREFIX, LS_TYPE_NSSA,
+    };
+
+    let rid = 0x0a00_0001u32;
+    let mut r = DefaultRouter::new();
+    let r1 = RouterId::from_u32(rid);
+    let _ = r
+        .add_session(SessionConfig::ospfv3(r1, 0).with_ospf_mtu(1500))
+        .unwrap();
+    let _ = r
+        .add_session(SessionConfig::ospfv3(r1, 1).with_ospf_area_type(OspfAreaType::nssa(10)))
+        .unwrap();
+    let _ = r
+        .add_session(
+            SessionConfig::ospfv3(r1, 2).with_ospf_area_type(OspfAreaType::nssa_no_summary(10)),
+        )
+        .unwrap();
+
+    // Trigger the ABR pass (any LSDB change re-runs summary
+    // origination and the NSSA defaults).
+    let p = Prefix::new_v6(
+        [
+            0x20, 0x01, 0x0d, 0xb8, 0xbe, 0xef, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ],
+        48,
+    );
+    assert!(r.ospf_redistribute_v3(V3ExternalDestination::new(p, 100, false)));
+
+    // The NSSA (summaries imported): the type-7 default, LS ID 0,
+    // metric 10, P-bit clear.
+    let lsa = r
+        .ospf_area_lsa(1, LS_TYPE_NSSA, 0, rid)
+        .expect("the NSSA carries the border-router type-7 default");
+    let body = V3AsExternalBody::decode(&lsa.body).unwrap();
+    assert_eq!(body.prefix.prefix_len, 0, "the type-7 default is ::/0");
+    assert_eq!(body.metric, 10);
+    assert_eq!(body.prefix.options & lr_ospf::lsa::v3::PREFIX_OPT_P, 0);
+
+    // The totally-NSSA: an inter-area-prefix summary default instead
+    // (LS IDs are per-area allocations, so find the /0 by body).
+    let area2 = r.ospf_areas.get(&2).expect("area 2 attached");
+    let default_2003 = area2
+        .lsdb
+        .iter()
+        .find(|(key, _)| key.ls_type == LS_TYPE_INTER_PREFIX && key.advertising_router == rid)
+        .and_then(|(_, e)| decode_v3_inter_area_prefix_body(&e.lsa.body))
+        .filter(|b| b.prefix_len == 0);
+    assert!(
+        default_2003.is_some(),
+        "the totally-NSSA carries the inter-area-prefix default"
+    );
+    // And no type-7 default there (§2.7 — the type-3 form covers it).
+    assert!(r.ospf_area_lsa(2, LS_TYPE_NSSA, 0, rid).is_none());
+}
+
 /// A stray LS-Ack (one referencing an LSA we never flooded) is accepted
 /// silently per §13.7 step 5 — no panic, no protocol violation, but a
 /// `Log` action is emitted so the operator can correlate it.

@@ -333,6 +333,28 @@ pub(crate) struct OspfAreaSpec {
     pub stub_metric: Option<u32>,
 }
 
+/// Default metric of the summary-default injected into stub/NSSA areas
+/// when `stub_metric` is not configured (matches the interface cost
+/// baseline FRR documents for `area default-cost`).
+pub(crate) const DEFAULT_STUB_METRIC: u32 = 10;
+
+/// Map one `[[ospf.area]]` table onto the router's area-type enum.
+/// `None` for a normal area (or a missing ID) — the router's default
+/// is normal, so those need no `ospf_set_area_type` call. Shared by
+/// the OSPFv2 and OSPFv3 daemons: both speak the same area policy,
+/// one config table.
+pub(crate) fn area_kind(spec: &OspfAreaSpec) -> Option<lr_router::OspfAreaType> {
+    use lr_router::OspfAreaType;
+    let metric = spec.stub_metric.unwrap_or(DEFAULT_STUB_METRIC);
+    match (spec.kind.as_deref(), spec.no_summary.unwrap_or(false)) {
+        (Some("stub"), false) => Some(OspfAreaType::stub(metric)),
+        (Some("stub"), true) => Some(OspfAreaType::stub_no_summary(metric)),
+        (Some("nssa"), false) => Some(OspfAreaType::nssa(metric)),
+        (Some("nssa"), true) => Some(OspfAreaType::nssa_no_summary(metric)),
+        _ => None,
+    }
+}
+
 /// One `[[ospf.prefix_sid]]` table (RFC 8665 §5): a locally originated
 /// prefix advertised with a Segment Routing Prefix-SID.
 #[derive(Debug, Clone, Default, PartialEq)]
