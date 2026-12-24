@@ -17,6 +17,31 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — GTSM filters both directions of an actively initiated session
+
+The GTSM connector set the outbound TTL on the socket it dialed with,
+but never the receive-side min-TTL filter — every inbound segment of an
+actively initiated session (the SYN-ACK and every BGP message after
+it) was accepted at any TTL, so RFC 5082 protected only the listening
+direction while a configured `gtsm` looked fully armed. The connector
+now arms `IP_MINTTL` / `IPV6_MINHOPCOUNT` on its own socket with the
+same `MAXTTL + 1 - hops` threshold the listener applies (FRR's
+`bgp_set_socket_ttl` arms its connect sockets the same way), and the
+TCP-MD5/AO connector path arms the filter on its raw fd too: a peer
+that answers at a kernel-default TTL fails the handshake instead of
+coming up unprotected. `connect_auth`'s trailing argument changed from
+`outbound_ttl: Option<u8>` to `gtsm: Option<&Gtsm>` (BREAKING CHANGE
+for embedders that combined session auth with GTSM). Kernels without
+`IP_MINTTL` fail closed on the connector exactly as they already did
+on the listener.
+
+A shared listener armed the first inbound peer's GTSM configuration
+and ignored the rest: a peer that configured `gtsm_hops` behind a
+listener whose first inbound peer had none got no filter and no log.
+Both startup and reload now refuse a heterogeneous inbound hop-count
+table before anything is armed — the same fail-closed rule the
+listener auth set already applies.
+
 ### Documentation — the best-path RFC 4271 §9.1.2.2 citations match
 the RFC's own lettering (issue #101)
 
