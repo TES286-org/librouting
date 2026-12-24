@@ -959,13 +959,28 @@ impl Srv6LocatorLsaBody {
     }
 
     /// Decode the body. `None` on a malformed TLV sequence.
+    /// Unrecognized top-level TLV types are skipped per the
+    /// RFC 3630 §2.3.1 TLV convention referenced by RFC 9513 §7; a
+    /// recognized Locator TLV with an unsupported Route Type or other
+    /// §7.1 ignore condition is dropped wholesale while the rest of
+    /// the body stays usable.
     pub fn decode(body: &[u8]) -> Option<Self> {
         let mut locators = Vec::new();
         let mut off = 0usize;
         while off + 4 <= body.len() {
-            let (tlv, used) = Srv6LocatorTlv::decode(body, off)?;
-            locators.push(tlv);
-            off = used;
+            let t = u16::from_be_bytes([body[off], body[off + 1]]);
+            let len = u16::from_be_bytes([body[off + 2], body[off + 3]]) as usize;
+            if off + 4 + len > body.len() {
+                return None;
+            }
+            if t == LOCATOR_TLV_SRV6_LOCATOR {
+                if let Some((tlv, used)) = Srv6LocatorTlv::decode(body, off) {
+                    locators.push(tlv);
+                    off = used;
+                    continue;
+                }
+            }
+            off += 4 + len.div_ceil(4) * 4;
         }
         Some(Self { locators })
     }
