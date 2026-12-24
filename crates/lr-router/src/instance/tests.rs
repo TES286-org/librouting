@@ -8355,12 +8355,12 @@ fn ospf_router_lsa_flags_stub_area_clears_asbr_bit() {
     let mut r = DefaultRouter::new();
     let rid = RouterId::from_u32(0x01010101);
     let normal = r.add_session(SessionConfig::ospfv2(rid, 0)).unwrap();
-    let _stub =
-        r.add_session(SessionConfig::ospfv2(rid, 1).with_ospf_area_type(OspfAreaType::stub(10)))
-            .unwrap();
-    let _nssa =
-        r.add_session(SessionConfig::ospfv2(rid, 2).with_ospf_area_type(OspfAreaType::nssa(10)))
-            .unwrap();
+    let _stub = r
+        .add_session(SessionConfig::ospfv2(rid, 1).with_ospf_area_type(OspfAreaType::stub(10)))
+        .unwrap();
+    let _nssa = r
+        .add_session(SessionConfig::ospfv2(rid, 2).with_ospf_area_type(OspfAreaType::nssa(10)))
+        .unwrap();
     let _ = normal; // anchors for areas 0, 1 and 2
 
     // Before any redistribution: no area carries the E-bit.
@@ -8378,9 +8378,18 @@ fn ospf_router_lsa_flags_stub_area_clears_asbr_bit() {
         route_tag: 0,
         p_bit: false,
     }));
-    assert!(r.ospf_router_lsa_flags(0).asbr, "regular area sees the ASBR");
-    assert!(!r.ospf_router_lsa_flags(1).asbr, "stub area never sees the ASBR");
-    assert!(r.ospf_router_lsa_flags(2).asbr, "NSSA sees its ASBR (RFC 3101 §2.5)");
+    assert!(
+        r.ospf_router_lsa_flags(0).asbr,
+        "regular area sees the ASBR"
+    );
+    assert!(
+        !r.ospf_router_lsa_flags(1).asbr,
+        "stub area never sees the ASBR"
+    );
+    assert!(
+        r.ospf_router_lsa_flags(2).asbr,
+        "NSSA sees its ASBR (RFC 3101 §2.5)"
+    );
 }
 
 /// RFC 3101 §2.4 on the v3 wire: a redistributed v6 external lands as
@@ -8401,18 +8410,16 @@ fn ospfv3_redistribute_into_nssa_and_stub_areas() {
         .add_session(SessionConfig::ospfv3(r1, 0).with_ospf_mtu(1500))
         .unwrap();
     let _ = r
-        .add_session(
-            SessionConfig::ospfv3(r1, 1).with_ospf_area_type(OspfAreaType::nssa(10)),
-        )
+        .add_session(SessionConfig::ospfv3(r1, 1).with_ospf_area_type(OspfAreaType::nssa(10)))
         .unwrap();
     let _ = r
-        .add_session(
-            SessionConfig::ospfv3(r1, 2).with_ospf_area_type(OspfAreaType::stub(10)),
-        )
+        .add_session(SessionConfig::ospfv3(r1, 2).with_ospf_area_type(OspfAreaType::stub(10)))
         .unwrap();
 
     let p = Prefix::new_v6(
-        [0x20, 0x01, 0x0d, 0xb8, 0xbe, 0xef, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        [
+            0x20, 0x01, 0x0d, 0xb8, 0xbe, 0xef, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ],
         48,
     );
     // No forwarding address: the type-7 still originates, P-bit clear
@@ -8456,9 +8463,7 @@ fn ospfv3_redistribute_into_nssa_and_stub_areas() {
     // border routers to translate it (§2.4).
     let mut r = DefaultRouter::new();
     let _ = r
-        .add_session(
-            SessionConfig::ospfv3(r1, 1).with_ospf_area_type(OspfAreaType::nssa(10)),
-        )
+        .add_session(SessionConfig::ospfv3(r1, 1).with_ospf_area_type(OspfAreaType::nssa(10)))
         .unwrap();
     let mut dest = V3ExternalDestination::new(p, 100, false);
     dest.forwarding_addr = Some([0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
@@ -8482,7 +8487,9 @@ fn ospfv3_redistribute_into_nssa_and_stub_areas() {
 #[test]
 fn ospfv3_nssa_and_totally_nssa_defaults() {
     use lr_ospf::lsa::decode_v3_inter_area_prefix_body;
-    use lr_ospf::lsa::v3::{V3AsExternalBody, V3ExternalDestination, LS_TYPE_INTER_PREFIX, LS_TYPE_NSSA};
+    use lr_ospf::lsa::v3::{
+        V3AsExternalBody, V3ExternalDestination, LS_TYPE_INTER_PREFIX, LS_TYPE_NSSA,
+    };
 
     let rid = 0x0a00_0001u32;
     let mut r = DefaultRouter::new();
@@ -8491,21 +8498,20 @@ fn ospfv3_nssa_and_totally_nssa_defaults() {
         .add_session(SessionConfig::ospfv3(r1, 0).with_ospf_mtu(1500))
         .unwrap();
     let _ = r
-        .add_session(
-            SessionConfig::ospfv3(r1, 1).with_ospf_area_type(OspfAreaType::nssa(10)),
-        )
+        .add_session(SessionConfig::ospfv3(r1, 1).with_ospf_area_type(OspfAreaType::nssa(10)))
         .unwrap();
     let _ = r
         .add_session(
-            SessionConfig::ospfv3(r1, 2)
-                .with_ospf_area_type(OspfAreaType::nssa_no_summary(10)),
+            SessionConfig::ospfv3(r1, 2).with_ospf_area_type(OspfAreaType::nssa_no_summary(10)),
         )
         .unwrap();
 
     // Trigger the ABR pass (any LSDB change re-runs summary
     // origination and the NSSA defaults).
     let p = Prefix::new_v6(
-        [0x20, 0x01, 0x0d, 0xb8, 0xbe, 0xef, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        [
+            0x20, 0x01, 0x0d, 0xb8, 0xbe, 0xef, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ],
         48,
     );
     assert!(r.ospf_redistribute_v3(V3ExternalDestination::new(p, 100, false)));
@@ -8526,9 +8532,7 @@ fn ospfv3_nssa_and_totally_nssa_defaults() {
     let default_2003 = area2
         .lsdb
         .iter()
-        .find(|(key, _)| {
-            key.ls_type == LS_TYPE_INTER_PREFIX && key.advertising_router == rid
-        })
+        .find(|(key, _)| key.ls_type == LS_TYPE_INTER_PREFIX && key.advertising_router == rid)
         .and_then(|(_, e)| decode_v3_inter_area_prefix_body(&e.lsa.body))
         .filter(|b| b.prefix_len == 0);
     assert!(

@@ -7894,9 +7894,7 @@ impl DefaultRouter {
                     continue;
                 }
                 let prev_seq = prev.as_ref().map(|lsa| lsa.header.ls_sequence_number);
-                if let Some(lsa) =
-                    originate_v3_nssa_lsa(router_id, ls_id, &dest, p_bit, prev_seq)
-                {
+                if let Some(lsa) = originate_v3_nssa_lsa(router_id, ls_id, &dest, p_bit, prev_seq) {
                     if let Some(area) = self.ospf_areas.get_mut(&area_id) {
                         if area.lsdb.install(lsa.clone(), self.now_ms).changed() {
                             floods.push((area_id, vec![lsa]));
@@ -9122,10 +9120,7 @@ impl DefaultRouter {
         // RFC 2328 §3.6: a stub area carries no AS-external routing,
         // so the Router-LSA E-bit it carries is clear even while the
         // router redistributes into other attached areas.
-        let stub = self
-            .ospf_areas
-            .get(&area)
-            .is_some_and(|a| a.kind.is_stub());
+        let stub = self.ospf_areas.get(&area).is_some_and(|a| a.kind.is_stub());
         lr_ospf::origination::RouterLsaFlags {
             virtual_link: self.ospf_vlinks.keys().any(|&(ta, _)| ta == area),
             asbr: !self.ospf_externals.is_empty() && !stub,

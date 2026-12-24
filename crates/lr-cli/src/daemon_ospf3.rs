@@ -2216,8 +2216,7 @@ impl Ospf3Daemon {
                 // startup applies, so a stub area added at reload
                 // never comes up carrying the E-bit.
                 let kind = plan.area_kinds.get(area).copied();
-                let mut session =
-                    SessionConfig::ospfv3(self.router_id, *area).with_ospf_mtu(mtu);
+                let mut session = SessionConfig::ospfv3(self.router_id, *area).with_ospf_mtu(mtu);
                 if let Some(kind) = kind {
                     session = session.with_ospf_area_type(kind);
                 }

@@ -1275,7 +1275,12 @@ fn v3_hello_gate_drops_area_type_mismatch() {
         stub_opts
     ));
     // NSSA interface, agreeing NSSA peer: accepted.
-    assert!(v3_hello_matches_interface(&hello(nssa_opts), 10, 40, nssa_opts));
+    assert!(v3_hello_matches_interface(
+        &hello(nssa_opts),
+        10,
+        40,
+        nssa_opts
+    ));
     // Bits outside E/N (V6/R here, AT/L on the wire) never gate.
     assert!(v3_hello_matches_interface(
         &hello(normal_opts | 0x0400),
