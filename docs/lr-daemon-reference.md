@@ -216,7 +216,12 @@ optional `no_summary`, optional `stub_metric`). The
 backbone area (0) is always implicit and always `normal`, so a config
 using only area 0 needs no `[[ospf.area]]` block — but interfaces that
 attach to a non-backbone area must reference an `id` declared by an
-`[[ospf.area]]` block.
+`[[ospf.area]]` block. Area types apply to both `version = "v2"` and
+`version = "v3"`: Hellos and Database Description packets carry the
+area-derived E/N option bits (RFC 2328 §10.5/§10.8, RFC 3101 §2.1), a
+received Hello whose bits disagree with the area is dropped, and a v3
+NSSA carries redistributed routes as type-7 LSAs with the §2.4 P-bit
+rule.
 
 ### OSPFv2 authentication (`[ospf.auth]`)
 
