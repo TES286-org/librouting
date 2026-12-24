@@ -3315,7 +3315,7 @@ mod tests {
             ..spec(None, Some("10.0.0.3"))
         };
         b.gtsm_hops = Some(3);
-        let fresh = DaemonConfig {
+        let mut fresh = DaemonConfig {
             listen_addrs: vec!["0.0.0.0:179".into()],
             explicit_peers: true,
             peers: vec![a, b],
@@ -3329,14 +3329,12 @@ mod tests {
 
         // The homogeneous set still arms — and equals what startup's
         // arming derives from the same table.
-        let mut fresh = fresh;
         fresh.peers[1].gtsm_hops = Some(1);
         assert_eq!(listener_gtsm_of(&fresh).unwrap(), Gtsm::single_hop());
 
         // GTSM configured on one inbound peer and absent on another is
         // the same heterogeneity (a disabled filter is not "no
         // opinion" — it is the filter value the listener would arm).
-        let mut fresh = fresh;
         fresh.peers[1].gtsm_hops = None;
         let err = listener_gtsm_of(&fresh).expect_err("armed vs absent is a heterogeneity");
         assert!(
