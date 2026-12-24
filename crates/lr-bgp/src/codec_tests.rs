@@ -1111,8 +1111,9 @@ fn extended_message_encoder_allocates_for_the_negotiated_ceiling() {
 /// strips all eleven of them (see `encode_update`). The decoder must not
 /// map them back into the private `AttrType::Lr*` variants either: a
 /// peer that sends a forged 246 (LrIgpMetric) or 243 (LrPeerHealthStale)
-/// UPDATE must not be able to steer the RFC 4271 §9.1.2.2 step (g)/(h)
-/// tiebreaks or the policy DSL's private fields. The value decodes as
+/// UPDATE must not be able to steer the best-path tiebreaks (the
+/// §9.1.2.2 (e) IGP metric and the peer-source step 8) or the policy
+/// DSL's private fields. The value decodes as
 /// the unrecognized `Other(code)` form, which the router never
 /// interprets and merely forwards like any other unknown
 /// optional-transitive attribute.

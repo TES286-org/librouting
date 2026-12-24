@@ -403,7 +403,7 @@ def test_best_path_select_returns_the_callers_route():
         # The contract (include/lr_ffi.h): the return is a pointer
         # into `routes`, NOT a fresh allocation.
         assert best._ptr in (r1._ptr, r2._ptr)
-        # RFC 4271 §9.1.2.2 step (c)(1): LOCAL_PREF 200 beats 100.
+        # RFC 4271 §9.1.1: LOCAL_PREF 200 beats 100.
         assert best._ptr == r1._ptr
         assert best.local_pref() == 200
     finally:

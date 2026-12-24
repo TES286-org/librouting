@@ -122,7 +122,8 @@ pub trait RouterInstance {
     /// the transport is connected, before [`Self::start_session`]:
     /// the value feeds the BMP per-peer header's Peer Address (RFC
     /// 7854 §3.3) and the best-path comparator's step-8 peer-source
-    /// stamping (RFC 4271 §9.1.2.2 (h)) — including sessions whose
+    /// stamping (lr's tiebreak past the RFC 4271 §9.1.2.2 (a)-(g)
+    /// list) — including sessions whose
     /// configured peer address is unknown (an accept-any listener, a
     /// hostname remote resolved at dial time). The default no-op
     /// keeps embedders without transport metadata source-compatible.
@@ -391,11 +392,12 @@ enum SessionState {
         /// the FSM, so the router can update them at the dispatch
         /// sites that already detect transitions and errors.
         stats: SessionStats,
-        /// RFC 4271 §9.1.2.2 step (h): the peer's transport source
-        /// address. The router instance attaches this to every BGP
-        /// route learned from the session under the private
-        /// `LrPeerSourceAddress` attribute tag at InstallRoute time;
-        /// the best-path comparator's step 8 then compares the route's
+        /// The peer's transport source address. The router instance
+        /// attaches this to every BGP route learned from the session
+        /// under the private `LrPeerSourceAddress` attribute tag at
+        /// InstallRoute time;
+        /// the best-path comparator's step 8 (lr's tiebreak past the
+        /// RFC 4271 §9.1.2.2 (a)-(g) list) then compares the route's
         /// `next_hop` to the peer source. `None` when the embedder
         /// has not configured a peer transport address — the
         /// comparator's step 8 ties through to the remaining
@@ -5106,10 +5108,11 @@ impl DefaultRouter {
                     self.timers.cancel(encode_timer(session, id));
                 }
                 BgpAction::InstallRoute(mut r) => {
-                    // RFC 4271 §9.1.2.2 step (h): stamp the route with
-                    // the session's peer transport source address under
-                    // the private `LrPeerSourceAddress` attribute tag.
-                    // The best-path comparator's step 8 then compares
+                    // Stamp the route with the session's peer
+                    // transport source address under the private
+                    // `LrPeerSourceAddress` attribute tag.
+                    // The best-path comparator's step 8 (lr's tiebreak
+                    // past the RFC 4271 §9.1.2.2 (a)-(g) list) then compares
                     // the route's `next_hop` to the peer source — a
                     // route whose NEXT_HOP matches its peer source is
                     // the route the peer originated (IGP cost zero by

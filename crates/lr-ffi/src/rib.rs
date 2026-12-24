@@ -1278,7 +1278,8 @@ pub unsafe extern "C" fn lr_loc_rib_diff_since(
 ///
 /// Use [`lr_loc_rib_iter_best`] when only the best path per prefix is
 /// needed; use [`lr_loc_rib_iter_paths`] when multipath entries must
-/// be enumerated (RFC 4271 §9.1.2.2 step 12).
+/// be enumerated (the equal-best set the decision process leaves
+/// after its tiebreaks).
 ///
 /// # Safety
 /// `r` must be a valid LocRib handle. `cb` must be a non-NULL function
@@ -1661,7 +1662,7 @@ mod tests {
     /// Build a Route carrying both a LOCAL_PREF attribute and a
     /// `preference.metric`, so a test can make the two selectors
     /// disagree: the generic comparator reads the metric, the BGP
-    /// decision process reads LOCAL_PREF first (RFC 4271 §9.1.2.2).
+    /// decision process reads LOCAL_PREF first (RFC 4271 §9.1.1).
     fn build_route_with_local_pref_and_metric(
         prefix: [u8; 4],
         plen: u8,
@@ -1836,8 +1837,9 @@ mod tests {
             unsafe { crate::policy_objects::lr_route_free(r) };
         }
 
-        // RFC 4271 §9.1.2.2 compares LOCAL_PREF before any metric: the
-        // route with LOCAL_PREF 200 wins even though its metric is worse.
+        // RFC 4271 §9.1.1 sets the degree of preference from
+        // LOCAL_PREF before any metric: the route with LOCAL_PREF 200
+        // wins even though its metric is worse.
         let preferred = build_route_with_local_pref_and_metric([10, 0, 0, 0], 24, 200, 100);
         let metric_better = build_route_with_local_pref_and_metric([10, 0, 0, 0], 24, 100, 10);
         let routes = [preferred, metric_better];

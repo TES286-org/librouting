@@ -59,8 +59,9 @@ use crate::path::{AsPath, AttrType, Community, PathAttributes};
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct BestPathConfig {
-    /// Compare MED across AS boundaries (default false; RFC 4271 §9.1.2.2
-    /// "b" restricts comparison to the same neighboring AS).
+    /// Compare MED across AS boundaries (default false; RFC 4271
+    /// §9.1.2.2 (c) restricts the comparison to the same
+    /// neighboring AS).
     pub always_compare_med: bool,
     /// Treat missing MED as infinity (default false — missing MED is treated
     /// as 0). Setting this avoids preferring paths that suppress MED.
@@ -94,8 +95,8 @@ pub struct BestPathConfig {
     /// selection, and the operator is expected to implement RFC 8326
     /// §4.1 as an explicit inbound policy instead).
     pub graceful_shutdown_least_preferred: bool,
-    /// RFC 4271 §9.1.2.2 step (g): the path with the lowest IGP metric
-    /// to the NEXT_HOP wins. The metric is read from the route's
+    /// RFC 4271 §9.1.2.2 step (e): the path with the lowest interior
+    /// cost to the NEXT_HOP wins. The metric is read from the route's
     /// private [`crate::path::AttrType::LrIgpMetric`] tag (the embedder
     /// injects it at route learn time from its IGP RIB — the daemon's
     /// `lr-osroute` FIB lookup, or an out-of-band OSPF/Babel route
@@ -106,18 +107,18 @@ pub struct BestPathConfig {
     /// two-router test that does not run OSPF/Babel and so cannot
     /// supply the metric).
     pub compare_igp_metric: bool,
-    /// RFC 4271 §9.1.2.2 step (h): prefer the path whose NEXT_HOP
-    /// equals the peer's source address — a route whose NEXT_HOP is
+    /// Prefer the path whose NEXT_HOP equals the peer's source
+    /// address — lr's own tiebreak, past the RFC 4271 §9.1.2.2
+    /// (a)-(g) list: a route whose NEXT_HOP is
     /// the peer's own transport source is the route the peer
-    /// originated (IGP cost zero by construction), winning over a
+    /// originated (interior cost zero by construction), winning over a
     /// route the peer re-advertises (NEXT_HOP points elsewhere). The
     /// peer source is read from the route's private
     /// [`crate::path::AttrType::LrPeerSourceAddress`] tag (the daemon
     /// injects it at route learn time from the session's transport
     /// address; FFI sessions without a configured peer address leave
-    /// it absent). Default true — the RFC mandates the step;
-    /// operators can disable it for test scenarios where the peer
-    /// transport address is not known.
+    /// it absent). Default true; operators can disable it for test
+    /// scenarios where the peer transport address is not known.
     pub prefer_next_hop_self: bool,
 }
 
@@ -418,8 +419,8 @@ impl BestPath {
         let internal_b = b.protocol == lr_core::rib::Protocol::Bgp && b.origin.proto == 1;
         // 2. LOCAL_PREF (higher wins) — compared for EVERY route, with
         //    100 as the value only when the attribute is absent.
-        //    RFC 4271 §9.1.2.2 step (c)(1) does not gate the step on
-        //    where the route was learned: an eBGP route defaults to
+        //    RFC 4271 §9.1.1 does not gate the degree of preference
+        //    on where the route was learned: an eBGP route defaults to
         //    100 (FRR's bgp_default_local_pref, BIRD's equivalent)
         //    and an inbound `set local-pref` policy overrides it, so
         //    pinning eBGP routes at 100 ignored the attribute and
@@ -502,7 +503,7 @@ impl BestPath {
             }
         }
 
-        // RFC 4271 §9.1.2.2 step (g) — IGP metric to NEXT_HOP. Same
+        // RFC 4271 §9.1.2.2 step (e) — interior cost to NEXT_HOP. Same
         // shape as `compare`'s step 7; see that step for the rationale.
         if cfg.compare_igp_metric {
             let igp_a = attrs_a.igp_metric().unwrap_or(u32::MAX);
@@ -513,8 +514,8 @@ impl BestPath {
             }
         }
 
-        // RFC 4271 §9.1.2.2 step (h) — NEXT_HOP equals peer's source.
-        // Same shape as `compare`'s step 8.
+        // NEXT_HOP equals peer's source — `compare`'s step 8, lr's
+        // own tiebreak past the RFC 4271 §9.1.2.2 (a)-(g) list.
         if cfg.prefer_next_hop_self {
             let nh_a_matches = a
                 .next_hop
@@ -590,8 +591,8 @@ impl BestPath {
         // 1. Weight (vendor-specific; treated as 0; embedder injects via policy).
         // 2. LOCAL_PREF (higher wins) — compared for every route, with
         //    100 only as the absent-attribute default. RFC 4271
-        //    §9.1.2.2 step (c)(1) does not gate the step on where the
-        //    route was learned; FRR and BIRD compare LOCAL_PREF for
+        //    §9.1.1 does not gate the degree of preference on where
+        //    the route was learned; FRR and BIRD compare LOCAL_PREF for
         //    eBGP routes too (default 100, overridable by an inbound
         //    `set local-pref` policy), so pinning eBGP routes at 100
         //    silently ignored the policy.
@@ -680,7 +681,7 @@ impl BestPath {
             }
         }
 
-        // 7. Lowest IGP metric to NEXT_HOP (RFC 4271 §9.1.2.2 step (g)).
+        // 7. Lowest IGP metric to NEXT_HOP (RFC 4271 §9.1.2.2 step (e)).
         //    The metric is the embedder's IGP RIB distance to the
         //    route's NEXT_HOP, stored under the private `LrIgpMetric`
         //    tag. An absent tag is treated as `u32::MAX` (worst) so a
@@ -696,7 +697,8 @@ impl BestPath {
         }
 
         // 8. Prefer paths where NEXT_HOP equals the peer's source
-        //    address (RFC 4271 §9.1.2.2 step (h)). The peer's transport
+        //    address — lr's tiebreak past the RFC 4271 §9.1.2.2
+        //    (a)-(g) list. The peer's transport
         //    source is stored under the private `LrPeerSourceAddress`
         //    tag — a route whose `next_hop` matches its peer's source
         //    is the route the peer originated (IGP cost zero by
@@ -746,12 +748,13 @@ impl BestPath {
         }
 
         // 12. Lowest peer address / lowest peer-id wins (last resort).
-        //    RFC 4271 §9.1.2.2 breaks the final tie on the BGP
-        //    speaker's address: the peer's transport source, which the
-        //    daemon stamps on every learned route under the private
-        //    `LrPeerSourceAddress` tag. FRR compares the neighbor
-        //    address the same way (its step 16/17). A route without
-        //    the tag (FFI-constructed, redistributed copies) falls
+        //    RFC 4271 §9.1.2.2 (g) prefers the route received from
+        //    the lowest peer address: the peer's transport source,
+        //    which the daemon stamps on every learned route under the
+        //    private `LrPeerSourceAddress` tag. FRR's
+        //    `bgp_path_info_cmp` compares the neighbor address the
+        //    same way, as its final tiebreak. A route without the
+        //    tag (FFI-constructed, redistributed copies) falls
         //    back to the session handle — stable within one process
         //    run, unlike the address, but the fallback never applies
         //    to a pair of daemon-learned routes.
@@ -1077,8 +1080,9 @@ mod tests {
         );
     }
 
-    /// RFC 4271 §9.1.2.2 step (c)(1): LOCAL_PREF is compared for every
-    /// route, not only iBGP-learned ones. An eBGP route that carries the
+    /// RFC 4271 §9.1.1: the degree of preference comes from
+    /// LOCAL_PREF for every route, not only iBGP-learned ones. An
+    /// eBGP route that carries the
     /// attribute (an inbound `set local-pref` policy attaches it) wins
     /// over the absent-attribute default of 100 — the comparator used
     /// to pin eBGP routes at 100 and silently ignore the policy.
@@ -1289,7 +1293,7 @@ mod tests {
     }
 
     /// Step 12 breaks the final tie on the peer's transport source
-    /// address (RFC 4271 §9.1.2.2's last resort), not on the session
+    /// address (RFC 4271 §9.1.2.2 (g)'s last resort), not on the session
     /// handle — a per-run counter whose order depends on which
     /// session was configured first. Two paths identical through
     /// every other step: the lower address wins regardless of handle
@@ -1532,7 +1536,7 @@ mod tests {
     }
 
     // ===========================================================================
-    // Step 7 — Lowest IGP metric to NEXT_HOP (RFC 4271 §9.1.2.2 step (g))
+    // Step 7 — Lowest IGP metric to NEXT_HOP (RFC 4271 §9.1.2.2 step (e))
     // ===========================================================================
 
     /// Helper: build a route carrying the same AS_PATH but a different
@@ -1567,7 +1571,7 @@ mod tests {
         }
     }
 
-    /// RFC 4271 §9.1.2.2 step (g): a path whose IGP metric to NEXT_HOP
+    /// RFC 4271 §9.1.2.2 step (e): a path whose IGP metric to NEXT_HOP
     /// is lower wins over one whose metric is higher. Both routes carry
     /// the same AS_PATH so the upstream steps (LOCAL_PREF / AS_PATH
     /// length / ORIGIN / MED / eBGP-over-iBGP) all tie; step 7 is the
@@ -1625,7 +1629,7 @@ mod tests {
 
     // ===========================================================================
     // Step 8 — Prefer paths whose NEXT_HOP equals the peer's source address
-    // (RFC 4271 §9.1.2.2 step (h))
+    // (lr's tiebreak past the RFC 4271 §9.1.2.2 (a)-(g) list)
     // ===========================================================================
 
     /// Helper: build a route with the same AS_PATH but a different
@@ -1668,11 +1672,11 @@ mod tests {
         }
     }
 
-    /// RFC 4271 §9.1.2.2 step (h): a path whose NEXT_HOP equals its
-    /// peer's source address wins over one whose NEXT_HOP points
-    /// elsewhere — the matched path is the route the peer originated
-    /// (IGP cost zero by construction); the unmatched path is one the
-    /// peer re-advertises.
+    /// lr's step-8 tiebreak (past the RFC list): a path whose NEXT_HOP
+    /// equals its peer's source address wins over one whose NEXT_HOP
+    /// points elsewhere — the matched path is the route the peer
+    /// originated (interior cost zero by construction); the unmatched
+    /// path is one the peer re-advertises.
     #[test]
     fn next_hop_equal_to_peer_source_wins() {
         // Peer 1's transport source is 192.0.2.1; the route's NEXT_HOP

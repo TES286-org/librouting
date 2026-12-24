@@ -301,13 +301,13 @@ pub struct SessionConfig {
     /// setting `enabled = true` activates the per-speaker reflection
     /// posture used together with [`Self::route_reflector_client`].
     pub route_reflector: lr_bgp::role::RouteReflectorConfig,
-    /// The configured peer transport source IP address (RFC 4271
-    /// §9.1.2.2 step (h): "prefer the route learned from the BGP
-    /// speaker with the lowest IP address as the BGP NEXT_HOP of
-    /// the route"). The router instance attaches this address to
-    /// every BGP route learned from the session under the private
+    /// The configured peer transport source IP address — the peer
+    /// whose transport this session runs over. The router instance
+    /// attaches this address to every BGP route learned from the
+    /// session under the private
     /// [`lr_bgp::path::AttrType::LrPeerSourceAddress`] tag at
-    /// InstallRoute time; the best-path comparator's step 8 then
+    /// InstallRoute time; the best-path comparator's step 8 (lr's
+    /// tiebreak past the RFC 4271 §9.1.2.2 (a)-(g) list) then
     /// compares the route's `next_hop` to the peer source — a
     /// route whose NEXT_HOP matches its peer source is the route
     /// the peer originated, winning over one the peer re-advertises.
@@ -646,11 +646,12 @@ impl SessionConfig {
         self
     }
 
-    /// Set the peer's transport source address (RFC 4271 §9.1.2.2 step
-    /// (h)): the router instance attaches this address to every BGP
-    /// route learned from the session under the private
+    /// Set the peer's transport source address: the router instance
+    /// attaches this address to every BGP route learned from the
+    /// session under the private
     /// `LrPeerSourceAddress` attribute tag; the best-path comparator's
-    /// step 8 then compares the route's `next_hop` to the peer source
+    /// step 8 (lr's tiebreak past the RFC 4271 §9.1.2.2 (a)-(g) list)
+    /// then compares the route's `next_hop` to the peer source
     /// — a route whose NEXT_HOP matches its peer source is the route
     /// the peer originated (IGP cost zero by construction), winning
     /// over one the peer re-advertises.

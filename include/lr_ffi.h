@@ -2110,7 +2110,7 @@ typedef struct OpaqueIpAddr IpAddr;
 #define LR_TCP_AUTH_MAX_KEY_LEN 80
 
 /**
- * The route-map chain accepted the route (RFC 4271 §9.1.2.2 step 9).
+ * The route-map chain accepted the route.
  */
 #define LR_POLICY_VERDICT_ACCEPT 0
 
@@ -8394,9 +8394,10 @@ uint8_t lr_bgp_as_path_has_confed(lr_bgp_as_path_t p);
 
 /**
  * Loop check — true when `my_as` appears in any AS_SEQUENCE segment
- * (RFC 4271 §9.1.2.2(b) — the path would form a loop). Used by the
- * import filter to reject a route whose AS_PATH contains our own
- * AS before any policy evaluation.
+ * (RFC 4271 §9.1.2 — a route whose AS_PATH contains the local
+ * system's AS is excluded from the Phase 2 decision function).
+ * Used by the import filter to reject a route whose AS_PATH contains
+ * our own AS before any policy evaluation.
  *
  * # Safety
  * See [`lr_bgp_as_path_prepend`].
@@ -8893,9 +8894,9 @@ uint8_t lr_bgp_path_attrs_babel_router_id(lr_bgp_path_attrs_t a, uint64_t *out_r
 uint8_t lr_bgp_path_attrs_has_babel_router_id(lr_bgp_path_attrs_t a);
 
 /**
- * Attach the IGP metric (RFC 4271 §9.1.2.2 step (g) — the IGP cost
- * to the BGP NEXT_HOP) under the private `LrIgpMetric` tag. Used by
- * the best-path step-7 comparison; the daemon computes it from the
+ * Attach the IGP metric (RFC 4271 §9.1.2.2 step (e) — the interior
+ * cost to the BGP NEXT_HOP) under the private `LrIgpMetric` tag. Used
+ * by the best-path step-7 comparison; the daemon computes it from the
  * OSPF / Babel SPF result, but an FFI embedder building routes by
  * hand can supply it directly.
  *
@@ -8923,8 +8924,9 @@ uint8_t lr_bgp_path_attrs_igp_metric(lr_bgp_path_attrs_t a, uint32_t *out_metric
 uint8_t lr_bgp_path_attrs_has_igp_metric(lr_bgp_path_attrs_t a);
 
 /**
- * Attach the peer-source-address tag (RFC 4271 §9.1.2.2 step (h)).
- * The tag carries the BGP peer's transport address through the
+ * Attach the peer-source-address tag (lr's step-8 tiebreak, past the
+ * RFC 4271 §9.1.2.2 (a)-(g) list). The tag carries the BGP peer's
+ * transport address through the
  * Loc-RIB so the best-path step-8 comparison can prefer routes
  * whose NEXT_HOP equals the peer's source address.
  *
@@ -18991,7 +18993,8 @@ int32_t lr_loc_rib_diff_since(lr_loc_rib_t r,
  *
  * Use [`lr_loc_rib_iter_best`] when only the best path per prefix is
  * needed; use [`lr_loc_rib_iter_paths`] when multipath entries must
- * be enumerated (RFC 4271 §9.1.2.2 step 12).
+ * be enumerated (the equal-best set the decision process leaves
+ * after its tiebreaks).
  *
  * # Safety
  * `r` must be a valid LocRib handle. `cb` must be a non-NULL function

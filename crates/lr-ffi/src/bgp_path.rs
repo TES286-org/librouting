@@ -403,9 +403,10 @@ pub unsafe extern "C" fn lr_bgp_as_path_has_confed(p: lr_bgp_as_path_t) -> u8 {
 }
 
 /// Loop check — true when `my_as` appears in any AS_SEQUENCE segment
-/// (RFC 4271 §9.1.2.2(b) — the path would form a loop). Used by the
-/// import filter to reject a route whose AS_PATH contains our own
-/// AS before any policy evaluation.
+/// (RFC 4271 §9.1.2 — a route whose AS_PATH contains the local
+/// system's AS is excluded from the Phase 2 decision function).
+/// Used by the import filter to reject a route whose AS_PATH contains
+/// our own AS before any policy evaluation.
 ///
 /// # Safety
 /// See [`lr_bgp_as_path_prepend`].
@@ -1724,9 +1725,9 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_has_babel_router_id(a: lr_bgp_path_at
     )
 }
 
-/// Attach the IGP metric (RFC 4271 §9.1.2.2 step (g) — the IGP cost
-/// to the BGP NEXT_HOP) under the private `LrIgpMetric` tag. Used by
-/// the best-path step-7 comparison; the daemon computes it from the
+/// Attach the IGP metric (RFC 4271 §9.1.2.2 step (e) — the interior
+/// cost to the BGP NEXT_HOP) under the private `LrIgpMetric` tag. Used
+/// by the best-path step-7 comparison; the daemon computes it from the
 /// OSPF / Babel SPF result, but an FFI embedder building routes by
 /// hand can supply it directly.
 ///
@@ -1796,8 +1797,9 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_has_igp_metric(a: lr_bgp_path_attrs_t
     )
 }
 
-/// Attach the peer-source-address tag (RFC 4271 §9.1.2.2 step (h)).
-/// The tag carries the BGP peer's transport address through the
+/// Attach the peer-source-address tag (lr's step-8 tiebreak, past the
+/// RFC 4271 §9.1.2.2 (a)-(g) list). The tag carries the BGP peer's
+/// transport address through the
 /// Loc-RIB so the best-path step-8 comparison can prefer routes
 /// whose NEXT_HOP equals the peer's source address.
 ///

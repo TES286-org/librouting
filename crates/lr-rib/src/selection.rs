@@ -238,7 +238,8 @@ mod tests {
         let metric_better = with_local_pref(route(Preference::new(20, 50), Protocol::Bgp, 0), 100);
         let routes = [preferred, metric_better];
 
-        // RFC 4271 §9.1.2.2 compares LOCAL_PREF before any metric, and
+        // RFC 4271 §9.1.1 sets the degree of preference from
+        // LOCAL_PREF before any metric, and
         // the mixed selector runs that decision process as its BGP
         // layer — the flat admin-and-metric order is gone.
         assert_eq!(

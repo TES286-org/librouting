@@ -1215,7 +1215,7 @@ impl BgpPeer {
             prefix: &route.key.prefix,
             received: received.as_ref(),
             peer_as: self.cfg.peer_as.as_u32(),
-            // RFC 4271 §9.1.2.2 step (g): the IGP metric from the local
+            // RFC 4271 §9.1.2.2 step (e): the IGP metric from the local
             // decision point to the route's NEXT_HOP, read back from
             // the private `LrIgpMetric` tag the embedder attached when
             // it had access to the IGP RIB. `None` falls through to 0
