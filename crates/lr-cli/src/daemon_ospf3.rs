@@ -120,6 +120,7 @@ use lr_ospf::lsa::{
     Srv6SidStructure, PREFIX_OPT_AC, PREFIX_OPT_LA, PREFIX_OPT_NU, SRV6_CAP_O_FLAG,
 };
 use lr_ospf::lsa::{LS_TYPE_SRV6_LOCATOR, LS_TYPE_V3_ROUTER_INFORMATION};
+use lr_ospf::lsa::{OSPF_V3_OPT_E, OSPF_V3_OPT_N, OSPF_V3_OPT_R, OSPF_V3_OPT_V6};
 use lr_ospf::origination::finalize_v3_packet;
 use lr_ospf::packet::{HelloBody, OspfBody, OspfPacketType, OSPF_V3_OPTIONS_DEFAULT};
 use lr_osroute::ospf_transport::{interface_v6_addrs, OspfV6Transport};
@@ -127,7 +128,7 @@ use lr_router::{
     DefaultRouter, OspfGraceEvent, OspfNetworkType, RouterInstance, SessionConfig, SessionHandle,
 };
 
-use crate::daemon_config::{area_label, DaemonConfig, OspfIfSpec, OspfSrv6LocatorSpec};
+use crate::daemon_config::{area_kind, area_label, DaemonConfig, OspfIfSpec, OspfSrv6LocatorSpec};
 use crate::daemon_multi::{EngineHost, EngineReport};
 use crate::daemon_ospf::{
     grace_sequence_base, DropWarnGate, DROP_WARN_AUTH, DROP_WARN_HELLO, GRACE_FLOOD_INTERVAL_MS,
@@ -408,6 +409,12 @@ struct Ospf3Interface {
     /// prefixes the Link-LSA and Intra-Area-Prefix-LSA advertise.
     prefixes: Vec<(Ipv6Addr, u8)>,
     transport: OspfV6Transport,
+    /// The 24-bit Options word this interface's Hellos carry, derived
+    /// from the area's type at resolution time
+    /// ([`v3_area_hello_options`]: E-bit per the area's external
+    /// capability, N-bit for an NSSA — RFC 2328 §10.5 carried over
+    /// by RFC 5340's Options word, RFC 3101 §2.1).
+    hello_options: u32,
     /// Last Hello we sent (ms since daemon start).
     last_hello_ms: u64,
     /// Router-ids heard on this interface (from their Hellos).
@@ -704,6 +711,12 @@ struct Ospf3ReloadPlan {
     ops: Vec<Ospf3IfOp>,
     auth: Option<OspfV3AuthState>,
     gr_helper: Option<(bool, u32)>,
+    /// Fresh stub/NSSA kinds (`[[ospf.area]]` tables resolved to
+    /// `OspfAreaType`) for areas whose anchor the apply pass may
+    /// create — an interface added at reload can introduce a new
+    /// area, and that area comes up with its configured kind, not
+    /// Normal.
+    area_kinds: BTreeMap<u32, lr_router::OspfAreaType>,
 }
 
 /// The reload coordination state shared between the reload closure
@@ -910,10 +923,18 @@ fn plan_ospf3_reload(
         return Ok(lines);
     }
     let n_units = ops.len();
+    // The stub/NSSA kinds of the fresh configuration, for areas this
+    // plan may anchor (an Add can introduce a new area).
+    let area_kinds: BTreeMap<u32, lr_router::OspfAreaType> = fresh
+        .ospf_areas
+        .iter()
+        .filter_map(|spec| Some((spec.id?, area_kind(spec)?)))
+        .collect();
     coord.queue.lock().unwrap().push(Ospf3ReloadPlan {
         ops,
         auth,
         gr_helper: gr_changed.then_some(fresh_gr),
+        area_kinds,
     });
     *coord.target.lock().unwrap() = fresh_eff;
     *coord.target_auth.lock().unwrap() = fresh_auth;
@@ -1392,6 +1413,30 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
                         e
                     );
                     return ExitCode::from(1);
+                }
+            }
+        }
+        // The v2 twin's area-type pass: every declared `[[ospf.area]]`
+        // with a live anchor gets its stub/NSSA policy applied to the
+        // router's area state (LSA admission, §16.1 table filtering,
+        // ABR summaries). A declared area without interfaces has no
+        // anchor — nothing to type; its policy lands when an interface
+        // for it arrives at a reload (the reload anchor loop below).
+        for area_spec in &cfg.ospf_areas {
+            let Some(area) = area_spec.id else {
+                continue; // finalize() already rejected this
+            };
+            if !daemon.anchors.contains_key(&area) {
+                continue; // declared area without interfaces — nothing to type
+            }
+            if let Some(kind) = area_kind(area_spec) {
+                if !router.ospf_set_area_type(area, kind) {
+                    log_warn!(
+                        Component::Ospfv3,
+                        "warning: could not set area {} type {:?}",
+                        area_label(area),
+                        area_spec.kind
+                    );
                 }
             }
         }
@@ -1876,6 +1921,7 @@ fn resolve_interface(cfg: &DaemonConfig, spec: &OspfIfSpec) -> Result<Ospf3Inter
         link_local,
         prefixes,
         transport,
+        hello_options: v3_area_hello_options(cfg, spec.area.unwrap_or(cfg.ospf_area)),
         last_hello_ms: 0,
         heard: BTreeMap::new(),
         network_type,
@@ -2165,11 +2211,17 @@ impl Ospf3Daemon {
                     .find(|i| i.area == *area)
                     .map(|i| i.rxmt_interval_ms)
                     .unwrap_or(5_000);
-                match router.add_session(
-                    SessionConfig::ospfv3(self.router_id, *area)
-                        .with_ospf_mtu(mtu)
-                        .with_ospf_rxmt_interval(rxmt_ms),
-                ) {
+                // A newly anchored area takes its configured kind at
+                // construction — the same `[[ospf.area]]` mapping
+                // startup applies, so a stub area added at reload
+                // never comes up carrying the E-bit.
+                let kind = plan.area_kinds.get(area).copied();
+                let mut session =
+                    SessionConfig::ospfv3(self.router_id, *area).with_ospf_mtu(mtu);
+                if let Some(kind) = kind {
+                    session = session.with_ospf_area_type(kind);
+                }
+                match router.add_session(session.with_ospf_rxmt_interval(rxmt_ms)) {
                     Ok(h) => {
                         self.anchors.insert(*area, h);
                     }
@@ -2825,18 +2877,19 @@ impl Ospf3Daemon {
                                 u32::from_be_bytes([authed[8], authed[9], authed[10], authed[11]]);
                             if hello_rid != self.router_id.as_u32() && hello_area == iface.area {
                                 if let Some(body) = parse_hello_body_v3(authed) {
-                                    // RFC 5340 Appendix C.3: the
-                                    // HelloInterval and RouterDeadInterval
-                                    // must match the receiving interface —
-                                    // see `v3_hello_intervals_match`. The
-                                    // warn follows the auth-drop pattern
-                                    // above: once per peer per minute, so
-                                    // a mismatched (or spoofing) peer
-                                    // cannot flood it.
-                                    if !v3_hello_intervals_match(
+                                    // RFC 5340 Appendix C.3 + RFC 2328
+                                    // §10.5 (see
+                                    // `v3_hello_matches_interface`): a
+                                    // mismatched peer must not form an
+                                    // adjacency. The warn follows the
+                                    // auth-drop pattern above: once per
+                                    // peer per minute, so a mismatched
+                                    // (or spoofing) peer cannot flood it.
+                                    if !v3_hello_matches_interface(
                                         &body,
                                         iface.hello_interval,
                                         iface.dead_interval,
+                                        iface.hello_options,
                                     ) {
                                         if self.drop_warn_gate.should_warn(
                                             (iface.interface_id, hello_rid, DROP_WARN_HELLO),
@@ -2845,8 +2898,9 @@ impl Ospf3Daemon {
                                             log_warn!(
                                                 Component::Ospfv3,
                                                 "ospf3 hello: dropping packet from {} on {} \
-                                                 (hello interval {}s != {}s or dead interval \
-                                                 {}s != {}s)",
+                                                 (hello interval {}s != {}s, dead interval \
+                                                 {}s != {}s, or area options (E/N bit) \
+                                                 mismatch)",
                                                 fmt_rid(hello_rid),
                                                 iface.name,
                                                 body.hello_interval,
@@ -2858,8 +2912,9 @@ impl Ospf3Daemon {
                                             log_debug!(
                                                 Component::Ospfv3,
                                                 "dbg-drop hello mismatch from {} on {} \
-                                                 (hello interval {}s != {}s or dead interval \
-                                                 {}s != {}s)",
+                                                 (hello interval {}s != {}s, dead interval \
+                                                 {}s != {}s, or area options (E/N bit) \
+                                                 mismatch)",
                                                 fmt_rid(hello_rid),
                                                 iface.name,
                                                 body.hello_interval,
@@ -2928,6 +2983,13 @@ impl Ospf3Daemon {
                 // adjacency on the elected DR/BDR, identified by
                 // Router ID (RFC 5340 §4.1.2 — the v3 Hello's DR/BDR
                 // fields are Router IDs, §A.3.2).
+                // The area's live kind rides the per-neighbor session:
+                // a stub area's DD exchange must carry the E-bit-clear
+                // Options word (RFC 2328 §10.8 — the exchange driver
+                // derives its Options from the session's area type).
+                let area_kind_live = router
+                    .ospf_area_type(area)
+                    .unwrap_or(lr_router::OspfAreaType::Normal);
                 let cfg_build = self
                     .interfaces
                     .iter()
@@ -2936,7 +2998,8 @@ impl Ospf3Daemon {
                         let cfg = SessionConfig::ospfv3(self.router_id, area)
                             .with_ospf_mtu(mtu)
                             .with_ospf_network_type(iface.network_type)
-                            .with_ospf_rxmt_interval(iface.rxmt_interval_ms);
+                            .with_ospf_rxmt_interval(iface.rxmt_interval_ms)
+                            .with_ospf_area_type(area_kind_live);
                         match iface.network_type {
                             OspfNetworkType::Broadcast => cfg
                                 .with_ospf_interface_ip(self.router_id.as_u32())
@@ -2944,7 +3007,10 @@ impl Ospf3Daemon {
                             OspfNetworkType::PointToPoint => cfg,
                         }
                     })
-                    .unwrap_or_else(|| SessionConfig::ospfv3(self.router_id, area));
+                    .unwrap_or_else(|| {
+                        SessionConfig::ospfv3(self.router_id, area)
+                            .with_ospf_area_type(area_kind_live)
+                    });
                 match router.add_session(cfg_build) {
                     Ok(h) => {
                         // Push the current election result so a session
@@ -3731,7 +3797,7 @@ impl Ospf3Daemon {
                 // v3: the network-mask slot carries the Interface ID.
                 network_mask: iface.interface_id,
                 hello_interval: iface.hello_interval,
-                options: OSPF_V3_OPTIONS_DEFAULT,
+                options: iface.hello_options,
                 priority: iface.priority,
                 dead_interval: iface.dead_interval.min(u32::from(u16::MAX)),
                 // p2p segments elect no DR (§9.4 does not apply); on
@@ -4166,21 +4232,25 @@ impl Ospf3Daemon {
         }
         // RFC 5340 §A.4.3: the router-type byte carries B/E/V/Nt —
         // there is no V6 bit in it. The IPv6 capability rides the
-        // 24-bit Options word (`OSPF_V3_OPTIONS_DEFAULT`: V6|R|E), and
-        // both E (ASBR) and B (ABR) follow the actual router state —
-        // FRR `ospf6_router_lsa_originate` sets E from IS_OSPF_ASBR,
-        // BIRD from `p->asbr`. Claiming E unconditionally makes peers
-        // track a phantom ASBR; omitting it while originating 0x4005s
-        // hides every external route (the v2 wire form of this bug was
-        // caught by tests/interop/redistribute_bird.sh). B rides the
-        // same word: more than one attached v3 area. Regular areas
-        // only in slice 1 — the finalizer rejects stub/NSSA v3 areas
-        // via the v2 policy path. A plain router sets no type bits at
-        // all (an earlier revision set the V bit here believing it was
-        // the V6 capability — the value peers read as a virtual-link
+        // 24-bit Options word, and both E (ASBR) and B (ABR) follow
+        // the actual router state — FRR `ospf6_router_lsa_originate`
+        // sets E from IS_OSPF_ASBR, BIRD from `p->asbr`. Claiming E
+        // unconditionally makes peers track a phantom ASBR; omitting
+        // it while originating 0x4005s hides every external route
+        // (the v2 wire form of this bug was caught by
+        // tests/interop/redistribute_bird.sh). A stub area never
+        // carries E even while the router redistributes elsewhere:
+        // RFC 2328 §3.6 keeps AS-external routing out of stub areas,
+        // and the router's own `ospf_router_lsa_flags` applies the
+        // same gate to v2 (FRR clears ROUTER_LSA_EXTERNAL there too).
+        // B rides the same word: more than one attached v3 area.
+        // A plain router sets no type bits at all (an earlier
+        // revision set the V bit here believing it was the V6
+        // capability — the value peers read as a virtual-link
         // endpoint, marking the area transit-capable).
+        let stub_area = router.ospf_area_type(area).is_some_and(|t| t.is_stub());
         let mut bits = 0u8;
-        if router.ospf_is_asbr() {
+        if router.ospf_is_asbr() && !stub_area {
             bits |= ROUTER_BIT_E;
         }
         if router.ospf_router_lsa_flags(area).border {
@@ -4657,6 +4727,29 @@ fn fmt_rid(rid: u32) -> String {
     RouterId::from_u32(rid).to_string()
 }
 
+/// The 24-bit Options word (RFC 5340 §A.2) the v3 Hello of an
+/// interface in `area` carries, derived from the area's type exactly
+/// the way the v2 twin `area_hello_options` derives its Options byte:
+/// the E-bit mirrors the area's `ExternalRoutingCapability` (set iff
+/// not a stub area — RFC 2328 §10.5 carried over by RFC 5340's
+/// Options word) and the N-bit marks an NSSA (RFC 3101 §2.1). An
+/// area without an `[[ospf.area]]` entry is a normal area — E-bit
+/// set. BIRD derives its v3 Hello Options from `oa->options` with
+/// the same mask (`hello.c`).
+fn v3_area_hello_options(cfg: &DaemonConfig, area: u32) -> u32 {
+    let base = OSPF_V3_OPT_V6 | OSPF_V3_OPT_R;
+    match cfg
+        .ospf_areas
+        .iter()
+        .find(|spec| spec.id == Some(area))
+        .and_then(|spec| spec.kind.as_deref())
+    {
+        Some("stub") => base,
+        Some("nssa") => base | OSPF_V3_OPT_N,
+        _ => base | OSPF_V3_OPT_E,
+    }
+}
+
 /// RFC 5340 Appendix C.3: all routers attached to a link must agree on
 /// its HelloInterval and RouterDeadInterval. A mismatch drops the
 /// Hello before the neighbor table or the session FSM sees it (the
@@ -4668,6 +4761,23 @@ fn fmt_rid(rid: u32) -> String {
 fn v3_hello_intervals_match(body: &HelloBody, hello_interval: u16, dead_interval: u32) -> bool {
     body.hello_interval == hello_interval
         && body.dead_interval == dead_interval.min(u32::from(u16::MAX))
+}
+
+/// The full receive-side Hello gate for one interface: the intervals
+/// (RFC 5340 Appendix C.3) and the area's E/N option bits — RFC 2328
+/// §10.5 carried over by the v3 Options word (RFC 5340 §A.2): two
+/// routers that disagree on the area's external capability must not
+/// become neighbors, so a mismatch drops the Hello before the
+/// neighbor table or the session FSM sees it (BIRD `hello.c` applies
+/// the same "area type mismatch" drop on v3).
+fn v3_hello_matches_interface(
+    body: &HelloBody,
+    hello_interval: u16,
+    dead_interval: u32,
+    area_options: u32,
+) -> bool {
+    v3_hello_intervals_match(body, hello_interval, dead_interval)
+        && (body.options ^ area_options) & (OSPF_V3_OPT_E | OSPF_V3_OPT_N) == 0
 }
 
 /// RFC 5340 §A.4.3.3 receive-side checksum gate: verify the IPv6

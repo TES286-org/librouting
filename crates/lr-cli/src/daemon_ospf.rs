@@ -92,13 +92,8 @@ use lr_router::{
     SessionHandle,
 };
 
-use crate::daemon_config::{area_label, DaemonConfig, OspfAreaSpec, OspfIfSpec};
+use crate::daemon_config::{area_kind, area_label, DaemonConfig, OspfAreaSpec, OspfIfSpec};
 use crate::daemon_multi::{EngineHost, EngineReport};
-
-/// Default metric of the summary-default injected into stub/NSSA areas
-/// when `stub_metric` is not configured (matches the interface cost
-/// default).
-const DEFAULT_STUB_METRIC: u32 = 10;
 
 /// Cached `LR_OSPF_DEBUG` gate for the wire trace (checked per packet;
 /// a raw var_os syscall each time showed up in profiling).
@@ -491,6 +486,12 @@ struct OspfReloadPlan {
     /// Fresh RFC 3623 §3 helper policy `(enabled, cap)` when the
     /// flags changed.
     gr_helper: Option<(bool, u32)>,
+    /// Fresh stub/NSSA kinds (`[[ospf.area]]` tables resolved to
+    /// `OspfAreaType`) for areas whose anchor the apply pass may
+    /// create — an interface added at reload can introduce a new
+    /// area, and that area comes up with its configured kind, not
+    /// Normal.
+    area_kinds: BTreeMap<u32, lr_router::OspfAreaType>,
 }
 
 /// The reload coordination state shared between the reload closure
@@ -528,7 +529,7 @@ type OspfIdentitySnapshot = (
     Option<(u32, u32)>,
     Vec<crate::daemon_config::OspfPrefixSidSpec>,
     Vec<crate::daemon_config::OspfMappingServerSpec>,
-    Vec<crate::daemon_config::OspfAreaSpec>,
+    Vec<OspfAreaSpec>,
     (bool, u32),
 );
 
@@ -734,10 +735,18 @@ fn plan_ospf_reload(fresh: &DaemonConfig, coord: &OspfReloadCoord) -> Result<Vec
         return Ok(lines);
     }
     let n_units = ops.len();
+    // The stub/NSSA kinds of the fresh configuration, for areas this
+    // plan may anchor (an Add can introduce a new area).
+    let area_kinds: BTreeMap<u32, lr_router::OspfAreaType> = fresh
+        .ospf_areas
+        .iter()
+        .filter_map(|spec| Some((spec.id?, area_kind(spec)?)))
+        .collect();
     coord.queue.lock().unwrap().push(OspfReloadPlan {
         ops,
         auth,
         gr_helper: gr_changed.then_some(fresh_gr),
+        area_kinds,
     });
     // The plan is queued: the target tables advance to the fresh
     // state so the next reload diffs against what this one will
@@ -2007,19 +2016,6 @@ fn hello_segment_mismatch(
     None
 }
 
-/// Map a configured area table onto the router's area-type enum.
-fn area_kind(spec: &OspfAreaSpec) -> Option<lr_router::OspfAreaType> {
-    use lr_router::OspfAreaType;
-    let metric = spec.stub_metric.unwrap_or(DEFAULT_STUB_METRIC);
-    match (spec.kind.as_deref(), spec.no_summary.unwrap_or(false)) {
-        (Some("stub"), false) => Some(OspfAreaType::stub(metric)),
-        (Some("stub"), true) => Some(OspfAreaType::stub_no_summary(metric)),
-        (Some("nssa"), false) => Some(OspfAreaType::nssa(metric)),
-        (Some("nssa"), true) => Some(OspfAreaType::nssa_no_summary(metric)),
-        _ => None,
-    }
-}
-
 /// The interface transport's poll-registration input: its raw fd on
 /// unix. Off unix there is no raw-fd surface (`raw_fd` exists on the
 /// linux/BSD transports only) and no loop registration to feed, so
@@ -2229,11 +2225,17 @@ impl OspfDaemon {
                     .find(|i| i.area == *area)
                     .map(|i| i.rxmt_interval_ms)
                     .unwrap_or(5_000);
-                match router.add_session(
-                    SessionConfig::ospfv2(self.router_id, *area)
-                        .with_ospf_mtu(mtu)
-                        .with_ospf_rxmt_interval(rxmt_ms),
-                ) {
+                // A newly anchored area takes its configured kind at
+                // construction — the same `[[ospf.area]]` mapping
+                // startup applies, so a stub area added at reload
+                // never comes up carrying the E-bit.
+                let kind = plan.area_kinds.get(area).copied();
+                let mut session =
+                    SessionConfig::ospfv2(self.router_id, *area).with_ospf_mtu(mtu);
+                if let Some(kind) = kind {
+                    session = session.with_ospf_area_type(kind);
+                }
+                match router.add_session(session.with_ospf_rxmt_interval(rxmt_ms)) {
                     Ok(h) => {
                         self.anchors.insert(*area, h);
                     }

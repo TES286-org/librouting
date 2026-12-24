@@ -1194,3 +1194,139 @@ fn v3_checksum_gate_rejects_malformed_framing() {
         Some(GATE_DST.parse().expect("dst")),
     ));
 }
+
+/// `v3_area_hello_options` derives the Hello Options word from the
+/// area's `[[ospf.area]]` table: a normal (or undeclared) area carries
+/// V6|E|R, a stub area clears the E-bit, an NSSA swaps it for the
+/// N-bit (RFC 2328 §10.5 carried over by RFC 5340 §A.2; RFC 3101
+/// §2.1).
+#[test]
+fn v3_area_hello_options_follow_area_type() {
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.ospf_areas = vec![
+        crate::daemon_config::OspfAreaSpec {
+            id: Some(1),
+            kind: Some("stub".into()),
+            ..Default::default()
+        },
+        crate::daemon_config::OspfAreaSpec {
+            id: Some(2),
+            kind: Some("nssa".into()),
+            ..Default::default()
+        },
+    ];
+    let v6r = OSPF_V3_OPT_V6 | OSPF_V3_OPT_R;
+    // Undclared area: a normal area — E-bit set.
+    assert_eq!(v3_area_hello_options(&cfg, 0), v6r | OSPF_V3_OPT_E);
+    assert_eq!(v3_area_hello_options(&cfg, 9), v6r | OSPF_V3_OPT_E);
+    // Stub: E clear, N clear.
+    assert_eq!(v3_area_hello_options(&cfg, 1), v6r);
+    // NSSA: E clear, N set.
+    assert_eq!(v3_area_hello_options(&cfg, 2), v6r | OSPF_V3_OPT_N);
+}
+
+/// The receive-side Hello gate drops a Hello whose E/N bits disagree
+/// with the receiving interface's area type (RFC 2328 §10.5 on the v3
+/// Options word): a stub-area interface rejects a normal-area peer's
+/// Hello and an NSSA interface rejects a stub-area peer's, while the
+/// agreeing pairs pass. Intervals still gate first.
+#[test]
+fn v3_hello_gate_drops_area_type_mismatch() {
+    let hello = |options: u32| HelloBody {
+        network_mask: 7,
+        hello_interval: 10,
+        options,
+        priority: 1,
+        dead_interval: 40,
+        dr: 0,
+        bdr: 0,
+        neighbors: vec![],
+    };
+    let v6r = OSPF_V3_OPT_V6 | OSPF_V3_OPT_R;
+    let normal_opts = v6r | OSPF_V3_OPT_E;
+    let stub_opts = v6r;
+    let nssa_opts = v6r | OSPF_V3_OPT_N;
+    // Normal interface, agreeing peer: accepted.
+    assert!(v3_hello_matches_interface(
+        &hello(normal_opts),
+        10,
+        40,
+        normal_opts
+    ));
+    // Normal interface, stub-area peer: dropped.
+    assert!(!v3_hello_matches_interface(
+        &hello(stub_opts),
+        10,
+        40,
+        normal_opts
+    ));
+    // Stub interface, normal-area peer: dropped.
+    assert!(!v3_hello_matches_interface(
+        &hello(normal_opts),
+        10,
+        40,
+        stub_opts
+    ));
+    // Stub interface, NSSA peer: dropped (the N-bit disagrees).
+    assert!(!v3_hello_matches_interface(
+        &hello(nssa_opts),
+        10,
+        40,
+        stub_opts
+    ));
+    // NSSA interface, agreeing NSSA peer: accepted.
+    assert!(v3_hello_matches_interface(&hello(nssa_opts), 10, 40, nssa_opts));
+    // Bits outside E/N (V6/R here, AT/L on the wire) never gate.
+    assert!(v3_hello_matches_interface(
+        &hello(normal_opts | 0x0400),
+        10,
+        40,
+        normal_opts
+    ));
+    // Interval mismatch still drops regardless of options.
+    assert!(!v3_hello_matches_interface(
+        &hello(normal_opts),
+        9,
+        40,
+        normal_opts
+    ));
+}
+
+/// A fresh configuration that declares a stub area carries its kind
+/// into the plan: the apply pass anchors a new area with its
+/// configured kind (`with_ospf_area_type`), not Normal, so a stub
+/// area added at reload never comes up advertising the E-bit. The
+/// identity diff reports the `[[ospf.area]]` change as restart
+/// required — the report is honest, the anchor still applies the
+/// fresh kind for the area it creates.
+#[test]
+fn reload_plan_v3_carries_fresh_area_kinds() {
+    let cfg = reload_cfg_v3_two_interfaces();
+    let coord = super::Ospf3ReloadCoord::new(&cfg);
+    let mut fresh = cfg.clone();
+    // A cost retune queues the plan; the fresh `[[ospf.area]]` table
+    // rides along regardless of the ops (an Add that introduces the
+    // area is the consumer, but the map is what the apply pass reads).
+    fresh.ospf_interfaces[0].cost = Some(50);
+    fresh.ospf_areas = vec![crate::daemon_config::OspfAreaSpec {
+        id: Some(1),
+        kind: Some("stub".into()),
+        ..Default::default()
+    }];
+    let lines = super::plan_ospf3_reload(&fresh, &coord).expect("valid fresh config");
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("area type changes require a restart")),
+        "the area-table change is reported as restart required: {lines:?}"
+    );
+    let plans = coord.take_plans();
+    assert_eq!(plans.len(), 1, "one plan queued");
+    assert_eq!(
+        plans[0].area_kinds.get(&1),
+        Some(&lr_router::OspfAreaType::stub(
+            crate::daemon_config::DEFAULT_STUB_METRIC
+        )),
+        "the plan carries area 1's stub kind"
+    );
+}
