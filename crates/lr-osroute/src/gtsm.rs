@@ -25,7 +25,15 @@
 //!   (`IP_MINTTL` / `IPV6_MINHOPCOUNT`) on the listener so every
 //!   accepted connection inherits the policy.
 //! - **Connector** ([`connect_gtsm`]): creates the socket, sets the
-//!   outbound TTL, then connects. The SYN itself carries the high TTL.
+//!   outbound TTL **and the receive-side min-TTL filter**, then
+//!   connects. The SYN itself carries the high TTL, and every inbound
+//!   segment on the session — the SYN-ACK included — must pass the
+//!   same threshold a listener would apply (RFC 5082 §2 filters both
+//!   directions of a session; FRR's `bgp_set_socket_ttl` arms
+//!   `MAXTTL + 1 - hops` on the connect socket too). A peer that
+//!   answers with a kernel-default TTL fails the handshake instead
+//!   of silently coming up unprotected — the fail-closed direction
+//!   GTSM exists for.
 //!
 //! ## Platform support
 //!
@@ -365,11 +373,20 @@ mod imp {
         Ok(())
     }
 
-    /// Install GTSM on a raw fd. The outbound TTL is always set; the
-    /// min-TTL receive filter is set only when `set_min_ttl` is true
-    /// (listener side). Setting `IP_MINTTL` on a *connector* socket is
-    /// wrong — it would drop the SYN-ACK, which arrives with a
-    /// decremented TTL (64 on loopback, lower on real links).
+    /// Install GTSM on a raw fd: the outbound TTL always, and the
+    /// min-TTL receive filter when `set_min_ttl` is true. Both roles
+    /// arm the filter — the listener so accepted sockets inherit it,
+    /// the connector because RFC 5082 §2 filters **both** directions
+    /// of a session: without the receive-side filter on the connector
+    /// socket, an actively initiated session accepts inbound segments
+    /// (BGP messages included) at any TTL, and the mechanism only
+    /// protects listeners. The SYN-ACK of a GTSM peer carries TTL 255
+    /// (a GTSM transmitter never lowers its send TTL), so it passes
+    /// the threshold the hop budget configures; a non-GTSM peer's
+    /// kernel-default SYN-ACK does not, and the session fails to
+    /// establish rather than coming up without the protection the
+    /// configuration asked for — the same fail-closed shape FRR's
+    /// `bgp_set_socket_ttl` gives its connect sockets.
     fn arm_fd(fd: i32, addr_family: u16, gtsm: &Gtsm, set_min_ttl: bool) -> Result<(), GtsmError> {
         if gtsm.outbound_ttl > 0 {
             match addr_family {
@@ -378,43 +395,52 @@ mod imp {
                 _ => return Err(GtsmError::Unsupported("unknown address family")),
             }
         }
-        if set_min_ttl && gtsm.min_ttl > 0 {
-            // IP_MINTTL silently fails on some kernels if the module is not
-            // loaded; treat ENOPROTOOPT as "unsupported" so the caller can
-            // fail closed or degrade gracefully.
-            match addr_family {
-                AF_INET => {
-                    if let Err(GtsmError::Os { errno, .. }) =
-                        set_opt_int(fd, SOL_IP, IP_MINTTL, gtsm.min_ttl as i32)
-                    {
-                        if errno == ENOPROTOOPT {
-                            return Err(GtsmError::Unsupported(
-                                "IP_MINTTL not supported by kernel",
-                            ));
-                        }
-                        return Err(GtsmError::Os {
-                            context: "setsockopt(IP_MINTTL)",
-                            errno,
-                        });
+        if set_min_ttl {
+            return arm_min_ttl(fd, addr_family, gtsm);
+        }
+        Ok(())
+    }
+
+    /// Arm the receive-side min-TTL filter on an fd another module
+    /// owns (the TCP-MD5/AO connector builds its raw socket itself, so
+    /// its GTSM arming cannot go through [`arm_fd`]). Classification
+    /// mirrors the rest of this module: `ENOPROTOOPT` surfaces as
+    /// [`GtsmError::Unsupported`] so callers can fail closed on
+    /// kernels without the option.
+    pub(crate) fn arm_min_ttl(fd: i32, addr_family: u16, gtsm: &Gtsm) -> Result<(), GtsmError> {
+        if gtsm.min_ttl == 0 {
+            return Ok(());
+        }
+        match addr_family {
+            AF_INET => {
+                if let Err(GtsmError::Os { errno, .. }) =
+                    set_opt_int(fd, SOL_IP, IP_MINTTL, gtsm.min_ttl as i32)
+                {
+                    if errno == ENOPROTOOPT {
+                        return Err(GtsmError::Unsupported("IP_MINTTL not supported by kernel"));
                     }
+                    return Err(GtsmError::Os {
+                        context: "setsockopt(IP_MINTTL)",
+                        errno,
+                    });
                 }
-                AF_INET6 => {
-                    if let Err(GtsmError::Os { errno, .. }) =
-                        set_opt_int(fd, SOL_IPV6, IPV6_MINHOPCOUNT, gtsm.min_ttl as i32)
-                    {
-                        if errno == ENOPROTOOPT {
-                            return Err(GtsmError::Unsupported(
-                                "IPV6_MINHOPCOUNT not supported by kernel",
-                            ));
-                        }
-                        return Err(GtsmError::Os {
-                            context: "setsockopt(IPV6_MINHOPCOUNT)",
-                            errno,
-                        });
-                    }
-                }
-                _ => return Err(GtsmError::Unsupported("unknown address family")),
             }
+            AF_INET6 => {
+                if let Err(GtsmError::Os { errno, .. }) =
+                    set_opt_int(fd, SOL_IPV6, IPV6_MINHOPCOUNT, gtsm.min_ttl as i32)
+                {
+                    if errno == ENOPROTOOPT {
+                        return Err(GtsmError::Unsupported(
+                            "IPV6_MINHOPCOUNT not supported by kernel",
+                        ));
+                    }
+                    return Err(GtsmError::Os {
+                        context: "setsockopt(IPV6_MINHOPCOUNT)",
+                        errno,
+                    });
+                }
+            }
+            _ => return Err(GtsmError::Unsupported("unknown address family")),
         }
         Ok(())
     }
@@ -472,9 +498,10 @@ mod imp {
             }
             // SO_REUSEADDR so a quick restart does not hit TIME_WAIT.
             let _ = set_opt_int(fd, SOL_SOCKET, SO_REUSEADDR, 1);
-            // Connector: outbound TTL only. The min-TTL filter is the
-            // listener's job — setting it here would drop the SYN-ACK.
-            if let Err(e) = arm_fd(fd, family_of(&addr), gtsm, false) {
+            // Connector: outbound TTL and the receive-side min-TTL
+            // filter (see `arm_fd` — both directions of the session
+            // are filtered).
+            if let Err(e) = arm_fd(fd, family_of(&addr), gtsm, true) {
                 close(fd);
                 return Err(e);
             }
@@ -582,6 +609,9 @@ mod imp {
 
 #[cfg(all(feature = "std", target_os = "linux"))]
 pub use imp::{arm_listener_impl as arm_listener_gtsm, connect_impl as connect_gtsm};
+
+#[cfg(all(feature = "std", target_os = "linux"))]
+pub(crate) use imp::arm_min_ttl;
 
 // ---------------------------------------------------------------------------
 // Portable fallback — send-side TTL only (no kernel min-TTL filter).
@@ -890,6 +920,60 @@ mod tests {
                 panic!("v6 GTSM listener accepted a low-hop-limit connection");
             }
         }
+    }
+
+    /// The connector's own SYN-ACK gate: a GTSM connector dialing a
+    /// listener that does NOT arm GTSM never completes the handshake —
+    /// the listener's SYN-ACK departs at the kernel-default TTL (64;
+    /// loopback does not decrement it), which the connector's
+    /// receive-side min-TTL filter (255) drops, so `connect` times out.
+    /// The pre-fix connector skipped the filter and came up with
+    /// inbound segments accepted at any TTL — GTSM protecting only the
+    /// listener direction of the session (RFC 5082 §2 filters both).
+    /// This is the same fail-closed shape FRR's `bgp_set_socket_ttl`
+    /// gives its connect sockets.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn gtsm_connector_rejects_a_low_ttl_synack() {
+        // No `arm_listener_gtsm` on purpose: the peer answers at the
+        // kernel-default TTL, the shape of a non-GTSM remote.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let gtsm = Gtsm::single_hop();
+
+        match connect_gtsm(addr, &gtsm, Duration::from_millis(700), None) {
+            Err(GtsmError::ConnectTimeout) => {} // the filter dropped the SYN-ACK
+            Err(e) => panic!("expected ConnectTimeout, got: {e}"),
+            Ok(_) => panic!(
+                "a kernel-default TTL (64) SYN-ACK passed the connector's \
+                 min-TTL 255 filter"
+            ),
+        }
+        // The listener side saw the SYN arrive (TTL 255 outbound) and
+        // answered; nothing it accepts completes the handshake, so the
+        // pending connection is either still queued or refused.
+        drop(listener);
+    }
+
+    /// IPv6 parity with [`gtsm_connector_rejects_a_low_ttl_synack`]: a
+    /// native v6 GTSM connector drops a kernel-default hop-limit (64)
+    /// SYN-ACK through `IPV6_MINHOPCOUNT` on the connect socket.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn v6_gtsm_connector_rejects_a_low_hop_limit_synack() {
+        let listener = TcpListener::bind("[::1]:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let gtsm = Gtsm::single_hop();
+
+        match connect_gtsm(addr, &gtsm, Duration::from_millis(700), None) {
+            Err(GtsmError::ConnectTimeout) => {}
+            Err(e) => panic!("expected ConnectTimeout, got: {e}"),
+            Ok(_) => panic!(
+                "a kernel-default hop limit (64) SYN-ACK passed the \
+                 connector's min-hop-limit 255 filter"
+            ),
+        }
+        drop(listener);
     }
 
     /// IPv6 happy path: a connector that also uses GTSM (hop limit 255)

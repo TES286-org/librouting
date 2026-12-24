@@ -1562,8 +1562,18 @@ pub(crate) fn run_bgp_daemon(
         // RFC 5082 GTSM: arm each listener with the min-TTL filter. Fail
         // closed when the kernel does not support IP_MINTTL — running
         // without the filter would defeat the purpose of configuring
-        // GTSM. Like auth, the filter is listener-wide.
-        let inbound_gtsm = listener_gtsm(cfg, &registry.read().unwrap());
+        // GTSM — and when the inbound peers configure different hop
+        // counts, the same fail-closed rule the auth set above applies
+        // (the filter is one socket option; heterogeneous per-peer hop
+        // counts are future work). Like auth, the filter is
+        // listener-wide.
+        let inbound_gtsm = match listener_gtsm(cfg, &registry.read().unwrap()) {
+            Ok(g) => g,
+            Err(e) => {
+                log_error!(Component::Daemon, "GTSM arming failed: {e}");
+                return ExitCode::from(1);
+            }
+        };
         // Two listen addresses that share one kernel bind slot cannot
         // both serve (a wildcard and a specific address on the same
         // port, a wildcard IPv6 pair with the IPv4 port): refuse the
@@ -2584,8 +2594,15 @@ fn listener_auth(g: &DaemonConfig, entries: &[PeerEntry]) -> Result<TcpAuth, Str
 }
 
 /// The GTSM filter for the shared listener (same rules as
-/// [`listener_auth`]).
-fn listener_gtsm(g: &DaemonConfig, entries: &[PeerEntry]) -> Gtsm {
+/// [`listener_auth`]): every inbound-capable peer must configure the
+/// same GTSM posture — the filter is one socket option on the
+/// listener, so a heterogeneous combination is refused instead of
+/// silently arming the first peer's hop count (a peer that configured
+/// `gtsm_hops` behind a first inbound peer without GTSM would get no
+/// filter and no log, the fail-open shape auth already rejects).
+/// Legacy mode arms the single peer's configuration exactly as the
+/// historical daemon did.
+fn listener_gtsm(g: &DaemonConfig, entries: &[PeerEntry]) -> Result<Gtsm, String> {
     let strict = strict_inbound(g);
     let inbound: Vec<&PeerEntry> = if strict {
         entries
@@ -2595,7 +2612,19 @@ fn listener_gtsm(g: &DaemonConfig, entries: &[PeerEntry]) -> Gtsm {
     } else {
         entries.iter().take(1).collect()
     };
-    inbound.first().map(|e| e.gtsm).unwrap_or_default()
+    let first = inbound.first().map(|e| e.gtsm).unwrap_or_default();
+    for e in &inbound[1..] {
+        if e.gtsm != first {
+            return Err(format!(
+                "peers {} and {} configure different GTSM hop counts; a \
+                 shared listener supports one filter (configure identical \
+                 gtsm for all inbound peers)",
+                inbound[0].label(),
+                e.label()
+            ));
+        }
+    }
+    Ok(first)
 }
 
 /// Resolve the effective source address for next-hop-self egress of
@@ -3087,12 +3116,15 @@ pub(crate) fn zone_link_local_source(
 
 /// Connect with the appropriate transport security:
 /// - TCP auth (MD5/AO) + GTSM: `connect_auth` creates the socket,
-///   signs the SYN and arms the fd's TTL *before* `connect(2)` — the
-///   SYN itself carries the GTSM TTL (RFC 5082 §3.1). A min-TTL
-///   peer discards a default-TTL SYN, so a `set_ttl` applied to the
-///   established stream would leave the session unable to come up.
-///   The min-TTL filter is listener-side only.
-/// - GTSM only: `connect_gtsm` creates the socket with TTL set.
+///   signs the SYN and arms the fd's TTL *and receive-side min-TTL
+///   filter* before `connect(2)` — the SYN itself carries the GTSM
+///   TTL (RFC 5082 §3.1), and every inbound segment of the session,
+///   SYN-ACK included, passes the hop-budget threshold (§2 — the
+///   filter FRR's `bgp_set_socket_ttl` arms on its connect sockets
+///   too; a peer answering at a kernel-default TTL fails the
+///   handshake instead of coming up unprotected).
+/// - GTSM only: `connect_gtsm` creates the socket with the same
+///   two-direction arming.
 /// - Neither: plain connect — bound to `local` when configured so the
 ///   peer sees the configured source address.
 ///
@@ -3126,17 +3158,19 @@ fn connect_secure(
     // zone of the one is the zone of the other.
     let local = local.map(|l| zone_link_local_source(l, sockaddr));
     if !auth.is_none() {
-        // RFC 5082 §3.1: the outbound TTL rides the fd arming below,
-        // before connect(2), so the SYN carries it. GTSM's send TTL is
+        // RFC 5082 §3.1 + §2: the outbound TTL and the receive-side
+        // min-TTL filter both ride the fd arming below, before
+        // connect(2), so the SYN carries the TTL and the session's
+        // inbound segments pass the threshold. GTSM's send TTL is
         // 255 whenever the feature is on (single-hop and multihop
         // alike — a GTSM transmitter never lowers it).
-        let outbound_ttl = (!gtsm.is_disabled()).then_some(gtsm.outbound_ttl);
+        let gtsm_arg = (!gtsm.is_disabled()).then_some(gtsm);
         match lr_osroute::tcp_auth::connect_auth(
             sockaddr,
             auth,
             Duration::from_secs(5),
             local,
-            outbound_ttl,
+            gtsm_arg,
         ) {
             Ok(s) => Ok(s),
             Err(e) => {
@@ -3158,7 +3192,7 @@ fn connect_secure(
                         auth,
                         Duration::from_secs(5),
                         None,
-                        outbound_ttl,
+                        gtsm_arg,
                     ) {
                         Ok(s) => Ok(s),
                         Err(e2) => {

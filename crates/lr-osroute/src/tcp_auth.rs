@@ -32,10 +32,13 @@
 //!   between key installation and `connect(2)` so the SYN also carries
 //!   the configured source IP — the same combined posture BIRD/FRR
 //!   offer via `local <ip>` + `password`/`ttl security`. The optional
-//!   `outbound_ttl` arms the fd's TTL *before* `connect(2)` (RFC 5082
+//!   `gtsm` argument arms the fd's TTL *before* `connect(2)` (RFC 5082
 //!   §3.1 GTSM) so the SYN itself carries the TTL a min-TTL peer
-//!   demands; a post-connect `set_ttl` would leave the handshake
-//!   segments at the kernel default.
+//!   demands — a post-connect `set_ttl` would leave the handshake
+//!   segments at the kernel default — and installs the receive-side
+//!   min-TTL filter on the same fd (RFC 5082 §2 filters both
+//!   directions of the session), the filter FRR's
+//!   `bgp_set_socket_ttl` arms on its connect sockets.
 //!
 //! ## Platform support
 //!
@@ -398,6 +401,7 @@ const EADDRNOTAVAIL: i32 = -1; // unknown platform — sentinel
 #[allow(clashing_extern_declarations)]
 mod imp {
     use super::{TcpAoAlgorithm, TcpAuth, TcpAuthError, MAX_KEY_LEN};
+    use crate::gtsm::{Gtsm, GtsmError};
     use std::mem::{size_of, zeroed};
     use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
     use std::os::unix::io::{AsRawFd, FromRawFd};
@@ -875,27 +879,38 @@ mod imp {
         }
     }
 
+    /// A GtsmError surfaced through the TCP-auth connect path: the
+    /// classification predicates (`is_kernel_unsupported`,
+    /// `is_addr_not_available`) are preserved so the daemon's
+    /// connector treats a GTSM arming failure exactly like an auth
+    /// arming failure.
+    fn gtsm_error(e: GtsmError) -> TcpAuthError {
+        match e {
+            GtsmError::Unsupported(msg) => TcpAuthError::Unsupported(msg),
+            GtsmError::Os { context, errno } => TcpAuthError::Os { context, errno },
+            GtsmError::ConnectTimeout => TcpAuthError::ConnectTimeout,
+        }
+    }
+
     pub fn connect_auth_impl(
         addr: SocketAddr,
         auth: &TcpAuth,
         timeout: Duration,
         local: Option<SocketAddr>,
-        outbound_ttl: Option<u8>,
+        gtsm: Option<&Gtsm>,
     ) -> Result<TcpStream, TcpAuthError> {
         if auth.is_none() {
             // Without a kernel key to install the SYN does not need a
-            // raw socket — fall back to the plain std connect path,
-            // going through `tcp_bind::connect_bound` when the caller
-            // asked for a source address (it owns the bind + non-block
-            // + poll dance for the no-auth case). A caller that asks
-            // for a TTL here still gets it, applied to the established
-            // stream — the SYN-TTL guarantee belongs to the
-            // authenticated raw-socket path below (the daemon routes a
-            // GTSM-without-auth session through `gtsm::connect`, which
-            // arms the fd itself).
-            let ttl = outbound_ttl.map(u32::from);
+            // raw socket. A GTSM-enabled session still needs both TTL
+            // arming directions, so it goes through `gtsm::connect`
+            // (which owns the raw connect dance for the no-auth
+            // case); a no-auth-no-GTSM caller that wants a source
+            // address gets one through `tcp_bind::connect_bound`.
+            if let Some(g) = gtsm.filter(|g| !g.is_disabled()) {
+                return crate::gtsm::connect_gtsm(addr, g, timeout, local).map_err(gtsm_error);
+            }
             if let Some(local) = local {
-                let stream = crate::tcp_bind::connect_bound(local, addr, timeout).map_err(|e| {
+                return crate::tcp_bind::connect_bound(local, addr, timeout).map_err(|e| {
                     // The daemon's connector inspects `is_addr_not_available()`
                     // for the lab-config fallback; preserve the errno so
                     // the predicate fires on a bind failure.
@@ -906,21 +921,12 @@ mod imp {
                         "connect"
                     };
                     TcpAuthError::Os { context, errno }
-                })?;
-                if let Some(ttl) = ttl {
-                    let _ = stream.set_ttl(ttl);
-                }
-                return Ok(stream);
+                });
             }
-            let stream =
-                TcpStream::connect_timeout(&addr, timeout).map_err(|e| TcpAuthError::Os {
-                    context: "connect",
-                    errno: e.raw_os_error().unwrap_or(0),
-                })?;
-            if let Some(ttl) = ttl {
-                let _ = stream.set_ttl(ttl);
-            }
-            return Ok(stream);
+            return TcpStream::connect_timeout(&addr, timeout).map_err(|e| TcpAuthError::Os {
+                context: "connect",
+                errno: e.raw_os_error().unwrap_or(0),
+            });
         }
         // SAFETY: raw socket helpers below check every return value; the fd
         // is closed on every error path and handed to TcpStream (which then
@@ -936,13 +942,21 @@ mod imp {
                 close(fd);
                 return Err(e);
             }
-            // RFC 5082 §3.1 GTSM outbound TTL: arm the fd before
-            // `connect(2)` so the *SYN itself* carries the TTL a
-            // single-hop min-TTL peer demands — a `set_ttl` on the
-            // established stream would leave the handshake segments
-            // at the kernel default and the peer would discard the
-            // SYN, so the session could never establish.
-            if let Some(ttl) = outbound_ttl {
+            // RFC 5082 §3.1 GTSM outbound TTL and §2 receive-side
+            // filter: arm the fd before `connect(2)` so the *SYN
+            // itself* carries the TTL a single-hop min-TTL peer
+            // demands — a `set_ttl` on the established stream would
+            // leave the handshake segments at the kernel default and
+            // the peer would discard the SYN, so the session could
+            // never establish — and so every inbound segment of the
+            // actively initiated session passes the min-TTL
+            // threshold, the same filter a listener would apply (a
+            // GTSM peer's SYN-ACK carries TTL 255 and passes; a
+            // non-GTSM peer's kernel-default one does not, and the
+            // session fails closed instead of coming up
+            // unprotected).
+            if let Some(g) = gtsm.filter(|g| !g.is_disabled()) {
+                let ttl = g.outbound_ttl;
                 let (level, opt) = match family_of(&addr) {
                     AF_INET => (SOL_IP, IP_TTL),
                     AF_INET6 => (SOL_IPV6, IPV6_UNICAST_HOPS),
@@ -966,6 +980,15 @@ mod imp {
                     let e = os_error("setsockopt(IP_TTL/IPV6_UNICAST_HOPS)");
                     close(fd);
                     return Err(e);
+                }
+                // The receive-side half of the same GTSM posture, on
+                // this module's raw fd (RFC 5082 §2 — see
+                // `gtsm::arm_fd`). ENOPROTOOPT classifies as
+                // `Unsupported`, so a kernel without IP_MINTTL fails
+                // closed here instead of opening an unfiltered session.
+                if let Err(e) = crate::gtsm::arm_min_ttl(fd, family_of(&addr), g) {
+                    close(fd);
+                    return Err(gtsm_error(e));
                 }
             }
             // Optional source bind: a configured `local_address` makes
@@ -1190,6 +1213,7 @@ pub use imp::{arm_listener_impl as arm_listener, connect_auth_impl as connect_au
 #[cfg(all(feature = "std", not(target_os = "linux"),))]
 mod stub {
     use super::{TcpAuth, TcpAuthError};
+    use crate::gtsm::Gtsm;
     use std::net::{SocketAddr, TcpListener, TcpStream};
     use std::time::Duration;
 
@@ -1207,7 +1231,7 @@ mod stub {
         auth: &TcpAuth,
         timeout: Duration,
         local: Option<SocketAddr>,
-        outbound_ttl: Option<u8>,
+        gtsm: Option<&Gtsm>,
     ) -> Result<TcpStream, TcpAuthError> {
         match auth {
             TcpAuth::None => {
@@ -1216,11 +1240,23 @@ mod stub {
                 // gets one — `tcp_bind::connect_bound` works on every
                 // platform the crate compiles for. The bind error
                 // surfaces as `Os { context: "bind", errno }` so the
-                // daemon's `is_addr_not_available()` fallback fires.
-                // A requested TTL lands on the established stream —
-                // this platform has no raw-socket auth path whose SYN
-                // would need it.
-                let ttl = outbound_ttl.map(u32::from);
+                // daemon's `is_addr_not_available()` fallback fires. A
+                // GTSM-enabled session goes through `gtsm::connect`,
+                // which applies the platform's arming (and fails closed
+                // where the min-TTL filter cannot be set).
+                if let Some(g) = gtsm.filter(|g| !g.is_disabled()) {
+                    return crate::gtsm::connect_gtsm(addr, g, timeout, local).map_err(
+                        |e| match e {
+                            crate::gtsm::GtsmError::Unsupported(msg) => {
+                                TcpAuthError::Unsupported(msg)
+                            }
+                            crate::gtsm::GtsmError::Os { context, errno } => {
+                                TcpAuthError::Os { context, errno }
+                            }
+                            crate::gtsm::GtsmError::ConnectTimeout => TcpAuthError::ConnectTimeout,
+                        },
+                    );
+                }
                 let stream = if let Some(local) = local {
                     crate::tcp_bind::connect_bound(local, addr, timeout).map_err(|e| {
                         let errno = e.raw_os_error().unwrap_or(0);
@@ -1237,9 +1273,6 @@ mod stub {
                         errno: e.raw_os_error().unwrap_or(0),
                     })?
                 };
-                if let Some(ttl) = ttl {
-                    let _ = stream.set_ttl(ttl);
-                }
                 Ok(stream)
             }
             _ => Err(TcpAuthError::Unsupported(

@@ -522,10 +522,11 @@ fn listener_auth_of(fresh: &DaemonConfig) -> Result<TcpAuth, String> {
 
 /// The GTSM filter a shared listener must be armed with — the same
 /// inbound set `listener_auth_of` walks. Heterogeneous per-peer hop
-/// counts stay first-wins (the filter is one socket option on the
-/// listener; per-peer inbound filters are future work), the rule
-/// startup's `listener_gtsm` applies.
-fn listener_gtsm_of(fresh: &DaemonConfig) -> Gtsm {
+/// counts refuse the reload, the rule startup's `listener_gtsm`
+/// enforces: the filter is one socket option on the listener, and a
+/// configuration startup refuses cannot enter through a reload
+/// either (per-peer inbound filters are future work).
+fn listener_gtsm_of(fresh: &DaemonConfig) -> Result<Gtsm, String> {
     let strict = fresh.explicit_peers || fresh.peers.len() > 1;
     let inbound = if strict {
         fresh
@@ -536,10 +537,23 @@ fn listener_gtsm_of(fresh: &DaemonConfig) -> Gtsm {
     } else {
         fresh.peers.iter().take(1).collect::<Vec<_>>()
     };
-    inbound
-        .first()
-        .map(|p| build_peer_gtsm(fresh, p))
-        .unwrap_or_default()
+    let Some(first_spec) = inbound.first() else {
+        return Ok(Gtsm::default());
+    };
+    let first = build_peer_gtsm(fresh, first_spec);
+    for p in &inbound[1..] {
+        let gtsm = build_peer_gtsm(fresh, p);
+        if gtsm != first {
+            return Err(format!(
+                "peers {} and {} configure different GTSM hop counts; a \
+                 shared listener supports one filter (configure identical \
+                 gtsm for all inbound peers)",
+                first_spec.label(),
+                p.label()
+            ));
+        }
+    }
+    Ok(first)
 }
 
 /// Everything the peer-reload engine drives: the live peer set, the
@@ -1203,14 +1217,14 @@ impl BgpReloadContext {
         let rid_changed = fresh.router_id != current.router_id;
         let identity_changed = as_changed || rid_changed;
         // The listener identity the fresh table arms — the same
-        // derivation startup's arming uses (one key set for every
-        // inbound peer, the first inbound peer's GTSM filter). A
-        // heterogeneous inbound key set refuses the reload here,
+        // derivation startup's arming uses (one key set and one GTSM
+        // filter for every inbound peer). A heterogeneous inbound key
+        // set or hop-count combination refuses the reload here,
         // before anything is applied: the rule startup fails closed
         // over, so a configuration startup refuses cannot enter
         // through a reload either.
         let fresh_auth = listener_auth_of(fresh)?;
-        let fresh_gtsm = listener_gtsm_of(fresh);
+        let fresh_gtsm = listener_gtsm_of(fresh)?;
         let fresh_strict = strict_inbound_rule(fresh);
         let fresh_listeners: Vec<ArmedListener> = fresh
             .listen_addrs
@@ -2223,7 +2237,8 @@ impl BgpReloadContext {
             .map_err(|e| ListenerBuildError::Other(format!("session auth arming: {e}")))?;
         lr_osroute::tcp_auth::arm_listener(&l, &inbound_auth)
             .map_err(|e| ListenerBuildError::Other(format!("session auth arming: {e}")))?;
-        let inbound_gtsm = listener_gtsm_of(fresh);
+        let inbound_gtsm = listener_gtsm_of(fresh)
+            .map_err(|e| ListenerBuildError::Other(format!("GTSM arming: {e}")))?;
         if !inbound_gtsm.is_disabled() {
             lr_osroute::gtsm::arm_listener_gtsm(&l, &inbound_gtsm)
                 .map_err(|e| ListenerBuildError::Other(format!("GTSM arming: {e}")))?;
@@ -3278,6 +3293,55 @@ mod tests {
         assert_eq!(
             listener_auth_of(&fresh).unwrap(),
             TcpAuth::md5(b"one".to_vec()).unwrap()
+        );
+    }
+
+    /// Heterogeneous inbound GTSM hop counts refuse the reload — the
+    /// rule startup fails closed over, so a configuration startup
+    /// refuses cannot enter through a reload. The pre-fix reload (and
+    /// startup) silently armed the first inbound peer's filter: a peer
+    /// that configured `gtsm_hops` behind a first inbound peer
+    /// without GTSM got no filter and no log — the fail-open shape
+    /// the auth set already rejects.
+    #[test]
+    fn heterogeneous_inbound_gtsm_is_refused() {
+        let mut a = PeerSpec {
+            peer_as: 65001,
+            ..spec(None, Some("10.0.0.2"))
+        };
+        a.gtsm_hops = Some(1);
+        let mut b = PeerSpec {
+            peer_as: 65001,
+            ..spec(None, Some("10.0.0.3"))
+        };
+        b.gtsm_hops = Some(3);
+        let fresh = DaemonConfig {
+            listen_addrs: vec!["0.0.0.0:179".into()],
+            explicit_peers: true,
+            peers: vec![a, b],
+            ..DaemonConfig::default()
+        };
+        let err = listener_gtsm_of(&fresh).expect_err("a heterogeneous hop-count set is refused");
+        assert!(
+            err.contains("different GTSM hop counts"),
+            "the refusal names the rule, got: {err}"
+        );
+
+        // The homogeneous set still arms — and equals what startup's
+        // arming derives from the same table.
+        let mut fresh = fresh;
+        fresh.peers[1].gtsm_hops = Some(1);
+        assert_eq!(listener_gtsm_of(&fresh).unwrap(), Gtsm::single_hop());
+
+        // GTSM configured on one inbound peer and absent on another is
+        // the same heterogeneity (a disabled filter is not "no
+        // opinion" — it is the filter value the listener would arm).
+        let mut fresh = fresh;
+        fresh.peers[1].gtsm_hops = None;
+        let err = listener_gtsm_of(&fresh).expect_err("armed vs absent is a heterogeneity");
+        assert!(
+            err.contains("different GTSM hop counts"),
+            "the refusal names the rule, got: {err}"
         );
     }
 }
