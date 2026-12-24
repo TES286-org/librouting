@@ -809,6 +809,9 @@ impl DefaultRouter {
                     || key.ls_type == lr_ospf::lsa::v3::LS_TYPE_INTER_ROUTER
             });
             self.ospf_v3_summary_lsids.clear();
+            // The v3 NSSA defaults lose their border-router
+            // justification too (RFC 3101 §2.4).
+            changed |= self.ospf_nssa_defaults_v3();
         }
         changed
     }
@@ -1198,11 +1201,15 @@ impl DefaultRouter {
                 }
                 s
             };
-            // Stubby v3 targets receive the border-router default (the
-            // zero-length prefix form of §4.4.3.4).
+            // Border-router default into stub/NSSA targets (RFC 2328
+            // §3.6; RFC 3101 §2.7): an inter-area-prefix default (the
+            // zero-length prefix form of §4.4.3.4) with the configured
+            // metric. NSSAs that still import summaries carry the
+            // default as a type-7 LSA instead (see
+            // `ospf_nssa_defaults_v3`).
             if target != 0 {
                 if let Some(metric) = kind.default_metric() {
-                    if kind.is_stub() {
+                    if !kind.is_nssa() || kind.no_summary() {
                         sources.insert(Prefix::new_v6([0u8; 16], 0), u64::from(metric));
                     }
                 }
@@ -1306,9 +1313,12 @@ impl DefaultRouter {
         for (area_id, lsas) in floods {
             self.ospf_flood(area_id, &lsas, None);
         }
+        // RFC 3101 §2.4: border-router type-7 defaults for v3 NSSAs
+        // that still import summaries.
+        let nssa_default_changed = self.ospf_nssa_defaults_v3();
         // §4.4.3.5: 0x2004 inter-area-router summaries for ASBRs this
         // ABR can reach but the target area cannot.
-        self.ospf_summarize_asbrs_v3(router_id, &spf_results) | changed
+        self.ospf_summarize_asbrs_v3(router_id, &spf_results) | changed | nssa_default_changed
     }
 
     /// RFC 5340 §4.4.3.5 (the v3 type-4): for every ASBR — the
@@ -1574,6 +1584,95 @@ impl DefaultRouter {
                     &NssaDefault::new(default_metric),
                     prev_seq,
                 ) {
+                    if let Some(area) = self.ospf_areas.get_mut(&target) {
+                        if area.lsdb.install(lsa.clone(), self.now_ms).changed() {
+                            floods.push((target, vec![lsa]));
+                            changed = true;
+                        }
+                    }
+                }
+            } else if let Some(lsa) = existing {
+                if let Some(flush) = flush_nssa_lsa(&lsa) {
+                    if let Some(area) = self.ospf_areas.get_mut(&target) {
+                        if area.lsdb.install(flush.clone(), self.now_ms).changed() {
+                            floods.push((target, vec![flush]));
+                            changed = true;
+                        }
+                    }
+                }
+            }
+        }
+        for (area_id, lsas) in floods {
+            self.ospf_flood(area_id, &lsas, None);
+        }
+        changed
+    }
+
+    /// The v3 twin of [`Self::ospf_nssa_defaults`]: keep the
+    /// border-router type-7 default (`::/0`, P-bit clear, no
+    /// forwarding address — RFC 3101 §2.5 step (3)) in sync in every
+    /// OSPFv3 NSSA that still imports summaries. Losing border-router
+    /// status (or the area turning `no_summary`, or a redistributed
+    /// `::/0` taking over) flushes the default. Called from
+    /// [`Self::ospf_summarize_areas_v3`]'s ABR pass and from the
+    /// not-a-v3-ABR cleanup path.
+    pub(super) fn ospf_nssa_defaults_v3(&mut self) -> bool {
+        let Some(router_id) = self.ospf_router_id else {
+            return false;
+        };
+        let abr = self.ospf_is_abr_for(Protocol::Ospfv3);
+        let redistributed_default = self
+            .ospf_v3_externals
+            .contains_key(&Prefix::new_v6([0u8; 16], 0));
+        let mut changed = false;
+        let mut floods: Vec<(u32, Vec<Lsa>)> = Vec::new();
+        let areas: Vec<u32> = self.ospf_areas.keys().copied().collect();
+        for target in areas {
+            // One immutable pass: existing self type-7 default + policy.
+            let Some((existing, desired, default_metric)) =
+                self.ospf_areas.get(&target).and_then(|area| {
+                    if area.protocol != Protocol::Ospfv3 {
+                        return None;
+                    }
+                    let existing = area
+                        .lsdb
+                        .iter()
+                        .find(|(key, _)| {
+                            key.ls_type == lr_ospf::lsa::v3::LS_TYPE_NSSA
+                                && key.link_state_id == 0
+                                && key.advertising_router == router_id
+                        })
+                        .map(|(_, entry)| entry.lsa.clone());
+                    let desired = abr
+                        && area.kind.is_nssa()
+                        && !area.kind.no_summary()
+                        && !redistributed_default;
+                    Some((existing, desired, area.kind.default_metric().unwrap_or(1)))
+                })
+            else {
+                continue;
+            };
+            if desired {
+                let unchanged = existing.as_ref().is_some_and(|lsa| {
+                    lr_ospf::lsa::v3::V3AsExternalBody::decode(&lsa.body).is_some_and(|body| {
+                        body.metric == default_metric && body.prefix.prefix_len == 0
+                    })
+                });
+                if unchanged {
+                    continue;
+                }
+                let prev_seq = existing.as_ref().map(|lsa| lsa.header.ls_sequence_number);
+                // The type-7 default never carries the P-bit (§2.5
+                // step (3) — it exists to keep the NSSA's own default
+                // internal, not to be translated) and no forwarding
+                // address.
+                let mut dest = lr_ospf::lsa::v3::V3ExternalDestination::new(
+                    Prefix::new_v6([0u8; 16], 0),
+                    default_metric,
+                    false,
+                );
+                dest.route_tag = None;
+                if let Some(lsa) = originate_v3_nssa_lsa(router_id, 0, &dest, false, prev_seq) {
                     if let Some(area) = self.ospf_areas.get_mut(&target) {
                         if area.lsdb.install(lsa.clone(), self.now_ms).changed() {
                             floods.push((target, vec![lsa]));

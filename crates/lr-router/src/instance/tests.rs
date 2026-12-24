@@ -8474,6 +8474,71 @@ fn ospfv3_redistribute_into_nssa_and_stub_areas() {
     );
 }
 
+/// RFC 3101 §2.5 step (3) / §2.7 on the v3 wire: a v3 border router
+/// injects the default into an NSSA that still imports summaries as a
+/// type-7 LSA (`::/0`, P-bit clear, LS ID 0), and into a totally-NSSA
+/// (`no_summary`) as an inter-area-prefix summary default (0x2003) —
+/// the same shapes the v2 plane originates.
+#[test]
+fn ospfv3_nssa_and_totally_nssa_defaults() {
+    use lr_ospf::lsa::decode_v3_inter_area_prefix_body;
+    use lr_ospf::lsa::v3::{V3AsExternalBody, V3ExternalDestination, LS_TYPE_INTER_PREFIX, LS_TYPE_NSSA};
+
+    let rid = 0x0a00_0001u32;
+    let mut r = DefaultRouter::new();
+    let r1 = RouterId::from_u32(rid);
+    let _ = r
+        .add_session(SessionConfig::ospfv3(r1, 0).with_ospf_mtu(1500))
+        .unwrap();
+    let _ = r
+        .add_session(
+            SessionConfig::ospfv3(r1, 1).with_ospf_area_type(OspfAreaType::nssa(10)),
+        )
+        .unwrap();
+    let _ = r
+        .add_session(
+            SessionConfig::ospfv3(r1, 2)
+                .with_ospf_area_type(OspfAreaType::nssa_no_summary(10)),
+        )
+        .unwrap();
+
+    // Trigger the ABR pass (any LSDB change re-runs summary
+    // origination and the NSSA defaults).
+    let p = Prefix::new_v6(
+        [0x20, 0x01, 0x0d, 0xb8, 0xbe, 0xef, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        48,
+    );
+    assert!(r.ospf_redistribute_v3(V3ExternalDestination::new(p, 100, false)));
+
+    // The NSSA (summaries imported): the type-7 default, LS ID 0,
+    // metric 10, P-bit clear.
+    let lsa = r
+        .ospf_area_lsa(1, LS_TYPE_NSSA, 0, rid)
+        .expect("the NSSA carries the border-router type-7 default");
+    let body = V3AsExternalBody::decode(&lsa.body).unwrap();
+    assert_eq!(body.prefix.prefix_len, 0, "the type-7 default is ::/0");
+    assert_eq!(body.metric, 10);
+    assert_eq!(body.prefix.options & lr_ospf::lsa::v3::PREFIX_OPT_P, 0);
+
+    // The totally-NSSA: an inter-area-prefix summary default instead
+    // (LS IDs are per-area allocations, so find the /0 by body).
+    let area2 = r.ospf_areas.get(&2).expect("area 2 attached");
+    let default_2003 = area2
+        .lsdb
+        .iter()
+        .find(|(key, _)| {
+            key.ls_type == LS_TYPE_INTER_PREFIX && key.advertising_router == rid
+        })
+        .and_then(|(_, e)| decode_v3_inter_area_prefix_body(&e.lsa.body))
+        .filter(|b| b.prefix_len == 0);
+    assert!(
+        default_2003.is_some(),
+        "the totally-NSSA carries the inter-area-prefix default"
+    );
+    // And no type-7 default there (§2.7 — the type-3 form covers it).
+    assert!(r.ospf_area_lsa(2, LS_TYPE_NSSA, 0, rid).is_none());
+}
+
 /// A stray LS-Ack (one referencing an LSA we never flooded) is accepted
 /// silently per §13.7 step 5 — no panic, no protocol violation, but a
 /// `Log` action is emitted so the operator can correlate it.
