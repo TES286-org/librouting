@@ -311,14 +311,15 @@ mod live {
         s.write_all(b"x").unwrap();
     }
 
-    /// RFC 5082 §3.1: with auth + GTSM combined, the `outbound_ttl`
+    /// RFC 5082 §3.1 + §2: with auth + GTSM combined, the `gtsm`
     /// parameter arms the fd *before* `connect(2)` so the SYN itself
-    /// carries TTL 255. The listener's min-TTL filter (255, single-hop)
-    /// accepts that SYN and discards a kernel-default one (TTL 64) —
-    /// the pre-fix `set_ttl`-after-connect behaviour left the session
-    /// permanently unable to establish against a min-TTL peer. The
-    /// loopback link does not decrement the TTL, so the armed value is
-    /// exactly what the filter sees.
+    /// carries TTL 255, and installs the receive-side min-TTL filter
+    /// on the same socket. The listener's min-TTL filter (255,
+    /// single-hop) accepts that SYN and discards a kernel-default one
+    /// (TTL 64) — the pre-fix `set_ttl`-after-connect behaviour left
+    /// the session permanently unable to establish against a min-TTL
+    /// peer. The loopback link does not decrement the TTL, so the
+    /// armed value is exactly what the filter sees.
     #[test]
     fn md5_gtsm_loopback_syn_carries_the_armed_ttl() {
         use crate::gtsm::{arm_listener_gtsm, Gtsm};
@@ -342,13 +343,7 @@ mod live {
         let addr = listener.local_addr().unwrap();
 
         // Armed TTL: the SYN passes the min-TTL filter and the MAC.
-        let client = match connect_auth(
-            addr,
-            &auth,
-            Duration::from_secs(5),
-            None,
-            Some(gtsm.outbound_ttl),
-        ) {
+        let client = match connect_auth(addr, &auth, Duration::from_secs(5), None, Some(&gtsm)) {
             Ok(s) => s,
             Err(e) if skip(&e) => {
                 eprintln!("skipped (kernel): {e}");

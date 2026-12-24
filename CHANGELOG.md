@@ -31,6 +31,51 @@ every `.toml`-named file answers with the migration error (or, under
 detected dialect always wins over the extension, and unrecognisable
 content in a file without the extension keeps the generic failure.
 
+### Fixed — GTSM filters both directions of an actively initiated session
+
+The GTSM connector set the outbound TTL on the socket it dialed with,
+but never the receive-side min-TTL filter — every inbound segment of an
+actively initiated session (the SYN-ACK and every BGP message after
+it) was accepted at any TTL, so RFC 5082 protected only the listening
+direction while a configured `gtsm` looked fully armed. The connector
+now arms `IP_MINTTL` / `IPV6_MINHOPCOUNT` on its own socket with the
+same `MAXTTL + 1 - hops` threshold the listener applies (FRR's
+`bgp_set_socket_ttl` arms its connect sockets the same way), and the
+TCP-MD5/AO connector path arms the filter on its raw fd too: a peer
+that answers at a kernel-default TTL fails the handshake instead of
+coming up unprotected. `connect_auth`'s trailing argument changed from
+`outbound_ttl: Option<u8>` to `gtsm: Option<&Gtsm>` (BREAKING CHANGE
+for embedders that combined session auth with GTSM). Kernels without
+`IP_MINTTL` fail closed on the connector exactly as they already did
+on the listener.
+
+A shared listener armed the first inbound peer's GTSM configuration
+and ignored the rest: a peer that configured `gtsm_hops` behind a
+listener whose first inbound peer had none got no filter and no log.
+Both startup and reload now refuse a heterogeneous inbound hop-count
+table before anything is armed — the same fail-closed rule the
+listener auth set already applies.
+
+### Documentation — the best-path RFC 4271 §9.1.2.2 citations match
+the RFC's own lettering (issue #101)
+
+The code and bindings cited the last decision-process steps by letters
+and numbers the RFC does not define. The interior-cost step (the IGP
+metric to NEXT_HOP) was cited as "step (g)" or "step 7" — the RFC's
+list runs (a) through (g), and the interior cost is step (e); the
+NEXT_HOP-equals-peer-source tiebreak was cited as "step (h)" (with a
+quotation the RFC does not contain) — the list ends at (g), and the
+tiebreak is lr's own, past the RFC's list. The LOCAL_PREF comparison
+was cited as "§9.1.2.2 step (c)(1)" — LOCAL_PREF sets the degree of
+preference in §9.1.1, and (c) is the MED rule. The MED rule itself was
+cited as "(b)" in one place (b is the Origin rule). The peer-address
+final tiebreak now cites (g); the AS_PATH loop check cites §9.1.2 (a
+route whose AS_PATH contains the local AS is excluded from the Phase 2
+decision function). Every citation sits next to the code it describes
+across `lr-bgp`, `lr-router`, `lr-rib`, `lr-cli`, `lr-ffi`, the
+regenerated `include/lr_ffi.h`, `include/librouting.hpp` and the
+Go/Python bindings.
+
 ### Fixed — OSPF area types reach the OSPFv3 plane (issue #101)
 
 A `[[ospf.area]]` table with `type = "stub"` or `type = "nssa"` loaded

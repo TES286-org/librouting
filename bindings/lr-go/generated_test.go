@@ -296,7 +296,7 @@ func TestGeneratedBgpPeerTopologyCanAdvertiseUsesBothPeers(t *testing.T) {
 // the generated wrapper forwards its explicit `b` argument to
 // lr_best_path_compare_multipath. The receiver-twice form compared the
 // route with itself and always answered "equal". LOCAL_PREF (RFC 4271
-// §9.1.2.2 step (c)(1), higher wins) is a multipath discriminator, so
+// §9.1.1, higher wins) is a multipath discriminator, so
 // a 200-vs-100 pair must answer "a preferred", never "equal".
 func TestGeneratedRouteBestPathCompareMultipathUsesBothRoutes(t *testing.T) {
 	a, err := NewRouteV4([4]byte{192, 0, 2, 0}, 24, ProtocolBgp)

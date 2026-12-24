@@ -237,7 +237,15 @@ by policy.
 
 **In lr.** The decision process implements all three: `deterministic_router_id`
 (default on, RFC 5004), `always_compare_med` and `missing_med_as_infinity` (both
-off by default, mirroring the RFC latitude) in `lr-bgp::best_path`.
+off by default, mirroring the RFC latitude) in `lr-bgp::best_path`. The
+selection entry points keep the incumbent on a tie and the ranking entry
+points order candidates with the insertion walk FRR's `bgp_best_selection`
+performs per arrival (`BestPath::stable_rank`), so the outcome is stable for
+a given Adj-RIB-In state and the same-neighbor MED latitude never reaches
+`sort_by` — which aborts on the inconsistent comparator the latitude makes
+possible. The cross-neighbor equivalence itself remains (that is the RFC
+latitude FRR's `bgp deterministic-med` exists to remove); a deterministic-med
+knob is future work.
 
 ## Summary
 
@@ -249,7 +257,7 @@ off by default, mirroring the RFC latitude) in `lr-bgp::best_path`.
 | 4   | Origin/path forgery                | RPKI ROA, BGPsec, TCP-AO/MD5, GTSM          | ROA + transport auth + GTSM; no BGPsec               |
 | 5   | Full-mesh scaling; RR route hiding | RR, confederations, Add-Path                | implemented                                          |
 | 6   | MRAI/churn trade-off; damping harm | RFC 4271 §9.2.1.1 latitude, RFC 7196 params | MRAI implemented; damping opt-in                     |
-| 7   | MED oscillation                    | RFC 5004 deterministic order, MED knobs     | implemented (default deterministic)                  |
+| 7   | MED oscillation                    | RFC 5004 deterministic order, MED knobs     | RFC 5004 tiebreaks, stable ranking, MED knobs (§7)   |
 
 Every mitigation in the table is an addition to BGP rather than a change to it:
 route reflection, Add-Path, graceful restart, ROA validation and BFD all leave

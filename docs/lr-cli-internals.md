@@ -135,10 +135,19 @@ rule degenerates into "first dial wins" churn.
 
 `lr_osroute::gtsm::Gtsm` and `lr_osroute::tcp_auth::TcpAuth` are the
 abstractions the daemon arms before bind and connect. Linux implements
-both the outbound TTL arming and the min-TTL receive filter; other
-platforms set the outbound TTL only. The listener arms MD5 or TCP-AO on
+both the outbound TTL arming and the min-TTL receive filter — on the
+listener and the connector alike, so both directions of a session
+are filtered (RFC 5082 §2; FRR arms `MAXTTL + 1 - hops` on its
+connect sockets the same way, and a peer that answers at a
+kernel-default TTL fails the handshake instead of coming up
+unprotected). Other platforms set the outbound TTL only and fail
+closed when GTSM is enabled. The listener arms MD5 or TCP-AO on
 the listening socket through `TcpAuth`, and an inbound connection with
 mismatched auth is rejected fail-closed before the BGP FSM sees it.
+Both arming surfaces apply one listener-wide derivation: inbound peers
+must share one auth set and one GTSM hop count, and a heterogeneous
+table refuses startup and reload instead of silently arming the first
+peer's configuration.
 
 TCP-AO needs a Linux kernel with `CONFIG_TCP_AO`. Older kernels return
 `Protocol not available`; there is no workaround, and MD5 or plain TCP

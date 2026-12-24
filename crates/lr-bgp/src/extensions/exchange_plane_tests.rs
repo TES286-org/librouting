@@ -536,7 +536,7 @@ fn chain_verification_detects_tampering() {
 // defects.txt flagged `build_record_set` for hard-coding the
 // HintRecord's `igp_cost` and `damp_fom` to 0. The IGP cost is now
 // wired through `EgressInput::igp_metric` (the embedder-populated
-// private `LrIgpMetric` tag, RFC 4271 §9.1.2.2 step (g)). The damping
+// private `LrIgpMetric` tag, RFC 4271 §9.1.2.2 step (e)). The damping
 // FoM field exists on `EgressInput` for a follow-up that wires the
 // daemon's `DampingTable` through a private attribute tag; the FSM
 // passes `None` for now and the hint records 0 (the documented "off"
@@ -639,7 +639,7 @@ fn build_record_set_hint_damp_fom_carries_input_fom() {
 /// Both fields together. The hint carries the sender's actual IGP
 /// cost and damping FoM for the prefix — the receiver's policy can
 /// prefer the path with the lower IGP cost (RFC 4271 §9.1.2.2 step
-/// (g) input the receiver would otherwise have to approximate) and
+/// (e) input the receiver would otherwise have to approximate) and
 /// avoid a path the sender is actively damping (RFC 2439 advisory).
 #[test]
 fn build_record_set_hint_carries_both_metric_and_fom() {

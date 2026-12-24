@@ -69,7 +69,7 @@ unsafe fn borrow_policy(p: lr_policy_t) -> Option<&'static Policy> {
 
 // ---- PolicyVerdict enum constants ----
 
-/// The route-map chain accepted the route (RFC 4271 §9.1.2.2 step 9).
+/// The route-map chain accepted the route.
 pub const LR_POLICY_VERDICT_ACCEPT: u8 = 0;
 /// The route-map chain rejected the route.
 pub const LR_POLICY_VERDICT_REJECT: u8 = 1;
