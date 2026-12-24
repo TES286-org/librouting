@@ -676,6 +676,17 @@ impl<'a> Parser<'a> {
             return self.parse_filter_block(open, identity);
         }
 
+        // An identity argument is only accepted where the block's
+        // grammar defines it (sugar for an identity key, a template
+        // name, or a filter name). Silently dropping one would let
+        // `babel { key "eth0" { … } }` look interface-scoped while
+        // installing a global key (RFC 8967 §4.1); fail closed.
+        if identity.is_some()
+            && matches!(def.entry, Entry::Single | Entry::Array { identity: None })
+        {
+            return Err(self.err(format!("block '{name}' does not take an identity argument")));
+        }
+
         match def.entry {
             Entry::Single => {
                 self.sections.push(def.section.to_string());

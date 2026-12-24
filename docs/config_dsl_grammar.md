@@ -166,7 +166,9 @@ lowers to:
   and ignored.
 - `peer-template` needs a non-empty name without a `.`; `filter` needs a
   name (`DaemonConfig::finalize` rejects an unnamed filter);
-  `babel { key { } }` takes no identity.
+  `babel { key { } }` takes no identity. An identity argument on a
+  block that does not accept one (`babel { key "x" { } }`, `roa "x"
+  { }`, `bgp "x" { }`) is a parse error rather than silently dropped.
 - A block statement is recognised by lookahead: `name {` or
   `name STRING|IDENT|NUMBER {`. Anything else is a `key value;`
   statement.
