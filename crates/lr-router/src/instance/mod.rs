@@ -3779,12 +3779,19 @@ impl DefaultRouter {
             // it; a hook that always defers leaves the ranking
             // unchanged). An empty chain — the default — takes the
             // plain comparator with no per-pair dispatch: selection is
-            // the hot path of a full-table convergence.
+            // the hot path of a full-table convergence. The ordering
+            // itself is the insertion-based `stable_rank`, never
+            // `sort_by`: the same-neighbor MED rule (RFC 4271
+            // §9.1.2.2 (c)) makes the comparator non-total across
+            // candidates, and `sort_by` aborts on inconsistent
+            // comparators.
             let mut ranked_refs = restricted;
             if self.hooks.selection.is_empty() {
-                ranked_refs.sort_by(|a, b| BestPath::compare(a, b, &self.best_path_cfg));
+                BestPath::stable_rank(&mut ranked_refs, |a, b| {
+                    BestPath::compare(a, b, &self.best_path_cfg)
+                });
             } else {
-                ranked_refs.sort_by(|a, b| {
+                BestPath::stable_rank(&mut ranked_refs, |a, b| {
                     self.hooks
                         .run_selection(a, b)
                         .unwrap_or_else(|| BestPath::compare(a, b, &self.best_path_cfg))

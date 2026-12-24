@@ -94,12 +94,13 @@ impl RouteSelector {
             if r.protocol == Protocol::Bgp {
                 // The BGP layer: `BestPath::compare` is the pairwise
                 // form of the decision process `select_bgp` runs. A
-                // tie keeps the first-seen path, the same winner
-                // `min_by` would pick — an `Equal` pair (two Add-Path
-                // paths from one peer whose every decision step
-                // matches) must not let the later-iterated path take
-                // the slot, or the winner depends on map iteration
-                // order and re-selects churn the Adj-RIB-Out.
+                // tie keeps the first-seen path — the incumbent rule
+                // `BestPath::select` itself applies (an `Equal` pair,
+                // two Add-Path paths from one peer whose every
+                // decision step matches, must not let the
+                // later-iterated path take the slot, or the winner
+                // depends on map iteration order and re-selects churn
+                // the Adj-RIB-Out).
                 bgp_best = Some(match bgp_best {
                     None => r,
                     Some(incumbent) => {
