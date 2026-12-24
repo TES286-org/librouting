@@ -199,6 +199,32 @@ def test_codec_pack_frames_splits_oversized_announcement():
         codec.close()
 
 
+def test_codec_decode_slice_buffers_incomplete_frames():
+    """An incomplete frame returns None from ``decode_slice`` (the C
+    ABI reports LR_ERR_OTHER with last-error "truncated"), and the
+    remaining bytes complete the buffered frame on the next call."""
+    codec = BabelCodec.new()
+    try:
+        assert codec.decode_slice(b"\x2a\x02\x00") is None
+        assert codec.decode_slice(b"\x01") is None
+        frame = codec.decode_slice(b"\x00")
+        assert frame is not None
+        try:
+            assert frame.tlv_count == 1
+            assert frame.tlv_type_at(0) == TLV_PAD1
+        finally:
+            frame.close()
+    finally:
+        codec.close()
+
+    bad = BabelCodec.new()
+    try:
+        with pytest.raises(librouting.LrError):
+            bad.decode_slice(b"\x00\x02\x00\x01\x00")
+    finally:
+        bad.close()
+
+
 # ---- TLV type enum helpers -----------------------------------------------
 
 
