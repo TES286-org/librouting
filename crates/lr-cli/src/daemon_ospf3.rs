@@ -1487,37 +1487,34 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
                     let engine_reload = Arc::clone(&engine_reload);
                     let config_path = cfg.config_path.clone();
                     let config_dialect = cfg.config_dialect.clone();
-                    // The daemon-owned surfaces no reload re-applies (the
-                    // API socket, the metrics endpoint, the kernel
-                    // mirror, the privilege drop): the startup file's
-                    // own snapshot, so a SIGHUP that edits one of those
-                    // keys answers with a restart-required line instead
-                    // of applying nothing in silence.
+                    let identity = crate::daemon_config::ReloadIdentity::from_config(cfg);
+                    let surface_engines =
+                        crate::daemon_static_surface::SurfaceEngines::from_protocols(
+                            &cfg.protocol_set(),
+                        );
+                    // The daemon-owned surfaces no reload re-applies
+                    // (the API socket, the metrics endpoint, the
+                    // kernel mirror, the privilege drop, startup-only
+                    // protocol config): the startup file's own
+                    // snapshot, so a SIGHUP that edits one of those
+                    // keys answers with a restart-required line
+                    // instead of applying nothing in silence.
                     let static_surface = cfg.config_path.as_deref().and_then(|path| {
                         crate::daemon_static_surface::DaemonStaticSurface::of_file(
                             path,
                             cfg.config_dialect.as_deref(),
-                            &cfg.protocol,
-                            &cfg.router_id,
-                            cfg.local_as,
-                            false,
+                            &identity,
+                            surface_engines,
                         )
                     });
-                    // The running identity the fresh file-only parse
-                    // seeds (the same values the snapshot parse used).
-                    let fresh_identity =
-                        (cfg.protocol.clone(), cfg.router_id.clone(), cfg.local_as);
                     move || {
-                        // The log-file reopen happens unconditionally
-                        // so the operator's `logrotate` postrotate
-                        // SIGHUP works on the OSPFv3 daemon the same
-                        // way it does on the BGP daemon.
-                        let mut lines = Vec::new();
-                        match crate::daemon_logger::reopen_log_file() {
-                            Ok(()) => lines.push("ospf3: log file re-opened (SIGHUP)".to_string()),
-                            Err(e) => lines.push(format!("ospf3: log file reopen failed: {e}")),
-                        }
+                        // The log file is re-opened on every SIGHUP so
+                        // the operator's `logrotate` postrotate works
+                        // even when the reload cannot parse or apply
+                        // the fresh config; a successful parse replays
+                        // the fresh `[logging]` block below.
                         let Some(path) = config_path.as_deref() else {
+                            let mut lines = crate::reopen_logging("ospf3");
                             lines.push(
                                 "ospf3: no config file in use; nothing to reload \
                                  (only log file re-opened)"
@@ -1539,6 +1536,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
                             Some(name) => match crate::compat::Dialect::from_flag(name) {
                                 Ok(d) => Some(d),
                                 Err(e) => {
+                                    let mut lines = crate::reopen_logging("ospf3");
                                     lines.push(format!("ospf3: {e} (keeping current config)"));
                                     return lines;
                                 }
@@ -1546,19 +1544,23 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
                             None => None,
                         };
                         let mut fresh = DaemonConfig::with_defaults();
+                        identity.seed(&mut fresh);
                         if let Err(e) = crate::daemon_config::load_config_file(
                             path,
                             forced,
                             &mut fresh,
                             crate::compat::TomlLoad::Reject,
                         ) {
+                            let mut lines = crate::reopen_logging("ospf3");
                             lines.push(format!("ospf3: {e} (keeping current config)"));
                             return lines;
                         }
                         if let Err(e) = fresh.finalize() {
+                            let mut lines = crate::reopen_logging("ospf3");
                             lines.push(format!("ospf3: {e} (keeping current config)"));
                             return lines;
                         }
+                        let mut lines = Vec::new();
                         for w in &fresh.warnings {
                             lines.push(format!("ospf3: config warning: {w}"));
                         }
@@ -1568,11 +1570,13 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
                             }
                             Err(e) => lines.push(format!("ospf3: {e} (keeping current config)")),
                         }
+                        lines.extend(crate::replay_logging("ospf3", &fresh));
                         // The daemon-owned surfaces the reload does not
                         // re-apply (the API socket, the metrics
                         // endpoint, the kernel mirror, the privilege
-                        // drop): one restart-required line per changed
-                        // group, diffed against the startup file's own
+                        // drop, startup-only protocol config): one
+                        // restart-required line per changed group,
+                        // diffed against the startup file's own
                         // snapshot. A steady-state reload over an
                         // unedited file stays quiet.
                         if let (Some(base), Some(path)) =
@@ -1582,10 +1586,8 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
                                 crate::daemon_static_surface::DaemonStaticSurface::of_file(
                                     path,
                                     config_dialect.as_deref(),
-                                    &fresh_identity.0,
-                                    &fresh_identity.1,
-                                    fresh_identity.2,
-                                    false,
+                                    &identity,
+                                    surface_engines,
                                 )
                             {
                                 lines.extend(crate::daemon_static_surface::static_surface_lines(

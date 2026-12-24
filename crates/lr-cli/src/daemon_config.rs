@@ -1972,6 +1972,52 @@ impl SafetyConfigSpec {
     }
 }
 
+/// The running speaker identity a reload parse starts from: the
+/// protocol set, router-id, local AS, OSPF version and labelled
+/// networks the daemon booted with (CLI flags included). Reload
+/// paths seed a fresh [`DaemonConfig`] with these values before
+/// loading the file, so `finalize` validates the same identity the
+/// startup path used and a file that omits a flag-supplied value
+/// still reloads. The file still overrides every field it carries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ReloadIdentity {
+    pub(crate) protocol: String,
+    pub(crate) router_id: String,
+    pub(crate) local_as: u32,
+    pub(crate) ospf_version: String,
+    pub(crate) labeled_networks: Vec<String>,
+}
+
+impl ReloadIdentity {
+    /// Capture the running identity off the startup-resolved config.
+    /// The protocol field is the resolved set joined with commas so a
+    /// content-inferred set (`bgp,ospf` from the file's own tables)
+    /// survives the reload parse when the file omits the key.
+    pub(crate) fn from_config(cfg: &DaemonConfig) -> Self {
+        Self {
+            protocol: cfg.protocol_set().join(","),
+            router_id: cfg.router_id.clone(),
+            local_as: cfg.local_as,
+            ospf_version: cfg.ospf_version.clone(),
+            labeled_networks: cfg.labeled_networks.clone(),
+        }
+    }
+
+    /// Seed a fresh reload parse with the running identity. The
+    /// protocol key is marked explicit so the file's engine content
+    /// cannot re-infer a different set behind the operator's back
+    /// (a file that spells `protocol`/`protocols` still overwrites
+    /// the value in `load_config_file` and flips the flag itself).
+    pub(crate) fn seed(&self, cfg: &mut DaemonConfig) {
+        cfg.protocol = self.protocol.clone();
+        cfg.protocol_explicit = true;
+        cfg.router_id = self.router_id.clone();
+        cfg.local_as = self.local_as;
+        cfg.ospf_version = self.ospf_version.clone();
+        cfg.labeled_networks = self.labeled_networks.clone();
+    }
+}
+
 impl DaemonConfig {
     /// Field defaults that differ from `Default::default()`.
     pub fn with_defaults() -> Self {
@@ -5254,8 +5300,16 @@ fn apply_policy_key(
             match key {
                 "name" => list.name = value.to_string(),
                 "prefix" => list.prefix = value.to_string(),
-                "ge" => list.ge = value.parse().ok(),
-                "le" => list.le = value.parse().ok(),
+                "ge" => {
+                    list.ge = Some(value.parse::<u8>().map_err(|_| {
+                        format!("bad prefix-list ge '{value}' (expected a prefix length)")
+                    })?);
+                }
+                "le" => {
+                    list.le = Some(value.parse::<u8>().map_err(|_| {
+                        format!("bad prefix-list le '{value}' (expected a prefix length)")
+                    })?);
+                }
                 "permit" => {
                     list.permit = Some(parse_bool_key(&format!("{section}.permit"), value)?)
                 }

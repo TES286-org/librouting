@@ -39,7 +39,7 @@ for the removal error and the one-line migration.
 | Signal (Unix) / event (Windows) | Effect |
 | --- | --- |
 | `SIGTERM`, `SIGINT` | Graceful: Cease NOTIFICATION per session, RIB torn down, exit 0 |
-| `SIGHUP` | Reload: `networks`, static routes, `[[roa]]`, `[bgp.rpki]`, log file reopen, LDP `[[ldp.bind]]` (LDP daemon only); peer, policy, auth and BFD changes apply per unit |
+| `SIGHUP` | Reload: `networks`, static routes, `[[roa]]`, `[bgp.rpki]`, `[logging]` replay + destination reopen, LDP `[[ldp.bind]]`, OSPF/Babel interface sets; peer, policy, auth and BFD changes apply per unit; startup-only surfaces (management endpoints, protocol set, redistribute/aggregate, `labeled_networks`, `babel import_kernel_routes`, `ospf_version`) report restart-required |
 | Ctrl-C, console close/logoff/shutdown (Windows) | Graceful shutdown |
 
 The daemon logs `daemon: signal 15 received — shutting down` (the number
@@ -63,12 +63,14 @@ reload: note: peer, auth, BFD and policy changes applied per unit; a local AS or
 ```
 
 The `reload: log destination re-opened (SIGHUP)` line is the standard
-`logrotate` postrotate contract: the daemon drops the old fd and
-re-opens the path the live `[logging] file` (or the startup `--log-file`
-flag) carries, so the next record lands in the new file the rotation
-tool just left in place. The OSPF / OSPFv3 / LDP / BMP standalone
-daemons re-open the file too even though their full config reload is a
-no-op — `logrotate` works the same way on every protocol daemon.
+`logrotate` postrotate contract: the daemon replays the fresh
+`[logging]` block, drops the old fd and opens the fresh `file` path (or,
+when the block names no file, re-opens the live `[logging] file` /
+startup `--log-file` path), so the next record lands in the new file
+the rotation tool just left in place. The OSPF / OSPFv3 / LDP / BMP
+daemons replay the same block; the BMP collector still reports its full
+reload as unsupported, and any daemon whose reload cannot parse the
+fresh config falls back to re-opening the live destination.
 
 The last two lines: `reload: no network changes` appears only when
 nothing else changed, and the note is always printed. A parse or

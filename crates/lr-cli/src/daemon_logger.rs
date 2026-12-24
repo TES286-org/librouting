@@ -248,12 +248,12 @@ pub(crate) struct LogConfig {
     /// ANSI colour policy (default: [`ColorMode::Off`]).
     pub color: ColorMode,
     /// Optional file mirrored in addition to the console. The file is
-    /// opened append-only and re-opened on a SIGHUP-driven reload (the
-    /// daemon's [`reload_config`](crate::reload_config) re-calls
-    /// [`init_logger`] with the freshly-parsed logging block; the
-    /// no-op reload paths in the OSPF / OSPFv3 / LDP / BMP standalone
-    /// daemons re-open the file via [`reopen_log_file`]). The
-    /// standard log-rotation workflow is therefore `logrotate`'
+    /// opened append-only and re-opened on a SIGHUP-driven reload:
+    /// every daemon replays its freshly-parsed logging block through
+    /// [`replay_logging`](crate::replay_logging), which re-calls
+    /// [`init_logger`] when the fresh block names a file and falls
+    /// back to [`reopen_log_file`] otherwise. The standard
+    /// log-rotation workflow is therefore `logrotate`'
     /// `postrotate`/`prerotate` sending SIGHUP — the daemon drops
     /// the old fd and re-opens the path so the new file receives the
     /// next record (no in-place rename tracking, no inode games).
@@ -319,11 +319,11 @@ pub(crate) static LOGGER_TEST_GUARD: std::sync::Mutex<()> = std::sync::Mutex::ne
 
 /// Install the logger configuration. Call once at startup, before any
 /// `log_*!` macro fires. Re-call on a config reload to replace the
-/// active configuration and reopen the file destination — the BGP,
-/// Babel and multi-protocol daemons re-call this from
-/// [`reload_config`](crate::reload_config); the OSPFv2, OSPFv3, LDP
-/// and BMP standalone daemons re-open the file via
-/// [`reopen_log_file`] instead, since their full reload is a no-op.
+/// active configuration and reopen the file destination — every
+/// daemon mode replays its fresh `[logging]` block through
+/// [`replay_logging`](crate::replay_logging), which calls this when
+/// the block names a file destination and falls back to
+/// [`reopen_log_file`] otherwise.
 ///
 /// Returns `Err(message)` if the file destination cannot be opened;
 /// the caller decides whether that is fatal.
@@ -356,18 +356,19 @@ pub(crate) fn init_logger(cfg: LogConfig) -> Result<(), String> {
 
 /// Re-open the log file at the path the live [`LogConfig`] carries,
 /// leaving the rest of the configuration (severity, format, color,
-/// per-component overrides) untouched. This is the SIGHUP-driven log
-/// rotation path for the standalone daemons whose full reload is a
-/// no-op today (OSPFv2, OSPFv3, LDP, BMP): the operator's `logrotate`
-/// `postrotate`/`prerotate` script sends SIGHUP, the daemon re-opens
-/// the file, and the new file receives the next record (no in-place
-/// rename tracking, no inode games — the old fd is dropped).
+/// per-component overrides) untouched. The operator's `logrotate`
+/// `postrotate`/`prerotate` script sends SIGHUP and the daemon
+/// re-opens the file so the new file receives the next record (no
+/// in-place rename tracking, no inode games — the old fd is dropped).
 ///
-/// The BGP / Babel / multi-protocol daemons go through
-/// [`reload_config`](crate::reload_config) which re-calls
-/// [`init_logger`] with the freshly-parsed `[logging]` block (so the
-/// path can change too); this entry point is for the daemons that do
-/// not re-parse the config but still want to support log rotation.
+/// [`replay_logging`](crate::replay_logging) uses this as the fallback
+/// when the fresh `[logging]` block names no file (preserving a
+/// startup `--log-file`) and [`reopen_logging`](crate::reopen_logging)
+/// calls it when a reload cannot parse or apply the fresh config
+/// (no config file, parse/finalize failure, or a daemon mode whose
+/// full reload is unsupported). When the fresh block names a file,
+/// `replay_logging` calls [`init_logger`] instead so the path and the
+/// rest of the block can change too.
 ///
 /// Returns `Ok(())` when the file was re-opened (or there was no file
 /// configured — the `Option::None` case is a successful no-op). On
@@ -845,10 +846,10 @@ mod tests {
     #[test]
     fn reopen_log_file_drops_old_fd_and_opens_a_fresh_one() {
         let _guard = LOG_FILE_TEST_GUARD.lock().unwrap();
-        // This is the OSPF / OSPFv3 / LDP / BMP standalone daemon's
-        // SIGHUP path: the full config is not reloaded, but the log
-        // file is re-opened at the same path so log rotation tools
-        // (logrotate postrotate) work.
+        // This is the fallback SIGHUP path: the daemon re-opens the
+        // configured log file at the same path so log rotation tools
+        // (logrotate postrotate) work even when the fresh block
+        // names no file or the reload cannot apply a fresh config.
         let path = unique_log_path("rotate");
         let _ = std::fs::remove_file(&path);
         let cfg = LogConfig {
@@ -952,5 +953,61 @@ mod tests {
         // process never installed a file). Reset to default for
         // downstream tests.
         let _ = init_logger(LogConfig::default());
+    }
+
+    #[test]
+    fn replay_logging_applies_a_named_fresh_block() {
+        let _guard = LOG_FILE_TEST_GUARD.lock().unwrap();
+        let path = unique_log_path("replay-fresh");
+        let _ = std::fs::remove_file(&path);
+        let mut fresh = crate::daemon_config::DaemonConfig::with_defaults();
+        fresh.logging.level = "debug".into();
+        fresh.logging.format = "json".into();
+        fresh.logging.file = Some(path.display().to_string());
+        let lines = crate::replay_logging("ospf", &fresh);
+        assert_eq!(
+            lines,
+            vec!["ospf: log destination re-opened (SIGHUP)".to_string()]
+        );
+        let live = current_config();
+        assert_eq!(live.default_level, Severity::Debug);
+        assert_eq!(live.format, LogFormat::Json);
+        assert_eq!(live.file.as_deref(), Some(path.as_path()));
+        let _ = init_logger(LogConfig::default());
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn replay_logging_falls_back_to_the_live_file_when_fresh_names_none() {
+        let _guard = LOG_FILE_TEST_GUARD.lock().unwrap();
+        let path = unique_log_path("replay-fallback");
+        let _ = std::fs::remove_file(&path);
+        init_logger(LogConfig {
+            default_level: Severity::Info,
+            file: Some(path.clone()),
+            ..Default::default()
+        })
+        .expect("init_logger opens the live file");
+        let fresh = crate::daemon_config::DaemonConfig::with_defaults();
+        let lines = crate::replay_logging("ldp", &fresh);
+        assert_eq!(
+            lines,
+            vec!["ldp: log destination re-opened (SIGHUP)".to_string()]
+        );
+        assert_eq!(
+            current_config().file.as_deref(),
+            Some(path.as_path()),
+            "the startup --log-file destination survives a fresh block with no file"
+        );
+        let _ = init_logger(LogConfig::default());
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn reopen_logging_reports_the_live_reopen_outcome() {
+        let _guard = LOG_FILE_TEST_GUARD.lock().unwrap();
+        let _ = init_logger(LogConfig::default());
+        let lines = crate::reopen_logging("bmp");
+        assert_eq!(lines, vec!["bmp: log file re-opened (SIGHUP)".to_string()]);
     }
 }

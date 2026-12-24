@@ -310,12 +310,7 @@ fn compute_rebind_diff(
 /// config, so the fresh parse must carry the running identity
 /// instead of the `with_defaults` base the bgp engine's gates would
 /// otherwise reject.
-#[derive(Clone)]
-pub(crate) struct LdpReloadIdentity {
-    pub(crate) protocol: String,
-    pub(crate) router_id: String,
-    pub(crate) local_as: u32,
-}
+pub(crate) type LdpReloadIdentity = crate::daemon_config::ReloadIdentity;
 
 /// The LDP configuration the bind reload does not apply: every
 /// `[ldp]` key outside the `[[ldp.bind]]` table. The daemon
@@ -402,10 +397,7 @@ fn ldp_static_surface_of_file(
         None => None,
     };
     let mut fresh = DaemonConfig::with_defaults();
-    fresh.protocol = identity.protocol.clone();
-    fresh.protocol_explicit = true;
-    fresh.router_id = identity.router_id.clone();
-    fresh.local_as = identity.local_as;
+    identity.seed(&mut fresh);
     crate::daemon_config::load_config_file(
         path,
         forced,
@@ -486,19 +478,12 @@ fn reload_ldp_binds(
     pending_rebinds: &Arc<Mutex<Vec<RebindOp>>>,
     current_binds: &Arc<Mutex<BTreeMap<Prefix, GenericLabel>>>,
 ) -> Vec<String> {
-    // The log-file reopen happens unconditionally so the operator's
-    // `logrotate` postrotate SIGHUP works on the LDP daemon the same
-    // way it does on the OSPF and BMP daemons (whose full config
-    // reload is still future work). The reload report carries the
-    // reopen status so a SIGHUP that fails to re-parse still
-    // re-opens the log.
-    let mut lines = Vec::new();
-    match crate::daemon_logger::reopen_log_file() {
-        Ok(()) => lines.push("ldp: log file re-opened (SIGHUP)".to_string()),
-        Err(e) => lines.push(format!("ldp: log file reopen failed: {e}")),
-    }
-
+    // The log file is re-opened on every SIGHUP so the operator's
+    // `logrotate` postrotate works even when the reload cannot parse
+    // or apply the fresh config; a successful parse replays the
+    // fresh `[logging]` block below.
     let Some(path) = path else {
+        let mut lines = crate::reopen_logging("ldp");
         lines.push(
             "ldp: no config file in use; nothing to reload (only log file re-opened)".to_string(),
         );
@@ -518,6 +503,7 @@ fn reload_ldp_binds(
         Some(name) => match crate::compat::Dialect::from_flag(name) {
             Ok(d) => Some(d),
             Err(e) => {
+                let mut lines = crate::reopen_logging("ldp");
                 lines.push(format!("ldp: {e} (keeping current config)"));
                 return lines;
             }
@@ -532,20 +518,14 @@ fn reload_ldp_binds(
     // flag-started daemon would parse its own file as a
     // default-identity config and `finalize` would refuse the
     // reload for a field the file never mentions.
-    fresh.protocol = identity.protocol.clone();
-    // The running speaker picked its protocol set at startup (the CLI
-    // flag); the reload file's own tables must not re-infer the set
-    // from content — the daemon's choice stands exactly like the
-    // other seeded identity fields.
-    fresh.protocol_explicit = true;
-    fresh.router_id = identity.router_id.clone();
-    fresh.local_as = identity.local_as;
+    identity.seed(&mut fresh);
     if let Err(e) = crate::daemon_config::load_config_file(
         path,
         forced,
         &mut fresh,
         crate::compat::TomlLoad::Reject,
     ) {
+        let mut lines = crate::reopen_logging("ldp");
         lines.push(format!("ldp: {e} (keeping current config)"));
         return lines;
     }
@@ -555,9 +535,11 @@ fn reload_ldp_binds(
     // startup path used. A validation failure keeps the current
     // configuration running (never half-apply).
     if let Err(e) = fresh.finalize() {
+        let mut lines = crate::reopen_logging("ldp");
         lines.push(format!("ldp: {e} (keeping current config)"));
         return lines;
     }
+    let mut lines = Vec::new();
     // Surface parse warnings so the operator sees them on every
     // SIGHUP, not just at startup.
     for w in &fresh.warnings {
@@ -566,10 +548,15 @@ fn reload_ldp_binds(
     let target = match parse_ldp_binds(&fresh) {
         Ok(b) => b,
         Err(e) => {
+            lines.extend(crate::reopen_logging("ldp"));
             lines.push(format!("ldp: {e} (keeping current config)"));
             return lines;
         }
     };
+    // Replay the fresh `[logging]` block so the LDP daemon honours a
+    // level/format/destination edit the same way the BGP reload does,
+    // while still re-opening the destination for `logrotate`.
+    lines.extend(crate::replay_logging("ldp", &fresh));
 
     // Diff against the live `current_binds` set, push the ops to the
     // queue, and update `current_binds` to the new target. Both
@@ -1239,11 +1226,7 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
             // The reload seeds the fresh parse with the identity this
             // daemon booted with — protocol `ldp`, the startup
             // router-id and local AS (flags included).
-            let identity = LdpReloadIdentity {
-                protocol: "ldp".to_string(),
-                router_id: cfg.router_id.clone(),
-                local_as: cfg.local_as,
-            };
+            let identity = crate::daemon_config::ReloadIdentity::from_config(cfg);
             // The startup file's own LDP surface (file-only — flags
             // never enter it), captured with the same parse shape the
             // reload uses so an unedited file compares equal and never
@@ -1266,19 +1249,19 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
             };
             // The daemon-owned surfaces no reload re-applies (the API
             // socket, the metrics endpoint, the kernel mirror, the
-            // privilege drop): the startup file's own snapshot, so a
-            // SIGHUP that edits one of those keys answers with a
-            // restart-required line instead of applying nothing in
-            // silence. The BMP sender is a BGP engine construct —
-            // never on an LDP daemon.
+            // privilege drop, startup-only protocol config): the
+            // startup file's own snapshot, so a SIGHUP that edits one
+            // of those keys answers with a restart-required line
+            // instead of applying nothing in silence. The BMP sender
+            // is a BGP engine construct — never on an LDP daemon.
+            let surface_engines =
+                crate::daemon_static_surface::SurfaceEngines::from_protocols(&["ldp"]);
             let daemon_surface_base = config_path.as_deref().and_then(|path| {
                 crate::daemon_static_surface::DaemonStaticSurface::of_file(
                     path,
                     config_dialect.as_deref(),
-                    &identity.protocol,
-                    &identity.router_id,
-                    identity.local_as,
-                    false,
+                    &identity,
+                    surface_engines,
                 )
             });
             move || {
@@ -1292,22 +1275,20 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
                 );
                 // The daemon-owned surfaces the reload does not
                 // re-apply (the API socket, the metrics endpoint, the
-                // kernel mirror, the privilege drop): one
-                // restart-required line per changed group, diffed
-                // against the startup file's own snapshot (a
-                // file-only parse, so a flag that set a key never
-                // enters the comparison). A steady-state reload over
-                // an unedited file stays quiet.
+                // kernel mirror, the privilege drop, startup-only
+                // protocol config): one restart-required line per
+                // changed group, diffed against the startup file's
+                // own snapshot (a file-only parse, so a flag that set
+                // a key never enters the comparison). A steady-state
+                // reload over an unedited file stays quiet.
                 if let (Some(base), Some(path)) =
                     (daemon_surface_base.as_ref(), config_path.as_deref())
                 {
                     if let Some(fresh) = crate::daemon_static_surface::DaemonStaticSurface::of_file(
                         path,
                         config_dialect.as_deref(),
-                        &identity.protocol,
-                        &identity.router_id,
-                        identity.local_as,
-                        false,
+                        &identity,
+                        surface_engines,
                     ) {
                         lines.extend(crate::daemon_static_surface::static_surface_lines(
                             &fresh, base,

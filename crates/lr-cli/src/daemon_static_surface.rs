@@ -20,14 +20,39 @@
 //! against the snapshot, reporting one restart-required line per
 //! moved group instead of applying nothing in silence.
 
-use crate::daemon_config::DaemonConfig;
+use crate::daemon_config::{DaemonConfig, ReloadIdentity};
+
+/// The engines the running daemon actually entered. Startup-only keys
+/// are compared only for the engines that consume them, so a key the
+/// daemon never read stays out of the reload report: `redistributes`
+/// and `aggregates` are applied once by BGP, Babel and OSPF daemons;
+/// `labeled_networks` is originated only at BGP startup;
+/// `babel_import_kernel_routes` is consumed only by a Babel engine;
+/// `ospf_version` picks the OSPF engine at dispatch; and the BMP
+/// sender (`bmp_target`) is spawned only by a BGP engine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct SurfaceEngines {
+    pub(crate) bgp: bool,
+    pub(crate) babel: bool,
+    pub(crate) ospf: bool,
+}
+
+impl SurfaceEngines {
+    /// Derive the engine flags from a resolved protocol set.
+    pub(crate) fn from_protocols<S: AsRef<str>>(protocols: &[S]) -> Self {
+        let has = |name: &str| protocols.iter().any(|p| p.as_ref() == name);
+        Self {
+            bgp: has("bgp"),
+            babel: has("babel"),
+            ospf: has("ospf"),
+        }
+    }
+}
 
 /// The daemon-owned configuration a reload does not re-apply, as one
-/// comparable snapshot. `bmp_target` rides the surface only where a
-/// BGP engine runs — the BMP sender is spawned by the BGP engine, so
-/// a babel-only daemon comparing it would report a key that was never
-/// consumed.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+/// comparable snapshot. Engine-gated fields are zeroed on both sides
+/// where the engine that consumes them is not running.
+#[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct DaemonStaticSurface {
     /// `api_socket` — the runtime API Unix socket path (0600).
     pub(crate) api_socket: Option<String>,
@@ -51,15 +76,32 @@ pub(crate) struct DaemonStaticSurface {
     /// `user` / `group` — the privilege drop, applied once at boot.
     pub(crate) user: Option<String>,
     pub(crate) group: Option<String>,
+    /// `protocol` / `protocols` — the resolved protocol set. Always
+    /// compared: changing the set starts engines a running daemon
+    /// never entered.
+    pub(crate) protocol_set: Vec<String>,
+    /// `[[redistribute]]` and `[[aggregate]]` — installed once on the
+    /// shared router at startup.
+    pub(crate) redistributes: Vec<crate::daemon_config::RedistributeSpec>,
+    pub(crate) aggregates: Vec<crate::daemon_config::AggregateSpec>,
+    /// `[babel] import_kernel_routes` — read once by the startup
+    /// connected-route import.
+    pub(crate) babel_import_kernel_routes: bool,
+    /// `networks` labelled sibling `labeled_networks` — originated
+    /// once at BGP startup.
+    pub(crate) labeled_networks: Vec<String>,
+    /// `[ospf] version` — selects the OSPFv2 or OSPFv3 engine before
+    /// startup.
+    pub(crate) ospf_version: String,
 }
 
 impl DaemonStaticSurface {
-    /// Read the surface off a parsed config. `with_bmp` is `true`
-    /// where the daemon spawns the BMP sender (a BGP engine in the
-    /// protocol set); both the snapshot and the fresh parse of one
-    /// daemon must pass the same flag or the comparison would see a
+    /// Read the surface off a parsed config. `engines` describes the
+    /// running daemon; both the snapshot and the fresh parse of one
+    /// daemon must pass the same flags or the comparison would see a
     /// key appear from nowhere.
-    pub(crate) fn of(cfg: &DaemonConfig, with_bmp: bool) -> Self {
+    pub(crate) fn of(cfg: &DaemonConfig, engines: SurfaceEngines) -> Self {
+        let cross_protocol = engines.bgp || engines.babel || engines.ospf;
         Self {
             api_socket: cfg.api_socket.clone(),
             metrics_addr: cfg.metrics_addr.clone(),
@@ -67,9 +109,31 @@ impl DaemonStaticSurface {
             kernel_export_filter: cfg.kernel_export_filter.clone(),
             prefsrc_v4: cfg.local_address.clone(),
             prefsrc_v6: cfg.local_address_v6.clone(),
-            bmp_target: with_bmp.then(|| cfg.bmp_target.clone()).flatten(),
+            bmp_target: engines.bgp.then(|| cfg.bmp_target.clone()).flatten(),
             user: cfg.user.clone(),
             group: cfg.group.clone(),
+            protocol_set: cfg.protocol_set(),
+            redistributes: if cross_protocol {
+                cfg.redistributes.clone()
+            } else {
+                Vec::new()
+            },
+            aggregates: if cross_protocol {
+                cfg.aggregates.clone()
+            } else {
+                Vec::new()
+            },
+            babel_import_kernel_routes: engines.babel && cfg.babel_import_kernel_routes,
+            labeled_networks: if engines.bgp {
+                cfg.labeled_networks.clone()
+            } else {
+                Vec::new()
+            },
+            ospf_version: if engines.ospf {
+                cfg.ospf_version.clone()
+            } else {
+                String::new()
+            },
         }
     }
 
@@ -86,10 +150,8 @@ impl DaemonStaticSurface {
     pub(crate) fn of_file(
         path: &str,
         dialect: Option<&str>,
-        protocol: &str,
-        router_id: &str,
-        local_as: u32,
-        with_bmp: bool,
+        identity: &ReloadIdentity,
+        engines: SurfaceEngines,
     ) -> Option<Self> {
         let forced = match dialect {
             Some(name) => match crate::compat::Dialect::from_flag(name) {
@@ -104,10 +166,7 @@ impl DaemonStaticSurface {
         // flag-started daemon would parse its own file as a
         // default-identity config and `finalize` would refuse a
         // snapshot for a field the file never mentions.
-        fresh.protocol = protocol.to_string();
-        fresh.protocol_explicit = true;
-        fresh.router_id = router_id.to_string();
-        fresh.local_as = local_as;
+        identity.seed(&mut fresh);
         crate::daemon_config::load_config_file(
             path,
             forced,
@@ -115,7 +174,7 @@ impl DaemonStaticSurface {
             crate::compat::TomlLoad::Reject,
         )
         .ok()?;
-        Some(Self::of(&fresh, with_bmp))
+        Some(Self::of(&fresh, engines))
     }
 }
 
@@ -162,6 +221,41 @@ pub(crate) fn static_surface_lines(
                 .into(),
         );
     }
+    if fresh.protocol_set != base.protocol_set {
+        out.push(
+            "daemon: protocol / protocols changes require a restart \
+             (the protocol set)"
+                .into(),
+        );
+    }
+    if fresh.redistributes != base.redistributes || fresh.aggregates != base.aggregates {
+        out.push(
+            "daemon: redistribute / aggregate changes require a restart \
+             (installed once at startup)"
+                .into(),
+        );
+    }
+    if fresh.babel_import_kernel_routes != base.babel_import_kernel_routes {
+        out.push(
+            "daemon: babel import_kernel_routes change requires a restart \
+             (read once by the startup connected-route import)"
+                .into(),
+        );
+    }
+    if fresh.labeled_networks != base.labeled_networks {
+        out.push(
+            "daemon: labeled_networks changes require a restart \
+             (originated once at startup)"
+                .into(),
+        );
+    }
+    if fresh.ospf_version != base.ospf_version {
+        out.push(
+            "daemon: ospf_version change requires a restart \
+             (the OSPF engine version)"
+                .into(),
+        );
+    }
     out
 }
 
@@ -180,6 +274,12 @@ mod tests {
             bmp_target: Some("198.51.100.10:1790".into()),
             user: Some("lr".into()),
             group: None,
+            protocol_set: vec!["bgp".into()],
+            redistributes: Vec::new(),
+            aggregates: Vec::new(),
+            babel_import_kernel_routes: false,
+            labeled_networks: Vec::new(),
+            ospf_version: "v2".into(),
         }
     }
 
@@ -255,16 +355,22 @@ mod tests {
     fn without_bmp_the_field_stays_out_of_the_comparison() {
         let mut cfg = crate::daemon_config::DaemonConfig::with_defaults();
         cfg.bmp_target = Some("198.51.100.10:1790".into());
-        // Both sides parse through `of(…, false)`: the field reads
-        // None on both, so the key never enters the diff.
-        let base = DaemonStaticSurface::of(&cfg, false);
-        let fresh = DaemonStaticSurface::of(&cfg, false);
+        // Both sides parse through the empty engine set: the field
+        // reads None on both, so the key never enters the diff.
+        let none = SurfaceEngines::default();
+        let base = DaemonStaticSurface::of(&cfg, none);
+        let fresh = DaemonStaticSurface::of(&cfg, none);
         assert_eq!(base.bmp_target, None);
         assert!(static_surface_lines(&fresh, &base).is_empty());
-        // With the flag on, the same pair reports: the BMP sender the
-        // BGP engine owns would need the fresh target.
-        let base = DaemonStaticSurface::of(&cfg, true);
-        let fresh = DaemonStaticSurface::of(&cfg, true);
+        // With a BGP engine, the same pair keeps the target; moving
+        // it reports: the BMP sender the BGP engine owns would need
+        // the fresh target.
+        let bgp = SurfaceEngines {
+            bgp: true,
+            ..Default::default()
+        };
+        let base = DaemonStaticSurface::of(&cfg, bgp);
+        let fresh = DaemonStaticSurface::of(&cfg, bgp);
         assert_eq!(base.bmp_target.as_deref(), Some("198.51.100.10:1790"));
         assert!(static_surface_lines(&fresh, &base).is_empty());
         let mut moved = fresh;
@@ -272,6 +378,71 @@ mod tests {
         let lines = static_surface_lines(&moved, &base);
         assert_eq!(lines.len(), 1);
         assert!(lines[0].contains("bmp_target changes require a restart"));
+    }
+
+    /// Startup-only sections report one restart-required line per
+    /// moved group, and stay out of the comparison on a daemon whose
+    /// running engines never read them.
+    #[test]
+    fn startup_only_sections_report_and_are_engine_gated() {
+        let mut cfg = crate::daemon_config::DaemonConfig::with_defaults();
+        cfg.protocol = "bgp,ospf,babel".into();
+        cfg.protocol_explicit = true;
+        cfg.labeled_networks = vec!["203.0.113.0/24 100".into()];
+        cfg.babel_import_kernel_routes = true;
+        cfg.ospf_version = "v2".into();
+        let engines = SurfaceEngines::from_protocols(&["bgp", "ospf", "babel"]);
+        let base = DaemonStaticSurface::of(&cfg, engines);
+        assert_eq!(base.protocol_set, vec!["bgp", "ospf", "babel"]);
+        assert_eq!(base.labeled_networks.len(), 1);
+        assert!(base.babel_import_kernel_routes);
+        assert_eq!(base.ospf_version, "v2");
+
+        let mut moved = cfg.clone();
+        moved.protocol = "bgp,ospf".into();
+        moved.labeled_networks.clear();
+        moved.babel_import_kernel_routes = false;
+        moved.ospf_version = "v3".into();
+        moved
+            .redistributes
+            .push(crate::daemon_config::RedistributeSpec {
+                source: Some("static".into()),
+                target: Some("bgp".into()),
+                ..Default::default()
+            });
+        cfg.aggregates.push(crate::daemon_config::AggregateSpec {
+            prefix: Some("198.51.100.0/24".into()),
+            ..Default::default()
+        });
+        let fresh = DaemonStaticSurface::of(&moved, engines);
+        let lines = static_surface_lines(&fresh, &base);
+        for needle in [
+            "protocol / protocols changes require a restart",
+            "redistribute / aggregate changes require a restart",
+            "babel import_kernel_routes change requires a restart",
+            "labeled_networks changes require a restart",
+            "ospf_version change requires a restart",
+        ] {
+            assert!(
+                lines.iter().any(|l| l.contains(needle)),
+                "missing '{needle}': {lines:?}"
+            );
+        }
+
+        // An LDP daemon reads none of the engine-specific sections:
+        // the same file edits report only the protocol-set change.
+        let ldp = SurfaceEngines::from_protocols(&["ldp"]);
+        let base = DaemonStaticSurface::of(&cfg, ldp);
+        let fresh = DaemonStaticSurface::of(&moved, ldp);
+        let lines = static_surface_lines(&fresh, &base);
+        assert_eq!(
+            lines,
+            vec![
+                "daemon: protocol / protocols changes require a restart (the protocol set)"
+                    .to_string()
+            ],
+            "no engine consumes the gated keys on LDP"
+        );
     }
 
     /// The file-only parse reads the file's own values: a surface
@@ -293,15 +464,16 @@ mod tests {
             "metrics_addr \"127.0.0.1:9119\";\n",
         );
         std::fs::write(&path, text).unwrap();
-        let base = DaemonStaticSurface::of_file(
-            path.to_str().unwrap(),
-            None,
-            "bgp",
-            "192.0.2.1",
-            64512,
-            true,
-        )
-        .expect("the minimal bgp file parses");
+        let identity = ReloadIdentity {
+            protocol: "bgp".into(),
+            router_id: "192.0.2.1".into(),
+            local_as: 64512,
+            ospf_version: "v2".into(),
+            labeled_networks: Vec::new(),
+        };
+        let engines = SurfaceEngines::from_protocols(&["bgp"]);
+        let base = DaemonStaticSurface::of_file(path.to_str().unwrap(), None, &identity, engines)
+            .expect("the minimal bgp file parses");
         // The startup config ran with a flag-provided api socket; the
         // file mentions only the metrics address. The snapshot carries
         // the file's values, not the flags'.
@@ -315,6 +487,66 @@ mod tests {
         let lines = static_surface_lines(&fresh, &base);
         assert_eq!(lines.len(), 1);
         assert!(lines[0].contains("metrics_addr changes require a restart"));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// The file-only parse carries the running protocol set when the
+    /// file omits the key, and reflects a file edit that spells it —
+    /// so a protocol-set change answers with a restart line.
+    #[test]
+    fn the_file_only_parse_diffs_a_spelled_protocol_set() {
+        let dir = std::env::temp_dir();
+        let path = dir.join("lr_static_surface_protocol.lr");
+        let identity = ReloadIdentity {
+            protocol: "bgp,ospf".into(),
+            router_id: "192.0.2.1".into(),
+            local_as: 64512,
+            ospf_version: "v2".into(),
+            labeled_networks: Vec::new(),
+        };
+        let engines = SurfaceEngines::from_protocols(&["bgp", "ospf"]);
+        std::fs::write(
+            &path,
+            concat!(
+                "bgp {\n",
+                "    local_as 64512;\n",
+                "    peer_as 64513;\n",
+                "    router_id 192.0.2.1;\n",
+                "    networks [203.0.113.0/24];\n",
+                "}\n",
+                "ospf {\n",
+                "    interface \"lo\" {\n",
+                "        area 0;\n",
+                "    }\n",
+                "}\n",
+            ),
+        )
+        .unwrap();
+        let base = DaemonStaticSurface::of_file(path.to_str().unwrap(), None, &identity, engines)
+            .expect("the file parses");
+        assert_eq!(base.protocol_set, vec!["bgp", "ospf"]);
+
+        // The file now spells a narrower set: the snapshot parse
+        // overwrites the seed and the diff reports the restart.
+        std::fs::write(
+            &path,
+            concat!(
+                "protocol \"bgp\";\n",
+                "bgp {\n",
+                "    local_as 64512;\n",
+                "    peer_as 64513;\n",
+                "    router_id 192.0.2.1;\n",
+                "    networks [203.0.113.0/24];\n",
+                "}\n",
+            ),
+        )
+        .unwrap();
+        let fresh = DaemonStaticSurface::of_file(path.to_str().unwrap(), None, &identity, engines)
+            .expect("the edited file parses");
+        assert_eq!(fresh.protocol_set, vec!["bgp"]);
+        let lines = static_surface_lines(&fresh, &base);
+        assert_eq!(lines.len(), 1, "one group: {lines:?}");
+        assert!(lines[0].contains("protocol / protocols changes require a restart"));
         let _ = std::fs::remove_file(&path);
     }
 }

@@ -648,7 +648,7 @@ applies neither a session restart nor a listener replacement for it.
 
 | Key | Type | Default | Notes |
 | --- | --- | --- | --- |
-| `version` | enum | `v2` | `v2`/`2`, `v3`/`3` |
+| `version` | enum | `v2` | `v2`/`2`, `v3`/`3`; selects the OSPF engine at startup (change requires a restart) |
 | `hello_interval` | int | 10 | Seconds |
 | `dead_interval` | int | 40 | Seconds |
 | `rxmt_interval` | int | 5 | Seconds; alias `retransmit_interval`. RFC 2328 Appendix B `RxmtInterval` (BIRD `rxmtint`, FRR `retransmit-interval`); the gap at which an unacknowledged Database Description, LS-Request or LSA-Update is retransmitted. A 0 s value is rejected (the underlying `DbExchange::with_rxmt_interval` clamps 0 ms to 1 ms as a poll-loop busy-spin guard, but the config layer surfaces the typo at parse time). |
@@ -774,7 +774,8 @@ A Babel engine distributes every non-Babel Loc-RIB route (RFC 8966
 only when `import_kernel_routes` is set — the BIRD `protocol direct`
 parity other daemon modes keep by default. Other daemon modes (BGP,
 OSPF, OSPFv3) import the connected routes by default and do not read
-this key. Startup-only, like `install_kernel`.
+this key. Startup-only, like `install_kernel`; a SIGHUP edit reports
+that a restart is required.
 
 ### `[[babel.key]]`
 
@@ -894,7 +895,7 @@ suppressed and re-runs the import pipeline at reuse.
 | `level` | string | `info` | `error`, `warn`, `info`, `debug`, `trace` |
 | `format` | string | `plain` | `plain` or `json` |
 | `color` | string | `auto` | `auto`, `on`, `off` |
-| `file` | string | — | Mirror every record to this file; `SIGHUP` reopens it |
+| `file` | string | — | Mirror every record to this file; `SIGHUP` replays the block and re-opens it |
 | `target`, `targets` | string / array | — | Per-component override, e.g. `bgp=debug` or `["bgp=debug", "ospf=warn"]` |
 
 The `.lr` spelling is `logging { level "info"; target "bgp=debug"; }`.
