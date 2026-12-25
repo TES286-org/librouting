@@ -107,7 +107,7 @@ const (
 // (MTU 1500, point-to-point network, Normal area). Returns the session handle.
 func (r *Router) AddOSPFSession(routerID, areaID uint32) (uint64, error) {
         return r.AddOSPFSessionExt(OspfV2, routerID, areaID, AreaNormal, 0, 1500, NetPtp,
-                false, 0, false, 0)
+                false, 0, false, 0, 0)
 }
 
 // AddOSPFv3Session adds an OSPFv3 session (RFC 5340) with the library
@@ -115,18 +115,22 @@ func (r *Router) AddOSPFSession(routerID, areaID uint32) (uint64, error) {
 // router; areas are version-exclusive. Returns the session handle.
 func (r *Router) AddOSPFv3Session(routerID, areaID uint32) (uint64, error) {
         return r.AddOSPFSessionExt(OspfV3, routerID, areaID, AreaNormal, 0, 1500, NetPtp,
-                false, 0, false, 0)
+                false, 0, false, 0, 0)
 }
 
 // AddOSPFSessionExt adds an OSPF session with the full knob set:
 // version (OspfV2 / OspfV3), area kind (Area*; the stub/NSSA kinds use
 // defaultMetric for the border-router-injected default), MTU (0 falls back
-// to 1500), network type (Net*), and the segment identities
+// to 1500), network type (Net*), the segment identities
 // (hasInterfaceIP / hasNeighborIP gate the addresses; v2 uses the IPv4
-// interface address, v3 the Router ID). Returns the session handle.
+// interface address, v3 the Router ID), and the RFC 5340 §A.3.1
+// instanceID the session's v3 packets carry in header byte 14 (ignored
+// on the v2 path, whose same slot is the authentication AuType).
+// Returns the session handle.
 func (r *Router) AddOSPFSessionExt(version, routerID, areaID uint32,
         areaKind uint32, defaultMetric uint32, mtu uint16, networkType uint32,
-        hasInterfaceIP bool, interfaceIP uint32, hasNeighborIP bool, neighborIP uint32) (uint64, error) {
+        hasInterfaceIP bool, interfaceIP uint32, hasNeighborIP bool, neighborIP uint32,
+        instanceID uint8) (uint64, error) {
         var h C.uint64_t
         rc := C.lr_router_add_ospf_session_ext(
                 r.ptr,
@@ -141,6 +145,7 @@ func (r *Router) AddOSPFSessionExt(version, routerID, areaID uint32,
                 C.uint32_t(interfaceIP),
                 cIntBool(hasNeighborIP),
                 C.uint32_t(neighborIP),
+                C.uint8_t(instanceID),
                 &h,
         )
         if rc != 0 {

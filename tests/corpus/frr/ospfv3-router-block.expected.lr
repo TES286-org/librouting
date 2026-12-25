@@ -2,7 +2,6 @@
 # Lines the converter could not map are kept as UNMAPPED comments.
 # Review the result before pointing lr-daemon at it.
 # UNMAPPED: router ospfv3: a daemon loading this config infers the protocol set from its content (ospf areas/interfaces activate the ospf engine)
-# UNMAPPED: ospf interface eth0: ospfv3 instance-id … — no lr equivalent (FRR OSPF interface option)
 
 bgp {
     router_id "10.0.0.1";
@@ -21,6 +20,7 @@ ospf {
         dead_interval 40;
         priority 100;
         network_type broadcast;
+        instance_id 1;
     }
     interface eth1 {
         area 1;

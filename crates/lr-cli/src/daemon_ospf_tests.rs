@@ -2241,3 +2241,32 @@ fn reload_plan_carries_fresh_area_kinds() {
         "the plan carries area 1's stub kind"
     );
 }
+
+/// RFC 2328 §8.2's receive gate: only the Hello Protocol introduces
+/// neighbors. A DD/LSR/LSU/LSAck from a router no session covers —
+/// and a Hello the receiving interface never successfully parsed —
+/// must not open one.
+#[test]
+fn datagram_may_open_session_only_for_heard_hellos() {
+    use lr_ospf::packet::OspfPacketType;
+    let hello = OspfPacketType::Hello as u8;
+    let dd = OspfPacketType::DatabaseDescription as u8;
+    let lsu = OspfPacketType::LinkStateUpdate as u8;
+    let lsack = OspfPacketType::LinkStateAck as u8;
+    // A Hello from a router the interface has heard opens the session.
+    assert!(datagram_may_open_session(hello, true));
+    // No other packet type does — §8.2: packets not matching an active
+    // neighbor are discarded.
+    for kind in [dd, lsu, lsack] {
+        assert!(
+            !datagram_may_open_session(kind, true),
+            "a {kind} never introduces a neighbor"
+        );
+    }
+    // A Hello whose body never parsed left no `heard` entry — the
+    // neighbor table does not know the router, so no session either.
+    assert!(!datagram_may_open_session(hello, false));
+    // Forged garbage is not a packet type at all.
+    assert!(!datagram_may_open_session(0xff, true));
+    assert!(!datagram_may_open_session(0xff, false));
+}

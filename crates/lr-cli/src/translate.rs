@@ -702,6 +702,16 @@ fn translate_bird(text: &str) -> ConfigOut {
                         // arrive on the same line.
                         finish_ospf_iface(proto);
                         finish_ospf_area(proto);
+                        // BIRD's protocol-level `instance id N` is the
+                        // default for every interface of the stanza
+                        // (the per-interface suffix overrides it).
+                        if let Some(default) = proto.default_instance {
+                            for (spec, _) in proto.ifaces.iter_mut() {
+                                if spec.instance_id.is_none() {
+                                    spec.instance_id = Some(default);
+                                }
+                            }
+                        }
                         // The area/interface blocks carry over and a
                         // daemon loading the converted config infers
                         // the protocol set from its content — the OSPF
@@ -814,7 +824,10 @@ fn translate_bird(text: &str) -> ConfigOut {
                         _ => {}
                     }
                     capture = Some(BirdCapture::new(
-                        BirdCaptureKind::Ospf(Box::default()),
+                        BirdCaptureKind::Ospf(Box::new(OspfProtoCapture {
+                            is_v3: version == Some("v3"),
+                            ..Default::default()
+                        })),
                         line,
                         opens,
                         closes,
@@ -1493,6 +1506,15 @@ struct OspfProtoCapture {
     iface_notes: Vec<String>,
     /// Protocol-level unmapped notes (carried to render).
     proto_notes: Vec<String>,
+    /// The stanza header's `v3` marker (`protocol ospf v3 … {`). The
+    /// BIRD `instance` keys mean the RFC 5340 §A.3.1 Instance ID only
+    /// on the v3 plane; on v2 they are the RFC 6549 multi-instance
+    /// reading, which is out of scope and noted instead.
+    is_v3: bool,
+    /// The protocol-level `instance id N` (BIRD: "the default instance
+    /// ID for all interfaces", overridable per interface) — applied to
+    /// every finished interface without its own instance at render.
+    default_instance: Option<u8>,
 }
 
 impl BirdCapture {
@@ -1748,17 +1770,39 @@ fn absorb_ospf_line(proto: &mut OspfProtoCapture, line: &str) {
         proto.area_notes = Vec::new();
         return;
     }
-    // `interface "eth0" {` opens an interface block inside the current
-    // area (or at protocol level if no area is open — BIRD tolerates
-    // that and lr's daemon falls back to the configured default area).
+    // `interface "eth0" [instance N] {` opens an interface block
+    // inside the current area (or at protocol level if no area is
+    // open — BIRD tolerates that and lr's daemon falls back to the
+    // configured default area). The optional `instance N` suffix is
+    // BIRD's per-interface RFC 5340 §A.3.1 Instance ID override (the
+    // protocol-level `instance id N` default the suffix overrides).
     if t0 == "interface" {
         finish_ospf_iface(proto);
         let raw_name = trimmed.split('"').nth(1).unwrap_or_default().to_string();
+        let mut instance = None;
+        let mut open_notes: Vec<String> = Vec::new();
+        let suffix = trimmed.split('"').nth(2).unwrap_or("");
+        let mut suffix_tokens = suffix.split_whitespace();
+        if let (Some("instance"), Some(num)) = (suffix_tokens.next(), suffix_tokens.next()) {
+            match num.trim_end_matches('{').parse::<u8>() {
+                Ok(id) => instance = Some(id),
+                Err(_) => open_notes.push(format!(
+                    "interface {raw_name} instance {num} — not a value in 0..=255; instance_id not set"
+                )),
+            }
+        }
+        if instance.is_some() && !proto.is_v3 {
+            open_notes.push(
+                "interface instance N — RFC 6549 OSPFv2 multi-instance is out of scope".to_string(),
+            );
+            instance = None;
+        }
         proto.iface = Some(OspfIfSpec {
             name: Some(raw_name),
+            instance_id: instance,
             ..OspfIfSpec::default()
         });
-        proto.iface_notes = Vec::new();
+        proto.iface_notes = open_notes;
         return;
     }
     // Inside an interface block: map the parameter statements.
@@ -1773,12 +1817,30 @@ fn absorb_ospf_line(proto: &mut OspfProtoCapture, line: &str) {
         return;
     }
     // Protocol-level statements: BIRD 2 OSPF has `rfc1583 yes;`,
-    // `stub router yes;`, `ecmp yes;`, `tick N;`, `area …` (handled
-    // above) and a few others. None of them have a per-instance lr
-    // equivalent — noted instead of silently dropped. The stanza
+    // `stub router yes;`, `ecmp yes;`, `tick N;`, `instance id N;`,
+    // `area …` (handled above) and a few others. `instance id N` maps
+    // onto every interface of the stanza on the v3 plane (the
+    // per-interface suffix overrides it); the rest have no per-instance
+    // lr equivalent — noted instead of silently dropped. The stanza
     // header itself (`protocol ospf [v3] [NAME] {`) reaches this
     // function too (the capture absorbs its opening line); it is not
     // a statement, so it is skipped without a note.
+    if t0 == "instance" && trimmed.split_whitespace().nth(1) == Some("id") {
+        let num = trimmed.split_whitespace().nth(2).unwrap_or("");
+        if !proto.is_v3 {
+            proto
+                .proto_notes
+                .push("instance id N — RFC 6549 OSPFv2 multi-instance is out of scope".to_string());
+        } else {
+            match num.trim_end_matches(';').parse::<u8>() {
+                Ok(id) => proto.default_instance = Some(id),
+                Err(_) => proto.proto_notes.push(format!(
+                    "instance id {num} — not a value in 0..=255; instance_id not set"
+                )),
+            }
+        }
+        return;
+    }
     if !t0.is_empty() && t0 != "protocol" {
         proto.proto_notes.push(format!(
             "protocol-level ospf statement `{t0}` — no lr equivalent"
@@ -3398,10 +3460,28 @@ fn apply_frr_ospf_iface(prefix: &str, iface_name: &str, tokens: &[&str], out: &m
                 spec.area = Some(v);
             }
         }
+        // RFC 5340 §A.3.1: `ospfv3 instance-id N` maps onto the
+        // per-interface `instance_id` (the header byte 14 every v3
+        // packet of this community carries). Under v2
+        // (`ip ospf instance-id`, RFC 6549 multi-instance) lr has no
+        // equivalent — the note stays.
+        "instance-id" => {
+            if prefix == "ospfv3" {
+                match tokens.get(1).and_then(|v| v.parse::<u8>().ok()) {
+                    Some(id) => spec.instance_id = Some(id),
+                    None => spec_notes.push(format!(
+                        "{prefix} instance-id … — not a value in 0..=255; instance_id not set"
+                    )),
+                }
+            } else {
+                spec_notes.push(format!(
+                    "{prefix} instance-id … — no lr equivalent (RFC 6549 OSPFv2 multi-instance is out of scope)"
+                ));
+            }
+        }
         // FRR OSPF interface directives with no direct lr equivalent
         // — noted so the operator sees the gap.
-        "authentication" | "authentication-key" | "message-digest-key" | "transmit-delay"
-        | "instance-id" => {
+        "authentication" | "authentication-key" | "message-digest-key" | "transmit-delay" => {
             spec_notes.push(format!(
                 "{prefix} {keyword} … — no lr equivalent (FRR OSPF interface option)"
             ));

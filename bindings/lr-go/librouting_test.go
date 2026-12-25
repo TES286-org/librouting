@@ -568,17 +568,17 @@ func TestOSPFAndBabelSessions(t *testing.T) {
 	}
 	// The backbone (area 0) can never be a stub (RFC 2328 §3.6).
 	if _, err := r.AddOSPFSessionExt(OspfV2, 0x0a000001, 0, AreaStub, 1000, 1500,
-		NetPtp, false, 0, false, 0); err == nil {
+		NetPtp, false, 0, false, 0, 0); err == nil {
 		t.Fatal("backbone stub must fail")
 	}
 	// Unknown enums fail closed.
 	if _, err := r.AddOSPFSessionExt(4, 0x0a000001, 3, AreaNormal, 0, 1500,
-		NetPtp, false, 0, false, 0); err == nil {
+		NetPtp, false, 0, false, 0, 0); err == nil {
 		t.Fatal("version 4 must fail")
 	}
 	// A totally-NSSA area with the segment identities attaches.
 	hx, err := r.AddOSPFSessionExt(OspfV2, 0x0a000001, 1, AreaNssaNoSummary, 1000, 1500,
-		NetBroadcast, true, 0x0a000101, true, 0x0a000102)
+		NetBroadcast, true, 0x0a000101, true, 0x0a000102, 0)
 	if err != nil {
 		t.Fatalf("AddOSPFSessionExt: %v", err)
 	}

@@ -205,6 +205,14 @@ pub struct DbExchange {
     /// silently dropped on the wire — using the correct per-version
     /// overhead is what keeps the paging arithmetic inside the MTU.
     dd_overhead: usize,
+    /// The OSPFv3 Instance ID this session's packets carry in the
+    /// header slot RFC 5340 §A.3.1 names "Instance ID" (byte 14).
+    /// The default 0 matches every interface that never configured an
+    /// instance (RFC 5340 §4.2.2: "Every interface is assigned an
+    /// Instance ID. This should default to 0"). v2 leaves 0 in the
+    /// slot — under v2 the same two bytes are the AuType field the
+    /// authentication layer owns.
+    instance_id: u8,
 }
 
 impl DbExchange {
@@ -267,7 +275,30 @@ impl DbExchange {
             },
             rxmt_interval_ms: RXMT_INTERVAL_MS,
             dd_overhead,
+            instance_id: 0,
         }
+    }
+
+    /// Override the OSPFv3 Instance ID carried in the header's byte 14
+    /// (RFC 5340 §A.3.1). Only meaningful for a v3 driver; a v2 driver
+    /// ignores the value (the slot is the authentication AuType under
+    /// v2 and is written by the auth layer instead). A daemon that
+    /// exposes a per-interface `instance_id` knob (FRR
+    /// `ipv6 ospf6 instance-id`, BIRD `instance id`) calls this after
+    /// construction so every packet the session emits — DD, LS-Request,
+    /// LS-Update, LS-Ack — carries the operator's instance.
+    pub fn with_instance_id(mut self, instance_id: u8) -> Self {
+        if self.version == OspfVersion::V3 {
+            self.instance_id = instance_id;
+        }
+        self
+    }
+
+    /// The OSPFv3 Instance ID this session's packets carry (0 for a
+    /// v2 driver). The flooding path reads this when it rebuilds a
+    /// per-session LS-Update outside this driver.
+    pub fn instance_id(&self) -> u8 {
+        self.instance_id
     }
 
     /// Override the per-neighbor retransmit interval (RFC 2328 Appendix
@@ -973,7 +1004,13 @@ impl DbExchange {
             router_id: self.router_id,
             area_id: self.area_id,
             checksum: 0,
-            au_type_or_instance: 0,
+            // v3: the Instance ID (RFC 5340 §A.3.1 byte 14); v2: the
+            // AuType slot stays 0 until the authentication layer
+            // writes it.
+            au_type_or_instance: match self.version {
+                OspfVersion::V3 => u16::from(self.instance_id),
+                OspfVersion::V2 => 0,
+            },
             auth_data: 0,
         }
     }

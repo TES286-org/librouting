@@ -44,9 +44,10 @@ pub struct SpfResult {
     /// shortest distance contribute distinct next hops, every distinct
     /// hop is recorded, in the order the relaxation discovered them —
     /// deterministic for a given LSDB because the LSDB iterates in
-    /// `BTreeMap` order and the heap pops in (distance, vertex-id)
-    /// order. Consumers that want only a single next hop should read
-    /// `Vec::first`; ECMP-aware consumers (kernel FIB mirror, BGP
+    /// `BTreeMap` order and the heap pops in (distance, tie-key) order,
+    /// the tie-key settling network vertices before router vertices
+    /// (§16.1 (3)). Consumers that want only a single next hop should
+    /// read `Vec::first`; ECMP-aware consumers (kernel FIB mirror, BGP
     /// next-hop propagation) should iterate the whole list.
     pub next_hops: BTreeMap<VertexId, Vec<IpAddr>>,
     /// Router vertices one hop from the root: a direct p2p adjacency or
@@ -132,11 +133,33 @@ impl SpfRoute {
 
 impl Ord for SpfVertex {
     fn cmp(&self, other: &Self) -> core::cmp::Ordering {
-        // Reverse so BinaryHeap (max-heap) behaves as min-heap on distance.
+        // Reverse so BinaryHeap (max-heap) behaves as min-heap on
+        // distance. Among equal distances the tie-break key orders
+        // network vertices before router vertices — RFC 2328
+        // §16.1 (3): "when there is a choice of vertices closest to
+        // the root, network vertices must be chosen before router
+        // vertices in order to necessarily find all equal-cost
+        // paths" (the MOSPF-derived rule). Choosing the router first
+        // would settle it through one path and skip the equal-cost
+        // path the transit network would later have relaxed through
+        // itself, silently narrowing the ECMP set.
         other
             .distance
             .cmp(&self.distance)
-            .then(other.id.cmp(&self.id))
+            .then(other.id.tie_key().cmp(&self.id.tie_key()))
+    }
+}
+
+impl VertexId {
+    /// The heap's equal-distance ordering key: network vertices sort
+    /// before router vertices (RFC 2328 §16.1 (3)), the Router-ID /
+    /// Link-State-ID breaking the remaining tie inside each class so
+    /// the pop order stays deterministic for a given LSDB.
+    fn tie_key(&self) -> (u8, u32) {
+        match *self {
+            VertexId::Router(rid) => (1, rid),
+            VertexId::Network(dr) => (0, dr),
+        }
     }
 }
 

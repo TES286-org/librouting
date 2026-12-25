@@ -252,9 +252,12 @@ inline std::uint64_t add_ospfv3_session(Router& r,
 }
 
 /// Add an OSPF session with the full knob set: area kind + default
-/// metric, MTU (§10.6), network type (§9.1) and the §10.4 segment
+/// metric, MTU (§10.6), network type (§9.1), the §10.4 segment
 /// identities (`has_interface_ip` / `has_neighbor_ip` gate the
-/// addresses; v2 uses the IPv4 interface address, v3 the Router ID).
+/// addresses; v2 uses the IPv4 interface address, v3 the Router ID),
+/// and the RFC 5340 §A.3.1 Instance ID the session's v3 packets carry
+/// in header byte 14 (`instance_id`; ignored on the v2 path, whose
+/// same slot is the authentication AuType — 0 keeps the default).
 inline std::uint64_t add_ospf_session_ext(Router& r,
                                           OspfVersion version,
                                           std::uint32_t router_id,
@@ -266,13 +269,14 @@ inline std::uint64_t add_ospf_session_ext(Router& r,
                                           bool has_interface_ip,
                                           std::uint32_t interface_ip,
                                           bool has_neighbor_ip,
-                                          std::uint32_t neighbor_ip) {
+                                          std::uint32_t neighbor_ip,
+                                          std::uint8_t instance_id = 0) {
     std::uint64_t h = 0;
     int rc = lr_router_add_ospf_session_ext(
         r.get(), static_cast<std::int32_t>(version), router_id, area_id,
         static_cast<std::int32_t>(area_kind), default_metric, mtu,
         static_cast<std::int32_t>(network_type), has_interface_ip ? 1 : 0,
-        interface_ip, has_neighbor_ip ? 1 : 0, neighbor_ip, &h);
+        interface_ip, has_neighbor_ip ? 1 : 0, neighbor_ip, instance_id, &h);
     if (rc != 0) {
         const char* err = lr_last_error();
         throw Error("lr_router_add_ospf_session_ext failed: " +

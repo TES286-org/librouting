@@ -715,11 +715,16 @@ interface references must be declared. Each id may appear once.
 | `adj_sid` | int | — | RFC 8665 §6, v2; 16..=1048575 |
 | `srv6_end_x` | string | — | RFC 9513 §9.1, v3 |
 | `srv6_end_x_lan` | string | — | §9.2, broadcast, ≤ /96 |
+| `instance_id` | int | 0 | RFC 5340 §A.3.1, v3-only; 0..=255 |
 
 `broadcast` runs the RFC 2328 §9.4 DR/BDR election. `srv6_end_x` must
 fall inside one of the router's `[[ospf.srv6_locator]]` prefixes, and
 `srv6_end_x_lan` needs `network_type = "broadcast"` — both are checked
-at `finalize`.
+at `finalize`. `instance_id` sets the community tag the interface's v3
+packets carry in header byte 14 (FRR `ipv6 ospf6 instance-id`, BIRD
+`instance id`); the interface drops packets whose Instance ID does not
+match (RFC 5340 §4.2.2), and under `v2` the key is rejected — the same
+header slot is the authentication AuType (RFC 2328 Appendix D).
 
 ### `[[ospf.prefix_sid]]`
 

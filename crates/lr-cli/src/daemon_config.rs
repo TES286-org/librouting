@@ -421,6 +421,15 @@ pub(crate) struct OspfIfSpec {
     /// prefix (every derived SID then provably does too — fail-closed
     /// at finalize). Optional; absent = no LAN End.X sub-TLVs.
     pub srv6_end_x_lan: Option<String>,
+    /// RFC 5340 §A.3.1 Instance ID (FRR `ipv6 ospf6 instance-id`,
+    /// BIRD `instance id`): the value every packet this interface
+    /// emits carries in the v3 header's byte 14, and the receive side
+    /// matches incoming headers against (§4.2.2 — a mismatched
+    /// instance is another community's traffic and is discarded).
+    /// OSPFv3 only; the finalize pass rejects the key under v2
+    /// (under v2 the same header slot is the auth AuType). Optional;
+    /// absent = 0, the RFC 5340 §4.2.2 default.
+    pub instance_id: Option<u8>,
 }
 
 impl OspfIfSpec {
@@ -3331,6 +3340,19 @@ impl DaemonConfig {
         {
             return Err(
                 "SRv6/Extended-LSA configuration (srv6_*, extended_lsas) is OSPFv3-only (RFC 9513/8362); set the ospf block's version to \"v3\""
+                    .to_string(),
+            );
+        }
+        // RFC 5340 §A.3.1 Instance ID: the v3 header slot for the
+        // per-interface community tag. Under v2 the same two bytes are
+        // the authentication AuType (RFC 2328 Appendix D), so the key
+        // would silently configure nothing — rejected instead. (The
+        // RFC 6549 v2 multi-instance reading of the slot is out of
+        // scope: the daemon runs one v2 process.)
+        if self.ospf_version != "v3" && self.ospf_interfaces.iter().any(|i| i.instance_id.is_some())
+        {
+            return Err(
+                "instance_id is OSPFv3-only (RFC 5340 §A.3.1 — under v2 the same header slot is the authentication AuType); set the ospf block's version to \"v3\""
                     .to_string(),
             );
         }
@@ -6604,6 +6626,18 @@ fn apply_ospf_key(
                         ));
                     }
                     iface.srv6_end_x_lan = Some(v.to_string());
+                }
+                // RFC 5340 §A.3.1 Instance ID (FRR `ipv6 ospf6
+                // instance-id`, BIRD `instance id`): the community
+                // tag for the interfaces of one link. The key is
+                // v3-only — the finalize pass rejects it under v2,
+                // where the same header slot is the authentication
+                // AuType.
+                "instance_id" => {
+                    let v: u8 = value
+                        .parse()
+                        .map_err(|_| format!("bad instance_id '{value}' (0..=255)"))?;
+                    iface.instance_id = Some(v);
                 }
                 _ => {
                     return Err(format!(

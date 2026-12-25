@@ -2918,6 +2918,36 @@ impl OspfDaemon {
             for (ifindex, area, rid, idx, mtu) in accepted {
                 let key = (area, rid);
                 if !self.neighbors.contains_key(&key) {
+                    // RFC 2328 §8.2: "All other packet types are
+                    // sent/received only on adjacencies … Packets not
+                    // matching any active neighbor are discarded." A
+                    // DD/LSR/LSU/LSAck from a router no Hello has
+                    // introduced is dropped — not turned into a
+                    // session. The neighbor table (the `heard` map)
+                    // is the Hello Protocol's product (§10.5), and a
+                    // session with no `heard` entry would never be
+                    // reaped by the dead timer (it scans `heard`),
+                    // so a forged non-Hello datagram would otherwise
+                    // grow the table without bound. The debug trace
+                    // keeps the drop observable.
+                    let kind = datagrams[idx].2.get(1).copied().unwrap_or(0);
+                    let heard = self
+                        .interfaces
+                        .iter()
+                        .find(|i| i.transport.ifindex() == ifindex)
+                        .is_some_and(|i| i.heard.contains_key(&rid));
+                    if !datagram_may_open_session(kind, heard) {
+                        if ospf_debug_enabled() {
+                            log_debug!(
+                                Component::Ospf,
+                                "dbg-drop {} from {} (area {}) — not an active neighbor",
+                                packet_kind_name(kind),
+                                fmt_rid(rid),
+                                area_label(area)
+                            );
+                        }
+                        continue;
+                    }
                     // Broadcast segments carry the network type and the
                     // segment identities into the session: §10.4 gates
                     // adjacency on the elected DR/BDR, identified by IP
@@ -4989,6 +5019,32 @@ fn fmt_rid(rid: u32) -> String {
 /// folding into the Opaque Type byte.
 fn link_slot(ifindex: u32) -> u32 {
     ifindex & 0x00ff_ffff
+}
+
+/// Name a packet type byte for the debug trace (RFC 2328 §A.3 Table 3
+/// names). Unknown values render as "type N".
+/// Whether a datagram from a router with no session may establish one:
+/// RFC 2328 §8.2 — the Hello Protocol (§10.5) introduces neighbors;
+/// every other packet type is sent/received on adjacencies and
+/// "Packets not matching any active neighbor are discarded". The
+/// receiving interface's `heard` map is that neighbor table, so a
+/// non-Hello datagram — or a Hello whose body never parsed — never
+/// opens a session. A session without a `heard` entry would never be
+/// reaped by the dead timer (it scans `heard`), so a forged datagram
+/// would otherwise grow the neighbor table without bound.
+pub(crate) fn datagram_may_open_session(kind: u8, heard: bool) -> bool {
+    kind == OspfPacketType::Hello as u8 && heard
+}
+
+pub(crate) fn packet_kind_name(kind: u8) -> String {
+    match kind {
+        1 => "Hello".into(),
+        2 => "Database Description".into(),
+        3 => "Link State Request".into(),
+        4 => "Link State Update".into(),
+        5 => "Link State Acknowledgment".into(),
+        other => format!("type {other}"),
+    }
 }
 
 #[cfg(test)]

@@ -12,7 +12,7 @@ use lr_ospf::packet::{LsUpdateBody, OspfBody};
 /// the router's egress does (RFC 2328 §A.1) — the receive-side
 /// decoder validates it.
 fn ospf_lsu_bytes(router_id: u32, area_id: u32, lsas: Vec<Lsa>) -> Vec<u8> {
-    let packet = ospf_ls_update(Protocol::Ospfv2, router_id, area_id, lsas);
+    let packet = ospf_ls_update(Protocol::Ospfv2, router_id, area_id, 0, lsas);
     let mut bytes = lr_ospf::codec::OspfCodec::v2()
         .encode_vec(&packet)
         .expect("encode LSU");
@@ -657,7 +657,7 @@ fn ospf_rejects_mismatched_router_id_and_version() {
 /// Encode one LS-Update carrying `lsas` as a v3 packet (16-byte
 /// header, pseudo-header checksum finalized).
 fn ospf3_lsu_bytes(router_id: u32, area_id: u32, lsas: Vec<Lsa>) -> Vec<u8> {
-    let packet = ospf_ls_update(Protocol::Ospfv3, router_id, area_id, lsas);
+    let packet = ospf_ls_update(Protocol::Ospfv3, router_id, area_id, 0, lsas);
     let mut bytes = lr_ospf::codec::OspfCodec::v3()
         .encode_vec(&packet)
         .expect("encode v3 LSU");
@@ -10323,4 +10323,59 @@ fn ospf_neighbor_info_names_the_peer_from_the_hello() {
         info.router_id, peer_rid2,
         "a later Hello re-names the neighbour (a peer restarted with a new ID)"
     );
+}
+
+#[test]
+fn ospfv3_instance_id_rides_the_session_output() {
+    // RFC 5340 §A.3.1/§4.2.2: a session configured with an Instance ID
+    // carries it on every packet the router emits for it — the DD/LSR
+    // conversation the exchange driver encodes and the LSU/LSAck the
+    // flooding path rebuilds per session. A v2 session's builder is a
+    // no-op: the same header slot is the auth AuType under v2.
+    let mut r = DefaultRouter::new();
+    let r1 = RouterId::from_u32(0x0a00_0001);
+    let h = r
+        .add_session(
+            SessionConfig::ospfv3(r1, 0)
+                .with_ospf_mtu(1500)
+                .with_ospf_instance_id(9),
+        )
+        .expect("v3 session");
+    // Drive a Hello so the session has a peer identity, then an LS-Update
+    // flood so the session emits output on the flooding path.
+    use lr_ospf::lsa::v3::{originate_v3_router_lsa, LINK_TYPE_POINTTOPOINT};
+    let lsa = originate_v3_router_lsa(
+        0x0a00_0002,
+        0,
+        0x13,
+        &[lr_ospf::lsa::v3::V3RouterLink {
+            link_type: LINK_TYPE_POINTTOPOINT,
+            metric: 10,
+            interface_id: 3,
+            neighbor_interface_id: 5,
+            neighbor_router_id: 0x0a00_0001,
+        }],
+        None,
+    )
+    .unwrap();
+    let bytes = ospf3_lsu_bytes(0x0a00_0002, 0, vec![lsa]);
+    r.feed_input(h, &bytes).expect("feed v3 LSU");
+    let out = r.drain_output(h);
+    assert!(!out.is_empty(), "the flood emits on the same session");
+    let mut codec = lr_ospf::codec::OspfCodec::v3();
+    let mut reader = lr_core::buf::ReadBuf::new(&out);
+    let mut packets = 0;
+    while let Ok(Some(pkt)) = codec.decode(&mut reader) {
+        packets += 1;
+        assert_eq!(
+            pkt.header.au_type_or_instance, 9,
+            "every emitted packet carries the configured instance id"
+        );
+    }
+    assert!(packets > 0);
+
+    // The v2 builder refuses the knob: instance 0 is the honest value
+    // for a v2 session.
+    let v2 = SessionConfig::ospfv2(r1, 0).with_ospf_instance_id(9);
+    assert_eq!(v2.ospf_instance_id, 0, "v2 has no Instance ID slot");
 }

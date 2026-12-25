@@ -37,6 +37,53 @@ and a dead route-borrow helper rode along and were dropped. No
 exported symbol, signature or header layout changed — the regenerated
 `include/lr_ffi.h` is byte-identical; only the module paths moved.
 
+### Added — the OSPFv3 Instance ID rides the whole session surface
+(RFC 5340 §A.3.1/§4.2.2)
+
+A v3 session wrote a constant 0 into header byte 14, and the receive
+side never read the byte, so two OSPFv3 communities sharing a link
+(FRR `ipv6 ospf6 instance-id`, BIRD `instance id`) formed adjacencies
+across communities. The instance now flows end to end:
+`SessionConfig::with_ospf_instance_id` and the
+`lr_router_add_ospf_session_ext` C ABI argument (the Go, Python and
+C++ bindings follow) carry it onto the session; the DBD exchange
+driver writes it into every header it builds, and the flooding path's
+rebuilt LS-Updates take the sending session's instance. The
+`[[ospf.interface]] instance_id` key exposes it in the daemon: Hellos
+and grace flushes carry it, the receive boundary drops a packet whose
+Instance ID does not match the receiving interface (§4.2.2), and an
+instance change at reload restarts the unit — the same semantic an
+area change carries. The key is v3-only; under v2 the same header slot
+is the authentication AuType, so `finalize` rejects it. The BIRD and
+FRR translators map their instance-id keys onto the knob, with BIRD's
+protocol-level default filling every interface of the stanza that does
+not carry its own override.
+
+### Fixed — OSPF daemons refuse non-Hello datagrams from unknown
+neighbors (RFC 2328 §8.2)
+
+The v2 and v3 receive paths opened a session for every demultiplexed
+datagram, so a forged DD/LS-Request/LS-Update/LS-Ack established
+router state — and, because the dead timer only reaps sessions the
+interface's Hello table knows about, that session was never
+collected: a spoofer on the multicast group grew the neighbor table
+without bound. The gate now opens a session only for a Hello from a
+router the interface has heard; every other datagram from an unknown
+source is dropped with the debug trace naming the kind and the sender.
+
+### Fixed — the SPF tie-break settles network vertices first
+(RFC 2328 §16.1 (3))
+
+"When there is a choice of vertices closest to the root, network
+vertices must be chosen before router vertices in order to necessarily
+find all equal-cost paths" — the rule the v2 heap's derived enum order
+violated, settling Router before Network on a distance tie, so an
+equal-cost path a transit network would have discovered landed in the
+ECMP set only if the router's relaxation happened to re-merge it. The
+tie key now orders network vertices first (the v3 heap already used
+this order), with the Router-ID / Link-State-ID breaking the remaining
+tie inside each class to keep the pop order deterministic.
+
 ### Fixed — BGP-LS decodes IANA endpoint behavior 13 as End.B6.Insert
 
 `Srv6EndpointBehavior` carried 13 as `EndB`, a "decapsulate and
