@@ -252,7 +252,8 @@ primary     := literal
 arg_list    := expr { "," expr } ;
 literal     := integer | string | "true" | "false" | ip | prefix_set ;
 prefix_set  := prefix [ "{" range "}" ] ;
-range       := integer [ "," [ integer ] ] ;
+range       := integer [ "," [ integer ] ]
+            | "," integer ;
 ```
 
 Notes:
@@ -265,10 +266,11 @@ Notes:
 - `prefix_set` is `Expr::PrefixSet` in the AST: a prefix with BIRD's optional
   range, e.g. `10.0.0.0/8{16,24}`. The single-integer form `{N}` is sugar for
   `{N,N}` (exact match at length `N`); either bound may be omitted (`{16,}`
-  leaves the upper bound open, `{,24}` the lower). `{}` is rejected, and any
-  bound above 255 fails as `InvalidPrefixRange`. A prefix without a range is
-  equally a `prefix_set`, so the form is accepted both inside set literals and
-  as a bare expression.
+  leaves the upper bound open, `{,24}` the lower). `{}` and `{,}` are rejected
+  (a range must carry at least one bound), a bound that is not an integer
+  fails as `InvalidPrefixRange`, and any bound above 255 fails the same way. A
+  prefix without a range is equally a `prefix_set`, so the form is accepted
+  both inside set literals and as a bare expression.
 - `_` is BIRD's AS-path separator wildcard, lifted to `Var("_")`. The matcher
   gives it no meaning: `~` on an AS-path is flat set membership (see §3.4).
 - Set literals accept the heterogeneous element forms enumerated in §2.3. A set
