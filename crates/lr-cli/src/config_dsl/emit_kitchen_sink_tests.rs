@@ -236,6 +236,7 @@ network_type = "broadcast"
 adj_sid = 100
 srv6_end_x = "2001:db8:aa::"
 srv6_end_x_lan = "2001:db8:ab::/96"
+instance_id = 5
 
 [[ospf.prefix_sid]]
 prefix = "10.0.0.0/8"

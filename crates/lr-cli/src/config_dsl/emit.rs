@@ -1208,6 +1208,11 @@ fn ospf_sub_blocks(cfg: &DaemonConfig) -> Result<Vec<SubBlock>, String> {
         if let Some(x) = &iface.srv6_end_x_lan {
             body.push(("srv6_end_x_lan".into(), fmt_string(x)));
         }
+        // RFC 5340 §A.3.1 Instance ID (FRR `ipv6 ospf6 instance-id`,
+        // BIRD `instance id`).
+        if let Some(x) = iface.instance_id {
+            body.push(("instance_id".into(), x.to_string()));
+        }
         v.push(SubBlock {
             name: "interface",
             identity: iface.name.clone().map(|n| fmt_string(&n)),

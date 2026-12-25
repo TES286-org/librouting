@@ -4768,3 +4768,68 @@ fn quoted_array_elements_keep_their_commas() {
     // value then fails at the consumer that can name it).
     assert_eq!(parse_str_array("[\"a,b"), vec!["\"a,b"]);
 }
+
+#[test]
+fn ospf_instance_id_key_parses_v3_and_rejects_v2() {
+    // The v3 reading: the key lands on the interface spec.
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.protocol = "ospf".to_string();
+    parse_toml_subset(
+        "[ospf]\nversion = \"v3\"\n\n\
+         [[ospf.interface]]\nname = \"eth0\"\ninstance_id = 5\n",
+        &mut cfg,
+    )
+    .unwrap();
+    cfg.finalize().unwrap();
+    assert_eq!(cfg.ospf_interfaces[0].instance_id, Some(5));
+
+    // The DSL frontend carries the same key (the shared dispatch).
+    let mut cfg = DaemonConfig::with_defaults();
+    crate::config_dsl::parse_dsl_text(
+        "ospf { interface \"eth0\" { instance_id 5; } }",
+        None,
+        &mut cfg,
+    )
+    .unwrap();
+    assert_eq!(cfg.ospf_interfaces[0].instance_id, Some(5));
+
+    // Under v2 the slot is the authentication AuType — the key would
+    // configure nothing, so finalize fails closed.
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.protocol = "ospf".to_string();
+    parse_toml_subset(
+        "[ospf]\nversion = \"v2\"\n\n\
+         [[ospf.interface]]\nname = \"eth0\"\ninstance_id = 5\n",
+        &mut cfg,
+    )
+    .unwrap();
+    let err = cfg.finalize().unwrap_err();
+    assert!(
+        err.contains("instance_id is OSPFv3-only"),
+        "fail-closed error: {err}"
+    );
+
+    // Out-of-range values are a parse error (0..=255 — one wire byte).
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.protocol = "ospf".to_string();
+    let err = parse_toml_subset(
+        "[ospf]\nversion = \"v3\"\n\n\
+         [[ospf.interface]]\nname = \"eth0\"\ninstance_id = 256\n",
+        &mut cfg,
+    )
+    .unwrap_err();
+    assert!(err.contains("bad instance_id"), "parse error: {err}");
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.protocol = "ospf".to_string();
+    let err = parse_toml_subset(
+        "[ospf]\nversion = \"v3\"\n\n\
+         [[ospf.interface]]\nname = \"eth0\"\ninstance_id = \"x\"\n",
+        &mut cfg,
+    )
+    .unwrap_err();
+    assert!(err.contains("bad instance_id"), "parse error: {err}");
+}

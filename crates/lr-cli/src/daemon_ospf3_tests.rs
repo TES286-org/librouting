@@ -1371,3 +1371,88 @@ fn reload_plan_v3_carries_fresh_area_kinds() {
         "the plan carries area 1's stub kind"
     );
 }
+
+#[test]
+fn v3_demux_header_reads_the_instance_id() {
+    // RFC 5340 §A.3.1: byte 14 of the v3 header is the Instance ID —
+    // the receive boundary's §4.2.2 match key. The demux now surfaces
+    // it so the pump can discard foreign-community packets.
+    let mut pkt = minimal_v3_packet();
+    pkt[14] = 9;
+    let (rid, area, instance, len) = demux_header(&pkt).unwrap();
+    assert_eq!(rid, 1);
+    assert_eq!(area, 0);
+    assert_eq!(instance, 9);
+    assert_eq!(len as usize, pkt.len());
+    // A short buffer still refuses the parse.
+    let short = &pkt[..15];
+    assert!(demux_header(short).is_none());
+}
+
+#[test]
+fn v3_interface_resolves_the_instance_id() {
+    // The resolve path carries the configured Instance ID onto the
+    // live interface — 0 (RFC 5340 §4.2.2 default) when unset.
+    let spec = crate::daemon_config::OspfIfSpec {
+        name: Some("lo".into()),
+        instance_id: Some(4),
+        ..Default::default()
+    };
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.ospf_version = "v3".to_string();
+    // resolve_interface touches the kernel for the transport; the
+    // effective half is the pure resolution the reload path uses, so
+    // the test drives Ospf3IfEffective::resolve — the same
+    // spec.instance_id → instance_id mapping resolve_interface runs.
+    let eff = Ospf3IfEffective::resolve(&cfg, &spec).expect("resolves");
+    assert_eq!(eff.instance_id, 4);
+    let spec_default = crate::daemon_config::OspfIfSpec {
+        name: Some("lo".into()),
+        ..Default::default()
+    };
+    let eff_default = Ospf3IfEffective::resolve(&cfg, &spec_default).expect("resolves");
+    assert_eq!(eff_default.instance_id, 0);
+}
+
+/// An Instance ID change is an identity change (RFC 5340 §A.3.1): the
+/// adjacency must re-form on the new community, so the plan restarts
+/// the unit instead of retuning parameters in place. The restart's
+/// Add op re-resolves the interface, which binds the v6 raw transport
+/// — without CAP_NET_RAW the plan cannot complete, so the test skips
+/// the same way the kernel-gated suites do (run as root or in a
+/// rootless netns to exercise it).
+#[test]
+fn reload_plan_v3_restarts_an_instance_id_change() {
+    let cfg = reload_cfg_v3_two_interfaces();
+    let coord = super::Ospf3ReloadCoord::new(&cfg);
+    let mut fresh = cfg.clone();
+    fresh.ospf_interfaces[0].instance_id = Some(6);
+    let lines = match super::plan_ospf3_reload(&fresh, &coord) {
+        Ok(lines) => lines,
+        Err(e)
+            if e.contains("raw OSPF sockets need root")
+                || e.contains("unknown interface")
+                || e.contains("no IPv6 link-local address") =>
+        {
+            eprintln!("SKIP: the restart's Add op cannot resolve a raw v6 transport here ({e})");
+            return;
+        }
+        Err(e) => panic!("valid fresh config: {e}"),
+    };
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("eth0 restarted (identity change")),
+        "the restart line names the identity change: {lines:?}"
+    );
+    let plans = coord.take_plans();
+    assert_eq!(plans.len(), 1, "one plan queued");
+    assert!(
+        matches!(&plans[0].ops[0], super::Ospf3IfOp::Remove(name) if name == "eth0"),
+        "the first op tears eth0 down"
+    );
+    assert!(
+        matches!(&plans[0].ops[1], super::Ospf3IfOp::Add(_)),
+        "the second op installs the re-resolved interface"
+    );
+}
