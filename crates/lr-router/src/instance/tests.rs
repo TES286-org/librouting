@@ -2306,6 +2306,121 @@ fn initial_dump_respects_summary_only() {
     assert!(!rib.iter().any(|r| r.key.prefix == specific));
 }
 
+/// Feed A a well-formed eBGP UPDATE for `prefix` carrying the given
+/// ORIGIN value (0 IGP / 1 EGP / 2 INCOMPLETE, RFC 4271 §4.3) — the
+/// aggregate ORIGIN tests need a contributing route with a chosen
+/// origin, and `originate` always speaks IGP.
+fn feed_specific_with_origin(
+    a: &mut DefaultRouter,
+    a_session: SessionHandle,
+    origin: u8,
+    prefix: Prefix,
+) {
+    use lr_bgp::codec::BgpCodec;
+    use lr_bgp::message::update::{Nlri, Update};
+    use lr_bgp::message::BgpMessage;
+    use lr_bgp::path::{
+        AsPath, AsPathSegment, AsPathType, AttrType, NextHop, PathAttrFlags, PathAttributes,
+    };
+
+    let as_path = AsPath {
+        segments: vec![AsPathSegment {
+            kind: AsPathType::Sequence,
+            ases: vec![Asn(64513)],
+        }],
+    };
+    let mut attrs = PathAttributes::new();
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::Origin,
+        vec![origin],
+    ));
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::AsPath,
+        as_path.encode_4(),
+    ));
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::NextHop,
+        NextHop::from_v4([192, 0, 2, 10]).encode().to_vec(),
+    ));
+    let mut u = Update::new();
+    u.attributes = attrs;
+    u.nlri.push(Nlri::plain(prefix));
+    let codec = BgpCodec::new().with_asn4(true);
+    let bytes = codec.encode_vec(&BgpMessage::Update(u)).unwrap();
+    a.feed_input(a_session, &bytes).unwrap();
+}
+
+/// The ORIGIN value of the route `prefix` holds in the Loc-RIB
+/// (`None` when the prefix is absent or carries no ORIGIN).
+fn aggregate_origin_of(a: &DefaultRouter, prefix: &Prefix) -> Option<u8> {
+    a.rib_snapshot()
+        .into_iter()
+        .find(|r| r.key.prefix == *prefix)
+        .and_then(|r| {
+            let attrs: lr_bgp::path::PathAttributes = r.attributes.clone().into();
+            attrs.origin().map(|o| o.0 as u8)
+        })
+}
+
+/// RFC 4271 §9.2.2.2: the aggregate's ORIGIN follows its
+/// contributing routes — any INCOMPLETE contributor makes the
+/// aggregate INCOMPLETE, otherwise any EGP contributor makes it EGP,
+/// otherwise IGP. The verdict moves as contributors change, without
+/// `as_set` (the lean origin walk) and with it (the contributing
+/// routes are already in hand).
+#[test]
+fn aggregate_origin_follows_the_contributing_routes() {
+    let (mut a, a_session, mut b, b_session) = ebgp_pair();
+    establish(&mut a, a_session, &mut b, b_session);
+    let aggregate = Prefix::new_v4([203, 0, 113, 0], 24);
+
+    // An IGP-only contributor set: the aggregate carries IGP.
+    feed_specific_with_origin(&mut a, a_session, 0, Prefix::new_v4([203, 0, 113, 128], 25));
+    a.add_aggregate(aggregate);
+    assert_eq!(aggregate_origin_of(&a, &aggregate), Some(0));
+
+    // An EGP contributor arrives: the aggregate re-originates with
+    // EGP (§9.2.2.2's second rule).
+    feed_specific_with_origin(&mut a, a_session, 1, Prefix::new_v4([203, 0, 113, 0], 25));
+    assert_eq!(aggregate_origin_of(&a, &aggregate), Some(1));
+
+    // An INCOMPLETE contributor outranks EGP (§9.2.2.2's first
+    // rule).
+    feed_specific_with_origin(&mut a, a_session, 2, Prefix::new_v4([203, 0, 113, 192], 26));
+    assert_eq!(aggregate_origin_of(&a, &aggregate), Some(2));
+}
+
+/// The `as_set` shape reads the same §9.2.2.2 verdict off its
+/// contributing walk, and an ORIGIN flip re-originates the aggregate
+/// even when the contributing-AS set is unchanged (the same peer
+/// contributed before and after).
+#[test]
+fn aggregate_origin_follows_the_contributing_routes_under_as_set() {
+    let (mut a, a_session, mut b, b_session) = ebgp_pair();
+    establish(&mut a, a_session, &mut b, b_session);
+    let aggregate = Prefix::new_v4([203, 0, 113, 0], 24);
+    let specific = Prefix::new_v4([203, 0, 113, 128], 25);
+
+    feed_specific_with_origin(&mut a, a_session, 2, specific);
+    a.add_aggregate_with_options(
+        aggregate,
+        crate::instance::AggregateOptions {
+            summary_only: false,
+            as_set: true,
+        },
+    );
+    assert_eq!(aggregate_origin_of(&a, &aggregate), Some(2));
+
+    // The same specific re-advertised with ORIGIN IGP: the
+    // contributing-AS set is still {64513}, so only the ORIGIN
+    // comparison can catch the change.
+    feed_specific_with_origin(&mut a, a_session, 0, specific);
+    assert_eq!(aggregate_origin_of(&a, &aggregate), Some(0));
+}
+
 /// A redistribution pipe's copy (the BGP aggregate a static blackhole
 /// backs — the copy lives in `redistributed_bgp`, not Loc-RIB's best
 /// set) survives a ROUTE-REFRESH: the refresh withdraws every prior
@@ -9167,6 +9282,70 @@ fn feed_upstream_advertisement(
     a.feed_input(a_session, &bytes).unwrap();
 }
 
+/// The RFC 9234 §5 egress-rule variant of
+/// [`feed_upstream_advertisement`]: the advertised path also carries
+/// an OTC attribute with the given AS as its value, so Peer- and
+/// Provider-role egress refuses it.
+fn feed_upstream_advertisement_with_otc(
+    a: &mut DefaultRouter,
+    a_session: SessionHandle,
+    upstream_as: u32,
+    path_len: usize,
+    next_hop: [u8; 4],
+    otc_as: u32,
+) {
+    use lr_bgp::codec::BgpCodec;
+    use lr_bgp::message::update::Nlri;
+    use lr_bgp::message::update::Update;
+    use lr_bgp::message::BgpMessage;
+    use lr_bgp::path::{
+        AsPath, AsPathSegment, AsPathType, AttrType, NextHop, PathAttrFlags, PathAttribute,
+        PathAttributes,
+    };
+
+    let mut ases = vec![Asn(upstream_as)];
+    for _ in 1..path_len {
+        ases.push(Asn(64500));
+    }
+    let as_path = AsPath {
+        segments: vec![AsPathSegment {
+            kind: AsPathType::Sequence,
+            ases,
+        }],
+    };
+
+    let mut attrs = PathAttributes::new();
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::Origin,
+        vec![0], // IGP
+    ));
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::AsPath,
+        as_path.encode_4(),
+    ));
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::NextHop,
+        NextHop::from_v4(next_hop).encode().to_vec(),
+    ));
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_optional(true).set_transitive(true),
+        AttrType::Otc,
+        lr_bgp::role::otc::Otc::new(otc_as).encode().to_vec(),
+    ));
+
+    let mut u = Update::new();
+    u.attributes = attrs;
+    u.nlri
+        .push(Nlri::plain(Prefix::new_v4([198, 51, 100, 0], 24)));
+
+    let codec = BgpCodec::new().with_asn4(true);
+    let bytes = codec.encode_vec(&BgpMessage::Update(u)).unwrap();
+    a.feed_input(a_session, &bytes).unwrap();
+}
+
 /// Withdraw 198.51.100.0/24 from A's side of one upstream session.
 fn feed_upstream_withdrawal(a: &mut DefaultRouter, a_session: SessionHandle) {
     use lr_bgp::codec::BgpCodec;
@@ -9331,6 +9510,76 @@ fn addpath_tx_ids_follow_the_path_not_the_rank_slot() {
     assert_eq!(
         u.withdrawn[0].path_id, id_c,
         "the departed path withdraws under the identifier it held"
+    );
+}
+
+/// RFC 9234 §5 egress rule 2 refuses a route that already carries
+/// OTC toward a Peer-role session. The Adj-RIB-Out must record only
+/// the paths whose UPDATE actually went out: recording the whole
+/// ranked set — the old `sent |=` aggregation — made the export diff
+/// believe the refused path was advertised, so later recomputes
+/// never re-tried it and the Adj-RIB-Out and the peer's view
+/// diverged permanently.
+#[test]
+fn adj_rib_out_records_only_the_paths_that_were_advertised() {
+    // Hub A (AS 64512) with two eBGP upstreams — B's path carries an
+    // OTC attribute, C's does not — and an Add-Path receiver D whose
+    // session plays a Peer role (OTC routes are refused there).
+    let mut a = DefaultRouter::new();
+    a.set_add_path_max_paths(2);
+    let mut b = DefaultRouter::new(); // upstream, AS 64520, advertises with OTC
+    let mut c = DefaultRouter::new(); // upstream, AS 64521, plain path
+    let mut d = DefaultRouter::new(); // add-path receiver, AS 64513
+
+    let cfg = |local: u32, remote: u32, id: u32| {
+        SessionConfig::bgp(Asn(local), Asn(remote), RouterId::from_u32(id)).with_mrai_ms(0)
+    };
+    let a_b = a.add_session(cfg(64512, 64520, 1)).unwrap();
+    let b_a = b.add_session(cfg(64520, 64512, 2)).unwrap();
+    let a_c = a.add_session(cfg(64512, 64521, 3)).unwrap();
+    let c_a = c.add_session(cfg(64521, 64512, 4)).unwrap();
+    let mut d_cfg = cfg(64512, 64513, 7).with_add_path();
+    d_cfg.otc_role = Some(lr_bgp::role::OtcRole::Peer);
+    let a_d = a.add_session(d_cfg).unwrap();
+    let d_a = d.add_session(cfg(64513, 64512, 8).with_add_path()).unwrap();
+
+    establish(&mut a, a_d, &mut d, d_a);
+    establish(&mut a, a_b, &mut b, b_a);
+    establish(&mut a, a_c, &mut c, c_a);
+    let _ = a.drain_output(a_d);
+
+    // B's path carries OTC (RFC 9234 §4.1: the attribute value names
+    // the AS that restricted the route to its customer cone); C's is
+    // plain. Same prefix, same AS_PATH length — both are in A's
+    // ranked set.
+    feed_upstream_advertisement_with_otc(&mut a, a_b, 64520, 2, [192, 0, 2, 20], 64520);
+    feed_upstream_advertisement(&mut a, a_c, 64521, 2, [192, 0, 2, 21]);
+    let updates = decode_addpath_updates(&a.drain_output(a_d));
+    let advertised_nhs: Vec<[u8; 4]> = updates.iter().map(update_next_hop_v4).collect();
+    assert_eq!(
+        advertised_nhs,
+        vec![[192, 0, 2, 21]],
+        "only C's OTC-free path reaches the Peer-role receiver"
+    );
+
+    // The Adj-RIB-Out holds exactly the one advertised path — B's
+    // refused path must not be recorded.
+    let prefix = updates[0].nlri[0].prefix;
+    let key = RouteKey::new(prefix, NlriFamily::IPV4_UNICAST);
+    let origin = RouteOrigin {
+        proto: 0,
+        peer: a_d.0,
+    };
+    let recorded = a.adj_rib_out.paths_for(origin, &key);
+    assert_eq!(
+        recorded.len(),
+        1,
+        "the refused path is not recorded in Adj-RIB-Out"
+    );
+    let attrs: lr_bgp::path::PathAttributes = recorded[0].1.attributes.clone().into();
+    assert!(
+        attrs.get(lr_bgp::path::AttrType::Otc).is_none(),
+        "the recorded path is C's, not B's OTC-carrying one"
     );
 }
 

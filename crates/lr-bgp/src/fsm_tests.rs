@@ -5221,3 +5221,67 @@ fn framing_defective_update_before_established_is_an_fsm_error() {
     assert_eq!(out[19], BgpErrorCode::FsmError as u8, "the FSM Error code");
     assert_eq!(out[20], 1, "the subcode names OpenSent");
 }
+
+/// RFC 4271 §8.2.4 (Connect): ConnectRetryTimer expiry restarts the
+/// timer and stays in Connect. The old arm moved to Active emitting
+/// no actions, so the timer was never re-armed and the retry cycle
+/// ended after one shot.
+#[test]
+fn connect_retry_expiry_in_connect_rearms_and_stays() {
+    let (mut a, _b) = make_peer_pair();
+    a.step(BgpEvent::ManualStart);
+    assert_eq!(a.state(), BgpState::Connect);
+    let actions = a.step(BgpEvent::TimerConnectRetry);
+    assert_eq!(a.state(), BgpState::Connect, "§8.2.4 stays in Connect");
+    assert!(
+        actions.iter().any(|action| matches!(
+            action,
+            BgpAction::SetTimer(id, _) if *id == timer_ids::CONNECT_RETRY
+        )),
+        "the arm must re-arm CONNECT_RETRY so the next retry can fire"
+    );
+}
+
+/// RFC 4271 §8.2.2 (OpenSent): a transport failure under the OPEN
+/// wait moves to Active (the listen-only state) and re-arms
+/// ConnectRetryTimer.
+#[test]
+fn transport_failure_in_opensent_moves_to_active() {
+    let (mut a, _b) = make_peer_pair();
+    a.step(BgpEvent::ManualStart);
+    a.step(BgpEvent::TransportOpen);
+    assert_eq!(a.state(), BgpState::OpenSent);
+    let _ = a.drain_outgoing();
+    let actions = a.step(BgpEvent::TransportClose);
+    assert_eq!(a.state(), BgpState::Active, "§8.2.2 moves to Active");
+    assert!(
+        actions.iter().any(|action| matches!(
+            action,
+            BgpAction::SetTimer(id, _) if *id == timer_ids::CONNECT_RETRY
+        )),
+        "the transition must restart ConnectRetryTimer (§8.2.2)"
+    );
+}
+
+/// RFC 4271 §8.2.5 (Active): ConnectRetryTimer expiry restarts the
+/// timer and changes the state to Connect. The old FSM had no Active
+/// arm at all — the event fell into the silent catch-all and a
+/// session driven purely through the FSM API sat in Active forever.
+#[test]
+fn connect_retry_expiry_in_active_rearms_and_moves_to_connect() {
+    let (mut a, _b) = make_peer_pair();
+    a.step(BgpEvent::ManualStart);
+    a.step(BgpEvent::TransportOpen);
+    let _ = a.drain_outgoing();
+    a.step(BgpEvent::TransportClose);
+    assert_eq!(a.state(), BgpState::Active);
+    let actions = a.step(BgpEvent::TimerConnectRetry);
+    assert_eq!(a.state(), BgpState::Connect, "§8.2.5 moves to Connect");
+    assert!(
+        actions.iter().any(|action| matches!(
+            action,
+            BgpAction::SetTimer(id, _) if *id == timer_ids::CONNECT_RETRY
+        )),
+        "the arm must re-arm CONNECT_RETRY so the next retry can fire"
+    );
+}

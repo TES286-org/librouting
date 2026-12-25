@@ -226,20 +226,26 @@ impl Lsa {
     }
 
     /// Build the MaxAge instance that flushes `self` from all databases
-    /// (RFC 2328 §14.1: age the LSA to MaxAge and flood). The sequence
-    /// number advances so peers accept the flush as newer.
+    /// (RFC 2328 §14.1: "setting its LS age to MaxAge, while leaving
+    /// its LS sequence number alone, and then reflooding the LSA").
+    /// Receivers accept the flush through §13.1's comparison — an
+    /// instance at the stored sequence number aged to MaxAge is the
+    /// more recent one — so the sequence number never needs to
+    /// advance, and the flush works at `MAX_SEQUENCE_NUMBER`, the
+    /// exact edge §12.1.2 sends it in for (flush the MaxSequence
+    /// instance, then re-originate at `INITIAL_SEQUENCE_NUMBER` once
+    /// the flush is acknowledged). BIRD's `ospf_flush_lsa` and FRR's
+    /// `ospf_lsa_flush_area` keep the sequence number the same way.
     ///
-    /// Returns `None` when the sequence number cannot advance (wrapped
-    /// past `MAX_SEQUENCE_NUMBER`, §12.1.2).
+    /// Returns `None` when the LSA is already at MaxAge (BIRD's
+    /// `ospf_flush_lsa` returns early on the same check) — a second
+    /// flush of the same instance changes nothing on the wire.
     pub fn maxage_flush(&self) -> Option<Lsa> {
-        let seq = self.header.ls_sequence_number.checked_add(1)?;
-        if seq == 0x8000_0000 {
-            // Wrapped past MaxSequence into the reserved value (§12.1.2).
+        if self.header.age_seconds() >= MAX_AGE_SECS {
             return None;
         }
         let mut lsa = self.clone();
         lsa.header.ls_age = MAX_AGE_SECS;
-        lsa.header.ls_sequence_number = seq;
         lsa.finalize();
         Some(lsa)
     }

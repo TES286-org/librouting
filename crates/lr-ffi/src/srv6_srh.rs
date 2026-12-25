@@ -672,6 +672,74 @@ pub unsafe extern "C" fn lr_srv6_locator_to_str(
 // Need the FromStr / Display imports.
 use core::str::FromStr;
 
+// ---- SRv6 Srh accessors ----
+
+/// Read the SRH's `current_destination` — the SID the packet is
+/// currently forwarded to: the WIRE `Segment List[Segments Left]`
+/// (RFC 8754 §4.3.1 S16), which in the builder's visit-order storage
+/// is `segments[len - 1 - segments_left]`. At the source
+/// (`segments_left == last_entry`) that is the first segment visited —
+/// the outer DA at the sender (§4.1). Writes the 16-byte SID to
+/// `*out`. Returns 0 on
+/// success, 1 when the SRH has no segments, `LR_ERR_NULL` on a NULL
+/// handle / pointer.
+///
+/// # Safety
+/// `srh` must be a live handle. `out` must point to 16 writable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn lr_srv6_srh_current_destination(srh: lr_srv6_srh_t, out: *mut u8) -> i32 {
+    guarded(
+        || unsafe {
+            let Some(s) = borrow_srh_pub(srh) else {
+                return LR_ERR_NULL;
+            };
+            if out.is_null() {
+                return LR_ERR_NULL;
+            }
+            match s.current_destination() {
+                Some(sid) => {
+                    unsafe {
+                        std::ptr::copy_nonoverlapping(sid.as_slice().as_ptr(), out, 16);
+                    }
+                    0
+                }
+                None => 1,
+            }
+        },
+        LR_ERR_PANIC,
+    )
+}
+
+/// Wire length of the SRH (8 fixed + 16 per segment). Returns 0 on a
+/// NULL handle (the safe default).
+#[no_mangle]
+pub unsafe extern "C" fn lr_srv6_srh_len(srh: lr_srv6_srh_t) -> usize {
+    guarded(
+        || unsafe { borrow_srh_pub(srh).map(|s| s.len()).unwrap_or(0) },
+        0,
+    )
+}
+
+/// True when the SRH carries no segments. Returns 1 on a NULL handle
+/// (the safe default).
+#[no_mangle]
+pub unsafe extern "C" fn lr_srv6_srh_is_empty(srh: lr_srv6_srh_t) -> u8 {
+    guarded(
+        || unsafe { borrow_srh_pub(srh).map(|s| s.is_empty() as u8).unwrap_or(1) },
+        1,
+    )
+}
+
+/// `Hdr Ext Len` field (RFC 8754 §2.1 — the routing extension
+/// header's length in 8-octet units, excluding the first 8 octets).
+#[no_mangle]
+pub unsafe extern "C" fn lr_srv6_srh_hdr_ext_len(srh: lr_srv6_srh_t) -> u8 {
+    guarded(
+        || unsafe { borrow_srh_pub(srh).map(|s| s.hdr_ext_len()).unwrap_or(0) },
+        0,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

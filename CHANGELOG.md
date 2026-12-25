@@ -17,6 +17,79 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — OSPF premature aging keeps the LSA's sequence number
+(RFC 2328 §14.1)
+
+`Lsa::maxage_flush` advanced the sequence number by one so peers
+would rank the flush as newer, and returned `None` when the advance
+was impossible — which is exactly at `MaxSequenceNumber`, the one
+point §12.1.6 sends the flush in for (flush the MaxSequence
+instance, re-originate at `InitialSequenceNumber`). The wrap-recovery
+path the §12.1.2 comment describes was therefore unreachable, and
+at the `0xffffffff` edge the +1 produced a sequence number in the
+wrap region every receiver rejects, a flush that silently did
+nothing. §14.1's letter is the opposite: premature aging sets the LS
+age to MaxAge "while leaving its LS sequence number alone" —
+receivers rank the flush as more recent through §13.1's "same
+sequence number, MaxAge wins" rule. The flush now keeps the sequence
+number (BIRD's `ospf_flush_lsa` and FRR's `ospf_lsa_flush_area` do
+the same), works at `MaxSequenceNumber`, and refuses only a second
+flush of an already-MaxAge instance.
+
+### Fixed — the BGP FSM re-arms ConnectRetryTimer and enters Active
+on transport failure (RFC 4271 §8.2.2/§8.2.4/§8.2.5)
+
+`(Connect, TimerConnectRetry)` moved to Active emitting no actions,
+and Active had no `TimerConnectRetry` arm at all, so the timer fired
+once per session and a session driven purely through the FSM API
+(the FFI surface, no embedder-side dialer) sat in Active forever.
+The arms now follow the RFC: ConnectRetryTimer expiry in Connect
+restarts the timer and stays in Connect (§8.2.4), expiry in Active
+restarts the timer and moves to Connect (§8.2.5) — the shape FRR's
+`bgp_reconnect`/`bgp_start` implement for the same two cells — and a
+transport failure in OpenSent restarts the timer and moves to Active
+(§8.2.2), the listen-only state the Active arms then drive. The
+three ConnectRetryTimer sites share one `CONNECT_RETRY_MS` constant.
+
+### Fixed — the aggregate's ORIGIN follows its contributing routes
+(RFC 4271 §9.2.2.2)
+
+`recompute_aggregate` originated every aggregate with
+`ORIGIN = IGP`. §9.2.2.2's rule is comparative: any contributing
+route with ORIGIN INCOMPLETE makes the aggregate INCOMPLETE,
+otherwise any EGP contributor makes it EGP, and only an all-IGP
+contributor set leaves the aggregate at IGP — FRR's aggregate
+maintenance counts the same two flags on every walk, `as-set` or
+not. The recompute now reads the verdict through a lean
+`LocRib::origin_summary_more_specific` walk (no per-route attribute
+clone; the `as-set` path reads it off the contributing routes it
+already collected) and re-originates the aggregate when a
+contributor's origin shifts with the contributing-AS set unchanged.
+
+### Fixed — Adj-RIB-Out records only the paths that were advertised
+
+`send_advertisement_set` aggregated the per-path advertisement
+results with `|=` and then recorded the whole ranked set in
+Adj-RIB-Out when any path went out. A path the egress rules refused
+— iBGP split-horizon, OTC's RFC 9234 §5 egress rule, LLGR_STALE to
+a non-LLGR neighbour — was recorded as advertised, so the export
+diff believed the peer had it, never re-tried it, and the
+Adj-RIB-Out and the peer's view diverged permanently. The initial
+dump and refresh paths already recorded only the succeeded set; the
+advertisement path now matches them.
+
+### Changed — the batch-named FFI source files carry content names
+
+`gap_fill_3.rs`, `core_extras.rs` and `core_extras_2.rs` were named
+after the pull requests that introduced them, not their content.
+The modules now live where a reader looks for them: the PeerConfig
+surface in `bgp_peer_config.rs`, the SRH accessors in `srv6_srh.rs`,
+the Adj-RIB accessors in `rib.rs`, the buffer mutators in
+`core_buf.rs`, the RouteKey/Preference constructors in `core.rs`,
+and the lr-core utility helpers in `core_util.rs`. No exported
+symbol, signature or header layout changed — the `abi-export` and
+cdef checks pass unchanged; only the module paths moved.
+
 ### Fixed — an empty or comment-only `.toml` file answers with the
 migration error (issue #101)
 

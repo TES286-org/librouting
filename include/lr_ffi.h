@@ -82,7 +82,7 @@
  * breaking every C consumer's compile with -Werror. */
 
 /* lr_nlri_family_t is a `pub use` alias for lr_afi_safi_t in Rust
- * (crates/lr-ffi/src/core_extras.rs); cbindgen does not emit a C
+ * (crates/lr-ffi/src/core_util.rs); cbindgen does not emit a C
  * typedef for `pub use` aliases, so we add one here. The two types
  * carry the same repr(C) layout. */
 typedef struct lr_afi_safi_t lr_nlri_family_t;
@@ -2965,6 +2965,15 @@ typedef struct lr_bgp_peer_message_stats_t {
 } lr_bgp_peer_message_stats_t;
 
 /**
+ * Opaque `PeerConfig` handle. C side never touches internals.
+ */
+typedef struct OpaquePeerConfig {
+  uint8_t _private[0];
+} OpaquePeerConfig;
+
+typedef struct OpaquePeerConfig *lr_bgp_peer_config_t;
+
+/**
  * One RFC 5549 tuple `(nlri_afi, nlri_safi, nh_afi)`. Mirrors
  * `lr_bgp::extensions::extended_next_hop::ExtNextHopTuple` field-for-
  * field.
@@ -3134,25 +3143,6 @@ typedef struct lr_timer_spec_t {
 } lr_timer_spec_t;
 
 /**
- * Opaque owned `ReadBuf` handle. The underlying buffer is owned by
- * the handle so the lifetime is `'static` from the C side.
- */
-typedef struct OpaqueReadBuf {
-  uint8_t _private[0];
-} OpaqueReadBuf;
-
-typedef struct OpaqueReadBuf *lr_read_buf_t;
-
-/**
- * Opaque owned `WriteBuf` handle.
- */
-typedef struct OpaqueWriteBuf {
-  uint8_t _private[0];
-} OpaqueWriteBuf;
-
-typedef struct OpaqueWriteBuf *lr_write_buf_t;
-
-/**
  * Repr-C RouteKey. Mirrors `lr_core::rib::RouteKey`.
  */
 typedef struct lr_route_key_t {
@@ -3180,6 +3170,25 @@ typedef struct lr_preference_t {
   uint32_t admin_distance;
   uint32_t metric;
 } lr_preference_t;
+
+/**
+ * Opaque owned `ReadBuf` handle. The underlying buffer is owned by
+ * the handle so the lifetime is `'static` from the C side.
+ */
+typedef struct OpaqueReadBuf {
+  uint8_t _private[0];
+} OpaqueReadBuf;
+
+typedef struct OpaqueReadBuf *lr_read_buf_t;
+
+/**
+ * Opaque owned `WriteBuf` handle.
+ */
+typedef struct OpaqueWriteBuf {
+  uint8_t _private[0];
+} OpaqueWriteBuf;
+
+typedef struct OpaqueWriteBuf *lr_write_buf_t;
 
 /**
  * Opaque standalone `DampingTable` handle. C side never touches internals.
@@ -3389,47 +3398,6 @@ typedef struct lr_filter_context_t {
                                   const struct lr_ext_comm_t *items,
                                   uintptr_t count);
 } lr_filter_context_t;
-
-/**
- * Opaque `PeerConfig` handle. C side never touches internals.
- */
-typedef struct OpaquePeerConfig {
-  uint8_t _private[0];
-} OpaquePeerConfig;
-
-typedef struct OpaquePeerConfig *lr_bgp_peer_config_t;
-
-typedef struct OpaqueSrv6Srh {
-  uint8_t _private[0];
-} OpaqueSrv6Srh;
-
-typedef struct OpaqueSrv6Srh *lr_srv6_srh_t;
-
-typedef struct OpaqueAdjRibIn {
-  uint8_t _private[0];
-} OpaqueAdjRibIn;
-
-typedef struct OpaqueAdjRibIn *lr_adj_rib_in_t;
-
-/**
- * Repr-C RouteOrigin. Mirrors `lr_core::rib::RouteOrigin`.
- */
-typedef struct lr_route_origin_t {
-  /**
-   * `LR_PROTOCOL_*` constant.
-   */
-  uint8_t protocol;
-  /**
-   * Per-peer session handle (0 for locally originated routes).
-   */
-  uint64_t peer;
-} lr_route_origin_t;
-
-typedef struct OpaqueAdjRibOut {
-  uint8_t _private[0];
-} OpaqueAdjRibOut;
-
-typedef struct OpaqueAdjRibOut *lr_adj_rib_out_t;
 
 /**
  * Opaque `Label` handle. C side never touches internals.
@@ -4758,11 +4726,37 @@ typedef struct OpaqueLocRib {
 
 typedef struct OpaqueLocRib *lr_loc_rib_t;
 
+typedef struct OpaqueAdjRibIn {
+  uint8_t _private[0];
+} OpaqueAdjRibIn;
+
+typedef struct OpaqueAdjRibIn *lr_adj_rib_in_t;
+
+typedef struct OpaqueAdjRibOut {
+  uint8_t _private[0];
+} OpaqueAdjRibOut;
+
+typedef struct OpaqueAdjRibOut *lr_adj_rib_out_t;
+
 typedef struct OpaqueRibMux {
   uint8_t _private[0];
 } OpaqueRibMux;
 
 typedef struct OpaqueRibMux *lr_rib_mux_t;
+
+/**
+ * Repr-C RouteOrigin. Mirrors `lr_core::rib::RouteOrigin`.
+ */
+typedef struct lr_route_origin_t {
+  /**
+   * `LR_PROTOCOL_*` constant.
+   */
+  uint8_t protocol;
+  /**
+   * Per-peer session handle (0 for locally originated routes).
+   */
+  uint64_t peer;
+} lr_route_origin_t;
 
 /**
  * Opaque ROA store handle. C side never touches internals.
@@ -5130,6 +5124,12 @@ typedef struct OpaqueSeg6Route {
 } OpaqueSeg6Route;
 
 typedef struct OpaqueSeg6Route *lr_seg6_route_t;
+
+typedef struct OpaqueSrv6Srh {
+  uint8_t _private[0];
+} OpaqueSrv6Srh;
+
+typedef struct OpaqueSrv6Srh *lr_srv6_srh_t;
 
 /**
  * Opaque `Seg6LocalRoute` handle (boxed `Seg6LocalRoute`).
@@ -9628,6 +9628,177 @@ int32_t lr_bgp_peer_enqueue_notification(lr_bgp_peer_t r, uint8_t code, uint8_t 
 int32_t lr_bgp_peer_reset(lr_bgp_peer_t r);
 
 /**
+ * Construct a `PeerConfig` with default hold_time=90, asn4=true,
+ * route_refresh=true, enhanced_rr=true, default_ipv4_unicast=true.
+ *
+ * # Safety
+ * `local_bgp_id` must point to 4 readable bytes (the BGP identifier
+ * in network byte order).
+ */
+lr_bgp_peer_config_t lr_bgp_peer_config_new(uint32_t local_as,
+                                            uint32_t peer_as,
+                                            const uint8_t *local_bgp_id);
+
+/**
+ * Drop a boxed `PeerConfig`. Safe to call with NULL.
+ *
+ * # Safety
+ * `c` must have been produced by a `lr_bgp_peer_config_*` constructor
+ * and must not be used after this call.
+ */
+void lr_bgp_peer_config_free(lr_bgp_peer_config_t c);
+
+/**
+ * Read the local AS.
+ */
+uint32_t lr_bgp_peer_config_local_as(lr_bgp_peer_config_t c);
+
+/**
+ * Read the peer AS.
+ */
+uint32_t lr_bgp_peer_config_peer_as(lr_bgp_peer_config_t c);
+
+/**
+ * Read the local BGP identifier as a 32-bit value (network byte
+ * order — write `*out`'s bytes back to a `RouterId::from_v4` to
+ * reconstruct).
+ */
+int32_t lr_bgp_peer_config_local_bgp_id(lr_bgp_peer_config_t c, uint32_t *out);
+
+/**
+ * Read the proposed hold time (seconds). 0 disables the Hold
+ * Timer (RFC 4271 §4.4: no periodic KEEPALIVEs; §8: the HoldTimer
+ * is not started) — it does not defer to the peer's value.
+ */
+uint16_t lr_bgp_peer_config_hold_time(lr_bgp_peer_config_t c);
+
+/**
+ * Read the keepalive interval (seconds). 0 = hold_time / 3.
+ */
+uint16_t lr_bgp_peer_config_keepalive(lr_bgp_peer_config_t c);
+
+/**
+ * True when 4-byte AS capability is enabled.
+ */
+uint8_t lr_bgp_peer_config_asn4(lr_bgp_peer_config_t c);
+
+/**
+ * True when route-refresh (RFC 2918) is enabled.
+ */
+uint8_t lr_bgp_peer_config_route_refresh(lr_bgp_peer_config_t c);
+
+/**
+ * True when enhanced route-refresh (RFC 7313) is enabled.
+ */
+uint8_t lr_bgp_peer_config_enhanced_rr(lr_bgp_peer_config_t c);
+
+/**
+ * True when graceful restart (RFC 4724) is enabled.
+ */
+uint8_t lr_bgp_peer_config_graceful_restart(lr_bgp_peer_config_t c);
+
+/**
+ * Read the graceful-restart time (seconds).
+ */
+uint16_t lr_bgp_peer_config_graceful_restart_time(lr_bgp_peer_config_t c);
+
+/**
+ * True when long-lived graceful restart (RFC 9494) is enabled.
+ */
+uint8_t lr_bgp_peer_config_long_lived(lr_bgp_peer_config_t c);
+
+/**
+ * Read the LLGR stale time (seconds).
+ */
+uint32_t lr_bgp_peer_config_long_lived_stale_time(lr_bgp_peer_config_t c);
+
+/**
+ * True when this is a route-reflector client.
+ */
+uint8_t lr_bgp_peer_config_is_rr_client(lr_bgp_peer_config_t c);
+
+/**
+ * True when this is a route-server client.
+ */
+uint8_t lr_bgp_peer_config_is_rs_client(lr_bgp_peer_config_t c);
+
+/**
+ * True when default IPv4 unicast is active.
+ */
+uint8_t lr_bgp_peer_config_default_ipv4_unicast(lr_bgp_peer_config_t c);
+
+/**
+ * True when AddPath (RFC 7911) is enabled.
+ */
+uint8_t lr_bgp_peer_config_add_path(lr_bgp_peer_config_t c);
+
+/**
+ * True when this is an eBGP session (peer in a different AS).
+ */
+uint8_t lr_bgp_peer_config_is_ebgp(lr_bgp_peer_config_t c);
+
+/**
+ * Read the keepalive interval derived from hold_time (RFC 4271
+ * §10 — `hold_time / 3` when `keepalive == 0`).
+ */
+uint16_t lr_bgp_peer_config_keepalive_interval(lr_bgp_peer_config_t c);
+
+/**
+ * True when IPv4 unicast is active (either explicit MP family or the
+ * implicit default).
+ */
+uint8_t lr_bgp_peer_config_ipv4_unicast_active(lr_bgp_peer_config_t c);
+
+/**
+ * Read the peer role (one of `LR_PEER_ROLE_*` constants). Returns 255
+ * on a NULL handle (no valid role).
+ */
+uint8_t lr_bgp_peer_config_peer_role(lr_bgp_peer_config_t c);
+
+/**
+ * Set the hold time (seconds). The negotiated Hold Timer is the
+ * smaller of the two OPENs' values (RFC 4271 §4.2). 0 disables the
+ * Hold Timer entirely (§4.4: no periodic KEEPALIVEs) — it does not
+ * defer to the peer's value.
+ *
+ * # Safety
+ * `c` must be a live handle.
+ */
+int32_t lr_bgp_peer_config_set_hold_time(lr_bgp_peer_config_t c, uint16_t hold_time);
+
+/**
+ * Set the keepalive interval (seconds). 0 = hold_time / 3.
+ *
+ * # Safety
+ * `c` must be a live handle.
+ */
+int32_t lr_bgp_peer_config_set_keepalive(lr_bgp_peer_config_t c, uint16_t keepalive);
+
+/**
+ * Enable or disable 4-byte AS capability.
+ *
+ * # Safety
+ * `c` must be a live handle.
+ */
+int32_t lr_bgp_peer_config_set_asn4(lr_bgp_peer_config_t c, uint8_t asn4);
+
+/**
+ * Enable or disable the route-reflector-client flag.
+ *
+ * # Safety
+ * `c` must be a live handle.
+ */
+int32_t lr_bgp_peer_config_set_rr_client(lr_bgp_peer_config_t c, uint8_t enabled);
+
+/**
+ * Enable or disable graceful restart.
+ *
+ * # Safety
+ * `c` must be a live handle.
+ */
+int32_t lr_bgp_peer_config_set_graceful_restart(lr_bgp_peer_config_t c, uint8_t enabled);
+
+/**
  * Compute the new ORIGINATOR_ID to insert when reflecting a route to
  * an RR-client (RFC 4456 §9). When `existing_present` is 1, the
  * existing ORIGINATOR_ID is preserved; otherwise the local BGP
@@ -11030,6 +11201,36 @@ struct lr_timer_spec_t lr_timer_spec_once(uint64_t after_ms);
 struct lr_timer_spec_t lr_timer_spec_periodic(uint64_t after_ms, uint64_t periodic_ms);
 
 /**
+ * Construct a `RouteKey` from a prefix + AFI/SAFI packed as
+ * `afi << 8 | safi`. Writes the result to `*out`.
+ *
+ * # Safety
+ * `out` must point to a writable `lr_route_key_t`.
+ */
+int32_t lr_route_key_new(struct lr_core_prefix_t prefix,
+                         uint16_t afi_safi,
+                         struct lr_route_key_t *out);
+
+/**
+ * Construct a `RouteKey` with an explicit source prefix (RFC 8966
+ * §3.1 source-specific routing). Writes the result to `*out`.
+ *
+ * # Safety
+ * `out` must point to a writable `lr_route_key_t`.
+ */
+int32_t lr_route_key_with_source(struct lr_core_prefix_t prefix,
+                                 uint16_t afi_safi,
+                                 struct lr_core_prefix_t source,
+                                 struct lr_route_key_t *out);
+
+/**
+ * Construct a `Preference` (admin_distance + metric). Returns the
+ * value by value (a 64-bit repr-C struct — small enough to return in
+ * registers on most ABIs).
+ */
+struct lr_preference_t lr_preference_new(uint32_t admin_distance, uint32_t metric);
+
+/**
  * Construct a `ReadBuf` from `data` (a copy is made). Returns NULL
  * on a NULL pointer or panic.
  *
@@ -11211,6 +11412,64 @@ int32_t lr_write_buf_put_u64_be(lr_write_buf_t w, uint64_t v);
  * `w` must be a live handle. `out` must point to a writable `lr_bytes_t`.
  */
 int32_t lr_write_buf_take_bytes(lr_write_buf_t w, struct lr_bytes_t *out);
+
+/**
+ * Back-patch `len` bytes at offset `at` with `data`. The WriteBuf
+ * must already contain at least `at + len` bytes (write ahead, patch
+ * behind — the standard pattern for back-filling a length field after
+ * the body is encoded). Returns 0 on success, `LR_ERR_NULL` on a
+ * NULL handle / pointer, `LR_ERR_OTHER` when `at + len` overflows the
+ * written-so-far range.
+ *
+ * # Safety
+ * `w` must be a live handle. `data` must point to `len` readable bytes.
+ */
+int32_t lr_write_buf_patch(lr_write_buf_t w, uintptr_t at, const uint8_t *data, uintptr_t len);
+
+/**
+ * Reserve at least `additional` more bytes of capacity. On the
+ * growable FFI buffer this is a no-op when capacity already exceeds
+ * the request; otherwise it triggers a Vec reallocation. Returns 0 on
+ * success, `LR_ERR_NULL` on a NULL handle, `LR_ERR_OTHER` when the
+ * reservation fails — `additional` comes straight from C, and a
+ * request whose capacity overflows (or cannot be allocated) must
+ * answer its error code instead of aborting the process.
+ *
+ * # Safety
+ * `w` must be a live handle.
+ */
+int32_t lr_write_buf_reserve(lr_write_buf_t w, uintptr_t additional);
+
+/**
+ * Total capacity (allocated bytes; may grow). Returns 0 on a NULL
+ * handle.
+ *
+ * # Safety
+ * `w` must be a live handle.
+ */
+uintptr_t lr_write_buf_capacity(lr_write_buf_t w);
+
+/**
+ * Take the bytes written so far as a freshly-allocated
+ * `lr_bytes_t` WITHOUT resetting the buffer (a snapshot). Use
+ * [`lr_write_buf_take_bytes`] for the consuming variant.
+ *
+ * # Safety
+ * `w` must be a live handle. `out` must point to a writable
+ * `lr_bytes_t`.
+ */
+int32_t lr_write_buf_written(lr_write_buf_t w, struct lr_bytes_t *out);
+
+/**
+ * Borrow the remaining bytes as a freshly-allocated `lr_bytes_t`
+ * snapshot (does not advance the position). Returns 0 on success,
+ * `LR_ERR_NULL` on a NULL handle / pointer.
+ *
+ * # Safety
+ * `r` must be a live handle. `out` must point to a writable
+ * `lr_bytes_t`.
+ */
+int32_t lr_read_buf_chunk(lr_read_buf_t r, struct lr_bytes_t *out);
 
 /**
  * Construct an `IpAddr::V4` from 4 bytes. Returns NULL on a NULL pointer.
@@ -11417,94 +11676,6 @@ uint8_t lr_ospf_lsa_checksum_ok(const uint8_t *lsa, uintptr_t len);
  * See [`lr_crc16_arc`].
  */
 uint32_t lr_fletcher32(const uint8_t *bytes, uintptr_t len);
-
-/**
- * Back-patch `len` bytes at offset `at` with `data`. The WriteBuf
- * must already contain at least `at + len` bytes (write ahead, patch
- * behind — the standard pattern for back-filling a length field after
- * the body is encoded). Returns 0 on success, `LR_ERR_NULL` on a
- * NULL handle / pointer, `LR_ERR_OTHER` when `at + len` overflows the
- * written-so-far range.
- *
- * # Safety
- * `w` must be a live handle. `data` must point to `len` readable bytes.
- */
-int32_t lr_write_buf_patch(lr_write_buf_t w, uintptr_t at, const uint8_t *data, uintptr_t len);
-
-/**
- * Reserve at least `additional` more bytes of capacity. On the
- * growable FFI buffer this is a no-op when capacity already exceeds
- * the request; otherwise it triggers a Vec reallocation. Returns 0 on
- * success, `LR_ERR_NULL` on a NULL handle, `LR_ERR_OTHER` when the
- * reservation fails — `additional` comes straight from C, and a
- * request whose capacity overflows (or cannot be allocated) must
- * answer its error code instead of aborting the process.
- *
- * # Safety
- * `w` must be a live handle.
- */
-int32_t lr_write_buf_reserve(lr_write_buf_t w, uintptr_t additional);
-
-/**
- * Total capacity (allocated bytes; may grow). Returns 0 on a NULL
- * handle.
- *
- * # Safety
- * `w` must be a live handle.
- */
-uintptr_t lr_write_buf_capacity(lr_write_buf_t w);
-
-/**
- * Take the bytes written so far as a freshly-allocated
- * `lr_bytes_t` WITHOUT resetting the buffer (a snapshot). Use
- * [`lr_write_buf_take_bytes`] for the consuming variant.
- *
- * # Safety
- * `w` must be a live handle. `out` must point to a writable
- * `lr_bytes_t`.
- */
-int32_t lr_write_buf_written(lr_write_buf_t w, struct lr_bytes_t *out);
-
-/**
- * Borrow the remaining bytes as a freshly-allocated `lr_bytes_t`
- * snapshot (does not advance the position). Returns 0 on success,
- * `LR_ERR_NULL` on a NULL handle / pointer.
- *
- * # Safety
- * `r` must be a live handle. `out` must point to a writable
- * `lr_bytes_t`.
- */
-int32_t lr_read_buf_chunk(lr_read_buf_t r, struct lr_bytes_t *out);
-
-/**
- * Construct a `RouteKey` from a prefix + AFI/SAFI packed as
- * `afi << 8 | safi`. Writes the result to `*out`.
- *
- * # Safety
- * `out` must point to a writable `lr_route_key_t`.
- */
-int32_t lr_route_key_new(struct lr_core_prefix_t prefix,
-                         uint16_t afi_safi,
-                         struct lr_route_key_t *out);
-
-/**
- * Construct a `RouteKey` with an explicit source prefix (RFC 8966
- * §3.1 source-specific routing). Writes the result to `*out`.
- *
- * # Safety
- * `out` must point to a writable `lr_route_key_t`.
- */
-int32_t lr_route_key_with_source(struct lr_core_prefix_t prefix,
-                                 uint16_t afi_safi,
-                                 struct lr_core_prefix_t source,
-                                 struct lr_route_key_t *out);
-
-/**
- * Construct a `Preference` (admin_distance + metric). Returns the
- * value by value (a 64-bit repr-C struct — small enough to return in
- * registers on most ABIs).
- */
-struct lr_preference_t lr_preference_new(uint32_t admin_distance, uint32_t metric);
 
 /**
  * Construct a `DampingTable` from a config. Pass `cfg = NULL` to use
@@ -11833,355 +12004,6 @@ int32_t lr_filter_evaluate(lr_filter_t filter,
                            const struct lr_filter_context_t *ctx,
                            int32_t *out_verdict,
                            struct lr_bytes_t *out_reason);
-
-/**
- * Construct a `PeerConfig` with default hold_time=90, asn4=true,
- * route_refresh=true, enhanced_rr=true, default_ipv4_unicast=true.
- *
- * # Safety
- * `local_bgp_id` must point to 4 readable bytes (the BGP identifier
- * in network byte order).
- */
-lr_bgp_peer_config_t lr_bgp_peer_config_new(uint32_t local_as,
-                                            uint32_t peer_as,
-                                            const uint8_t *local_bgp_id);
-
-/**
- * Drop a boxed `PeerConfig`. Safe to call with NULL.
- *
- * # Safety
- * `c` must have been produced by a `lr_bgp_peer_config_*` constructor
- * and must not be used after this call.
- */
-void lr_bgp_peer_config_free(lr_bgp_peer_config_t c);
-
-/**
- * Read the local AS.
- */
-uint32_t lr_bgp_peer_config_local_as(lr_bgp_peer_config_t c);
-
-/**
- * Read the peer AS.
- */
-uint32_t lr_bgp_peer_config_peer_as(lr_bgp_peer_config_t c);
-
-/**
- * Read the local BGP identifier as a 32-bit value (network byte
- * order — write `*out`'s bytes back to a `RouterId::from_v4` to
- * reconstruct).
- */
-int32_t lr_bgp_peer_config_local_bgp_id(lr_bgp_peer_config_t c, uint32_t *out);
-
-/**
- * Read the proposed hold time (seconds). 0 disables the Hold
- * Timer (RFC 4271 §4.4: no periodic KEEPALIVEs; §8: the HoldTimer
- * is not started) — it does not defer to the peer's value.
- */
-uint16_t lr_bgp_peer_config_hold_time(lr_bgp_peer_config_t c);
-
-/**
- * Read the keepalive interval (seconds). 0 = hold_time / 3.
- */
-uint16_t lr_bgp_peer_config_keepalive(lr_bgp_peer_config_t c);
-
-/**
- * True when 4-byte AS capability is enabled.
- */
-uint8_t lr_bgp_peer_config_asn4(lr_bgp_peer_config_t c);
-
-/**
- * True when route-refresh (RFC 2918) is enabled.
- */
-uint8_t lr_bgp_peer_config_route_refresh(lr_bgp_peer_config_t c);
-
-/**
- * True when enhanced route-refresh (RFC 7313) is enabled.
- */
-uint8_t lr_bgp_peer_config_enhanced_rr(lr_bgp_peer_config_t c);
-
-/**
- * True when graceful restart (RFC 4724) is enabled.
- */
-uint8_t lr_bgp_peer_config_graceful_restart(lr_bgp_peer_config_t c);
-
-/**
- * Read the graceful-restart time (seconds).
- */
-uint16_t lr_bgp_peer_config_graceful_restart_time(lr_bgp_peer_config_t c);
-
-/**
- * True when long-lived graceful restart (RFC 9494) is enabled.
- */
-uint8_t lr_bgp_peer_config_long_lived(lr_bgp_peer_config_t c);
-
-/**
- * Read the LLGR stale time (seconds).
- */
-uint32_t lr_bgp_peer_config_long_lived_stale_time(lr_bgp_peer_config_t c);
-
-/**
- * True when this is a route-reflector client.
- */
-uint8_t lr_bgp_peer_config_is_rr_client(lr_bgp_peer_config_t c);
-
-/**
- * True when this is a route-server client.
- */
-uint8_t lr_bgp_peer_config_is_rs_client(lr_bgp_peer_config_t c);
-
-/**
- * True when default IPv4 unicast is active.
- */
-uint8_t lr_bgp_peer_config_default_ipv4_unicast(lr_bgp_peer_config_t c);
-
-/**
- * True when AddPath (RFC 7911) is enabled.
- */
-uint8_t lr_bgp_peer_config_add_path(lr_bgp_peer_config_t c);
-
-/**
- * True when this is an eBGP session (peer in a different AS).
- */
-uint8_t lr_bgp_peer_config_is_ebgp(lr_bgp_peer_config_t c);
-
-/**
- * Read the keepalive interval derived from hold_time (RFC 4271
- * §10 — `hold_time / 3` when `keepalive == 0`).
- */
-uint16_t lr_bgp_peer_config_keepalive_interval(lr_bgp_peer_config_t c);
-
-/**
- * True when IPv4 unicast is active (either explicit MP family or the
- * implicit default).
- */
-uint8_t lr_bgp_peer_config_ipv4_unicast_active(lr_bgp_peer_config_t c);
-
-/**
- * Read the peer role (one of `LR_PEER_ROLE_*` constants). Returns 255
- * on a NULL handle (no valid role).
- */
-uint8_t lr_bgp_peer_config_peer_role(lr_bgp_peer_config_t c);
-
-/**
- * Set the hold time (seconds). The negotiated Hold Timer is the
- * smaller of the two OPENs' values (RFC 4271 §4.2). 0 disables the
- * Hold Timer entirely (§4.4: no periodic KEEPALIVEs) — it does not
- * defer to the peer's value.
- *
- * # Safety
- * `c` must be a live handle.
- */
-int32_t lr_bgp_peer_config_set_hold_time(lr_bgp_peer_config_t c, uint16_t hold_time);
-
-/**
- * Set the keepalive interval (seconds). 0 = hold_time / 3.
- *
- * # Safety
- * `c` must be a live handle.
- */
-int32_t lr_bgp_peer_config_set_keepalive(lr_bgp_peer_config_t c, uint16_t keepalive);
-
-/**
- * Enable or disable 4-byte AS capability.
- *
- * # Safety
- * `c` must be a live handle.
- */
-int32_t lr_bgp_peer_config_set_asn4(lr_bgp_peer_config_t c, uint8_t asn4);
-
-/**
- * Enable or disable the route-reflector-client flag.
- *
- * # Safety
- * `c` must be a live handle.
- */
-int32_t lr_bgp_peer_config_set_rr_client(lr_bgp_peer_config_t c, uint8_t enabled);
-
-/**
- * Enable or disable graceful restart.
- *
- * # Safety
- * `c` must be a live handle.
- */
-int32_t lr_bgp_peer_config_set_graceful_restart(lr_bgp_peer_config_t c, uint8_t enabled);
-
-/**
- * Read the SRH's `current_destination` — the SID the packet is
- * currently forwarded to: the WIRE `Segment List[Segments Left]`
- * (RFC 8754 §4.3.1 S16), which in the builder's visit-order storage
- * is `segments[len - 1 - segments_left]`. At the source
- * (`segments_left == last_entry`) that is the first segment visited —
- * the outer DA at the sender (§4.1). Writes the 16-byte SID to
- * `*out`. Returns 0 on
- * success, 1 when the SRH has no segments, `LR_ERR_NULL` on a NULL
- * handle / pointer.
- *
- * # Safety
- * `srh` must be a live handle. `out` must point to 16 writable bytes.
- */
-int32_t lr_srv6_srh_current_destination(lr_srv6_srh_t srh, uint8_t *out);
-
-/**
- * Wire length of the SRH (8 fixed + 16 per segment). Returns 0 on a
- * NULL handle (the safe default).
- */
-uintptr_t lr_srv6_srh_len(lr_srv6_srh_t srh);
-
-/**
- * True when the SRH carries no segments. Returns 1 on a NULL handle
- * (the safe default).
- */
-uint8_t lr_srv6_srh_is_empty(lr_srv6_srh_t srh);
-
-/**
- * `Hdr Ext Len` field (RFC 8754 §2.1 — the routing extension
- * header's length in 8-octet units, excluding the first 8 octets).
- */
-uint8_t lr_srv6_srh_hdr_ext_len(lr_srv6_srh_t srh);
-
-/**
- * Look up a route by `(origin, key, path_id)`. Returns 1 when found
- * (and writes a copy of the route's bytes to `*out_route` —
- * embedder frees with `lr_route_free`), 0 when absent, `LR_ERR_NULL`
- * on a NULL handle / pointer.
- *
- * # Safety
- * `r` must be a live AdjRibIn handle. `key` must point to a readable
- * `lr_route_key_t`. `out_route` must point to a writable
- * `lr_route_t`.
- */
-int32_t lr_adj_rib_in_get(lr_adj_rib_in_t r,
-                          struct lr_route_origin_t origin,
-                          const struct lr_route_key_t *key,
-                          uint32_t path_id,
-                          lr_route_t *out_route);
-
-/**
- * Count the origins that have a route for `key`. Returns the count,
- * or `LR_ERR_NULL` (-1) on a NULL handle / pointer.
- *
- * # Safety
- * `r` must be a live AdjRibIn handle. `key` must point to a readable
- * `lr_route_key_t`. `out_origins` must point to a writable array of
- * `lr_route_origin_t` with capacity `cap`. The actual count is
- * written to `*out_count`.
- */
-int32_t lr_adj_rib_in_origins_for(lr_adj_rib_in_t r,
-                                  const struct lr_route_key_t *key,
-                                  struct lr_route_origin_t *out_origins,
-                                  uintptr_t cap,
-                                  uintptr_t *out_count);
-
-/**
- * Drop every route from every origin. The RIB becomes empty.
- *
- * # Safety
- * `r` must be a live AdjRibIn handle.
- */
-int32_t lr_adj_rib_in_clear(lr_adj_rib_in_t r);
-
-/**
- * Drop every route from one origin.
- *
- * # Safety
- * `r` must be a live AdjRibIn handle.
- */
-int32_t lr_adj_rib_in_clear_for(lr_adj_rib_in_t r, struct lr_route_origin_t origin);
-
-/**
- * Read the TX path IDs advertised to `dest` for `key`. Writes up to
- * `cap` IDs to `*out_path_ids` and the actual count to
- * `*out_count`.
- *
- * # Safety
- * `r` must be a live AdjRibOut handle. `key` must point to a
- * readable `lr_route_key_t`. `out_path_ids` must point to a
- * writable array of `uint32_t` with capacity `cap`.
- */
-int32_t lr_adj_rib_out_tx_path_ids(lr_adj_rib_out_t r,
-                                   struct lr_route_origin_t dest,
-                                   const struct lr_route_key_t *key,
-                                   uint32_t *out_path_ids,
-                                   uintptr_t cap,
-                                   uintptr_t *out_count);
-
-/**
- * Drop every advertised route. The RIB becomes empty.
- *
- * # Safety
- * `r` must be a live AdjRibOut handle.
- */
-int32_t lr_adj_rib_out_clear(lr_adj_rib_out_t r);
-
-/**
- * Drop every advertised route for one destination.
- *
- * # Safety
- * `r` must be a live AdjRibOut handle.
- */
-int32_t lr_adj_rib_out_clear_for(lr_adj_rib_out_t r, struct lr_route_origin_t dest);
-
-/**
- * Walk every advertised path of `(dest, key)` — the full
- * `(tx_path_id, route)` pair, not just the TX path identifiers
- * [`lr_adj_rib_out_tx_path_ids`] surfaces. The callback fires once per
- * stored path, ascending by `tx_path_id`. Returns the number of
- * paths visited, or `LR_ERR_NULL` (-1) on a NULL handle / pointer /
- * callback.
- *
- * The route handle passed to the callback is *borrowed* — the
- * Adj-RIB-Out owns the underlying `Route` for the duration of the
- * walk. The callback MUST NOT call `lr_route_free` on it, and MUST NOT
- * mutate the Adj-RIB-Out (the borrow is held for the duration of the
- * walk; re-entrancy is undefined).
- *
- * Mirrors `lr_rib::adj_rib_out::AdjRibOut::paths_for`.
- *
- * # Safety
- * `r` must be a live AdjRibOut handle. `key` must point to a readable
- * `lr_route_key_t`. `cb` must be a non-NULL function pointer that
- * respects the borrowing contract above.
- */
-int64_t lr_adj_rib_out_paths_for(lr_adj_rib_out_t r,
-                                 struct lr_route_origin_t dest,
-                                 const struct lr_route_key_t *key,
-                                 void (*cb)(uint32_t path_id, lr_route_t route, void *user),
-                                 void *user);
-
-/**
- * Walk every key advertised to `dest` belonging to `family` — the
- * full `(RouteKey, Vec<tx_path_id>)` pair, ascending by `RouteKey`.
- * Returns the number of keys visited, or `LR_ERR_NULL` (-1) on a
- * NULL handle / callback.
- *
- * An `afi` above 255 is refused with the same `-1` and a
- * last-error string naming the limit: `lr_route_key_t.afi_safi`
- * packs `afi << 8 | safi` into 16 bits, so a wider AFI (BGP-LS's
- * 16388) would surface a truncated — silently wrong — family in
- * every key the callback received. The family-taking Loc-RIB and
- * Adj-RIB-In entry points receive `afi` / `safi` as separate
- * arguments and accept the full range.
- *
- * The callback receives a *borrowed* `lr_route_key_t` pointer and a
- * *borrowed* `uint32_t` array; the underlying storage lives only for
- * the duration of one callback invocation. The callback MUST copy any
- * data it needs to persist before returning.
- *
- * Mirrors `lr_rib::adj_rib_out::AdjRibOut::advertised_keys`.
- *
- * # Safety
- * `r` must be a live AdjRibOut handle. `cb` must be a non-NULL
- * function pointer that respects the borrowing contract above.
- */
-int64_t lr_adj_rib_out_advertised_keys(lr_adj_rib_out_t r,
-                                       struct lr_route_origin_t dest,
-                                       uint16_t afi,
-                                       uint8_t safi,
-                                       void (*cb)(const struct lr_route_key_t *key,
-                                                  const uint32_t *path_ids,
-                                                  uintptr_t path_id_count,
-                                                  void *user),
-                                       void *user);
 
 /**
  * Construct a Label with just the value (TC=0, TTL=0). Used for the
@@ -16642,7 +16464,7 @@ int32_t lr_ospf_lsa_finalize(lr_ospf_lsa_box_t lsa);
  * handle).
  *
  * This is the LSA-handle variant; the raw-bytes variant
- * `lr_ospf_lsa_checksum_ok` in `core_extras.rs` operates on a flat
+ * `lr_ospf_lsa_checksum_ok` in `core_util.rs` operates on a flat
  * byte buffer without going through an LSA handle.
  *
  * # Safety
@@ -16651,11 +16473,13 @@ int32_t lr_ospf_lsa_finalize(lr_ospf_lsa_box_t lsa);
 uint8_t lr_ospf_lsa_handle_checksum_ok(lr_ospf_lsa_box_t lsa);
 
 /**
- * Build a MaxAge-flush copy of the LSA (RFC 2328 §14: ls_age =
- * MaxAge, sequence number bumped). Writes a new LSA handle to
- * `*out` (caller frees with `lr_ospf_lsa_free`). Returns 1 when a
- * flush was produced, 0 when the LSA cannot be flushed (e.g. it is
- * already MaxAge) or the input handle is NULL.
+ * Build a MaxAge-flush copy of the LSA (RFC 2328 §14.1: ls_age =
+ * MaxAge, sequence number unchanged — receivers rank the flush as
+ * more recent through §13.1's "same sequence, MaxAge wins" rule).
+ * Writes a new LSA handle to `*out` (caller frees with
+ * `lr_ospf_lsa_free`). Returns 1 when a flush was produced, 0 when
+ * the LSA cannot be flushed (it is already MaxAge) or the input
+ * handle is NULL.
  *
  * # Safety
  * `lsa` must be a valid LSA handle. `out` must point to a writable
@@ -19118,6 +18942,150 @@ int64_t lr_rib_mux_iter(lr_rib_mux_t r, void (*cb)(lr_route_t route, void *user)
  * `a` and `b` must be valid (non-NULL, live) `lr_route_t` handles.
  */
 int32_t lr_route_selector_compare(lr_route_t a, lr_route_t b);
+
+/**
+ * Look up a route by `(origin, key, path_id)`. Returns 1 when found
+ * (and writes a copy of the route's bytes to `*out_route` —
+ * embedder frees with `lr_route_free`), 0 when absent, `LR_ERR_NULL`
+ * on a NULL handle / pointer.
+ *
+ * # Safety
+ * `r` must be a live AdjRibIn handle. `key` must point to a readable
+ * `lr_route_key_t`. `out_route` must point to a writable
+ * `lr_route_t`.
+ */
+int32_t lr_adj_rib_in_get(lr_adj_rib_in_t r,
+                          struct lr_route_origin_t origin,
+                          const struct lr_route_key_t *key,
+                          uint32_t path_id,
+                          lr_route_t *out_route);
+
+/**
+ * Count the origins that have a route for `key`. Returns the count,
+ * or `LR_ERR_NULL` (-1) on a NULL handle / pointer.
+ *
+ * # Safety
+ * `r` must be a live AdjRibIn handle. `key` must point to a readable
+ * `lr_route_key_t`. `out_origins` must point to a writable array of
+ * `lr_route_origin_t` with capacity `cap`. The actual count is
+ * written to `*out_count`.
+ */
+int32_t lr_adj_rib_in_origins_for(lr_adj_rib_in_t r,
+                                  const struct lr_route_key_t *key,
+                                  struct lr_route_origin_t *out_origins,
+                                  uintptr_t cap,
+                                  uintptr_t *out_count);
+
+/**
+ * Drop every route from every origin. The RIB becomes empty.
+ *
+ * # Safety
+ * `r` must be a live AdjRibIn handle.
+ */
+int32_t lr_adj_rib_in_clear(lr_adj_rib_in_t r);
+
+/**
+ * Drop every route from one origin.
+ *
+ * # Safety
+ * `r` must be a live AdjRibIn handle.
+ */
+int32_t lr_adj_rib_in_clear_for(lr_adj_rib_in_t r, struct lr_route_origin_t origin);
+
+/**
+ * Read the TX path IDs advertised to `dest` for `key`. Writes up to
+ * `cap` IDs to `*out_path_ids` and the actual count to
+ * `*out_count`.
+ *
+ * # Safety
+ * `r` must be a live AdjRibOut handle. `key` must point to a
+ * readable `lr_route_key_t`. `out_path_ids` must point to a
+ * writable array of `uint32_t` with capacity `cap`.
+ */
+int32_t lr_adj_rib_out_tx_path_ids(lr_adj_rib_out_t r,
+                                   struct lr_route_origin_t dest,
+                                   const struct lr_route_key_t *key,
+                                   uint32_t *out_path_ids,
+                                   uintptr_t cap,
+                                   uintptr_t *out_count);
+
+/**
+ * Drop every advertised route. The RIB becomes empty.
+ *
+ * # Safety
+ * `r` must be a live AdjRibOut handle.
+ */
+int32_t lr_adj_rib_out_clear(lr_adj_rib_out_t r);
+
+/**
+ * Drop every advertised route for one destination.
+ *
+ * # Safety
+ * `r` must be a live AdjRibOut handle.
+ */
+int32_t lr_adj_rib_out_clear_for(lr_adj_rib_out_t r, struct lr_route_origin_t dest);
+
+/**
+ * Walk every advertised path of `(dest, key)` — the full
+ * `(tx_path_id, route)` pair, not just the TX path identifiers
+ * [`lr_adj_rib_out_tx_path_ids`] surfaces. The callback fires once per
+ * stored path, ascending by `tx_path_id`. Returns the number of
+ * paths visited, or `LR_ERR_NULL` (-1) on a NULL handle / pointer /
+ * callback.
+ *
+ * The route handle passed to the callback is *borrowed* — the
+ * Adj-RIB-Out owns the underlying `Route` for the duration of the
+ * walk. The callback MUST NOT call `lr_route_free` on it, and MUST NOT
+ * mutate the Adj-RIB-Out (the borrow is held for the duration of the
+ * walk; re-entrancy is undefined).
+ *
+ * Mirrors `lr_rib::adj_rib_out::AdjRibOut::paths_for`.
+ *
+ * # Safety
+ * `r` must be a live AdjRibOut handle. `key` must point to a readable
+ * `lr_route_key_t`. `cb` must be a non-NULL function pointer that
+ * respects the borrowing contract above.
+ */
+int64_t lr_adj_rib_out_paths_for(lr_adj_rib_out_t r,
+                                 struct lr_route_origin_t dest,
+                                 const struct lr_route_key_t *key,
+                                 void (*cb)(uint32_t path_id, lr_route_t route, void *user),
+                                 void *user);
+
+/**
+ * Walk every key advertised to `dest` belonging to `family` — the
+ * full `(RouteKey, Vec<tx_path_id>)` pair, ascending by `RouteKey`.
+ * Returns the number of keys visited, or `LR_ERR_NULL` (-1) on a
+ * NULL handle / callback.
+ *
+ * An `afi` above 255 is refused with the same `-1` and a
+ * last-error string naming the limit: `lr_route_key_t.afi_safi`
+ * packs `afi << 8 | safi` into 16 bits, so a wider AFI (BGP-LS's
+ * 16388) would surface a truncated — silently wrong — family in
+ * every key the callback received. The family-taking Loc-RIB and
+ * Adj-RIB-In entry points receive `afi` / `safi` as separate
+ * arguments and accept the full range.
+ *
+ * The callback receives a *borrowed* `lr_route_key_t` pointer and a
+ * *borrowed* `uint32_t` array; the underlying storage lives only for
+ * the duration of one callback invocation. The callback MUST copy any
+ * data it needs to persist before returning.
+ *
+ * Mirrors `lr_rib::adj_rib_out::AdjRibOut::advertised_keys`.
+ *
+ * # Safety
+ * `r` must be a live AdjRibOut handle. `cb` must be a non-NULL
+ * function pointer that respects the borrowing contract above.
+ */
+int64_t lr_adj_rib_out_advertised_keys(lr_adj_rib_out_t r,
+                                       struct lr_route_origin_t dest,
+                                       uint16_t afi,
+                                       uint8_t safi,
+                                       void (*cb)(const struct lr_route_key_t *key,
+                                                  const uint32_t *path_ids,
+                                                  uintptr_t path_id_count,
+                                                  void *user),
+                                       void *user);
 
 /**
  * Create an empty ROA store. NULL on panic (last-error set).
@@ -22922,6 +22890,40 @@ int32_t lr_srv6_locator_from_str(const char *s, uint8_t *out_addr, uint8_t *out_
  * `addr` must point to 16 readable bytes.
  */
 const char *lr_srv6_locator_to_str(const uint8_t *addr, uint8_t block_bits);
+
+/**
+ * Read the SRH's `current_destination` — the SID the packet is
+ * currently forwarded to: the WIRE `Segment List[Segments Left]`
+ * (RFC 8754 §4.3.1 S16), which in the builder's visit-order storage
+ * is `segments[len - 1 - segments_left]`. At the source
+ * (`segments_left == last_entry`) that is the first segment visited —
+ * the outer DA at the sender (§4.1). Writes the 16-byte SID to
+ * `*out`. Returns 0 on
+ * success, 1 when the SRH has no segments, `LR_ERR_NULL` on a NULL
+ * handle / pointer.
+ *
+ * # Safety
+ * `srh` must be a live handle. `out` must point to 16 writable bytes.
+ */
+int32_t lr_srv6_srh_current_destination(lr_srv6_srh_t srh, uint8_t *out);
+
+/**
+ * Wire length of the SRH (8 fixed + 16 per segment). Returns 0 on a
+ * NULL handle (the safe default).
+ */
+uintptr_t lr_srv6_srh_len(lr_srv6_srh_t srh);
+
+/**
+ * True when the SRH carries no segments. Returns 1 on a NULL handle
+ * (the safe default).
+ */
+uint8_t lr_srv6_srh_is_empty(lr_srv6_srh_t srh);
+
+/**
+ * `Hdr Ext Len` field (RFC 8754 §2.1 — the routing extension
+ * header's length in 8-octet units, excluding the first 8 octets).
+ */
+uint8_t lr_srv6_srh_hdr_ext_len(lr_srv6_srh_t srh);
 
 /**
  * Decode an ORIGIN attribute (RFC 4271 §5.1.2). `data` is the

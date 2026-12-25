@@ -349,11 +349,10 @@ pub fn originate_summary_lsa(
 }
 
 /// Build the MaxAge instance that flushes `existing` from all databases
-/// (RFC 2328 §14.1: age the LSA to MaxAge and flood). The sequence number
-/// advances so peers accept the flush as newer.
+/// (RFC 2328 §14.1: age the LSA to MaxAge and flood, sequence number
+/// unchanged).
 ///
-/// Returns `None` when the sequence number cannot advance (wrapped past
-/// `MAX_SEQUENCE_NUMBER`).
+/// Returns `None` when `existing` is already at MaxAge.
 pub fn flush_summary_lsa(existing: &Lsa) -> Option<Lsa> {
     existing.maxage_flush()
 }
@@ -509,17 +508,53 @@ mod tests {
         assert_eq!(dest.metric, 0x00ff_fffe);
     }
 
+    /// RFC 2328 §14.1: premature aging leaves the sequence number
+    /// alone — receivers rank the flush as more recent through
+    /// §13.1's "same sequence, MaxAge wins" rule, not through a
+    /// larger number. The flush therefore also works at
+    /// `MAX_SEQUENCE_NUMBER` (§12.1.2's flush-and-restart edge), and
+    /// an already-MaxAge instance refuses a second flush.
     #[test]
-    fn flush_ages_to_max_and_advances_sequence() {
+    fn flush_ages_to_max_and_keeps_the_sequence_number() {
         let dest = SummaryDestination::new(net(0x0a0a0a00, 24), 10);
         let lsa = originate_summary_lsa(1, &dest, None).unwrap();
         let flush = flush_summary_lsa(&lsa).unwrap();
         assert_eq!(flush.header.ls_age, MAX_AGE_SECS);
-        assert_eq!(flush.header.ls_sequence_number, INITIAL_SEQUENCE_NUMBER + 1);
+        assert_eq!(
+            flush.header.ls_sequence_number,
+            lsa.header.ls_sequence_number
+        );
         assert!(flush.checksum_ok());
-        assert!(flush_summary_lsa(&{
+        // The §12.1.2 edge: the MaxSequence instance must still
+        // flush (this is the re-origination path's first step).
+        let flush = flush_summary_lsa(&{
             let mut m = lsa.clone();
             m.header.ls_sequence_number = MAX_SEQUENCE_NUMBER;
+            m
+        })
+        .unwrap();
+        assert_eq!(flush.header.ls_age, MAX_AGE_SECS);
+        assert_eq!(flush.header.ls_sequence_number, MAX_SEQUENCE_NUMBER);
+        // A receiver's §13.1 ranking accepts the flush against the
+        // stored instance it was built from.
+        let mut lsdb = crate::lsdb::Lsdb::new();
+        assert_eq!(
+            lsdb.install(
+                {
+                    let mut m = lsa.clone();
+                    m.header.ls_sequence_number = MAX_SEQUENCE_NUMBER;
+                    m.finalize();
+                    m
+                },
+                0
+            ),
+            crate::lsdb::InstallOutcome::New
+        );
+        assert_eq!(lsdb.install(flush, 0), crate::lsdb::InstallOutcome::Purged);
+        // An already-MaxAge instance flushes to nothing.
+        assert!(flush_summary_lsa(&{
+            let mut m = lsa.clone();
+            m.header.ls_age = MAX_AGE_SECS;
             m
         })
         .is_none());

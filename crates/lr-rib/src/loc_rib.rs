@@ -62,6 +62,20 @@ pub struct RibDiff {
     pub modified: Vec<Route>,
 }
 
+/// The [`LocRib::origin_summary_more_specific`] verdict: how many
+/// more-specific keys contribute, and whether any of their best
+/// paths carried the EGP or the INCOMPLETE origin value (RFC 4271
+/// §9.2.2.2's aggregate-ORIGIN input).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OriginSummary {
+    /// Contributing more-specific keys.
+    pub count: usize,
+    /// Any best path with ORIGIN EGP (wire value 1).
+    pub egp: bool,
+    /// Any best path with ORIGIN INCOMPLETE (wire value 2).
+    pub incomplete: bool,
+}
+
 /// One per-family shard of the Loc-RIB. The shard owns the
 /// `RouteKey → ranked path set` map for one [`NlriFamily`]; the
 /// family is the shard's identity, so a `RouteKey`'s family field
@@ -561,6 +575,41 @@ impl LocRib {
             }),
             None => false,
         }
+    }
+
+    /// The ORIGIN verdict over the best path of every more-specific
+    /// key (RFC 4271 §9.2.2.2's aggregate-ORIGIN input): how many
+    /// keys contribute, and whether any of their best paths carries
+    /// the EGP or the INCOMPLETE origin value. A lean variant of
+    /// [`iter_best_more_specific`] for callers that need this verdict
+    /// alone — no `Route` clone per contributing key, one attribute
+    /// byte read instead. `origin_tag` is the protocol's ORIGIN
+    /// attribute tag (BGP's RFC 4271 §4.3 type code); the values 1
+    /// and 2 are the EGP and INCOMPLETE origins.
+    pub fn origin_summary_more_specific(
+        &self,
+        prefix: &lr_core::addr::Prefix,
+        family: NlriFamily,
+        origin_tag: lr_core::attr::AttrTag,
+    ) -> OriginSummary {
+        let (min, max) = more_specific_bounds(prefix, family);
+        let mut out = OriginSummary::default();
+        if let Some(shard) = self.shard(family) {
+            for (k, set) in shard.read().unwrap().inner.range(min..=max) {
+                if k.prefix.prefix_len <= prefix.prefix_len || !prefix.contains_prefix(&k.prefix) {
+                    continue;
+                }
+                out.count += 1;
+                if let Some(best) = set.first() {
+                    match best.attributes.get_u8(origin_tag) {
+                        Some(2) => out.incomplete = true,
+                        Some(1) => out.egp = true,
+                        _ => {}
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// Total number of stored paths in one family. `0` when the RIB
@@ -1175,6 +1224,76 @@ mod tests {
         assert!(
             from_zero.added.len() <= 16,
             "the history ring is capped at 16 diffs"
+        );
+    }
+
+    /// `origin_summary_more_specific` reports the RFC 4271 §9.2.2.2
+    /// ORIGIN verdict over the best path of every contributing key:
+    /// the count matches `iter_best_more_specific`, and the EGP and
+    /// INCOMPLETE flags surface for the best paths that carry them —
+    /// a non-best path's origin must not leak into the verdict, and
+    /// a best path without the ORIGIN attribute contributes presence
+    /// only.
+    #[test]
+    fn origin_summary_more_specific_reports_the_verdict() {
+        let rib = LocRib::new();
+        let tag = lr_core::attr::AttrTag(1); // BGP ORIGIN (RFC 4271 §4.3)
+        let mut igp = route([10, 0, 0, 0], 25);
+        igp.attributes.insert(lr_core::attr::Attribute {
+            tag,
+            flags: 0x40,
+            value: vec![0],
+        });
+        let mut egp = route([10, 0, 0, 64], 26);
+        egp.attributes.insert(lr_core::attr::Attribute {
+            tag,
+            flags: 0x40,
+            value: vec![1],
+        });
+        // The INCOMPLETE key holds two Add-Path entries: the
+        // INCOMPLETE one is ranked first, so it is the best path the
+        // walk reads — the second path's IGP origin must not leak
+        // into the verdict.
+        let mut incomplete_best = route([10, 0, 0, 128], 25);
+        incomplete_best.path_id = 1;
+        incomplete_best.attributes.insert(lr_core::attr::Attribute {
+            tag,
+            flags: 0x40,
+            value: vec![2],
+        });
+        let mut incomplete_second = route([10, 0, 0, 128], 25);
+        incomplete_second.path_id = 2;
+        incomplete_second
+            .attributes
+            .insert(lr_core::attr::Attribute {
+                tag,
+                flags: 0x40,
+                value: vec![0],
+            });
+        rib.install(igp);
+        rib.install(egp);
+        let incomplete_key = incomplete_best.key.clone();
+        rib.install_set(&incomplete_key, vec![incomplete_best, incomplete_second]);
+        // The covering key itself: no ORIGIN attribute, contributes
+        // nothing (and is not more specific anyway).
+        rib.install(route([10, 0, 0, 0], 24));
+
+        let summary = rib.origin_summary_more_specific(
+            &Prefix::new_v4([10, 0, 0, 0], 24),
+            NlriFamily::IPV4_UNICAST,
+            tag,
+        );
+        assert_eq!(summary.count, 3, "the three more-specific keys");
+        assert!(summary.egp);
+        assert!(summary.incomplete);
+        // The v6 family shard reports nothing for a v4 query.
+        assert_eq!(
+            rib.origin_summary_more_specific(
+                &Prefix::new_v4([10, 0, 0, 0], 24),
+                NlriFamily::IPV6_UNICAST,
+                tag
+            ),
+            OriginSummary::default()
         );
     }
 
