@@ -428,6 +428,47 @@ impl BabelRouteCache {
         let last = (dest, IpAddr::V6([0xff; 16]));
         self.routes.range(first..=last).map(|(_, r)| r)
     }
+
+    /// The routing decision for one claim against the origin's record —
+    /// the same verdict [`Self::update`] applies, surfaced for the
+    /// §3.8.2.2 seqno-request decision the router runs when an update
+    /// lands infeasible: `Infeasible { fd_seqno }` names the seqno the
+    /// request must ask for (`fd_seqno + 1`).
+    pub fn claim_decision(
+        &self,
+        dest: RouteDest,
+        router_id: [u8; 8],
+        seqno: u16,
+        metric: u32,
+        now_ms: u64,
+    ) -> ClaimDecision {
+        let Some(fd) = self.sources.get(&(dest, router_id)).copied() else {
+            return ClaimDecision::NoRecord;
+        };
+        if now_ms.saturating_sub(fd.last_seen_ms) > SOURCE_GC_MS {
+            // Stale — the escape in [`Self::update`] admits the claim.
+            return ClaimDecision::NoRecord;
+        }
+        if advertisement_feasible(seqno, metric, fd) {
+            ClaimDecision::Admissible
+        } else {
+            ClaimDecision::Infeasible { fd_seqno: fd.seqno }
+        }
+    }
+}
+
+/// The verdict of [`BabelRouteCache::claim_decision`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClaimDecision {
+    /// No record gates the claim — first sight of the origin, or the
+    /// record is stale past the GC window.
+    NoRecord,
+    /// The claim is feasible against the origin's record.
+    Admissible,
+    /// The claim is infeasible (RFC 8966 §3.5.2); `fd_seqno` is the
+    /// record's sequence number — the §3.8.2.2 request that follows
+    /// asks the origin for `fd_seqno + 1`.
+    Infeasible { fd_seqno: u16 },
 }
 
 #[cfg(test)]

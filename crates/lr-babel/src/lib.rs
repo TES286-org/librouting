@@ -44,7 +44,7 @@ pub use codec::BabelCodec;
 pub use message::*;
 pub use neighbor::{BabelNeighbor, DEFAULT_RXCOST};
 pub use route::{BabelRoute, BabelRouteTable, RouteKey};
-pub use route_cache::{dest_of, BabelRouteCache, PeerRoute, RouteDest};
+pub use route_cache::{dest_of, BabelRouteCache, ClaimDecision, PeerRoute, RouteDest};
 pub use source::SourcePrefix;
 pub use tlv::{Tlv, TlvType};
 

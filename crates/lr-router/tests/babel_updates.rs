@@ -1729,3 +1729,138 @@ fn foreign_seqno_request_never_forwards_back_to_the_requester() {
         "the only next hop is the requester — give up"
     );
 }
+
+/// RFC 8966 §3.8.2.2 — dealing with unfeasible updates. An infeasible
+/// update that arrives from the incumbent's own neighbour (or would
+/// displace the selected route) generates a unicast Seqno Request to
+/// the sender asking the origin for fd.seqno + 1 — babeld's
+/// `send_unfeasible_request`, BIRD's one-off
+/// `babel_generate_seqno_request` arm. Before the batch there was no
+/// such arm at all: an unfeasible update was silently dropped and the
+/// claim could only return once the origin bumped its seqno on its own.
+#[test]
+fn unfeasible_updates_generate_a_unicast_seqno_request() {
+    let (mut r, h) = babel_session();
+    let peer_a = link_local(2);
+    let dest_bytes = [0xfd, 0x00, 0x02, 0x86, 0x01, 0x1e, 0x00, 0x06];
+    // The origin claims the destination at seqno 5, metric 10.
+    let teach = frame(vec![
+        router_id_tlv(PEER_ID),
+        update_tlv(2, 64, 0, 0, &dest_bytes, 5, 10),
+    ]);
+    r.babel_note_peer(h, peer_a);
+    r.feed_input(h, &teach).unwrap();
+    assert!(snapshot_has(r.as_ref(), fd00_6(), Protocol::Babel));
+
+    // The same neighbour re-announces at the SAME seqno with a worse
+    // metric — infeasible against the fd (5, 10), and the sender is
+    // the incumbent: the update generates the request.
+    let worse = frame(vec![
+        router_id_tlv(PEER_ID),
+        update_tlv(2, 64, 0, 0, &dest_bytes, 5, 400),
+    ]);
+    r.babel_note_peer(h, peer_a);
+    r.feed_input(h, &worse).unwrap();
+    let requests = r.babel_take_generated_seqno_requests(h, usize::MAX);
+    assert_eq!(
+        requests.len(),
+        1,
+        "the infeasible update generates one request"
+    );
+    assert_eq!(requests[0].0, peer_a, "the request goes to the sender");
+    let req = &requests[0].1;
+    assert_eq!(req.seqno, 6, "the request asks the origin for fd.seqno + 1");
+    assert_eq!(req.router_id, PEER_ID, "the request names the origin");
+    assert_eq!(req.ae, 2);
+    assert_eq!(req.prefix_len, 64);
+    assert_eq!(req.prefix, dest_bytes.to_vec());
+    assert_eq!(req.hop_count, 127, "a multihop request's hop count");
+
+    // The route survived the infeasible update untouched.
+    assert!(snapshot_has(r.as_ref(), fd00_6(), Protocol::Babel));
+}
+
+/// The §3.8.2.2 request is gated: an infeasible update from a
+/// NON-incumbent neighbour whose metric beats nothing (babeld's 512
+/// hysteresis) stays silent, and a claim whose seqno sits more than
+/// 100 below the record's is "probably a source that lost its seqno"
+/// — no request either (babeld route.c's guards).
+#[test]
+fn unfeasible_updates_are_gated_by_improvement_and_seqno_distance() {
+    let (mut r, h) = babel_session();
+    let peer_a = link_local(2);
+    let peer_b = link_local(3);
+    let dest_bytes = [0xfd, 0x00, 0x02, 0x86, 0x01, 0x1e, 0x00, 0x06];
+    let teach = frame(vec![
+        router_id_tlv(PEER_ID),
+        update_tlv(2, 64, 0, 0, &dest_bytes, 5, 10),
+    ]);
+    r.babel_note_peer(h, peer_a);
+    r.feed_input(h, &teach).unwrap();
+
+    // An infeasible update from a second neighbour: same origin, same
+    // seqno, worse metric — the sender is not the incumbent and
+    // metric + 512 does not beat the selected metric (babeld's
+    // hysteresis). No request.
+    let marginal = frame(vec![
+        router_id_tlv(PEER_ID),
+        update_tlv(2, 64, 0, 0, &dest_bytes, 5, 200),
+    ]);
+    r.babel_note_peer(h, peer_b);
+    r.feed_input(h, &marginal).unwrap();
+    assert!(
+        r.babel_take_generated_seqno_requests(h, usize::MAX)
+            .is_empty(),
+        "a marginal infeasible update from a non-incumbent stays silent"
+    );
+
+    // A seqno far below the record's (5 - 120, wrapping) is babeld's
+    // lost-seqno shape: infeasible and too far away to request.
+    let lost = frame(vec![
+        router_id_tlv(PEER_ID),
+        update_tlv(2, 64, 0, 0, &dest_bytes, 5u16.wrapping_sub(120), 10),
+    ]);
+    r.babel_note_peer(h, peer_b);
+    r.feed_input(h, &lost).unwrap();
+    assert!(
+        r.babel_take_generated_seqno_requests(h, usize::MAX)
+            .is_empty(),
+        "a source that lost its seqno is left to time out"
+    );
+}
+
+/// babeld's `force` arm: when the selected route is past 7/8 of its
+/// hold time, even a marginal infeasible update from a non-incumbent
+/// neighbour asks the origin for a fresh seqno — the route is about to
+/// expire and the request is the recovery path.
+#[test]
+fn an_old_selected_route_forces_the_seqno_request() {
+    let (mut r, h) = babel_session();
+    let peer_a = link_local(2);
+    let peer_b = link_local(3);
+    let dest_bytes = [0xfd, 0x00, 0x02, 0x86, 0x01, 0x1e, 0x00, 0x06];
+    let teach = frame(vec![
+        router_id_tlv(PEER_ID),
+        update_tlv(2, 64, 0, 0, &dest_bytes, 5, 10),
+    ]);
+    r.babel_note_peer(h, peer_a);
+    r.feed_input_at(h, &teach, 0, 0).unwrap();
+
+    // 27 s later (hold = 30 s for interval 300: 7/8 = 26.25 s) the
+    // same marginal infeasible update that stayed silent above now
+    // rings the origin — the selected route is old.
+    let marginal = frame(vec![
+        router_id_tlv(PEER_ID),
+        update_tlv(2, 64, 0, 0, &dest_bytes, 5, 200),
+    ]);
+    r.babel_note_peer(h, peer_b);
+    r.feed_input_at(h, &marginal, 27_000, 0).unwrap();
+    let requests = r.babel_take_generated_seqno_requests(h, usize::MAX);
+    assert_eq!(
+        requests.len(),
+        1,
+        "an old selected route forces the request"
+    );
+    assert_eq!(requests[0].0, peer_b);
+    assert_eq!(requests[0].1.seqno, 6);
+}

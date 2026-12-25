@@ -9,8 +9,8 @@
 use std::collections::BTreeMap;
 
 use lr_babel::{
-    dest_of, BabelCodec, BabelFrame, BabelNeighbor, BabelRoute, BabelRouteCache, PeerRoute,
-    RouteDest, SeqnoRequest, DEFAULT_RXCOST,
+    dest_of, BabelCodec, BabelFrame, BabelNeighbor, BabelRoute, BabelRouteCache, ClaimDecision,
+    PeerRoute, RouteDest, SeqnoRequest, DEFAULT_RXCOST,
 };
 use lr_core::addr::{IpAddr, Prefix};
 use lr_core::nlri::NlriFamily;
@@ -221,6 +221,14 @@ pub(super) struct BabelRuntime {
     /// neighbour; drained through
     /// [`RouterInstance::babel_take_seqno_forwards`].
     pub(super) seqno_forwards: Vec<(IpAddr, SeqnoRequest)>,
+    /// Seqno Requests the router itself generated on an infeasible
+    /// update (RFC 8966 §3.8.2.2): `(sending neighbour, request asking
+    /// the origin for fd.seqno + 1)`, each to send unicast to the
+    /// neighbour that delivered the infeasible update — babeld's
+    /// `send_unfeasible_request`, BIRD's
+    /// `babel_generate_seqno_request` one-off arm. Drained through
+    /// [`RouterInstance::babel_take_generated_seqno_requests`].
+    pub(super) generated_seqno_requests: Vec<(IpAddr, SeqnoRequest)>,
     /// Routes previously published to Loc-RIB — used to compute deltas.
     pub(super) published: BTreeMap<RouteKey, Route>,
     /// Structured record of the withdrawal that happened during this
@@ -293,6 +301,7 @@ impl BabelRuntime {
             ack_requests: Vec::new(),
             foreign_seqno_requests: Vec::new(),
             seqno_forwards: Vec::new(),
+            generated_seqno_requests: Vec::new(),
             published: BTreeMap::new(),
             last_withdraw: LastWithdraw::default(),
         }
@@ -792,6 +801,24 @@ impl BabelRuntime {
         // INFINITY when either input is; never fold it down to a
         // finite 0xFFFE.
         let metric = advert_metric.saturating_add(link).min(0xffff);
+        // RFC 8966 §3.8.2.2 — dealing with unfeasible updates: an
+        // infeasible update that would improve the route, or one from
+        // the incumbent neighbour, asks the origin for a fresh seqno
+        // through a unicast Seqno Request to the sender (babeld's
+        // `send_unfeasible_request`, BIRD's
+        // `babel_generate_seqno_request` one-off arm). The decision
+        // runs BEFORE `routes.update` so the record the claim failed
+        // against is read in the same state update() will see.
+        let decision = self.routes.claim_decision(
+            (prefix, key.source.as_ref().map(|s| s.prefix)),
+            key.router_id,
+            u.seqno,
+            advert_metric,
+            now_ms,
+        );
+        if let ClaimDecision::Infeasible { fd_seqno } = decision {
+            self.consider_seqno_request(peer, &key, u.seqno, fd_seqno, metric, now_ms);
+        }
         self.routes.update(PeerRoute {
             key,
             neighbor: peer,
@@ -803,6 +830,84 @@ impl BabelRuntime {
             interval_cs: u.interval_cs,
             last_seen_ms: now_ms,
         });
+    }
+
+    /// Decide whether an infeasible update generates a Seqno Request
+    /// (RFC 8966 §3.8.2.2) and queue it for the transport. The guards
+    /// keep a peer that keeps re-sending a rejected claim from ringing
+    /// the origin for marginal movements:
+    ///
+    /// - babeld's distance guard: a claim whose seqno sits more than
+    ///   100 below the record's is "probably a source that lost its
+    ///   seqno; let it time-out" — no request.
+    /// - The improvement gate: a request goes out when the destination
+    ///   has no selected route (BIRD's `!best` / babeld's `!route`),
+    ///   when the sender IS the incumbent (BIRD's `r == best` — the
+    ///   incumbent's own claim turned infeasible), when the selected
+    ///   route is past 7/8 of its hold time (babeld's `force` =
+    ///   `route_old`), or when the new metric beats the selected
+    ///   route's by babeld's 512 hysteresis.
+    fn consider_seqno_request(
+        &mut self,
+        peer: IpAddr,
+        key: &lr_babel::route::RouteKey,
+        seqno: u16,
+        fd_seqno: u16,
+        metric: u32,
+        now_ms: u64,
+    ) {
+        // babeld's guard: a claim whose seqno sits more than 100 below
+        // the record's is "probably a source that lost its seqno; let it
+        // time-out" — no request.
+        let distance = (fd_seqno as i16).wrapping_sub(seqno as i16);
+        if distance > 100 {
+            return;
+        }
+        // The improvement gate.
+        let prefix = key.destination;
+        let dest = (prefix, key.source.as_ref().map(|s| s.prefix));
+        let incumbent = self.selected.get(&dest).copied();
+        let incumbent_route = incumbent.and_then(|nb| self.routes.get(dest, nb).cloned());
+        let improved = match incumbent_route.as_ref() {
+            None => true, // no selected route — BIRD's `!best`
+            Some(best) => {
+                peer == best.neighbor // the sender is the incumbent
+                    || metric + 512 <= best.metric // babeld's 512 hysteresis
+                    // babeld's `force`: the selected route is near the
+                    // end of its hold time (`route_old`).
+                    || now_ms.saturating_sub(best.last_seen_ms)
+                        > lr_babel::route::hold_ms(best.interval_cs) * 7 / 8
+            }
+        };
+        if !improved {
+            return;
+        }
+        // The wire prefix carries exactly ceil(Plen/8) octets (RFC 8966
+        // §4.1: the Address Encodings' omitted-octets form).
+        let octets = |p: &Prefix| {
+            let n = (p.prefix_len as usize).div_ceil(8);
+            p.addr.octets()[..n].to_vec()
+        };
+        let ae = if prefix.is_ipv4() { 1 } else { 2 };
+        self.generated_seqno_requests.push((
+            peer,
+            SeqnoRequest {
+                ae,
+                prefix_len: prefix.prefix_len,
+                prefix: octets(&prefix),
+                seqno: fd_seqno.wrapping_add(1),
+                // babeld's `send_unicast_multihop_request` hop count
+                // (BIRD's `babel_generate_seqno_request` uses
+                // `BABEL_INITIAL_HOP_COUNT`, 255).
+                hop_count: 127,
+                router_id: key.router_id,
+                src_prefix_len: key.source.as_ref().map_or(0, |s| s.prefix.prefix_len),
+                src_prefix: key
+                    .source
+                    .as_ref()
+                    .map_or(Vec::new(), |s| octets(&s.prefix)),
+            },
+        ));
     }
 
     /// One expiry sweep (RFC 8966 §3.2.5): routes whose re-announcement
