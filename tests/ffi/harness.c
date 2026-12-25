@@ -906,6 +906,60 @@ int main(void) {
         check(strstr(text, "ospf") != NULL && strstr(text, "babel") != NULL,
               "session dump lists ospf + babel");
         lr_bytes_free(&dump);
+
+        /* Babel AckReq / seqno-forward take surface (RFC 8966 §3.3 /
+         * §3.8.1.2): one frame with two AckReq TLVs must surface two
+         * (peer, opaque) pairs and drain; a short read leaves the
+         * remainder pending. */
+        {
+            unsigned char frame[4 + 2 * 8];
+            size_t n = 0;
+            frame[n++] = 0x2A; /* magic */
+            frame[n++] = 0x02; /* version */
+            frame[n + 0] = 0;  /* body length = 16 (two 8-byte TLVs) */
+            frame[n + 1] = 16;
+            n += 2;
+            /* AckReq TLV: type 2, length 6, Reserved(2) + Opaque(2) +
+             * Interval(2). */
+            frame[n++] = 2;
+            frame[n++] = 6;
+            frame[n++] = 0;
+            frame[n++] = 0;
+            frame[n++] = 0xBE;
+            frame[n++] = 0xEF;
+            frame[n++] = 0;
+            frame[n++] = 100;
+            frame[n++] = 2;
+            frame[n++] = 6;
+            frame[n++] = 0;
+            frame[n++] = 0;
+            frame[n++] = 0;
+            frame[n++] = 7;
+            frame[n++] = 0;
+            frame[n++] = 100;
+            rc = lr_router_feed_input(r, bh, frame, n);
+            check(rc == 0, "feed_input ackreq frame");
+
+            lr_ip_addr_t peers[2];
+            uint16_t opaques[2];
+            size_t count = 0;
+            rc = lr_router_babel_take_ack_requests(r, bh, peers, opaques,
+                                                   2, &count);
+            check(rc == 0, "take_ack_requests");
+            check(count == 2, "both AckReq pairs surface");
+            check(opaques[0] == 0xBEEF && opaques[1] == 7,
+                  "the opaque values echo in arrival order");
+            rc = lr_router_babel_take_ack_requests(r, bh, peers, opaques,
+                                                   2, &count);
+            check(rc == 0 && count == 0, "take_ack_requests drains");
+
+            rc = lr_router_babel_take_seqno_forwards(r, bh, NULL, 0, &count);
+            check(rc == 0 && count == 0, "no seqno forward is pending");
+
+            rc = lr_router_babel_take_ack_requests(NULL, bh, peers, opaques,
+                                                   2, &count);
+            check(rc == -2, "take_ack_requests rejects a NULL router");
+        }
     }
     {
         /* OSPF runtime: DR/BDR election reporting + Router-LSA flags

@@ -17,6 +17,70 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — Babel answers Acknowledgment Requests and satisfies or
+forwards Seqno Requests (RFC 8966 §3.3 / §3.8.1.2)
+
+The Babel TLV dispatch had no arm for the Acknowledgment Request, so
+a peer that asked for an acknowledgment never got one — RFC 8966 §3.3
+makes answering a MUST, and the peer assumes the packet was lost once
+its interval elapses. Every received AckReq now surfaces through
+`RouterInstance::babel_take_ack_requests` and the new
+`lr_router_babel_take_ack_requests` C entry point, and the daemon
+answers each with an unicast Acknowledgment TLV echoing the opaque
+value (§4.6.4) — one datagram per peer, MAC-signed when the interface
+authenticates.
+
+A Seqno Request naming a foreign router-id was dropped with no answer
+and no forwarding, so a restarted peer could never recover its
+feasibility for the stale claim: the request has to travel toward the
+origin through us. The decision now runs as a cross-session pass in
+`DefaultRouter` (babeld's `handle_request` / BIRD's
+`babel_handle_seqno_request` model): a selected route with a finite
+metric whose router-id differs, or whose seqno is no smaller modulo
+2^16, triggers the immediate announcement; a request naming our own
+router-id raises the pending own-seqno event only when the destination
+is one we announce (babeld's xroute) and is never forwarded; otherwise
+a route toward the claim whose neighbour is not the requester is
+queued on that route's session through
+`RouterInstance::babel_take_seqno_forwards` and
+`lr_router_babel_take_seqno_forwards` for a unicast send with the hop
+count decremented — feasible routes first (BIRD's
+`babel_find_seqno_request_target`). The own-router-id handling also
+now advances the announcement seqno by exactly one per request:
+RFC 8966 §3.8.1.2's "MUST NOT increase its sequence number by more
+than 1 in reaction to a single seqno request" — the old handler jumped
+straight to the requested value, letting a single forged request push
+the origin's seqno arbitrarily far ahead.
+
+### Fixed — an unknown mandatory sub-TLV invalidates the enclosing
+Babel TLV (RFC 8966 §4.4.2)
+
+Every sub-TLV walker silently skipped unknown sub-TLVs, mandatory bit
+included, where §4.4.2 requires the whole enclosing TLV to be ignored
+(babeld's `parse_*_subtlv` return -1 on the same shapes; BIRD's
+`babel_read_subtlvs` fails the TLV the same way). The rule now covers
+every self-terminating TLV: Hello, IHU, Update, Route Request, Seqno
+Request, AckReq, Ack, Router-Id and Next Hop — the Ack decoder
+additionally demanded exactly 2 octets and rejected every Ack carrying
+a legal optional sub-TLV. A truncated sub-TLV sequence invalidates the
+enclosing TLV the same way; a duplicate Timestamp sub-TLV now
+overwrites (babeld's behaviour — the old doc comment claimed the
+RFC 9079 duplicate-invalidates rule and then did not apply it).
+
+`PrefixCache::decode_update` decodes one Update TLV body in the §4.5
+order: the compression state and the R-flag router-id advance BEFORE
+the mandatory-sub-TLV rule is applied, so an ignored Update still
+leaves its parser state behind — exactly the walk babeld (compression
+save before `parse_update_subtlv`) and BIRD (`babel_read_update` then
+`babel_read_subtlvs`) perform.
+
+Route Requests and Seqno Requests now parse the RFC 9079 Source
+Prefix sub-TLV (a source-specific request used to have its tail
+dropped, turning it into a plain request), a source-specific wildcard
+request and an unknown AE are rejected (babeld), and a Seqno Request
+with AE 0 or an all-zeroes/all-ones Router-Id is rejected (RFC 8966
+§4.6.11's MUST NOTs).
+
 ### Changed — the remaining PR-named FFI modules carry content names
 
 `babel_batch.rs`, `constants_batch.rs`, `policy_batch.rs` and

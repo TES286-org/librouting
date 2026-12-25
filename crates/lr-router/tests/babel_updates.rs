@@ -316,15 +316,16 @@ fn wildcard_retraction_flushes_the_neighbours_routes() {
 /// surface to the transport through the take-API.
 #[test]
 fn route_and_seqno_requests_surface_to_the_transport() {
-    let (mut r, h) = babel_session();
-    let v6_nh = Tlv::new(
-        TlvType::NextHop,
-        NextHop {
-            ae: 2,
-            address: IpAddr::V6([0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2]),
-        }
-        .encode(),
-    );
+    // A concrete router: the own-origination arm needs
+    // `DefaultRouter::install_static`, which the trait does not carry.
+    let mut r = DefaultRouter::new();
+    let h = r
+        .add_session(SessionConfig::babel(IpAddr::V6([
+            0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+        ])))
+        .unwrap();
+    r.start_session(h).unwrap();
+    r.set_babel_own_router_id(h, OWN_ID);
     // A wildcard route request (AE 0, plen 0).
     let req = frame(vec![Tlv::new(
         TlvType::RouteRequest,
@@ -332,6 +333,8 @@ fn route_and_seqno_requests_surface_to_the_transport() {
             ae: 0,
             prefix_len: 0,
             prefix: Vec::new(),
+            src_prefix_len: 0,
+            src_prefix: Vec::new(),
         }
         .encode(),
     )]);
@@ -339,19 +342,45 @@ fn route_and_seqno_requests_surface_to_the_transport() {
     assert!(r.babel_take_route_request(h), "route request must surface");
     assert!(!r.babel_take_route_request(h), "and clear on take");
 
-    // A seqno request naming OUR router-id: seqno 500 requested.
+    // A seqno request naming OUR router-id, for a prefix we hold
+    // nothing of: BIRD's `babel_handle_seqno_request` returns before
+    // the seqno bump ("Ignore if we have no such entry or entry has
+    // infinite metric") and babeld's `handle_request` finds no xroute
+    // — no own-seqno event may fire for a destination we neither
+    // originate nor route.
+    let own_seqno_request = SeqnoRequest {
+        ae: 2,
+        prefix_len: 64,
+        prefix: vec![0xfd, 0x00, 0x02, 0x86, 0x01, 0x1e, 0x00, 0x06],
+        seqno: 500,
+        hop_count: 2,
+        router_id: OWN_ID,
+        src_prefix_len: 0,
+        src_prefix: Vec::new(),
+    };
     let seqno_req = frame(vec![Tlv::new(
         TlvType::SeqnoRequest,
-        SeqnoRequest {
-            ae: 2,
-            prefix_len: 64,
-            prefix: vec![0xfd, 0x00, 0x02, 0x86, 0x01, 0x1e, 0x00, 0x06],
-            seqno: 500,
-            hop_count: 2,
-            router_id: OWN_ID,
-        }
-        .encode(),
+        own_seqno_request.encode(),
     )]);
+    r.feed_input(h, &seqno_req).unwrap();
+    assert_eq!(
+        r.babel_take_own_seqno_request(h),
+        None,
+        "no own-seqno event for a destination we neither originate nor route"
+    );
+
+    // The same request for a prefix we DO originate — the Loc-RIB's
+    // static contribution, babeld's xroute: the own-seqno event
+    // surfaces with the requested value.
+    let mut originated = [0u8; 16];
+    originated[..8].copy_from_slice(&own_seqno_request.prefix);
+    r.install_static(
+        Prefix::new_v6(originated, 64),
+        lr_core::nlri::NlriFamily::IPV6_UNICAST,
+        None,
+        10,
+        None,
+    );
     r.feed_input(h, &seqno_req).unwrap();
     assert_eq!(
         r.babel_take_own_seqno_request(h),
@@ -360,7 +389,8 @@ fn route_and_seqno_requests_surface_to_the_transport() {
     );
     assert_eq!(r.babel_take_own_seqno_request(h), None, "and clear on take");
 
-    // A seqno request for a foreign router-id must NOT surface.
+    // A seqno request for a foreign router-id must NOT surface as an
+    // own-seqno event.
     let foreign_req = frame(vec![Tlv::new(
         TlvType::SeqnoRequest,
         SeqnoRequest {
@@ -370,6 +400,8 @@ fn route_and_seqno_requests_surface_to_the_transport() {
             seqno: 500,
             hop_count: 2,
             router_id: PEER_ID,
+            src_prefix_len: 0,
+            src_prefix: Vec::new(),
         }
         .encode(),
     )]);
@@ -377,8 +409,11 @@ fn route_and_seqno_requests_surface_to_the_transport() {
     assert_eq!(r.babel_take_own_seqno_request(h), None);
 
     // None of the request TLVs install routes.
-    let _ = v6_nh;
-    assert!(r.rib_snapshot().is_empty());
+    assert!(!snapshot_has(
+        &r,
+        Prefix::new_v6(originated, 64),
+        Protocol::Babel
+    ));
 }
 
 /// The load-bearing preference rule: a Babel-learned route for a prefix
@@ -1431,5 +1466,266 @@ fn ihu_addressed_to_another_router_is_ignored() {
     assert!(
         !snapshot_has(r.as_ref(), fd00_6(), Protocol::Babel),
         "an IHU addressed to us must price our link (the control)"
+    );
+}
+
+/// RFC 8966 §3.3: "every Babel speaker MUST be able to reply to such a
+/// request" — an Acknowledgment Request surfaces as `(peer, opaque)`
+/// pairs so the transport can answer each with an unicast
+/// Acknowledgment TLV before the requested interval elapses (§4.6.3).
+#[test]
+fn ack_requests_surface_to_the_transport() {
+    let (mut r, h) = babel_session();
+    let ack_req = frame(vec![
+        Tlv::new(
+            TlvType::AckReq,
+            lr_babel::message::AckReq {
+                opaque: 0xbeef,
+                interval_cs: 100,
+            }
+            .encode()
+            .to_vec(),
+        ),
+        Tlv::new(
+            TlvType::AckReq,
+            lr_babel::message::AckReq {
+                opaque: 7,
+                interval_cs: 50,
+            }
+            .encode()
+            .to_vec(),
+        ),
+    ]);
+    r.feed_input(h, &ack_req).unwrap();
+    let acks = r.babel_take_ack_requests(h, usize::MAX);
+    // The peer the datagram came from is the default neighbour address
+    // (no note_peer), and both opaque values surface in arrival order.
+    let expected_peer = link_local(1);
+    assert_eq!(
+        acks,
+        vec![(expected_peer, 0xbeef), (expected_peer, 7)],
+        "each AckReq TLV must surface its opaque value"
+    );
+    assert!(
+        r.babel_take_ack_requests(h, usize::MAX).is_empty(),
+        "and clear on take"
+    );
+}
+
+/// RFC 8966 §3.8.1.2 answer arm: a seqno request a selected route can
+/// satisfy (the same router-id with a seqno no smaller modulo 2^16, or
+/// any different router-id) triggers the immediate announcement on
+/// the receiving session.
+#[test]
+fn foreign_seqno_request_answered_from_a_satisfying_route() {
+    let (mut r, h) = babel_session();
+    let teacher = link_local(0x0a);
+    let requester = link_local(0x0b);
+    let dest_bytes = [0xfd, 0, 0, 0, 0, 0, 0, 0x64];
+    let origin = [0u8, 0, 0, 0, 0, 0, 0, 0x9];
+
+    // The teacher installs a route to fd00::64/64 (origin `origin`,
+    // seqno 50).
+    r.babel_note_peer(h, teacher);
+    let teach = mesh_frame(
+        1,
+        96,
+        vec![
+            router_id_tlv(origin),
+            Tlv::new(
+                TlvType::NextHop,
+                NextHop {
+                    ae: 2,
+                    address: teacher,
+                }
+                .encode(),
+            ),
+            update_tlv(2, 64, 0, 0, &dest_bytes, 50, 0),
+        ],
+    );
+    r.feed_input(h, &teach).unwrap();
+    assert!(!r.babel_take_route_request(h));
+
+    // A request from the other neighbour for the same claim with a
+    // lower seqno: our selected route (seqno 50) satisfies it — the
+    // announcement is the answer.
+    r.babel_note_peer(h, requester);
+    let satisfied = frame(vec![Tlv::new(
+        TlvType::SeqnoRequest,
+        SeqnoRequest {
+            ae: 2,
+            prefix_len: 64,
+            prefix: dest_bytes.to_vec(),
+            seqno: 10,
+            hop_count: 2,
+            router_id: origin,
+            src_prefix_len: 0,
+            src_prefix: Vec::new(),
+        }
+        .encode(),
+    )]);
+    r.feed_input(h, &satisfied).unwrap();
+    assert!(
+        r.babel_take_route_request(h),
+        "a satisfying route must trigger the announcement answer"
+    );
+    assert!(r.babel_take_ack_requests(h, usize::MAX).is_empty());
+
+    // A different router-id satisfies too — the requester only needs
+    // an update that unblocks its feasibility (§3.8.1.2).
+    let other_origin = frame(vec![Tlv::new(
+        TlvType::SeqnoRequest,
+        SeqnoRequest {
+            ae: 2,
+            prefix_len: 64,
+            prefix: dest_bytes.to_vec(),
+            seqno: 49,
+            hop_count: 2,
+            router_id: [0, 0, 0, 0, 0, 0, 0, 8],
+            src_prefix_len: 0,
+            src_prefix: Vec::new(),
+        }
+        .encode(),
+    )]);
+    r.feed_input(h, &other_origin).unwrap();
+    assert!(
+        r.babel_take_route_request(h),
+        "a different router-id also satisfies the request"
+    );
+}
+
+/// RFC 8966 §3.8.1.2 forward arm: a request nothing local can satisfy
+/// is forwarded along a route we hold — unicast to that route's
+/// neighbour, on the session the route was learned on, with the hop
+/// count decremented, and never back to the requesting node.
+#[test]
+fn foreign_seqno_request_forwards_along_a_route_we_hold() {
+    let (mut r, h_a) = babel_session();
+    let h_b = r
+        .add_session(SessionConfig::babel(IpAddr::V6([
+            0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3,
+        ])))
+        .unwrap();
+    r.start_session(h_b).unwrap();
+    r.set_babel_own_router_id(h_b, OWN_ID);
+
+    let requester = link_local(0x0a);
+    let upstream = link_local(0x0b);
+    let dest_bytes = [0xfd, 0, 0, 0, 0, 0, 0, 0x99];
+    let origin = [0u8, 0, 0, 0, 0, 0, 0, 0x9];
+
+    // Session B's upstream neighbour teaches B a route to fd00::99/64
+    // (origin `origin`, seqno 10).
+    r.babel_note_peer(h_b, upstream);
+    let teach = mesh_frame(
+        1,
+        96,
+        vec![
+            router_id_tlv(origin),
+            Tlv::new(
+                TlvType::NextHop,
+                NextHop {
+                    ae: 2,
+                    address: upstream,
+                }
+                .encode(),
+            ),
+            update_tlv(2, 64, 0, 0, &dest_bytes, 10, 0),
+        ],
+    );
+    r.feed_input(h_b, &teach).unwrap();
+
+    // Session A's peer requests a HIGHER seqno for the same claim than
+    // the route we hold: unsatisfiable here — and the only route
+    // toward the destination lives on session B, from a neighbour that
+    // is not the requester.
+    r.babel_note_peer(h_a, requester);
+    let unsatisfied = frame(vec![Tlv::new(
+        TlvType::SeqnoRequest,
+        SeqnoRequest {
+            ae: 2,
+            prefix_len: 64,
+            prefix: dest_bytes.to_vec(),
+            seqno: 20,
+            hop_count: 3,
+            router_id: origin,
+            src_prefix_len: 0,
+            src_prefix: Vec::new(),
+        }
+        .encode(),
+    )]);
+    r.feed_input(h_a, &unsatisfied).unwrap();
+    assert!(
+        !r.babel_take_route_request(h_a),
+        "no satisfying route — the announcement is not the answer"
+    );
+    assert!(r.babel_take_seqno_forwards(h_a, usize::MAX).is_empty());
+    let forwards = r.babel_take_seqno_forwards(h_b, usize::MAX);
+    assert_eq!(
+        forwards.len(),
+        1,
+        "the request must forward along session B's route"
+    );
+    assert_eq!(forwards[0].0, upstream, "unicast to the route's neighbour");
+    assert_eq!(forwards[0].1.hop_count, 2, "hop count decremented");
+    assert_eq!(forwards[0].1.seqno, 20, "the request itself is unchanged");
+    assert_eq!(forwards[0].1.router_id, origin);
+    assert!(
+        r.babel_take_seqno_forwards(h_b, usize::MAX).is_empty(),
+        "and clear on take"
+    );
+}
+
+/// The forward arm must not echo a request back to its requestor
+/// (RFC 8966 §3.8.1.2: "a next hop that is not the requesting node"):
+/// with the only route toward the destination learned from the
+/// requester itself, the request dies here.
+#[test]
+fn foreign_seqno_request_never_forwards_back_to_the_requester() {
+    let (mut r, h) = babel_session();
+    let requester = link_local(0x0a);
+    let dest_bytes = [0xfd, 0, 0, 0, 0, 0, 0, 0x99];
+    let origin = [0u8, 0, 0, 0, 0, 0, 0, 0x9];
+
+    // The requester itself is the neighbour the route was learned
+    // from.
+    r.babel_note_peer(h, requester);
+    let teach = mesh_frame(
+        1,
+        96,
+        vec![
+            router_id_tlv(origin),
+            Tlv::new(
+                TlvType::NextHop,
+                NextHop {
+                    ae: 2,
+                    address: requester,
+                }
+                .encode(),
+            ),
+            update_tlv(2, 64, 0, 0, &dest_bytes, 10, 0),
+        ],
+    );
+    r.feed_input(h, &teach).unwrap();
+
+    let unsatisfied = frame(vec![Tlv::new(
+        TlvType::SeqnoRequest,
+        SeqnoRequest {
+            ae: 2,
+            prefix_len: 64,
+            prefix: dest_bytes.to_vec(),
+            seqno: 20,
+            hop_count: 4,
+            router_id: origin,
+            src_prefix_len: 0,
+            src_prefix: Vec::new(),
+        }
+        .encode(),
+    )]);
+    r.feed_input(h, &unsatisfied).unwrap();
+    assert!(!r.babel_take_route_request(h), "no satisfying route");
+    assert!(
+        r.babel_take_seqno_forwards(h, usize::MAX).is_empty(),
+        "the only next hop is the requester — give up"
     );
 }

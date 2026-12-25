@@ -366,10 +366,46 @@ pub trait RouterInstance {
     /// after a peer asked us to re-announce with (at least) that seqno
     /// — the restart-recovery path when a peer remembers a higher
     /// seqno than our fresh boot value. The transport bumps its
-    /// announcement seqno to at least `seqno` and re-announces.
+    /// announcement seqno by exactly one (§3.8.1.2: "A node MUST NOT
+    /// increase its sequence number by more than 1 in reaction to a
+    /// single seqno request") and re-announces.
     /// Default: `None` for implementors without a Babel runtime.
     fn babel_take_own_seqno_request(&mut self, _h: SessionHandle) -> Option<u16> {
         None
+    }
+
+    /// Take the pending Acknowledgment Requests received on session `h`
+    /// (RFC 8966 §3.3: "every Babel speaker MUST be able to reply to such
+    /// a request"), at most `cap` of them: one `(peer, opaque)` pair per
+    /// AckReq TLV, in arrival order. A short read (fewer than `cap`
+    /// entries) means the queue is drained; a full read leaves any
+    /// remainder pending for the next call — a caller with a fixed
+    /// buffer loops until the read comes back short. The transport
+    /// answers each with an Acknowledgment TLV echoing the opaque
+    /// value, sent unicast to the requesting peer before its interval
+    /// elapses (§4.6.3). Default: empty for implementors without a
+    /// Babel runtime.
+    fn babel_take_ack_requests(
+        &mut self,
+        _h: SessionHandle,
+        _cap: usize,
+    ) -> Vec<(lr_core::addr::IpAddr, u16)> {
+        Vec::new()
+    }
+
+    /// Take the pending Seqno Requests the router decided to forward
+    /// (RFC 8966 §3.8.1.2), at most `cap` of them: `(target neighbour,
+    /// request with the hop count already decremented)` pairs, each to
+    /// send unicast to the target neighbour on session `h`'s
+    /// transport. The short-read contract is
+    /// [`Self::babel_take_ack_requests`]'s. Default: empty for
+    /// implementors without a Babel runtime.
+    fn babel_take_seqno_forwards(
+        &mut self,
+        _h: SessionHandle,
+        _cap: usize,
+    ) -> Vec<(lr_core::addr::IpAddr, lr_babel::message::SeqnoRequest)> {
+        Vec::new()
     }
 }
 
@@ -1503,12 +1539,11 @@ impl DefaultRouter {
     }
 
     /// Emit a BMP Route Monitoring message (RFC 7854 §4.6) for a route
-    /// that just entered the Loc-RIB. The payload is a minimal BGP
-    /// UPDATE carrying the route's prefix — a full BGP UPDATE encode
-    /// would require the path-attribute bag, which we delegate to the
-    /// embedder. For now we send the prefix as a BMP Route Mirroring
-    /// message with a synthetic BGP header so the collector sees the
-    /// event.
+    /// that just entered the Loc-RIB. The payload is a real BGP
+    /// UPDATE carrying the route's own path attributes (mirroring what
+    /// the session sent): IPv4 NLRI in the legacy withdrawn/NLRI
+    /// section, IPv6 through MP_REACH_NLRI. A BGP header precedes the
+    /// UPDATE per §4.6's per-message framing.
     fn bmp_route_monitor(&self, route: &Route) {
         let Some(sink) = &self.bmp_sink else {
             return;
@@ -6445,8 +6480,13 @@ impl RouterInstance for DefaultRouter {
                 prev_state: BgpState,
                 post_state: BgpState,
             },
-            Other {
+            Babel {
                 delta: RuntimeDelta,
+                /// Seqno Requests (RFC 8966 §4.6.11) the frame deferred:
+                /// `(session, request)` pairs awaiting the cross-session
+                /// §3.8.1.2 pass, which reads the node-wide route table
+                /// rather than one interface's cache.
+                seqno_queries: Vec<(u64, ForeignSeqnoRequest)>,
             },
             OspfLsas {
                 lsas: Vec<Lsa>,
@@ -6748,7 +6788,18 @@ impl RouterInstance for DefaultRouter {
                             )));
                         }
                     }
-                    Pending::Other { delta }
+                    // AFTER the frame ran its TLVs: the Seqno Requests
+                    // the frame deferred ride the pending to phase 2 —
+                    // the cross-session pass answers or forwards them
+                    // once this borrow of `sessions` is released.
+                    let seqno_queries = std::mem::take(&mut runtime.foreign_seqno_requests)
+                        .into_iter()
+                        .map(|q| (h.0, q))
+                        .collect::<Vec<_>>();
+                    Pending::Babel {
+                        delta,
+                        seqno_queries,
+                    }
                 }
             }
         };
@@ -6795,10 +6846,16 @@ impl RouterInstance for DefaultRouter {
                 }
                 self.dispatch_bgp_actions(h.0, actions);
             }
-            Pending::Other { delta } => {
+            Pending::Babel {
+                delta,
+                seqno_queries,
+            } => {
                 // Babel routes land directly in Loc-RIB (their egress
                 // is protocol-internal, not BGP advertisement).
                 self.apply_runtime_delta(delta);
+                if !seqno_queries.is_empty() {
+                    self.babel_process_seqno_requests(seqno_queries);
+                }
             }
             Pending::OspfLsas { lsas } => {
                 // LSAs belong to the session's area: install into the
@@ -7268,9 +7325,168 @@ impl RouterInstance for DefaultRouter {
             _ => None,
         }
     }
+
+    fn babel_take_ack_requests(
+        &mut self,
+        h: SessionHandle,
+        cap: usize,
+    ) -> Vec<(lr_core::addr::IpAddr, u16)> {
+        match self.sessions.get_mut(&h.0) {
+            Some(SessionState::Babel { runtime, .. }) => {
+                let end = cap.min(runtime.ack_requests.len());
+                runtime.ack_requests.drain(..end).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn babel_take_seqno_forwards(
+        &mut self,
+        h: SessionHandle,
+        cap: usize,
+    ) -> Vec<(lr_core::addr::IpAddr, lr_babel::message::SeqnoRequest)> {
+        match self.sessions.get_mut(&h.0) {
+            Some(SessionState::Babel { runtime, .. }) => {
+                let end = cap.min(runtime.seqno_forwards.len());
+                runtime.seqno_forwards.drain(..end).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
 }
 
 impl DefaultRouter {
+    // ------------------------------------------------------------------
+    // Babel cross-session Seqno Request pass (RFC 8966 §3.8.1.2)
+    // ------------------------------------------------------------------
+
+    /// Answer or forward the Seqno Requests one Babel frame deferred
+    /// (RFC 8966 §3.8.1.2 — babeld's `handle_request`, BIRD's
+    /// `babel_handle_seqno_request`). The receiving interface's runtime
+    /// owns only its own route cache, so the decision runs here, where
+    /// every session's routes and the Loc-RIB are visible:
+    ///
+    /// 1. **Answer**: a selected route for the requested (destination,
+    ///    source) claim with a finite metric whose router-id differs
+    ///    from the request, or whose seqno is no smaller modulo 2^16 —
+    ///    trigger the immediate announcement on the receiving session,
+    ///    whose Updates carry the satisfying route (BIRD's
+    ///    `babel_trigger_iface_update`).
+    /// 2. **Own origination**: the request names our own router-id and
+    ///    the destination is one we announce (a Loc-RIB contribution
+    ///    Babel did not learn — babeld's xroute) — raise the pending
+    ///    own-seqno event so the transport bumps its announcement seqno
+    ///    by exactly one and re-announces.
+    /// 3. **Forward**: the hop count is at least 2 and we hold a route
+    ///    toward the claim whose neighbour is not the requester — queue
+    ///    the request on that route's session for a unicast send with
+    ///    the hop count decremented, the feasible lowest-metric route
+    ///    first, else any such route (BIRD's
+    ///    `babel_find_seqno_request_target`).
+    ///
+    /// A request naming our own router-id is never forwarded — the
+    /// origin it seeks is us. BIRD and babeld answer only when they
+    /// hold something for the prefix; with nothing to answer from and
+    /// nothing to forward along, the request dies here, bounded by its
+    /// hop count.
+    fn babel_process_seqno_requests(&mut self, queries: Vec<(u64, ForeignSeqnoRequest)>) {
+        for (rx_session, q) in queries {
+            // The node-wide candidate set: every Babel session's routes
+            // toward the claim. BIRD keys its `babel_entry` and babeld
+            // its installed route on node-wide tables, not one
+            // interface's cache — a request received on one interface
+            // is answered by a route learned on another.
+            let mut candidates: Vec<(u64, lr_babel::PeerRoute)> = Vec::new();
+            let mut own = None;
+            for (handle, state) in &self.sessions {
+                let SessionState::Babel { runtime, .. } = state else {
+                    continue;
+                };
+                if *handle == rx_session {
+                    own = runtime.own_router_id;
+                }
+                for r in runtime.routes.routes_for_dest(q.dest) {
+                    candidates.push((*handle, r.clone()));
+                }
+            }
+            // The node's selected route for the claim: the
+            // lowest-metric finite candidate — the comparison that
+            // elected the Loc-RIB winner.
+            let selected = candidates
+                .iter()
+                .filter(|(_, r)| r.metric < 0xffff)
+                .min_by_key(|(_, r)| (r.metric, r.neighbor));
+            // Arm 1 — answer (§3.8.1.2 first paragraph).
+            if let Some((_, sel)) = selected {
+                let no_smaller = (sel.seqno as i16).wrapping_sub(q.request.seqno as i16) >= 0;
+                if sel.key.router_id != q.request.router_id || no_smaller {
+                    if let Some(SessionState::Babel { runtime, .. }) =
+                        self.sessions.get_mut(&rx_session)
+                    {
+                        runtime.route_request = true;
+                    }
+                    continue;
+                }
+            }
+            // Arm 2 — the request names our own router-id: satisfy it
+            // from our own origination (babeld's xroute, BIRD's
+            // `p->update_seqno_inc`), never by forwarding.
+            if own == Some(q.request.router_id) {
+                let family = match q.dest.0.addr {
+                    lr_core::addr::IpAddr::V4(_) => NlriFamily::IPV4_UNICAST,
+                    lr_core::addr::IpAddr::V6(_) => NlriFamily::IPV6_UNICAST,
+                };
+                let we_announce = self
+                    .loc_rib
+                    .best(&RouteKey::new(q.dest.0, family))
+                    .is_some_and(|r| r.protocol != Protocol::Babel);
+                if we_announce {
+                    if let Some(SessionState::Babel { runtime, .. }) =
+                        self.sessions.get_mut(&rx_session)
+                    {
+                        runtime.own_seqno_request =
+                            Some(runtime.own_seqno_request.map_or(q.request.seqno, |prev| {
+                                let a = prev as i16;
+                                let b = q.request.seqno as i16;
+                                if b.wrapping_sub(a) > 0 {
+                                    q.request.seqno
+                                } else {
+                                    prev
+                                }
+                            }));
+                        runtime.route_request = true;
+                    }
+                }
+                continue;
+            }
+            // Arm 3 — forward toward a route we hold, never back to
+            // the requester (§3.8.1.2 "a next hop that is not the
+            // requesting node"), feasible first (the MUST), else any
+            // such route (the SHOULD).
+            if q.request.hop_count < 2 {
+                continue;
+            }
+            let usable = |r: &lr_babel::PeerRoute| r.neighbor != q.requester && r.metric < 0xffff;
+            let pick = candidates
+                .iter()
+                .filter(|(_, r)| usable(r) && r.feasible)
+                .min_by_key(|(_, r)| (r.metric, r.neighbor))
+                .or_else(|| {
+                    candidates
+                        .iter()
+                        .filter(|(_, r)| usable(r))
+                        .min_by_key(|(_, r)| (r.metric, r.neighbor))
+                });
+            if let Some((session, r)) = pick {
+                if let Some(SessionState::Babel { runtime, .. }) = self.sessions.get_mut(session) {
+                    let mut forward = q.request.clone();
+                    forward.hop_count -= 1;
+                    runtime.seqno_forwards.push((r.neighbor, forward));
+                }
+            }
+        }
+    }
+
     // ------------------------------------------------------------------
     // OSPF multi-area plumbing
     // ------------------------------------------------------------------

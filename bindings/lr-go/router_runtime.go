@@ -326,3 +326,106 @@ func (r *Router) BabelTakeOwnSeqnoRequest(session uint64) (seqno uint16, ok bool
 	}
 	return 0, false, nil
 }
+
+// BabelAckRequest is one pending Acknowledgment Request (RFC 8966
+// §3.3): the requesting peer's address and the opaque value the
+// Acknowledgment TLV must echo (§4.6.4, unicast).
+type BabelAckRequest struct {
+	Peer   [16]byte
+	IsIPv6 bool
+	Opaque uint16
+}
+
+// BabelTakeAckRequests takes the pending Acknowledgment Requests
+// received on the session (RFC 8966 §3.3: "every Babel speaker MUST
+// be able to reply to such a request"). Answer each with an
+// Acknowledgment TLV echoing the opaque value, sent unicast to the
+// peer before the requested interval elapses (§4.6.3/§4.6.4).
+func (r *Router) BabelTakeAckRequests(session uint64) ([]BabelAckRequest, error) {
+	const batch = 64
+	var out []BabelAckRequest
+	for {
+		var peers [batch]C.lr_ip_addr_t
+		var opaques [batch]C.uint16_t
+		var count C.size_t
+		rc := C.lr_router_babel_take_ack_requests(
+			r.ptr, C.uint64_t(session), &peers[0], &opaques[0], batch, &count)
+		if rc < 0 {
+			return nil, fmt.Errorf("lr_router_babel_take_ack_requests: %s (rc=%d)",
+				LastError(), int(rc))
+		}
+		n := int(count)
+		for i := 0; i < n && i < batch; i++ {
+			var req BabelAckRequest
+			req.Opaque = uint16(opaques[i])
+			for j := 0; j < 16; j++ {
+				req.Peer[j] = byte(peers[i].octets[j])
+			}
+			req.IsIPv6 = peers[i].is_ipv6 != 0
+			out = append(out, req)
+		}
+		// A short read means the queue is drained; a full read
+		// leaves the remainder pending for the next iteration.
+		if n < batch {
+			return out, nil
+		}
+	}
+}
+
+// BabelSeqnoForward is one Seqno Request the router decided to
+// forward (RFC 8966 §3.8.1.2): the unicast target neighbour plus the
+// request itself, with the hop count already decremented.
+type BabelSeqnoForward struct {
+	Target       [16]byte
+	TargetIsIPv6 bool
+	Ae           uint8
+	PrefixLen    uint8
+	Seqno        uint16
+	HopCount     uint8
+	SrcPrefixLen uint8
+	RouterId     [8]byte
+	Prefix       [16]byte
+	SrcPrefix    [16]byte
+}
+
+// BabelTakeSeqnoForwards takes the pending Seqno Requests the router
+// decided to forward (RFC 8966 §3.8.1.2). Send each unicast to its
+// target on the session's transport — a forwarded request MUST NOT go
+// to a multicast address (§4.6.11).
+func (r *Router) BabelTakeSeqnoForwards(session uint64) ([]BabelSeqnoForward, error) {
+	const batch = 64
+	var out []BabelSeqnoForward
+	for {
+		var entries [batch]C.struct_lr_babel_seqno_forward_t
+		var count C.size_t
+		rc := C.lr_router_babel_take_seqno_forwards(
+			r.ptr, C.uint64_t(session), &entries[0], batch, &count)
+		if rc < 0 {
+			return nil, fmt.Errorf("lr_router_babel_take_seqno_forwards: %s (rc=%d)",
+				LastError(), int(rc))
+		}
+		n := int(count)
+		for i := 0; i < n && i < batch; i++ {
+			var f BabelSeqnoForward
+			e := &entries[i]
+			f.TargetIsIPv6 = e.target.is_ipv6 != 0
+			for j := 0; j < 16; j++ {
+				f.Target[j] = byte(e.target.octets[j])
+				f.Prefix[j] = byte(e.prefix[j])
+				f.SrcPrefix[j] = byte(e.src_prefix[j])
+			}
+			for j := 0; j < 8; j++ {
+				f.RouterId[j] = byte(e.router_id[j])
+			}
+			f.Ae = uint8(e.ae)
+			f.PrefixLen = uint8(e.prefix_len)
+			f.Seqno = uint16(e.seqno)
+			f.HopCount = uint8(e.hop_count)
+			f.SrcPrefixLen = uint8(e.src_prefix_len)
+			out = append(out, f)
+		}
+		if n < batch {
+			return out, nil
+		}
+	}
+}

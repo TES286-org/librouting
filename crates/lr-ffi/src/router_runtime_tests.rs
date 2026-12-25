@@ -656,3 +656,321 @@ fn babel_take_own_seqno_request_invalid_router_is_an_error() {
     let rc = unsafe { lr_router_babel_take_own_seqno_request(std::ptr::null_mut(), 0, &mut seqno) };
     assert_eq!(rc, -2);
 }
+
+// ---- babel_take_ack_requests ------------------------------------------
+
+#[test]
+fn babel_take_ack_requests_empty_initially() {
+    let r = fresh_router();
+    let h = add_babel(r, true);
+    let mut peers: [crate::core::lr_ip_addr_t; 4] = Default::default();
+    let mut opaques = [0u16; 4];
+    let mut count: usize = 0xFFFF;
+    let rc = unsafe {
+        lr_router_babel_take_ack_requests(
+            r,
+            h,
+            peers.as_mut_ptr(),
+            opaques.as_mut_ptr(),
+            4,
+            &mut count,
+        )
+    };
+    assert_eq!(rc, 0, "{}", last_error());
+    assert_eq!(count, 0, "no AckReq has been seen yet");
+    drop_router(r);
+}
+
+#[test]
+fn babel_take_ack_requests_null_count_is_an_error() {
+    let r = fresh_router();
+    let h = add_babel(r, true);
+    let rc = unsafe {
+        lr_router_babel_take_ack_requests(
+            r,
+            h,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            0,
+            std::ptr::null_mut(),
+        )
+    };
+    assert_eq!(rc, -1);
+    drop_router(r);
+}
+
+#[test]
+fn babel_take_ack_requests_invalid_router_is_an_error() {
+    let mut peers: [crate::core::lr_ip_addr_t; 1] = Default::default();
+    let mut opaques = [0u16; 1];
+    let mut count: usize = 0;
+    let rc = unsafe {
+        lr_router_babel_take_ack_requests(
+            std::ptr::null_mut(),
+            0,
+            peers.as_mut_ptr(),
+            opaques.as_mut_ptr(),
+            1,
+            &mut count,
+        )
+    };
+    assert_eq!(rc, -2);
+}
+
+#[test]
+fn babel_take_ack_requests_returns_the_pairs_and_drains() {
+    let r = fresh_router();
+    let h = add_babel(r, true);
+    // One frame carrying two AckReq TLVs.
+    let frame = {
+        let mut f = lr_babel::BabelFrame::empty();
+        f.body.push(lr_babel::tlv::Tlv::new(
+            lr_babel::tlv::TlvType::AckReq,
+            lr_babel::message::AckReq {
+                opaque: 0xBEEF,
+                interval_cs: 100,
+            }
+            .encode()
+            .to_vec(),
+        ));
+        f.body.push(lr_babel::tlv::Tlv::new(
+            lr_babel::tlv::TlvType::AckReq,
+            lr_babel::message::AckReq {
+                opaque: 7,
+                interval_cs: 100,
+            }
+            .encode()
+            .to_vec(),
+        ));
+        lr_babel::BabelCodec::new().encode_vec(&f).unwrap()
+    };
+    let rc = unsafe { crate::router::lr_router_feed_input(r, h, frame.as_ptr(), frame.len()) };
+    assert_eq!(rc, 0, "{}", last_error());
+
+    let mut peers: [crate::core::lr_ip_addr_t; 4] = Default::default();
+    let mut opaques = [0u16; 4];
+    let mut count: usize = 0;
+    let rc = unsafe {
+        lr_router_babel_take_ack_requests(
+            r,
+            h,
+            peers.as_mut_ptr(),
+            opaques.as_mut_ptr(),
+            4,
+            &mut count,
+        )
+    };
+    assert_eq!(rc, 0, "{}", last_error());
+    assert_eq!(count, 2);
+    assert_eq!(opaques[0], 0xBEEF);
+    assert_eq!(opaques[1], 7);
+
+    // A second take finds the queue drained.
+    let mut count2: usize = 0xFFFF;
+    let rc = unsafe {
+        lr_router_babel_take_ack_requests(
+            r,
+            h,
+            peers.as_mut_ptr(),
+            opaques.as_mut_ptr(),
+            4,
+            &mut count2,
+        )
+    };
+    assert_eq!(rc, 0);
+    assert_eq!(count2, 0, "the take must drain the queue");
+    drop_router(r);
+}
+
+#[test]
+fn babel_take_ack_requests_short_read_leaves_the_remainder() {
+    let r = fresh_router();
+    let h = add_babel(r, true);
+    let frame = {
+        let mut f = lr_babel::BabelFrame::empty();
+        for opaque in [1u16, 2, 3] {
+            f.body.push(lr_babel::tlv::Tlv::new(
+                lr_babel::tlv::TlvType::AckReq,
+                lr_babel::message::AckReq {
+                    opaque,
+                    interval_cs: 100,
+                }
+                .encode()
+                .to_vec(),
+            ));
+        }
+        lr_babel::BabelCodec::new().encode_vec(&f).unwrap()
+    };
+    let rc = unsafe { crate::router::lr_router_feed_input(r, h, frame.as_ptr(), frame.len()) };
+    assert_eq!(rc, 0, "{}", last_error());
+
+    // A take with capacity below the pending count hands out the
+    // first entries and leaves the rest pending — a caller with a
+    // fixed buffer loops until a read comes back short.
+    let mut peers: [crate::core::lr_ip_addr_t; 2] = Default::default();
+    let mut opaques = [0u16; 2];
+    let mut count: usize = 0;
+    let rc = unsafe {
+        lr_router_babel_take_ack_requests(
+            r,
+            h,
+            peers.as_mut_ptr(),
+            opaques.as_mut_ptr(),
+            2,
+            &mut count,
+        )
+    };
+    assert_eq!(rc, 0);
+    assert_eq!(count, 2, "the capacity bounds the take");
+    assert_eq!(opaques, [1, 2]);
+
+    let mut count2: usize = 0;
+    let rc = unsafe {
+        lr_router_babel_take_ack_requests(
+            r,
+            h,
+            peers.as_mut_ptr(),
+            opaques.as_mut_ptr(),
+            2,
+            &mut count2,
+        )
+    };
+    assert_eq!(rc, 0);
+    assert_eq!(count2, 1, "the remainder stays pending");
+    assert_eq!(opaques[0], 3);
+    drop_router(r);
+}
+
+// ---- babel_take_seqno_forwards ----------------------------------------
+
+#[test]
+fn babel_take_seqno_forwards_empty_initially() {
+    let r = fresh_router();
+    let h = add_babel(r, true);
+    let mut out: [lr_babel_seqno_forward_t; 4] = Default::default();
+    let mut count: usize = 0xFFFF;
+    let rc = unsafe { lr_router_babel_take_seqno_forwards(r, h, out.as_mut_ptr(), 4, &mut count) };
+    assert_eq!(rc, 0, "{}", last_error());
+    assert_eq!(count, 0, "nothing has been decided to forward yet");
+    drop_router(r);
+}
+
+#[test]
+fn babel_take_seqno_forwards_returns_the_forward() {
+    let r = fresh_router();
+    // Session B learns a route from its peer; session A receives an
+    // unsatisfiable request for it — the forward lands on B (the
+    // session that owns the route's neighbour).
+    let h_a = add_babel(r, true);
+    let h_b = add_babel(r, true);
+
+    // Set A's own router-id so the request names a foreign origin.
+    let own = [0u8, 0, 0, 0, 0xac, 0x17, 0x0a, 0x66];
+    unsafe { crate::router_runtime::lr_router_set_babel_own_router_id(r, h_a, own.as_ptr()) };
+    unsafe { crate::router_runtime::lr_router_set_babel_own_router_id(r, h_b, own.as_ptr()) };
+
+    // Distinct peers: the requester on A (fe80::a) and the upstream
+    // on B (fe80::b) — the forward must go to B's neighbour, which is
+    // not the requester.
+    let requester: [u8; 16] = [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x0a];
+    let upstream: [u8; 16] = [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x0b];
+    let rc = unsafe { lr_router_babel_note_peer(r, h_a, 1, requester.as_ptr()) };
+    assert_eq!(rc, 0, "{}", last_error());
+    let rc = unsafe { lr_router_babel_note_peer(r, h_b, 1, upstream.as_ptr()) };
+    assert_eq!(rc, 0, "{}", last_error());
+
+    // Teach B a route to fd00::99/64 (origin 172.23.10.97, seqno
+    // 100) from B's upstream neighbour — a v6 destination, which the
+    // v6 session's neighbour can carry as its own next hop.
+    let teach = {
+        let mut f = lr_babel::BabelFrame::empty();
+        f.body.push(lr_babel::tlv::Tlv::new(
+            lr_babel::tlv::TlvType::Hello,
+            lr_babel::message::Hello::new(1, 100).encode(),
+        ));
+        f.body.push(lr_babel::tlv::Tlv::new(
+            lr_babel::tlv::TlvType::Ihu,
+            lr_babel::message::Ihu::new(96, 300).encode(),
+        ));
+        f.body.push(lr_babel::tlv::Tlv::new(
+            lr_babel::tlv::TlvType::RouterId,
+            lr_babel::message::RouterId {
+                id: [0, 0, 0, 0, 0xac, 0x17, 0x0a, 0x61],
+            }
+            .encode()
+            .to_vec(),
+        ));
+        f.body.push(lr_babel::tlv::Tlv::new(
+            lr_babel::tlv::TlvType::Update,
+            lr_babel::message::Update {
+                ae: 2,
+                flags: 0,
+                prefix_len: 64,
+                omitted: 0,
+                interval_cs: 300,
+                seqno: 100,
+                metric: 0,
+                prefix: vec![0xfd, 0, 0, 0, 0, 0, 0, 0x99],
+                src_prefix_len: 0,
+                src_prefix: Vec::new(),
+            }
+            .encode(),
+        ));
+        lr_babel::BabelCodec::new().encode_vec(&f).unwrap()
+    };
+    let rc = unsafe { crate::router::lr_router_feed_input(r, h_b, teach.as_ptr(), teach.len()) };
+    assert_eq!(rc, 0, "{}", last_error());
+
+    // A's peer requests seqno 200 for the same claim — B's route
+    // (seqno 100) cannot satisfy it, so the router forwards along B.
+    let request = {
+        let mut f = lr_babel::BabelFrame::empty();
+        f.body.push(lr_babel::tlv::Tlv::new(
+            lr_babel::tlv::TlvType::Hello,
+            lr_babel::message::Hello::new(1, 100).encode(),
+        ));
+        f.body.push(lr_babel::tlv::Tlv::new(
+            lr_babel::tlv::TlvType::SeqnoRequest,
+            lr_babel::message::SeqnoRequest {
+                ae: 2,
+                prefix_len: 64,
+                prefix: vec![0xfd, 0, 0, 0, 0, 0, 0, 0x99],
+                seqno: 200,
+                hop_count: 3,
+                router_id: [0, 0, 0, 0, 0xac, 0x17, 0x0a, 0x61],
+                src_prefix_len: 0,
+                src_prefix: Vec::new(),
+            }
+            .encode(),
+        ));
+        lr_babel::BabelCodec::new().encode_vec(&f).unwrap()
+    };
+    let rc =
+        unsafe { crate::router::lr_router_feed_input(r, h_a, request.as_ptr(), request.len()) };
+    assert_eq!(rc, 0, "{}", last_error());
+
+    let mut out: [lr_babel_seqno_forward_t; 4] = Default::default();
+    let mut count: usize = 0;
+    let rc =
+        unsafe { lr_router_babel_take_seqno_forwards(r, h_b, out.as_mut_ptr(), 4, &mut count) };
+    assert_eq!(rc, 0, "{}", last_error());
+    assert_eq!(count, 1, "the request must forward along session B");
+    assert_eq!(out[0].seqno, 200);
+    assert_eq!(out[0].hop_count, 2, "the hop count is decremented");
+    assert_eq!(out[0].ae, 2);
+    assert_eq!(out[0].prefix_len, 64);
+    assert_eq!(&out[0].prefix[..8], &[0xfd, 0, 0, 0, 0, 0, 0, 0x99]);
+    assert_eq!(out[0].router_id, [0, 0, 0, 0, 0xac, 0x17, 0x0a, 0x61]);
+    assert_eq!(
+        out[0].target.octets, upstream,
+        "the target is B's upstream neighbour, not the requester"
+    );
+
+    // A has nothing to forward and A alone takes nothing.
+    let mut count_a: usize = 0xFFFF;
+    let rc =
+        unsafe { lr_router_babel_take_seqno_forwards(r, h_a, out.as_mut_ptr(), 4, &mut count_a) };
+    assert_eq!(rc, 0);
+    assert_eq!(count_a, 0, "session A forwards nothing");
+    drop_router(r);
+}

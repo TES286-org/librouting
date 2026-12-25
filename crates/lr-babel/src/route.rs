@@ -38,28 +38,25 @@ struct RouteTiming {
     last_seen_ms: u64,
 }
 
-/// babeld's route hold time for an announced interval, in milliseconds.
+/// This implementation's route hold time for an announced interval, in
+/// milliseconds: `max(interval_cs × 60, 30_000)` — 6× the Update
+/// interval with a 30 s floor. `interval_cs` is the Babel Update TLV's
+/// interval value (centiseconds), so `interval_cs / 100` seconds × 6.
 ///
-/// RFC 8966 §3.2.5 specifies the hold time as `4 × interval + interval/2`
-/// (4.5× the Update interval) and lets the speaker pick a larger value.
-/// This implementation deliberately uses **6×** the interval — same
-/// multiplier as babeld's own conservative default — with a 30 s floor.
-/// On tunnel interfaces (WireGuard, etc.) a 15 s floor is too tight: a
-/// single lost Update packet (latency spike, brief packet reordering)
-/// expires the route and triggers a batch withdrawal + re-install cycle,
-/// the "flaky Babel" symptom.
-///
-/// The 30 s floor gives 2× that buffer for packet loss on tunnel
-/// interfaces, while still expiring stale routes in a reasonable
-/// time. The 4.5× RFC minimum is *not* used: babeld also benefits from
-/// the kernel's route cache; lr installs routes into the kernel FIB
-/// directly, so a brief gap between expiry and re-advertisement
-/// produces an immediate blackhole, and the extra 1.5× margin is
-/// cheaper than re-learning the lesson.
-///
-/// Returns: `max(interval_cs × 60, 30_000)` milliseconds — i.e. the
-/// 6× hold with a 30 s floor. `interval_cs` is the Babel Update
-/// Interval TLV's value (centiseconds).
+/// The references: RFC 8966 §3.5.3 requires the expiry timer to reset
+/// to "a small multiple of the interval value included in the update"
+/// and Appendix B's suggested default is 3.5× ("Route Expiry time: 3.5
+/// times the advertised update interval") — BIRD's
+/// `BABEL_ROUTE_EXPIRY_FACTOR` implements exactly that; babeld goes
+/// one step further at 4.5× with a 15 s floor (`MAX((4 * interval) /
+/// 100 + interval / 50, 15)` in route.c). The 6× / 30 s here is a
+/// deliberate margin beyond both: lr installs routes into the kernel
+/// FIB directly (no separate route cache to mask a gap), and on
+/// tunnel interfaces (WireGuard and friends) a single lost Update —
+/// a latency spike, a brief reordering — must not expire the route
+/// into a batch withdrawal + re-install cycle, the "flaky Babel"
+/// symptom. RFC 8966 lets a speaker pick a larger value; the trade is
+/// slower staleness detection on a silent origin.
 pub(crate) fn hold_ms(interval_cs: u16) -> u64 {
     (u64::from(interval_cs) * 60).max(30_000)
 }

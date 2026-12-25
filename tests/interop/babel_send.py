@@ -20,6 +20,16 @@ set of frames the interop suite needs:
   retract-prefix <ae> <plen> <prefix-bytes-hex>
       A frame with a single per-prefix retraction (metric 0xFFFF).
 
+  ackreq <opaque> <interval-cs>
+      A neighbour frame carrying Hello + wildcard IHU + an
+      Acknowledgment Request (RFC 8966 §4.6.3) — the stimulus for the
+      receiver's unicast Acknowledgment answer (§4.6.4).
+
+  seqno-request <rid-hex> <ae> <plen> <prefix-hex> <seqno> <hop-count>
+      A frame carrying Hello + a Seqno Request (RFC 8966 §4.6.11)
+      naming a foreign router-id — the stimulus for the receiver's
+      §3.8.1.2 answer/forward decision.
+
 Frames are written to stdout as raw bytes; the test harness sends
 them via `nc -u` or a small Python UDP socket to the daemon's babel
 port. The Hello/IHU/RouterId/NextHop TLVs are the same shape the
@@ -104,6 +114,21 @@ def update(ae: int, flags: int, plen: int, omitted: int,
     return tlv(TLV_UPDATE, body)
 
 
+def ack_req(opaque: int, interval_cs: int) -> bytes:
+    """Acknowledgment Request TLV (§4.6.3): Reserved(2) + Opaque(2) + Interval(2)."""
+    return tlv(TLV_ACK_REQ, struct.pack(">xxHH", opaque, interval_cs))
+
+
+def seqno_request(ae: int, plen: int, seqno: int, hop_count: int,
+                   rid: bytes, prefix: bytes) -> bytes:
+    """Seqno-Request TLV (§4.6.11):
+    AE(1) + Plen(1) + Seqno(2) + Hop Count(1) + Reserved(1) + Router-Id(8) + Prefix.
+    """
+    assert len(rid) == 8, f"router-id must be 8 bytes, got {len(rid)}"
+    body = struct.pack(">BBHBB", ae, plen, seqno, hop_count, 0) + rid + prefix
+    return tlv(TLV_SEQNO_REQUEST, body)
+
+
 def frame(tlvs: list[bytes]) -> bytes:
     """A Babel frame (RFC 8966 §4.2): magic(1) + version(1) + body-length(2, BE) + body.
 
@@ -184,10 +209,54 @@ def cmd_retract_prefix(args: list[str]) -> bytes:
     ])
 
 
+def cmd_ackreq(args: list[str]) -> bytes:
+    """ackreq <opaque> <interval-cs> — an Acknowledgment Request.
+
+    The frame is a full neighbour frame (Hello + wildcard IHU) so the
+    daemon's reception path sees the same shape a real peer sends;
+    the AckReq TLV rides behind them (§4.6.3: the receiver MUST answer
+    with an Acknowledgment TLV before the interval elapses).
+    """
+    if len(args) != 2:
+        raise SystemExit("ackreq needs: <opaque> <interval-cs>")
+    opaque = int(args[0])
+    interval_cs = int(args[1])
+    return frame([
+        hello(1, 100),
+        ihu(0, 96, 300, b""),
+        ack_req(opaque, interval_cs),
+    ])
+
+
+def cmd_seqno_request(args: list[str]) -> bytes:
+    """seqno-request <rid-hex> <ae> <plen> <prefix-hex> <seqno> <hop-count>
+
+    A Seqno Request naming a foreign router-id (§4.6.11) — the
+    stimulus for the receiver's §3.8.1.2 decision: answer from a
+    satisfying route, or forward along a route it holds with the hop
+    count decremented.
+    """
+    if len(args) != 6:
+        raise SystemExit(
+            "seqno-request needs: <rid-hex> <ae> <plen> <prefix-hex> <seqno> <hop-count>")
+    rid = parse_rid_hex(args[0])
+    ae = int(args[1])
+    plen = int(args[2])
+    prefix = parse_prefix_hex(args[3])
+    seqno = int(args[4])
+    hop_count = int(args[5])
+    return frame([
+        hello(1, 100),
+        seqno_request(ae, plen, seqno, hop_count, rid, prefix),
+    ])
+
+
 COMMANDS = {
     "teach": cmd_teach,
     "retract-wildcard": cmd_retract_wildcard,
     "retract-prefix": cmd_retract_prefix,
+    "ackreq": cmd_ackreq,
+    "seqno-request": cmd_seqno_request,
 }
 
 

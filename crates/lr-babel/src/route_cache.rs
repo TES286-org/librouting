@@ -330,6 +330,19 @@ impl BabelRouteCache {
     pub fn get(&self, dest: RouteDest, neighbor: IpAddr) -> Option<&PeerRoute> {
         self.routes.get(&(dest, neighbor))
     }
+
+    /// Every neighbour's route toward `dest`, in neighbour order — the
+    /// candidate set a forwarded Seqno Request picks from (RFC 8966
+    /// §3.8.1.2: the feasible route with a next hop that is not the
+    /// requester, else any route with such a next hop).
+    pub fn routes_for_dest(&self, dest: RouteDest) -> impl Iterator<Item = &PeerRoute> {
+        // The map is keyed `(dest, neighbour)`; one destination's
+        // entries are contiguous, bounded by the smallest and largest
+        // `IpAddr` (V4 sorts before V6).
+        let first = (dest, IpAddr::V4([0, 0, 0, 0]));
+        let last = (dest, IpAddr::V6([0xff; 16]));
+        self.routes.range(first..=last).map(|(_, r)| r)
+    }
 }
 
 #[cfg(test)]

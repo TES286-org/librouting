@@ -9408,6 +9408,12 @@ inline std::int32_t best_path_compare_multipath_out(lr_route_t a, lr_route_t b, 
     return rc;
 }
 
+inline std::int32_t bfd_auth_type_from_algorithm(std::int32_t algorithm) {
+    std::int32_t rc = lr_bfd_auth_type_from_algorithm(algorithm);
+    if (rc < 0) throw Error(std::string("lr_bfd_auth_type_from_algorithm failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
+    return rc;
+}
+
 inline void bfd_session_event_array_free(lr_bfd_session_event_t* array, std::uintptr_t count) {
     lr_bfd_session_event_array_free(array, count);
 }
@@ -9962,6 +9968,12 @@ inline IpAddr* ip_addr_from_bytes(const std::uint8_t* bytes, std::uintptr_t len)
     return lr_ip_addr_from_bytes(bytes, len);
 }
 
+inline std::int32_t ip_net_into_inner(const struct lr_prefix_t* net, struct lr_prefix_t* out) {
+    std::int32_t rc = lr_ip_net_into_inner(net, out);
+    if (rc < 0) throw Error(std::string("lr_ip_net_into_inner failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
+    return rc;
+}
+
 inline std::int32_t damping_default_config(struct lr_damping_config_t* out) {
     std::int32_t rc = lr_damping_default_config(out);
     if (rc < 0) throw Error(std::string("lr_damping_default_config failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
@@ -10164,48 +10176,6 @@ inline std::uint32_t abi_version() {
     return lr_abi_version();
 }
 
-inline lr_mpls_label_t mpls_label_new_value(std::uint32_t value) {
-    return lr_mpls_label_new_value(value);
-}
-
-inline std::uint8_t mpls_label_is_valid_value(std::uint32_t value) {
-    return lr_mpls_label_is_valid_value(value);
-}
-
-inline lr_mpls_label_stack_t mpls_label_stack_from_vec(const lr_mpls_label_t* labels, std::uintptr_t count) {
-    return lr_mpls_label_stack_from_vec(labels, count);
-}
-
-inline std::int32_t bfd_auth_type_from_algorithm(std::int32_t algorithm) {
-    std::int32_t rc = lr_bfd_auth_type_from_algorithm(algorithm);
-    if (rc < 0) throw Error(std::string("lr_bfd_auth_type_from_algorithm failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
-    return rc;
-}
-
-inline lr_session_config_t session_config_bgp(std::uint32_t local_as, std::uint32_t peer_as, std::uint32_t local_bgp_id) {
-    return lr_session_config_bgp(local_as, peer_as, local_bgp_id);
-}
-
-inline lr_session_config_t session_config_ospfv2(std::uint32_t router_id, std::uint32_t area_id) {
-    return lr_session_config_ospfv2(router_id, area_id);
-}
-
-inline lr_session_config_t session_config_ospfv3(std::uint32_t router_id, std::uint32_t area_id) {
-    return lr_session_config_ospfv3(router_id, area_id);
-}
-
-inline lr_session_config_t session_config_babel(const std::uint8_t* addr, std::uintptr_t addr_len) {
-    return lr_session_config_babel(addr, addr_len);
-}
-
-inline std::uint8_t gtsm_error_is_kernel_unsupported(std::int32_t err_code) {
-    return lr_gtsm_error_is_kernel_unsupported(err_code);
-}
-
-inline std::uint8_t tcp_auth_error_is_kernel_unsupported(std::int32_t err_code) {
-    return lr_tcp_auth_error_is_kernel_unsupported(err_code);
-}
-
 inline std::int32_t policy_peephole_optimize(const std::uint8_t* data, std::uintptr_t len, struct lr_bytes_t* out) {
     std::int32_t rc = lr_policy_peephole_optimize(data, len, out);
     if (rc < 0) throw Error(std::string("lr_policy_peephole_optimize failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
@@ -10220,12 +10190,6 @@ inline std::int32_t policy_lexer_tokenize(const char* src, struct lr_bytes_t* ou
 
 inline lr_filter_t policy_parse_filter(const char* name, const char* src) {
     return lr_policy_parse_filter(name, src);
-}
-
-inline std::int32_t ip_net_into_inner(const struct lr_prefix_t* net, struct lr_prefix_t* out) {
-    std::int32_t rc = lr_ip_net_into_inner(net, out);
-    if (rc < 0) throw Error(std::string("lr_ip_net_into_inner failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
-    return rc;
 }
 
 inline struct lr_ldp_id_t ldp_id_new(const std::uint8_t* lsr_id, std::uint16_t label_space) {
@@ -10316,6 +10280,18 @@ inline std::int32_t mpls_label_stack_decode_3octet_count(const std::uint8_t* dat
     std::int32_t rc = lr_mpls_label_stack_decode_3octet_count(data, len, count, out);
     if (rc < 0) throw Error(std::string("lr_mpls_label_stack_decode_3octet_count failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
     return rc;
+}
+
+inline lr_mpls_label_t mpls_label_new_value(std::uint32_t value) {
+    return lr_mpls_label_new_value(value);
+}
+
+inline std::uint8_t mpls_label_is_valid_value(std::uint32_t value) {
+    return lr_mpls_label_is_valid_value(value);
+}
+
+inline lr_mpls_label_stack_t mpls_label_stack_from_vec(const lr_mpls_label_t* labels, std::uintptr_t count) {
+    return lr_mpls_label_stack_from_vec(labels, count);
 }
 
 inline std::int32_t mpls_stack_last_err_code() {
@@ -10992,6 +10968,14 @@ inline std::int32_t osroute_check_source_compatibility(std::uint8_t local_is_v6,
     return rc;
 }
 
+inline std::uint8_t gtsm_error_is_kernel_unsupported(std::int32_t err_code) {
+    return lr_gtsm_error_is_kernel_unsupported(err_code);
+}
+
+inline std::uint8_t tcp_auth_error_is_kernel_unsupported(std::int32_t err_code) {
+    return lr_tcp_auth_error_is_kernel_unsupported(err_code);
+}
+
 inline std::uint32_t osroute_ifindex_of(const char* interface) {
     return lr_osroute_ifindex_of(interface);
 }
@@ -11196,6 +11180,22 @@ inline std::int32_t rtr_error_code_from_u16(std::uint16_t code) {
 
 inline const char* seg6_route_err_name(std::int32_t code) {
     return lr_seg6_route_err_name(code);
+}
+
+inline lr_session_config_t session_config_bgp(std::uint32_t local_as, std::uint32_t peer_as, std::uint32_t local_bgp_id) {
+    return lr_session_config_bgp(local_as, peer_as, local_bgp_id);
+}
+
+inline lr_session_config_t session_config_ospfv2(std::uint32_t router_id, std::uint32_t area_id) {
+    return lr_session_config_ospfv2(router_id, area_id);
+}
+
+inline lr_session_config_t session_config_ospfv3(std::uint32_t router_id, std::uint32_t area_id) {
+    return lr_session_config_ospfv3(router_id, area_id);
+}
+
+inline lr_session_config_t session_config_babel(const std::uint8_t* addr, std::uintptr_t addr_len) {
+    return lr_session_config_babel(addr, addr_len);
 }
 
 inline std::int32_t srv6_encode_srh(const std::uint8_t* data, std::uintptr_t len, struct lr_bytes_t* out) {
@@ -11616,15 +11616,15 @@ inline MplsLabelStackHandle make_mplslabelstack_new() {
     return MplsLabelStackHandle(p);
 }
 
-inline MplsLabelHandle make_mplslabel_try_new(std::uint32_t value) {
-    auto p = lr_mpls_label_try_new(value);
-    if (!p) throw Error(std::string("lr_mpls_label_try_new returned null"));
-    return MplsLabelHandle(p);
-}
-
 inline MplsLabelHandle make_mplslabel_new(std::uint32_t value) {
     auto p = lr_mpls_label_new(value);
     if (!p) throw Error(std::string("lr_mpls_label_new returned null"));
+    return MplsLabelHandle(p);
+}
+
+inline MplsLabelHandle make_mplslabel_try_new(std::uint32_t value) {
+    auto p = lr_mpls_label_try_new(value);
+    if (!p) throw Error(std::string("lr_mpls_label_try_new returned null"));
     return MplsLabelHandle(p);
 }
 
@@ -13408,18 +13408,18 @@ inline std::uint8_t release(LdpTransitHandle const& h, const std::uint8_t* prefi
     return lr_ldp_transit_release(h.get(), prefix_addr, is_ipv6, prefix_len, out_label);
 }
 
-inline std::int32_t into_vec(MplsLabelStackHandle& h, struct lr_bytes_t* out) {
-    std::int32_t rc = lr_mpls_label_stack_into_vec(h.release(), out);
-    if (rc < 0) throw Error(std::string("lr_mpls_label_stack_into_vec failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
-    return rc;
-}
-
 inline std::uint8_t all_reserved(MplsLabelStackHandle const& h) {
     return lr_mpls_label_stack_all_reserved(h.get());
 }
 
 inline std::uint8_t contains(MplsLabelStackHandle const& h, lr_mpls_label_t label) {
     return lr_mpls_label_stack_contains(h.get(), label);
+}
+
+inline std::int32_t into_vec(MplsLabelStackHandle& h, struct lr_bytes_t* out) {
+    std::int32_t rc = lr_mpls_label_stack_into_vec(h.release(), out);
+    if (rc < 0) throw Error(std::string("lr_mpls_label_stack_into_vec failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
+    return rc;
 }
 
 inline std::int32_t decode_slice(MrtReaderHandle const& h, const std::uint8_t* data, std::uintptr_t len, lr_mrt_record_t* out) {
@@ -14621,6 +14621,18 @@ inline std::int32_t add_roa_entry(RouterHandle const& h, const std::uint8_t* pre
 inline std::int32_t set_roa_validate(RouterHandle const& h, std::uint8_t enable) {
     std::int32_t rc = lr_router_set_roa_validate(h.get(), enable);
     if (rc < 0) throw Error(std::string("lr_router_set_roa_validate failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
+    return rc;
+}
+
+inline std::int32_t babel_take_ack_requests(RouterHandle const& h, std::uint64_t session, struct lr_ip_addr_t* out_peers, std::uint16_t* out_opaques, std::uintptr_t cap, std::uintptr_t* out_count) {
+    std::int32_t rc = lr_router_babel_take_ack_requests(h.get(), session, out_peers, out_opaques, cap, out_count);
+    if (rc < 0) throw Error(std::string("lr_router_babel_take_ack_requests failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
+    return rc;
+}
+
+inline std::int32_t babel_take_seqno_forwards(RouterHandle const& h, std::uint64_t session, struct lr_babel_seqno_forward_t* out, std::uintptr_t cap, std::uintptr_t* out_count) {
+    std::int32_t rc = lr_router_babel_take_seqno_forwards(h.get(), session, out, cap, out_count);
+    if (rc < 0) throw Error(std::string("lr_router_babel_take_seqno_forwards failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
     return rc;
 }
 
