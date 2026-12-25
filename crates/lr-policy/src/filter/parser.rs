@@ -1903,50 +1903,93 @@ fn validate_calls(
 }
 
 /// Reconstruct a `(ge, le)` pair from the tokens between `{` and `}`.
+///
+/// The documented shape (docs/filter_dsl_grammar.md §2.2) is
+/// `INTEGER [ "," [ INTEGER ] ]` plus the omitted-lower-bound form:
+/// `{N}` is sugar for `{N,N}`, `{N,}` leaves the upper bound open and
+/// `{,M}` the lower, and a range carrying no bound at all (`{}` or
+/// `{,}`) is rejected. A token that is not an integer where a bound
+/// belongs is an error — a non-integer first token used to be
+/// swallowed silently, so `10.0.0.0/8{foo,32}` parsed as the plain
+/// `{,32}` range and `10.0.0.0/8{foo}` evaporated into a boundless
+/// set.
 fn parse_range_from_tokens(tokens: &[Token]) -> Result<(Option<u8>, Option<u8>), String> {
     if tokens.is_empty() {
         return Err("empty range".to_string());
     }
-    let mut iter = tokens.iter();
-    let mut ge: Option<u8> = None;
-    let mut le: Option<u8> = None;
-    if let Some(Token {
-        kind: TokenKind::Int(n),
-        ..
-    }) = iter.next()
-    {
-        if !(*n >= 0 && *n <= u8::MAX as i64) {
+    let bound = |n: i64| -> Result<u8, String> {
+        if !(0..=u8::MAX as i64).contains(&n) {
             return Err(format!("range bound {n} out of u8"));
         }
-        ge = Some(*n as u8);
-    }
-    match iter.next() {
+        Ok(n as u8)
+    };
+    let mut iter = tokens.iter();
+    // The lower bound: an integer, or a leading comma (the `{,M}`
+    // form with the lower bound omitted).
+    let ge = match iter.next() {
+        Some(Token {
+            kind: TokenKind::Int(n),
+            ..
+        }) => Some(bound(*n)?),
         Some(Token {
             kind: TokenKind::Comma,
             ..
-        }) => {}
-        None => {
-            le = ge;
-            return Ok((ge, le));
-        }
+        }) => None,
         Some(other) => {
+            return Err(format!("expected a length bound, found {:?}", other.kind));
+        }
+        None => unreachable!("the empty-token case returned above"),
+    };
+    // With a lower bound present: `{N}` pins both ends; `{N,` and
+    // `{N,M` continue past the comma. With the lower bound omitted,
+    // the upper bound must follow immediately (`{,M}`) — a lone comma
+    // (`{,}`) carries no bound at all.
+    match (ge, iter.next()) {
+        (Some(n), None) => return Ok((Some(n), Some(n))),
+        (None, None) => return Err("a range needs at least one bound".to_string()),
+        (
+            Some(_),
+            Some(Token {
+                kind: TokenKind::Comma,
+                ..
+            }),
+        ) => {}
+        (
+            None,
+            Some(Token {
+                kind: TokenKind::Int(n),
+                ..
+            }),
+        ) => {
+            let le = bound(*n)?;
+            if iter.next().is_some() {
+                return Err("trailing tokens after range".to_string());
+            }
+            return Ok((None, Some(le)));
+        }
+        (Some(_), Some(other)) => {
             return Err(format!("expected `,`, found {:?}", other.kind));
         }
-    }
-    if let Some(Token {
-        kind: TokenKind::Int(n),
-        ..
-    }) = iter.next()
-    {
-        if !(*n >= 0 && *n <= u8::MAX as i64) {
-            return Err(format!("range bound {n} out of u8"));
+        (None, Some(other)) => {
+            return Err(format!("expected a length bound, found {:?}", other.kind));
         }
-        le = Some(*n as u8);
     }
-    if iter.next().is_some() {
-        return Err("trailing tokens after range".to_string());
+    // The optional upper bound after the comma (`{N,}` leaves it
+    // open).
+    match iter.next() {
+        Some(Token {
+            kind: TokenKind::Int(n),
+            ..
+        }) => {
+            let le = bound(*n)?;
+            if iter.next().is_some() {
+                return Err("trailing tokens after range".to_string());
+            }
+            Ok((ge, Some(le)))
+        }
+        None => Ok((ge, None)),
+        Some(other) => Err(format!("expected a length bound, found {:?}", other.kind)),
     }
-    Ok((ge, le))
 }
 
 #[cfg(test)]

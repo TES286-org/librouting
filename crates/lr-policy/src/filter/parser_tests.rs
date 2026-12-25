@@ -428,3 +428,82 @@ fn prefix_set_range_at_family_max_parses() {
     parse_ok("if net ~ [ 10.0.0.0/8{16,32} ] then accept;");
     parse_ok("if net ~ [ 2001:db8::/32{33,128} ] then accept;");
 }
+
+#[test]
+fn prefix_set_omitted_lower_bound_parses() {
+    // The grammar doc's `{,M}` form: the lower bound stays open and
+    // the upper bound pins the top of the range. The pre-fix parser
+    // rejected it — the leading comma consumed, the following integer
+    // read where the separator belonged.
+    let f = parse_ok("if net ~ [ 10.0.0.0/8{,24} ] then accept;");
+    let Stmt::If { cond, .. } = &f.body.stmts[0] else {
+        unreachable!()
+    };
+    let Expr::Binary { rhs, .. } = cond else {
+        unreachable!()
+    };
+    let Expr::Set(items, _) = &**rhs else {
+        unreachable!()
+    };
+    let Expr::PrefixSet { ge, le, .. } = &items[0] else {
+        unreachable!()
+    };
+    assert_eq!(ge, &None);
+    assert_eq!(le, &Some(24));
+}
+
+#[test]
+fn prefix_set_open_upper_bound_parses() {
+    // The mirror form `{N,}`: the upper bound stays open. Pinned so
+    // the omitted-lower-bound fix cannot regress the symmetric shape.
+    let f = parse_ok("if net ~ [ 10.0.0.0/8{16,} ] then accept;");
+    let Stmt::If { cond, .. } = &f.body.stmts[0] else {
+        unreachable!()
+    };
+    let Expr::Binary { rhs, .. } = cond else {
+        unreachable!()
+    };
+    let Expr::Set(items, _) = &**rhs else {
+        unreachable!()
+    };
+    let Expr::PrefixSet { ge, le, .. } = &items[0] else {
+        unreachable!()
+    };
+    assert_eq!(ge, &Some(16));
+    assert_eq!(le, &None);
+}
+
+#[test]
+fn prefix_set_range_junk_tokens_fail_closed() {
+    // A non-integer where a bound belongs is a parse error, not a
+    // silently swallowed token: `{foo,32}` used to parse as the plain
+    // `{,32}` range and `{foo}` evaporated into a boundless set.
+    for src in [
+        "if net ~ [ 10.0.0.0/8{foo,32} ] then accept;",
+        "if net ~ [ 10.0.0.0/8{foo} ] then accept;",
+        "if net ~ [ 10.0.0.0/8{16,foo} ] then accept;",
+        "if net ~ [ 10.0.0.0/8{16,24,25} ] then accept;",
+    ] {
+        let e = parse_err(src);
+        assert!(
+            matches!(e.kind, ParseErrorKind::InvalidPrefixRange(_)),
+            "{src} must fail as InvalidPrefixRange, got {e:?}"
+        );
+    }
+}
+
+#[test]
+fn prefix_set_boundless_range_is_rejected() {
+    // `{}` and `{,}` carry no bound at all — the grammar doc rejects
+    // the empty form, and the lone comma is the same shape.
+    for src in [
+        "if net ~ [ 10.0.0.0/8{} ] then accept;",
+        "if net ~ [ 10.0.0.0/8{,} ] then accept;",
+    ] {
+        let e = parse_err(src);
+        assert!(
+            matches!(e.kind, ParseErrorKind::InvalidPrefixRange(_)),
+            "{src} must fail as InvalidPrefixRange, got {e:?}"
+        );
+    }
+}
