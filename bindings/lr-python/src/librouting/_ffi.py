@@ -804,7 +804,7 @@ int64_t lr_attributes_at(lr_attributes_t a,
 
 /* ApplySetError helpers — apply a SetAction to a route via the
  * fail-closed apply_set_checked surface (lr-policy::action).
- * Mirrors crates/lr-ffi/src/policy_batch.rs. */
+ * Mirrors crates/lr-ffi/src/policy_chain.rs. */
 uint8_t lr_apply_set_checked(lr_route_t route,
                              uint8_t set_kind,
                              uint32_t arg1,

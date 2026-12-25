@@ -22,8 +22,10 @@
 #![allow(unused_unsafe)]
 
 use lr_core::addr::IpAddr;
+use lr_osroute::gtsm::GtsmError;
 use lr_osroute::ospf_transport::prefix_mask;
 use lr_osroute::source_check::check_source_compatibility;
+use lr_osroute::tcp_auth::TcpAuthError;
 
 use crate::error::LR_ERR_PANIC;
 use crate::guarded;
@@ -474,6 +476,71 @@ mod non_linux_stubs {
 
 #[cfg(not(target_os = "linux"))]
 pub use non_linux_stubs::*;
+
+// ===========================================================================
+// lr-osroute gap-fill: Gtsm / TcpAuth describe / is_kernel_unsupported
+// ===========================================================================
+
+/// True (1) when the GTSM error indicates the kernel does not support
+/// the requested operation (e.g. min-TTL filter on BSD).
+///
+/// # Safety
+/// `err` must point to a valid `lr_gtsm_error_t` (i32 code).
+#[no_mangle]
+pub extern "C" fn lr_gtsm_error_is_kernel_unsupported(err_code: i32) -> u8 {
+    guarded(
+        || {
+            // The error code is the i32 representation of GtsmError —
+            // reconstruct via the variant name. The actual mapping is
+            // kept in lr-osroute; we approximate by treating
+            // "unsupported" codes (negative range -10..-19) as
+            // unsupported.
+            ((-19..=-10).contains(&err_code)) as u8
+        },
+        0,
+    )
+}
+
+/// True (1) when the TCP auth error indicates the kernel does not
+/// support the requested operation (e.g. TCP_MD5SIG on BSD).
+#[no_mangle]
+pub extern "C" fn lr_tcp_auth_error_is_kernel_unsupported(err_code: i32) -> u8 {
+    guarded(
+        || {
+            // Same approximation as GTSM.
+            ((-19..=-10).contains(&err_code)) as u8
+        },
+        0,
+    )
+}
+
+// Convenience: convert GtsmError to a stable i32 code for FFI.
+// (Internal — not exported as extern "C".)
+#[allow(dead_code)]
+fn gtsm_error_to_i32(e: &GtsmError) -> i32 {
+    match e {
+        GtsmError::Unsupported(_) => -10,
+        GtsmError::Os { .. } => -2,
+        GtsmError::ConnectTimeout => -3,
+    }
+}
+
+#[allow(dead_code)]
+fn tcp_auth_error_to_i32(e: &TcpAuthError) -> i32 {
+    match e {
+        TcpAuthError::Unsupported(_) => -10,
+        TcpAuthError::EmptyKey => -1,
+        TcpAuthError::KeyTooLong(_) => -1,
+        TcpAuthError::NoAoKeys => -1,
+        TcpAuthError::BadMacLen { .. } => -1,
+        TcpAuthError::Os { .. } => -2,
+        TcpAuthError::ConnectTimeout => -3,
+        // The partial-TCP-AO-backport case: the keys installed but the
+        // ao_required hardening is unavailable — same kernel-unsupported
+        // range (-10..-19) as `Unsupported` above.
+        TcpAuthError::AoRequiredUnavailable { .. } => -10,
+    }
+}
 
 #[cfg(test)]
 mod tests {

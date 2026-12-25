@@ -3,7 +3,7 @@
 These tests exercise the Python binding through the public
 ``librouting.Attributes`` / ``librouting.apply_set_checked`` /
 ``librouting.ApplySetError`` API and mirror the C ABI tests in
-``crates/lr-ffi/src/attributes.rs`` and ``crates/lr-ffi/src/policy_batch.rs``.
+``crates/lr-ffi/src/attributes.rs`` and ``crates/lr-ffi/src/policy_chain.rs``.
 """
 
 import pytest

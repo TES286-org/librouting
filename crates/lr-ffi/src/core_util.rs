@@ -6,14 +6,16 @@
 // block to mirror the `pub unsafe extern "C" fn` shape.
 #![allow(unused_unsafe)]
 
-use lr_core::addr::IpAddr;
+use lr_core::addr::{Asn, IpAddr};
 use lr_core::nlri::NlriFamily;
+use lr_core::time::Instant;
 use lr_core::util::{crc, fletcher};
 
 use crate::error::LR_ERR_PANIC;
 use crate::guarded;
 
 const LR_ERR_NULL: i32 = crate::error::LrError::Null as i32;
+const LR_ERR_INVALID_HANDLE: i32 = crate::error::LrError::InvalidHandle as i32;
 
 // ---- IpAddr byte-form constructors ----
 
@@ -458,6 +460,85 @@ pub unsafe extern "C" fn lr_fletcher32(bytes: *const u8, len: usize) -> u32 {
     )
 }
 
+// ===========================================================================
+// lr-core gap-fill: IpAddr into_inner / is_as23456 / Instant checked_sub
+// ===========================================================================
+
+/// Take the inner `Prefix` out of an `IpNet`, copying it to `*out`.
+/// Returns 0 on success, `LR_ERR_NULL` on a NULL pointer.
+///
+/// The C ABI does not expose `IpNet` as a separate opaque type — the
+/// embedder always has the inner `Prefix` already (it is what
+/// `lr_prefix_t` carries), so this function exists only as a parity
+/// stub for the Rust `IpNet::into_inner` method. It is the identity
+/// function on the prefix portion.
+///
+/// # Safety
+/// `net` must point to a valid `lr_prefix_t`. `out` must point to a
+/// writable `lr_prefix_t`.
+#[no_mangle]
+pub extern "C" fn lr_ip_net_into_inner(
+    net: *const crate::policy::lr_prefix_t,
+    out: *mut crate::policy::lr_prefix_t,
+) -> i32 {
+    guarded(
+        || {
+            if net.is_null() || out.is_null() {
+                return LR_ERR_NULL;
+            }
+            unsafe { *out = *net };
+            0
+        },
+        LR_ERR_PANIC,
+    )
+}
+
+/// True (1) when the ASN is the AS_TRANS placeholder 23456 (RFC 4893).
+///
+/// Takes the ASN by value (`lr_asn_t`) rather than by pointer so the
+/// C ABI does not have to expose `Asn` as an opaque-handle type — the
+/// repr-C `lr_asn_t` is the canonical C view of an ASN.
+#[no_mangle]
+pub extern "C" fn lr_asn_is_as23456(asn: crate::core::lr_asn_t) -> u8 {
+    guarded(
+        || {
+            let a: Asn = asn.into();
+            a.is_as23456() as u8
+        },
+        0,
+    )
+}
+
+/// Subtract `other` from `instant`, writing the duration to `*out`.
+/// Returns 0 on success, `LR_ERR_INVALID_HANDLE` when the subtraction
+/// underflows.
+///
+/// # Safety
+/// `instant` and `out` must point to valid memory.
+#[no_mangle]
+pub extern "C" fn lr_instant_checked_sub(instant: u64, other: u64, out: *mut u64) -> i32 {
+    guarded(
+        || {
+            if out.is_null() {
+                return LR_ERR_NULL;
+            }
+            let a = Instant(instant);
+            let b = Instant(other);
+            match a.checked_sub(b) {
+                Some(d) => {
+                    unsafe { *out = d.0 };
+                    0
+                }
+                None => LR_ERR_INVALID_HANDLE,
+            }
+        },
+        LR_ERR_PANIC,
+    )
+}
+
+// Note: lr_instant_checked_add already lives in core.rs (saturating
+// form). We do not duplicate it here.
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -693,4 +774,18 @@ mod tests {
         assert_eq!(unsafe { lr_ospf_lsa_checksum(std::ptr::null(), 0) }, 0);
         assert_eq!(unsafe { lr_ospf_lsa_checksum_ok(std::ptr::null(), 0) }, 0);
     }
+
+    #[test]
+    fn ffi_instant_checked_sub() {
+        let mut out = 0u64;
+        assert_eq!(lr_instant_checked_sub(2_000, 1_000, &raw mut out), 0);
+        assert_eq!(out, 1_000);
+        // Underflow.
+        assert_eq!(
+            lr_instant_checked_sub(1_000, 2_000, &raw mut out),
+            LR_ERR_INVALID_HANDLE
+        );
+    }
+
+    // Note: lr_instant_checked_add already lives in core.rs.
 }

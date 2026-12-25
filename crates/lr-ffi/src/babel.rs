@@ -65,11 +65,11 @@ pub(crate) unsafe fn borrow_frame(f: lr_babel_frame_t) -> Option<&'static BabelF
 // definition makes cbindgen's header emission order-dependent and
 // previously dropped the whole set from `lr_ffi.h`.
 //
-// MAGIC/VERSION live in [`crate::constants_batch`] as literals — a
+// MAGIC/VERSION live in [`crate::constants`] as literals — a
 // cross-crate value (`lr_babel::MAGIC`) is a path cbindgen cannot
 // evaluate, which previously emitted `#define LR_BABEL_MAGIC
 // lr_babel::MAGIC`-style broken defines or dropped the constant.
-pub use crate::constants_batch::{LR_BABEL_MAGIC, LR_BABEL_VERSION};
+pub use crate::constants::{LR_BABEL_MAGIC, LR_BABEL_VERSION};
 
 pub const LR_BABEL_TLV_PAD1: u8 = 0;
 pub const LR_BABEL_TLV_PADN: u8 = 1;

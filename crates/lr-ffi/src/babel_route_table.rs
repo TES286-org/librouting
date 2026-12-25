@@ -1,15 +1,8 @@
-//! lr-babel gap-closure FFI — mirrors `BabelFrame::new` /
-//! `BabelFrame::empty`, the `BabelRouteTable` mutator surface
+//! lr-babel route-table FFI — the `BabelRouteTable` mutator surface
 //! (insert / insert_timed / withdraw / expire / get / iter /
-//! best_routes), the `Tlv` opaque handle, and `RouteKey` /
-//! `BabelRoute` opaque handles.
-//!
-//! Issue #92 — gap closure: the existing FFI covered the codec, the
-//! individual message types, the `BabelNeighbor` and `BabelRouteTable`
-//! constructors but NOT the table mutators, the TLV opaque handle,
-//! or the `BabelFrame::new` / `empty` constructors. This batch fills
-//! those gaps so a C embedder can build a Babel frame from scratch
-//! and feed routes into the table.
+//! best_routes), the `RouteKey` / `BabelRoute` opaque handles, the
+//! `Tlv` opaque handle, and the `BabelFrame::new` / `BabelFrame::empty`
+//! constructors a C embedder builds a Babel frame from scratch with.
 
 #![allow(unused_unsafe)]
 #![allow(dead_code)]

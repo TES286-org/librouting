@@ -77,7 +77,7 @@ unsafe fn unbox_neighbor(r: lr_babel_neighbor_t) -> Option<Box<BabelNeighbor>> {
 }
 
 // ---- BabelRouteTable box / unbox helpers ----
-// `pub(crate)` so `babel_batch.rs` can use the same helpers — the
+// `pub(crate)` so `babel_route_table.rs` can use the same helpers — the
 // mutator surface (insert / withdraw / expire / iter) lives there.
 
 pub(crate) fn box_route_table(t: BabelRouteTable) -> lr_babel_route_table_t {
@@ -354,5 +354,17 @@ mod tests {
             unsafe { lr_babel_route_table_is_empty(std::ptr::null_mut()) },
             1
         );
+    }
+
+    #[test]
+    fn ffi_babel_neighbor_lifecycle() {
+        // The BabelNeighbor surface already lives in babel_neighbor.rs.
+        // Sanity-check it via the existing entry point (v4 + v6 form).
+        let addr = [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+        let n = unsafe {
+            crate::babel_neighbor::lr_babel_neighbor_new(std::ptr::null(), addr.as_ptr(), 0)
+        };
+        assert!(!n.is_null());
+        unsafe { crate::babel_neighbor::lr_babel_neighbor_free(n) };
     }
 }

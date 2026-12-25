@@ -6103,7 +6103,7 @@ public:
 // Attributes — generic ordered attribute set + apply_set_checked surface.
 //
 // Mirrors `crates/lr-ffi/src/attributes.rs` (lr_attributes_* C ABI) and
-// `crates/lr-ffi/src/policy_batch.rs` (lr_apply_set_checked / error name).
+// `crates/lr-ffi/src/policy_chain.rs` (lr_apply_set_checked / error name).
 // The Rust crate split mirrors:
 //   - Attributes     — lr_core::attr::Attributes (BTreeMap by tag)
 //   - apply_set_checked — lr_policy::action::apply_set_checked
