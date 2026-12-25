@@ -149,6 +149,7 @@ portable ones.
 | `babel_v6only_extended.sh` | lr over a v6-only tunnel | RFC 9229 extended next hop: v4 routes ride the v6 transport, inferred and explicit, and v4 blackhole statics survive |
 | `babel_ack_answer.sh` | lr and a crafted neighbour on the loopback | RFC 8966 §3.3: an Acknowledgment Request is answered with an unicast Acknowledgment TLV echoing the opaque value |
 | `babel_seqno_forward.sh` | lr with a crafted upstream and a crafted requester | RFC 8966 §3.8.1.2: an unsatisfiable Seqno Request is forwarded unicast to the route's neighbour with the hop count decremented |
+| `babel_seqno_request.sh` | lr and a crafted neighbour on the loopback | RFC 8966 §3.8.2.2: an infeasible update from the incumbent neighbour generates a unicast Seqno Request asking the origin for the feasibility distance's seqno + 1 |
 
 ## OSPFv2 (RFC 2328) and Segment Routing (RFC 8665)
 
