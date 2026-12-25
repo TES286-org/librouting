@@ -4995,7 +4995,7 @@ typedef struct lr_afi_safi_t lr_nlri_family_t;
    Source: scripts/gen_python.py + scripts/abi.json
    Re-run: python3 scripts/gen_python.py */
 
-typedef struct lr_babel_seqno_forward_t {
+typedef struct lr_babel_unicast_seqno_request_t {
     struct lr_ip_addr_t target;
     uint8_t ae;
     uint8_t prefix_len;
@@ -5005,7 +5005,7 @@ typedef struct lr_babel_seqno_forward_t {
     uint8_t router_id[8];
     uint8_t prefix[16];
     uint8_t src_prefix[16];
-} lr_babel_seqno_forward_t;
+} lr_babel_unicast_seqno_request_t;
 int32_t lr_best_path_compare_out(
     lr_route_t a,
     lr_route_t b,
@@ -5124,7 +5124,14 @@ int32_t lr_router_babel_take_ack_requests(
 int32_t lr_router_babel_take_seqno_forwards(
     lr_router_t r,
     uint64_t session,
-    struct lr_babel_seqno_forward_t * out,
+    struct lr_babel_unicast_seqno_request_t * out,
+    uintptr_t cap,
+    uintptr_t * out_count
+);
+int32_t lr_router_babel_take_generated_seqno_requests(
+    lr_router_t r,
+    uint64_t session,
+    struct lr_babel_unicast_seqno_request_t * out,
     uintptr_t cap,
     uintptr_t * out_count
 );

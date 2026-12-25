@@ -745,14 +745,17 @@ pub unsafe extern "C" fn lr_router_babel_take_own_seqno_request(
     )
 }
 
-/// One Seqno Request the router decided to forward (RFC 8966 §3.8.1.2):
-/// the unicast target neighbour plus the request itself, with the hop
-/// count already decremented. Repr-C mirror of
+/// One unicast Seqno Request the router decided to send: the target
+/// neighbour plus the request itself. Two sources produce one — a
+/// request received on another interface that the router forwards
+/// toward the origin (RFC 8966 §3.8.1.2; the hop count arrives already
+/// decremented), and a request the router generated on an infeasible
+/// update (§3.8.2.2; `fd.seqno + 1`, hop count 127). Repr-C mirror of
 /// `lr_babel::message::SeqnoRequest` plus its target; the embedder
 /// frames and sends it unicast on the target's transport.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
-pub struct lr_babel_seqno_forward_t {
+pub struct lr_babel_unicast_seqno_request_t {
     /// The neighbour to send the request to.
     pub target: lr_ip_addr_t,
     /// The destination's address encoding (RFC 8966 §4.1.4): 1 = IPv4,
@@ -842,13 +845,13 @@ pub unsafe extern "C" fn lr_router_babel_take_ack_requests(
 ///
 /// # Safety
 /// `r` must be a valid `lr_router_t`. `out` must point to `cap`
-/// writable `lr_babel_seqno_forward_t` slots when `cap > 0`;
+/// writable `lr_babel_unicast_seqno_request_t` slots when `cap > 0`;
 /// `out_count` must always be non-null.
 #[no_mangle]
 pub unsafe extern "C" fn lr_router_babel_take_seqno_forwards(
     r: lr_router_t,
     session: u64,
-    out: *mut lr_babel_seqno_forward_t,
+    out: *mut lr_babel_unicast_seqno_request_t,
     cap: usize,
     out_count: *mut usize,
 ) -> i32 {
@@ -877,7 +880,75 @@ pub unsafe extern "C" fn lr_router_babel_take_seqno_forwards(
                     let sn = req.src_prefix.len().min(16);
                     src_prefix[..sn].copy_from_slice(&req.src_prefix[..sn]);
                     unsafe {
-                        *out.add(i) = lr_babel_seqno_forward_t {
+                        *out.add(i) = lr_babel_unicast_seqno_request_t {
+                            target: (*target).into(),
+                            ae: req.ae,
+                            prefix_len: req.prefix_len,
+                            seqno: req.seqno,
+                            hop_count: req.hop_count,
+                            src_prefix_len: req.src_prefix_len,
+                            router_id: req.router_id,
+                            prefix,
+                            src_prefix,
+                        };
+                    }
+                }
+            }
+            unsafe { *out_count = count };
+            0
+        },
+        LR_ERR_PANIC,
+    )
+}
+
+/// Take the pending Seqno Requests the router generated on an
+/// infeasible update (RFC 8966 §3.8.2.2), at most `cap` of them: the
+/// entries taken are written to `out` and their count to `*out_count`.
+/// The short-read contract is
+/// [`lr_router_babel_take_ack_requests`]'s. Send each unicast to its
+/// `target` on the session's transport — the request asks the origin
+/// for the feasibility distance's seqno + 1 and MUST NOT go to a
+/// multicast address (§4.6.11).
+/// Returns 0 on success, negative on error.
+///
+/// # Safety
+/// `r` must be a valid `lr_router_t`. `out` must point to `cap`
+/// writable `lr_babel_unicast_seqno_request_t` slots when `cap > 0`;
+/// `out_count` must always be non-null.
+#[no_mangle]
+pub unsafe extern "C" fn lr_router_babel_take_generated_seqno_requests(
+    r: lr_router_t,
+    session: u64,
+    out: *mut lr_babel_unicast_seqno_request_t,
+    cap: usize,
+    out_count: *mut usize,
+) -> i32 {
+    guarded(
+        || unsafe {
+            if out_count.is_null() {
+                set_last_error("out_count is NULL".to_string());
+                return LR_ERR_NULL;
+            }
+            if cap > 0 && out.is_null() {
+                set_last_error("out array is NULL with cap > 0".to_string());
+                return LR_ERR_NULL;
+            }
+            let mut router = match unsafe { lock_router(r) } {
+                Some(g) => g,
+                None => return LR_ERR_INVALID_HANDLE,
+            };
+            let generated = router.babel_take_generated_seqno_requests(SessionHandle(session), cap);
+            let count = generated.len();
+            for (i, (target, req)) in generated.iter().enumerate() {
+                if i < cap {
+                    let mut prefix = [0u8; 16];
+                    let n = req.prefix.len().min(16);
+                    prefix[..n].copy_from_slice(&req.prefix[..n]);
+                    let mut src_prefix = [0u8; 16];
+                    let sn = req.src_prefix.len().min(16);
+                    src_prefix[..sn].copy_from_slice(&req.src_prefix[..sn]);
+                    unsafe {
+                        *out.add(i) = lr_babel_unicast_seqno_request_t {
                             target: (*target).into(),
                             ae: req.ae,
                             prefix_len: req.prefix_len,

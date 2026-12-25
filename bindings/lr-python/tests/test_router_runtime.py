@@ -255,3 +255,57 @@ def test_rib_path_at_returns_route_with_correct_protocol():
         # expose a 'protocol' reader on Route (it's reachable through
         # the underlying Route struct the daemon owns). The smoke
         # test here is just that we got a non-None Route.
+
+
+def test_babel_take_generated_seqno_requests_initially_empty():
+    """A fresh Babel session has no pending generated Seqno Request."""
+    with librouting.Router() as r:
+        h = r.add_babel_session(bytes([0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]))
+        assert r.babel_take_generated_seqno_requests(h) == []
+
+
+def test_babel_take_generated_seqno_request_for_infeasible_update():
+    """RFC 8966 §3.8.2.2: an infeasible update from the incumbent
+    neighbour surfaces a generated Seqno Request asking the origin for
+    the feasibility distance's seqno + 1."""
+    import ipaddress
+
+    peer = bytes([0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x0b])
+    origin = bytes([0, 0, 0, 0, 0xAC, 0x17, 0x0A, 0x61])
+    with librouting.Router() as r:
+        h = r.add_babel_session(
+            bytes([0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1])
+        )
+        r.babel_note_peer(h, peer)
+
+        # Two frames: Hello + wildcard IHU + Router-Id + Update for
+        # fd00::99/64 at seqno 100 — first metric 0 (the fd), then
+        # metric 200 at the same seqno (infeasible; the sender is the
+        # incumbent).
+        import struct
+
+        def frame(metric: int) -> bytes:
+            body = b""
+            body += bytes([4, 6]) + struct.pack(">HHH", 0, 1, 100)
+            body += bytes([5, 6]) + struct.pack(">BxHH", 0, 96, 300)
+            body += bytes([6, 10]) + b"\x00\x00" + origin
+            upd = struct.pack(">BBBBHHH", 2, 0, 64, 0, 300, 100, metric)
+            upd += bytes([0xFD, 0x00, 0, 0, 0, 0, 0, 0x99])
+            body += bytes([8, len(upd)]) + upd
+            return bytes([0x2A, 0x02, len(body) >> 8, len(body) & 0xFF]) + body
+
+        r.feed_input(h, frame(0))
+        r.feed_input(h, frame(200))
+
+        requests = r.babel_take_generated_seqno_requests(h)
+        assert len(requests) == 1, f"expected one request, got {requests}"
+        req = requests[0]
+        assert req["target"] == str(ipaddress.IPv6Address(peer))
+        assert req["seqno"] == 101, "the request asks for fd.seqno + 1"
+        assert req["hop_count"] == 127
+        assert req["ae"] == 2
+        assert req["prefix_len"] == 64
+        assert req["router_id"] == origin
+        assert req["prefix"][:8] == bytes([0xFD, 0x00, 0, 0, 0, 0, 0, 0x99])
+        # The drain is a drain.
+        assert r.babel_take_generated_seqno_requests(h) == []

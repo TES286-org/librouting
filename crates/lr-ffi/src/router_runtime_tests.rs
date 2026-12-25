@@ -847,7 +847,7 @@ fn babel_take_ack_requests_short_read_leaves_the_remainder() {
 fn babel_take_seqno_forwards_empty_initially() {
     let r = fresh_router();
     let h = add_babel(r, true);
-    let mut out: [lr_babel_seqno_forward_t; 4] = Default::default();
+    let mut out: [lr_babel_unicast_seqno_request_t; 4] = Default::default();
     let mut count: usize = 0xFFFF;
     let rc = unsafe { lr_router_babel_take_seqno_forwards(r, h, out.as_mut_ptr(), 4, &mut count) };
     assert_eq!(rc, 0, "{}", last_error());
@@ -949,7 +949,7 @@ fn babel_take_seqno_forwards_returns_the_forward() {
         unsafe { crate::router::lr_router_feed_input(r, h_a, request.as_ptr(), request.len()) };
     assert_eq!(rc, 0, "{}", last_error());
 
-    let mut out: [lr_babel_seqno_forward_t; 4] = Default::default();
+    let mut out: [lr_babel_unicast_seqno_request_t; 4] = Default::default();
     let mut count: usize = 0;
     let rc =
         unsafe { lr_router_babel_take_seqno_forwards(r, h_b, out.as_mut_ptr(), 4, &mut count) };
@@ -972,5 +972,116 @@ fn babel_take_seqno_forwards_returns_the_forward() {
         unsafe { lr_router_babel_take_seqno_forwards(r, h_a, out.as_mut_ptr(), 4, &mut count_a) };
     assert_eq!(rc, 0);
     assert_eq!(count_a, 0, "session A forwards nothing");
+    drop_router(r);
+}
+
+// ---- babel_take_generated_seqno_requests --------------------------------
+
+#[test]
+fn babel_take_generated_seqno_requests_empty_initially() {
+    let r = fresh_router();
+    let h = add_babel(r, true);
+    let mut out: [lr_babel_unicast_seqno_request_t; 4] = Default::default();
+    let mut count: usize = 0xFFFF;
+    let rc = unsafe {
+        lr_router_babel_take_generated_seqno_requests(r, h, out.as_mut_ptr(), 4, &mut count)
+    };
+    assert_eq!(rc, 0, "{}", last_error());
+    assert_eq!(count, 0, "no update has landed infeasible yet");
+    drop_router(r);
+}
+
+#[test]
+fn babel_take_generated_seqno_requests_returns_the_request() {
+    let r = fresh_router();
+    let h = add_babel(r, true);
+
+    let own = [0u8, 0, 0, 0, 0xac, 0x17, 0x0a, 0x66];
+    unsafe { crate::router_runtime::lr_router_set_babel_own_router_id(r, h, own.as_ptr()) };
+
+    // The neighbour that teaches the claim and later re-announces it
+    // infeasibly — the request goes back to it (RFC 8966 §3.8.2.2:
+    // the request travels through the neighbour that delivered the
+    // infeasible update).
+    let neighbour: [u8; 16] = [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x0b];
+    let rc = unsafe { lr_router_babel_note_peer(r, h, 1, neighbour.as_ptr()) };
+    assert_eq!(rc, 0, "{}", last_error());
+
+    // Teach fd00::99/64 (origin 172.23.10.97) at seqno 100, metric 0.
+    let frame_for = |metric: u16| {
+        let mut f = lr_babel::BabelFrame::empty();
+        f.body.push(lr_babel::tlv::Tlv::new(
+            lr_babel::tlv::TlvType::Hello,
+            lr_babel::message::Hello::new(1, 100).encode(),
+        ));
+        f.body.push(lr_babel::tlv::Tlv::new(
+            lr_babel::tlv::TlvType::Ihu,
+            lr_babel::message::Ihu::new(96, 300).encode(),
+        ));
+        f.body.push(lr_babel::tlv::Tlv::new(
+            lr_babel::tlv::TlvType::RouterId,
+            lr_babel::message::RouterId {
+                id: [0, 0, 0, 0, 0xac, 0x17, 0x0a, 0x61],
+            }
+            .encode()
+            .to_vec(),
+        ));
+        f.body.push(lr_babel::tlv::Tlv::new(
+            lr_babel::tlv::TlvType::Update,
+            lr_babel::message::Update {
+                ae: 2,
+                flags: 0,
+                prefix_len: 64,
+                omitted: 0,
+                interval_cs: 300,
+                seqno: 100,
+                metric,
+                prefix: vec![0xfd, 0, 0, 0, 0, 0, 0, 0x99],
+                src_prefix_len: 0,
+                src_prefix: Vec::new(),
+            }
+            .encode(),
+        ));
+        lr_babel::BabelCodec::new().encode_vec(&f).unwrap()
+    };
+    let teach = frame_for(0);
+    let rc = unsafe { crate::router::lr_router_feed_input(r, h, teach.as_ptr(), teach.len()) };
+    assert_eq!(rc, 0, "{}", last_error());
+
+    // The same claim re-announced at the SAME seqno with a worse
+    // metric: infeasible against the fd (100, 0), and the sender is
+    // the incumbent — the §3.8.2.2 request follows.
+    let worse = frame_for(200);
+    let rc = unsafe { crate::router::lr_router_feed_input(r, h, worse.as_ptr(), worse.len()) };
+    assert_eq!(rc, 0, "{}", last_error());
+
+    let mut out: [lr_babel_unicast_seqno_request_t; 4] = Default::default();
+    let mut count: usize = 0;
+    let rc = unsafe {
+        lr_router_babel_take_generated_seqno_requests(r, h, out.as_mut_ptr(), 4, &mut count)
+    };
+    assert_eq!(rc, 0, "{}", last_error());
+    assert_eq!(count, 1, "the infeasible update generated one request");
+    assert_eq!(
+        out[0].seqno, 101,
+        "the request asks the origin for fd.seqno + 1"
+    );
+    assert_eq!(out[0].hop_count, 127, "a multihop request");
+    assert_eq!(out[0].ae, 2);
+    assert_eq!(out[0].prefix_len, 64);
+    assert_eq!(&out[0].prefix[..8], &[0xfd, 0, 0, 0, 0, 0, 0, 0x99]);
+    assert_eq!(out[0].router_id, [0, 0, 0, 0, 0xac, 0x17, 0x0a, 0x61]);
+    assert_eq!(
+        out[0].target.octets, neighbour,
+        "the request goes to the neighbour that delivered the claim"
+    );
+
+    // The drain is a drain: a second take comes back short.
+    let mut count2: usize = 0xFFFF;
+    let rc = unsafe {
+        lr_router_babel_take_generated_seqno_requests(r, h, out.as_mut_ptr(), 4, &mut count2)
+    };
+    assert_eq!(rc, 0);
+    assert_eq!(count2, 0, "the queue is drained");
     drop_router(r);
 }

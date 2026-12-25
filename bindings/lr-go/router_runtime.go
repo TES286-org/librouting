@@ -372,10 +372,13 @@ func (r *Router) BabelTakeAckRequests(session uint64) ([]BabelAckRequest, error)
 	}
 }
 
-// BabelSeqnoForward is one Seqno Request the router decided to
-// forward (RFC 8966 §3.8.1.2): the unicast target neighbour plus the
-// request itself, with the hop count already decremented.
-type BabelSeqnoForward struct {
+// BabelUnicastSeqnoRequest is one Seqno Request the router decided to
+// send: the unicast target neighbour plus the request itself. A
+// forwarded request (RFC 8966 §3.8.1.2) arrives with the hop count
+// already decremented; a request the router generated on an
+// infeasible update (§3.8.2.2) carries the feasibility distance's
+// seqno + 1 at hop count 127.
+type BabelUnicastSeqnoRequest struct {
 	Target       [16]byte
 	TargetIsIPv6 bool
 	Ae           uint8
@@ -392,11 +395,11 @@ type BabelSeqnoForward struct {
 // decided to forward (RFC 8966 §3.8.1.2). Send each unicast to its
 // target on the session's transport — a forwarded request MUST NOT go
 // to a multicast address (§4.6.11).
-func (r *Router) BabelTakeSeqnoForwards(session uint64) ([]BabelSeqnoForward, error) {
+func (r *Router) BabelTakeSeqnoForwards(session uint64) ([]BabelUnicastSeqnoRequest, error) {
 	const batch = 64
-	var out []BabelSeqnoForward
+	var out []BabelUnicastSeqnoRequest
 	for {
-		var entries [batch]C.struct_lr_babel_seqno_forward_t
+		var entries [batch]C.struct_lr_babel_unicast_seqno_request_t
 		var count C.size_t
 		rc := C.lr_router_babel_take_seqno_forwards(
 			r.ptr, C.uint64_t(session), &entries[0], batch, &count)
@@ -406,7 +409,50 @@ func (r *Router) BabelTakeSeqnoForwards(session uint64) ([]BabelSeqnoForward, er
 		}
 		n := int(count)
 		for i := 0; i < n && i < batch; i++ {
-			var f BabelSeqnoForward
+			var f BabelUnicastSeqnoRequest
+			e := &entries[i]
+			f.TargetIsIPv6 = e.target.is_ipv6 != 0
+			for j := 0; j < 16; j++ {
+				f.Target[j] = byte(e.target.octets[j])
+				f.Prefix[j] = byte(e.prefix[j])
+				f.SrcPrefix[j] = byte(e.src_prefix[j])
+			}
+			for j := 0; j < 8; j++ {
+				f.RouterId[j] = byte(e.router_id[j])
+			}
+			f.Ae = uint8(e.ae)
+			f.PrefixLen = uint8(e.prefix_len)
+			f.Seqno = uint16(e.seqno)
+			f.HopCount = uint8(e.hop_count)
+			f.SrcPrefixLen = uint8(e.src_prefix_len)
+			out = append(out, f)
+		}
+		if n < batch {
+			return out, nil
+		}
+	}
+}
+
+// BabelTakeGeneratedSeqnoRequests takes the pending Seqno Requests
+// the router generated on an infeasible update (RFC 8966 §3.8.2.2).
+// Send each unicast to its target — the neighbour that delivered the
+// infeasible update. The request asks the origin for the feasibility
+// distance's seqno + 1.
+func (r *Router) BabelTakeGeneratedSeqnoRequests(session uint64) ([]BabelUnicastSeqnoRequest, error) {
+	const batch = 64
+	var out []BabelUnicastSeqnoRequest
+	for {
+		var entries [batch]C.struct_lr_babel_unicast_seqno_request_t
+		var count C.size_t
+		rc := C.lr_router_babel_take_generated_seqno_requests(
+			r.ptr, C.uint64_t(session), &entries[0], batch, &count)
+		if rc < 0 {
+			return nil, fmt.Errorf("lr_router_babel_take_generated_seqno_requests: %s (rc=%d)",
+				LastError(), int(rc))
+		}
+		n := int(count)
+		for i := 0; i < n && i < batch; i++ {
+			var f BabelUnicastSeqnoRequest
 			e := &entries[i]
 			f.TargetIsIPv6 = e.target.is_ipv6 != 0
 			for j := 0; j < 16; j++ {

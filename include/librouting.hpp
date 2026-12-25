@@ -14630,9 +14630,15 @@ inline std::int32_t babel_take_ack_requests(RouterHandle const& h, std::uint64_t
     return rc;
 }
 
-inline std::int32_t babel_take_seqno_forwards(RouterHandle const& h, std::uint64_t session, struct lr_babel_seqno_forward_t* out, std::uintptr_t cap, std::uintptr_t* out_count) {
+inline std::int32_t babel_take_seqno_forwards(RouterHandle const& h, std::uint64_t session, struct lr_babel_unicast_seqno_request_t* out, std::uintptr_t cap, std::uintptr_t* out_count) {
     std::int32_t rc = lr_router_babel_take_seqno_forwards(h.get(), session, out, cap, out_count);
     if (rc < 0) throw Error(std::string("lr_router_babel_take_seqno_forwards failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
+    return rc;
+}
+
+inline std::int32_t babel_take_generated_seqno_requests(RouterHandle const& h, std::uint64_t session, struct lr_babel_unicast_seqno_request_t* out, std::uintptr_t cap, std::uintptr_t* out_count) {
+    std::int32_t rc = lr_router_babel_take_generated_seqno_requests(h.get(), session, out, cap, out_count);
+    if (rc < 0) throw Error(std::string("lr_router_babel_take_generated_seqno_requests failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
     return rc;
 }
 

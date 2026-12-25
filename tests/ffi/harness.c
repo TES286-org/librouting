@@ -960,6 +960,102 @@ int main(void) {
                                                    2, &count);
             check(rc == -2, "take_ack_requests rejects a NULL router");
         }
+
+        /* RFC 8966 §3.8.2.2: an infeasible update generates a unicast
+         * Seqno Request through the neighbour that delivered the
+         * claim. Teach fd00::99/64 (router-id 172.23.10.97) at seqno
+         * 100 metric 0, re-announce the same claim at metric 200 —
+         * infeasible against the fd (100, 0), and the sender is the
+         * incumbent: one generated request for seqno 101, hop 127. */
+        {
+            uint64_t gh = 0;
+            rc = lr_router_add_babel_session(r, ll6, 1, &gh);
+            check(rc == 0, "add_babel_session for generated requests");
+            const unsigned char peer[16] = {0xfe, 0x80, 0, 0, 0, 0, 0, 0,
+                                           0,    0,    0, 0, 0, 0, 0, 0x0b};
+            rc = lr_router_babel_note_peer(r, gh, 1, peer);
+            check(rc == 0, "note_peer for generated requests");
+
+            /* Hello + wildcard IHU + Router-Id + Update(ae 2, plen 64,
+             * seqno S, metric M, prefix fd00::99). */
+            for (int round = 0; round < 2; round++) {
+                unsigned char frame[4 + 8 + 8 + 12 + 20];
+                size_t n = 0;
+                size_t body_start = 4;
+                frame[n++] = 0x2A;
+                frame[n++] = 0x02;
+                frame[n++] = 0; /* body length patched below */
+                frame[n++] = 0;
+                /* Hello: type 4, len 6, Flags(2)=0, Seqno(2)=1,
+                 * Interval(2)=100. */
+                frame[n++] = 4; frame[n++] = 6;
+                frame[n++] = 0; frame[n++] = 0;
+                frame[n++] = 0; frame[n++] = 1;
+                frame[n++] = 0; frame[n++] = 100;
+                /* IHU: type 5, len 6, AE(1)=0 (wildcard — no address),
+                 * Reserved(1), Rxcost(2)=96, Interval(2)=300. */
+                frame[n++] = 5; frame[n++] = 6;
+                frame[n++] = 0; frame[n++] = 0;
+                frame[n++] = 0; frame[n++] = 96;
+                frame[n++] = 1; frame[n++] = 44;
+                /* Router-Id: type 6, len 10, Reserved(2)=0, Id(8). */
+                frame[n++] = 6; frame[n++] = 10;
+                frame[n++] = 0; frame[n++] = 0;
+                frame[n++] = 0; frame[n++] = 0; frame[n++] = 0; frame[n++] = 0;
+                frame[n++] = 0xac; frame[n++] = 0x17;
+                frame[n++] = 0x0a; frame[n++] = 0x61;
+                /* Update: type 8, len 10 + 8 (plen/8) octets.
+                 * AE(1)=2, Flags(1)=0, Plen(1)=64, Omitted(1)=0,
+                 * Interval(2)=300, Seqno(2)=100, Metric(2)=M. */
+                frame[n++] = 8;
+                frame[n++] = 10 + 8;
+                frame[n++] = 2;  /* AE */
+                frame[n++] = 0;  /* Flags */
+                frame[n++] = 64; /* Plen */
+                frame[n++] = 0;  /* Omitted */
+                frame[n++] = 1; frame[n++] = 44; /* Interval 300 cs */
+                frame[n++] = 0; frame[n++] = 100; /* Seqno */
+                if (round == 0) {
+                    frame[n++] = 0; frame[n++] = 0; /* Metric 0 */
+                } else {
+                    frame[n++] = 0; frame[n++] = 200; /* Metric 200 */
+                }
+                frame[n++] = 0xfd; frame[n++] = 0x00;
+                frame[n++] = 0; frame[n++] = 0;
+                frame[n++] = 0; frame[n++] = 0;
+                frame[n++] = 0; frame[n++] = 0x99;
+                size_t body_len = n - body_start;
+                frame[2] = (unsigned char)(body_len >> 8);
+                frame[3] = (unsigned char)(body_len & 0xFF);
+                rc = lr_router_feed_input(r, gh, frame, n);
+                check(rc == 0, "feed_input babel teach/infeasible frame");
+            }
+
+            lr_babel_unicast_seqno_request_t out[4];
+            size_t count = 0;
+            rc = lr_router_babel_take_generated_seqno_requests(
+                r, gh, out, 4, &count);
+            check(rc == 0, "take_generated_seqno_requests");
+            check(count == 1, "one request was generated");
+            check(out[0].seqno == 101, "the request asks for fd.seqno + 1");
+            check(out[0].hop_count == 127, "a multihop request");
+            check(out[0].ae == 2 && out[0].prefix_len == 64,
+                  "the request names the claim's destination");
+            check(out[0].prefix[0] == 0xfd && out[0].prefix[7] == 0x99,
+                  "the prefix octets ride the struct");
+            check(out[0].router_id[4] == 0xac && out[0].router_id[7] == 0x61,
+                  "the request names the origin");
+            check(out[0].target.is_ipv6 == 1 &&
+                  out[0].target.octets[15] == 0x0b,
+                  "the target is the neighbour that delivered the claim");
+
+            rc = lr_router_babel_take_generated_seqno_requests(
+                r, gh, out, 4, &count);
+            check(rc == 0 && count == 0, "the drain empties the queue");
+            rc = lr_router_babel_take_generated_seqno_requests(
+                NULL, gh, out, 4, &count);
+            check(rc == -2, "take_generated_seqno_requests rejects NULL router");
+        }
     }
     {
         /* OSPF runtime: DR/BDR election reporting + Router-LSA flags
