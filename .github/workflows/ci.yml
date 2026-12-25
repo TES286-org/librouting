@@ -1565,6 +1565,24 @@ jobs:
         # UPDATE. Two lr speakers, rootless user namespace.
         timeout-minutes: 10
         run: ./tests/interop/babel_reinstall_churn.sh
+      - name: Babel AckReq answer e2e (RFC 8966 §3.3 / §4.6.3)
+        # An Acknowledgment Request must be answered with an unicast
+        # Acknowledgment TLV echoing the opaque value before the
+        # requested interval elapses — the TLV dispatch previously
+        # had no arm for the AckReq, so no answer was ever sent.
+        # One lr speaker + a crafted neighbour, rootless user
+        # namespace.
+        timeout-minutes: 10
+        run: ./tests/interop/babel_ack_answer.sh
+      - name: Babel seqno-request forward e2e (RFC 8966 §3.8.1.2)
+        # A Seqno Request naming a foreign router-id that nothing
+        # local can satisfy must be forwarded unicast to the next hop
+        # of a route the daemon holds, with the hop count decremented
+        # — the recovery path a restarted peer needs. One lr speaker
+        # with a crafted upstream and a crafted requester, rootless
+        # user namespace.
+        timeout-minutes: 10
+        run: ./tests/interop/babel_seqno_forward.sh
       - name: OSPF x BIRD interop (real DBD/LSR exchange, RFC 2328 7.2)
         timeout-minutes: 10
         run: ./tests/interop/ospf_bird.sh

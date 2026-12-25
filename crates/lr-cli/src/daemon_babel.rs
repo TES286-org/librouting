@@ -1111,9 +1111,13 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
         // peer that remembers a higher seqno than our boot seed sends a
         // Seqno Request naming our router-id. Both are answered by an
         // immediate announcement instead of waiting out the periodic
-        // tick; the seqno request additionally lifts the announcement
-        // seqno to (at least) the requested value so the peer's
-        // feasibility check accepts our routes again.
+        // tick. The seqno request advances the announcement seqno by
+        // exactly one per request: RFC 8966 §3.8.1.2 — "A node MUST NOT
+        // increase its sequence number by more than 1 in reaction to a
+        // single seqno request" (babeld's `update_myseqno`, BIRD's
+        // `update_seqno_inc`). A peer far ahead keeps re-requesting;
+        // each round advances us by one until its feasibility check
+        // accepts the claim again.
         for iface in &mut ifaces {
             if !iface.link_up {
                 continue;
@@ -1125,14 +1129,9 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
                     r.babel_take_own_seqno_request(iface.session),
                 )
             };
-            if let Some(wanted) = seqno_req {
+            if seqno_req.is_some() {
                 let cur = iface.seqno;
-                let delta = (wanted as i16).wrapping_sub(cur as i16);
-                iface.seqno = if delta > 0 {
-                    wanted
-                } else {
-                    cur.wrapping_add(1)
-                };
+                iface.seqno = cur.wrapping_add(1);
                 iface.last_sig = String::new(); // the announcement changes
                 iface.last_announce_ms = 0;
                 log_info!(
@@ -1149,6 +1148,67 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
                     "route request on {} — announcing now",
                     iface.name
                 );
+            }
+        }
+
+        // ---- answer Acknowledgment Requests, forward Seqno Requests
+        // (RFC 8966 §3.3 / §3.8.1.2) ----
+        // Each AckReq is answered with an unicast Acknowledgment TLV
+        // echoing its opaque value (§4.6.3: "The receiver MUST send an
+        // Acknowledgment TLV before this time has elapsed" — BIRD's
+        // babel_send_ack); one datagram per peer. A Seqno Request the
+        // router decided to forward goes out unicast to the target
+        // neighbour with its hop count already decremented (§4.6.11:
+        // "MUST NOT be forwarded to a multicast address").
+        for iface in &mut ifaces {
+            if !iface.link_up {
+                continue;
+            }
+            let (acks, forwards) = {
+                let mut r = router.write().unwrap();
+                (
+                    r.babel_take_ack_requests(iface.session),
+                    r.babel_take_seqno_forwards(iface.session),
+                )
+            };
+            let mut ack_frames: std::collections::BTreeMap<
+                lr_core::addr::IpAddr,
+                lr_babel::BabelFrame,
+            > = std::collections::BTreeMap::new();
+            for (peer, opaque) in &acks {
+                ack_frames
+                    .entry(*peer)
+                    .or_default()
+                    .body
+                    .push(lr_babel::tlv::Tlv::new(
+                        lr_babel::tlv::TlvType::Ack,
+                        lr_babel::message::Ack { opaque: *opaque }.encode().to_vec(),
+                    ));
+            }
+            for (peer, frame) in ack_frames {
+                if !send_babel_unicast_frame(iface, peer, &frame) {
+                    log_debug!(
+                        Component::Babel,
+                        "ack to {} on {} could not be sent",
+                        peer,
+                        iface.name
+                    );
+                }
+            }
+            for (target, request) in forwards {
+                let mut frame = lr_babel::BabelFrame::empty();
+                frame.body.push(lr_babel::tlv::Tlv::new(
+                    lr_babel::tlv::TlvType::SeqnoRequest,
+                    request.encode(),
+                ));
+                if !send_babel_unicast_frame(iface, target, &frame) {
+                    log_debug!(
+                        Component::Babel,
+                        "seqno request forward to {} on {} could not be sent",
+                        target,
+                        iface.name
+                    );
+                }
             }
         }
 
@@ -3474,4 +3534,58 @@ fn build_challenge_packet(
         destination_port: port,
     };
     iface.authenticate_packet(&raw, ph).ok()
+}
+
+/// Send one Babel frame unicast to `peer` on the interface's
+/// matching-family transport (RFC 8966 §4.6.4: acknowledgments go to a
+/// unicast destination; §3.8.1.2: a forwarded Seqno Request is unicast
+/// to the selected neighbour). MAC-signed with the interface's keys
+/// when authentication is on, like every other datagram the daemon
+/// sends. Returns `false` when no transport carries the peer's family
+/// or the send failed.
+fn send_babel_unicast_frame(
+    iface: &mut BabelIface,
+    peer: lr_core::addr::IpAddr,
+    frame: &lr_babel::BabelFrame,
+) -> bool {
+    let peer = match peer {
+        lr_core::addr::IpAddr::V4(o) => std::net::IpAddr::V4(std::net::Ipv4Addr::from(o)),
+        lr_core::addr::IpAddr::V6(o) => std::net::IpAddr::V6(std::net::Ipv6Addr::from(o)),
+    };
+    let raw = match lr_babel::BabelCodec::new().encode_vec(frame) {
+        Ok(raw) => raw,
+        Err(_) => return false,
+    };
+    for ti in 0..iface.transports.len() {
+        let transport = &mut iface.transports[ti];
+        if transport.local.is_ipv4() != peer.is_ipv4() {
+            continue; // the other family's socket cannot reach `peer`
+        }
+        let payload = match &mut iface.auth {
+            Some(auth) => {
+                let ph = lr_babel::BabelPseudoHeader {
+                    source: lr_ip(transport.local),
+                    source_port: iface.port,
+                    destination: lr_ip(peer),
+                    destination_port: iface.port,
+                };
+                match auth.authenticate_packet(&raw, ph) {
+                    Ok(signed) => signed,
+                    Err(_) => return false,
+                }
+            }
+            None => raw.clone(),
+        };
+        let dst = match peer {
+            std::net::IpAddr::V6(v6) => std::net::SocketAddr::V6(std::net::SocketAddrV6::new(
+                v6,
+                iface.port,
+                0,
+                transport.scope_id,
+            )),
+            std::net::IpAddr::V4(v4) => std::net::SocketAddr::from((v4, iface.port)),
+        };
+        return transport.uc.send_to(&payload, dst).is_ok();
+    }
+    false
 }

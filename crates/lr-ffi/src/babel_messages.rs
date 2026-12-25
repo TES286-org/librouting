@@ -513,6 +513,8 @@ pub extern "C" fn lr_babel_route_request_new_wildcard() -> lr_babel_route_reques
                 ae: 0,
                 prefix_len: 0,
                 prefix: Vec::new(),
+                src_prefix_len: 0,
+                src_prefix: Vec::new(),
             })) as lr_babel_route_request_t
         },
         std::ptr::null_mut(),
@@ -601,6 +603,8 @@ pub unsafe extern "C" fn lr_babel_seqno_request_new(
                 seqno,
                 hop_count,
                 router_id: rid_bytes,
+                src_prefix_len: 0,
+                src_prefix: Vec::new(),
             };
             Box::into_raw(Box::new(req)) as lr_babel_seqno_request_t
         },
