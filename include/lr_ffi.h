@@ -2586,7 +2586,7 @@ typedef struct OpaqueBabelRouterId {
 typedef struct OpaqueBabelRouterId *lr_babel_router_id_t;
 
 /**
- * Opaque `AckReq` handle (RFC 8966 §4.6.10).
+ * Opaque `AckReq` handle (RFC 8966 §4.6.3).
  */
 typedef struct OpaqueBabelAckReq {
   uint8_t _private[0];
@@ -2595,7 +2595,7 @@ typedef struct OpaqueBabelAckReq {
 typedef struct OpaqueBabelAckReq *lr_babel_ack_req_t;
 
 /**
- * Opaque `RouteRequest` handle (RFC 8966 §4.6.8).
+ * Opaque `RouteRequest` handle (RFC 8966 §4.6.10).
  */
 typedef struct OpaqueBabelRouteRequest {
   uint8_t _private[0];
@@ -2604,7 +2604,7 @@ typedef struct OpaqueBabelRouteRequest {
 typedef struct OpaqueBabelRouteRequest *lr_babel_route_request_t;
 
 /**
- * Opaque `SeqnoRequest` handle (RFC 8966 §4.6.9).
+ * Opaque `SeqnoRequest` handle (RFC 8966 §4.6.11).
  */
 typedef struct OpaqueBabelSeqnoRequest {
   uint8_t _private[0];
@@ -4875,6 +4875,55 @@ typedef struct lr_ospf_area_type_t {
 } lr_ospf_area_type_t;
 
 /**
+ * One Seqno Request the router decided to forward (RFC 8966 §3.8.1.2):
+ * the unicast target neighbour plus the request itself, with the hop
+ * count already decremented. Repr-C mirror of
+ * `lr_babel::message::SeqnoRequest` plus its target; the embedder
+ * frames and sends it unicast on the target's transport.
+ */
+typedef struct lr_babel_seqno_forward_t {
+  /**
+   * The neighbour to send the request to.
+   */
+  struct lr_ip_addr_t target;
+  /**
+   * The destination's address encoding (RFC 8966 §4.1.4): 1 = IPv4,
+   * 2 = IPv6, 3 = link-local IPv6, 4 = IPv4-via-IPv6.
+   */
+  uint8_t ae;
+  /**
+   * The destination prefix length in bits.
+   */
+  uint8_t prefix_len;
+  /**
+   * The sequence number being requested.
+   */
+  uint16_t seqno;
+  /**
+   * The remaining hops, already decremented by the router.
+   */
+  uint8_t hop_count;
+  /**
+   * The RFC 9079 source prefix length in bits (0 = not
+   * source-specific).
+   */
+  uint8_t src_prefix_len;
+  /**
+   * The router-id being requested.
+   */
+  uint8_t router_id[8];
+  /**
+   * The destination prefix octets, zero-padded to 16 (`ceil(Plen/8)`
+   * leading octets are meaningful).
+   */
+  uint8_t prefix[16];
+  /**
+   * The RFC 9079 source prefix octets, zero-padded to 16.
+   */
+  uint8_t src_prefix[16];
+} lr_babel_seqno_forward_t;
+
+/**
  * Opaque `RtrClient` handle.
  */
 typedef struct OpaqueRtrClient {
@@ -5671,7 +5720,7 @@ int32_t lr_babel_router_id_bytes(lr_babel_router_id_t r, uint8_t *out);
 void lr_babel_router_id_free(lr_babel_router_id_t r);
 
 /**
- * Construct an `AckReq` (RFC 8966 §4.6.10).
+ * Construct an `AckReq` (RFC 8966 §4.6.3).
  */
 lr_babel_ack_req_t lr_babel_ack_req_new(uint16_t nonce, uint16_t interval_cs);
 
@@ -5701,7 +5750,7 @@ uint16_t lr_babel_ack_req_interval_cs(lr_babel_ack_req_t a);
 void lr_babel_ack_req_free(lr_babel_ack_req_t a);
 
 /**
- * Construct a wildcard `RouteRequest` (RFC 8966 §4.6.8 — AE=0
+ * Construct a wildcard `RouteRequest` (RFC 8966 §4.6.10 — AE=0
  * requests the whole routing table).
  */
 lr_babel_route_request_t lr_babel_route_request_new_wildcard(void);
@@ -5716,7 +5765,7 @@ lr_babel_route_request_t lr_babel_route_request_new_wildcard(void);
 void lr_babel_route_request_free(lr_babel_route_request_t r);
 
 /**
- * Construct a `SeqnoRequest` (RFC 8966 §4.6.9).
+ * Construct a `SeqnoRequest` (RFC 8966 §4.6.11).
  *
  * # Safety
  * `router_id` must point to 8 readable bytes.
@@ -21099,7 +21148,9 @@ int32_t lr_router_babel_take_route_request(lr_router_t r, uint64_t session);
  * asked us to re-announce with (at least) the seqno the caller's
  * `*out_seqno` is set to — the restart-recovery path when a peer
  * remembers a higher seqno than our fresh boot value. The transport
- * bumps its announcement seqno to at least `seqno` and re-announces.
+ * bumps its announcement seqno by exactly one (§3.8.1.2: a node
+ * MUST NOT increase its sequence number by more than 1 in reaction
+ * to a single seqno request) and re-announces.
  * Returns 0 when no request is pending, 1 when one was consumed,
  * negative on error.
  *
@@ -21110,6 +21161,51 @@ int32_t lr_router_babel_take_route_request(lr_router_t r, uint64_t session);
 int32_t lr_router_babel_take_own_seqno_request(lr_router_t r,
                                                uint64_t session,
                                                uint16_t *out_seqno);
+
+/**
+ * Take the pending Acknowledgment Requests received on session
+ * `session` (RFC 8966 §3.3: "every Babel speaker MUST be able to
+ * reply to such a request"), at most `cap` of them: the pairs taken
+ * are written to `out_peers` / `out_opaques` and their count to
+ * `*out_count`. A short read (`*out_count < cap`) means the queue is
+ * drained; a full read leaves any remainder pending — a caller with
+ * a fixed buffer loops until a read comes back short. Answer each
+ * request with an Acknowledgment TLV echoing the opaque value, sent
+ * unicast to the peer before the requested interval elapses
+ * (§4.6.3/§4.6.4). Returns 0 on success, negative on error.
+ *
+ * # Safety
+ * `r` must be a valid `lr_router_t`. `out_peers` must point to `cap`
+ * writable `lr_ip_addr_t` slots, `out_opaques` to `cap` writable
+ * `uint16_t` slots, and `out_count` to a writable `size_t` — all
+ * non-null when `cap > 0`; `out_count` must always be non-null.
+ */
+int32_t lr_router_babel_take_ack_requests(lr_router_t r,
+                                          uint64_t session,
+                                          struct lr_ip_addr_t *out_peers,
+                                          uint16_t *out_opaques,
+                                          uintptr_t cap,
+                                          uintptr_t *out_count);
+
+/**
+ * Take the pending Seqno Requests the router decided to forward
+ * (RFC 8966 §3.8.1.2), at most `cap` of them: the entries taken are
+ * written to `out` and their count to `*out_count`. The short-read
+ * contract is [`lr_router_babel_take_ack_requests`]'s. Send each
+ * unicast to its `target` on the session's transport — a forwarded
+ * request MUST NOT go to a multicast address (§4.6.11).
+ * Returns 0 on success, negative on error.
+ *
+ * # Safety
+ * `r` must be a valid `lr_router_t`. `out` must point to `cap`
+ * writable `lr_babel_seqno_forward_t` slots when `cap > 0`;
+ * `out_count` must always be non-null.
+ */
+int32_t lr_router_babel_take_seqno_forwards(lr_router_t r,
+                                            uint64_t session,
+                                            struct lr_babel_seqno_forward_t *out,
+                                            uintptr_t cap,
+                                            uintptr_t *out_count);
 
 /**
  * Construct a fresh `RtrClient` (RFC 8210 §8.1 cold start — no

@@ -1559,9 +1559,10 @@ class Router:
         seqno exactly once after a peer asked us to re-announce with
         (at least) that seqno — the restart-recovery path when a
         peer remembers a higher seqno than our fresh boot value. The
-        transport bumps its announcement seqno to at least the
-        returned value and re-announces. ``None`` when no request
-        is pending.
+        transport bumps its announcement seqno by exactly one
+        (§3.8.1.2: a node MUST NOT increase its sequence number by
+        more than 1 in reaction to a single seqno request) and
+        re-announces. ``None`` when no request is pending.
         """
         out = ffi.new("uint16_t*")
         rc = get_lib().lr_router_babel_take_own_seqno_request(
@@ -1575,6 +1576,93 @@ class Router:
         if rc == 1:
             return int(out[0])
         return None
+
+    def babel_take_ack_requests(self, session: int) -> list[tuple[str, int]]:
+        """Take the pending Acknowledgment Requests received on the
+        session (RFC 8966 §3.3: "every Babel speaker MUST be able to
+        reply to such a request"): one ``(peer, opaque)`` pair per
+        AckReq TLV, in arrival order. Answer each with an
+        Acknowledgment TLV echoing the opaque value, sent unicast to
+        the peer before the requested interval elapses (§4.6.3).
+        """
+        import ipaddress
+
+        out: list[tuple[str, int]] = []
+        batch = 64
+        while True:
+            peers = ffi.new(f"lr_ip_addr_t[{batch}]")
+            opaques = ffi.new(f"uint16_t[{batch}]")
+            count = ffi.new("size_t*")
+            rc = get_lib().lr_router_babel_take_ack_requests(
+                self._ptr, int(session), peers, opaques, batch, count
+            )
+            if rc < 0:
+                raise LrError(
+                    f"lr_router_babel_take_ack_requests failed (rc={rc}): "
+                    f"{last_error()}"
+                )
+            n = int(count[0])
+            for i in range(n):
+                octets = bytes(peers[i].octets)
+                if peers[i].is_ipv6:
+                    peer = str(ipaddress.IPv6Address(octets))
+                else:
+                    peer = str(ipaddress.IPv4Address(octets[12:16]))
+                out.append((peer, int(opaques[i])))
+            # A short read means the queue is drained; a full read
+            # leaves the remainder pending for the next iteration.
+            if n < batch:
+                return out
+
+    def babel_take_seqno_forwards(self, session: int) -> list[dict]:
+        """Take the pending Seqno Requests the router decided to
+        forward (RFC 8966 §3.8.1.2). Each entry is a dict with the
+        unicast ``target`` (address string) and the request fields:
+        ``ae``, ``prefix_len``, ``seqno``, ``hop_count`` (already
+        decremented), ``src_prefix_len`` (RFC 9079; 0 = not
+        source-specific), ``router_id`` (8 bytes) and the zero-padded
+        ``prefix`` / ``src_prefix`` octets. Send each unicast to its
+        target on the session's transport — a forwarded request MUST
+        NOT go to a multicast address (§4.6.11).
+        """
+        import ipaddress
+
+        out: list[dict] = []
+        batch = 64
+        while True:
+            entries = ffi.new(f"lr_babel_seqno_forward_t[{batch}]")
+            count = ffi.new("size_t*")
+            rc = get_lib().lr_router_babel_take_seqno_forwards(
+                self._ptr, int(session), entries, batch, count
+            )
+            if rc < 0:
+                raise LrError(
+                    f"lr_router_babel_take_seqno_forwards failed (rc={rc}): "
+                    f"{last_error()}"
+                )
+            n = int(count[0])
+            for i in range(n):
+                e = entries[i]
+                octets = bytes(e.target.octets)
+                if e.target.is_ipv6:
+                    target = str(ipaddress.IPv6Address(octets))
+                else:
+                    target = str(ipaddress.IPv4Address(octets[12:16]))
+                out.append(
+                    {
+                        "target": target,
+                        "ae": int(e.ae),
+                        "prefix_len": int(e.prefix_len),
+                        "seqno": int(e.seqno),
+                        "hop_count": int(e.hop_count),
+                        "src_prefix_len": int(e.src_prefix_len),
+                        "router_id": bytes(e.router_id),
+                        "prefix": bytes(e.prefix),
+                        "src_prefix": bytes(e.src_prefix),
+                    }
+                )
+            if n < batch:
+                return out
 
     def add_roa_entry(
         self,

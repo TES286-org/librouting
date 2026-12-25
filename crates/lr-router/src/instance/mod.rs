@@ -375,27 +375,35 @@ pub trait RouterInstance {
     }
 
     /// Take the pending Acknowledgment Requests received on session `h`
-    /// (RFC 8966 §3.3: "every Babel speaker MUST be able to reply to
-    /// such a request"): one `(peer, opaque)` pair per AckReq TLV, in
-    /// arrival order. The transport answers each with an
-    /// Acknowledgment TLV echoing the opaque value, sent unicast to
-    /// the requesting peer before its interval elapses (§4.6.3).
-    /// Default: empty for implementors without a Babel runtime.
+    /// (RFC 8966 §3.3: "every Babel speaker MUST be able to reply to such
+    /// a request"), at most `cap` of them: one `(peer, opaque)` pair per
+    /// AckReq TLV, in arrival order. A short read (fewer than `cap`
+    /// entries) means the queue is drained; a full read leaves any
+    /// remainder pending for the next call — a caller with a fixed
+    /// buffer loops until the read comes back short. The transport
+    /// answers each with an Acknowledgment TLV echoing the opaque
+    /// value, sent unicast to the requesting peer before its interval
+    /// elapses (§4.6.3). Default: empty for implementors without a
+    /// Babel runtime.
     fn babel_take_ack_requests(
         &mut self,
         _h: SessionHandle,
+        _cap: usize,
     ) -> Vec<(lr_core::addr::IpAddr, u16)> {
         Vec::new()
     }
 
     /// Take the pending Seqno Requests the router decided to forward
-    /// (RFC 8966 §3.8.1.2): `(target neighbour, request with the hop
-    /// count already decremented)` pairs, each to send unicast to the
-    /// target neighbour on session `h`'s transport. Default: empty
-    /// for implementors without a Babel runtime.
+    /// (RFC 8966 §3.8.1.2), at most `cap` of them: `(target neighbour,
+    /// request with the hop count already decremented)` pairs, each to
+    /// send unicast to the target neighbour on session `h`'s
+    /// transport. The short-read contract is
+    /// [`Self::babel_take_ack_requests`]'s. Default: empty for
+    /// implementors without a Babel runtime.
     fn babel_take_seqno_forwards(
         &mut self,
         _h: SessionHandle,
+        _cap: usize,
     ) -> Vec<(lr_core::addr::IpAddr, lr_babel::message::SeqnoRequest)> {
         Vec::new()
     }
@@ -7322,9 +7330,13 @@ impl RouterInstance for DefaultRouter {
     fn babel_take_ack_requests(
         &mut self,
         h: SessionHandle,
+        cap: usize,
     ) -> Vec<(lr_core::addr::IpAddr, u16)> {
         match self.sessions.get_mut(&h.0) {
-            Some(SessionState::Babel { runtime, .. }) => std::mem::take(&mut runtime.ack_requests),
+            Some(SessionState::Babel { runtime, .. }) => {
+                let end = cap.min(runtime.ack_requests.len());
+                runtime.ack_requests.drain(..end).collect()
+            }
             _ => Vec::new(),
         }
     }
@@ -7332,9 +7344,13 @@ impl RouterInstance for DefaultRouter {
     fn babel_take_seqno_forwards(
         &mut self,
         h: SessionHandle,
+        cap: usize,
     ) -> Vec<(lr_core::addr::IpAddr, lr_babel::message::SeqnoRequest)> {
         match self.sessions.get_mut(&h.0) {
-            Some(SessionState::Babel { runtime, .. }) => std::mem::take(&mut runtime.seqno_forwards),
+            Some(SessionState::Babel { runtime, .. }) => {
+                let end = cap.min(runtime.seqno_forwards.len());
+                runtime.seqno_forwards.drain(..end).collect()
+            }
             _ => Vec::new(),
         }
     }

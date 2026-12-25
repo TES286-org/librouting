@@ -1167,8 +1167,8 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
             let (acks, forwards) = {
                 let mut r = router.write().unwrap();
                 (
-                    r.babel_take_ack_requests(iface.session),
-                    r.babel_take_seqno_forwards(iface.session),
+                    r.babel_take_ack_requests(iface.session, usize::MAX),
+                    r.babel_take_seqno_forwards(iface.session, usize::MAX),
                 )
             };
             let mut ack_frames: std::collections::BTreeMap<

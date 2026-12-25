@@ -419,14 +419,14 @@ pub unsafe extern "C" fn lr_babel_router_id_free(r: lr_babel_router_id_t) {
 
 // ---- AckReq / Ack ----
 
-/// Opaque `AckReq` handle (RFC 8966 §4.6.10).
+/// Opaque `AckReq` handle (RFC 8966 §4.6.3).
 #[repr(C)]
 pub struct OpaqueBabelAckReq {
     _private: [u8; 0],
 }
 pub type lr_babel_ack_req_t = *mut OpaqueBabelAckReq;
 
-/// Construct an `AckReq` (RFC 8966 §4.6.10).
+/// Construct an `AckReq` (RFC 8966 §4.6.3).
 #[no_mangle]
 pub extern "C" fn lr_babel_ack_req_new(nonce: u16, interval_cs: u16) -> lr_babel_ack_req_t {
     guarded(
@@ -496,14 +496,14 @@ pub unsafe extern "C" fn lr_babel_ack_req_free(a: lr_babel_ack_req_t) {
 
 // ---- RouteRequest / SeqnoRequest ----
 
-/// Opaque `RouteRequest` handle (RFC 8966 §4.6.8).
+/// Opaque `RouteRequest` handle (RFC 8966 §4.6.10).
 #[repr(C)]
 pub struct OpaqueBabelRouteRequest {
     _private: [u8; 0],
 }
 pub type lr_babel_route_request_t = *mut OpaqueBabelRouteRequest;
 
-/// Construct a wildcard `RouteRequest` (RFC 8966 §4.6.8 — AE=0
+/// Construct a wildcard `RouteRequest` (RFC 8966 §4.6.10 — AE=0
 /// requests the whole routing table).
 #[no_mangle]
 pub extern "C" fn lr_babel_route_request_new_wildcard() -> lr_babel_route_request_t {
@@ -539,14 +539,14 @@ pub unsafe extern "C" fn lr_babel_route_request_free(r: lr_babel_route_request_t
     )
 }
 
-/// Opaque `SeqnoRequest` handle (RFC 8966 §4.6.9).
+/// Opaque `SeqnoRequest` handle (RFC 8966 §4.6.11).
 #[repr(C)]
 pub struct OpaqueBabelSeqnoRequest {
     _private: [u8; 0],
 }
 pub type lr_babel_seqno_request_t = *mut OpaqueBabelSeqnoRequest;
 
-/// Construct a `SeqnoRequest` (RFC 8966 §4.6.9).
+/// Construct a `SeqnoRequest` (RFC 8966 §4.6.11).
 ///
 /// # Safety
 /// `router_id` must point to 8 readable bytes.

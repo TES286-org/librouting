@@ -44,6 +44,7 @@
 use lr_core::addr::IpAddr;
 use lr_router::{RouterInstance, SessionHandle};
 
+use crate::core::lr_ip_addr_t;
 use crate::enum_extras::name_ptr;
 use crate::error::{set_last_error, LR_ERR_PANIC};
 use crate::guarded;
@@ -707,7 +708,9 @@ pub unsafe extern "C" fn lr_router_babel_take_route_request(r: lr_router_t, sess
 /// asked us to re-announce with (at least) the seqno the caller's
 /// `*out_seqno` is set to — the restart-recovery path when a peer
 /// remembers a higher seqno than our fresh boot value. The transport
-/// bumps its announcement seqno to at least `seqno` and re-announces.
+/// bumps its announcement seqno by exactly one (§3.8.1.2: a node
+/// MUST NOT increase its sequence number by more than 1 in reaction
+/// to a single seqno request) and re-announces.
 /// Returns 0 when no request is pending, 1 when one was consumed,
 /// negative on error.
 ///
@@ -737,6 +740,159 @@ pub unsafe extern "C" fn lr_router_babel_take_own_seqno_request(
                 }
                 None => 0,
             }
+        },
+        LR_ERR_PANIC,
+    )
+}
+
+/// One Seqno Request the router decided to forward (RFC 8966 §3.8.1.2):
+/// the unicast target neighbour plus the request itself, with the hop
+/// count already decremented. Repr-C mirror of
+/// `lr_babel::message::SeqnoRequest` plus its target; the embedder
+/// frames and sends it unicast on the target's transport.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct lr_babel_seqno_forward_t {
+    /// The neighbour to send the request to.
+    pub target: lr_ip_addr_t,
+    /// The destination's address encoding (RFC 8966 §4.1.4): 1 = IPv4,
+    /// 2 = IPv6, 3 = link-local IPv6, 4 = IPv4-via-IPv6.
+    pub ae: u8,
+    /// The destination prefix length in bits.
+    pub prefix_len: u8,
+    /// The sequence number being requested.
+    pub seqno: u16,
+    /// The remaining hops, already decremented by the router.
+    pub hop_count: u8,
+    /// The RFC 9079 source prefix length in bits (0 = not
+    /// source-specific).
+    pub src_prefix_len: u8,
+    /// The router-id being requested.
+    pub router_id: [u8; 8],
+    /// The destination prefix octets, zero-padded to 16 (`ceil(Plen/8)`
+    /// leading octets are meaningful).
+    pub prefix: [u8; 16],
+    /// The RFC 9079 source prefix octets, zero-padded to 16.
+    pub src_prefix: [u8; 16],
+}
+
+/// Take the pending Acknowledgment Requests received on session
+/// `session` (RFC 8966 §3.3: "every Babel speaker MUST be able to
+/// reply to such a request"), at most `cap` of them: the pairs taken
+/// are written to `out_peers` / `out_opaques` and their count to
+/// `*out_count`. A short read (`*out_count < cap`) means the queue is
+/// drained; a full read leaves any remainder pending — a caller with
+/// a fixed buffer loops until a read comes back short. Answer each
+/// request with an Acknowledgment TLV echoing the opaque value, sent
+/// unicast to the peer before the requested interval elapses
+/// (§4.6.3/§4.6.4). Returns 0 on success, negative on error.
+///
+/// # Safety
+/// `r` must be a valid `lr_router_t`. `out_peers` must point to `cap`
+/// writable `lr_ip_addr_t` slots, `out_opaques` to `cap` writable
+/// `uint16_t` slots, and `out_count` to a writable `size_t` — all
+/// non-null when `cap > 0`; `out_count` must always be non-null.
+#[no_mangle]
+pub unsafe extern "C" fn lr_router_babel_take_ack_requests(
+    r: lr_router_t,
+    session: u64,
+    out_peers: *mut lr_ip_addr_t,
+    out_opaques: *mut u16,
+    cap: usize,
+    out_count: *mut usize,
+) -> i32 {
+    guarded(
+        || unsafe {
+            if out_count.is_null() {
+                set_last_error("out_count is NULL".to_string());
+                return LR_ERR_NULL;
+            }
+            if cap > 0 && (out_peers.is_null() || out_opaques.is_null()) {
+                set_last_error("output arrays are NULL with cap > 0".to_string());
+                return LR_ERR_NULL;
+            }
+            let mut router = match unsafe { lock_router(r) } {
+                Some(g) => g,
+                None => return LR_ERR_INVALID_HANDLE,
+            };
+            let requests = router.babel_take_ack_requests(SessionHandle(session), cap);
+            let count = requests.len();
+            for (i, (peer, opaque)) in requests.iter().enumerate() {
+                if i < cap {
+                    unsafe {
+                        *out_peers.add(i) = (*peer).into();
+                        *out_opaques.add(i) = *opaque;
+                    }
+                }
+            }
+            unsafe { *out_count = count };
+            0
+        },
+        LR_ERR_PANIC,
+    )
+}
+
+/// Take the pending Seqno Requests the router decided to forward
+/// (RFC 8966 §3.8.1.2), at most `cap` of them: the entries taken are
+/// written to `out` and their count to `*out_count`. The short-read
+/// contract is [`lr_router_babel_take_ack_requests`]'s. Send each
+/// unicast to its `target` on the session's transport — a forwarded
+/// request MUST NOT go to a multicast address (§4.6.11).
+/// Returns 0 on success, negative on error.
+///
+/// # Safety
+/// `r` must be a valid `lr_router_t`. `out` must point to `cap`
+/// writable `lr_babel_seqno_forward_t` slots when `cap > 0`;
+/// `out_count` must always be non-null.
+#[no_mangle]
+pub unsafe extern "C" fn lr_router_babel_take_seqno_forwards(
+    r: lr_router_t,
+    session: u64,
+    out: *mut lr_babel_seqno_forward_t,
+    cap: usize,
+    out_count: *mut usize,
+) -> i32 {
+    guarded(
+        || unsafe {
+            if out_count.is_null() {
+                set_last_error("out_count is NULL".to_string());
+                return LR_ERR_NULL;
+            }
+            if cap > 0 && out.is_null() {
+                set_last_error("out array is NULL with cap > 0".to_string());
+                return LR_ERR_NULL;
+            }
+            let mut router = match unsafe { lock_router(r) } {
+                Some(g) => g,
+                None => return LR_ERR_INVALID_HANDLE,
+            };
+            let forwards = router.babel_take_seqno_forwards(SessionHandle(session), cap);
+            let count = forwards.len();
+            for (i, (target, req)) in forwards.iter().enumerate() {
+                if i < cap {
+                    let mut prefix = [0u8; 16];
+                    let n = req.prefix.len().min(16);
+                    prefix[..n].copy_from_slice(&req.prefix[..n]);
+                    let mut src_prefix = [0u8; 16];
+                    let sn = req.src_prefix.len().min(16);
+                    src_prefix[..sn].copy_from_slice(&req.src_prefix[..sn]);
+                    unsafe {
+                        *out.add(i) = lr_babel_seqno_forward_t {
+                            target: (*target).into(),
+                            ae: req.ae,
+                            prefix_len: req.prefix_len,
+                            seqno: req.seqno,
+                            hop_count: req.hop_count,
+                            src_prefix_len: req.src_prefix_len,
+                            router_id: req.router_id,
+                            prefix,
+                            src_prefix,
+                        };
+                    }
+                }
+            }
+            unsafe { *out_count = count };
+            0
         },
         LR_ERR_PANIC,
     )

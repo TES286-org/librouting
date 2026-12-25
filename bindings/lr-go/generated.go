@@ -5058,6 +5058,24 @@ func (x *MplsLabelStack) ErrorName(v int32) (string, error) {
 	return C.GoString(cp), nil
 }
 
+func (x *MplsLabelStack) Decode3octetCount(data *C.uint8_t, len uintptr, count uintptr, out *C.lr_mpls_label_stack_t) (int32, error) {
+	rc := C.lr_mpls_label_stack_decode_3octet_count(data, C.uintptr_t(len), C.uintptr_t(count), out)
+	if rc < 0 {
+		return 0, fmt.Errorf("lr_mpls_label_stack_decode_3octet_count: %s", LastError())
+	}
+	return int32(rc), nil
+}
+
+func (x *MplsLabelStack) AllReserved() (uint8, error) {
+	res := C.lr_mpls_label_stack_all_reserved(x.ptr)
+	return uint8(res), nil
+}
+
+func (x *MplsLabelStack) Contains(label *MplsLabel) (uint8, error) {
+	res := C.lr_mpls_label_stack_contains(x.ptr, label.ptr)
+	return uint8(res), nil
+}
+
 func (x *MplsLabelStack) FromVec(labels *C.lr_mpls_label_t, count uintptr) (*MplsLabelStack, error) {
 	p := C.lr_mpls_label_stack_from_vec(labels, C.uintptr_t(count))
 	if p == nil {
@@ -5077,24 +5095,6 @@ func (x *MplsLabelStack) IntoVec(out *C.lr_bytes_t) (int32, error) {
 		return 0, fmt.Errorf("lr_mpls_label_stack_into_vec: %s", LastError())
 	}
 	return int32(rc), nil
-}
-
-func (x *MplsLabelStack) Decode3octetCount(data *C.uint8_t, len uintptr, count uintptr, out *C.lr_mpls_label_stack_t) (int32, error) {
-	rc := C.lr_mpls_label_stack_decode_3octet_count(data, C.uintptr_t(len), C.uintptr_t(count), out)
-	if rc < 0 {
-		return 0, fmt.Errorf("lr_mpls_label_stack_decode_3octet_count: %s", LastError())
-	}
-	return int32(rc), nil
-}
-
-func (x *MplsLabelStack) AllReserved() (uint8, error) {
-	res := C.lr_mpls_label_stack_all_reserved(x.ptr)
-	return uint8(res), nil
-}
-
-func (x *MplsLabelStack) Contains(label *MplsLabel) (uint8, error) {
-	res := C.lr_mpls_label_stack_contains(x.ptr, label.ptr)
-	return uint8(res), nil
 }
 
 func (x *MplsLabel) NewValue(value uint32) (*MplsLabel, error) {
@@ -7361,11 +7361,6 @@ func (x *Srv6Srh) ErrCode() (int32, error) {
 	return int32(rc), nil
 }
 
-func (x *TcpAuth) ErrorIsKernelUnsupported(err_code int32) (uint8, error) {
-	res := C.lr_tcp_auth_error_is_kernel_unsupported(C.int32_t(err_code))
-	return uint8(res), nil
-}
-
 func (x *TcpAuth) Kind() (int32, error) {
 	rc := C.lr_tcp_auth_kind(x.ptr)
 	if rc < 0 {
@@ -7409,6 +7404,11 @@ func (x *TcpAuth) NewAo(keys *C.lr_tcp_ao_key_t, keys_count uintptr, algorithm i
 	return wrapped, nil
 }
 
+func (x *TcpAuth) ErrorIsKernelUnsupported(err_code int32) (uint8, error) {
+	res := C.lr_tcp_auth_error_is_kernel_unsupported(C.int32_t(err_code))
+	return uint8(res), nil
+}
+
 func BestPathConfigNew(always_compare_med uint8, missing_med_as_infinity uint8, deterministic_router_id uint8, prefer_externals uint8, count_confed_in_path_len uint8, multipath uint32, multipath_relax uint8, graceful_shutdown_least_preferred uint8, compare_igp_metric uint8, prefer_next_hop_self uint8) (C.lr_best_path_config_t, error) {
 	res := C.lr_best_path_config_new(C.uint8_t(always_compare_med), C.uint8_t(missing_med_as_infinity), C.uint8_t(deterministic_router_id), C.uint8_t(prefer_externals), C.uint8_t(count_confed_in_path_len), C.uint32_t(multipath), C.uint8_t(multipath_relax), C.uint8_t(graceful_shutdown_least_preferred), C.uint8_t(compare_igp_metric), C.uint8_t(prefer_next_hop_self))
 	return res, nil
@@ -7426,6 +7426,14 @@ func BestPathMultipath(routes *C.lr_route_t, count uintptr, cfg C.lr_best_path_c
 	rc := C.lr_best_path_multipath(routes, C.uintptr_t(count), cfg, out)
 	if rc < 0 {
 		return 0, fmt.Errorf("lr_best_path_multipath: %s", LastError())
+	}
+	return int32(rc), nil
+}
+
+func BfdAuthTypeFromAlgorithm(algorithm int32) (int32, error) {
+	rc := C.lr_bfd_auth_type_from_algorithm(C.int32_t(algorithm))
+	if rc < 0 {
+		return 0, fmt.Errorf("lr_bfd_auth_type_from_algorithm: %s", LastError())
 	}
 	return int32(rc), nil
 }
@@ -8202,6 +8210,14 @@ func IpAddrFromBytes(bytes *C.uint8_t, len uintptr) (*C.IpAddr, error) {
 	return res, nil
 }
 
+func IpNetIntoInner(net *C.lr_prefix_t, out *C.lr_prefix_t) (int32, error) {
+	rc := C.lr_ip_net_into_inner(net, out)
+	if rc < 0 {
+		return 0, fmt.Errorf("lr_ip_net_into_inner: %s", LastError())
+	}
+	return int32(rc), nil
+}
+
 func DampingDefaultConfig(out *C.lr_damping_config_t) (int32, error) {
 	rc := C.lr_damping_default_config(out)
 	if rc < 0 {
@@ -8504,89 +8520,6 @@ func MplsLabelStackErrorName(v int32) (string, error) {
 	return C.GoString(cp), nil
 }
 
-func MplsLabelNewValue(value uint32) (*MplsLabel, error) {
-	p := C.lr_mpls_label_new_value(C.uint32_t(value))
-	if p == nil {
-		return nil, fmt.Errorf("lr_mpls_label_new_value: %s", LastError())
-	}
-	wrapped := &MplsLabel{ptr: p}
-	runtime.SetFinalizer(wrapped, (*MplsLabel).destroy)
-	return wrapped, nil
-}
-
-func MplsLabelIsValidValue(value uint32) (uint8, error) {
-	res := C.lr_mpls_label_is_valid_value(C.uint32_t(value))
-	return uint8(res), nil
-}
-
-func MplsLabelStackFromVec(labels *C.lr_mpls_label_t, count uintptr) (*MplsLabelStack, error) {
-	p := C.lr_mpls_label_stack_from_vec(labels, C.uintptr_t(count))
-	if p == nil {
-		return nil, fmt.Errorf("lr_mpls_label_stack_from_vec: %s", LastError())
-	}
-	wrapped := &MplsLabelStack{ptr: p}
-	runtime.SetFinalizer(wrapped, (*MplsLabelStack).destroy)
-	return wrapped, nil
-}
-
-func BfdAuthTypeFromAlgorithm(algorithm int32) (int32, error) {
-	rc := C.lr_bfd_auth_type_from_algorithm(C.int32_t(algorithm))
-	if rc < 0 {
-		return 0, fmt.Errorf("lr_bfd_auth_type_from_algorithm: %s", LastError())
-	}
-	return int32(rc), nil
-}
-
-func SessionConfigBgp(local_as uint32, peer_as uint32, local_bgp_id uint32) (*SessionConfig, error) {
-	p := C.lr_session_config_bgp(C.uint32_t(local_as), C.uint32_t(peer_as), C.uint32_t(local_bgp_id))
-	if p == nil {
-		return nil, fmt.Errorf("lr_session_config_bgp: %s", LastError())
-	}
-	wrapped := &SessionConfig{ptr: p}
-	runtime.SetFinalizer(wrapped, (*SessionConfig).destroy)
-	return wrapped, nil
-}
-
-func SessionConfigOspfv2(router_id uint32, area_id uint32) (*SessionConfig, error) {
-	p := C.lr_session_config_ospfv2(C.uint32_t(router_id), C.uint32_t(area_id))
-	if p == nil {
-		return nil, fmt.Errorf("lr_session_config_ospfv2: %s", LastError())
-	}
-	wrapped := &SessionConfig{ptr: p}
-	runtime.SetFinalizer(wrapped, (*SessionConfig).destroy)
-	return wrapped, nil
-}
-
-func SessionConfigOspfv3(router_id uint32, area_id uint32) (*SessionConfig, error) {
-	p := C.lr_session_config_ospfv3(C.uint32_t(router_id), C.uint32_t(area_id))
-	if p == nil {
-		return nil, fmt.Errorf("lr_session_config_ospfv3: %s", LastError())
-	}
-	wrapped := &SessionConfig{ptr: p}
-	runtime.SetFinalizer(wrapped, (*SessionConfig).destroy)
-	return wrapped, nil
-}
-
-func SessionConfigBabel(addr *C.uint8_t, addr_len uintptr) (*SessionConfig, error) {
-	p := C.lr_session_config_babel(addr, C.uintptr_t(addr_len))
-	if p == nil {
-		return nil, fmt.Errorf("lr_session_config_babel: %s", LastError())
-	}
-	wrapped := &SessionConfig{ptr: p}
-	runtime.SetFinalizer(wrapped, (*SessionConfig).destroy)
-	return wrapped, nil
-}
-
-func GtsmErrorIsKernelUnsupported(err_code int32) (uint8, error) {
-	res := C.lr_gtsm_error_is_kernel_unsupported(C.int32_t(err_code))
-	return uint8(res), nil
-}
-
-func TcpAuthErrorIsKernelUnsupported(err_code int32) (uint8, error) {
-	res := C.lr_tcp_auth_error_is_kernel_unsupported(C.int32_t(err_code))
-	return uint8(res), nil
-}
-
 func PolicyPeepholeOptimize(data *C.uint8_t, len uintptr, out *C.lr_bytes_t) (int32, error) {
 	rc := C.lr_policy_peephole_optimize(data, C.uintptr_t(len), out)
 	if rc < 0 {
@@ -8626,14 +8559,6 @@ func PolicyBinaryOpPrecedence(op int32) (uint8, error) {
 func PolicyRouteFieldIsSettable(kind int32) (uint8, error) {
 	res := C.lr_policy_route_field_is_settable(C.int32_t(kind))
 	return uint8(res), nil
-}
-
-func IpNetIntoInner(net *C.lr_prefix_t, out *C.lr_prefix_t) (int32, error) {
-	rc := C.lr_ip_net_into_inner(net, out)
-	if rc < 0 {
-		return 0, fmt.Errorf("lr_ip_net_into_inner: %s", LastError())
-	}
-	return int32(rc), nil
 }
 
 func LdpIdNew(lsr_id *C.uint8_t, label_space uint16) (C.lr_ldp_id_t, error) {
@@ -8761,6 +8686,31 @@ func MplsLabelStackDecode3octetCount(data *C.uint8_t, len uintptr, count uintptr
 		return 0, fmt.Errorf("lr_mpls_label_stack_decode_3octet_count: %s", LastError())
 	}
 	return int32(rc), nil
+}
+
+func MplsLabelNewValue(value uint32) (*MplsLabel, error) {
+	p := C.lr_mpls_label_new_value(C.uint32_t(value))
+	if p == nil {
+		return nil, fmt.Errorf("lr_mpls_label_new_value: %s", LastError())
+	}
+	wrapped := &MplsLabel{ptr: p}
+	runtime.SetFinalizer(wrapped, (*MplsLabel).destroy)
+	return wrapped, nil
+}
+
+func MplsLabelIsValidValue(value uint32) (uint8, error) {
+	res := C.lr_mpls_label_is_valid_value(C.uint32_t(value))
+	return uint8(res), nil
+}
+
+func MplsLabelStackFromVec(labels *C.lr_mpls_label_t, count uintptr) (*MplsLabelStack, error) {
+	p := C.lr_mpls_label_stack_from_vec(labels, C.uintptr_t(count))
+	if p == nil {
+		return nil, fmt.Errorf("lr_mpls_label_stack_from_vec: %s", LastError())
+	}
+	wrapped := &MplsLabelStack{ptr: p}
+	runtime.SetFinalizer(wrapped, (*MplsLabelStack).destroy)
+	return wrapped, nil
 }
 
 func MplsStackLastErrCode() (int32, error) {
@@ -9391,6 +9341,16 @@ func OsrouteCheckSourceCompatibility(local_is_v6 uint8, local *C.uint8_t, peer_i
 	return int32(rc), nil
 }
 
+func GtsmErrorIsKernelUnsupported(err_code int32) (uint8, error) {
+	res := C.lr_gtsm_error_is_kernel_unsupported(C.int32_t(err_code))
+	return uint8(res), nil
+}
+
+func TcpAuthErrorIsKernelUnsupported(err_code int32) (uint8, error) {
+	res := C.lr_tcp_auth_error_is_kernel_unsupported(C.int32_t(err_code))
+	return uint8(res), nil
+}
+
 func OsrouteIfindexOf(interface_ *C.char) (uint32, error) {
 	res := C.lr_osroute_ifindex_of(interface_)
 	return uint32(res), nil
@@ -9680,6 +9640,46 @@ func RtrErrorCodeFromU16(code uint16) (int32, error) {
 		return 0, fmt.Errorf("lr_rtr_error_code_from_u16: %s", LastError())
 	}
 	return int32(rc), nil
+}
+
+func SessionConfigBgp(local_as uint32, peer_as uint32, local_bgp_id uint32) (*SessionConfig, error) {
+	p := C.lr_session_config_bgp(C.uint32_t(local_as), C.uint32_t(peer_as), C.uint32_t(local_bgp_id))
+	if p == nil {
+		return nil, fmt.Errorf("lr_session_config_bgp: %s", LastError())
+	}
+	wrapped := &SessionConfig{ptr: p}
+	runtime.SetFinalizer(wrapped, (*SessionConfig).destroy)
+	return wrapped, nil
+}
+
+func SessionConfigOspfv2(router_id uint32, area_id uint32) (*SessionConfig, error) {
+	p := C.lr_session_config_ospfv2(C.uint32_t(router_id), C.uint32_t(area_id))
+	if p == nil {
+		return nil, fmt.Errorf("lr_session_config_ospfv2: %s", LastError())
+	}
+	wrapped := &SessionConfig{ptr: p}
+	runtime.SetFinalizer(wrapped, (*SessionConfig).destroy)
+	return wrapped, nil
+}
+
+func SessionConfigOspfv3(router_id uint32, area_id uint32) (*SessionConfig, error) {
+	p := C.lr_session_config_ospfv3(C.uint32_t(router_id), C.uint32_t(area_id))
+	if p == nil {
+		return nil, fmt.Errorf("lr_session_config_ospfv3: %s", LastError())
+	}
+	wrapped := &SessionConfig{ptr: p}
+	runtime.SetFinalizer(wrapped, (*SessionConfig).destroy)
+	return wrapped, nil
+}
+
+func SessionConfigBabel(addr *C.uint8_t, addr_len uintptr) (*SessionConfig, error) {
+	p := C.lr_session_config_babel(addr, C.uintptr_t(addr_len))
+	if p == nil {
+		return nil, fmt.Errorf("lr_session_config_babel: %s", LastError())
+	}
+	wrapped := &SessionConfig{ptr: p}
+	runtime.SetFinalizer(wrapped, (*SessionConfig).destroy)
+	return wrapped, nil
 }
 
 func Srv6BehaviorName(wire uint16, out_name *C.char, name_cap uintptr) (uintptr, error) {

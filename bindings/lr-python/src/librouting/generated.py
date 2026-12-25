@@ -4184,14 +4184,6 @@ class MplsLabelStack:
             raise LrError(last_error())
         return cls(p)
 
-    def into_vec(self, out):
-        """Low-level wrapper for ``lr_mpls_label_stack_into_vec``. See ``include/lr_ffi.h``."""
-        rc = _lib.lr_mpls_label_stack_into_vec(self._ptr, out)
-        self._ptr = ffi.NULL  # the C ABI consumed this handle
-        if rc < 0:
-            raise LrError(last_error())
-        return rc
-
     def encode_4octet(self, out):
         """Low-level wrapper for ``lr_mpls_label_stack_encode_4octet``. See ``include/lr_ffi.h``."""
         rc = _lib.lr_mpls_label_stack_encode_4octet(self._ptr, out)
@@ -4250,6 +4242,14 @@ class MplsLabelStack:
         """Low-level wrapper for ``lr_mpls_label_stack_contains``. See ``include/lr_ffi.h``."""
         return _lib.lr_mpls_label_stack_contains(self._ptr, label)
 
+    def into_vec(self, out):
+        """Low-level wrapper for ``lr_mpls_label_stack_into_vec``. See ``include/lr_ffi.h``."""
+        rc = _lib.lr_mpls_label_stack_into_vec(self._ptr, out)
+        self._ptr = ffi.NULL  # the C ABI consumed this handle
+        if rc < 0:
+            raise LrError(last_error())
+        return rc
+
 
 class MplsLabel:
     """Low-level RAII wrapper around ``lr_mpls_label_t``.
@@ -4300,7 +4300,7 @@ class MplsLabel:
     @classmethod
     def new(cls, value):
         """Construct a new ``lr_mpls_label_t``. Throws ``LrError`` on failure."""
-        p = _lib.lr_mpls_label_try_new(value)
+        p = _lib.lr_mpls_label_new(value)
         if not p:
             raise LrError(last_error())
         return cls(p)
@@ -4308,7 +4308,7 @@ class MplsLabel:
     @classmethod
     def new(cls, value):
         """Construct a new ``lr_mpls_label_t``. Throws ``LrError`` on failure."""
-        p = _lib.lr_mpls_label_new(value)
+        p = _lib.lr_mpls_label_try_new(value)
         if not p:
             raise LrError(last_error())
         return cls(p)
@@ -7468,25 +7468,6 @@ class Srv6Srh:
             raise LrError(last_error())
         return cls(p)
 
-    def current_destination(self, out):
-        """Low-level wrapper for ``lr_srv6_srh_current_destination``. See ``include/lr_ffi.h``."""
-        rc = _lib.lr_srv6_srh_current_destination(self._ptr, out)
-        if rc < 0:
-            raise LrError(last_error())
-        return rc
-
-    def len(self):
-        """Low-level wrapper for ``lr_srv6_srh_len``. See ``include/lr_ffi.h``."""
-        return _lib.lr_srv6_srh_len(self._ptr)
-
-    def is_empty(self):
-        """Low-level wrapper for ``lr_srv6_srh_is_empty``. See ``include/lr_ffi.h``."""
-        return _lib.lr_srv6_srh_is_empty(self._ptr)
-
-    def hdr_ext_len(self):
-        """Low-level wrapper for ``lr_srv6_srh_hdr_ext_len``. See ``include/lr_ffi.h``."""
-        return _lib.lr_srv6_srh_hdr_ext_len(self._ptr)
-
     def set_next_header(self, next_header):
         """Low-level wrapper for ``lr_srv6_srh_set_next_header``. See ``include/lr_ffi.h``."""
         rc = _lib.lr_srv6_srh_set_next_header(self._ptr, next_header)
@@ -7566,6 +7547,25 @@ class Srv6Srh:
         if rc < 0:
             raise LrError(last_error())
         return rc
+
+    def current_destination(self, out):
+        """Low-level wrapper for ``lr_srv6_srh_current_destination``. See ``include/lr_ffi.h``."""
+        rc = _lib.lr_srv6_srh_current_destination(self._ptr, out)
+        if rc < 0:
+            raise LrError(last_error())
+        return rc
+
+    def len(self):
+        """Low-level wrapper for ``lr_srv6_srh_len``. See ``include/lr_ffi.h``."""
+        return _lib.lr_srv6_srh_len(self._ptr)
+
+    def is_empty(self):
+        """Low-level wrapper for ``lr_srv6_srh_is_empty``. See ``include/lr_ffi.h``."""
+        return _lib.lr_srv6_srh_is_empty(self._ptr)
+
+    def hdr_ext_len(self):
+        """Low-level wrapper for ``lr_srv6_srh_hdr_ext_len``. See ``include/lr_ffi.h``."""
+        return _lib.lr_srv6_srh_hdr_ext_len(self._ptr)
 
 
 class TcpAuth:
@@ -7656,6 +7656,13 @@ def best_path_multipath(routes, count, cfg, out):
 def bfd_decode(data, len, out):
     """Low-level wrapper for ``lr_bfd_decode``. See ``include/lr_ffi.h``."""
     rc = _lib.lr_bfd_decode(data, len, out)
+    if rc < 0:
+        raise LrError(last_error())
+    return rc
+
+def bfd_auth_type_from_algorithm(algorithm):
+    """Low-level wrapper for ``lr_bfd_auth_type_from_algorithm``. See ``include/lr_ffi.h``."""
+    rc = _lib.lr_bfd_auth_type_from_algorithm(algorithm)
     if rc < 0:
         raise LrError(last_error())
     return rc
@@ -8084,6 +8091,20 @@ def fletcher32(bytes, len):
     """Low-level wrapper for ``lr_fletcher32``. See ``include/lr_ffi.h``."""
     return _lib.lr_fletcher32(bytes, len)
 
+def ip_net_into_inner(net, out):
+    """Low-level wrapper for ``lr_ip_net_into_inner``. See ``include/lr_ffi.h``."""
+    rc = _lib.lr_ip_net_into_inner(net, out)
+    if rc < 0:
+        raise LrError(last_error())
+    return rc
+
+def instant_checked_sub(instant, other, out):
+    """Low-level wrapper for ``lr_instant_checked_sub``. See ``include/lr_ffi.h``."""
+    rc = _lib.lr_instant_checked_sub(instant, other, out)
+    if rc < 0:
+        raise LrError(last_error())
+    return rc
+
 def bfd_auth_type_from_u8(v):
     """Low-level wrapper for ``lr_bfd_auth_type_from_u8``. See ``include/lr_ffi.h``."""
     return _lib.lr_bfd_auth_type_from_u8(v)
@@ -8191,27 +8212,6 @@ def ldp_advertisement_mode_to_u8(v):
 def ldp_advertisement_mode_name(v):
     """Low-level wrapper for ``lr_ldp_advertisement_mode_name``. See ``include/lr_ffi.h``."""
     return _lib.lr_ldp_advertisement_mode_name(v)
-
-def bfd_auth_type_from_algorithm(algorithm):
-    """Low-level wrapper for ``lr_bfd_auth_type_from_algorithm``. See ``include/lr_ffi.h``."""
-    rc = _lib.lr_bfd_auth_type_from_algorithm(algorithm)
-    if rc < 0:
-        raise LrError(last_error())
-    return rc
-
-def ip_net_into_inner(net, out):
-    """Low-level wrapper for ``lr_ip_net_into_inner``. See ``include/lr_ffi.h``."""
-    rc = _lib.lr_ip_net_into_inner(net, out)
-    if rc < 0:
-        raise LrError(last_error())
-    return rc
-
-def instant_checked_sub(instant, other, out):
-    """Low-level wrapper for ``lr_instant_checked_sub``. See ``include/lr_ffi.h``."""
-    rc = _lib.lr_instant_checked_sub(instant, other, out)
-    if rc < 0:
-        raise LrError(last_error())
-    return rc
 
 def ldp_encode_hello_pdu(sender, message_id, hold_time, target, out):
     """Low-level wrapper for ``lr_ldp_encode_hello_pdu``. See ``include/lr_ffi.h``."""
