@@ -2236,6 +2236,21 @@ impl Ospf3Daemon {
         }
         // Daemon-wide policy swaps.
         if let Some(auth) = plan.auth {
+            // RFC 7166 §4.6: the per-neighbour, per-type replay
+            // records and the sending sequence are runtime state, not
+            // properties of the configured Security Association — a
+            // crypto-to-crypto strategy swap carries them across. The
+            // fresh instance restarts at zero otherwise, and every
+            // peer keeps its replay records across our change, so
+            // the next packets would all read as replays and the
+            // adjacencies would never re-form.
+            if let (OspfV3AuthState::Crypto(previous), OspfV3AuthState::Crypto(fresh)) =
+                (&self.auth, &auth)
+            {
+                if let (Ok(previous), Ok(mut fresh)) = (previous.lock(), fresh.lock()) {
+                    fresh.carry_sequence_state_from(&previous);
+                }
+            }
             self.auth = auth;
         }
         if let Some((enabled, cap)) = plan.gr_helper {

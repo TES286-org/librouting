@@ -54,11 +54,22 @@ fn send(stream: &mut TcpStream, pdu: &RtrPdu) -> std::io::Result<()> {
 }
 
 /// Read exactly one PDU (framing-aware: header first, then body).
+///
+/// The router side of the mock: the length field comes straight off
+/// the network, so the body allocation is bounded the same way
+/// `rtr::decode` bounds it — a PDU shorter than the fixed header or
+/// longer than [`rtr::RTR_PDU_MAX_LEN`] is refused before any
+/// allocation, instead of underflowing `len - 8` or pre-allocating
+/// gigabytes from a hostile header.
 fn recv(stream: &mut TcpStream) -> Option<RtrPdu> {
     let mut header = [0u8; 8];
     stream.read_exact(&mut header).ok()?;
     let len = u32::from_be_bytes([header[4], header[5], header[6], header[7]]) as usize;
-    let mut body = vec![0u8; len - 8];
+    if !(rtr::RTR_HEADER_LEN..=rtr::RTR_PDU_MAX_LEN).contains(&len) {
+        eprintln!("mock-cache: dropping a PDU with an out-of-bounds length {len}");
+        return None;
+    }
+    let mut body = vec![0u8; len - rtr::RTR_HEADER_LEN];
     stream.read_exact(&mut body).ok()?;
     let mut full = header.to_vec();
     full.extend_from_slice(&body);

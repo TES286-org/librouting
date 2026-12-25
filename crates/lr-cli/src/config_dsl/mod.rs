@@ -439,6 +439,89 @@ bgp { hold_time 90s; peer_as 65000; }
     }
 
     #[test]
+    fn glob_include_matches_do_not_count_as_nesting() {
+        // The nesting limit counts include statements, not spliced
+        // frames: a peers-directory glob with twenty matches is ONE
+        // nesting level, so an include inside a match must parse at
+        // real depth two. The pre-fix depth check compared the frame
+        // stack length — twenty spliced frames made every nested
+        // include report "nesting deeper than 16".
+        let dir = std::env::temp_dir().join(format!("lr-dsl-glob-nest-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let peers = dir.join("peers");
+        std::fs::create_dir_all(&peers).unwrap();
+        for i in 0..20 {
+            let body = if i == 5 {
+                // The nested include: real nesting depth 2.
+                "hold_time 35s;\ninclude \"../extra.lr\";\n".to_string()
+            } else {
+                format!("hold_time {}s;\n", 30 + i)
+            };
+            std::fs::write(peers.join(format!("p{i:02}.lr")), body).unwrap();
+        }
+        std::fs::write(dir.join("extra.lr"), "peer_as 65001;\n").unwrap();
+        let main = dir.join("main.lr");
+        std::fs::write(&main, "bgp {\n  include \"peers/*.lr\";\n}\n").unwrap();
+        let text = std::fs::read_to_string(&main).unwrap();
+        let mut cfg = DaemonConfig::default();
+        parse_dsl_text(&text, Some(("main.lr", &main)), &mut cfg)
+            .expect("twenty glob matches plus one nested include is nesting depth two");
+        // The matches parsed in sorted order; p19 is the last one to
+        // set hold_time, and extra.lr set the peer AS on the way.
+        assert_eq!(cfg.hold_time, 49);
+        assert_eq!(cfg.peer_as, 65001);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn include_nesting_limit_still_binds_real_nesting() {
+        // Sixteen stacked include statements parse; the seventeenth
+        // fails closed with the documented limit. The glob fix must
+        // not loosen the limit on genuine nesting.
+        let dir = std::env::temp_dir().join(format!("lr-dsl-depth-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Build the chain f01 -> f02 -> ... -> f17.
+        for i in 1..=17 {
+            let body = if i < 17 {
+                let next = i + 1;
+                format!("include \"f{next:02}.lr\";\n")
+            } else {
+                "hold_time 45s;\n".to_string()
+            };
+            std::fs::write(dir.join(format!("f{i:02}.lr")), body).unwrap();
+        }
+        let main = dir.join("main.lr");
+        std::fs::write(&main, "bgp {\n  include \"f01.lr\";\n}\n").unwrap();
+        let text = std::fs::read_to_string(&main).unwrap();
+        // Sixteen levels: main -> f01 -> ... -> f16 parse fine (f16
+        // carries no further include, so only 16 statements stack).
+        std::fs::write(dir.join("f01.lr"), "include \"f02.lr\";\n").unwrap();
+        for i in 2..=15 {
+            let next = i + 1;
+            std::fs::write(
+                dir.join(format!("f{i:02}.lr")),
+                format!("include \"f{next:02}.lr\";\n"),
+            )
+            .unwrap();
+        }
+        std::fs::write(dir.join("f16.lr"), "hold_time 45s;\n").unwrap();
+        let mut cfg = DaemonConfig::default();
+        parse_dsl_text(&text, Some(("main.lr", &main)), &mut cfg)
+            .expect("sixteen stacked includes are inside the limit");
+        assert_eq!(cfg.hold_time, 45);
+        // Seventeen levels: re-point f16 at f17 and reparse.
+        std::fs::write(dir.join("f16.lr"), "include \"f17.lr\";\n").unwrap();
+        let mut cfg = DaemonConfig::default();
+        let err = parse_dsl_text(&text, Some(("main.lr", &main)), &mut cfg)
+            .expect_err("seventeen stacked includes must fail closed");
+        assert!(
+            err.contains("nesting deeper than 16"),
+            "the diagnostic must name the limit, got: {err}"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn peer_templates_take_their_name_from_the_header() {
         let cfg = parse(
             r#"

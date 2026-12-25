@@ -173,47 +173,53 @@ pub mod tlv_type {
     pub const SRV6_SID_STRUCTURE: u16 = 1252;
 }
 
-/// SRv6 Endpoint Behavior code points (RFC 8986 §10.2 IANA registry
-/// "SRv6 Endpoint Behaviors"). The codec carries the raw 16-bit
-/// value; this enum surfaces the values the projection needs to
-/// distinguish End from End.X / End.T / End.DX* for the BGP-LS
-/// Attribute it attaches to a projected SRv6 SID NLRI.
+/// SRv6 Endpoint Behavior code points (the IANA "SRv6 Endpoint
+/// Behaviors" registry; RFC 8986 §10.2.2 carries the initial
+/// assignments). The codec carries the raw 16-bit value; this enum
+/// surfaces the values the projection needs to distinguish End from
+/// End.X / End.T / End.B6.Insert / End.DX* for the BGP-LS Attribute
+/// it attaches to a projected SRv6 SID NLRI. The variant set must
+/// stay in lockstep with the `lr-srv6` crate's `behavior::Behavior`
+/// enum — the same registry, read for the data-plane semantics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u16)]
 pub enum Srv6EndpointBehavior {
     /// RFC 8986 §4.1 — End: the basic segment endpoint.
     End = 1,
-    /// RFC 8986 §4.2 — End with penultimate segment pop.
+    /// RFC 8986 §4.1 + §4.16 — End with penultimate segment pop.
     EndWithPsp = 2,
-    /// RFC 8986 §4.2 — End with ultimate segment pop.
+    /// RFC 8986 §4.1 + §4.16 — End with ultimate segment pop.
     EndWithUsP = 3,
-    /// RFC 8986 §4.2 — End with PSP and USP.
+    /// RFC 8986 §4.1 + §4.16 — End with PSP and USP.
     EndWithPspAndUsP = 4,
-    /// RFC 8986 §5.1 — End.X: L3 cross-connect to a specific adjacency.
+    /// RFC 8986 §4.2 — End.X: L3 cross-connect to a specific adjacency.
     EndX = 5,
-    /// RFC 8986 §5.2 — End.X with PSP.
+    /// RFC 8986 §4.2 + §4.16 — End.X with PSP.
     EndXWithPsp = 6,
-    /// RFC 8986 §5.2 — End.X with USP.
+    /// RFC 8986 §4.2 + §4.16 — End.X with USP.
     EndXWithUsP = 7,
-    /// RFC 8986 §5.2 — End.X with PSP and USP.
+    /// RFC 8986 §4.2 + §4.16 — End.X with PSP and USP.
     EndXWithPspAndUsP = 8,
-    /// RFC 8986 §6.1 — End.T: lookup in a specific table.
+    /// RFC 8986 §4.3 — End.T: lookup in a specific table.
     EndT = 9,
-    /// RFC 8986 §6.2 — End.T with PSP.
+    /// RFC 8986 §4.3 + §4.16 — End.T with PSP.
     EndTWithPsp = 10,
-    /// RFC 8986 §6.2 — End.T with USP.
+    /// RFC 8986 §4.3 + §4.16 — End.T with USP.
     EndTWithUsP = 11,
-    /// RFC 8986 §6.2 — End.T with PSP and USP.
+    /// RFC 8986 §4.3 + §4.16 — End.T with PSP and USP.
     EndTWithPspAndUsP = 12,
-    /// RFC 8986 §4.3 — End.B: decapsulate and BGP-lookup.
-    EndB = 13,
-    /// RFC 8986 §4.6 — End.DX6: decapsulate and forward to IPv6.
+    /// End.B6.Insert: insert the bound SRv6 policy's SRH. Registered
+    /// by draft-filsfils-spring-srv6-net-pgm-insertion in the IANA
+    /// registry — RFC 8986 itself defines End.B6.Encaps (§4.13) but
+    /// leaves 13 to that registration.
+    EndB6Insert = 13,
+    /// RFC 8986 §4.4 — End.DX6: decapsulate and forward to IPv6.
     EndDx6 = 16,
-    /// RFC 8986 §4.7 — End.DX4: decapsulate and forward to IPv4.
+    /// RFC 8986 §4.5 — End.DX4: decapsulate and forward to IPv4.
     EndDx4 = 17,
-    /// RFC 8986 §4.8 — End.DT6: decapsulate and table-lookup for IPv6.
+    /// RFC 8986 §4.6 — End.DT6: decapsulate and table-lookup for IPv6.
     EndDt6 = 18,
-    /// RFC 8986 §4.9 — End.DT4: decapsulate and table-lookup for IPv4.
+    /// RFC 8986 §4.7 — End.DT4: decapsulate and table-lookup for IPv4.
     EndDt4 = 19,
     /// Unknown SRv6 endpoint behavior — captured as the raw 16-bit
     /// code point so unknown behaviors round-trip byte-for-byte.
@@ -235,7 +241,7 @@ impl Srv6EndpointBehavior {
             10 => Self::EndTWithPsp,
             11 => Self::EndTWithUsP,
             12 => Self::EndTWithPspAndUsP,
-            13 => Self::EndB,
+            13 => Self::EndB6Insert,
             16 => Self::EndDx6,
             17 => Self::EndDx4,
             18 => Self::EndDt6,
@@ -257,7 +263,7 @@ impl Srv6EndpointBehavior {
             Self::EndTWithPsp => 10,
             Self::EndTWithUsP => 11,
             Self::EndTWithPspAndUsP => 12,
-            Self::EndB => 13,
+            Self::EndB6Insert => 13,
             Self::EndDx6 => 16,
             Self::EndDx4 => 17,
             Self::EndDt6 => 18,

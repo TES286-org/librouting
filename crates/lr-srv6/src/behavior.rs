@@ -107,44 +107,50 @@ pub enum Behavior {
     EndTUsp = 11,
     /// End.T with PSP & USP (RFC 8986 §4.3 + §4.16).
     EndTPspUsp = 12,
-    /// End.B6.Insert — SRH insertion (RFC 8986 §4.14). The endpoint
-    /// inserts the specified SRH into the packet.
+    /// End.B6.Insert — SRH insertion. Registered by
+    /// draft-filsfils-spring-srv6-net-pgm-insertion in the IANA
+    /// registry (RFC 8986 defines the sibling End.B6.Encaps, §4.13,
+    /// but leaves 13 to that registration). The endpoint inserts the
+    /// specified SRH into the packet.
     EndB6Insert = 13,
-    /// End.B6.Encaps — SRH encapsulation (RFC 8986 §4.14). The
+    /// End.B6.Encaps — SRH encapsulation (RFC 8986 §4.13). The
     /// endpoint adds an outer IPv6 header with an SRH.
     EndB6Encaps = 14,
     /// End.BM — SR-MPLS insertion (RFC 8986 §4.15).
     EndBM = 15,
     /// End.DX6 — decap and L3 cross-connect to an IPv6 next hop
-    /// (RFC 8986 §4.5).
+    /// (RFC 8986 §4.4).
     EndDX6 = 16,
     /// End.DX4 — decap and L3 cross-connect to an IPv4 next hop
-    /// (RFC 8986 §4.6).
+    /// (RFC 8986 §4.5).
     EndDX4 = 17,
-    /// End.DT6 — decap and L3 table lookup for IPv6 (RFC 8986 §4.7).
+    /// End.DT6 — decap and L3 table lookup for IPv6 (RFC 8986 §4.6).
     EndDT6 = 18,
-    /// End.DT4 — decap and L3 table lookup for IPv4 (RFC 8986 §4.8).
+    /// End.DT4 — decap and L3 table lookup for IPv4 (RFC 8986 §4.7).
     EndDT4 = 19,
     /// End.DT46 — decap and L3 table lookup for both IPv4 and IPv6
-    /// (RFC 8986 §4.9).
+    /// (RFC 8986 §4.8).
     EndDT46 = 20,
-    /// End.DX2 — decap and L2 cross-connect (RFC 8986 §4.10).
+    /// End.DX2 — decap and L2 cross-connect (RFC 8986 §4.9).
     EndDX2 = 21,
     /// End.DX2V — decap and L2 cross-connect to a VLAN (RFC 8986
-    /// §4.11).
+    /// §4.10).
     EndDX2V = 22,
     /// End.DT2U — decap and L2 table lookup for unicast (RFC 8986
-    /// §4.12).
+    /// §4.11).
     EndDT2U = 23,
     /// End.DT2M — decap and L2 table lookup for multicast (RFC 8986
-    /// §4.13).
+    /// §4.12).
     EndDT2M = 24,
     // 25 is Reserved by the IANA registry — deliberately no variant.
-    /// End.B6.Insert.Red — SRH insertion with reduced SRH (RFC 8986
-    /// §4.14 + RFC 8754 §4.3.1).
+    /// End.B6.Insert.Red — SRH insertion with reduced SRH. Registered
+    /// by draft-filsfils-spring-srv6-net-pgm-insertion (the same
+    /// registration as End.B6.Insert); the reduced-SRH Last Entry
+    /// rule is RFC 8754 §4.1.1.
     EndB6InsertRed = 26,
     /// End.B6.Encaps.Red — SRH encapsulation with reduced SRH (RFC
-    /// 8986 §4.14 + RFC 8754 §4.3.1).
+    /// 8986 §4.14; the reduced-SRH Last Entry rule is RFC 8754
+    /// §4.1.1).
     EndB6EncapsRed = 27,
     /// End with USD (Ultimate Segment Decap) (RFC 8986 §4.1 + §4.16).
     EndUsd = 28,

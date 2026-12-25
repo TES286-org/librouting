@@ -122,7 +122,27 @@ fn bench_mrt_replay_install(c: &mut Criterion) {
     // runner, large enough that the install path's per-call overhead
     // is amortised. A real dump carries whatever `LR_BENCH_MRT`
     // points at; the throughput label adapts.
-    let (routes, source) = load_routes(1_000);
+    let (dump_routes, source) = load_routes(1_000);
+    // `LocRib::install` keys a prefix's path set by `path_id`: a
+    // second entry with the same (key, path_id) replaces the stored
+    // route and a byte-identical repeat is a silent no-op. The
+    // replay set is therefore the dump reduced by (key, path_id)
+    // with the last entry winning — the end state a raw replay
+    // reaches, and the only accounting the assertions below can
+    // check against. A real multipath dump carries several entries
+    // per prefix (one per peer), where the pre-fix bench asserted
+    // `rib.len() == routes.len()` — unique prefixes against entry
+    // count — and panicked on the first real RouteViews bview.
+    let mut replay = std::collections::BTreeMap::<(RouteKey, u32), Route>::new();
+    for r in dump_routes {
+        replay.insert((r.key.clone(), r.path_id), r);
+    }
+    let routes: Vec<Route> = replay.into_values().collect();
+    let expected_prefixes: usize = routes
+        .iter()
+        .map(|r| r.key.clone())
+        .collect::<std::collections::BTreeSet<_>>()
+        .len();
     let n = routes.len() as u64;
     let _ = _peer_entry_anchor();
 
@@ -141,7 +161,10 @@ fn bench_mrt_replay_install(c: &mut Criterion) {
                     }
                 }
                 let len = black_box(rib.len());
-                assert_eq!(len, routes.len(), "every install must land in the RIB");
+                assert_eq!(
+                    len, expected_prefixes,
+                    "every distinct prefix the dump carries must land in the RIB"
+                );
                 assert_eq!(installed, routes.len());
             },
         );

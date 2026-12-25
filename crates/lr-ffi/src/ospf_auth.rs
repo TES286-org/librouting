@@ -355,7 +355,12 @@ pub unsafe extern "C" fn lr_ospf_crypto_auth_new(
 }
 
 /// Switch a `CryptoAuth` to HMAC-SHA-1 (RFC 5709 §2.1). Returns 0 on
-/// success, `LR_ERR_NULL` on a NULL handle.
+/// success, `LR_ERR_NULL` on a NULL handle. Only the algorithm
+/// moves: the Key ID, the secret, the cryptographic sequence number
+/// and the per-neighbour replay records stay — RFC 2328 §D.3.2
+/// requires the sequence to be non-decreasing, so a rebuild that
+/// restarted it would make every peer drop the session's next
+/// packets as replays.
 #[no_mangle]
 pub unsafe extern "C" fn lr_ospf_crypto_auth_with_sha1(c: lr_ospf_crypto_auth_t) -> i32 {
     guarded(
@@ -363,9 +368,9 @@ pub unsafe extern "C" fn lr_ospf_crypto_auth_with_sha1(c: lr_ospf_crypto_auth_t)
             let Some(auth) = borrow_crypto_mut(c) else {
                 return LR_ERR_NULL;
             };
-            // Rebuild via with_sha1 to mirror the Rust builder API.
-            let rebuilt = CryptoAuth::new(auth.key_id, auth.key.clone()).with_sha1();
-            *auth = rebuilt;
+            // In place, exactly like the Rust `with_sha1` builder —
+            // a rebuild would reset `crypto_seq` and the replay map.
+            auth.algorithm = CryptoAlgorithm::HmacSha1;
             0
         },
         LR_ERR_PANIC,
@@ -556,7 +561,12 @@ pub unsafe extern "C" fn lr_ospf_v3_auth_new(
 }
 
 /// Switch a `V3Auth` to HMAC-SHA-1 (RFC 5709 §2.1). Returns 0 on
-/// success, `LR_ERR_NULL` on a NULL handle.
+/// success, `LR_ERR_NULL` on a NULL handle. Only the algorithm
+/// moves: the SA ID, the secret, the cryptographic sequence number
+/// and the per-neighbour replay records stay — RFC 7166 §4.6 keys
+/// the replay record by neighbour and packet type, so a rebuild that
+/// restarted the sequence would make every peer drop the session's
+/// next packets as replays.
 #[no_mangle]
 pub unsafe extern "C" fn lr_ospf_v3_auth_with_sha1(v: lr_ospf_v3_auth_t) -> i32 {
     guarded(
@@ -564,11 +574,9 @@ pub unsafe extern "C" fn lr_ospf_v3_auth_with_sha1(v: lr_ospf_v3_auth_t) -> i32 
             let Some(auth) = borrow_v3_mut(v) else {
                 return LR_ERR_NULL;
             };
-            // Rebuild via with_sha1 to mirror the Rust builder API.
-            // The original key is preserved.
-            let key = auth.key.clone();
-            let sa_id = auth.sa_id;
-            *auth = V3Auth::new(sa_id, key).with_sha1();
+            // In place, exactly like the Rust `with_sha1` builder —
+            // a rebuild would reset `crypto_seq` and the replay map.
+            auth.algorithm = CryptoAlgorithm::HmacSha1;
             0
         },
         LR_ERR_PANIC,
@@ -829,12 +837,17 @@ mod tests {
             assert_eq!(lr_ospf_crypto_auth_crypto_seq(c), 0);
             assert_eq!(lr_ospf_crypto_auth_advance_seq(c), 0);
             assert_eq!(lr_ospf_crypto_auth_crypto_seq(c), 1);
-            // Switch to SHA-1.
+            // Switch to SHA-1. RFC 2328 §D.3.2: the sequence number
+            // is non-decreasing, so the algorithm switch must not
+            // reset it (the pre-fix wrapper rebuilt the instance and
+            // restarted the counter — every peer would have dropped
+            // the session's next packets as replays).
             assert_eq!(lr_ospf_crypto_auth_with_sha1(c), 0);
             assert_eq!(
                 lr_ospf_crypto_auth_algorithm(c),
                 LR_OSPF_CRYPTO_ALG_HMAC_SHA1
             );
+            assert_eq!(lr_ospf_crypto_auth_crypto_seq(c), 1);
             // Read the key bytes back.
             let mut out = [0u8; 32];
             let n = lr_ospf_crypto_auth_key(c, out.as_mut_ptr(), 32);
@@ -867,9 +880,16 @@ mod tests {
             // SHA-256 digest = 48.
             assert_eq!(lr_ospf_v3_auth_trailer_len(v), 48);
             // Switch to SHA-1: trailer length drops to 16 + 20 = 36.
+            // RFC 7166 §4.6: the replay records live in the instance,
+            // so the algorithm switch must not rebuild it — pin the
+            // sequence number straight through the handle.
+            unsafe {
+                borrow_v3_mut(v).unwrap().crypto_seq = 7;
+            }
             assert_eq!(lr_ospf_v3_auth_with_sha1(v), 0);
             assert_eq!(lr_ospf_v3_auth_algorithm(v), LR_OSPF_CRYPTO_ALG_HMAC_SHA1);
             assert_eq!(lr_ospf_v3_auth_trailer_len(v), 36);
+            assert_eq!(unsafe { borrow_v3(v).unwrap().crypto_seq }, 7);
             lr_ospf_v3_auth_free(v);
         }
     }

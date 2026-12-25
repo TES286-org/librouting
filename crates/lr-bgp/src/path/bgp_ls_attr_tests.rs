@@ -562,12 +562,14 @@ fn attribute_find_and_iter_ty() {
 
 #[test]
 fn endpoint_behavior_iana_code_points() {
-    // RFC 8986 §10.2 IANA registry: 1=End, 5=End.X, 9=End.T, 13=End.B,
+    // IANA "SRv6 Endpoint Behaviors" registry (RFC 8986 §10.2.2
+    // carries the initial assignments): 1=End, 5=End.X, 9=End.T,
+    // 13=End.B6.Insert (draft-filsfils-spring-srv6-net-pgm-insertion),
     // 16=End.DX6, 17=End.DX4, 18=End.DT6, 19=End.DT4.
     assert_eq!(Srv6EndpointBehavior::End.to_u16(), 1);
     assert_eq!(Srv6EndpointBehavior::EndX.to_u16(), 5);
     assert_eq!(Srv6EndpointBehavior::EndT.to_u16(), 9);
-    assert_eq!(Srv6EndpointBehavior::EndB.to_u16(), 13);
+    assert_eq!(Srv6EndpointBehavior::EndB6Insert.to_u16(), 13);
     assert_eq!(Srv6EndpointBehavior::EndDx6.to_u16(), 16);
     assert_eq!(Srv6EndpointBehavior::EndDx4.to_u16(), 17);
     assert_eq!(Srv6EndpointBehavior::EndDt6.to_u16(), 18);
@@ -575,6 +577,10 @@ fn endpoint_behavior_iana_code_points() {
     assert_eq!(
         Srv6EndpointBehavior::from_u16(5),
         Srv6EndpointBehavior::EndX
+    );
+    assert_eq!(
+        Srv6EndpointBehavior::from_u16(13),
+        Srv6EndpointBehavior::EndB6Insert
     );
     assert_eq!(
         Srv6EndpointBehavior::from_u16(9999),

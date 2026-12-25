@@ -571,6 +571,63 @@ protocol bgp uplink {
 }
 
 #[test]
+fn bird_unnamed_protocol_keeps_its_filter_attachments() {
+    // BIRD accepts an unnamed `protocol bgp { ... }` and gives it a
+    // generated bgpN name (conf/cf-lex.l cf_default_name with BGP's
+    // "bgp%d" template). The conversion used to leave the peer
+    // unnamed, so the deferred `import filter` attachment found no
+    // peer and dropped the filter silently — the peer ran accept-all
+    // where BIRD filtered. The generated name is referenceable the
+    // same way BIRD's is.
+    let dsl = render(translate_bird(
+        r#"
+router id 10.0.0.1;
+filter from_customer {
+    if net ~ [ 10.0.0.0/8{16,24} ] then accept;
+    reject;
+}
+protocol bgp {
+    local as 64512;
+    neighbor 192.0.2.2 as 64513;
+    ipv4 { import filter from_customer; export all; };
+}
+"#,
+    ));
+    let cfg = roundtrip(&dsl);
+    assert_eq!(cfg.peers.len(), 1);
+    assert_eq!(cfg.peers[0].name.as_deref(), Some("bgp1"));
+    assert_eq!(
+        cfg.peers[0].import_filter.as_deref(),
+        Some("from_customer"),
+        "the named filter must attach to the generated peer name"
+    );
+}
+
+#[test]
+fn bird_unnamed_protocol_generated_name_skips_taken_names() {
+    // BIRD's cf_default_name bumps its counter until the generated
+    // name is free; a config that names one peer "bgp1" before an
+    // unnamed stanza gets bgp2 for the unnamed one.
+    let dsl = render(translate_bird(
+        r#"
+router id 10.0.0.1;
+protocol bgp bgp1 {
+    local as 64512;
+    neighbor 192.0.2.2 as 64513;
+}
+protocol bgp {
+    local as 64512;
+    neighbor 192.0.2.3 as 64514;
+}
+"#,
+    ));
+    let cfg = roundtrip(&dsl);
+    assert_eq!(cfg.peers.len(), 2);
+    assert_eq!(cfg.peers[0].name.as_deref(), Some("bgp1"));
+    assert_eq!(cfg.peers[1].name.as_deref(), Some("bgp2"));
+}
+
+#[test]
 fn bird_where_expression_becomes_generated_filter() {
     let dsl = render(translate_bird(
         r#"

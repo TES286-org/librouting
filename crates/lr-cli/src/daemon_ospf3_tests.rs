@@ -986,6 +986,42 @@ fn reload_plan_v3_swaps_the_auth_strategy_in_place() {
 
 /// Daemon-wide identity surfaces (router-id, SRv6 locators, extended
 /// mode, area types, GR role) are reported as requiring a restart.
+/// A crypto-to-crypto trailer swap carries the runtime sequence state
+/// across (RFC 7166 §4.6: the replay records are keyed by neighbour
+/// and packet type, not by the Security Association). The pre-fix
+/// swap replaced the whole instance, restarting the counter at zero —
+/// every peer kept its records and discarded the session's next
+/// packets.
+#[test]
+fn reload_auth_swap_v3_carries_the_sequence_state() {
+    let mut daemon = gr_status_test_daemon_v3(BTreeMap::new(), BTreeMap::new());
+    let mut running = lr_ospf::auth::V3Auth::new(1, b"old-key".to_vec());
+    running.advance_seq();
+    running.advance_seq();
+    daemon.auth = OspfV3AuthState::Crypto(Arc::new(std::sync::Mutex::new(running)));
+    let plan = Ospf3ReloadPlan {
+        ops: Vec::new(),
+        auth: Some(OspfV3AuthState::Crypto(Arc::new(std::sync::Mutex::new(
+            lr_ospf::auth::V3Auth::new(2, b"new-key".to_vec()),
+        )))),
+        gr_helper: None,
+        area_kinds: BTreeMap::new(),
+    };
+    daemon.apply_reload(plan, 0);
+    let OspfV3AuthState::Crypto(active) = &daemon.auth else {
+        panic!("the fresh trailer strategy is installed");
+    };
+    let active = active.lock().unwrap();
+    assert_eq!(
+        active.sa_id, 2,
+        "the SA identity comes from the fresh config"
+    );
+    assert_eq!(
+        active.crypto_seq, 2,
+        "the sending sequence survives the swap (RFC 7166 §4.6)"
+    );
+}
+
 #[test]
 fn reload_plan_v3_reports_restart_required_surfaces() {
     let mut cfg = reload_cfg_v3_two_interfaces();

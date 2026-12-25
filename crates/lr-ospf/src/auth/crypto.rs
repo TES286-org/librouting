@@ -200,6 +200,25 @@ impl CryptoAuth {
         self.crypto_seq = self.crypto_seq.wrapping_add(1);
     }
 
+    /// Carry the runtime sequence state of a superseded instance
+    /// across a rebuild. RFC 2328 §D.3.2 requires the cryptographic
+    /// sequence number to be non-decreasing, and §D.5.3(2) keys each
+    /// neighbour's anti-replay record by its source address —
+    /// neither record is a property of the key, so a configuration
+    /// change that rebuilds the instance (a new algorithm, secret or
+    /// Key ID) must not restart either one: peers keep their replay
+    /// records across the change and would discard the new
+    /// instance's packets as replays. The sending sequence takes the
+    /// larger of the two values; each neighbour's recorded sequence
+    /// keeps the larger of the two.
+    pub fn carry_sequence_state_from(&mut self, previous: &CryptoAuth) {
+        self.crypto_seq = self.crypto_seq.max(previous.crypto_seq);
+        for (src, seq) in &previous.peer_seqs {
+            let recorded = self.peer_seqs.entry(*src).or_insert(0);
+            *recorded = (*recorded).max(*seq);
+        }
+    }
+
     /// The AuType value this auth strategy reports (always 2 = crypto).
     pub fn au_type_value(&self) -> u16 {
         2
@@ -366,6 +385,48 @@ mod tests {
         v[3] = digest_len;
         v[4..8].copy_from_slice(&seq.to_be_bytes());
         u64::from_be_bytes(v)
+    }
+
+    #[test]
+    fn carry_sequence_state_from_keeps_the_sending_sequence_and_records() {
+        // RFC 2328 §D.3.2: the sequence number is non-decreasing
+        // across a rebuild, and §D.5.3(2) keys the anti-replay
+        // record by neighbour source — a rekey must carry both or
+        // every peer discards the new instance's packets as replays.
+        let mut previous = CryptoAuth::new(1, b"old".to_vec());
+        previous.crypto_seq = 5_000;
+        // Record a high received sequence for one neighbour.
+        previous.peer_seqs.insert([10, 0, 0, 1], 4_000);
+        previous.peer_seqs.insert([10, 0, 0, 2], 300);
+        let mut fresh = CryptoAuth::new(2, b"new".to_vec()).with_sha1();
+        fresh.carry_sequence_state_from(&previous);
+        assert_eq!(
+            fresh.crypto_seq, 5_000,
+            "the sending sequence never goes backwards"
+        );
+        assert_eq!(fresh.algorithm, CryptoAlgorithm::HmacSha1);
+        assert_eq!(
+            fresh.key_id, 2,
+            "the key material comes from the fresh instance"
+        );
+        assert_eq!(fresh.peer_seqs.get(&[10, 0, 0, 1]), Some(&4_000));
+        assert_eq!(fresh.peer_seqs.get(&[10, 0, 0, 2]), Some(&300));
+    }
+
+    #[test]
+    fn carry_sequence_state_from_takes_the_larger_of_both_sides() {
+        // The fresh instance may already have advanced (or recorded)
+        // past the previous one — the merge keeps the larger value on
+        // both the sending sequence and each neighbour's record.
+        let mut previous = CryptoAuth::new(1, b"old".to_vec());
+        previous.crypto_seq = 10;
+        previous.peer_seqs.insert([10, 0, 0, 1], 5);
+        let mut fresh = CryptoAuth::new(1, b"new".to_vec());
+        fresh.crypto_seq = 20;
+        fresh.peer_seqs.insert([10, 0, 0, 1], 2);
+        fresh.carry_sequence_state_from(&previous);
+        assert_eq!(fresh.crypto_seq, 20);
+        assert_eq!(fresh.peer_seqs.get(&[10, 0, 0, 1]), Some(&5));
     }
 
     #[test]

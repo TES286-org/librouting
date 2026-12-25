@@ -252,13 +252,17 @@ fn expand_unit(
 // ---------------------------------------------------------------------------
 
 /// One file on the include stack: its source text, tokens, cursor and
-/// the directory relative includes resolve against.
+/// the directory relative includes resolve against. `closes_include`
+/// marks the frame whose pop ends one `include` statement's nesting
+/// level — the first frame that statement pushed (a glob include
+/// pushes one frame per match, all belonging to one level).
 struct Frame {
     src: String,
     toks: Vec<Tok>,
     pos: usize,
     file_id: usize,
     dir: PathBuf,
+    closes_include: bool,
 }
 
 /// A parsed scalar value, still unlowered.
@@ -295,6 +299,11 @@ pub(super) struct Parser<'a> {
     /// Canonical paths of the active include chain, for cycle
     /// detection (top-level file first).
     chain: Vec<PathBuf>,
+    /// Nesting depth of `include` statements currently being parsed —
+    /// one level per include statement, not per spliced file (a glob
+    /// include's N matches all belong to the same level). Compare
+    /// against [`MAX_INCLUDE_DEPTH`] in [`Parser::parse_include`].
+    include_depth: usize,
     /// Dotted section path stack; the back is what `apply_config_key`
     /// sees. Empty means top level (section `""`).
     sections: Vec<String>,
@@ -335,9 +344,11 @@ pub(super) fn parse_dsl_text(
             pos: 0,
             file_id: 0,
             dir,
+            closes_include: false,
         }],
         files: vec![name],
         chain,
+        include_depth: 0,
         sections: Vec::new(),
         parents: Vec::new(),
     };
@@ -399,8 +410,9 @@ impl<'a> Parser<'a> {
         while !self.frames.is_empty() {
             match self.peek() {
                 None => {
-                    self.frames.pop();
+                    let frame = self.frames.pop();
                     self.chain.pop();
+                    self.close_include_level(frame);
                 }
                 Some(Tok {
                     kind: TokKind::RBrace,
@@ -472,10 +484,18 @@ impl<'a> Parser<'a> {
         if !matches!(self.peek().map(|t| &t.kind), Some(TokKind::Semi)) {
             return Err(self.err("expected ';' after include"));
         }
-        self.bump(); // the ';'
-        if self.frames.len() >= MAX_INCLUDE_DEPTH {
+        // Consume the ';'.
+        self.bump();
+        // The nesting limit counts include STATEMENTS, not spliced
+        // frames: a glob include pushes one frame per match, and all
+        // of them belong to the single nesting level of the include
+        // that spliced them. Counting frames made a peers-directory
+        // include with sixteen or more matches report "nesting deeper
+        // than 16" for a real nesting depth of one.
+        if self.include_depth >= MAX_INCLUDE_DEPTH {
             return Err(self.err(format!("include nesting deeper than {MAX_INCLUDE_DEPTH}")));
         }
+        self.include_depth += 1;
         // Glob include (e.g. `include "peers/*.lr";`): the path's
         // basename contains a shell-like pattern that should match
         // multiple files in the parent directory. We enumerate the
@@ -484,9 +504,25 @@ impl<'a> Parser<'a> {
         // the same cycle-check and depth-limit guards as a plain
         // single-file include.
         if Self::path_has_glob(&path) {
-            return self.parse_glob_include(&path);
+            let base = self.frames.len();
+            let r = self.parse_glob_include(&path);
+            // The first frame the glob pushed is the last one popped
+            // (the matches parse in sorted order), so it owns the
+            // level this include statement opened. An error aborts
+            // the whole parse, so the flag only matters on success.
+            if r.is_ok() {
+                if let Some(frame) = self.frames.get_mut(base) {
+                    frame.closes_include = true;
+                }
+            }
+            return r;
         }
-        self.splice_include(&path)
+        self.splice_include(&path)?;
+        self.frames
+            .last_mut()
+            .expect("splice_include pushes a frame")
+            .closes_include = true;
+        Ok(())
     }
 
     /// True when `path` contains a shell-like glob metacharacter that
@@ -602,10 +638,12 @@ impl<'a> Parser<'a> {
     /// glob include. The path is resolved relative to the current
     /// frame's directory (or used as-is when absolute).
     ///
-    /// Depth and cycle checks are NOT done here — the depth check
-    /// lives in `parse_include` (so a glob include does not
-    /// double-count its N matches as N levels of nesting), and the
-    /// cycle check is done via `self.chain` here.
+    /// Depth and cycle checks are NOT done here — the cycle check is
+    /// done via `self.chain` below, and the depth check lives in
+    /// `parse_include` against the include-statement counter (a glob
+    /// include's N matches count as one nesting level, not N). The
+    /// pushed frame is NOT flagged: the caller flags the one frame
+    /// whose pop ends its include statement's level.
     fn splice_include(&mut self, path: &str) -> Result<(), String> {
         let frame = self.frame();
         let resolved = if Path::new(path).is_absolute() {
@@ -631,8 +669,19 @@ impl<'a> Parser<'a> {
             pos: 0,
             file_id,
             dir: resolved.parent().unwrap_or(Path::new(".")).to_path_buf(),
+            closes_include: false,
         });
         Ok(())
+    }
+
+    /// Pop accounting shared by both frame-drain sites: the frame
+    /// flagged `closes_include` is the last one belonging to its
+    /// include statement (a glob's first-pushed match), and its pop
+    /// ends that statement's nesting level.
+    fn close_include_level(&mut self, frame: Option<Frame>) {
+        if frame.is_some_and(|f| f.closes_include) {
+            self.include_depth = self.include_depth.saturating_sub(1);
+        }
     }
 
     /// `name [identity] { … }` — `name` is still under the cursor
@@ -728,8 +777,9 @@ impl<'a> Parser<'a> {
             }
             match self.peek() {
                 None => {
-                    self.frames.pop();
+                    let frame = self.frames.pop();
                     self.chain.pop();
+                    self.close_include_level(frame);
                 }
                 Some(Tok {
                     kind: TokKind::RBrace,

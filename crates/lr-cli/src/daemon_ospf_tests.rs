@@ -1549,6 +1549,46 @@ fn reload_plan_swaps_the_auth_strategy_in_place() {
     assert!(plans[0].ops.is_empty(), "no interface units involved");
 }
 
+/// A crypto-to-crypto auth swap carries the runtime sequence state
+/// across (RFC 2328 §D.3.2: the sequence number is non-decreasing;
+/// §D.5.3(2): each neighbour's replay record outlives our key
+/// change). The pre-fix swap replaced the whole instance, restarting
+/// the counter at zero — every peer kept its replay records and
+/// discarded the session's next packets, so the adjacency never
+/// re-formed.
+#[test]
+fn reload_auth_swap_carries_the_sequence_state() {
+    let mut daemon = gr_status_test_daemon(BTreeMap::new(), BTreeMap::new());
+    // The running strategy: a crypto instance that has advanced.
+    let mut running = lr_ospf::auth::CryptoAuth::new(1, b"old-key".to_vec());
+    running.advance_seq();
+    running.advance_seq();
+    running.advance_seq();
+    daemon.auth = OspfAuthState::Crypto(Arc::new(std::sync::Mutex::new(running)));
+    // The fresh strategy: a new key (a real rekey).
+    let plan = OspfReloadPlan {
+        ops: Vec::new(),
+        auth: Some(OspfAuthState::Crypto(Arc::new(std::sync::Mutex::new(
+            lr_ospf::auth::CryptoAuth::new(2, b"new-key".to_vec()),
+        )))),
+        gr_helper: None,
+        area_kinds: BTreeMap::new(),
+    };
+    daemon.apply_reload(plan, 0);
+    let OspfAuthState::Crypto(active) = &daemon.auth else {
+        panic!("the fresh strategy is installed");
+    };
+    let active = active.lock().unwrap();
+    assert_eq!(
+        active.key_id, 2,
+        "the key material comes from the fresh config"
+    );
+    assert_eq!(
+        active.crypto_seq, 3,
+        "the sending sequence survives the swap (RFC 2328 §D.3.2)"
+    );
+}
+
 /// Daemon-wide identity surfaces (router-id, SR origination, area
 /// types, GR role) are reported as requiring a restart — honestly,
 /// instead of silently ignoring the change.

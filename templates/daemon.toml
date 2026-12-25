@@ -272,41 +272,20 @@ networks = ["203.0.113.0/24"]
 # per-peer. Templates may extend other templates (most specific key
 # wins; cycles and unknown names are startup errors).
 #
-# Available keys: name, remote, address, peer_as, hold_time,
+# Available keys: name, remote, address, peer_as, extends, hold_time,
 # graceful_restart_time, llgr_stale_time, llgr_max_stale_time,
-# local_address, local_address_v6, md5_key, tcp_ao_keys,
-# tcp_ao_algorithm, tcp_ao_maclen, add_path, add_path_max_paths,
-# mp_families, extended_next_hop, gtsm, max_prefixes, max_prefix_action,
-# max_prefix_threshold, bfd, bfd_multihop.
-#
-# Example (commented out):
-#
-# [[peer]]
-# name = "transit-a"
-# remote = "192.0.2.2:179"
-# peer_as = 64513
-# md5_key = "alpha"
-#
-# [peer-template.customer]
-# peer_as = 64514
-# hold_time = 30
-# max_prefixes = 1000
-# max_prefix_action = "teardown"
-# import = "from-customer"
-#
-# [[peer]]
-# name = "customer-b"
-# address = "198.51.100.2"
-# extends = "customer"
-#
-# [[peer]]
-# name = "customer-c"
-# address = "198.51.100.3"
-# extends = "customer"
-# max_prefixes = 500        # per-peer override
-#
-# Note: inbound peers must share one auth configuration (the listener
-# socket is armed once); heterogeneous listener keys are future work.
+# local_address, local_address_v6, next_hop_self, next_hop_self_force,
+# next_hop_preserve, md5_key, tcp_ao_keys, tcp_ao_algorithm,
+# tcp_ao_maclen, add_path, add_path_max_paths, mp_families,
+# default_ipv4_unicast, allow_local_as, soft_reconfig_inbound,
+# extended_next_hop, extended_message, bgp_role, hostname, domain_name,
+# fqdn, bfd, bfd_multihop, bfd_strict_mode, software_version,
+# software_version_encoding, paths_limit, paths_limit_action,
+# paths_limit_cease_subcode, link_local_next_hop, orf, orf_entries,
+# gtsm, max_prefixes, max_prefix_action, max_prefix_threshold,
+# max_prefix_restart_time, route_reflector_client, shutdown,
+# graceful_shutdown, exchange_plane, exchange_plane_policy_role,
+# import, export, import_filter, export_filter.
 
 # ---------------------------------------------------------------------
 # Routing policy (W1.4): named lists + route-maps, attached per peer.

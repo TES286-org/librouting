@@ -822,7 +822,11 @@ fn parse_dst_cmsg(control: &[u8]) -> Option<Ipv6Addr> {
         if level == IPPROTO_IPV6 && ctype == IPV6_PKTINFO {
             // `struct in6_pktinfo`: the 16-byte address first, then the
             // interface index. 16 bytes are enough for the address.
-            let data = &control[off + CMSGHDR_LEN..len];
+            // The data slice is relative to THIS message's start
+            // (`off`), like `CMSG_DATA` in the libc macros — an
+            // absolute end would panic whenever PKTINFO follows
+            // another ancillary message.
+            let data = &control[off + CMSGHDR_LEN..off + len];
             if data.len() >= 16 {
                 let mut addr = [0u8; 16];
                 addr.copy_from_slice(&data[..16]);
@@ -1123,6 +1127,77 @@ impl Drop for OspfV2Transport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dst_cmsg_reads_a_pktinfo_that_follows_another_ancillary_message() {
+        // A recvmsg chain with two ancillary messages: a hop-limit
+        // entry first, then the IPV6_PKTINFO entry the walker is
+        // looking for. The pre-fix slice (`control[off +
+        // CMSGHDR_LEN..len]`, an absolute end) panicked on this
+        // shape whenever the PKTINFO entry was not first in the
+        // chain, because its start (`off + CMSGHDR_LEN`) sat past
+        // the entry's own length. `CMSG_DATA` in the libc macros
+        // slices relative to the message's own start; the walker
+        // must match.
+        let mut control = Vec::new();
+        // Ancillary message 1: IPV6_HOPLIMIT, 20 bytes of content
+        // padded to the 8-byte CMSG_NXTHDR alignment (24 total).
+        control.extend_from_slice(&24usize.to_ne_bytes());
+        control.extend_from_slice(&IPPROTO_IPV6.to_ne_bytes());
+        // IPV6_HOPLIMIT (52 on Linux): the ancillary type a
+        // GTSM-style recv-hoplimit arm would place ahead of the
+        // PKTINFO entry in the chain.
+        control.extend_from_slice(&52i32.to_ne_bytes());
+        control.extend_from_slice(&64i32.to_ne_bytes());
+        control.extend_from_slice(&[0u8; 4]);
+        // Ancillary message 2, at the aligned offset 24: IPV6_PKTINFO
+        // carrying the address 2001:db8::1 (16 bytes) plus the
+        // interface index (4 bytes).
+        control.extend_from_slice(&36usize.to_ne_bytes());
+        control.extend_from_slice(&IPPROTO_IPV6.to_ne_bytes());
+        control.extend_from_slice(&IPV6_PKTINFO.to_ne_bytes());
+        control.extend_from_slice(&[0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+        control.extend_from_slice(&1u32.to_ne_bytes());
+        assert_eq!(
+            parse_dst_cmsg(&control),
+            Some(Ipv6Addr::from([
+                0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1
+            ]))
+        );
+    }
+
+    #[test]
+    fn dst_cmsg_reads_a_first_position_pktinfo_and_stops_on_corruption() {
+        // The single-message shape the socket arms today, pinned so
+        // the relative-slice fix cannot regress it.
+        let mut control = Vec::new();
+        control.extend_from_slice(&36usize.to_ne_bytes());
+        control.extend_from_slice(&IPPROTO_IPV6.to_ne_bytes());
+        control.extend_from_slice(&IPV6_PKTINFO.to_ne_bytes());
+        control.extend_from_slice(&[0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2]);
+        control.extend_from_slice(&1u32.to_ne_bytes());
+        assert_eq!(
+            parse_dst_cmsg(&control),
+            Some(Ipv6Addr::from([
+                0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2
+            ]))
+        );
+        // An entry whose declared length overruns the buffer ends the
+        // walk with None rather than indexing past the end.
+        let mut corrupt = Vec::new();
+        corrupt.extend_from_slice(&64usize.to_ne_bytes());
+        corrupt.extend_from_slice(&IPPROTO_IPV6.to_ne_bytes());
+        corrupt.extend_from_slice(&IPV6_PKTINFO.to_ne_bytes());
+        assert_eq!(parse_dst_cmsg(&corrupt), None);
+        // No PKTINFO at all: the hop-limit-only chain reports None and
+        // the caller's verdict applies.
+        let mut hop_only = Vec::new();
+        hop_only.extend_from_slice(&20usize.to_ne_bytes());
+        hop_only.extend_from_slice(&IPPROTO_IPV6.to_ne_bytes());
+        hop_only.extend_from_slice(&52i32.to_ne_bytes());
+        hop_only.extend_from_slice(&64i32.to_ne_bytes());
+        assert_eq!(parse_dst_cmsg(&hop_only), None);
+    }
 
     #[test]
     fn ifreq_mtu_reads_the_host_endianness_word() {

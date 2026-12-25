@@ -133,6 +133,26 @@ impl V3Auth {
         self.crypto_seq = self.crypto_seq.wrapping_add(1);
     }
 
+    /// Carry the runtime sequence state of a superseded instance
+    /// across a rebuild. RFC 7166 §4.6 drops a packet whose sequence
+    /// number is not greater than the last one accepted from that
+    /// neighbour for that packet type — the record is keyed by
+    /// neighbour and type, not by the Security Association, so a
+    /// configuration change that rebuilds the instance (a new
+    /// algorithm, secret or SA ID) must not restart the sending
+    /// sequence or the per-neighbour records: peers keep their
+    /// records across the change and would discard the new
+    /// instance's packets as replays. The sending sequence takes the
+    /// larger of the two values; each recorded sequence keeps the
+    /// larger of the two.
+    pub fn carry_sequence_state_from(&mut self, previous: &V3Auth) {
+        self.crypto_seq = self.crypto_seq.max(previous.crypto_seq);
+        for (key, seq) in &previous.peer_seqs {
+            let recorded = self.peer_seqs.entry(*key).or_insert(0);
+            *recorded = (*recorded).max(*seq);
+        }
+    }
+
     /// The trailer length this configuration produces: the 16-octet
     /// fixed header plus the digest. The Auth Data Len field carries
     /// exactly this value (RFC 7166 §4.1: "the length of the
@@ -370,6 +390,44 @@ impl fmt::Display for V3Auth {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn carry_sequence_state_from_keeps_the_sending_sequence_and_records() {
+        // RFC 7166 §4.6: the replay record is keyed by neighbour and
+        // packet type, not by the Security Association — a rebuild
+        // (new SA ID, secret or algorithm) must carry the sequence
+        // state or peers discard the new packets as replays.
+        let mut previous = V3Auth::new(1, b"old".to_vec());
+        previous.crypto_seq = 9_000_000_000;
+        previous.peer_seqs.insert(
+            ([0x20, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], 1),
+            800,
+        );
+        previous.peer_seqs.insert(
+            ([0x20, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2], 4),
+            90,
+        );
+        let mut fresh = V3Auth::new(2, b"new".to_vec()).with_sha1();
+        fresh.carry_sequence_state_from(&previous);
+        assert_eq!(fresh.crypto_seq, 9_000_000_000);
+        assert_eq!(fresh.algorithm, CryptoAlgorithm::HmacSha1);
+        assert_eq!(
+            fresh.sa_id, 2,
+            "the SA identity comes from the fresh instance"
+        );
+        assert_eq!(
+            fresh
+                .peer_seqs
+                .get(&([0x20, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], 1)),
+            Some(&800)
+        );
+        assert_eq!(
+            fresh
+                .peer_seqs
+                .get(&([0x20, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2], 4)),
+            Some(&90)
+        );
+    }
     use super::*;
 
     fn make_v3_packet() -> Vec<u8> {
