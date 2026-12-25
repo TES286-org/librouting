@@ -1497,7 +1497,7 @@ fn ack_requests_surface_to_the_transport() {
         ),
     ]);
     r.feed_input(h, &ack_req).unwrap();
-    let acks = r.babel_take_ack_requests(h);
+    let acks = r.babel_take_ack_requests(h, usize::MAX);
     // The peer the datagram came from is the default neighbour address
     // (no note_peer), and both opaque values surface in arrival order.
     let expected_peer = link_local(1);
@@ -1506,7 +1506,7 @@ fn ack_requests_surface_to_the_transport() {
         vec![(expected_peer, 0xbeef), (expected_peer, 7)],
         "each AckReq TLV must surface its opaque value"
     );
-    assert!(r.babel_take_ack_requests(h).is_empty(), "and clear on take");
+    assert!(r.babel_take_ack_requests(h, usize::MAX).is_empty(), "and clear on take");
 }
 
 /// RFC 8966 §3.8.1.2 answer arm: a seqno request a selected route can
@@ -1566,7 +1566,7 @@ fn foreign_seqno_request_answered_from_a_satisfying_route() {
         r.babel_take_route_request(h),
         "a satisfying route must trigger the announcement answer"
     );
-    assert!(r.babel_take_ack_requests(h).is_empty());
+    assert!(r.babel_take_ack_requests(h, usize::MAX).is_empty());
 
     // A different router-id satisfies too — the requester only needs
     // an update that unblocks its feasibility (§3.8.1.2).
@@ -1656,8 +1656,8 @@ fn foreign_seqno_request_forwards_along_a_route_we_hold() {
         !r.babel_take_route_request(h_a),
         "no satisfying route — the announcement is not the answer"
     );
-    assert!(r.babel_take_seqno_forwards(h_a).is_empty());
-    let forwards = r.babel_take_seqno_forwards(h_b);
+    assert!(r.babel_take_seqno_forwards(h_a, usize::MAX).is_empty());
+    let forwards = r.babel_take_seqno_forwards(h_b, usize::MAX);
     assert_eq!(
         forwards.len(),
         1,
@@ -1668,7 +1668,7 @@ fn foreign_seqno_request_forwards_along_a_route_we_hold() {
     assert_eq!(forwards[0].1.seqno, 20, "the request itself is unchanged");
     assert_eq!(forwards[0].1.router_id, origin);
     assert!(
-        r.babel_take_seqno_forwards(h_b).is_empty(),
+        r.babel_take_seqno_forwards(h_b, usize::MAX).is_empty(),
         "and clear on take"
     );
 }
@@ -1722,7 +1722,7 @@ fn foreign_seqno_request_never_forwards_back_to_the_requester() {
     r.feed_input(h, &unsatisfied).unwrap();
     assert!(!r.babel_take_route_request(h), "no satisfying route");
     assert!(
-        r.babel_take_seqno_forwards(h).is_empty(),
+        r.babel_take_seqno_forwards(h, usize::MAX).is_empty(),
         "the only next hop is the requester — give up"
     );
 }
