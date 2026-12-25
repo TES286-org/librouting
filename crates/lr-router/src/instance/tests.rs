@@ -2306,6 +2306,121 @@ fn initial_dump_respects_summary_only() {
     assert!(!rib.iter().any(|r| r.key.prefix == specific));
 }
 
+/// Feed A a well-formed eBGP UPDATE for `prefix` carrying the given
+/// ORIGIN value (0 IGP / 1 EGP / 2 INCOMPLETE, RFC 4271 §4.3) — the
+/// aggregate ORIGIN tests need a contributing route with a chosen
+/// origin, and `originate` always speaks IGP.
+fn feed_specific_with_origin(
+    a: &mut DefaultRouter,
+    a_session: SessionHandle,
+    origin: u8,
+    prefix: Prefix,
+) {
+    use lr_bgp::codec::BgpCodec;
+    use lr_bgp::message::update::{Nlri, Update};
+    use lr_bgp::message::BgpMessage;
+    use lr_bgp::path::{
+        AsPath, AsPathSegment, AsPathType, AttrType, NextHop, PathAttrFlags, PathAttributes,
+    };
+
+    let as_path = AsPath {
+        segments: vec![AsPathSegment {
+            kind: AsPathType::Sequence,
+            ases: vec![Asn(64513)],
+        }],
+    };
+    let mut attrs = PathAttributes::new();
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::Origin,
+        vec![origin],
+    ));
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::AsPath,
+        as_path.encode_4(),
+    ));
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::NextHop,
+        NextHop::from_v4([192, 0, 2, 10]).encode().to_vec(),
+    ));
+    let mut u = Update::new();
+    u.attributes = attrs;
+    u.nlri.push(Nlri::plain(prefix));
+    let codec = BgpCodec::new().with_asn4(true);
+    let bytes = codec.encode_vec(&BgpMessage::Update(u)).unwrap();
+    a.feed_input(a_session, &bytes).unwrap();
+}
+
+/// The ORIGIN value of the route `prefix` holds in the Loc-RIB
+/// (`None` when the prefix is absent or carries no ORIGIN).
+fn aggregate_origin_of(a: &DefaultRouter, prefix: &Prefix) -> Option<u8> {
+    a.rib_snapshot()
+        .into_iter()
+        .find(|r| r.key.prefix == *prefix)
+        .and_then(|r| {
+            let attrs: lr_bgp::path::PathAttributes = r.attributes.clone().into();
+            attrs.origin().map(|o| o.0 as u8)
+        })
+}
+
+/// RFC 4271 §9.2.2.2: the aggregate's ORIGIN follows its
+/// contributing routes — any INCOMPLETE contributor makes the
+/// aggregate INCOMPLETE, otherwise any EGP contributor makes it EGP,
+/// otherwise IGP. The verdict moves as contributors change, without
+/// `as_set` (the lean origin walk) and with it (the contributing
+/// routes are already in hand).
+#[test]
+fn aggregate_origin_follows_the_contributing_routes() {
+    let (mut a, a_session, mut b, b_session) = ebgp_pair();
+    establish(&mut a, a_session, &mut b, b_session);
+    let aggregate = Prefix::new_v4([203, 0, 113, 0], 24);
+
+    // An IGP-only contributor set: the aggregate carries IGP.
+    feed_specific_with_origin(&mut a, a_session, 0, Prefix::new_v4([203, 0, 113, 128], 25));
+    a.add_aggregate(aggregate);
+    assert_eq!(aggregate_origin_of(&a, &aggregate), Some(0));
+
+    // An EGP contributor arrives: the aggregate re-originates with
+    // EGP (§9.2.2.2's second rule).
+    feed_specific_with_origin(&mut a, a_session, 1, Prefix::new_v4([203, 0, 113, 0], 25));
+    assert_eq!(aggregate_origin_of(&a, &aggregate), Some(1));
+
+    // An INCOMPLETE contributor outranks EGP (§9.2.2.2's first
+    // rule).
+    feed_specific_with_origin(&mut a, a_session, 2, Prefix::new_v4([203, 0, 113, 192], 26));
+    assert_eq!(aggregate_origin_of(&a, &aggregate), Some(2));
+}
+
+/// The `as_set` shape reads the same §9.2.2.2 verdict off its
+/// contributing walk, and an ORIGIN flip re-originates the aggregate
+/// even when the contributing-AS set is unchanged (the same peer
+/// contributed before and after).
+#[test]
+fn aggregate_origin_follows_the_contributing_routes_under_as_set() {
+    let (mut a, a_session, mut b, b_session) = ebgp_pair();
+    establish(&mut a, a_session, &mut b, b_session);
+    let aggregate = Prefix::new_v4([203, 0, 113, 0], 24);
+    let specific = Prefix::new_v4([203, 0, 113, 128], 25);
+
+    feed_specific_with_origin(&mut a, a_session, 2, specific);
+    a.add_aggregate_with_options(
+        aggregate,
+        crate::instance::AggregateOptions {
+            summary_only: false,
+            as_set: true,
+        },
+    );
+    assert_eq!(aggregate_origin_of(&a, &aggregate), Some(2));
+
+    // The same specific re-advertised with ORIGIN IGP: the
+    // contributing-AS set is still {64513}, so only the ORIGIN
+    // comparison can catch the change.
+    feed_specific_with_origin(&mut a, a_session, 0, specific);
+    assert_eq!(aggregate_origin_of(&a, &aggregate), Some(0));
+}
+
 /// A redistribution pipe's copy (the BGP aggregate a static blackhole
 /// backs — the copy lives in `redistributed_bgp`, not Loc-RIB's best
 /// set) survives a ROUTE-REFRESH: the refresh withdraws every prior

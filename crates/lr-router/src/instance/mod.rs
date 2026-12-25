@@ -2688,10 +2688,11 @@ impl DefaultRouter {
         //
         // Only an `as_set` aggregate needs the routes themselves —
         // the RFC 4271 §9.2.2.2 d construction input. Every other
-        // aggregate needs presence alone, so it takes the early-exit
-        // probe instead of the walk; the contributing walk is
-        // O(paths under the aggregate), the cost FRR's aggregate
-        // maintenance pays per update as well.
+        // aggregate needs the presence + ORIGIN verdict alone, so it
+        // takes the lean origin walk instead of the attribute-clone
+        // walk; the contributing walk is O(paths under the
+        // aggregate), the cost FRR's aggregate maintenance pays per
+        // update as well.
         let contributing: Vec<(lr_core::addr::Prefix, lr_bgp::path::PathAttributes)> =
             if options.as_set {
                 self.loc_rib
@@ -2702,10 +2703,39 @@ impl DefaultRouter {
             } else {
                 Vec::new()
             };
-        let has_specific = if options.as_set {
-            !contributing.is_empty()
+        // RFC 4271 §9.2.2.2 ORIGIN rule: any contributing route with
+        // ORIGIN INCOMPLETE makes the aggregate INCOMPLETE; otherwise
+        // any EGP contributor makes it EGP; only when every
+        // contributor is IGP does the aggregate carry IGP. FRR's
+        // aggregate maintenance counts the same two flags on every
+        // walk, `as_set` or not. The contributing routes are already
+        // in hand under `as_set`; without it the lean origin walk
+        // supplies both the presence verdict and the two flags.
+        let origin_summary = if options.as_set {
+            let mut s = lr_rib::loc_rib::OriginSummary::default();
+            for (_, attrs) in &contributing {
+                s.count += 1;
+                match attrs.origin().map(|o| o.0) {
+                    Some(lr_bgp::path::OriginKind::Incomplete) => s.incomplete = true,
+                    Some(lr_bgp::path::OriginKind::Egp) => s.egp = true,
+                    _ => {}
+                }
+            }
+            s
         } else {
-            self.loc_rib.has_more_specific(agg, family)
+            self.loc_rib.origin_summary_more_specific(
+                agg,
+                family,
+                lr_core::attr::AttrTag(lr_bgp::path::AttrType::Origin.to_u8()),
+            )
+        };
+        let has_specific = origin_summary.count > 0;
+        let aggregate_origin: u8 = if origin_summary.incomplete {
+            lr_bgp::path::OriginKind::Incomplete as u8
+        } else if origin_summary.egp {
+            lr_bgp::path::OriginKind::Egp as u8
+        } else {
+            lr_bgp::path::OriginKind::Igp as u8
         };
         // RFC 4271 §9.2.2.2: the AGGREGATOR carries "the AS number and
         // BGP Identifier of the last BGP speaker that performed route
@@ -2762,40 +2792,53 @@ impl DefaultRouter {
         } else {
             Vec::new()
         };
-        // Re-originate the aggregate when its AS_SET changed under
-        // `as_set` — the contributing ASes can shift as specifics
-        // come and go, and the wire AS_SET must track the live
-        // Loc-RIB. The re-origination path is `unoriginate` followed
-        // by the standard originate path below, mirroring the
-        // summary-only / withdraw + re-install cycle a config
-        // reload drives.
+        // Re-originate the aggregate when a wire-shape input shifted:
+        // the AS_SET under `as_set` (the contributing ASes move as
+        // specifics come and go) or the §9.2.2.2 ORIGIN (a specific
+        // whose origin flips IGP → INCOMPLETE with an unchanged
+        // contributing-AS set). The re-origination path is
+        // `unoriginate` followed by the standard originate path
+        // below, mirroring the summary-only / withdraw + re-install
+        // cycle a config reload drives.
         let needs_re_originate = already_originated
-            && options.as_set
-            && self
-                .originated
-                .get(&key)
-                .and_then(|r| {
+            && match self.originated.get(&key) {
+                None => true,
+                Some(r) => {
                     let attrs: lr_bgp::path::PathAttributes = r.attributes.clone().into();
-                    attrs.as_path()
-                })
-                .map(|current| {
-                    // Compare the current AS_SET against the freshly
-                    // computed one. The current path either has no
-                    // segments (legacy empty AS_SEQUENCE) or one
-                    // AS_SET segment; in either case we re-originate
-                    // when the new contributing-AS set differs from
-                    // the segment's ASes.
-                    let current_ases: BTreeSet<u32> = current
-                        .segments
-                        .iter()
-                        .find(|s| s.kind == lr_bgp::path::AsPathType::Set)
-                        .map(|s| s.ases.iter().map(|a| a.as_u32()).collect())
-                        .unwrap_or_default();
-                    let new_ases: BTreeSet<u32> =
-                        contributing_ases.iter().map(|a| a.as_u32()).collect();
-                    current_ases != new_ases
-                })
-                .unwrap_or(true);
+                    // The ORIGIN verdict must match what this
+                    // recompute would put on the wire; a missing
+                    // stored ORIGIN reads as IGP.
+                    let stored_origin = attrs.origin().map(|o| o.0 as u8).unwrap_or(0);
+                    if stored_origin != aggregate_origin {
+                        true
+                    } else if !options.as_set {
+                        false
+                    } else {
+                        attrs
+                            .as_path()
+                            .map(|current| {
+                                // Compare the current AS_SET against
+                                // the freshly computed one. The
+                                // current path either has no segments
+                                // (legacy empty AS_SEQUENCE) or one
+                                // AS_SET segment; in either case we
+                                // re-originate when the new
+                                // contributing-AS set differs from the
+                                // segment's ASes.
+                                let current_ases: BTreeSet<u32> = current
+                                    .segments
+                                    .iter()
+                                    .find(|s| s.kind == lr_bgp::path::AsPathType::Set)
+                                    .map(|s| s.ases.iter().map(|a| a.as_u32()).collect())
+                                    .unwrap_or_default();
+                                let new_ases: BTreeSet<u32> =
+                                    contributing_ases.iter().map(|a| a.as_u32()).collect();
+                                current_ases != new_ases
+                            })
+                            .unwrap_or(true)
+                    }
+                }
+            };
         if needs_re_originate {
             self.unoriginate(&key);
             // `unoriginate` removed the entry from `originated`;
@@ -2810,7 +2853,9 @@ impl DefaultRouter {
             attrs.insert(PathAttribute::new(
                 PathAttrFlags::new().set_transitive(true),
                 AttrType::Origin,
-                vec![0],
+                // RFC 4271 §9.2.2.2: the contributing routes decide —
+                // see `aggregate_origin` above.
+                vec![aggregate_origin],
             ));
             if options.as_set {
                 // RFC 4271 §9.2.2.2 d: build an AS_SET segment
