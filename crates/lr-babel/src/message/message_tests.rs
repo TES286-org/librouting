@@ -824,7 +824,9 @@ fn decode_update_ignores_mandatory_subtlv_but_keeps_the_rid_state() {
     enc.extend_from_slice(&[0xe0, 1, 0]); // unknown mandatory sub-TLV
     let mut cache = PrefixCache::default();
     match cache.decode_update(&enc) {
-        DecodedUpdate::Ignore { router_id: Some(rid) } => {
+        DecodedUpdate::Ignore {
+            router_id: Some(rid),
+        } => {
             assert_eq!(rid, [0x11, 0x22, 0, 0, 0, 0, 0, 0]);
         }
         other => panic!("expected Ignore with a router-id, got {other:?}"),
@@ -858,5 +860,8 @@ fn decode_update_applies_a_valid_tlv_with_compression() {
 #[test]
 fn decode_update_reports_a_truncated_head_as_corrupt() {
     let mut cache = PrefixCache::default();
-    assert!(matches!(cache.decode_update(&[2u8, 0]), DecodedUpdate::Corrupt));
+    assert!(matches!(
+        cache.decode_update(&[2u8, 0]),
+        DecodedUpdate::Corrupt
+    ));
 }

@@ -7418,8 +7418,7 @@ impl DefaultRouter {
                 .min_by_key(|(_, r)| (r.metric, r.neighbor));
             // Arm 1 — answer (§3.8.1.2 first paragraph).
             if let Some((_, sel)) = selected {
-                let no_smaller =
-                    (sel.seqno as i16).wrapping_sub(q.request.seqno as i16) >= 0;
+                let no_smaller = (sel.seqno as i16).wrapping_sub(q.request.seqno as i16) >= 0;
                 if sel.key.router_id != q.request.router_id || no_smaller {
                     if let Some(SessionState::Babel { runtime, .. }) =
                         self.sessions.get_mut(&rx_session)
@@ -7445,9 +7444,8 @@ impl DefaultRouter {
                     if let Some(SessionState::Babel { runtime, .. }) =
                         self.sessions.get_mut(&rx_session)
                     {
-                        runtime.own_seqno_request = Some(runtime.own_seqno_request.map_or(
-                            q.request.seqno,
-                            |prev| {
+                        runtime.own_seqno_request =
+                            Some(runtime.own_seqno_request.map_or(q.request.seqno, |prev| {
                                 let a = prev as i16;
                                 let b = q.request.seqno as i16;
                                 if b.wrapping_sub(a) > 0 {
@@ -7455,8 +7453,7 @@ impl DefaultRouter {
                                 } else {
                                     prev
                                 }
-                            },
-                        ));
+                            }));
                         runtime.route_request = true;
                     }
                 }
@@ -7469,9 +7466,7 @@ impl DefaultRouter {
             if q.request.hop_count < 2 {
                 continue;
             }
-            let usable = |r: &lr_babel::PeerRoute| {
-                r.neighbor != q.requester && r.metric < 0xffff
-            };
+            let usable = |r: &lr_babel::PeerRoute| r.neighbor != q.requester && r.metric < 0xffff;
             let pick = candidates
                 .iter()
                 .filter(|(_, r)| usable(r) && r.feasible)

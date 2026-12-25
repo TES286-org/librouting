@@ -229,9 +229,7 @@ impl Hello {
             // Exactly 4 octets per the BABEL-RTT wire format; any other
             // length is the sender's error — the sub-TLV is dropped
             // without invalidating the TLV (babeld's "don't break").
-            Some(Some(v)) if v.len() == 4 => {
-                Some(u32::from_be_bytes([v[0], v[1], v[2], v[3]]))
-            }
+            Some(Some(v)) if v.len() == 4 => Some(u32::from_be_bytes([v[0], v[1], v[2], v[3]])),
             _ => None,
         };
         Some(Self {
@@ -807,8 +805,7 @@ impl PrefixCache {
         let Some(h) = parse_update_head(v) else {
             return DecodedUpdate::Corrupt;
         };
-        let Some(full_octets) = self.expand_octets(h.ae, h.omitted, h.prefix_len, &h.prefix)
-        else {
+        let Some(full_octets) = self.expand_octets(h.ae, h.omitted, h.prefix_len, &h.prefix) else {
             return DecodedUpdate::Corrupt;
         };
         // §4.5: the compression state advances here, before the
@@ -861,13 +858,7 @@ impl PrefixCache {
     /// (RFC 8966 §4.5.2). `None` on inconsistent lengths or an
     /// `omitted` count the saved prefix cannot cover — "cannot omit
     /// data if there is no saved prefix".
-    fn expand_octets(
-        &self,
-        ae: u8,
-        omitted: u8,
-        prefix_len: u8,
-        prefix: &[u8],
-    ) -> Option<Vec<u8>> {
+    fn expand_octets(&self, ae: u8, omitted: u8, prefix_len: u8, prefix: &[u8]) -> Option<Vec<u8>> {
         let full = usize::from(prefix_len).div_ceil(8);
         let omit = usize::from(omitted);
         if omit > full || prefix.len() + omit != full {
@@ -986,10 +977,7 @@ impl RouteRequest {
         a.push(self.prefix_len);
         a.extend_from_slice(&self.prefix);
         if self.src_prefix_len > 0 {
-            a.extend_from_slice(&encode_source_subtlv(
-                self.src_prefix_len,
-                &self.src_prefix,
-            ));
+            a.extend_from_slice(&encode_source_subtlv(self.src_prefix_len, &self.src_prefix));
         }
         a
     }
@@ -1068,10 +1056,7 @@ impl SeqnoRequest {
         a.extend_from_slice(&self.router_id);
         a.extend_from_slice(&self.prefix);
         if self.src_prefix_len > 0 {
-            a.extend_from_slice(&encode_source_subtlv(
-                self.src_prefix_len,
-                &self.src_prefix,
-            ));
+            a.extend_from_slice(&encode_source_subtlv(self.src_prefix_len, &self.src_prefix));
         }
         a
     }

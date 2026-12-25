@@ -685,8 +685,16 @@ fn babel_take_ack_requests_empty_initially() {
 fn babel_take_ack_requests_null_count_is_an_error() {
     let r = fresh_router();
     let h = add_babel(r, true);
-    let rc =
-        unsafe { lr_router_babel_take_ack_requests(r, h, std::ptr::null_mut(), std::ptr::null_mut(), 0, std::ptr::null_mut()) };
+    let rc = unsafe {
+        lr_router_babel_take_ack_requests(
+            r,
+            h,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            0,
+            std::ptr::null_mut(),
+        )
+    };
     assert_eq!(rc, -1);
     drop_router(r);
 }
@@ -841,8 +849,7 @@ fn babel_take_seqno_forwards_empty_initially() {
     let h = add_babel(r, true);
     let mut out: [lr_babel_seqno_forward_t; 4] = Default::default();
     let mut count: usize = 0xFFFF;
-    let rc =
-        unsafe { lr_router_babel_take_seqno_forwards(r, h, out.as_mut_ptr(), 4, &mut count) };
+    let rc = unsafe { lr_router_babel_take_seqno_forwards(r, h, out.as_mut_ptr(), 4, &mut count) };
     assert_eq!(rc, 0, "{}", last_error());
     assert_eq!(count, 0, "nothing has been decided to forward yet");
     drop_router(r);
@@ -938,14 +945,14 @@ fn babel_take_seqno_forwards_returns_the_forward() {
         ));
         lr_babel::BabelCodec::new().encode_vec(&f).unwrap()
     };
-    let rc = unsafe { crate::router::lr_router_feed_input(r, h_a, request.as_ptr(), request.len()) };
+    let rc =
+        unsafe { crate::router::lr_router_feed_input(r, h_a, request.as_ptr(), request.len()) };
     assert_eq!(rc, 0, "{}", last_error());
 
     let mut out: [lr_babel_seqno_forward_t; 4] = Default::default();
     let mut count: usize = 0;
-    let rc = unsafe {
-        lr_router_babel_take_seqno_forwards(r, h_b, out.as_mut_ptr(), 4, &mut count)
-    };
+    let rc =
+        unsafe { lr_router_babel_take_seqno_forwards(r, h_b, out.as_mut_ptr(), 4, &mut count) };
     assert_eq!(rc, 0, "{}", last_error());
     assert_eq!(count, 1, "the request must forward along session B");
     assert_eq!(out[0].seqno, 200);
@@ -961,9 +968,8 @@ fn babel_take_seqno_forwards_returns_the_forward() {
 
     // A has nothing to forward and A alone takes nothing.
     let mut count_a: usize = 0xFFFF;
-    let rc = unsafe {
-        lr_router_babel_take_seqno_forwards(r, h_a, out.as_mut_ptr(), 4, &mut count_a)
-    };
+    let rc =
+        unsafe { lr_router_babel_take_seqno_forwards(r, h_a, out.as_mut_ptr(), 4, &mut count_a) };
     assert_eq!(rc, 0);
     assert_eq!(count_a, 0, "session A forwards nothing");
     drop_router(r);

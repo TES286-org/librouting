@@ -520,10 +520,8 @@ impl BabelRuntime {
                             if u.flags & Update::FLAG_ROUTER_ID != 0 && u.ae != 0 {
                                 if let Some(rid) = u.router_id_from_prefix() {
                                     packet_router_id = Some(rid);
-                                    let state = self
-                                        .peers
-                                        .get_mut(&peer)
-                                        .expect("peer inserted above");
+                                    let state =
+                                        self.peers.get_mut(&peer).expect("peer inserted above");
                                     state.router_id = rid;
                                     state.router_id_seen = true;
                                 }
@@ -537,10 +535,7 @@ impl BabelRuntime {
                             // the R-flag router-id is parser state.
                             if let Some(rid) = router_id {
                                 packet_router_id = Some(rid);
-                                let state = self
-                                    .peers
-                                    .get_mut(&peer)
-                                    .expect("peer inserted above");
+                                let state = self.peers.get_mut(&peer).expect("peer inserted above");
                                 state.router_id = rid;
                                 state.router_id_seen = true;
                             }
