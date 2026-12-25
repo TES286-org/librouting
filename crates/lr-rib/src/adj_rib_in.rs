@@ -27,9 +27,11 @@ type IndexEntry = (RouteKey, RouteOrigin, u32);
 /// origin-ordered map, so re-selecting one prefix
 /// ([`iter_key`]) would otherwise scan the whole table — and a
 /// full-table convergence re-selects every prefix, which made the
-/// whole convergence O(R²). One index entry per path — 48 bytes plus
-/// the set node's share, no per-key allocation — keeps both orders
-/// without duplicating a route.
+/// whole convergence O(R²). One index entry per path
+/// (`size_of::<IndexEntry>()` bytes — RouteKey 40 + RouteOrigin 16 +
+/// path id 4, padded to 64; the test module pins the number so the
+/// comment cannot rot again) plus the set node's share, no per-key
+/// allocation — keeps both orders without duplicating a route.
 #[derive(Default)]
 pub struct AdjRibIn {
     inner: BTreeMap<(RouteOrigin, RouteKey, u32), Route>,
@@ -247,6 +249,17 @@ mod tests {
     use lr_core::addr::Prefix;
     use lr_core::nlri::NlriFamily;
     use lr_core::rib::{Preference, Protocol, Route};
+
+    #[test]
+    fn index_entry_layout_matches_the_documented_footprint() {
+        // The struct-level doc states the secondary index entry's
+        // footprint (RouteKey 40 + RouteOrigin 16 + path id 4, padded
+        // to 64 bytes). A field change that moves the number breaks
+        // this test first, so the comment cannot silently rot.
+        assert_eq!(std::mem::size_of::<RouteKey>(), 40);
+        assert_eq!(std::mem::size_of::<RouteOrigin>(), 16);
+        assert_eq!(std::mem::size_of::<IndexEntry>(), 64);
+    }
 
     fn route(prefix: [u8; 4], pl: u8, origin: RouteOrigin, path_id: u32) -> Route {
         route_in(

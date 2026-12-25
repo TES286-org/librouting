@@ -129,6 +129,10 @@ files of the `lr-cli` binary crate, which is not a library.
 | MAC authentication and relaxed counter checks | yes | `lr-babel::auth` |
 | Router-Id sources on Update: the Router-Id TLV, the R flag's prefix-derived router-id, and the no-source rejection of finite-metric Updates (RFC 8966 §4.6.9) | yes | `lr-babel::message::Update::router_id_from_prefix`, `lr-router::instance::babel` |
 | IHU destination gate: an IHU addressed to another node's address is ignored (RFC 8966 §4.6.6) | yes | `lr-router::instance::babel::BabelRuntime`, `lr-router::RouterInstance::set_babel_local_addresses` |
+| Unknown mandatory sub-TLV invalidates the enclosing TLV; the parser state (compression prefix, R-flag router-id) advances before the mandatory rule (RFC 8966 §4.4.2 / §4.5) | yes | `lr-babel::message`, `lr-babel::message::PrefixCache::decode_update` |
+| Acknowledgment Requests are answered: each AckReq surfaces as a (peer, opaque) pair and the transport answers with an unicast Ack TLV (RFC 8966 §3.3 / §4.6.3/§4.6.4) | yes | `lr-router::instance::babel::BabelRuntime`, `lr-router::RouterInstance::babel_take_ack_requests`, `crates/lr-cli/src/daemon_babel.rs` |
+| Foreign Seqno Requests: answered from a satisfying selected route, or forwarded unicast to a route's neighbour with the hop count decremented; a request naming our own router-id bumps the announcement seqno by exactly one and is never forwarded (RFC 8966 §3.8.1.2) | yes | `DefaultRouter::babel_process_seqno_requests`, `lr-router::RouterInstance::babel_take_seqno_forwards`, `crates/lr-cli/src/daemon_babel.rs` |
+| Source-specific Route and Seqno Requests (RFC 9079 §4/§5): the Source Prefix sub-TLV is parsed, and a wildcard/unknown-AE/degenerate-router-id request is rejected | yes | `lr-babel::message::{RouteRequest, SeqnoRequest}` |
 
 ## LDP — `lr-ldp`
 

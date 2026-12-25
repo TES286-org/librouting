@@ -1539,12 +1539,11 @@ impl DefaultRouter {
     }
 
     /// Emit a BMP Route Monitoring message (RFC 7854 §4.6) for a route
-    /// that just entered the Loc-RIB. The payload is a minimal BGP
-    /// UPDATE carrying the route's prefix — a full BGP UPDATE encode
-    /// would require the path-attribute bag, which we delegate to the
-    /// embedder. For now we send the prefix as a BMP Route Mirroring
-    /// message with a synthetic BGP header so the collector sees the
-    /// event.
+    /// that just entered the Loc-RIB. The payload is a real BGP
+    /// UPDATE carrying the route's own path attributes (mirroring what
+    /// the session sent): IPv4 NLRI in the legacy withdrawn/NLRI
+    /// section, IPv6 through MP_REACH_NLRI. A BGP header precedes the
+    /// UPDATE per §4.6's per-message framing.
     fn bmp_route_monitor(&self, route: &Route) {
         let Some(sink) = &self.bmp_sink else {
             return;
