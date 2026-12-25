@@ -225,6 +225,8 @@ fn route_request_roundtrip() {
         ae: 1,
         prefix_len: 24,
         prefix: vec![203, 0, 113],
+        src_prefix_len: 0,
+        src_prefix: Vec::new(),
     };
     let enc = r.encode();
     assert_eq!(RouteRequest::decode(&enc).unwrap(), r);
@@ -300,6 +302,8 @@ fn seqno_request_roundtrip() {
         seqno: 42,
         hop_count: 3,
         router_id: [1, 2, 3, 4, 5, 6, 7, 8],
+        src_prefix_len: 0,
+        src_prefix: Vec::new(),
     };
     let enc = r.encode();
     assert_eq!(SeqnoRequest::decode(&enc).unwrap(), r);
@@ -343,15 +347,26 @@ fn hello_timestamp_wrong_length_ignored() {
 }
 
 #[test]
-fn hello_duplicate_timestamp_invalidates_the_subtlv_only() {
-    // A second Timestamp sub-TLV corrupts the RTT datum, but the
-    // enclosing Hello stays valid — the same graceful policy the
-    // RFC 9079 Source Prefix sub-TLV parser applies.
+fn hello_duplicate_timestamp_last_one_wins() {
+    // A second Timestamp sub-TLV overwrites the first (babeld keeps
+    // the last one; no RFC gives the Timestamp the RFC 9079 §7.1
+    // duplicate-invalidates rule).
     let mut enc = Hello::new(7, 100).with_timestamp(1).encode();
     enc.extend_from_slice(&[3, 4, 0, 0, 0, 2]);
     let h = Hello::decode(&enc).unwrap();
-    assert_eq!(h.timestamp, None);
+    assert_eq!(h.timestamp, Some(2));
     assert_eq!(h.seqno, 7);
+}
+
+#[test]
+fn hello_truncated_subtlv_invalidates_the_tlv() {
+    // The sub-TLV header claims 4 octets but carries none — the tail
+    // is truncated, so the whole Hello must be ignored (RFC 8966
+    // §4.4.2; babeld's parse_hello_subtlv returns -1 on the same
+    // shape and parse_packet drops the TLV).
+    let mut enc = Hello::new(7, 100).with_timestamp(1).encode();
+    enc.extend_from_slice(&[3, 4]);
+    assert!(Hello::decode(&enc).is_none());
 }
 
 #[test]
@@ -405,14 +420,14 @@ fn ihu_timestamp_wrong_length_ignored() {
 }
 
 #[test]
-fn ihu_truncated_subtlv_drops_the_echo_only() {
-    // The sub-TLV claims 8 octets but carries 3 — the echo datum
-    // is unusable and dropped; the IHU cost fields stay valid.
+fn ihu_truncated_subtlv_invalidates_the_tlv() {
+    // The sub-TLV claims 8 octets but carries 3 — the tail is
+    // truncated, so the whole IHU must be ignored (RFC 8966 §4.4.2;
+    // babeld's parse_ihu_subtlv returns -1 on the same shape and
+    // parse_packet drops the TLV).
     let mut enc = Ihu::new(96, 300).encode();
     enc.extend_from_slice(&[3, 8, 1, 2, 3]);
-    let ihu = Ihu::decode(&enc).unwrap();
-    assert_eq!(ihu.timestamp_echo, None);
-    assert_eq!(ihu.rxcost, 96);
+    assert!(Ihu::decode(&enc).is_none());
 }
 
 /// RFC 8966 §4.1.4: "AE 3: Link-local IPv6 address. Compression is not
@@ -527,4 +542,321 @@ fn update_clears_bits_beyond_plen() {
         ..v6.clone()
     };
     assert_eq!(padded_high.prefix_value(), v6.prefix_value());
+}
+
+// ---- RFC 8966 §4.4.2: the mandatory bit of an unknown sub-TLV ----
+//
+// A sub-TLV whose type carries the mandatory bit (128 through 255) the
+// receiver does not understand makes the whole enclosing TLV invalid;
+// an unknown sub-TLV without the bit is silently ignored. Every
+// self-terminating TLV that allows sub-TLVs is covered here.
+
+#[test]
+fn hello_unknown_mandatory_subtlv_invalidates_the_tlv() {
+    let mut enc = Hello::new(7, 100).encode();
+    enc.extend_from_slice(&[3, 4, 0, 0, 0, 42]); // a valid timestamp
+    enc.extend_from_slice(&[0x81, 2, 0xaa, 0xbb]); // unknown mandatory
+    assert!(
+        Hello::decode(&enc).is_none(),
+        "an unknown mandatory sub-TLV must invalidate the whole Hello"
+    );
+}
+
+#[test]
+fn ihu_unknown_mandatory_subtlv_invalidates_the_tlv() {
+    let mut enc = Ihu::new(96, 300).encode();
+    enc.extend_from_slice(&[0x80, 1, 0x05]); // type 128 is not a Hello/IHU sub-TLV
+    assert!(
+        Ihu::decode(&enc).is_none(),
+        "the Source Prefix sub-TLV is unknown inside an IHU, and its \
+         mandatory bit is set — the whole IHU must be ignored"
+    );
+}
+
+#[test]
+fn ackreq_unknown_mandatory_subtlv_invalidates_the_tlv() {
+    let enc = AckReq {
+        opaque: 7,
+        interval_cs: 100,
+    }
+    .encode();
+    let mut with_subtlv = enc.to_vec();
+    with_subtlv.extend_from_slice(&[0xff, 0, 0xa5]); // unknown mandatory
+    assert!(AckReq::decode(&with_subtlv).is_none());
+    // The same sub-TLV without the mandatory bit keeps the TLV valid.
+    let mut with_optional = enc.to_vec();
+    with_optional.extend_from_slice(&[0x7f, 1, 0xa5]);
+    assert!(AckReq::decode(&with_optional).is_some());
+}
+
+#[test]
+fn ack_accepts_legal_optional_subtlvs() {
+    // RFC 8966 §4.6.4 allows sub-TLVs in the Acknowledgment TLV; the
+    // old decoder demanded exactly 2 octets and rejected every Ack
+    // carrying one, mandatory or not.
+    let enc = Ack { opaque: 9 }.encode();
+    let mut with_subtlv = enc.to_vec();
+    with_subtlv.extend_from_slice(&[42, 3, 1, 2, 3]); // unknown optional
+    assert_eq!(Ack::decode(&with_subtlv).unwrap().opaque, 9);
+    let mut with_mandatory = enc.to_vec();
+    with_mandatory.extend_from_slice(&[0x93, 1, 1]); // unknown mandatory
+    assert!(Ack::decode(&with_mandatory).is_none());
+}
+
+#[test]
+fn router_id_unknown_mandatory_subtlv_invalidates_the_tlv() {
+    let enc = RouterId {
+        id: [1, 2, 3, 4, 5, 6, 7, 8],
+    }
+    .encode();
+    let mut with_subtlv = enc.to_vec();
+    with_subtlv.extend_from_slice(&[0xc0, 0, 0x01]);
+    assert!(RouterId::decode(&with_subtlv).is_none());
+    // An unknown optional sub-TLV stays ignorable.
+    let mut with_optional = enc.to_vec();
+    with_optional.extend_from_slice(&[9, 1, 0x01]);
+    assert!(RouterId::decode(&with_optional).is_some());
+}
+
+#[test]
+fn next_hop_unknown_mandatory_subtlv_invalidates_the_tlv() {
+    let enc = NextHop {
+        ae: 2,
+        address: IpAddr::V6([0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2]),
+    }
+    .encode();
+    let mut with_subtlv = enc.to_vec();
+    with_subtlv.extend_from_slice(&[0x84, 2, 0, 0]);
+    assert!(NextHop::decode(&with_subtlv).is_none());
+}
+
+#[test]
+fn update_unknown_mandatory_subtlv_invalidates_the_tlv() {
+    let u = Update::new(24, vec![192, 0, 2], 5, 100);
+    let mut enc = u.encode();
+    enc.extend_from_slice(&[0xe0, 1, 0]); // unknown mandatory sub-TLV
+    assert!(
+        Update::decode(&enc).is_none(),
+        "an unknown mandatory sub-TLV must invalidate the whole Update"
+    );
+}
+
+#[test]
+fn route_request_unknown_mandatory_subtlv_invalidates_the_tlv() {
+    let r = RouteRequest {
+        ae: 1,
+        prefix_len: 24,
+        prefix: vec![203, 0, 113],
+        src_prefix_len: 0,
+        src_prefix: Vec::new(),
+    };
+    let mut enc = r.encode();
+    enc.extend_from_slice(&[0xff, 1, 0]);
+    assert!(RouteRequest::decode(&enc).is_none());
+}
+
+#[test]
+fn seqno_request_unknown_mandatory_subtlv_invalidates_the_tlv() {
+    let r = SeqnoRequest {
+        ae: 2,
+        prefix_len: 64,
+        prefix: vec![0xfd, 0x00, 0, 0, 0, 0, 0, 1],
+        seqno: 42,
+        hop_count: 3,
+        router_id: [1, 2, 3, 4, 5, 6, 7, 8],
+        src_prefix_len: 0,
+        src_prefix: Vec::new(),
+    };
+    let mut enc = r.encode();
+    enc.extend_from_slice(&[0x88, 1, 0]);
+    assert!(SeqnoRequest::decode(&enc).is_none());
+}
+
+// ---- Source-specific Route/Seqno Requests (RFC 9079 §4/§5) ----
+
+#[test]
+fn route_request_carries_the_source_prefix_subtlv() {
+    // RFC 9079 §4: a Route Request with a Source Prefix sub-TLV asks
+    // for the routes of that source only. The sub-TLV must survive a
+    // round-trip instead of being silently dropped with the tail.
+    let r = RouteRequest {
+        ae: 1,
+        prefix_len: 24,
+        prefix: vec![203, 0, 113],
+        src_prefix_len: 24,
+        src_prefix: vec![10, 42, 0],
+    };
+    let enc = r.encode();
+    assert_eq!(
+        &enc[2 + 3..],
+        &[SOURCE_PREFIX_SUBTLV, 4, 24, 10, 42, 0],
+        "the Source Prefix sub-TLV must be encoded after the prefix"
+    );
+    assert_eq!(RouteRequest::decode(&enc).unwrap(), r);
+}
+
+#[test]
+fn route_request_rejects_source_specific_wildcard() {
+    // babeld rejects the composition "every route" + "from this source".
+    let mut enc = vec![0u8, 0]; // AE 0, Plen 0
+    enc.extend_from_slice(&[SOURCE_PREFIX_SUBTLV, 2, 16, 0xfa]);
+    assert!(RouteRequest::decode(&enc).is_none());
+}
+
+#[test]
+fn route_request_rejects_unknown_ae() {
+    let v = [5u8, 24, 203, 0, 113];
+    assert!(RouteRequest::decode(&v).is_none());
+}
+
+#[test]
+fn seqno_request_carries_the_source_prefix_subtlv() {
+    let r = SeqnoRequest {
+        ae: 2,
+        prefix_len: 64,
+        prefix: vec![0xfd, 0x00, 0, 0, 0, 0, 0, 1],
+        seqno: 42,
+        hop_count: 3,
+        router_id: [1, 2, 3, 4, 5, 6, 7, 8],
+        src_prefix_len: 32,
+        src_prefix: vec![0xfd, 0x01, 0, 0],
+    };
+    let enc = r.encode();
+    assert_eq!(SeqnoRequest::decode(&enc).unwrap(), r);
+}
+
+#[test]
+fn seqno_request_rejects_wildcard_ae() {
+    // RFC 8966 §4.6.11: the AE "MUST NOT be 0".
+    let mut v = vec![0u8; 14];
+    v[0] = 0; // AE = wildcard
+    v[2..4].copy_from_slice(&42u16.to_be_bytes());
+    v[4] = 3; // hop count
+    v[6..14].copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+    assert!(SeqnoRequest::decode(&v).is_none());
+}
+
+#[test]
+fn seqno_request_rejects_degenerate_router_ids() {
+    // RFC 8966 §4.6.11: the Router-Id "MUST NOT consist of all zeroes
+    // or all ones".
+    let mut v = vec![0u8; 14 + 1];
+    v[0] = 2; // AE
+    v[1] = 8; // Plen
+    v[2..4].copy_from_slice(&42u16.to_be_bytes());
+    v[4] = 3; // hop count
+    v[14] = 0xfd;
+    for rid in [[0u8; 8], [0xffu8; 8]] {
+        v[6..14].copy_from_slice(&rid);
+        assert!(SeqnoRequest::decode(&v).is_none(), "router-id {rid:?}");
+    }
+    // A legal router-id still decodes.
+    v[6..14].copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+    assert!(SeqnoRequest::decode(&v).is_some());
+}
+
+// ---- RFC 8966 §4.5: parser state advances before the mandatory rule ----
+
+#[test]
+fn decode_update_advances_the_compression_state_of_an_ignored_tlv() {
+    // A PREFIX-flagged Update carrying an unknown mandatory sub-TLV
+    // must NOT be applied — but its compression prefix still saves
+    // (§4.5: "parsing a TLV MUST update the parser state even if the
+    // TLV is otherwise ignored"), so the compressed Update behind it
+    // decodes against the state the ignored TLV left behind. babeld
+    // applies the same ordering (the compression save happens before
+    // parse_update_subtlv runs).
+    let full = Update {
+        ae: 2,
+        flags: Update::FLAG_PREFIX,
+        prefix_len: 64,
+        omitted: 0,
+        interval_cs: 300,
+        seqno: 5,
+        metric: 100,
+        prefix: vec![0xfd, 0x00, 0, 0, 0, 0, 0, 1],
+        src_prefix_len: 0,
+        src_prefix: Vec::new(),
+    };
+    let mut ignored = full.encode();
+    ignored.extend_from_slice(&[0xe0, 1, 0]); // unknown mandatory sub-TLV
+    let mut cache = PrefixCache::default();
+    match cache.decode_update(&ignored) {
+        DecodedUpdate::Ignore { router_id: None } => {}
+        other => panic!("expected Ignore without a router-id, got {other:?}"),
+    }
+    // The compressed sibling: the same /64's first 6 octets omitted.
+    let sibling = Update {
+        flags: 0,
+        omitted: 6,
+        prefix: vec![0, 2],
+        ..full.clone()
+    };
+    match cache.decode_update(&sibling.encode()) {
+        DecodedUpdate::Apply(u) => {
+            assert_eq!(u.prefix, vec![0xfd, 0x00, 0, 0, 0, 0, 0, 2]);
+            assert_eq!(u.omitted, 0);
+        }
+        other => panic!("expected Apply, got {other:?}"),
+    }
+}
+
+#[test]
+fn decode_update_ignores_mandatory_subtlv_but_keeps_the_rid_state() {
+    // The R-flag router-id is parser state too (§4.5) — an Update
+    // ignored for an unknown mandatory sub-TLV still establishes it.
+    let mut u = Update {
+        ae: 2,
+        flags: Update::FLAG_PREFIX | Update::FLAG_ROUTER_ID,
+        prefix_len: 64,
+        omitted: 0,
+        interval_cs: 300,
+        seqno: 5,
+        metric: 100,
+        prefix: vec![0xfd, 0x00, 0, 0, 0, 0, 0, 1],
+        src_prefix_len: 0,
+        src_prefix: Vec::new(),
+    };
+    // A v6 prefix whose last 8 octets are the established router-id.
+    u.prefix = vec![0xfd, 0x00, 0, 0, 0, 0, 0, 1, 0x11, 0x22, 0, 0, 0, 0, 0, 0];
+    u.prefix_len = 128;
+    let mut enc = u.encode();
+    enc.extend_from_slice(&[0xe0, 1, 0]); // unknown mandatory sub-TLV
+    let mut cache = PrefixCache::default();
+    match cache.decode_update(&enc) {
+        DecodedUpdate::Ignore { router_id: Some(rid) } => {
+            assert_eq!(rid, [0x11, 0x22, 0, 0, 0, 0, 0, 0]);
+        }
+        other => panic!("expected Ignore with a router-id, got {other:?}"),
+    }
+}
+
+#[test]
+fn decode_update_applies_a_valid_tlv_with_compression() {
+    let u = Update {
+        ae: 2,
+        flags: Update::FLAG_PREFIX,
+        prefix_len: 64,
+        omitted: 0,
+        interval_cs: 300,
+        seqno: 5,
+        metric: 100,
+        prefix: vec![0xfd, 0x00, 0, 0, 0, 0, 0, 1],
+        src_prefix_len: 0,
+        src_prefix: Vec::new(),
+    };
+    let mut cache = PrefixCache::default();
+    match cache.decode_update(&u.encode()) {
+        DecodedUpdate::Apply(d) => {
+            assert_eq!(d.prefix, u.prefix);
+            assert_eq!(d.omitted, 0);
+        }
+        other => panic!("expected Apply, got {other:?}"),
+    }
+}
+
+#[test]
+fn decode_update_reports_a_truncated_head_as_corrupt() {
+    let mut cache = PrefixCache::default();
+    assert!(matches!(cache.decode_update(&[2u8, 0]), DecodedUpdate::Corrupt));
 }

@@ -20,11 +20,29 @@ pub const SOURCE_PREFIX_SUBTLV: u8 = 128;
 /// see [`Hello::timestamp`] / [`Ihu::timestamp_echo`]).
 pub const TIMESTAMP_SUBTLV: u8 = 3;
 
+/// The mandatory bit of a sub-TLV type (RFC 8966 §4.4.2): sub-TLV
+/// types 128 through 255 carry it. A receiver that meets an unknown
+/// sub-TLV with the bit set MUST silently ignore the whole enclosing
+/// TLV; an unknown sub-TLV without the bit is ignored by itself.
+const SUBTLV_MANDATORY: u8 = 0x80;
+
 /// Parse the trailing sub-TLVs of a TLV body for the Timestamp sub-TLV
-/// (type 3) and return its raw value. Unknown sub-TLVs are silently
-/// ignored (RFC 8966 §4.4); a second Timestamp sub-TLV invalidates the
-/// enclosing TLV (same policy as the RFC 9079 §7.1 duplicate rule).
-fn parse_timestamp_subtlv(tail: &[u8]) -> Option<Vec<u8>> {
+/// (type 3) and return its raw value.
+///
+/// The outer `Option` is the validity of the enclosing TLV (RFC 8966
+/// §4.4.2): `None` means the sub-TLV sequence is truncated or an
+/// unknown sub-TLV with the mandatory bit appears — the caller must
+/// ignore the whole TLV (babeld's `parse_hello_subtlv`/`parse_ihu_subtlv`
+/// return -1 on the same shapes). `Some(None)` means the tail is
+/// well-formed and carries no Timestamp. A second Timestamp sub-TLV
+/// overwrites the first — babeld keeps the last one, and no RFC gives
+/// the Timestamp the RFC 9079 §7.1 duplicate-invalidates rule the
+/// Source Prefix sub-TLV carries. A Timestamp sub-TLV of a length
+/// other than the 4 (Hello) or 8 (IHU) octets §A.2.4 defines is the
+/// sender's error, not a framing fault: the value is returned and the
+/// caller drops the sub-TLV without invalidating the TLV (babeld's
+/// "don't break").
+fn parse_timestamp_subtlv(tail: &[u8]) -> Option<Option<Vec<u8>>> {
     let mut ts: Option<Vec<u8>> = None;
     let mut i = 0;
     while i < tail.len() {
@@ -42,14 +60,15 @@ fn parse_timestamp_subtlv(tail: &[u8]) -> Option<Vec<u8>> {
             return None; // truncated sub-TLV
         }
         if kind == TIMESTAMP_SUBTLV {
-            if ts.is_some() {
-                return None; // duplicate → ignore the enclosing TLV
-            }
+            // A duplicate Timestamp overwrites, matching babeld.
             ts = Some(tail[i + 2..end].to_vec());
+        } else if kind & SUBTLV_MANDATORY != 0 {
+            // Unknown mandatory sub-TLV → ignore the whole TLV.
+            return None;
         }
         i = end;
     }
-    ts
+    Some(ts)
 }
 
 /// Serialize a Timestamp sub-TLV with a raw value.
@@ -66,11 +85,12 @@ fn encode_timestamp_subtlv(value: &[u8]) -> Vec<u8> {
 ///
 /// The outer `Option` is the validity of the enclosing TLV: `None` means
 /// a Source Prefix sub-TLV is corrupt, duplicated, or has a zero Source
-/// Plen, or the sub-TLV sequence is truncated, and the caller must ignore
-/// the whole TLV (RFC 9079 §7.1 — the sub-TLV is mandatory, so a
-/// malformed one takes the parent with it). `Some(None)` means the TLV
-/// carries no source prefix. Unknown sub-TLVs are silently ignored
-/// (RFC 8966 §4.4).
+/// Plen, the sub-TLV sequence is truncated, or an unknown sub-TLV with
+/// the mandatory bit appears (RFC 8966 §4.4.2 — only the Source Prefix
+/// sub-TLV, type 128, is known here); the caller must ignore the whole
+/// TLV (RFC 9079 §7.1 — the sub-TLV is mandatory, so a malformed one
+/// takes the parent with it). `Some(None)` means the TLV carries no
+/// source prefix. Unknown optional sub-TLVs are silently ignored.
 fn parse_source_subtlv(tail: &[u8]) -> Option<Option<(u8, Vec<u8>)>> {
     let mut src: Option<(u8, Vec<u8>)> = None;
     let mut i = 0;
@@ -107,10 +127,43 @@ fn parse_source_subtlv(tail: &[u8]) -> Option<Option<(u8, Vec<u8>)>> {
             }
             // RFC 9079 §7.1: octets beyond the encoded prefix are ignored.
             src = Some((body[0], body[1..1 + need].to_vec()));
+        } else if kind & SUBTLV_MANDATORY != 0 {
+            // Unknown mandatory sub-TLV → ignore the whole TLV.
+            return None;
         }
         i = end;
     }
     Some(src)
+}
+
+/// Validate a sub-TLV tail for a TLV that interprets no sub-TLVs
+/// (AckReq, Ack, Router-Id, Next Hop — RFC 8966 §4.6.3/§4.6.4/§4.6.7/
+/// §4.6.8). The framing must be intact and no unknown sub-TLV with the
+/// mandatory bit (§4.4.2) may appear; unknown optional sub-TLVs are
+/// silently ignored.
+fn plain_subtlv_tail_valid(tail: &[u8]) -> bool {
+    let mut i = 0;
+    while i < tail.len() {
+        if tail[i] == 0 {
+            i += 1; // Pad1
+            continue;
+        }
+        if i + 2 > tail.len() {
+            return false; // truncated sub-TLV header
+        }
+        let kind = tail[i];
+        let len = tail[i + 1] as usize;
+        let end = i + 2 + len;
+        if end > tail.len() {
+            return false; // truncated sub-TLV
+        }
+        if kind & SUBTLV_MANDATORY != 0 {
+            // Unknown mandatory sub-TLV → the whole TLV is ignored.
+            return false;
+        }
+        i = end;
+    }
+    true
 }
 
 /// Serialize a Source Prefix sub-TLV.
@@ -169,11 +222,16 @@ impl Hello {
         let seqno = u16::from_be_bytes([v[2], v[3]]);
         let interval_cs = u16::from_be_bytes([v[4], v[5]]);
         // Trailing bytes are sub-TLVs; only the Timestamp is defined for
-        // Hello (unknown ones are silently ignored, RFC 8966 §4.4).
+        // Hello. A truncated sub-TLV sequence or an unknown mandatory
+        // sub-TLV invalidates the whole TLV (RFC 8966 §4.4.2).
         let timestamp = match parse_timestamp_subtlv(&v[6..]) {
+            None => return None, // corrupt tail → ignore the TLV
             // Exactly 4 octets per the BABEL-RTT wire format; any other
-            // length corrupts the value — ignore the whole sub-TLV.
-            Some(v) if v.len() == 4 => Some(u32::from_be_bytes([v[0], v[1], v[2], v[3]])),
+            // length is the sender's error — the sub-TLV is dropped
+            // without invalidating the TLV (babeld's "don't break").
+            Some(Some(v)) if v.len() == 4 => {
+                Some(u32::from_be_bytes([v[0], v[1], v[2], v[3]]))
+            }
             _ => None,
         };
         Some(Self {
@@ -270,9 +328,12 @@ impl Ihu {
                 }
             }
         };
-        // Trailing bytes after the address are sub-TLVs.
+        // Trailing bytes after the address are sub-TLVs. A truncated
+        // sub-TLV sequence or an unknown mandatory sub-TLV invalidates
+        // the whole TLV (RFC 8966 §4.4.2).
         let timestamp_echo = match parse_timestamp_subtlv(&v[6 + addr_len..]) {
-            Some(v) if v.len() == 8 => Some((
+            None => return None, // corrupt tail → ignore the TLV
+            Some(Some(v)) if v.len() == 8 => Some((
                 u32::from_be_bytes([v[0], v[1], v[2], v[3]]),
                 u32::from_be_bytes([v[4], v[5], v[6], v[7]]),
             )),
@@ -328,6 +389,12 @@ impl RouterId {
         }
         let mut id = [0u8; 8];
         id.copy_from_slice(&v[2..10]);
+        // Trailing bytes are sub-TLVs (RFC 8966 §4.6.7 allows them);
+        // none is defined, so only the framing and the mandatory rule
+        // (§4.4.2) apply.
+        if !plain_subtlv_tail_valid(&v[10..]) {
+            return None; // corrupt tail or unknown mandatory sub-TLV
+        }
         Some(Self { id })
     }
 
@@ -351,14 +418,20 @@ impl NextHop {
             return None;
         }
         let ae = v[0];
-        let address = match ae {
-            1 => IpAddr::from_bytes(v.get(2..6)?)?,
-            2 => IpAddr::from_bytes(v.get(2..18)?)?,
+        let addr_len = match ae {
+            1 => 4,
+            2 => 16,
             // RFC 8966 §4.1.4: AE 3 is 8 octets with fe80::/64
             // implied — the octets are the interface identifier
             // (bytes 8..16), the same reconstruction babeld's
             // network_prefix and BIRD's babel_read_next_hop apply.
-            3 => {
+            3 => 8,
+            _ => return None, // AE 0 is forbidden; unknown AEs ignored
+        };
+        let address = match ae {
+            1 => IpAddr::from_bytes(v.get(2..6)?)?,
+            2 => IpAddr::from_bytes(v.get(2..18)?)?,
+            _ => {
                 let b = v.get(2..10)?;
                 let mut a = [0u8; 16];
                 a[0] = 0xfe;
@@ -366,8 +439,13 @@ impl NextHop {
                 a[8..].copy_from_slice(b);
                 IpAddr::V6(a)
             }
-            _ => return None, // AE 0 is forbidden; unknown AEs ignored
         };
+        // Trailing bytes after the address are sub-TLVs; none is
+        // defined for the Next Hop TLV, so only the framing and the
+        // mandatory rule (RFC 8966 §4.4.2) apply.
+        if !plain_subtlv_tail_valid(&v[2 + addr_len..]) {
+            return None; // corrupt tail or unknown mandatory sub-TLV
+        }
         Some(Self { ae, address })
     }
 
@@ -436,76 +514,17 @@ impl Update {
     }
 
     pub fn decode(v: &[u8]) -> Option<Self> {
-        // Fixed header is 10 bytes: AE Flags Plen Omitted Interval Seqno
-        // Metric; the Prefix follows.
-        if v.len() < 10 {
-            return None;
-        }
-        let ae = v[0];
-        let flags = v[1];
-        let prefix_len = v[2];
-        let omitted = v[3];
-        let interval_cs = u16::from_be_bytes([v[4], v[5]]);
-        let seqno = u16::from_be_bytes([v[6], v[7]]);
-        let metric = u16::from_be_bytes([v[8], v[9]]);
-        if prefix_len > 128 {
-            return None;
-        }
-        // RFC 8966 §4.6.9: "If AE is 0, the Update TLV carries a
-        // wildcard retraction. In that case, Plen MUST be 0 and Omitted
-        // MUST be 0, and the prefix is empty." Reject the malformed TLV
-        // — babeld and BIRD ignore the whole TLV in that case, and a
-        // non-empty prefix on AE=0 would otherwise leak into the route
-        // cache as a route with no address family.
-        if ae == 0 && (prefix_len != 0 || omitted != 0) {
-            return None;
-        }
-        // Prefix size is ceil(Plen/8) - Omitted octets.
-        let full_octets = (prefix_len as usize).div_ceil(8);
-        let pfx_octets = full_octets.checked_sub(omitted as usize)?;
-        let mut i = 10usize;
-        if i + pfx_octets > v.len() {
-            return None;
-        }
-        let prefix = v[i..i + pfx_octets].to_vec();
-        i += pfx_octets;
+        let h = parse_update_head(v)?;
         // Remaining bytes are sub-TLVs. A malformed Source Prefix
         // sub-TLV invalidates the whole Update: the sub-TLV is
         // mandatory, and treating it as absent would turn a
-        // source-specific route into an ordinary one (RFC 9079 §7.1).
-        let source = parse_source_subtlv(&v[i..])?;
-        if ae == 0 && source.is_some() {
-            return None; // wildcard TLVs must not carry a source prefix
-        }
-        let (src_prefix_len, src_prefix) = match source {
-            Some((plen, octets)) => {
-                let max = match ae {
-                    // RFC 9229 §4.1: AE 4 (v4-via-v6) prefixes are
-                    // encoded exactly like AE 1, so the source prefix
-                    // is an IPv4 prefix too.
-                    1 | 4 => 32,
-                    2 | 3 => 128,
-                    _ => 0,
-                };
-                if usize::from(plen) > max {
-                    return None; // wider than the TLV's address family
-                }
-                (plen, octets)
-            }
-            None => (0, Vec::new()),
-        };
-        Some(Self {
-            ae,
-            flags,
-            prefix_len,
-            omitted,
-            interval_cs,
-            seqno,
-            metric,
-            prefix,
-            src_prefix_len,
-            src_prefix,
-        })
+        // source-specific route into an ordinary one (RFC 9079 §7.1);
+        // an unknown sub-TLV with the mandatory bit does the same
+        // (RFC 8966 §4.4.2).
+        let source = parse_source_subtlv(&v[h.tail.0..h.tail.1])?;
+        let omitted = h.omitted;
+        let prefix = h.prefix.clone();
+        update_from_head(h, prefix, omitted, source)
     }
 
     pub fn encode(&self) -> Vec<u8> {
@@ -593,24 +612,170 @@ impl Update {
         if self.omitted != 0 {
             return None;
         }
-        match self.ae {
-            1 | 4 => {
-                let mut rid = [0u8; 8];
-                let n = self.prefix.len().min(4);
-                rid[4..4 + n].copy_from_slice(&self.prefix[..n]);
-                Some(rid)
-            }
-            2 | 3 => {
-                let mut addr = [0u8; 16];
-                let n = self.prefix.len().min(16);
-                addr[..n].copy_from_slice(&self.prefix[..n]);
-                let mut rid = [0u8; 8];
-                rid.copy_from_slice(&addr[8..]);
-                Some(rid)
-            }
-            _ => None,
-        }
+        router_id_from_octets(self.ae, &self.prefix)
     }
+}
+
+/// The fixed head of one Update TLV body (RFC 8966 §4.6.9): everything
+/// both decode paths ([`Update::decode`] for a standalone decode and
+/// [`PrefixCache::decode_update`] for the §4.5-ordered one) share.
+struct UpdateHead {
+    ae: u8,
+    flags: u8,
+    prefix_len: u8,
+    omitted: u8,
+    interval_cs: u16,
+    seqno: u16,
+    metric: u16,
+    /// The in-band prefix octets (`omitted` leading octets not carried).
+    prefix: Vec<u8>,
+    /// The sub-TLV tail as a byte range over the original body.
+    tail: (usize, usize),
+}
+
+/// Parse the fixed head and the prefix of one Update TLV body.
+fn parse_update_head(v: &[u8]) -> Option<UpdateHead> {
+    // Fixed header is 10 bytes: AE Flags Plen Omitted Interval Seqno
+    // Metric; the Prefix follows.
+    if v.len() < 10 {
+        return None;
+    }
+    let ae = v[0];
+    let flags = v[1];
+    let prefix_len = v[2];
+    let omitted = v[3];
+    let interval_cs = u16::from_be_bytes([v[4], v[5]]);
+    let seqno = u16::from_be_bytes([v[6], v[7]]);
+    let metric = u16::from_be_bytes([v[8], v[9]]);
+    if prefix_len > 128 {
+        return None;
+    }
+    // RFC 8966 §4.6.9: "If AE is 0, the Update TLV carries a wildcard
+    // retraction. In that case, Plen MUST be 0 and Omitted MUST be 0,
+    // and the prefix is empty." Reject the malformed TLV — babeld and
+    // BIRD ignore the whole TLV in that case, and a non-empty prefix on
+    // AE=0 would otherwise leak into the route cache as a route with no
+    // address family.
+    if ae == 0 && (prefix_len != 0 || omitted != 0) {
+        return None;
+    }
+    // Prefix size is ceil(Plen/8) - Omitted octets.
+    let full_octets = (prefix_len as usize).div_ceil(8);
+    let pfx_octets = full_octets.checked_sub(omitted as usize)?;
+    let mut i = 10usize;
+    if i + pfx_octets > v.len() {
+        return None;
+    }
+    let prefix = v[i..i + pfx_octets].to_vec();
+    i += pfx_octets;
+    Some(UpdateHead {
+        ae,
+        flags,
+        prefix_len,
+        omitted,
+        interval_cs,
+        seqno,
+        metric,
+        prefix,
+        tail: (i, v.len()),
+    })
+}
+
+/// Finish an Update from a parsed head, a prefix body (the head's
+/// in-band octets, or the compression-expanded ones) and a decoded
+/// Source Prefix sub-TLV. `None` when a semantic fault makes the TLV
+/// unusable: a wildcard carrying a source prefix, or a source prefix
+/// wider than the Update's address family.
+fn update_from_head(
+    h: UpdateHead,
+    prefix: Vec<u8>,
+    omitted: u8,
+    source: Option<(u8, Vec<u8>)>,
+) -> Option<Update> {
+    if h.ae == 0 && source.is_some() {
+        return None; // wildcard TLVs must not carry a source prefix
+    }
+    let (src_prefix_len, src_prefix) = match source {
+        Some((plen, octets)) => {
+            let max = match h.ae {
+                // RFC 9229 §4.1: AE 4 (v4-via-v6) prefixes are
+                // encoded exactly like AE 1, so the source prefix
+                // is an IPv4 prefix too.
+                1 | 4 => 32,
+                2 | 3 => 128,
+                _ => 0,
+            };
+            if usize::from(plen) > max {
+                return None; // wider than the TLV's address family
+            }
+            (plen, octets)
+        }
+        None => (0, Vec::new()),
+    };
+    Some(Update {
+        ae: h.ae,
+        flags: h.flags,
+        prefix_len: h.prefix_len,
+        omitted,
+        interval_cs: h.interval_cs,
+        seqno: h.seqno,
+        metric: h.metric,
+        prefix,
+        src_prefix_len,
+        src_prefix,
+    })
+}
+
+/// The router-id the Router-Id flag derives from a prefix carried in
+/// full in-band octets (RFC 8966 §4.6.9): the first address of the
+/// advertised prefix, zero-padded to the address-family width. An
+/// address of 8 or more octets yields its last 8 octets (an IPv6
+/// prefix); a shorter address is stored right-aligned with zero octets
+/// in front (an IPv4 address becomes 4 zero octets followed by itself).
+fn router_id_from_octets(ae: u8, prefix: &[u8]) -> Option<[u8; 8]> {
+    match ae {
+        1 | 4 => {
+            let mut rid = [0u8; 8];
+            let n = prefix.len().min(4);
+            rid[4..4 + n].copy_from_slice(&prefix[..n]);
+            Some(rid)
+        }
+        2 | 3 => {
+            let mut addr = [0u8; 16];
+            let n = prefix.len().min(16);
+            addr[..n].copy_from_slice(&prefix[..n]);
+            let mut rid = [0u8; 8];
+            rid.copy_from_slice(&addr[8..]);
+            Some(rid)
+        }
+        _ => None,
+    }
+}
+
+/// The RFC 8966 §4.5-ordered decode outcome of one Update TLV body,
+/// produced by [`PrefixCache::decode_update`].
+#[derive(Debug, PartialEq)]
+pub enum DecodedUpdate {
+    /// A valid Update with the compression already applied (`omitted`
+    /// = 0, full prefix octets in `prefix`); the caller applies it.
+    Apply(Update),
+    /// The TLV parsed but the receiver must ignore it: it carries an
+    /// unknown mandatory sub-TLV (§4.4.2), or a semantic fault was
+    /// found after the parser state advanced. `router_id` is the
+    /// router-id an R-flag Update establishes — §4.5: "parsing a TLV
+    /// MUST update the parser state even if the TLV is otherwise
+    /// ignored", and the R-flag router-id is parser state (§4.5), so
+    /// the caller establishes it even though the Update itself is
+    /// not applied.
+    Ignore {
+        /// The router-id the R flag derived from the (expanded)
+        /// prefix, when the flag was set and the AE carries one.
+        router_id: Option<[u8; 8]>,
+    },
+    /// The TLV is corrupt (truncated head, or compression lengths
+    /// inconsistent with the saved state); ignored with no
+    /// parser-state change.
+    Corrupt,
 }
 
 /// Per-packet prefix-compression state (RFC 8966 §4.5.2): the last
@@ -631,6 +796,46 @@ pub struct PrefixCache {
 }
 
 impl PrefixCache {
+    /// Decode one Update TLV body in the order RFC 8966 §4.5
+    /// mandates: the parser state (the prefix-compression cache and
+    /// the R-flag router-id) advances *before* the mandatory-sub-TLV
+    /// rule (§4.4.2) is applied, so a TLV that is subsequently
+    /// ignored still leaves its state behind — exactly the walk
+    /// babeld (`parse_packet`'s Update arm) and BIRD
+    /// (`babel_read_update` then `babel_read_subtlvs`) perform.
+    pub fn decode_update(&mut self, v: &[u8]) -> DecodedUpdate {
+        let Some(h) = parse_update_head(v) else {
+            return DecodedUpdate::Corrupt;
+        };
+        let Some(full_octets) = self.expand_octets(h.ae, h.omitted, h.prefix_len, &h.prefix)
+        else {
+            return DecodedUpdate::Corrupt;
+        };
+        // §4.5: the compression state advances here, before the
+        // sub-TLV walk that may invalidate the TLV.
+        if h.flags & Update::FLAG_PREFIX != 0 && h.ae != 0 {
+            self.save(h.ae, &full_octets);
+        }
+        // The R-flag router-id is parser state too (§4.5) — carry it on
+        // the Ignore path so the caller still establishes it.
+        let router_id = if h.flags & Update::FLAG_ROUTER_ID != 0 && h.ae != 0 {
+            router_id_from_octets(h.ae, &full_octets)
+        } else {
+            None
+        };
+        let source = match parse_source_subtlv(&v[h.tail.0..h.tail.1]) {
+            // Unknown mandatory sub-TLV or a malformed Source Prefix
+            // sub-TLV → the TLV is ignored (§4.4.2 / RFC 9079 §7.1),
+            // with the state already advanced.
+            None => return DecodedUpdate::Ignore { router_id },
+            Some(s) => s,
+        };
+        match update_from_head(h, full_octets, 0, source) {
+            Some(u) => DecodedUpdate::Apply(u),
+            None => DecodedUpdate::Ignore { router_id },
+        }
+    }
+
     /// Expand one decoded Update against the compression state and
     /// update the state when the Update carries the Prefix flag.
     /// Returns a copy with the full prefix octets in-band and
@@ -641,23 +846,7 @@ impl PrefixCache {
             // Wildcard retraction: no prefix to expand.
             return Some(u.clone());
         }
-        let full = usize::from(u.prefix_len).div_ceil(8);
-        let omit = usize::from(u.omitted);
-        if omit > full || u.prefix.len() + omit != full {
-            return None; // corrupt lengths (§4.5.2)
-        }
-        if omit > 0 {
-            let saved_len = self.saved(u.ae).map_or(0, |s| s.len());
-            if saved_len < omit {
-                return None; // "cannot omit data if there is no saved prefix"
-            }
-        }
-        let mut full_octets = vec![0u8; full];
-        if omit > 0 {
-            let saved = self.saved(u.ae)?;
-            full_octets[..omit].copy_from_slice(&saved[..omit]);
-        }
-        full_octets[omit..].copy_from_slice(&u.prefix);
+        let full_octets = self.expand_octets(u.ae, u.omitted, u.prefix_len, &u.prefix)?;
         if u.flags & Update::FLAG_PREFIX != 0 {
             self.save(u.ae, &full_octets);
         }
@@ -665,6 +854,38 @@ impl PrefixCache {
         out.omitted = 0;
         out.prefix = full_octets;
         Some(out)
+    }
+
+    /// Fill `prefix` up to the full `ceil(Plen/8)` octets by pulling
+    /// the `omitted` leading octets from the saved prefix of `ae`
+    /// (RFC 8966 §4.5.2). `None` on inconsistent lengths or an
+    /// `omitted` count the saved prefix cannot cover — "cannot omit
+    /// data if there is no saved prefix".
+    fn expand_octets(
+        &self,
+        ae: u8,
+        omitted: u8,
+        prefix_len: u8,
+        prefix: &[u8],
+    ) -> Option<Vec<u8>> {
+        let full = usize::from(prefix_len).div_ceil(8);
+        let omit = usize::from(omitted);
+        if omit > full || prefix.len() + omit != full {
+            return None; // corrupt lengths (§4.5.2)
+        }
+        if omit > 0 {
+            let saved_len = self.saved(ae).map_or(0, |s| s.len());
+            if saved_len < omit {
+                return None;
+            }
+        }
+        let mut full_octets = vec![0u8; full];
+        if omit > 0 {
+            let saved = self.saved(ae)?;
+            full_octets[..omit].copy_from_slice(&saved[..omit]);
+        }
+        full_octets[omit..].copy_from_slice(prefix);
+        Some(full_octets)
     }
 
     /// The saved prefix octets of the cache matching `ae`.
@@ -702,13 +923,20 @@ impl PrefixCache {
     }
 }
 
-/// Route-Request TLV body (RFC 8966 §4.6.10): `AE(1) | Plen(1) | Prefix`.
+/// Route-Request TLV body (RFC 8966 §4.6.10): `AE(1) | Plen(1) | Prefix`,
+/// optionally followed by sub-TLVs — RFC 9079's Source Prefix sub-TLV
+/// makes the request source-specific ("routes with this source prefix
+/// only").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RouteRequest {
     pub ae: u8,
     /// Requested prefix length in bits (0 with AE=0 = full dump).
     pub prefix_len: u8,
     pub prefix: Vec<u8>,
+    /// RFC 9079 source prefix length in bits (0 = not source-specific).
+    pub src_prefix_len: u8,
+    /// RFC 9079 source prefix octets.
+    pub src_prefix: Vec<u8>,
 }
 
 impl RouteRequest {
@@ -718,6 +946,11 @@ impl RouteRequest {
         }
         let ae = v[0];
         let prefix_len = v[1];
+        // babeld's `known_ae` gate: an unknown address encoding names
+        // a prefix no route can ever match — ignore the request.
+        if ae > 4 {
+            return None;
+        }
         if ae == 0 && prefix_len != 0 {
             return None; // wildcard request with non-zero Plen MUST be ignored
         }
@@ -725,10 +958,25 @@ impl RouteRequest {
         if 2 + n > v.len() {
             return None;
         }
+        let prefix = v[2..2 + n].to_vec();
+        // The trailing sub-TLVs (RFC 8966 §4.6.10): the Source Prefix
+        // sub-TLV is interpreted, everything else follows §4.4.2.
+        let source = parse_source_subtlv(&v[2 + n..])?;
+        // babeld rejects a source-specific wildcard request — "all
+        // routes" and "routes from this source" do not compose.
+        if ae == 0 && source.is_some() {
+            return None;
+        }
+        let (src_prefix_len, src_prefix) = match source {
+            Some((plen, octets)) => (plen, octets),
+            None => (0, Vec::new()),
+        };
         Some(Self {
             ae,
             prefix_len,
-            prefix: v[2..2 + n].to_vec(),
+            prefix,
+            src_prefix_len,
+            src_prefix,
         })
     }
 
@@ -737,13 +985,20 @@ impl RouteRequest {
         a.push(self.ae);
         a.push(self.prefix_len);
         a.extend_from_slice(&self.prefix);
+        if self.src_prefix_len > 0 {
+            a.extend_from_slice(&encode_source_subtlv(
+                self.src_prefix_len,
+                &self.src_prefix,
+            ));
+        }
         a
     }
 }
 
 /// Seqno-Request TLV body (RFC 8966 §4.6.11):
 /// `AE(1) | Plen(1) | Seqno(2) | Hop Count(1) | Reserved(1) | Router-Id(8)
-/// | Prefix`.
+/// | Prefix`, optionally followed by sub-TLVs — RFC 9079's Source Prefix
+/// sub-TLV makes the request name a source-specific claim.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SeqnoRequest {
     pub ae: u8,
@@ -752,6 +1007,10 @@ pub struct SeqnoRequest {
     pub seqno: u16,
     pub hop_count: u8,
     pub router_id: [u8; 8],
+    /// RFC 9079 source prefix length in bits (0 = not source-specific).
+    pub src_prefix_len: u8,
+    /// RFC 9079 source prefix octets.
+    pub src_prefix: Vec<u8>,
 }
 
 impl SeqnoRequest {
@@ -765,11 +1024,28 @@ impl SeqnoRequest {
         let hop_count = v[4];
         let mut rid = [0u8; 8];
         rid.copy_from_slice(&v[6..14]);
+        // RFC 8966 §4.6.11: "AE ... MUST NOT be 0"; an unknown address
+        // encoding is babeld's `known_ae` reject.
+        if ae == 0 || ae > 4 {
+            return None;
+        }
+        // RFC 8966 §4.6.11: the Router-Id "MUST NOT consist of all
+        // zeroes or all ones" — a request naming either names no
+        // real source.
+        if rid == [0u8; 8] || rid == [0xffu8; 8] {
+            return None;
+        }
         let n = (prefix_len as usize).div_ceil(8);
         if 14 + n > v.len() {
             return None;
         }
         let prefix = v[14..14 + n].to_vec();
+        // The trailing sub-TLVs (RFC 8966 §4.6.11): the Source Prefix
+        // sub-TLV is interpreted, everything else follows §4.4.2.
+        let (src_prefix_len, src_prefix) = match parse_source_subtlv(&v[14 + n..])? {
+            Some((plen, octets)) => (plen, octets),
+            None => (0, Vec::new()),
+        };
         Some(Self {
             ae,
             prefix_len,
@@ -777,6 +1053,8 @@ impl SeqnoRequest {
             seqno,
             hop_count,
             router_id: rid,
+            src_prefix_len,
+            src_prefix,
         })
     }
 
@@ -789,6 +1067,12 @@ impl SeqnoRequest {
         a.push(0); // Reserved
         a.extend_from_slice(&self.router_id);
         a.extend_from_slice(&self.prefix);
+        if self.src_prefix_len > 0 {
+            a.extend_from_slice(&encode_source_subtlv(
+                self.src_prefix_len,
+                &self.src_prefix,
+            ));
+        }
         a
     }
 }
@@ -805,6 +1089,12 @@ impl AckReq {
     pub fn decode(v: &[u8]) -> Option<Self> {
         if v.len() < 6 {
             return None;
+        }
+        // Trailing bytes are sub-TLVs (RFC 8966 §4.6.3 allows them);
+        // none is defined, so only the framing and the mandatory rule
+        // (§4.4.2) apply.
+        if !plain_subtlv_tail_valid(&v[6..]) {
+            return None; // corrupt tail or unknown mandatory sub-TLV
         }
         Some(Self {
             opaque: u16::from_be_bytes([v[2], v[3]]),
@@ -828,8 +1118,15 @@ pub struct Ack {
 
 impl Ack {
     pub fn decode(v: &[u8]) -> Option<Self> {
-        if v.len() != 2 {
+        if v.len() < 2 {
             return None;
+        }
+        // Trailing bytes are sub-TLVs (RFC 8966 §4.6.4 allows them);
+        // none is defined, so only the framing and the mandatory rule
+        // (§4.4.2) apply. The old decoder required exactly 2 octets,
+        // which rejected every Ack carrying a legal optional sub-TLV.
+        if !plain_subtlv_tail_valid(&v[2..]) {
+            return None; // corrupt tail or unknown mandatory sub-TLV
         }
         Some(Self {
             opaque: u16::from_be_bytes([v[0], v[1]]),
