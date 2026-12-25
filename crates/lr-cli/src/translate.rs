@@ -638,6 +638,12 @@ fn translate_bird(text: &str) -> ConfigOut {
     let mut filters: Vec<(String, Vec<String>)> = Vec::new();
     let mut roa_tables: Vec<Vec<RoaRow>> = Vec::new();
     let mut pending: Vec<PendingFilter> = Vec::new();
+    // Counter for the generated names of unnamed `protocol bgp`
+    // stanzas — BIRD's own `bgp%d` default-name template
+    // (conf/cf-lex.l `cf_default_name`, with BGP's `.template =
+    // "bgp%d"`): bgp1, bgp2, ..., skipping names the config already
+    // defined.
+    let mut unnamed_bgp_seq: u32 = 0;
 
     for raw in text.lines() {
         let line = strip_comments(raw);
@@ -836,8 +842,39 @@ fn translate_bird(text: &str) -> ConfigOut {
                     out.peers.push(finished);
                 }
                 let (name, from) = parse_bird_proto_header(&tokens[2..]);
+                let name = match name {
+                    Some(n) => Some(n.to_string()),
+                    None => {
+                        // BIRD accepts an unnamed `protocol bgp { … }`
+                        // (and `protocol bgp from TEMPLATE { … }`) and
+                        // gives it a generated `bgpN` name. The name is
+                        // referenceable — a filter attachment finds the
+                        // protocol through it — so the conversion must
+                        // generate one too: without it the deferred
+                        // `import|export filter` attachments resolved no
+                        // peer and dropped the filter silently, leaving
+                        // the peer accept-all where BIRD filtered.
+                        let taken = |candidate: &str| {
+                            out.peers
+                                .iter()
+                                .any(|p| p.name.as_deref() == Some(candidate))
+                                || out.peer_templates.iter().any(|(n, _)| n == candidate)
+                                || current
+                                    .as_ref()
+                                    .and_then(|p| p.name.clone())
+                                    .is_some_and(|n| n == candidate)
+                        };
+                        loop {
+                            unnamed_bgp_seq += 1;
+                            let candidate = format!("bgp{unnamed_bgp_seq}");
+                            if !taken(&candidate) {
+                                break Some(candidate);
+                            }
+                        }
+                    }
+                };
                 current = Some(PeerOut {
-                    name: name.map(str::to_string),
+                    name,
                     extends: from.map(str::to_string),
                     ..PeerOut::default()
                 });
