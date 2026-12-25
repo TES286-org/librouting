@@ -116,7 +116,8 @@ class Router:
                              area_kind: int = 0, default_metric: int = 0,
                              mtu: int = 1500, network_type: int = 0,
                              interface_ip: int | None = None,
-                             neighbor_ip: int | None = None) -> int:
+                             neighbor_ip: int | None = None,
+                             instance_id: int = 0) -> int:
         """Add an OSPF session with the full knob set and return its handle.
 
         ``version`` is ``OSPF_V2`` or ``OSPF_V3``; ``area_kind`` one of the
@@ -125,7 +126,10 @@ class Router:
         ``NET_BROADCAST`` (RFC 2328 §9.1). ``interface_ip`` /
         ``neighbor_ip`` are the §10.4 segment identities as 32-bit IPv4
         integers (the v2 interface address / the v3 Router ID); ``None``
-        leaves them unset.
+        leaves them unset. ``instance_id`` is the RFC 5340 §A.3.1 Instance
+        ID the v3 session's packets carry in header byte 14 (FRR
+        ``ipv6 ospf6 instance-id``, BIRD ``instance id``); the v2 path
+        ignores it and 0 keeps the default.
         """
         h = ffi.new("uint64_t*")
         rc = get_lib().lr_router_add_ospf_session_ext(
@@ -134,6 +138,7 @@ class Router:
             int(area_kind), int(default_metric), int(mtu), int(network_type),
             0 if interface_ip is None else 1, int(interface_ip or 0),
             0 if neighbor_ip is None else 1, int(neighbor_ip or 0),
+            int(instance_id),
             h,
         )
         if rc != 0:

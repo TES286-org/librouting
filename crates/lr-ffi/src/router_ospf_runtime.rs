@@ -1187,6 +1187,7 @@ mod tests {
                 0,
                 0, // no neighbor_ip
                 0,
+                0, // instance_id
                 &mut out_handle,
             )
         };

@@ -115,6 +115,7 @@ pub unsafe extern "C" fn lr_router_add_ospf_session(
                 0,
                 0,
                 0,
+                0,
                 out_handle,
             )
         },
@@ -151,6 +152,7 @@ pub unsafe extern "C" fn lr_router_add_ospfv3_session(
                 0,
                 0,
                 0,
+                0,
                 out_handle,
             )
         },
@@ -175,6 +177,12 @@ pub unsafe extern "C" fn lr_router_add_ospfv3_session(
 /// * `has_neighbor_ip` / `neighbor_ip` — the neighbor's identity on
 ///   the segment (v2 interface address / v3 Router ID), what the
 ///   elected DR/BDR is compared against. Ignored when 0.
+/// * `instance_id` — the RFC 5340 §A.3.1 Instance ID the session's
+///   v3 packets carry in header byte 14 (FRR `ipv6 ospf6
+///   instance-id`, BIRD `instance id`). Only meaningful with
+///   [`LR_OSPF_V3`]; the v2 path ignores it (the same header slot is
+///   the authentication AuType under v2). 0 keeps the RFC 5340
+///   §4.2.2 default.
 ///
 /// Return codes: 0 ok, -1 null out pointer, -2 invalid handle, -3
 /// malformed argument (unknown version/area kind/network type) or
@@ -196,6 +204,7 @@ pub unsafe extern "C" fn lr_router_add_ospf_session_ext(
     interface_ip: u32,
     has_neighbor_ip: i32,
     neighbor_ip: u32,
+    instance_id: u8,
     out_handle: *mut u64,
 ) -> i32 {
     guarded(
@@ -228,7 +237,8 @@ pub unsafe extern "C" fn lr_router_add_ospf_session_ext(
             cfg = cfg
                 .with_ospf_area_type(area_type)
                 .with_ospf_mtu(if mtu == 0 { 1500 } else { mtu })
-                .with_ospf_network_type(net);
+                .with_ospf_network_type(net)
+                .with_ospf_instance_id(instance_id);
             if has_interface_ip != 0 {
                 cfg = cfg.with_ospf_interface_ip(interface_ip);
             }
@@ -386,6 +396,7 @@ mod tests {
                     0,
                     0,
                     0,
+                    0,
                     &mut h,
                 )
             },
@@ -395,7 +406,7 @@ mod tests {
         assert_eq!(
             unsafe {
                 lr_router_add_ospf_session_ext(
-                    r, LR_OSPF_V2, 1, 0, 9, 0, 1500, LR_NET_PTP, 0, 0, 0, 0, &mut h,
+                    r, LR_OSPF_V2, 1, 0, 9, 0, 1500, LR_NET_PTP, 0, 0, 0, 0, 0, &mut h,
                 )
             },
             -3
@@ -412,6 +423,7 @@ mod tests {
                     0,
                     1500,
                     7,
+                    0,
                     0,
                     0,
                     0,
@@ -437,6 +449,7 @@ mod tests {
                     0,
                     0,
                     0,
+                    0,
                     std::ptr::null_mut(),
                 )
             },
@@ -454,6 +467,7 @@ mod tests {
                     1000,
                     1500,
                     LR_NET_PTP,
+                    0,
                     0,
                     0,
                     0,
@@ -479,6 +493,7 @@ mod tests {
                     0x0A00_0001,
                     1,
                     0x0A00_0002,
+                    0,
                     &mut h,
                 )
             },
@@ -535,5 +550,101 @@ mod tests {
             },
             -2
         );
+    }
+
+    #[test]
+    fn ospf_v3_session_ext_carries_the_instance_id() {
+        // RFC 5340 §A.3.1: the ext entry point's `instance_id` reaches
+        // the session surface — every packet the router emits for the
+        // session (the flood path re-encodes a received LS-Update here)
+        // carries it in header byte 14. The v2 path ignores the knob
+        // (the same slot is the auth AuType under v2).
+        let r = r();
+        let mut h: u64 = 0;
+        assert_eq!(
+            unsafe {
+                lr_router_add_ospf_session_ext(
+                    r,
+                    LR_OSPF_V3,
+                    0x0102_0304,
+                    0,
+                    LR_AREA_NORMAL,
+                    0,
+                    1500,
+                    LR_NET_PTP,
+                    0,
+                    0,
+                    0,
+                    0,
+                    9, // instance_id
+                    &mut h,
+                )
+            },
+            0
+        );
+        // One v3 LS-Update flood from a peer router: the receiving
+        // session re-encodes the flood, so the output carries the
+        // configured instance in byte 14 of every packet.
+        use lr_ospf::lsa::v3::{originate_v3_router_lsa, LINK_TYPE_POINTTOPOINT};
+        let lsa = originate_v3_router_lsa(
+            0x0a00_0002,
+            0,
+            0x13,
+            &[lr_ospf::lsa::v3::V3RouterLink {
+                link_type: LINK_TYPE_POINTTOPOINT,
+                metric: 10,
+                interface_id: 3,
+                neighbor_interface_id: 5,
+                neighbor_router_id: 0x0102_0304,
+            }],
+            None,
+        )
+        .expect("v3 Router-LSA originates");
+        let lsu = lr_ospf::packet::OspfPacket {
+            header: lr_ospf::packet::OspfHeader {
+                version: lr_ospf::packet::OspfVersion::V3 as u8,
+                kind: lr_ospf::packet::OspfPacketType::LinkStateUpdate as u8,
+                length: 0,
+                router_id: 0x0a00_0002,
+                area_id: 0,
+                checksum: 0,
+                au_type_or_instance: 9,
+                auth_data: 0,
+            },
+            body: lr_ospf::packet::OspfBody::LsUpdate(lr_ospf::packet::LsUpdateBody {
+                lsa_count: 1,
+                lsas: vec![lsa],
+            }),
+        };
+        let mut bytes = lr_ospf::codec::OspfCodec::v3()
+            .encode_vec(&lsu)
+            .expect("lsu encodes");
+        let src = [0xfe_u8, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2];
+        let dst = [0xff_u8, 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x05];
+        lr_ospf::origination::finalize_v3_stream(&mut bytes, &src, &dst);
+        assert_eq!(
+            unsafe { crate::router::lr_router_feed_input(r, h, bytes.as_ptr(), bytes.len()) },
+            0
+        );
+        let mut out: crate::handle::lr_bytes_t = unsafe { std::mem::zeroed() };
+        assert_eq!(
+            unsafe { crate::router::lr_router_drain_output(r, h, &mut out) },
+            0
+        );
+        let drained = unsafe { out.reclaim_into_vec() };
+        assert!(!drained.is_empty(), "the session emits the flood");
+        use lr_core::codec::Decoder;
+        let mut codec = lr_ospf::codec::OspfCodec::v3();
+        let mut reader = lr_core::buf::ReadBuf::new(&drained);
+        let mut packets = 0;
+        while let Ok(Some(pkt)) = codec.decode(&mut reader) {
+            packets += 1;
+            assert_eq!(
+                pkt.header.au_type_or_instance, 9,
+                "byte 14 is the Instance ID the ext entry point configured"
+            );
+        }
+        assert!(packets > 0, "the session emitted at least one packet");
+        drop_router(r);
     }
 }
