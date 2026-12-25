@@ -70,7 +70,20 @@ impl PeerRoute {
 struct SourceMetric {
     seqno: u16,
     metric: u32,
+    /// Wall-clock ms of the last claim heard from this origin — the
+    /// freshness babeld tracks as `src->time` on the send side; here the
+    /// receive-side proxy is the last Update the origin signed, because
+    /// a claim arriving from any neighbour means the origin is alive.
+    last_seen_ms: u64,
 }
+
+/// How long an origin's feasibility distance is kept after its last
+/// claim: babeld's `SOURCE_GC_TIME` (200 s); BIRD expires source
+/// entries after `BABEL_GARBAGE_INTERVAL` (300 s). Past the window the
+/// record is stale — a peer that re-appears with a lower seqno (a
+/// restart that lost its sequence number) must not stay infeasible
+/// forever (babeld's "never mind what is probably stale data").
+const SOURCE_GC_MS: u64 = 200_000;
 
 /// Best-known feasible (seqno, advertised metric) claimed by an origin.
 fn better_claim(new: &SourceMetric, old: Option<SourceMetric>) -> bool {
@@ -81,14 +94,22 @@ fn better_claim(new: &SourceMetric, old: Option<SourceMetric>) -> bool {
 }
 
 /// RFC 8966 §3.5.1 applied to an advertisement for a source we have
-/// already heard. The RFC compares with `<`, but its feasibility distance
-/// is the minimum we have *sent* (§3.7.3), so BIRD and FRR keep an infinite
-/// baseline for learned sources and accept an equal metric from another
-/// neighbour. Our source table records the best claim actually heard, so
-/// `<=` is required: the same origin claim re-advertised by a second
-/// neighbour is an equal-cost alternate route, not a loop. A strictly
-/// worse metric at the same seqno is still rejected, which keeps a link
-/// cost spike from displacing the feasible route.
+/// already heard.
+///
+/// The RFC's comparison is a strict `<`, and both references implement
+/// exactly that against the feasibility distance *they have sent*
+/// (§3.7.3): babeld's `update_source` runs on the send path and seeds
+/// new sources at INFINITY; BIRD's `babel_send_update_` refreshes the
+/// source with the metric it sends. A re-advertised equal claim from a
+/// second neighbour passes their `<` because the sent baseline is the
+/// heard metric plus the link cost. This table records the best claim
+/// *heard*, so the same outcome needs `<=` at equal seqno — the equal
+/// claim from the second neighbour is an equal-cost alternate, not a
+/// loop. The two models then differ only where a same-seqno metric rise
+/// lands between the heard and the sent baselines: the references
+/// accept it, this table rejects it, and the §3.8.2.2 seqno request
+/// that follows an infeasible update recovers the claim with a fresh
+/// seqno.
 fn advertisement_feasible(seqno: u16, metric: u32, fd: SourceMetric) -> bool {
     let s_cmp = (seqno as i16).wrapping_sub(fd.seqno as i16);
     s_cmp > 0 || (s_cmp == 0 && metric <= fd.metric)
@@ -110,12 +131,17 @@ impl BabelRouteCache {
     /// route set or a metric changed, so the caller can recompute the delta.
     ///
     /// RFC 8966 §3.5.1 / §3.5.3: an infeasible update is ignored. It never
-    /// displaces a feasible route, and it does not change the source table,
-    /// so a later feasible update from the same origin can still be
-    /// accepted.
+    /// displaces a feasible route, and it does not change the source
+    /// record — neither its (seqno, metric) pair nor its freshness, which
+    /// babeld tracks on the send side (`src->time`) and which here marks
+    /// the origins whose routes this table still holds. A stale record
+    /// stops gating (babeld's `update_feasible` "never mind what is
+    /// probably stale data") and is then replaced by the claim that
+    /// broke through it.
     pub fn update(&mut self, route: PeerRoute) -> bool {
         let dest = dest_of(&route.key);
         let key = (dest, route.neighbor);
+        let src_key = (dest, route.key.router_id);
 
         // An exact re-announcement is a refresh (RFC 8966 §3.2.5). Handle
         // it before the feasibility gate: the source table holds the best
@@ -133,24 +159,41 @@ impl BabelRouteCache {
                 prev.last_seen_ms = route.last_seen_ms;
                 let changed = prev.metric != route.metric;
                 prev.metric = route.metric;
+                // The re-announced claim keeps the route — and with it
+                // the origin's record fresh: babeld refreshes
+                // `src->time` every update interval while it sends the
+                // route, and this is the receive-side equivalent.
+                if let Some(src) = self.sources.get_mut(&src_key) {
+                    src.last_seen_ms = src.last_seen_ms.max(route.last_seen_ms);
+                }
                 return changed;
             }
         }
 
-        let src_key = (dest, route.key.router_id);
         let claim = SourceMetric {
             seqno: route.seqno,
             metric: route.advert_metric,
+            last_seen_ms: route.last_seen_ms,
         };
         let known = self.sources.get(&src_key).copied();
-        let admissible =
-            known.is_none_or(|prev| advertisement_feasible(route.seqno, route.advert_metric, prev));
+        let stale = known
+            .is_some_and(|fd| route.last_seen_ms.saturating_sub(fd.last_seen_ms) > SOURCE_GC_MS);
+        let admissible = known
+            .is_none_or(|fd| stale || advertisement_feasible(route.seqno, route.advert_metric, fd));
         if !admissible {
             return false;
         }
 
-        if better_claim(&claim, known) {
+        if stale || better_claim(&claim, known) {
+            // A claim that broke a stale record replaces it — babeld's
+            // `update_source` on a source past `SOURCE_GC_TIME` "pretends
+            // that it doesn't exist and updates it unconditionally".
             self.sources.insert(src_key, claim);
+        } else if let Some(src) = self.sources.get_mut(&src_key) {
+            // Admissible but not better — the equal claim at equal seqno
+            // that `<=` admits as a second neighbour's alternate: the
+            // record's pair stands, its freshness follows the claim.
+            src.last_seen_ms = src.last_seen_ms.max(route.last_seen_ms);
         }
         let mut stored = route;
         stored.feasible = true;
@@ -242,7 +285,15 @@ impl BabelRouteCache {
     }
 
     /// Drop routes whose re-announcement hold time lapsed (RFC 8966
-    /// §3.2.5), returning the ones removed.
+    /// §3.2.5), returning the ones removed. In the same sweep, source
+    /// records whose last claim is older than [`SOURCE_GC_MS`] and that
+    /// no live route references are dropped — babeld's
+    /// `expire_sources` frees exactly those (`route_count == 0` and
+    /// `src->time` past `SOURCE_GC_TIME`), and the leak it prevents is
+    /// real here too: a peer that changes its router-id leaves the old
+    /// origin's record behind, because the routes key on the
+    /// neighbour address and are overwritten in place, so no
+    /// retraction ever names the old origin.
     pub fn expire(&mut self, now_ms: u64) -> Vec<PeerRoute> {
         let gone: Vec<(RouteDest, IpAddr)> = self
             .routes
@@ -250,9 +301,43 @@ impl BabelRouteCache {
             .filter(|(_, r)| now_ms.saturating_sub(r.last_seen_ms) > hold_ms(r.interval_cs))
             .map(|((dest, nh), _)| (*dest, *nh))
             .collect();
-        gone.into_iter()
+        let removed = gone
+            .into_iter()
             .filter_map(|(dest, nh)| self.retract(dest, nh))
-            .collect()
+            .collect();
+        self.expire_sources(now_ms);
+        removed
+    }
+
+    /// Collect stale source records no live route references. The
+    /// cheap pre-check (a timestamp compare per record) keeps the
+    /// sweep O(sources) in the steady state; only when a record is
+    /// stale does it build the live (destination, origin) set, which
+    /// the router-id change that caused the stale record makes rare.
+    fn expire_sources(&mut self, now_ms: u64) {
+        let has_stale = self
+            .sources
+            .values()
+            .any(|src| now_ms.saturating_sub(src.last_seen_ms) > SOURCE_GC_MS);
+        if !has_stale {
+            return;
+        }
+        let live: std::collections::HashSet<(RouteDest, [u8; 8])> = self
+            .routes
+            .values()
+            .map(|r| (dest_of(&r.key), r.key.router_id))
+            .collect();
+        let stale: Vec<(RouteDest, [u8; 8])> = self
+            .sources
+            .iter()
+            .filter(|(key, src)| {
+                now_ms.saturating_sub(src.last_seen_ms) > SOURCE_GC_MS && !live.contains(key)
+            })
+            .map(|(key, _)| *key)
+            .collect();
+        for key in stale {
+            self.sources.remove(&key);
+        }
     }
 
     /// Select the lowest-metric feasible route per destination across all
@@ -614,5 +699,117 @@ mod tests {
         assert_eq!(gone.len(), 1);
         assert_eq!(gone[0].neighbor, v6(1));
         assert_eq!(c.expire(80_001).len(), 1);
+    }
+
+    /// A source record older than the GC window stops gating: babeld's
+    /// `update_feasible` answers feasible for a source past
+    /// `SOURCE_GC_TIME` ("never mind what is probably stale data"), so a
+    /// peer that restarted with a lower seqno re-learns instead of
+    /// starving on the record it left behind. Before the fix the record
+    /// gated forever — no escape, and no expiry ever collected it.
+    #[test]
+    fn stale_source_record_stops_gating() {
+        let mut c = BabelRouteCache::new();
+        let mut first = route(v6(1), 1, 10, 5);
+        first.last_seen_ms = 0;
+        assert!(c.update(first));
+        // Same origin, lower seqno: infeasible while the record is
+        // fresh — the restarted origin's claim cannot displace it.
+        let mut regressed = route(v6(1), 1, 10, 2);
+        regressed.last_seen_ms = 100_000;
+        assert!(!c.update(regressed), "a fresh record gates a lower seqno");
+        // Past the GC window the record is stale data: the claim is
+        // admissible again (babeld's escape), and its own arrival
+        // replaces the record with the origin's new seqno.
+        let mut recovered = route(v6(1), 1, 10, 2);
+        recovered.last_seen_ms = 250_000;
+        assert!(c.update(recovered), "a stale record no longer gates");
+    }
+
+    /// An infeasible claim does not keep the record fresh, and a
+    /// re-announced same claim does — the freshness follows the
+    /// origins whose routes this table still holds, which is what
+    /// babeld's send-side `src->time` tracks. Without the distinction a
+    /// restarted origin's own re-arrivals would refresh the record they
+    /// are rejected against, and the staleness escape below would never
+    /// fire.
+    #[test]
+    fn an_infeasible_claim_does_not_keep_the_record_fresh() {
+        let mut c = BabelRouteCache::new();
+        let mut first = route(v6(1), 1, 10, 5);
+        first.last_seen_ms = 0;
+        assert!(c.update(first));
+        // A worse metric at the same seqno is infeasible and does not
+        // refresh the record, whose freshness stays at t=0.
+        let mut worse = route(v6(1), 1, 40, 5);
+        worse.last_seen_ms = 150_000;
+        assert!(!c.update(worse));
+        // At 250 s the record is 250 s old — stale, so the restarted
+        // origin's lower-seqno claim breaks through and replaces it.
+        let mut regressed = route(v6(1), 1, 10, 2);
+        regressed.last_seen_ms = 250_000;
+        assert!(c.update(regressed), "a stale record no longer gates");
+        // The replacement carries the origin's new seqno: the next
+        // same-seqno claim is the same_claim refresh (it returns false —
+        // nothing changed — but it refreshes the record's freshness).
+        let mut reannounced = route(v6(1), 1, 10, 2);
+        reannounced.last_seen_ms = 260_000;
+        c.update(reannounced);
+        // And a re-announced claim keeps a live record fresh: the record
+        // written at 260 s is 140 s old at 400 s — still fresh, so a
+        // lower-seqno claim stays infeasible there.
+        let mut lower = route(v6(1), 1, 10, 1);
+        lower.last_seen_ms = 400_000;
+        assert!(
+            !c.update(lower),
+            "the re-announcement at 260 s kept the record fresh"
+        );
+    }
+
+    /// A peer that changes its router-id leaves the old origin's record
+    /// behind: routes key on the neighbour address and are overwritten in
+    /// place, so no retraction names the old origin. The GC sweep
+    /// collects the orphaned record past the window — babeld's
+    /// `expire_sources` frees the same shape (`route_count == 0` and
+    /// `src->time` past `SOURCE_GC_TIME`). Before the fix the record
+    /// lived forever.
+    #[test]
+    fn a_router_id_change_does_not_leak_the_old_origin() {
+        let mut c = BabelRouteCache::new();
+        // Neighbour v6(1) claims dest for origin 1 at seqno 5. The
+        // interval is 5 000 cs (50 s, hold 300 s) so the route itself
+        // outlives the source GC window — the sweep under test must be
+        // the record GC, not the route expiry.
+        let mut first = route(v6(1), 1, 10, 5);
+        first.last_seen_ms = 0;
+        first.interval_cs = 5_000;
+        assert!(c.update(first.clone()));
+        // The peer restarts with a new router-id (2) and re-announces
+        // the same destination: the route for (dest, v6(1)) is
+        // overwritten, and origin 1's record is orphaned.
+        let mut second = route(v6(1), 2, 10, 6);
+        second.last_seen_ms = 50_000;
+        second.interval_cs = 5_000;
+        assert!(c.update(second));
+        // Nothing retires origin 1 until the GC window passes.
+        let gone = c.expire(100_000);
+        assert!(gone.is_empty());
+        assert!(
+            c.get(dest_of(&first.key), v6(1)).is_some(),
+            "the route under the new origin is not yet expired"
+        );
+        // At 250 s the orphaned record is past the window and has no
+        // live route: the sweep drops it — the route under origin 2
+        // survives.
+        assert!(c.expire(250_000).is_empty());
+        assert!(c.get(dest_of(&first.key), v6(1)).is_some());
+        // The next claim for the old origin starts from no record at
+        // all: a seqno BELOW the orphaned record's 5 is feasible on
+        // its own merits. With the leak, the record survived the sweep
+        // and this claim stayed infeasible forever.
+        let mut returned = route(v6(1), 1, 10, 2);
+        returned.last_seen_ms = 260_000;
+        returned.interval_cs = 5_000;
+        assert!(c.update(returned));
     }
 }
