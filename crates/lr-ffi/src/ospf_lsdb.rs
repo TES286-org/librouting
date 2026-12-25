@@ -525,7 +525,7 @@ pub unsafe extern "C" fn lr_ospf_lsa_finalize(lsa: lr_ospf_lsa_box_t) -> i32 {
 /// handle).
 ///
 /// This is the LSA-handle variant; the raw-bytes variant
-/// `lr_ospf_lsa_checksum_ok` in `core_extras.rs` operates on a flat
+/// `lr_ospf_lsa_checksum_ok` in `core_util.rs` operates on a flat
 /// byte buffer without going through an LSA handle.
 ///
 /// # Safety
@@ -538,11 +538,13 @@ pub unsafe extern "C" fn lr_ospf_lsa_handle_checksum_ok(lsa: lr_ospf_lsa_box_t) 
     )
 }
 
-/// Build a MaxAge-flush copy of the LSA (RFC 2328 §14: ls_age =
-/// MaxAge, sequence number bumped). Writes a new LSA handle to
-/// `*out` (caller frees with `lr_ospf_lsa_free`). Returns 1 when a
-/// flush was produced, 0 when the LSA cannot be flushed (e.g. it is
-/// already MaxAge) or the input handle is NULL.
+/// Build a MaxAge-flush copy of the LSA (RFC 2328 §14.1: ls_age =
+/// MaxAge, sequence number unchanged — receivers rank the flush as
+/// more recent through §13.1's "same sequence, MaxAge wins" rule).
+/// Writes a new LSA handle to `*out` (caller frees with
+/// `lr_ospf_lsa_free`). Returns 1 when a flush was produced, 0 when
+/// the LSA cannot be flushed (it is already MaxAge) or the input
+/// handle is NULL.
 ///
 /// # Safety
 /// `lsa` must be a valid LSA handle. `out` must point to a writable

@@ -122,7 +122,11 @@ fn flush_ages_to_max() {
     let lsa = originate_nssa_lsa(1, &dest, None).unwrap();
     let flush = flush_nssa_lsa(&lsa).unwrap();
     assert_eq!(flush.header.ls_age, MAX_AGE_SECS);
-    assert_eq!(flush.header.ls_sequence_number, INITIAL_SEQUENCE_NUMBER + 1);
+    // RFC 2328 §14.1: the sequence number stays put on a flush.
+    assert_eq!(
+        flush.header.ls_sequence_number,
+        lsa.header.ls_sequence_number
+    );
     assert!(flush.checksum_ok());
 }
 
