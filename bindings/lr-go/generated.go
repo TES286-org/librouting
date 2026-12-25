@@ -6764,14 +6764,6 @@ func (x *Router) OspfV3ExtendedLsas() (uint8, error) {
 	return uint8(res), nil
 }
 
-func (x *Router) BabelTakeGeneratedSeqnoRequests(session uint64, out *C.lr_babel_unicast_seqno_request_t, cap uintptr, out_count *C.uintptr_t) (int32, error) {
-	rc := C.lr_router_babel_take_generated_seqno_requests(x.ptr, C.uint64_t(session), out, C.uintptr_t(cap), out_count)
-	if rc < 0 {
-		return 0, fmt.Errorf("lr_router_babel_take_generated_seqno_requests: %s", LastError())
-	}
-	return int32(rc), nil
-}
-
 func (x *Router) AddOspfSession(router_id uint32, area_id uint32, out_handle *C.uint64_t) (int32, error) {
 	rc := C.lr_router_add_ospf_session(x.ptr, C.uint32_t(router_id), C.uint32_t(area_id), out_handle)
 	if rc < 0 {
