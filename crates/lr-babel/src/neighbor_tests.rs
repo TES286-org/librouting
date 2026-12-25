@@ -413,3 +413,48 @@ fn rxcost_reports_the_configured_nominal_cost() {
     m.set_configured_rxcost(128);
     assert_eq!(m.rxcost, 128, "the retune applies without a new Hello");
 }
+
+/// A Hello carrying interval 0 (RFC 8966 §4.6.2, "unspecified") keeps the
+/// previously learned interval: babeld's `update_neighbour` only records
+/// a non-zero interval, so the expiry machinery keeps running on the old
+/// cadence. Without the guard the interval is overwritten with 0, the
+/// expiry freezes, and a silent peer's rxcost stays at its nominal value
+/// forever.
+#[test]
+fn hello_interval_zero_keeps_the_learned_interval() {
+    let mut n = BabelNeighbor::new(IpAddr::V4([10, 0, 0, 1]), 0);
+    n.hello(1, 100, 0); // interval 100 cs = 10 s, expiry at 1.5 s
+    assert_eq!(n.hello_interval_cs, 100);
+    n.hello(2, 0, 1_000); // unspecified interval — keep 100
+    assert_eq!(
+        n.hello_interval_cs, 100,
+        "an interval-0 Hello must not unlearn the cadence"
+    );
+    // The expiry still runs on the learned cadence: the second Hello
+    // pushed the deadline to 1 s + 1.5 s, and the slot expires past it
+    // exactly as it would have on a 100 cs Hello.
+    let changed = n.expire_hellos(2_600);
+    assert!(changed, "the learned cadence still expires the slot");
+    assert_eq!(n.hello_map, 0b110, "one slot expired past the two set bits");
+}
+
+/// A neighbour whose every Hello carried interval 0 never learned a
+/// cadence, so the first expiry sweep empties the history and the cost
+/// is INFINITY — babeld computes 16 missed Hellos in the same state and
+/// BIRD's zero-interval expiry factor decays the map to nothing on the
+/// first tick. Without the wipe the history froze forever with its
+/// nominal rxcost after the peer went silent.
+#[test]
+fn never_learned_interval_fails_dead_on_the_first_sweep() {
+    let mut n = BabelNeighbor::new(IpAddr::V4([10, 0, 0, 1]), 0);
+    n.hello(1, 0, 0);
+    assert_eq!(n.hello_map, 0b1, "the arriving Hello still sets its bit");
+    assert_eq!(n.hello_interval_cs, 0);
+    // One second later the gc sweep finds no cadence ever learned.
+    let changed = n.expire_hellos(1_000);
+    assert!(changed, "a history with no cadence is wiped, not frozen");
+    assert_eq!(n.hello_map, 0, "the map is empty — the link is dead");
+    assert_eq!(n.rxcost, 0xffff, "no cadence ever learned → INFINITY");
+    // The wipe is idempotent: the next sweep reports no change.
+    assert!(!n.expire_hellos(2_000));
+}
