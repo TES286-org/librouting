@@ -56,7 +56,7 @@ impl ReadBufStorage {
     }
 
     /// Remaining bytes from the current position (used by
-    /// `lr_read_buf_chunk` in `core_extras_2.rs`).
+    /// `lr_read_buf_chunk`).
     pub(crate) fn remaining_slice(&self) -> &[u8] {
         &self.buf[self.pos..]
     }
@@ -114,8 +114,7 @@ impl WriteBufStorage {
         }
     }
 
-    /// Borrow the bytes written so far (used by `lr_write_buf_written`
-    /// in `core_extras_2.rs`).
+    /// Borrow the bytes written so far (used by `lr_write_buf_written`).
     pub(crate) fn written_slice(&self) -> &[u8] {
         &self.buf
     }
@@ -644,6 +643,150 @@ pub unsafe extern "C" fn lr_write_buf_take_bytes(w: lr_write_buf_t, out: *mut lr
     )
 }
 
+// ---- WriteBuf mutators ----
+
+/// Back-patch `len` bytes at offset `at` with `data`. The WriteBuf
+/// must already contain at least `at + len` bytes (write ahead, patch
+/// behind — the standard pattern for back-filling a length field after
+/// the body is encoded). Returns 0 on success, `LR_ERR_NULL` on a
+/// NULL handle / pointer, `LR_ERR_OTHER` when `at + len` overflows the
+/// written-so-far range.
+///
+/// # Safety
+/// `w` must be a live handle. `data` must point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn lr_write_buf_patch(
+    w: lr_write_buf_t,
+    at: usize,
+    data: *const u8,
+    len: usize,
+) -> i32 {
+    guarded(
+        || unsafe {
+            let Some(s) = borrow_write_buf_mut_pub(w) else {
+                return LR_ERR_NULL;
+            };
+            if data.is_null() && len != 0 {
+                return LR_ERR_NULL;
+            }
+            let slice = if len == 0 {
+                &[][..]
+            } else {
+                unsafe { std::slice::from_raw_parts(data, len) }
+            };
+            if s.patch(at, slice).is_err() {
+                set_last_error(format!(
+                    "WriteBuf::patch out-of-range: at={}, len={}, written={}",
+                    at,
+                    len,
+                    s.written_slice().len()
+                ));
+                return LR_ERR_OTHER;
+            }
+            0
+        },
+        LR_ERR_PANIC,
+    )
+}
+
+/// Reserve at least `additional` more bytes of capacity. On the
+/// growable FFI buffer this is a no-op when capacity already exceeds
+/// the request; otherwise it triggers a Vec reallocation. Returns 0 on
+/// success, `LR_ERR_NULL` on a NULL handle, `LR_ERR_OTHER` when the
+/// reservation fails — `additional` comes straight from C, and a
+/// request whose capacity overflows (or cannot be allocated) must
+/// answer its error code instead of aborting the process.
+///
+/// # Safety
+/// `w` must be a live handle.
+#[no_mangle]
+pub unsafe extern "C" fn lr_write_buf_reserve(w: lr_write_buf_t, additional: usize) -> i32 {
+    guarded(
+        || unsafe {
+            let Some(s) = borrow_write_buf_mut_pub(w) else {
+                return LR_ERR_NULL;
+            };
+            // `try_reserve` reports the capacity overflow (or the
+            // allocation failure) instead of aborting — `reserve`
+            // cannot be caught under `panic = "abort"`.
+            if s.buf.try_reserve(additional).is_err() {
+                set_last_error(format!("WriteBuf reserve of {additional} bytes failed"));
+                return LR_ERR_OTHER;
+            }
+            0
+        },
+        LR_ERR_PANIC,
+    )
+}
+
+/// Total capacity (allocated bytes; may grow). Returns 0 on a NULL
+/// handle.
+///
+/// # Safety
+/// `w` must be a live handle.
+#[no_mangle]
+pub unsafe extern "C" fn lr_write_buf_capacity(w: lr_write_buf_t) -> usize {
+    guarded(
+        || unsafe {
+            borrow_write_buf_mut_pub(w)
+                .map(|s| s.buf.capacity())
+                .unwrap_or(0)
+        },
+        0,
+    )
+}
+
+/// Take the bytes written so far as a freshly-allocated
+/// `lr_bytes_t` WITHOUT resetting the buffer (a snapshot). Use
+/// [`lr_write_buf_take_bytes`] for the consuming variant.
+///
+/// # Safety
+/// `w` must be a live handle. `out` must point to a writable
+/// `lr_bytes_t`.
+#[no_mangle]
+pub unsafe extern "C" fn lr_write_buf_written(w: lr_write_buf_t, out: *mut lr_bytes_t) -> i32 {
+    guarded(
+        || unsafe {
+            let Some(s) = borrow_write_buf_mut_pub(w) else {
+                return LR_ERR_NULL;
+            };
+            if out.is_null() {
+                return LR_ERR_NULL;
+            }
+            unsafe { *out = lr_bytes_t::from_vec(s.written_slice().to_vec()) }
+            0
+        },
+        LR_ERR_PANIC,
+    )
+}
+
+// ---- ReadBuf::chunk ----
+
+/// Borrow the remaining bytes as a freshly-allocated `lr_bytes_t`
+/// snapshot (does not advance the position). Returns 0 on success,
+/// `LR_ERR_NULL` on a NULL handle / pointer.
+///
+/// # Safety
+/// `r` must be a live handle. `out` must point to a writable
+/// `lr_bytes_t`.
+#[no_mangle]
+pub unsafe extern "C" fn lr_read_buf_chunk(r: lr_read_buf_t, out: *mut lr_bytes_t) -> i32 {
+    guarded(
+        || unsafe {
+            let Some(s) = borrow_read_buf_mut_pub(r) else {
+                return LR_ERR_NULL;
+            };
+            if out.is_null() {
+                return LR_ERR_NULL;
+            }
+            let bytes = s.remaining_slice().to_vec();
+            unsafe { *out = lr_bytes_t::from_vec(bytes) }
+            0
+        },
+        LR_ERR_PANIC,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -838,5 +981,166 @@ mod tests {
         assert_eq!(rc, LR_ERR_NULL);
         let rc = unsafe { lr_write_buf_put_u8(std::ptr::null_mut(), 0) };
         assert_eq!(rc, LR_ERR_NULL);
+    }
+
+    #[test]
+    fn ffi_write_buf_patch_backfills_length() {
+        // Write 3 placeholder bytes, then patch the first 2 bytes
+        // with a real length value.
+        let w = lr_write_buf_new(8);
+        assert_eq!(unsafe { lr_write_buf_put_u16_be(w, 0) }, 0); // placeholder
+        assert_eq!(unsafe { lr_write_buf_put_u8(w, 0xAB) }, 0); // body
+        assert_eq!(unsafe { lr_write_buf_position(w) }, 3);
+
+        let patch = [0x00u8, 0x01];
+        let rc = unsafe { lr_write_buf_patch(w, 0, patch.as_ptr(), 2) };
+        assert_eq!(rc, 0);
+
+        let mut out = lr_bytes_t {
+            ptr: std::ptr::null_mut(),
+            len: 0,
+            cap: 0,
+        };
+        let rc = unsafe { lr_write_buf_written(w, &raw mut out) };
+        assert_eq!(rc, 0);
+        let bytes = unsafe { bytes_to_vec(&mut out) };
+        assert_eq!(bytes, vec![0x00, 0x01, 0xAB]);
+
+        unsafe { lr_write_buf_free(w) };
+    }
+
+    #[test]
+    fn ffi_write_buf_patch_rejects_out_of_range() {
+        let w = lr_write_buf_new(8);
+        let patch = [0u8; 4];
+        // Buffer is empty; patching at offset 0 with len 4 must fail.
+        let rc = unsafe { lr_write_buf_patch(w, 0, patch.as_ptr(), 4) };
+        assert_eq!(rc, LR_ERR_OTHER);
+        unsafe { lr_write_buf_free(w) };
+    }
+
+    #[test]
+    fn ffi_write_buf_patch_rejects_wrapping_range() {
+        let w = lr_write_buf_new(8);
+        let patch = [0x11u8, 0x22];
+        assert_eq!(unsafe { lr_write_buf_put_bytes(w, patch.as_ptr(), 2) }, 0);
+
+        // `at + len` wraps: at = usize::MAX - 1, len = 2.
+        let rc = unsafe { lr_write_buf_patch(w, usize::MAX - 1, patch.as_ptr(), 2) };
+        assert_eq!(rc, LR_ERR_OTHER);
+        // `at` alone at the top of the range.
+        let rc = unsafe { lr_write_buf_patch(w, usize::MAX, patch.as_ptr(), 0) };
+        assert_eq!(rc, LR_ERR_OTHER);
+
+        // The written bytes are untouched and the in-range path
+        // still works.
+        let mut out = lr_bytes_t {
+            ptr: std::ptr::null_mut(),
+            len: 0,
+            cap: 0,
+        };
+        assert_eq!(unsafe { lr_write_buf_written(w, &raw mut out) }, 0);
+        let bytes = unsafe { bytes_to_vec(&mut out) };
+        assert_eq!(bytes, vec![0x11, 0x22]);
+        unsafe { lr_write_buf_free(w) };
+    }
+
+    #[test]
+    fn ffi_write_buf_new_caps_hostile_capacity() {
+        let w = lr_write_buf_new(usize::MAX);
+        assert!(!w.is_null());
+        assert!(
+            unsafe { lr_write_buf_capacity(w) } <= 1 << 20,
+            "the pre-allocation must be capped"
+        );
+        let body = [0x44u8; 4];
+        assert_eq!(
+            unsafe { lr_write_buf_put_bytes(w, body.as_ptr(), body.len()) },
+            0
+        );
+        unsafe { lr_write_buf_free(w) };
+    }
+
+    #[test]
+    fn ffi_write_buf_reserve_rejects_capacity_overflow() {
+        let w = lr_write_buf_new(8);
+        // A reservation whose capacity cannot fit a usize.
+        let rc = unsafe { lr_write_buf_reserve(w, usize::MAX) };
+        assert_eq!(rc, LR_ERR_OTHER);
+        // The in-range reservation still works and the buffer keeps
+        // taking writes.
+        let rc = unsafe { lr_write_buf_reserve(w, 64) };
+        assert_eq!(rc, 0);
+        let body = [0x33u8; 4];
+        assert_eq!(
+            unsafe { lr_write_buf_put_bytes(w, body.as_ptr(), body.len()) },
+            0
+        );
+        unsafe { lr_write_buf_free(w) };
+    }
+
+    #[test]
+    fn ffi_write_buf_patch_rejects_null() {
+        let w = lr_write_buf_new(8);
+        let rc = unsafe { lr_write_buf_patch(w, 0, std::ptr::null(), 4) };
+        assert_eq!(rc, LR_ERR_NULL);
+        let rc = unsafe { lr_write_buf_patch(std::ptr::null_mut(), 0, std::ptr::null(), 0) };
+        assert_eq!(rc, LR_ERR_NULL);
+        unsafe { lr_write_buf_free(w) };
+    }
+
+    #[test]
+    fn ffi_write_buf_reserve_grows_capacity() {
+        let w = lr_write_buf_new(4);
+        let initial_cap = unsafe { lr_write_buf_capacity(w) };
+        assert_eq!(initial_cap, 4);
+        let rc = unsafe { lr_write_buf_reserve(w, 1024) };
+        assert_eq!(rc, 0);
+        let grown_cap = unsafe { lr_write_buf_capacity(w) };
+        assert!(grown_cap >= 1024, "capacity {grown_cap} should be >= 1024");
+        unsafe { lr_write_buf_free(w) };
+    }
+
+    #[test]
+    fn ffi_write_buf_written_snapshots_without_reset() {
+        let w = lr_write_buf_new(8);
+        unsafe { lr_write_buf_put_u8(w, 0xAB) };
+        unsafe { lr_write_buf_put_u8(w, 0xCD) };
+
+        let mut out = lr_bytes_t {
+            ptr: std::ptr::null_mut(),
+            len: 0,
+            cap: 0,
+        };
+        let rc = unsafe { lr_write_buf_written(w, &raw mut out) };
+        assert_eq!(rc, 0);
+        let bytes = unsafe { bytes_to_vec(&mut out) };
+        assert_eq!(bytes, vec![0xAB, 0xCD]);
+
+        // Position is unchanged — buffer still writable.
+        assert_eq!(unsafe { lr_write_buf_position(w) }, 2);
+        unsafe { lr_write_buf_put_u8(w, 0xEF) };
+        assert_eq!(unsafe { lr_write_buf_position(w) }, 3);
+
+        unsafe { lr_write_buf_free(w) };
+    }
+
+    #[test]
+    fn ffi_read_buf_chunk_does_not_advance() {
+        let data: [u8; 4] = [1, 2, 3, 4];
+        let r = unsafe { lr_read_buf_new(data.as_ptr(), data.len()) };
+
+        let mut out = lr_bytes_t {
+            ptr: std::ptr::null_mut(),
+            len: 0,
+            cap: 0,
+        };
+        let rc = unsafe { lr_read_buf_chunk(r, &raw mut out) };
+        assert_eq!(rc, 0);
+        let bytes = unsafe { bytes_to_vec(&mut out) };
+        assert_eq!(bytes, vec![1, 2, 3, 4]);
+        assert_eq!(unsafe { crate::core_buf::lr_read_buf_position(r) }, 0);
+
+        unsafe { lr_read_buf_free(r) };
     }
 }

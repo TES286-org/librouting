@@ -105,7 +105,7 @@ fn main() {
  * breaking every C consumer's compile with -Werror. */
 
 /* lr_nlri_family_t is a `pub use` alias for lr_afi_safi_t in Rust
- * (crates/lr-ffi/src/core_extras.rs); cbindgen does not emit a C
+ * (crates/lr-ffi/src/core_util.rs); cbindgen does not emit a C
  * typedef for `pub use` aliases, so we add one here. The two types
  * carry the same repr(C) layout. */
 typedef struct lr_afi_safi_t lr_nlri_family_t;

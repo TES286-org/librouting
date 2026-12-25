@@ -23,7 +23,7 @@
 
 use lr_core::addr::{Asn, IpAddr, Prefix, RouterId};
 use lr_core::nlri::NlriFamily;
-use lr_core::rib::{Protocol, RouteKey, RouteOrigin};
+use lr_core::rib::{Preference, Protocol, RouteKey, RouteOrigin};
 
 use crate::error::LR_ERR_PANIC;
 use crate::guarded;
@@ -917,9 +917,110 @@ pub extern "C" fn lr_timer_spec_periodic(after_ms: u64, periodic_ms: u64) -> lr_
     )
 }
 
+// ---- RouteKey / Preference constructors ----
+
+/// AFI/SAFI unpack helper — `afi << 8 | safi` matches the
+/// `lr_route_key_t::afi_safi` field's documented layout.
+fn unpack_afi_safi(packed: u16) -> NlriFamily {
+    NlriFamily {
+        afi: packed >> 8,
+        safi: (packed & 0xff) as u8,
+    }
+}
+
+/// Construct a `RouteKey` from a prefix + AFI/SAFI packed as
+/// `afi << 8 | safi`. Writes the result to `*out`.
+///
+/// # Safety
+/// `out` must point to a writable `lr_route_key_t`.
+#[no_mangle]
+pub unsafe extern "C" fn lr_route_key_new(
+    prefix: lr_core_prefix_t,
+    afi_safi: u16,
+    out: *mut lr_route_key_t,
+) -> i32 {
+    guarded(
+        || unsafe {
+            if out.is_null() {
+                return LR_ERR_NULL;
+            }
+            let p: Prefix = prefix.into();
+            let key = RouteKey::new(p, unpack_afi_safi(afi_safi));
+            unsafe {
+                *out = route_key_to_c(&key);
+            }
+            0
+        },
+        LR_ERR_PANIC,
+    )
+}
+
+/// Construct a `RouteKey` with an explicit source prefix (RFC 8966
+/// §3.1 source-specific routing). Writes the result to `*out`.
+///
+/// # Safety
+/// `out` must point to a writable `lr_route_key_t`.
+#[no_mangle]
+pub unsafe extern "C" fn lr_route_key_with_source(
+    prefix: lr_core_prefix_t,
+    afi_safi: u16,
+    source: lr_core_prefix_t,
+    out: *mut lr_route_key_t,
+) -> i32 {
+    guarded(
+        || unsafe {
+            if out.is_null() {
+                return LR_ERR_NULL;
+            }
+            let p: Prefix = prefix.into();
+            let s: Prefix = source.into();
+            let key = RouteKey::with_source(p, unpack_afi_safi(afi_safi), s);
+            unsafe {
+                *out = route_key_to_c(&key);
+            }
+            0
+        },
+        LR_ERR_PANIC,
+    )
+}
+
+/// Construct a `Preference` (admin_distance + metric). Returns the
+/// value by value (a 64-bit repr-C struct — small enough to return in
+/// registers on most ABIs).
+#[no_mangle]
+pub extern "C" fn lr_preference_new(admin_distance: u32, metric: u32) -> lr_preference_t {
+    guarded(
+        || {
+            let p = Preference::new(admin_distance, metric);
+            lr_preference_t {
+                admin_distance: p.admin_distance,
+                metric: p.metric,
+            }
+        },
+        lr_preference_t::default(),
+    )
+}
+
+/// Repr-C `Preference` mirror.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct lr_preference_t {
+    pub admin_distance: u32,
+    pub metric: u32,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn v4_prefix(addr: [u8; 4], len: u8) -> lr_core_prefix_t {
+        let mut octets = [0u8; 16];
+        octets[12..16].copy_from_slice(&addr);
+        lr_core_prefix_t {
+            addr: lr_ip_addr_t { is_ipv6: 0, octets },
+            prefix_len: len,
+        }
+    }
 
     #[test]
     fn ffi_ip_addr_v4() {
@@ -1224,5 +1325,40 @@ mod tests {
         let per = lr_timer_spec_periodic(100, 1000);
         assert_eq!(per.after_ms, 100);
         assert_eq!(per.periodic_ms, 1000);
+    }
+
+    #[test]
+    fn ffi_route_key_new_v4() {
+        let prefix = v4_prefix([10, 0, 0, 0], 24);
+        let mut key = lr_route_key_t::default();
+        let rc = unsafe { lr_route_key_new(prefix, 0x0101, &raw mut key) };
+        assert_eq!(rc, 0);
+        assert_eq!(key.afi_safi, 0x0101);
+        assert_eq!(key.has_source, 0);
+    }
+
+    #[test]
+    fn ffi_route_key_with_source_v4() {
+        let prefix = v4_prefix([10, 0, 0, 0], 24);
+        let source = v4_prefix([192, 168, 1, 0], 24);
+        let mut key = lr_route_key_t::default();
+        let rc = unsafe { lr_route_key_with_source(prefix, 0x0101, source, &raw mut key) };
+        assert_eq!(rc, 0);
+        assert_eq!(key.afi_safi, 0x0101);
+        assert_eq!(key.has_source, 1);
+    }
+
+    #[test]
+    fn ffi_route_key_new_rejects_null() {
+        let prefix = v4_prefix([10, 0, 0, 0], 24);
+        let rc = unsafe { lr_route_key_new(prefix, 0x0101, std::ptr::null_mut()) };
+        assert_eq!(rc, LR_ERR_NULL);
+    }
+
+    #[test]
+    fn ffi_preference_new_carries_values() {
+        let p = lr_preference_new(20, 100);
+        assert_eq!(p.admin_distance, 20);
+        assert_eq!(p.metric, 100);
     }
 }

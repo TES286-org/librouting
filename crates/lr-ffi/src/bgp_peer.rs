@@ -1072,7 +1072,7 @@ pub unsafe extern "C" fn lr_bgp_peer_add_path_negotiated(r: lr_bgp_peer_t) -> u8
 #[no_mangle]
 pub unsafe extern "C" fn lr_bgp_peer_add_path_tx_for(
     r: lr_bgp_peer_t,
-    family: crate::core_extras::lr_nlri_family_t,
+    family: crate::core_util::lr_nlri_family_t,
 ) -> u8 {
     guarded(
         || unsafe {
@@ -1098,7 +1098,7 @@ pub unsafe extern "C" fn lr_bgp_peer_add_path_tx_for(
 #[no_mangle]
 pub unsafe extern "C" fn lr_bgp_peer_add_path_rx_for(
     r: lr_bgp_peer_t,
-    family: crate::core_extras::lr_nlri_family_t,
+    family: crate::core_util::lr_nlri_family_t,
 ) -> u8 {
     guarded(
         || unsafe {
@@ -1186,7 +1186,7 @@ pub unsafe extern "C" fn lr_bgp_peer_llgr_negotiated(r: lr_bgp_peer_t) -> u8 {
 #[no_mangle]
 pub unsafe extern "C" fn lr_bgp_peer_negotiated_llgr_stale_time(
     r: lr_bgp_peer_t,
-    family: crate::core_extras::lr_nlri_family_t,
+    family: crate::core_util::lr_nlri_family_t,
 ) -> u32 {
     guarded(
         || unsafe {
@@ -1251,7 +1251,7 @@ pub unsafe extern "C" fn lr_bgp_peer_notification_received(r: lr_bgp_peer_t) -> 
 #[no_mangle]
 pub unsafe extern "C" fn lr_bgp_peer_request_route_refresh(
     r: lr_bgp_peer_t,
-    family: crate::core_extras::lr_nlri_family_t,
+    family: crate::core_util::lr_nlri_family_t,
 ) -> u8 {
     guarded(
         || unsafe {
@@ -1278,7 +1278,7 @@ pub unsafe extern "C" fn lr_bgp_peer_request_route_refresh(
 #[no_mangle]
 pub unsafe extern "C" fn lr_bgp_peer_begin_enhanced_route_refresh(
     r: lr_bgp_peer_t,
-    family: crate::core_extras::lr_nlri_family_t,
+    family: crate::core_util::lr_nlri_family_t,
 ) -> u8 {
     guarded(
         || unsafe {
@@ -1305,7 +1305,7 @@ pub unsafe extern "C" fn lr_bgp_peer_begin_enhanced_route_refresh(
 #[no_mangle]
 pub unsafe extern "C" fn lr_bgp_peer_end_enhanced_route_refresh(
     r: lr_bgp_peer_t,
-    family: crate::core_extras::lr_nlri_family_t,
+    family: crate::core_util::lr_nlri_family_t,
 ) -> u8 {
     guarded(
         || unsafe {
@@ -1728,7 +1728,7 @@ mod tests {
     #[test]
     fn ffi_bgp_peer_add_path_tx_for_handles_null_and_unnegotiated() {
         let p = lr_bgp_peer_new(64512, 64513, 0x0a000001, 90, 30, 1);
-        let ipv4 = crate::core_extras::lr_nlri_family_ipv4_unicast();
+        let ipv4 = crate::core_util::lr_nlri_family_ipv4_unicast();
         // AddPath is not negotiated → 0.
         assert_eq!(unsafe { lr_bgp_peer_add_path_tx_for(p, ipv4) }, 0);
         assert_eq!(unsafe { lr_bgp_peer_add_path_rx_for(p, ipv4) }, 0);
@@ -1756,7 +1756,7 @@ mod tests {
     #[test]
     fn ffi_bgp_peer_negotiated_llgr_stale_time_handles_null_and_unnegotiated() {
         let p = lr_bgp_peer_new(64512, 64513, 0x0a000001, 90, 30, 1);
-        let ipv4 = crate::core_extras::lr_nlri_family_ipv4_unicast();
+        let ipv4 = crate::core_util::lr_nlri_family_ipv4_unicast();
         // LLGR is not negotiated → 0.
         assert_eq!(
             unsafe { lr_bgp_peer_negotiated_llgr_stale_time(p, ipv4) },
@@ -1773,7 +1773,7 @@ mod tests {
     fn ffi_bgp_peer_request_route_refresh_returns_zero_unnegotiated() {
         // A fresh peer has not negotiated Route Refresh → request returns 0.
         let p = lr_bgp_peer_new(64512, 64513, 0x0a000001, 90, 30, 1);
-        let ipv4 = crate::core_extras::lr_nlri_family_ipv4_unicast();
+        let ipv4 = crate::core_util::lr_nlri_family_ipv4_unicast();
         assert_eq!(unsafe { lr_bgp_peer_request_route_refresh(p, ipv4) }, 0);
         // NULL handle → 0.
         assert_eq!(
@@ -1786,7 +1786,7 @@ mod tests {
     #[test]
     fn ffi_bgp_peer_begin_end_enhanced_route_refresh_return_zero_unnegotiated() {
         let p = lr_bgp_peer_new(64512, 64513, 0x0a000001, 90, 30, 1);
-        let ipv4 = crate::core_extras::lr_nlri_family_ipv4_unicast();
+        let ipv4 = crate::core_util::lr_nlri_family_ipv4_unicast();
         assert_eq!(
             unsafe { lr_bgp_peer_begin_enhanced_route_refresh(p, ipv4) },
             0
