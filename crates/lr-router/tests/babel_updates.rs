@@ -1506,7 +1506,10 @@ fn ack_requests_surface_to_the_transport() {
         vec![(expected_peer, 0xbeef), (expected_peer, 7)],
         "each AckReq TLV must surface its opaque value"
     );
-    assert!(r.babel_take_ack_requests(h, usize::MAX).is_empty(), "and clear on take");
+    assert!(
+        r.babel_take_ack_requests(h, usize::MAX).is_empty(),
+        "and clear on take"
+    );
 }
 
 /// RFC 8966 §3.8.1.2 answer arm: a seqno request a selected route can
