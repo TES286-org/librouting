@@ -863,6 +863,24 @@ impl BabelRuntime {
                 link_changed = true;
             }
         }
+        // Flush the neighbours whose Hello history is fully clear —
+        // BIRD's `babel_expire_neighbors` calls `babel_flush_neighbor`
+        // in the same place, and babeld's `check_neighbours` flushes
+        // on `reach == 0`. Their routes stay cached for the hold time
+        // (the churn rationale above) and age out through
+        // `routes.expire`; a peer that speaks again re-creates its
+        // entry on the next Hello. Without the flush the peer table
+        // grew without bound — every source address that ever sent a
+        // Hello kept a `PeerState` forever.
+        let dead: Vec<IpAddr> = self
+            .peers
+            .iter()
+            .filter(|(_, state)| state.neighbor.hello_map == 0)
+            .map(|(peer, _)| *peer)
+            .collect();
+        for peer in dead {
+            self.peers.remove(&peer);
+        }
         let expired = self.routes.expire(now_ms);
         if !expired.is_empty() || link_changed {
             let mut delta = self.diff();
@@ -1006,5 +1024,83 @@ impl BabelRuntime {
             path_id: 0,
             tag: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn local() -> IpAddr {
+        IpAddr::V6([0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1])
+    }
+
+    fn peer() -> IpAddr {
+        IpAddr::V6([0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2])
+    }
+
+    /// One datagram carrying a Hello, an IHU, and (optionally) more TLVs —
+    /// the shape every babel test frame uses on the wire.
+    fn frame(tlvs: Vec<lr_babel::tlv::Tlv>) -> BabelFrame {
+        let mut f = BabelFrame::empty();
+        f.body.push(lr_babel::tlv::Tlv::new(
+            lr_babel::tlv::TlvType::Hello,
+            lr_babel::message::Hello::new(1, 100).encode(),
+        ));
+        f.body.push(lr_babel::tlv::Tlv::new(
+            lr_babel::tlv::TlvType::Ihu,
+            lr_babel::message::Ihu::new(96, 300).encode(),
+        ));
+        f.body.extend(tlvs);
+        f
+    }
+
+    /// A silent neighbour's PeerState is flushed once its Hello history is
+    /// fully clear — BIRD's `babel_expire_neighbors` calls
+    /// `babel_flush_neighbor` in the same place and babeld's
+    /// `check_neighbours` flushes on `reach == 0`. Before the flush every
+    /// source address that ever sent a Hello kept its `PeerState` forever:
+    /// one entry per distinct spoofed source address, never collected.
+    #[test]
+    fn a_silent_neighbour_is_flushed_once_its_history_clears() {
+        let mut rt = BabelRuntime::new(local(), 0);
+        // The peer speaks: Hello + IHU at t=0 (interval 100 cs = 1 s,
+        // Hello expiry at 1.5 s).
+        rt.note_peer(peer());
+        rt.handle_frame(&frame(Vec::new()), 0, 0);
+        assert_eq!(rt.peers.len(), 1);
+        assert_ne!(rt.peers[&peer()].neighbor.hello_map, 0);
+        // One second in: nothing has expired, the peer stays.
+        rt.gc(1_000);
+        assert_eq!(rt.peers.len(), 1, "a live neighbour is not flushed");
+        // The peer goes silent: 16 expiry sweeps (one per missed Hello
+        // slot) clear the single bit the history holds.
+        for t in (2_000..=20_000).step_by(1_000) {
+            rt.gc(t);
+        }
+        assert!(
+            rt.peers.is_empty(),
+            "a neighbour whose Hello history is fully clear is flushed"
+        );
+    }
+
+    /// A flushed neighbour that speaks again is re-created by its next
+    /// frame — BIRD re-creates a neighbour on the next packet the same
+    /// way, so the flush costs nothing beyond the state drop.
+    #[test]
+    fn a_flushed_neighbour_is_recreated_by_its_next_hello() {
+        let mut rt = BabelRuntime::new(local(), 0);
+        rt.note_peer(peer());
+        rt.handle_frame(&frame(Vec::new()), 0, 0);
+        for t in (2_000..=20_000).step_by(1_000) {
+            rt.gc(t);
+        }
+        assert!(rt.peers.is_empty());
+        // The peer returns at t=21 s: the first packet re-creates the
+        // entry, and the Hello/IHU pair makes it usable again.
+        rt.note_peer(peer());
+        rt.handle_frame(&frame(Vec::new()), 21_000, 0);
+        assert_eq!(rt.peers.len(), 1);
+        assert!(rt.link_cost(peer(), 21_000).is_some());
     }
 }
