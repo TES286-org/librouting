@@ -484,13 +484,14 @@ impl<'a> Parser<'a> {
         if !matches!(self.peek().map(|t| &t.kind), Some(TokKind::Semi)) {
             return Err(self.err("expected ';' after include"));
         }
-        self.bump(); // the ';'
-                     // The nesting limit counts include STATEMENTS, not spliced
-                     // frames: a glob include pushes one frame per match, and all
-                     // of them belong to the single nesting level of the include
-                     // that spliced them. Counting frames made a peers-directory
-                     // include with sixteen or more matches report "nesting deeper
-                     // than 16" for a real nesting depth of one.
+        // Consume the ';'.
+        self.bump();
+        // The nesting limit counts include STATEMENTS, not spliced
+        // frames: a glob include pushes one frame per match, and all
+        // of them belong to the single nesting level of the include
+        // that spliced them. Counting frames made a peers-directory
+        // include with sixteen or more matches report "nesting deeper
+        // than 16" for a real nesting depth of one.
         if self.include_depth >= MAX_INCLUDE_DEPTH {
             return Err(self.err(format!("include nesting deeper than {MAX_INCLUDE_DEPTH}")));
         }

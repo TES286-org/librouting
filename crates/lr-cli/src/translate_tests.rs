@@ -628,7 +628,6 @@ protocol bgp {
 }
 
 #[test]
-#[test]
 fn bird_where_expression_becomes_generated_filter() {
     let dsl = render(translate_bird(
         r#"
