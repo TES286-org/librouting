@@ -150,6 +150,7 @@ portable ones.
 | `babel_ack_answer.sh` | lr and a crafted neighbour on the loopback | RFC 8966 §3.3: an Acknowledgment Request is answered with an unicast Acknowledgment TLV echoing the opaque value |
 | `babel_seqno_forward.sh` | lr with a crafted upstream and a crafted requester | RFC 8966 §3.8.1.2: an unsatisfiable Seqno Request is forwarded unicast to the route's neighbour with the hop count decremented |
 | `babel_seqno_request.sh` | lr and a crafted neighbour on the loopback | RFC 8966 §3.8.2.2: an infeasible update from the incumbent neighbour generates a unicast Seqno Request asking the origin for the feasibility distance's seqno + 1 |
+| `babel_ae_boundary.sh` | lr and a crafted neighbour on the loopback | RFC 8966 §4.5.2: an Update of an AE the receiver skips (AE 3, an unknown AE) seeds no compression state, so a compressed AE 2 Update that follows installs nothing; a genuine AE 2 Update (the control) installs |
 
 ## OSPFv2 (RFC 2328) and Segment Routing (RFC 8665)
 
