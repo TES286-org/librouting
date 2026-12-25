@@ -52,6 +52,58 @@ than 1 in reaction to a single seqno request" — the old handler jumped
 straight to the requested value, letting a single forged request push
 the origin's seqno arbitrarily far ahead.
 
+### Fixed — infeasible updates generate a Seqno Request; source
+records gain freshness, a staleness escape, and a GC sweep (RFC 8966
+§3.8.2.2 / §3.5.1)
+
+An infeasible update was dropped with no follow-up, so an origin that
+re-announced the same claim at the same seqno with a worse metric could
+only return once it bumped its seqno on its own. The reference
+implementations ask the origin for a fresh seqno through the neighbour
+that delivered the claim (babeld's `send_unfeasible_request`, BIRD's
+one-off `babel_generate_seqno_request`); the router now generates the
+same unicast request, gated by the improvement rule (no selected route,
+the sender is the incumbent, the claim beats the selected metric by
+512, or the selected route is past 7/8 of its hold time) and babeld's
+seqno-distance guard (a claim more than 100 below the record is left to
+time out). Each generated request surfaces through
+`RouterInstance::babel_take_generated_seqno_requests` and the new
+`lr_router_babel_take_generated_seqno_requests` C entry point, and the
+daemon sends it unicast to the neighbour that delivered the claim. The
+C value struct that carries a unicast Seqno Request is renamed from
+`lr_babel_seqno_forward_t` to `lr_babel_unicast_seqno_request_t` — it
+now serves the generated requests as well as the forwarded ones, and the
+old name read as one purpose.
+
+The feasibility source records previously carried only (seqno, metric)
+with no freshness, which left two shapes unbounded forever: a peer that
+changed its router-id orphaned the old origin's record (routes key on
+the neighbour address and are overwritten in place, so no retraction
+ever named the old origin), and a peer that restarted with a lower
+seqno faced its own stale record with no recovery. The records now
+carry the last claim's time, stop gating past babeld's `SOURCE_GC_TIME`
+(200 s), are replaced by the claim that broke through them, and are
+collected by the route-expiry sweep when no live route references them.
+
+### Fixed — a Hello with interval 0 keeps the learned cadence, and the
+neighbour table flushes dead peers (RFC 8966 §4.6.2)
+
+A Hello whose interval field is 0 names no cadence (the RFC calls the
+value unspecified). The neighbour overwrote its learned interval with
+0, which froze the expiry machinery: a silent peer's history stayed
+populated and its rxcost stayed at the nominal value forever, keeping
+routes installed with no live link. babeld's `update_neighbour` records
+a non-zero interval only, and a neighbour that never learned one gets
+16 missed Hellos on the first expiry pass — both behaviours land here.
+
+The gc sweep also never removed a `PeerState` whose Hello history was
+fully clear, so the neighbour table grew without bound — every source
+address that ever sent a Hello kept its entry forever. BIRD's
+`babel_expire_neighbors` calls `babel_flush_neighbor` in the same place
+and babeld's `check_neighbours` flushes on `reach == 0`; the sweep now
+collects the dead peers (their routes age out on their own hold time,
+and a returning peer is re-created by its next frame).
+
 ### Fixed — an unknown mandatory sub-TLV invalidates the enclosing
 Babel TLV (RFC 8966 §4.4.2)
 

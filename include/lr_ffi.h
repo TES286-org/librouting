@@ -4875,13 +4875,16 @@ typedef struct lr_ospf_area_type_t {
 } lr_ospf_area_type_t;
 
 /**
- * One Seqno Request the router decided to forward (RFC 8966 §3.8.1.2):
- * the unicast target neighbour plus the request itself, with the hop
- * count already decremented. Repr-C mirror of
+ * One unicast Seqno Request the router decided to send: the target
+ * neighbour plus the request itself. Two sources produce one — a
+ * request received on another interface that the router forwards
+ * toward the origin (RFC 8966 §3.8.1.2; the hop count arrives already
+ * decremented), and a request the router generated on an infeasible
+ * update (§3.8.2.2; `fd.seqno + 1`, hop count 127). Repr-C mirror of
  * `lr_babel::message::SeqnoRequest` plus its target; the embedder
  * frames and sends it unicast on the target's transport.
  */
-typedef struct lr_babel_seqno_forward_t {
+typedef struct lr_babel_unicast_seqno_request_t {
   /**
    * The neighbour to send the request to.
    */
@@ -4921,7 +4924,7 @@ typedef struct lr_babel_seqno_forward_t {
    * The RFC 9079 source prefix octets, zero-padded to 16.
    */
   uint8_t src_prefix[16];
-} lr_babel_seqno_forward_t;
+} lr_babel_unicast_seqno_request_t;
 
 /**
  * Opaque `RtrClient` handle.
@@ -21198,14 +21201,36 @@ int32_t lr_router_babel_take_ack_requests(lr_router_t r,
  *
  * # Safety
  * `r` must be a valid `lr_router_t`. `out` must point to `cap`
- * writable `lr_babel_seqno_forward_t` slots when `cap > 0`;
+ * writable `lr_babel_unicast_seqno_request_t` slots when `cap > 0`;
  * `out_count` must always be non-null.
  */
 int32_t lr_router_babel_take_seqno_forwards(lr_router_t r,
                                             uint64_t session,
-                                            struct lr_babel_seqno_forward_t *out,
+                                            struct lr_babel_unicast_seqno_request_t *out,
                                             uintptr_t cap,
                                             uintptr_t *out_count);
+
+/**
+ * Take the pending Seqno Requests the router generated on an
+ * infeasible update (RFC 8966 §3.8.2.2), at most `cap` of them: the
+ * entries taken are written to `out` and their count to `*out_count`.
+ * The short-read contract is
+ * [`lr_router_babel_take_ack_requests`]'s. Send each unicast to its
+ * `target` on the session's transport — the request asks the origin
+ * for the feasibility distance's seqno + 1 and MUST NOT go to a
+ * multicast address (§4.6.11).
+ * Returns 0 on success, negative on error.
+ *
+ * # Safety
+ * `r` must be a valid `lr_router_t`. `out` must point to `cap`
+ * writable `lr_babel_unicast_seqno_request_t` slots when `cap > 0`;
+ * `out_count` must always be non-null.
+ */
+int32_t lr_router_babel_take_generated_seqno_requests(lr_router_t r,
+                                                      uint64_t session,
+                                                      struct lr_babel_unicast_seqno_request_t *out,
+                                                      uintptr_t cap,
+                                                      uintptr_t *out_count);
 
 /**
  * Construct a fresh `RtrClient` (RFC 8210 §8.1 cold start — no

@@ -1159,16 +1159,20 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
         // babel_send_ack); one datagram per peer. A Seqno Request the
         // router decided to forward goes out unicast to the target
         // neighbour with its hop count already decremented (§4.6.11:
-        // "MUST NOT be forwarded to a multicast address").
+        // "MUST NOT be forwarded to a multicast address"), and a Seqno
+        // Request the router generated on an infeasible update goes out
+        // unicast to the neighbour that delivered it (§3.8.2.2 — babeld's
+        // send_unfeasible_request, one datagram per request).
         for iface in &mut ifaces {
             if !iface.link_up {
                 continue;
             }
-            let (acks, forwards) = {
+            let (acks, forwards, generated) = {
                 let mut r = router.write().unwrap();
                 (
                     r.babel_take_ack_requests(iface.session, usize::MAX),
                     r.babel_take_seqno_forwards(iface.session, usize::MAX),
+                    r.babel_take_generated_seqno_requests(iface.session, usize::MAX),
                 )
             };
             let mut ack_frames: std::collections::BTreeMap<
@@ -1205,6 +1209,21 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
                     log_debug!(
                         Component::Babel,
                         "seqno request forward to {} on {} could not be sent",
+                        target,
+                        iface.name
+                    );
+                }
+            }
+            for (target, request) in generated {
+                let mut frame = lr_babel::BabelFrame::empty();
+                frame.body.push(lr_babel::tlv::Tlv::new(
+                    lr_babel::tlv::TlvType::SeqnoRequest,
+                    request.encode(),
+                ));
+                if !send_babel_unicast_frame(iface, target, &frame) {
+                    log_debug!(
+                        Component::Babel,
+                        "seqno request to {} on {} could not be sent",
                         target,
                         iface.name
                     );

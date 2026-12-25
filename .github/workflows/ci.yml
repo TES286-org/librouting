@@ -1583,6 +1583,14 @@ jobs:
         # user namespace.
         timeout-minutes: 10
         run: ./tests/interop/babel_seqno_forward.sh
+      - name: Babel unfeasible-update request e2e (RFC 8966 §3.8.2.2)
+        # An infeasible update must generate a unicast Seqno Request
+        # toward the origin through the neighbour that delivered the
+        # claim — the recovery path an origin re-announcing at the
+        # same seqno with a worse metric needs. One lr speaker with a
+        # crafted neighbour, rootless user namespace.
+        timeout-minutes: 10
+        run: ./tests/interop/babel_seqno_request.sh
       - name: OSPF x BIRD interop (real DBD/LSR exchange, RFC 2328 7.2)
         timeout-minutes: 10
         run: ./tests/interop/ospf_bird.sh

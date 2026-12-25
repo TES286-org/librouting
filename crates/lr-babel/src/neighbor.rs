@@ -170,8 +170,17 @@ impl BabelNeighbor {
     /// delta from the expected value, shift the bitmask to fill gaps
     /// (missed Hellos), set the current bit, and update the expiry
     /// deadline.
+    ///
+    /// A Hello with interval 0 names no cadence (RFC 8966 §4.6.2: the
+    /// value means the interval is unspecified): babeld's
+    /// `update_neighbour` keeps the previously learned interval in that
+    /// case, so the expiry machinery keeps running on the old cadence
+    /// instead of freezing. A neighbour that never announced a non-zero
+    /// interval fails dead in [`Self::expire_hellos`].
     pub fn hello(&mut self, seqno: u16, interval_cs: u16, now_ms: u64) {
-        self.hello_interval_cs = interval_cs;
+        if interval_cs != 0 {
+            self.hello_interval_cs = interval_cs;
+        }
         self.last_hello_received_ms = now_ms;
         self.update_hello_history(seqno, now_ms);
         self.rxcost = compute_rxcost(
@@ -226,7 +235,27 @@ impl BabelNeighbor {
     /// the bitmask is fully clear (`hello_map == 0`), the neighbour is
     /// considered dead — the caller should flush it.
     pub fn expire_hellos(&mut self, now_ms: u64) -> bool {
-        if self.hello_interval_cs == 0 || self.hello_expiry_ms == 0 {
+        if self.hello_interval_cs == 0 {
+            // No Hello interval was ever learned: every Hello this
+            // neighbour sent carried interval 0, which names no
+            // cadence (RFC 8966 §4.6.2). babeld's `update_neighbour`
+            // computes 16 missed Hellos in the same state and empties
+            // the history; BIRD's expiry factor on interval 0 decays
+            // the map to nothing on the first tick. Both fail the link
+            // dead — keeping the history frozen instead would leave
+            // the neighbour's rxcost at its nominal value forever
+            // after the peer went silent. The history clears in one
+            // sweep so the cost is INFINITY and the caller can flush
+            // the neighbour.
+            if self.hello_map == 0 {
+                return false;
+            }
+            self.hello_map = 0;
+            self.hello_cnt = 16;
+            self.rxcost = compute_rxcost(0, 16, RXCOST_LIMIT, self.configured_rxcost);
+            return true;
+        }
+        if self.hello_expiry_ms == 0 {
             return false;
         }
         let mut changed = false;

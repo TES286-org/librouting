@@ -57,7 +57,12 @@ struct RouteTiming {
 /// into a batch withdrawal + re-install cycle, the "flaky Babel"
 /// symptom. RFC 8966 lets a speaker pick a larger value; the trade is
 /// slower staleness detection on a silent origin.
-pub(crate) fn hold_ms(interval_cs: u16) -> u64 {
+///
+/// babeld's `route_old` (the route nearing expiry) reads the same
+/// horizon: past 7/8 of the hold time a route is "old" for the
+/// §3.8.2.2 seqno-request decision, which is why this function is
+/// public — the router's Babel runtime needs the horizon.
+pub fn hold_ms(interval_cs: u16) -> u64 {
     (u64::from(interval_cs) * 60).max(30_000)
 }
 

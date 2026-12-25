@@ -1592,7 +1592,7 @@ class Router:
         while True:
             peers = ffi.new(f"lr_ip_addr_t[{batch}]")
             opaques = ffi.new(f"uint16_t[{batch}]")
-            count = ffi.new("size_t*")
+            count = ffi.new("uintptr_t*")
             rc = get_lib().lr_router_babel_take_ack_requests(
                 self._ptr, int(session), peers, opaques, batch, count
             )
@@ -1630,14 +1630,64 @@ class Router:
         out: list[dict] = []
         batch = 64
         while True:
-            entries = ffi.new(f"lr_babel_seqno_forward_t[{batch}]")
-            count = ffi.new("size_t*")
+            entries = ffi.new(f"lr_babel_unicast_seqno_request_t[{batch}]")
+            count = ffi.new("uintptr_t*")
             rc = get_lib().lr_router_babel_take_seqno_forwards(
                 self._ptr, int(session), entries, batch, count
             )
             if rc < 0:
                 raise LrError(
                     f"lr_router_babel_take_seqno_forwards failed (rc={rc}): "
+                    f"{last_error()}"
+                )
+            n = int(count[0])
+            for i in range(n):
+                e = entries[i]
+                octets = bytes(e.target.octets)
+                if e.target.is_ipv6:
+                    target = str(ipaddress.IPv6Address(octets))
+                else:
+                    target = str(ipaddress.IPv4Address(octets[12:16]))
+                out.append(
+                    {
+                        "target": target,
+                        "ae": int(e.ae),
+                        "prefix_len": int(e.prefix_len),
+                        "seqno": int(e.seqno),
+                        "hop_count": int(e.hop_count),
+                        "src_prefix_len": int(e.src_prefix_len),
+                        "router_id": bytes(e.router_id),
+                        "prefix": bytes(e.prefix),
+                        "src_prefix": bytes(e.src_prefix),
+                    }
+                )
+            if n < batch:
+                return out
+
+    def babel_take_generated_seqno_requests(self, session: int) -> list[dict]:
+        """Take the pending Seqno Requests the router generated on an
+        infeasible update (RFC 8966 §3.8.2.2). Each entry is a dict
+        with the unicast ``target`` (address string — the neighbour
+        that delivered the infeasible update) and the request fields:
+        ``ae``, ``prefix_len``, ``seqno`` (the feasibility distance's
+        seqno + 1), ``hop_count`` (127 — a multihop request),
+        ``src_prefix_len`` (RFC 9079; 0 = not source-specific),
+        ``router_id`` (8 bytes) and the zero-padded ``prefix`` /
+        ``src_prefix`` octets. Send each unicast to its target.
+        """
+        import ipaddress
+
+        out: list[dict] = []
+        batch = 64
+        while True:
+            entries = ffi.new(f"lr_babel_unicast_seqno_request_t[{batch}]")
+            count = ffi.new("uintptr_t*")
+            rc = get_lib().lr_router_babel_take_generated_seqno_requests(
+                self._ptr, int(session), entries, batch, count
+            )
+            if rc < 0:
+                raise LrError(
+                    f"lr_router_babel_take_generated_seqno_requests failed (rc={rc}): "
                     f"{last_error()}"
                 )
             n = int(count[0])

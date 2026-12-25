@@ -35607,11 +35607,54 @@
         },
         {
           "name": "out",
-          "type": "struct lr_babel_seqno_forward_t *",
+          "type": "struct lr_babel_unicast_seqno_request_t *",
           "is_const": false,
           "is_ptr": true,
           "is_struct": true,
-          "pointee": "lr_babel_seqno_forward_t"
+          "pointee": "lr_babel_unicast_seqno_request_t"
+        },
+        {
+          "name": "cap",
+          "type": "uintptr_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        },
+        {
+          "name": "out_count",
+          "type": "uintptr_t *",
+          "is_const": false,
+          "is_ptr": true,
+          "is_struct": false,
+          "pointee": "uintptr_t"
+        }
+      ]
+    },
+    {
+      "name": "lr_router_babel_take_generated_seqno_requests",
+      "return_type": "int32_t",
+      "params": [
+        {
+          "name": "r",
+          "type": "lr_router_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        },
+        {
+          "name": "session",
+          "type": "uint64_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        },
+        {
+          "name": "out",
+          "type": "struct lr_babel_unicast_seqno_request_t *",
+          "is_const": false,
+          "is_ptr": true,
+          "is_struct": true,
+          "pointee": "lr_babel_unicast_seqno_request_t"
         },
         {
           "name": "cap",
@@ -42072,8 +42115,8 @@
         }
       ]
     },
-    "lr_babel_seqno_forward_t": {
-      "c_struct": "lr_babel_seqno_forward_t",
+    "lr_babel_unicast_seqno_request_t": {
+      "c_struct": "lr_babel_unicast_seqno_request_t",
       "fields": [
         {
           "name": "target",
@@ -63477,11 +63520,54 @@
           },
           {
             "name": "out",
-            "type": "struct lr_babel_seqno_forward_t *",
+            "type": "struct lr_babel_unicast_seqno_request_t *",
             "is_const": false,
             "is_ptr": true,
             "is_struct": true,
-            "pointee": "lr_babel_seqno_forward_t"
+            "pointee": "lr_babel_unicast_seqno_request_t"
+          },
+          {
+            "name": "cap",
+            "type": "uintptr_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
+          },
+          {
+            "name": "out_count",
+            "type": "uintptr_t *",
+            "is_const": false,
+            "is_ptr": true,
+            "is_struct": false,
+            "pointee": "uintptr_t"
+          }
+        ]
+      },
+      {
+        "name": "lr_router_babel_take_generated_seqno_requests",
+        "return_type": "int32_t",
+        "params": [
+          {
+            "name": "r",
+            "type": "lr_router_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
+          },
+          {
+            "name": "session",
+            "type": "uint64_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
+          },
+          {
+            "name": "out",
+            "type": "struct lr_babel_unicast_seqno_request_t *",
+            "is_const": false,
+            "is_ptr": true,
+            "is_struct": true,
+            "pointee": "lr_babel_unicast_seqno_request_t"
           },
           {
             "name": "cap",

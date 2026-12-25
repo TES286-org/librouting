@@ -9,8 +9,8 @@
 use std::collections::BTreeMap;
 
 use lr_babel::{
-    dest_of, BabelCodec, BabelFrame, BabelNeighbor, BabelRoute, BabelRouteCache, PeerRoute,
-    RouteDest, SeqnoRequest, DEFAULT_RXCOST,
+    dest_of, BabelCodec, BabelFrame, BabelNeighbor, BabelRoute, BabelRouteCache, ClaimDecision,
+    PeerRoute, RouteDest, SeqnoRequest, DEFAULT_RXCOST,
 };
 use lr_core::addr::{IpAddr, Prefix};
 use lr_core::nlri::NlriFamily;
@@ -221,6 +221,14 @@ pub(super) struct BabelRuntime {
     /// neighbour; drained through
     /// [`RouterInstance::babel_take_seqno_forwards`].
     pub(super) seqno_forwards: Vec<(IpAddr, SeqnoRequest)>,
+    /// Seqno Requests the router itself generated on an infeasible
+    /// update (RFC 8966 §3.8.2.2): `(sending neighbour, request asking
+    /// the origin for fd.seqno + 1)`, each to send unicast to the
+    /// neighbour that delivered the infeasible update — babeld's
+    /// `send_unfeasible_request`, BIRD's
+    /// `babel_generate_seqno_request` one-off arm. Drained through
+    /// [`RouterInstance::babel_take_generated_seqno_requests`].
+    pub(super) generated_seqno_requests: Vec<(IpAddr, SeqnoRequest)>,
     /// Routes previously published to Loc-RIB — used to compute deltas.
     pub(super) published: BTreeMap<RouteKey, Route>,
     /// Structured record of the withdrawal that happened during this
@@ -293,6 +301,7 @@ impl BabelRuntime {
             ack_requests: Vec::new(),
             foreign_seqno_requests: Vec::new(),
             seqno_forwards: Vec::new(),
+            generated_seqno_requests: Vec::new(),
             published: BTreeMap::new(),
             last_withdraw: LastWithdraw::default(),
         }
@@ -792,6 +801,24 @@ impl BabelRuntime {
         // INFINITY when either input is; never fold it down to a
         // finite 0xFFFE.
         let metric = advert_metric.saturating_add(link).min(0xffff);
+        // RFC 8966 §3.8.2.2 — dealing with unfeasible updates: an
+        // infeasible update that would improve the route, or one from
+        // the incumbent neighbour, asks the origin for a fresh seqno
+        // through a unicast Seqno Request to the sender (babeld's
+        // `send_unfeasible_request`, BIRD's
+        // `babel_generate_seqno_request` one-off arm). The decision
+        // runs BEFORE `routes.update` so the record the claim failed
+        // against is read in the same state update() will see.
+        let decision = self.routes.claim_decision(
+            (prefix, key.source.as_ref().map(|s| s.prefix)),
+            key.router_id,
+            u.seqno,
+            advert_metric,
+            now_ms,
+        );
+        if let ClaimDecision::Infeasible { fd_seqno } = decision {
+            self.consider_seqno_request(peer, &key, u.seqno, fd_seqno, metric, now_ms);
+        }
         self.routes.update(PeerRoute {
             key,
             neighbor: peer,
@@ -803,6 +830,84 @@ impl BabelRuntime {
             interval_cs: u.interval_cs,
             last_seen_ms: now_ms,
         });
+    }
+
+    /// Decide whether an infeasible update generates a Seqno Request
+    /// (RFC 8966 §3.8.2.2) and queue it for the transport. The guards
+    /// keep a peer that keeps re-sending a rejected claim from ringing
+    /// the origin for marginal movements:
+    ///
+    /// - babeld's distance guard: a claim whose seqno sits more than
+    ///   100 below the record's is "probably a source that lost its
+    ///   seqno; let it time-out" — no request.
+    /// - The improvement gate: a request goes out when the destination
+    ///   has no selected route (BIRD's `!best` / babeld's `!route`),
+    ///   when the sender IS the incumbent (BIRD's `r == best` — the
+    ///   incumbent's own claim turned infeasible), when the selected
+    ///   route is past 7/8 of its hold time (babeld's `force` =
+    ///   `route_old`), or when the new metric beats the selected
+    ///   route's by babeld's 512 hysteresis.
+    fn consider_seqno_request(
+        &mut self,
+        peer: IpAddr,
+        key: &lr_babel::route::RouteKey,
+        seqno: u16,
+        fd_seqno: u16,
+        metric: u32,
+        now_ms: u64,
+    ) {
+        // babeld's guard: a claim whose seqno sits more than 100 below
+        // the record's is "probably a source that lost its seqno; let it
+        // time-out" — no request.
+        let distance = (fd_seqno as i16).wrapping_sub(seqno as i16);
+        if distance > 100 {
+            return;
+        }
+        // The improvement gate.
+        let prefix = key.destination;
+        let dest = (prefix, key.source.as_ref().map(|s| s.prefix));
+        let incumbent = self.selected.get(&dest).copied();
+        let incumbent_route = incumbent.and_then(|nb| self.routes.get(dest, nb).cloned());
+        let improved = match incumbent_route.as_ref() {
+            None => true, // no selected route — BIRD's `!best`
+            Some(best) => {
+                peer == best.neighbor // the sender is the incumbent
+                    || metric + 512 <= best.metric // babeld's 512 hysteresis
+                    // babeld's `force`: the selected route is near the
+                    // end of its hold time (`route_old`).
+                    || now_ms.saturating_sub(best.last_seen_ms)
+                        > lr_babel::route::hold_ms(best.interval_cs) * 7 / 8
+            }
+        };
+        if !improved {
+            return;
+        }
+        // The wire prefix carries exactly ceil(Plen/8) octets (RFC 8966
+        // §4.1: the Address Encodings' omitted-octets form).
+        let octets = |p: &Prefix| {
+            let n = (p.prefix_len as usize).div_ceil(8);
+            p.addr.octets()[..n].to_vec()
+        };
+        let ae = if prefix.is_ipv4() { 1 } else { 2 };
+        self.generated_seqno_requests.push((
+            peer,
+            SeqnoRequest {
+                ae,
+                prefix_len: prefix.prefix_len,
+                prefix: octets(&prefix),
+                seqno: fd_seqno.wrapping_add(1),
+                // babeld's `send_unicast_multihop_request` hop count
+                // (BIRD's `babel_generate_seqno_request` uses
+                // `BABEL_INITIAL_HOP_COUNT`, 255).
+                hop_count: 127,
+                router_id: key.router_id,
+                src_prefix_len: key.source.as_ref().map_or(0, |s| s.prefix.prefix_len),
+                src_prefix: key
+                    .source
+                    .as_ref()
+                    .map_or(Vec::new(), |s| octets(&s.prefix)),
+            },
+        ));
     }
 
     /// One expiry sweep (RFC 8966 §3.2.5): routes whose re-announcement
@@ -862,6 +967,24 @@ impl BabelRuntime {
                 self.routes.mark_neighbor_unreachable(*peer);
                 link_changed = true;
             }
+        }
+        // Flush the neighbours whose Hello history is fully clear —
+        // BIRD's `babel_expire_neighbors` calls `babel_flush_neighbor`
+        // in the same place, and babeld's `check_neighbours` flushes
+        // on `reach == 0`. Their routes stay cached for the hold time
+        // (the churn rationale above) and age out through
+        // `routes.expire`; a peer that speaks again re-creates its
+        // entry on the next Hello. Without the flush the peer table
+        // grew without bound — every source address that ever sent a
+        // Hello kept a `PeerState` forever.
+        let dead: Vec<IpAddr> = self
+            .peers
+            .iter()
+            .filter(|(_, state)| state.neighbor.hello_map == 0)
+            .map(|(peer, _)| *peer)
+            .collect();
+        for peer in dead {
+            self.peers.remove(&peer);
         }
         let expired = self.routes.expire(now_ms);
         if !expired.is_empty() || link_changed {
@@ -1006,5 +1129,83 @@ impl BabelRuntime {
             path_id: 0,
             tag: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn local() -> IpAddr {
+        IpAddr::V6([0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1])
+    }
+
+    fn peer() -> IpAddr {
+        IpAddr::V6([0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2])
+    }
+
+    /// One datagram carrying a Hello, an IHU, and (optionally) more TLVs —
+    /// the shape every babel test frame uses on the wire.
+    fn frame(tlvs: Vec<lr_babel::tlv::Tlv>) -> BabelFrame {
+        let mut f = BabelFrame::empty();
+        f.body.push(lr_babel::tlv::Tlv::new(
+            lr_babel::tlv::TlvType::Hello,
+            lr_babel::message::Hello::new(1, 100).encode(),
+        ));
+        f.body.push(lr_babel::tlv::Tlv::new(
+            lr_babel::tlv::TlvType::Ihu,
+            lr_babel::message::Ihu::new(96, 300).encode(),
+        ));
+        f.body.extend(tlvs);
+        f
+    }
+
+    /// A silent neighbour's PeerState is flushed once its Hello history is
+    /// fully clear — BIRD's `babel_expire_neighbors` calls
+    /// `babel_flush_neighbor` in the same place and babeld's
+    /// `check_neighbours` flushes on `reach == 0`. Before the flush every
+    /// source address that ever sent a Hello kept its `PeerState` forever:
+    /// one entry per distinct spoofed source address, never collected.
+    #[test]
+    fn a_silent_neighbour_is_flushed_once_its_history_clears() {
+        let mut rt = BabelRuntime::new(local(), 0);
+        // The peer speaks: Hello + IHU at t=0 (interval 100 cs = 1 s,
+        // Hello expiry at 1.5 s).
+        rt.note_peer(peer());
+        rt.handle_frame(&frame(Vec::new()), 0, 0);
+        assert_eq!(rt.peers.len(), 1);
+        assert_ne!(rt.peers[&peer()].neighbor.hello_map, 0);
+        // One second in: nothing has expired, the peer stays.
+        rt.gc(1_000);
+        assert_eq!(rt.peers.len(), 1, "a live neighbour is not flushed");
+        // The peer goes silent: 16 expiry sweeps (one per missed Hello
+        // slot) clear the single bit the history holds.
+        for t in (2_000..=20_000).step_by(1_000) {
+            rt.gc(t);
+        }
+        assert!(
+            rt.peers.is_empty(),
+            "a neighbour whose Hello history is fully clear is flushed"
+        );
+    }
+
+    /// A flushed neighbour that speaks again is re-created by its next
+    /// frame — BIRD re-creates a neighbour on the next packet the same
+    /// way, so the flush costs nothing beyond the state drop.
+    #[test]
+    fn a_flushed_neighbour_is_recreated_by_its_next_hello() {
+        let mut rt = BabelRuntime::new(local(), 0);
+        rt.note_peer(peer());
+        rt.handle_frame(&frame(Vec::new()), 0, 0);
+        for t in (2_000..=20_000).step_by(1_000) {
+            rt.gc(t);
+        }
+        assert!(rt.peers.is_empty());
+        // The peer returns at t=21 s: the first packet re-creates the
+        // entry, and the Hello/IHU pair makes it usable again.
+        rt.note_peer(peer());
+        rt.handle_frame(&frame(Vec::new()), 21_000, 0);
+        assert_eq!(rt.peers.len(), 1);
+        assert!(rt.link_cost(peer(), 21_000).is_some());
     }
 }

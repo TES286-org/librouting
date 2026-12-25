@@ -407,6 +407,23 @@ pub trait RouterInstance {
     ) -> Vec<(lr_core::addr::IpAddr, lr_babel::message::SeqnoRequest)> {
         Vec::new()
     }
+
+    /// Take the pending Seqno Requests the router generated on an
+    /// infeasible update (RFC 8966 §3.8.2.2), at most `cap` of them:
+    /// `(sending neighbour, request asking the origin for
+    /// fd.seqno + 1)` pairs, each to send unicast to the neighbour that
+    /// delivered the infeasible update on session `h`'s transport —
+    /// babeld's `send_unfeasible_request`, BIRD's one-off
+    /// `babel_generate_seqno_request`. The short-read contract is
+    /// [`Self::babel_take_ack_requests`]'s. Default: empty for
+    /// implementors without a Babel runtime.
+    fn babel_take_generated_seqno_requests(
+        &mut self,
+        _h: SessionHandle,
+        _cap: usize,
+    ) -> Vec<(lr_core::addr::IpAddr, lr_babel::message::SeqnoRequest)> {
+        Vec::new()
+    }
 }
 
 /// Per-session protocol runtime.
@@ -7349,6 +7366,20 @@ impl RouterInstance for DefaultRouter {
             Some(SessionState::Babel { runtime, .. }) => {
                 let end = cap.min(runtime.seqno_forwards.len());
                 runtime.seqno_forwards.drain(..end).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn babel_take_generated_seqno_requests(
+        &mut self,
+        h: SessionHandle,
+        cap: usize,
+    ) -> Vec<(lr_core::addr::IpAddr, lr_babel::message::SeqnoRequest)> {
+        match self.sessions.get_mut(&h.0) {
+            Some(SessionState::Babel { runtime, .. }) => {
+                let end = cap.min(runtime.generated_seqno_requests.len());
+                runtime.generated_seqno_requests.drain(..end).collect()
             }
             _ => Vec::new(),
         }
