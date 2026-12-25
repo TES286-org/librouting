@@ -131,8 +131,8 @@ use lr_router::{
 use crate::daemon_config::{area_kind, area_label, DaemonConfig, OspfIfSpec, OspfSrv6LocatorSpec};
 use crate::daemon_multi::{EngineHost, EngineReport};
 use crate::daemon_ospf::{
-    grace_sequence_base, DropWarnGate, DROP_WARN_AUTH, DROP_WARN_HELLO, GRACE_FLOOD_INTERVAL_MS,
-    GRACE_FLOOD_REPEATS, GRACE_PUMP_SLICE_MS,
+    datagram_may_open_session, grace_sequence_base, packet_kind_name, DropWarnGate, DROP_WARN_AUTH,
+    DROP_WARN_HELLO, GRACE_FLOOD_INTERVAL_MS, GRACE_FLOOD_REPEATS, GRACE_PUMP_SLICE_MS,
 };
 
 /// The interface transport's poll-registration input: its raw fd on
@@ -3038,6 +3038,33 @@ impl Ospf3Daemon {
         for (interface_id, area, rid, idx, mtu) in accepted {
             let key = (area, rid);
             if !self.neighbors.contains_key(&key) {
+                // RFC 2328 §8.2 (carried by RFC 5340 §4.2): only Hellos
+                // come from routers the Hello Protocol has not yet
+                // introduced — every other packet type is sent/received
+                // on adjacencies, and "Packets not matching any active
+                // neighbor are discarded". The `heard` map is that
+                // neighbor table: a DD/LSR/LSU/LSAck from an unknown
+                // router is dropped (the debug trace keeps it
+                // observable), not turned into a session that the dead
+                // timer — which scans `heard` — would never reap.
+                let kind = datagrams[idx].2.get(1).copied().unwrap_or(0);
+                let heard = self
+                    .interfaces
+                    .iter()
+                    .find(|i| i.interface_id == interface_id)
+                    .is_some_and(|i| i.heard.contains_key(&rid));
+                if !datagram_may_open_session(kind, heard) {
+                    if ospf_debug_enabled() {
+                        log_debug!(
+                            Component::Ospfv3,
+                            "dbg-drop {} from {} (area {}) — not an active neighbor",
+                            packet_kind_name(kind),
+                            fmt_rid(rid),
+                            area_label(area)
+                        );
+                    }
+                    continue;
+                }
                 // Broadcast segments carry the network type and the
                 // segment identities into the session: §10.4 gates
                 // adjacency on the elected DR/BDR, identified by
