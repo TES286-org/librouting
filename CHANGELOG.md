@@ -17,6 +17,136 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — BGP-LS decodes IANA endpoint behavior 13 as End.B6.Insert
+
+`Srv6EndpointBehavior` carried 13 as `EndB`, a "decapsulate and
+BGP-lookup" behavior that exists in no RFC and no IANA registration,
+cited to RFC 8986 §4.3 — which is End.T. The live IANA "SRv6
+Endpoint Behaviors" registry assigns 13 to End.B6.Insert (registered
+by draft-filsfils-spring-srv6-net-pgm-insertion), the same mapping
+the `lr-srv6` crate's behavior enum already carries, so the BGP-LS
+projection and the SRv6 library gave two different behaviors for one
+wire value. The variant is renamed `EndB6Insert` — a Rust API rename
+(no FFI or header surface exposed the enum) — and the enum's section
+citations follow RFC 8986's actual section map: End.X is §4.2, End.T
+is §4.3, the PSP/USP flavor variants ride §4.16, and the End.D*
+family sits at §4.4-§4.7. Wire values are unchanged.
+
+### Documentation — SRv6 endpoint-behavior citations follow the RFC's
+section map
+
+`lr-srv6`'s behavior enum cited the End.D* family one section high
+(End.DX6 as §4.5 where the RFC puts it at §4.4, through End.DT2M as
+§4.13 where it sits at §4.12), End.B6.Encaps pointed at the .Red
+variant's section, and both End.B6.Insert variants cited RFC 8986 —
+which defines only End.B6.Encaps; the Insert pair is registered by
+draft-filsfils-spring-srv6-net-pgm-insertion. The reduced-SRH pointer
+on the .Red variants named RFC 8754 §4.3.1 (the FIB-entry processing
+steps) where the reduced Last Entry rule is §4.1.1. Wire values and
+the NEXT-CSID citations to RFC 9800 (checked against the live
+registry) are unchanged.
+
+### Fixed — an OSPF authentication rekey keeps the cryptographic
+sequence state (RFC 2328 §D.3.2, RFC 7166 §4.6)
+
+Three sites rebuilt an authentication instance to change one
+configured property and reset the runtime state with it: the FFI
+algorithm switches `lr_ospf_crypto_auth_with_sha1` /
+`lr_ospf_v3_auth_with_sha1` (where the Rust `with_sha1` builders
+they claim to mirror mutate in place), and the daemon reload swap
+for `[ospf.auth]`. RFC 2328 §D.3.2 requires the sending sequence to
+be non-decreasing and §D.5.3(2) keys each neighbour's anti-replay
+record by source address; RFC 7166 §4.6 keys the v3 record by
+neighbour and packet type. None of that state belongs to the key,
+and peers keep their records across the change — after a rekey every
+next packet read as a replay and the adjacency never re-formed. The
+FFI wrappers mutate in place and the reload swaps carry the sequence
+and replay records through `CryptoAuth::carry_sequence_state_from` /
+`V3Auth::carry_sequence_state_from`.
+
+### Fixed — the ancillary-data walk slices each message from its own
+start
+
+`parse_dst_cmsg` in the Linux OSPFv3 transport sliced the
+IPV6_PKTINFO payload as `control[off + CMSGHDR_LEN..len]` — the end
+bound was the entry's own length, an absolute offset, instead of
+`off + len`. With PKTINFO first in the chain the two coincide; with
+any preceding ancillary message the slice panicked, or silently
+returned None and the datagram lost its destination address.
+`CMSG_DATA` slices relative to the message's own start; the walker
+now matches its `bfd_transport` sibling.
+
+### Fixed — the include nesting limit counts include statements, not
+spliced frames
+
+The DSL depth check compared the parser's frame-stack length against
+the limit, but a glob include pushes one frame per match before any
+of them parse: a peers-directory include with sixteen or more
+matches reported "nesting deeper than 16" for a real nesting depth
+of one (the stack also exceeded the documented limit silently, since
+the check only fired on a further include statement), and plain
+chains had the mirror off-by-one — sixteen stacked includes were
+rejected. Nesting is now a counter of include statements: a glob's
+N matches count as one level, and the frame a statement pushed first
+closes the level when the last match drains.
+
+### Fixed — prefix-set range bounds reject junk and accept the
+documented open forms (docs/filter_dsl_grammar.md §2.2)
+
+`parse_range_from_tokens` consumed an optional leading integer and
+an optional trailing one, so any non-integer token in a bound
+position vanished: `10.0.0.0/8{foo,32}` parsed as the plain `{,32}`
+range and `10.0.0.0/8{foo}` evaporated into a boundless set. The
+mirror defect hit the doc's own example: the omitted-lower-bound
+form `{,24}` the grammar notes document was a parse error. The token
+shape is now strict — a non-integer where a bound belongs is an
+`InvalidPrefixRange` error, `{,24}` parses, and a range carrying no
+bound at all (`{}` or `{,}`) is rejected. The grammar document's
+EBNF now shows the omitted-lower-bound production.
+
+### Fixed — an unnamed BIRD `protocol bgp` keeps its filter
+attachments
+
+BIRD accepts an unnamed `protocol bgp { ... }` and gives the
+instance a generated name from its `bgp%d` template
+(conf/cf-lex.l `cf_default_name`, skipping taken names). The
+conversion left the peer unnamed, so a deferred
+`import|export filter` attachment — resolved by peer name after the
+whole file parses — found no peer and was dropped silently: the peer
+rendered accept-all where BIRD ran the filter, with no UNMAPPED
+note. Multiple unnamed protocols shared the `peer` fallback label
+and cross-wired their attachments. The translator now generates the
+same `bgpN` names BIRD does.
+
+### Fixed — the RTR mock cache bounds its PDU body read
+
+The `rtr_cache_mock` example read the PDU length straight out of the
+received header and allocated `len - 8` bytes before any validation:
+a length below 8 underflowed the subtraction, and a length near
+`u32::MAX` pre-allocated gigabytes from a hostile header — the input
+`rtr::decode` itself refuses under `RTR_PDU_MAX_LEN`. The mock now
+applies the same window before allocating.
+
+### Fixed — the replay bench survives a real multipath bview
+
+The `mrt_replay` criterion bench asserted `rib.len() ==
+routes.len()` — distinct prefixes against RIB entries — so the first
+real RouteViews bview (multipath: several entries per prefix)
+panicked the assertion and the real-data path the "Benchmark Based
+on Real Data" item depends on could never complete. The replay set
+is now the dump reduced by `(key, path_id)` with the last entry
+winning — the end state a raw `LocRib::install` replay reaches —
+and the assertions check the distinct-prefix count.
+
+### Documentation — the TOML peer "Available keys" list matches the
+parser
+
+The migration-input template `templates/daemon.toml` named 24 peer
+keys while `apply_peer_key` accepts 55; the example nine lines below
+the list uses `import = "..."` and `extends = "..."`, both absent
+from the list. The list now mirrors `templates/daemon.lr`, which
+matches the parser exactly.
+
 ### Fixed — OSPF premature aging keeps the LSA's sequence number
 (RFC 2328 §14.1)
 
