@@ -39,8 +39,13 @@ impl DefaultRouter {
             for lsa in lsas {
                 runtime.retransmit.record_flood(lsa.clone(), now_ms);
             }
-            let packet =
-                ospf_ls_update(runtime.protocol, runtime.router_id, area_id, lsas.to_vec());
+            let packet = ospf_ls_update(
+                runtime.protocol,
+                runtime.router_id,
+                area_id,
+                runtime.exchange.instance_id(),
+                lsas.to_vec(),
+            );
             if let Ok(mut bytes) = runtime.codec.encode_vec(&packet) {
                 Self::finalize_ospf_v2_egress(runtime.protocol, &mut bytes);
                 conn.put_output(&bytes);

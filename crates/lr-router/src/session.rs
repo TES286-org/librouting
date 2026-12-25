@@ -259,6 +259,16 @@ pub struct SessionConfig {
     /// runtime clamps a 0 ms value to 1 ms so the poll loop cannot
     /// busy-spin on `saturating_sub(now, last) >= 0`.
     pub ospf_rxmt_interval_ms: u64,
+    /// RFC 5340 §A.3.1 Instance ID (FRR `ipv6 ospf6 instance-id`,
+    /// BIRD `instance id`): the value this session's OSPFv3 packets
+    /// carry in the header's byte 14 so several OSPF communities can
+    /// share one link. OSPFv3 only — under v2 the same header slot is
+    /// the AuType the authentication layer writes. The default 0
+    /// matches every interface that never configured an instance
+    /// (RFC 5340 §4.2.2). The embedder keeps the receive side honest:
+    /// it drops packets whose Instance ID does not match the receiving
+    /// interface (§4.2.2).
+    pub ospf_instance_id: u8,
     /// Per-peer maximum-prefix limit (BIRD `maximum prefix`, FRR
     /// `maximum-prefix`). `None` = no limit.
     pub maximum_prefix: Option<u32>,
@@ -454,6 +464,7 @@ impl SessionConfig {
             ospf_interface_ip: None,
             ospf_neighbor_ip: None,
             ospf_rxmt_interval_ms: lr_ospf::exchange::RXMT_INTERVAL_MS,
+            ospf_instance_id: 0,
             maximum_prefix: None,
             maximum_prefix_action: lr_bgp::MaxPrefixAction::Warn,
             maximum_prefix_threshold: 75,
@@ -739,6 +750,21 @@ impl SessionConfig {
         self
     }
 
+    /// RFC 5340 §A.3.1 Instance ID for an OSPFv3 session (FRR
+    /// `ipv6 ospf6 instance-id`, BIRD `instance id`): the value every
+    /// packet this session emits carries in the header's byte 14, so
+    /// several OSPF communities can share one link without reading
+    /// each other's traffic. No-op for OSPFv2 and Babel sessions —
+    /// under v2 the same header slot is the authentication AuType.
+    /// The default 0 is what every interface that never configured an
+    /// instance runs (RFC 5340 §4.2.2).
+    pub fn with_ospf_instance_id(mut self, instance_id: u8) -> Self {
+        if matches!(self.kind, SessionKind::Ospfv3) {
+            self.ospf_instance_id = instance_id;
+        }
+        self
+    }
+
     /// Mark this BGP session as a route-reflector client (RFC 4456 §3).
     /// Sets [`Self::route_reflector_client`] = `true`; the reflection
     /// path also requires [`Self::route_reflector`]`.`[`enabled`]
@@ -826,6 +852,7 @@ impl SessionConfig {
             ospf_interface_ip: None,
             ospf_neighbor_ip: None,
             ospf_rxmt_interval_ms: lr_ospf::exchange::RXMT_INTERVAL_MS,
+            ospf_instance_id: 0,
             maximum_prefix: None,
             maximum_prefix_action: lr_bgp::MaxPrefixAction::Warn,
             maximum_prefix_threshold: 75,
@@ -897,6 +924,7 @@ impl SessionConfig {
             ospf_interface_ip: None,
             ospf_neighbor_ip: None,
             ospf_rxmt_interval_ms: lr_ospf::exchange::RXMT_INTERVAL_MS,
+            ospf_instance_id: 0,
             maximum_prefix: None,
             maximum_prefix_action: lr_bgp::MaxPrefixAction::Warn,
             maximum_prefix_threshold: 75,

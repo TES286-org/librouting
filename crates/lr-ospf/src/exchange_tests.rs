@@ -1620,3 +1620,47 @@ fn ls_update_corrupt_answer_does_not_satisfy_the_request_queue() {
         "the adjacency must not advance on a corrupted answer"
     );
 }
+
+#[test]
+fn v3_instance_id_rides_every_outbound_header() {
+    // RFC 5340 §A.3.1: byte 14 of the v3 header is the Instance ID and
+    // §4.2.2 sends every interface's packets with it. A driver built
+    // with the knob must carry it on every packet class the driver
+    // encodes — DD, LS-Request, LS-Update, LS-Ack — and a v2 driver
+    // must leave the slot alone (the auth layer owns it there).
+    let lsdb = lsdb_with(US, &[]);
+    let mut nbr = neighbor_at_exstart(US);
+    let mut ex = DbExchange::with_version(US, AREA, MTU, OspfVersion::V3)
+        .with_instance_id(7)
+        .with_options(OSPF_V3_OPTIONS_DEFAULT);
+    let dd = ex.initial_db_desc(5, NOW);
+    assert_eq!(dd.header.au_type_or_instance, 7, "the DD carries it");
+
+    let step = ex.on_db_desc(
+        &DbDescBody {
+            mtu: MTU,
+            options: OSPF_V3_OPTIONS_DEFAULT,
+            flags: DD_MS | DD_M | DD_I,
+            dd_seq: 6,
+            lsa_headers: vec![],
+        },
+        THEM,
+        &lsdb,
+        &mut nbr,
+        NOW,
+    );
+    for p in &step.outbound {
+        assert_eq!(
+            p.header.au_type_or_instance, 7,
+            "every answer the driver encodes carries it"
+        );
+    }
+    assert_eq!(ex.instance_id(), 7);
+
+    // The v2 driver ignores the knob: the slot is the AuType field
+    // under v2 and stays 0 for the authentication layer to write.
+    let mut v2 = DbExchange::new(US, AREA, MTU).with_instance_id(7);
+    assert_eq!(v2.instance_id(), 0, "v2 has no Instance ID");
+    let dd = v2.initial_db_desc(5, NOW);
+    assert_eq!(dd.header.au_type_or_instance, 0);
+}
