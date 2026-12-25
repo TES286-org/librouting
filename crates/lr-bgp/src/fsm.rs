@@ -358,6 +358,12 @@ pub mod timer_ids {
     pub const BFD_HOLD: TimerId = TimerId(5);
 }
 
+/// ConnectRetryTimer interval (RFC 4271 §8.2.1.1 suggests 120
+/// seconds; embedders that want a different cadence re-arm the timer
+/// themselves). Every arm that arms or re-arms CONNECT_RETRY uses
+/// this constant, so the sites cannot drift.
+pub(crate) const CONNECT_RETRY_MS: u64 = 5_000;
+
 /// RFC 4271 §8.2.1.5 + §10.2: on entering OpenSent the local system
 /// "sets the HoldTimer to a large value"; the suggested value is four
 /// minutes. The negotiated value re-arms HOLD when the OPEN arrives and
@@ -1591,7 +1597,7 @@ impl BgpPeer {
             (BgpState::Idle, BgpEvent::ManualStart) => {
                 my_actions.push(BgpAction::SetTimer(
                     timer_ids::CONNECT_RETRY,
-                    TimerSpec::once(5_000),
+                    TimerSpec::once(CONNECT_RETRY_MS),
                 ));
                 BgpState::Connect
             }
@@ -1622,7 +1628,35 @@ impl BgpPeer {
                     BgpState::OpenSent
                 }
             }
-            (BgpState::Connect, BgpEvent::TimerConnectRetry) => BgpState::Active,
+            // RFC 4271 §8.2.4 (Connect): ConnectRetryTimer expiry
+            // drops the stuck dial, restarts the timer and
+            // re-initiates — the state stays Connect. §8.2.5
+            // (Active): the expiry restarts the timer and moves back
+            // to Connect to dial again. Both arms MUST re-arm
+            // CONNECT_RETRY: the old `(Connect, TimerConnectRetry)
+            // => Active` arm emitted no actions and Active had no
+            // arm at all, so the timer fired once per session and a
+            // session driven purely through the FSM API (no
+            // embedder-side dialer) sat in Active forever. The FSM
+            // is transport-free — `TransportOpen` reports the
+            // embedder's dial result — so the re-armed timer plus the
+            // state move are the retry signal, the same contract
+            // `bgp_reconnect`/`bgp_start` implement in FRR for these
+            // two cells.
+            (BgpState::Connect, BgpEvent::TimerConnectRetry) => {
+                my_actions.push(BgpAction::SetTimer(
+                    timer_ids::CONNECT_RETRY,
+                    TimerSpec::once(CONNECT_RETRY_MS),
+                ));
+                BgpState::Connect
+            }
+            (BgpState::Active, BgpEvent::TimerConnectRetry) => {
+                my_actions.push(BgpAction::SetTimer(
+                    timer_ids::CONNECT_RETRY,
+                    TimerSpec::once(CONNECT_RETRY_MS),
+                ));
+                BgpState::Connect
+            }
             (BgpState::OpenSent, BgpEvent::Message(BgpMessage::Open(_))) => {
                 // RFC 4271 §8.2.2: an OPEN in OpenSent is the normal
                 // transition — but only the first. A second one is a
@@ -1927,6 +1961,26 @@ impl BgpPeer {
                 } else {
                     self.state
                 }
+            }
+            // RFC 4271 §8.2.2 (OpenSent): the transport failing under
+            // the OPEN wait (Event 18, TcpConnectionFails) closes the
+            // connection, restarts the ConnectRetryTimer, keeps
+            // listening and moves to Active — the listen-only state
+            // whose ConnectRetryTimer expiry re-dials (§8.2.5, the
+            // Active arm above). This is the only transition into
+            // Active in a FSM without the DelayOpen optional session
+            // attribute (§8.2.4's Connect Event-18 arm goes to Active
+            // only when the DelayOpenTimer runs; without DelayOpen it
+            // — and every other state's connection-lost event — goes
+            // to Idle per the catch-all below).
+            (BgpState::OpenSent, BgpEvent::TransportFatal | BgpEvent::TransportClose) => {
+                self.established = false;
+                my_actions.push(BgpAction::Close);
+                my_actions.push(BgpAction::SetTimer(
+                    timer_ids::CONNECT_RETRY,
+                    TimerSpec::once(CONNECT_RETRY_MS),
+                ));
+                BgpState::Active
             }
             (_, BgpEvent::ManualStop)
             | (_, BgpEvent::TransportFatal)
