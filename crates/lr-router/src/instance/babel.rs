@@ -10,11 +10,83 @@ use std::collections::BTreeMap;
 
 use lr_babel::{
     dest_of, BabelCodec, BabelFrame, BabelNeighbor, BabelRoute, BabelRouteCache, PeerRoute,
-    RouteDest, DEFAULT_RXCOST,
+    RouteDest, SeqnoRequest, DEFAULT_RXCOST,
 };
 use lr_core::addr::{IpAddr, Prefix};
 use lr_core::nlri::NlriFamily;
 use lr_core::rib::{Protocol, Route, RouteKey, RouteOrigin};
+
+/// A foreign Seqno Request (RFC 8966 §4.6.11) deferred from a Babel
+/// runtime to the router's cross-session pass ([`DefaultRouter`]):
+/// everything the §3.8.1.2 answer/forward decision needs. The runtime
+/// owns only one interface's route cache; the decision is node-wide.
+pub(super) struct ForeignSeqnoRequest {
+    /// The neighbour that sent the request — a forwarded request must
+    /// pick a next hop that is not the requesting node.
+    pub(super) requester: IpAddr,
+    /// The request's destination and optional source prefix, resolved
+    /// onto the route cache's `RouteDest` shape (the same resolution
+    /// [`BabelRuntime::apply_update`] applies to an Update TLV).
+    pub(super) dest: RouteDest,
+    /// The decoded request TLV: the answer condition reads
+    /// `(router_id, seqno)`, the forward re-encodes with the hop count
+    /// decremented.
+    pub(super) request: SeqnoRequest,
+}
+
+/// Resolve a request TLV's address fields onto the route cache's
+/// destination shape: AE 1/4 are IPv4 (RFC 9229 §2.4 carries v4 over
+/// v6), AE 2/3 are IPv6 with the fe80::/64 prefix implied, and the RFC
+/// 9079 Source Prefix sub-TLV names the source. `None` on an AE or
+/// prefix shape this router cannot resolve — the request is ignored.
+pub(super) fn resolve_request_dest(
+    ae: u8,
+    prefix_len: u8,
+    prefix: &[u8],
+    src_prefix_len: u8,
+    src_prefix: &[u8],
+) -> Option<RouteDest> {
+    let dest = match ae {
+        1 | 4 => {
+            if prefix.len() > 4 {
+                return None;
+            }
+            let mut a = [0u8; 4];
+            a[..prefix.len()].copy_from_slice(prefix);
+            Prefix::new_v4(a, prefix_len)
+        }
+        2 | 3 => {
+            if prefix.len() > 16 {
+                return None;
+            }
+            let mut a = [0u8; 16];
+            a[..prefix.len()].copy_from_slice(prefix);
+            Prefix::new_v6(a, prefix_len)
+        }
+        _ => return None,
+    }
+    .normalized();
+    let src = if src_prefix_len > 0 {
+        // The source prefix follows the destination's family (RFC 9079
+        // §2; the decoder already rejected a family mismatch).
+        match dest.addr {
+            IpAddr::V4(_) if src_prefix.len() <= 4 => {
+                let mut s = [0u8; 4];
+                s[..src_prefix.len()].copy_from_slice(src_prefix);
+                Some(Prefix::new_v4(s, src_prefix_len).normalized())
+            }
+            IpAddr::V6(_) if src_prefix.len() <= 16 => {
+                let mut s = [0u8; 16];
+                s[..src_prefix.len()].copy_from_slice(src_prefix);
+                Some(Prefix::new_v6(s, src_prefix_len).normalized())
+            }
+            _ => return None,
+        }
+    } else {
+        None
+    };
+    Some((dest, src))
+}
 
 /// One neighbour on a Babel interface.
 ///
@@ -120,10 +192,35 @@ pub(super) struct BabelRuntime {
     /// A Seqno Request (RFC 8966 §3.2.6.2) for *our own* router-id
     /// arrived — a peer holds a higher seqno than our fresh boot value
     /// (the classic restart-staleness recovery). Carries the seqno the
-    /// peer asked for; the embedder bumps its announcement seqno to at
-    /// least that value and re-announces; drained through
-    /// [`RouterApi::babel_take_own_seqno_request`].
+    /// peer asked for; the embedder bumps its announcement seqno by
+    /// exactly one (RFC 8966 §3.8.1.2: "A node MUST NOT increase its
+    /// sequence number by more than 1 in reaction to a single seqno
+    /// request") and re-announces; drained through
+    /// [`RouterInstance::babel_take_own_seqno_request`].
     pub(super) own_seqno_request: Option<u16>,
+    /// Acknowledgment Requests received (RFC 8966 §3.3: "every Babel
+    /// speaker MUST be able to reply to such a request"): one
+    /// `(peer, opaque)` pair per AckReq TLV. The embedder answers each
+    /// with an Acknowledgment TLV echoing the opaque value, sent
+    /// unicast to the requesting peer before its interval elapses
+    /// (§4.6.3); drained through
+    /// [`RouterInstance::babel_take_ack_requests`].
+    pub(super) ack_requests: Vec<(IpAddr, u16)>,
+    /// A Seqno Request (RFC 8966 §4.6.11) naming a foreign router-id —
+    /// the request names an origin we are not. The DefaultRouter's
+    /// cross-session pass answers it (a satisfying route exists —
+    /// §3.8.1.2's first arm) or forwards it toward the next hop of a
+    /// route we hold (hop count allowing). Drained from the runtime
+    /// inside [`DefaultRouter::feed_input_at`]; never read by the
+    /// embedder directly.
+    pub(super) foreign_seqno_requests: Vec<ForeignSeqnoRequest>,
+    /// Seqno Requests this router must forward unicast to a specific
+    /// neighbour (RFC 8966 §3.8.1.2): `(target neighbour, request with
+    /// the hop count already decremented)`. Filled by the
+    /// cross-session pass onto the session that owns the target
+    /// neighbour; drained through
+    /// [`RouterInstance::babel_take_seqno_forwards`].
+    pub(super) seqno_forwards: Vec<(IpAddr, SeqnoRequest)>,
     /// Routes previously published to Loc-RIB — used to compute deltas.
     pub(super) published: BTreeMap<RouteKey, Route>,
     /// Structured record of the withdrawal that happened during this
@@ -193,6 +290,9 @@ impl BabelRuntime {
             locals: Vec::new(),
             route_request: false,
             own_seqno_request: None,
+            ack_requests: Vec::new(),
+            foreign_seqno_requests: Vec::new(),
+            seqno_forwards: Vec::new(),
             published: BTreeMap::new(),
             last_withdraw: LastWithdraw::default(),
         }
@@ -288,8 +388,8 @@ impl BabelRuntime {
         now_us: u32,
     ) -> RuntimeDelta {
         use lr_babel::message::{
-            Hello, Ihu, NextHop, PrefixCache, RouteRequest, RouterId as RouterIdTlv, SeqnoRequest,
-            Update,
+            AckReq, DecodedUpdate, Hello, Ihu, NextHop, PrefixCache, RouteRequest,
+            RouterId as RouterIdTlv, SeqnoRequest, Update,
         };
         use lr_babel::tlv::TlvType;
 
@@ -400,28 +500,52 @@ impl BabelRuntime {
                     }
                 }
                 TlvType::Update => {
-                    if let Some(u) = Update::decode(&tlv.value) {
-                        if let Some(u) = cache.expand(&u) {
-                            // RFC 8966 §4.6.9, the R (Router-Id) flag:
-                            // the Update establishes a new default
+                    // RFC 8966 §4.5: the compression state and the
+                    // R-flag router-id advance BEFORE the
+                    // mandatory-sub-TLV rule is applied — an Update
+                    // ignored for an unknown mandatory sub-TLV (§4.4.2)
+                    // still leaves its parser state behind.
+                    match cache.decode_update(&tlv.value) {
+                        DecodedUpdate::Apply(u) => {
+                            // §4.6.9, the R (Router-Id) flag: the
+                            // Update establishes a new default
                             // router-id for itself and the subsequent
-                            // Update TLVs of the same packet — computed
-                            // from the prefix, not carried in-band.
-                            // babeld omits the Router-Id TLV and sets the
-                            // flag exactly here; without this arm a
-                            // [Router-Id TLV from A][R-flag Update from
-                            // B] packet attributed B's routes to A.
+                            // Update TLVs of the same packet —
+                            // computed from the prefix, not carried
+                            // in-band. babeld omits the Router-Id TLV
+                            // and sets the flag exactly here; without
+                            // this arm a [Router-Id TLV from A]
+                            // [R-flag Update from B] packet attributed
+                            // B's routes to A.
                             if u.flags & Update::FLAG_ROUTER_ID != 0 && u.ae != 0 {
                                 if let Some(rid) = u.router_id_from_prefix() {
                                     packet_router_id = Some(rid);
-                                    let state =
-                                        self.peers.get_mut(&peer).expect("peer inserted above");
+                                    let state = self
+                                        .peers
+                                        .get_mut(&peer)
+                                        .expect("peer inserted above");
                                     state.router_id = rid;
                                     state.router_id_seen = true;
                                 }
                             }
                             self.apply_update(&u, now_ms, peer, packet_router_id);
                         }
+                        DecodedUpdate::Ignore { router_id } => {
+                            // The Update carries an unknown mandatory
+                            // sub-TLV: it is not applied, but §4.5
+                            // still updates the parser state from it —
+                            // the R-flag router-id is parser state.
+                            if let Some(rid) = router_id {
+                                packet_router_id = Some(rid);
+                                let state = self
+                                    .peers
+                                    .get_mut(&peer)
+                                    .expect("peer inserted above");
+                                state.router_id = rid;
+                                state.router_id_seen = true;
+                            }
+                        }
+                        DecodedUpdate::Corrupt => {}
                     }
                 }
                 TlvType::RouteRequest => {
@@ -433,20 +557,40 @@ impl BabelRuntime {
                 }
                 TlvType::SeqnoRequest => {
                     if let Some(req) = SeqnoRequest::decode(&tlv.value) {
-                        if let Some(own) = self.own_router_id {
-                            if req.router_id == own {
-                                self.own_seqno_request =
-                                    Some(self.own_seqno_request.map_or(req.seqno, |prev| {
-                                        let a = prev as i16;
-                                        let b = req.seqno as i16;
-                                        if b.wrapping_sub(a) > 0 {
-                                            req.seqno
-                                        } else {
-                                            prev
-                                        }
-                                    }));
-                            }
+                        // Every seqno request defers to the router's
+                        // cross-session pass (RFC 8966 §3.8.1.2): the
+                        // answer condition reads the node-wide selected
+                        // route, not this interface's cache, and a
+                        // request we cannot satisfy is forwarded along
+                        // a route learned on possibly another
+                        // interface. A request whose address fields
+                        // cannot be resolved onto a destination is
+                        // ignored.
+                        if let Some(dest) = resolve_request_dest(
+                            req.ae,
+                            req.prefix_len,
+                            &req.prefix,
+                            req.src_prefix_len,
+                            &req.src_prefix,
+                        ) {
+                            self.foreign_seqno_requests.push(ForeignSeqnoRequest {
+                                requester: peer,
+                                dest,
+                                request: req,
+                            });
                         }
+                    }
+                }
+                TlvType::AckReq => {
+                    // RFC 8966 §3.3: "every Babel speaker MUST be able
+                    // to reply to such a request"; §4.6.3: "The
+                    // receiver MUST send an Acknowledgment TLV before
+                    // this time has elapsed". Queue the opaque value
+                    // for the transport, which answers unicast
+                    // (§4.6.4) — BIRD's babel_handle_ack_req does the
+                    // same through babel_send_ack.
+                    if let Some(req) = AckReq::decode(&tlv.value) {
+                        self.ack_requests.push((peer, req.opaque));
                     }
                 }
                 _ => {}
