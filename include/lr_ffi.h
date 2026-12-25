@@ -15042,7 +15042,12 @@ lr_ospf_crypto_auth_t lr_ospf_crypto_auth_new(uint8_t key_id,
 
 /**
  * Switch a `CryptoAuth` to HMAC-SHA-1 (RFC 5709 §2.1). Returns 0 on
- * success, `LR_ERR_NULL` on a NULL handle.
+ * success, `LR_ERR_NULL` on a NULL handle. Only the algorithm
+ * moves: the Key ID, the secret, the cryptographic sequence number
+ * and the per-neighbour replay records stay — RFC 2328 §D.3.2
+ * requires the sequence to be non-decreasing, so a rebuild that
+ * restarted it would make every peer drop the session's next
+ * packets as replays.
  */
 int32_t lr_ospf_crypto_auth_with_sha1(lr_ospf_crypto_auth_t c);
 
@@ -15100,7 +15105,12 @@ lr_ospf_v3_auth_t lr_ospf_v3_auth_new(uint16_t sa_id, const uint8_t *key, uintpt
 
 /**
  * Switch a `V3Auth` to HMAC-SHA-1 (RFC 5709 §2.1). Returns 0 on
- * success, `LR_ERR_NULL` on a NULL handle.
+ * success, `LR_ERR_NULL` on a NULL handle. Only the algorithm
+ * moves: the SA ID, the secret, the cryptographic sequence number
+ * and the per-neighbour replay records stay — RFC 7166 §4.6 keys
+ * the replay record by neighbour and packet type, so a rebuild that
+ * restarted the sequence would make every peer drop the session's
+ * next packets as replays.
  */
 int32_t lr_ospf_v3_auth_with_sha1(lr_ospf_v3_auth_t v);
 
