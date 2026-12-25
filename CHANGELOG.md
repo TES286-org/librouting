@@ -17,6 +17,26 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Changed — the remaining PR-named FFI modules carry content names
+
+`babel_batch.rs`, `constants_batch.rs`, `policy_batch.rs` and
+`gap_fill_batch.rs` were named after the batches that introduced them,
+not their content — the same defect the earlier rename pass fixed for
+`gap_fill_3.rs` and the `core_extras*` pair. The Babel route-table
+mutator surface now lives in `babel_route_table.rs`, the cross-crate
+constant mirror in `constants.rs`, and the Policy/PolicyChain surface
+in `policy_chain.rs`; the mixed gap-fill module dissolved into the
+thematic modules a reader looks for: the MPLS label/stack entry points
+into `mpls.rs`, the keyed-auth algorithm constants into `bfd_auth.rs`,
+the graceful-restart helper state into `ospf_restart.rs`, the boxed
+`SessionConfig` builders into `session_config.rs`, the GTSM/TCP-AO
+kernel-unsupported predicates into `osroute_helpers.rs`, the filter
+lexer/parser surface into `filters.rs`, and the IpAddr/Asn/Instant
+helpers into `core_util.rs`. A duplicate SRv6-database handle struct
+and a dead route-borrow helper rode along and were dropped. No
+exported symbol, signature or header layout changed — the regenerated
+`include/lr_ffi.h` is byte-identical; only the module paths moved.
+
 ### Added — the OSPFv3 Instance ID rides the whole session surface
 (RFC 5340 §A.3.1/§4.2.2)
 

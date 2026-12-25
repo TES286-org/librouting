@@ -2730,7 +2730,7 @@ int main(void) {
 
     /* ----- Attributes container + apply_set_checked (issue #92). ----- */
     /* Mirrors the C ABI tests in crates/lr-ffi/src/attributes.rs and
-     * policy_batch.rs. The C harness exercises the raw C ABI surface
+     * policy_chain.rs. The C harness exercises the raw C ABI surface
      * so a C embedder's contract is pinned independently of the C++
      * RAII / Python / Go wrappers. */
     {

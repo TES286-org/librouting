@@ -1,4 +1,4 @@
-//! Constants FFI batch — mirrors `pub const` items across lr-babel,
+//! Cross-crate constants — mirrors `pub const` items across lr-babel,
 //! lr-bgp (BGP-LS descriptor TLV type ids + RTR PDU/version/flag
 //! constants), lr-bfd (packet version, MIN_LEN, MAX_PASSWORD_LEN),
 //! lr-bmp (BmpHeader::LEN, MAX_MESSAGE), lr-osroute (OSPF multicast
@@ -9,9 +9,6 @@
 //! write `if (type == LR_BGP_LS_TLV_LOCAL_NODE_DESCRIPTOR)` instead
 //! of hard-coding `0x0100`.
 //!
-//! Issue #92 — gap closure: the Rust pub API exposed these constants
-//! but no C ABI mirror existed.
-
 #![allow(dead_code)]
 
 // =========================================================================

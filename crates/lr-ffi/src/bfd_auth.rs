@@ -452,6 +452,52 @@ pub unsafe extern "C" fn lr_bfd_session_poll_active(s: crate::bfd_session::lr_bf
     )
 }
 
+// ===========================================================================
+// lr-bfd gap-fill: covered by existing bfd_auth.rs (lr_bfd_keyed_auth_*)
+// and bfd_session.rs. The earlier gap analysis flagged these because of
+// the heuristic — the existing surface is comprehensive.
+// ===========================================================================
+
+// (Empty — kept as a marker for the gap analysis tooling.)
+
+// BFD keyed-auth algorithm constants kept here for backward
+// compatibility with embedders that may have imported them. The
+// canonical definitions live in bfd_auth.rs.
+pub const LR_BFD_KEYED_AUTH_ALGO_KEYED_MD5: i32 = 1;
+pub const LR_BFD_KEYED_AUTH_ALGO_METICULOUS_KEYED_MD5: i32 = 2;
+pub const LR_BFD_KEYED_AUTH_ALGO_KEYED_SHA1: i32 = 3;
+pub const LR_BFD_KEYED_AUTH_ALGO_METICULOUS_KEYED_SHA1: i32 = 4;
+
+/// Read the AuthType wire code (`LR_BFD_AUTH_TYPE_*` per RFC 5880 §8)
+/// for a keyed-auth algorithm id (`LR_BFD_AUTH_ALGO_*`). Returns
+/// `LR_BFD_AUTH_TYPE_SIMPLE_PASSWORD` (1) for an unknown algorithm
+/// id (defensive — RFC 5880 §8 reserves 0 as reserved).
+///
+/// Stateless. Mirrors `KeyedAuthAlgorithm::auth_type().to_u8()`.
+/// The canonical `LR_BFD_AUTH_TYPE_*` constants live in
+/// `bfd_auth_section.rs` and use the IANA-assigned wire codes (1-5).
+#[no_mangle]
+pub extern "C" fn lr_bfd_auth_type_from_algorithm(algorithm: i32) -> i32 {
+    guarded(
+        || match algorithm {
+            LR_BFD_KEYED_AUTH_ALGO_KEYED_MD5 => {
+                crate::bfd_auth_section::LR_BFD_AUTH_TYPE_KEYED_MD5 as i32
+            }
+            LR_BFD_KEYED_AUTH_ALGO_METICULOUS_KEYED_MD5 => {
+                crate::bfd_auth_section::LR_BFD_AUTH_TYPE_METICULOUS_KEYED_MD5 as i32
+            }
+            LR_BFD_KEYED_AUTH_ALGO_KEYED_SHA1 => {
+                crate::bfd_auth_section::LR_BFD_AUTH_TYPE_KEYED_SHA1 as i32
+            }
+            LR_BFD_KEYED_AUTH_ALGO_METICULOUS_KEYED_SHA1 => {
+                crate::bfd_auth_section::LR_BFD_AUTH_TYPE_METICULOUS_KEYED_SHA1 as i32
+            }
+            _ => crate::bfd_auth_section::LR_BFD_AUTH_TYPE_SIMPLE_PASSWORD as i32,
+        },
+        0,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

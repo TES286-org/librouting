@@ -1,15 +1,11 @@
-//! lr-policy gap-closure FFI — Policy + PolicyChain + ApplySetError enum.
+//! lr-policy chain FFI — the `Policy` and `PolicyChain` opaque
+//! handles: a C embedder pushes route-maps onto the chain and
+//! evaluates the whole sequence in one call, matching the Rust
+//! `lr_policy::{Policy, PolicyChain}` surface.
 //!
-//! Issue #92 — gap closure: the `lr_policy::{Policy, PolicyChain,
-//! PolicyVerdict}` Rust pub API had no C ABI exposure. A C embedder
-//! could only call `lr_route_map_evaluate` (single RouteMap); the
-//! multi-map chaining machinery required hand-rolling the loop in C.
-//! This batch adds the chain as an opaque handle so a C embedder can
-//! push route-maps and evaluate in one call, matching the Rust API.
-//!
-//! Also exposes the `ApplySetError` enum (RFC 4271 §5.1.3 — well-known
-//! attribute validation failures) so a C embedder can switch on
-//! named discriminants instead of integer return codes.
+//! Also exposes the `ApplySetError` enum (RFC 4271 §5.1.3 —
+//! well-known attribute validation failures) so a C embedder can
+//! switch on named discriminants instead of integer return codes.
 
 #![allow(unused_unsafe)]
 #![allow(dead_code)]

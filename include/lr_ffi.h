@@ -219,6 +219,14 @@ typedef struct OpaqueIpAddr IpAddr;
 
 #define LR_BFD_AUTH_ALGO_METICULOUS_KEYED_SHA1 4
 
+#define LR_BFD_KEYED_AUTH_ALGO_KEYED_MD5 1
+
+#define LR_BFD_KEYED_AUTH_ALGO_METICULOUS_KEYED_MD5 2
+
+#define LR_BFD_KEYED_AUTH_ALGO_KEYED_SHA1 3
+
+#define LR_BFD_KEYED_AUTH_ALGO_METICULOUS_KEYED_SHA1 4
+
 #define LR_BFD_AUTH_TYPE_SIMPLE_PASSWORD 1
 
 #define LR_BFD_AUTH_TYPE_KEYED_MD5 2
@@ -965,14 +973,6 @@ typedef struct OpaqueIpAddr IpAddr;
 #define LR_FILTER_REJECT 1
 
 #define LR_FILTER_FALLTHROUGH 2
-
-#define LR_BFD_KEYED_AUTH_ALGO_KEYED_MD5 1
-
-#define LR_BFD_KEYED_AUTH_ALGO_METICULOUS_KEYED_MD5 2
-
-#define LR_BFD_KEYED_AUTH_ALGO_KEYED_SHA1 3
-
-#define LR_BFD_KEYED_AUTH_ALGO_METICULOUS_KEYED_SHA1 4
 
 #define LR_VALUE_INT 0
 
@@ -2543,40 +2543,6 @@ typedef struct OpaqueBabelCodec {
 
 typedef struct OpaqueBabelCodec *lr_babel_codec_t;
 
-typedef struct OpaqueBabelTlv {
-  uint8_t _private[0];
-} OpaqueBabelTlv;
-
-typedef struct OpaqueBabelTlv *lr_babel_tlv_t;
-
-typedef struct OpaqueBabelRouteKey {
-  uint8_t _private[0];
-} OpaqueBabelRouteKey;
-
-typedef struct OpaqueBabelRouteKey *lr_babel_route_key_t;
-
-typedef struct OpaqueBabelRoute {
-  uint8_t _private[0];
-} OpaqueBabelRoute;
-
-typedef struct OpaqueBabelRoute *lr_babel_route_t;
-
-typedef struct OpaqueBabelRouteTable {
-  uint8_t _private[0];
-} OpaqueBabelRouteTable;
-
-typedef struct OpaqueBabelRouteTable *lr_babel_route_table_t;
-
-/**
- * Callback shape for [`lr_babel_route_table_iter`] /
- * [`lr_babel_route_table_best_routes_iter`]. The callback receives
- * a borrowed `route` handle (DO NOT free) and the `user` pointer
- * passed to the iter call. Return 0 to continue iteration,
- * non-zero to stop early (the non-zero value is returned to the
- * caller of the iter entry point).
- */
-typedef int32_t (*lr_babel_route_iter_cb)(lr_babel_route_t route, void *user);
-
 /**
  * An opaque handle to an array of `lr_babel_frame_t` returned by
  * [`lr_babel_codec_pack_frames`]. The array is heap-allocated by
@@ -2678,6 +2644,40 @@ typedef struct OpaqueBabelNeighbor {
 } OpaqueBabelNeighbor;
 
 typedef struct OpaqueBabelNeighbor *lr_babel_neighbor_t;
+
+typedef struct OpaqueBabelRouteTable {
+  uint8_t _private[0];
+} OpaqueBabelRouteTable;
+
+typedef struct OpaqueBabelRouteTable *lr_babel_route_table_t;
+
+typedef struct OpaqueBabelTlv {
+  uint8_t _private[0];
+} OpaqueBabelTlv;
+
+typedef struct OpaqueBabelTlv *lr_babel_tlv_t;
+
+typedef struct OpaqueBabelRouteKey {
+  uint8_t _private[0];
+} OpaqueBabelRouteKey;
+
+typedef struct OpaqueBabelRouteKey *lr_babel_route_key_t;
+
+typedef struct OpaqueBabelRoute {
+  uint8_t _private[0];
+} OpaqueBabelRoute;
+
+typedef struct OpaqueBabelRoute *lr_babel_route_t;
+
+/**
+ * Callback shape for [`lr_babel_route_table_iter`] /
+ * [`lr_babel_route_table_best_routes_iter`]. The callback receives
+ * a borrowed `route` handle (DO NOT free) and the `user` pointer
+ * passed to the iter call. Return 0 to continue iteration,
+ * non-zero to stop early (the non-zero value is returned to the
+ * caller of the iter entry point).
+ */
+typedef int32_t (*lr_babel_route_iter_cb)(lr_babel_route_t route, void *user);
 
 /**
  * Repr-C `BestPathConfig`. Mirrors `lr_bgp::best_path::BestPathConfig`.
@@ -3321,19 +3321,6 @@ typedef struct OpaqueFilter {
 typedef struct OpaqueFilter *lr_filter_t;
 
 /**
- * The C callback table backing a [`FilterContext`]. Every field may
- * be NULL to keep the built-in route-backed behaviour.
- *
- * Accessor conventions: `out = NULL` / `out_cap = 0` asks for the
- * required element count; with a buffer the return value is the
- * number of elements written; a negative return means "absent" for
- * the accessor (evaluation continues with the attribute missing).
- *
- * # Safety
- *
- * Each function pointer, when non-NULL, is invoked synchronously
- * from `lr_filter_evaluate` with the `user_data` pointer and the
- * route handle being evaluated. Implementations must not destroy the
  * route handle or call back into the same filter.
  */
 typedef struct lr_filter_context_t {
@@ -3398,45 +3385,6 @@ typedef struct lr_filter_context_t {
                                   const struct lr_ext_comm_t *items,
                                   uintptr_t count);
 } lr_filter_context_t;
-
-/**
- * Opaque `Label` handle. C side never touches internals.
- */
-typedef struct OpaqueMplsLabel {
-  uint8_t _private[0];
-} OpaqueMplsLabel;
-
-typedef struct OpaqueMplsLabel *lr_mpls_label_t;
-
-/**
- * Opaque HelperEntry handle.
- */
-typedef struct OpaqueOspfHelperEntry {
-  uint8_t _private[0];
-} OpaqueOspfHelperEntry;
-
-typedef struct OpaqueOspfHelperEntry *lr_ospf_helper_entry_t;
-
-/**
- * Opaque RestartTracker handle.
- */
-typedef struct OpaqueOspfRestartTracker {
-  uint8_t _private[0];
-} OpaqueOspfRestartTracker;
-
-typedef struct OpaqueOspfRestartTracker *lr_ospf_restart_tracker_t;
-
-/**
- * Opaque SessionConfig handle. Constructed via
- * `lr_session_config_bgp` / `_ospfv2` / `_ospfv3` / `_babel`; the
- * `with_*` mutators below apply in place and return the same handle
- * so the embedder can chain.
- */
-typedef struct OpaqueSessionConfig {
-  uint8_t _private[0];
-} OpaqueSessionConfig;
-
-typedef struct OpaqueSessionConfig *lr_session_config_t;
 
 /**
  * One session summary, mirroring [`lr_router::SessionSummary`].
@@ -3888,6 +3836,15 @@ typedef struct OpaqueMemoryConn {
 typedef struct OpaqueMemoryConn *lr_memory_conn_t;
 
 /**
+ * Opaque `Label` handle. C side never touches internals.
+ */
+typedef struct OpaqueMplsLabel {
+  uint8_t _private[0];
+} OpaqueMplsLabel;
+
+typedef struct OpaqueMplsLabel *lr_mpls_label_t;
+
+/**
  * One fully-specified label `(value, tc, ttl)`. Used by
  * [`lr_mpls_label_stack_from_labels`] to build a stack from a flat
  * array of label specs without round-tripping through individual
@@ -4295,6 +4252,24 @@ typedef struct OpaqueOspfRouterLsaLink {
 
 typedef struct OpaqueOspfRouterLsaLink *lr_ospf_router_lsa_link_t;
 
+/**
+ * Opaque HelperEntry handle.
+ */
+typedef struct OpaqueOspfHelperEntry {
+  uint8_t _private[0];
+} OpaqueOspfHelperEntry;
+
+typedef struct OpaqueOspfHelperEntry *lr_ospf_helper_entry_t;
+
+/**
+ * Opaque RestartTracker handle.
+ */
+typedef struct OpaqueOspfRestartTracker {
+  uint8_t _private[0];
+} OpaqueOspfRestartTracker;
+
+typedef struct OpaqueOspfRestartTracker *lr_ospf_restart_tracker_t;
+
 typedef struct OpaqueOspfRetransmitList {
   uint8_t _private[0];
 } OpaqueOspfRetransmitList;
@@ -4368,7 +4343,7 @@ typedef struct OpaqueOspfSrDb {
 typedef struct OpaqueOspfSrDb *lr_ospf_sr_db_t;
 
 /**
- * Opaque Srv6Database handle.
+ * Opaque `Srv6Database` handle.
  */
 typedef struct OpaqueOspfSrv6Db {
   uint8_t _private[0];
@@ -5159,6 +5134,18 @@ typedef struct OpaqueSeg6Netlink {
 typedef struct OpaqueSeg6Netlink *lr_seg6_netlink_t;
 
 /**
+ * Opaque SessionConfig handle. Constructed via
+ * `lr_session_config_bgp` / `_ospfv2` / `_ospfv3` / `_babel`; the
+ * `with_*` mutators below apply in place and return the same handle
+ * so the embedder can chain.
+ */
+typedef struct OpaqueSessionConfig {
+  uint8_t _private[0];
+} OpaqueSessionConfig;
+
+typedef struct OpaqueSessionConfig *lr_session_config_t;
+
+/**
  * Opaque `Locator` handle.
  */
 typedef struct OpaqueSrv6Locator {
@@ -5453,398 +5440,6 @@ int32_t lr_babel_codec_decode_authenticated_slice(lr_babel_codec_t codec,
                                                   uintptr_t keys_count,
                                                   lr_babel_replay_protection_t replay,
                                                   lr_babel_frame_t *out);
-
-/**
- * Construct an empty Babel frame (RFC 8966 §4.1). Useful as a builder
- * starting point — call [`lr_babel_frame_push_tlv`] to add TLVs.
- */
-lr_babel_frame_t lr_babel_frame_new_empty(void);
-
-/**
- * Construct a Babel frame from a flat array of TLV handles. The
- * frame takes ownership of the TLV handles — they are consumed and
- * must not be reused. The `tlvs` array itself is borrowed (the
- * caller owns the buffer).
- *
- * Returns NULL on a NULL `tlvs` pointer with non-zero `count`, or on
- * a panic. An empty `tlvs` array produces an empty frame (same as
- * [`lr_babel_frame_new_empty`]).
- *
- * # Safety
- * `tlvs` must point to `count` readable `lr_babel_tlv_t` values.
- * Each TLV handle must have been produced by `lr_babel_tlv_new` /
- * `_pad1` / `_pad_n` and must not be reused after this call.
- */
-lr_babel_frame_t lr_babel_frame_new_from_tlvs(const lr_babel_tlv_t *tlvs, uintptr_t count);
-
-/**
- * Push one TLV onto the frame's body. The TLV handle is consumed
- * and freed. Returns 0 on success, `LR_ERR_NULL` (-1) on a NULL
- * frame or TLV handle.
- *
- * # Safety
- * `frame` must be a valid handle. `tlv` must be a valid handle and
- * is invalid after this call.
- */
-int32_t lr_babel_frame_push_tlv(lr_babel_frame_t frame, lr_babel_tlv_t tlv);
-
-/**
- * Construct a TLV with a kind and a value (RFC 8966 §4.3). `kind`
- * is a `LR_BABEL_TLV_*` constant. `value_len` above 255 is rejected
- * with NULL whether or not `value` is NULL, because the one-octet
- * Length field cannot encode it. Returns NULL on a panic.
- */
-lr_babel_tlv_t lr_babel_tlv_new(uint8_t kind, const uint8_t *value, uintptr_t value_len);
-
-/**
- * Construct a Pad1 TLV (RFC 8966 §4.6.1 — single-byte pad, no
- * value field).
- */
-lr_babel_tlv_t lr_babel_tlv_pad1(void);
-
-/**
- * Construct a PadN TLV (RFC 8966 §4.6.2 — N bytes of zero
- * padding). Returns NULL when `n` exceeds the 255-octet TLV Length
- * field (a PadN that long can never be encoded).
- */
-lr_babel_tlv_t lr_babel_tlv_pad_n(uintptr_t n);
-
-/**
- * Read the TLV's kind code (`LR_BABEL_TLV_*`). Returns 0 on a NULL
- * handle.
- *
- * # Safety
- * `t` must be a valid handle.
- */
-uint8_t lr_babel_tlv_kind(lr_babel_tlv_t t);
-
-/**
- * Read the TLV's value bytes into a freshly-allocated
- * `lr_bytes_t`. The caller owns the bytes and must free them via
- * `lr_bytes_free`.
- *
- * # Safety
- * `t` must be a valid handle. `out` must point to a writable
- * `lr_bytes_t`.
- */
-int32_t lr_babel_tlv_value(lr_babel_tlv_t t, struct lr_bytes_t *out);
-
-/**
- * Drop a TLV. Safe to call with NULL.
- *
- * # Safety
- * `t` must have been produced by `lr_babel_tlv_new` / `_pad1` /
- * `_pad_n` and not already freed.
- */
-void lr_babel_tlv_free(lr_babel_tlv_t t);
-
-/**
- * Construct a RouteKey for a destination prefix (RFC 8966 §3.2).
- * `router_id` is the 8-byte Babel router identifier of the source.
- *
- * Returns NULL on a panic. The optional `source_prefix` arguments
- * build a source-specific RouteKey; pass `source_present = 0` for a
- * plain (non-source-specific) route.
- *
- * # Safety
- * `dest_addr` and `source_addr` must point to readable bytes of the
- * right length for the address family.
- */
-lr_babel_route_key_t lr_babel_route_key_new(uint8_t dest_is_ipv6,
-                                            const uint8_t *dest_addr,
-                                            uint8_t dest_prefix_len,
-                                            uint8_t source_present,
-                                            uint8_t source_is_ipv6,
-                                            const uint8_t *source_addr,
-                                            uint8_t source_prefix_len,
-                                            const uint8_t *router_id);
-
-/**
- * Drop a RouteKey. Safe to call with NULL.
- *
- * # Safety
- * `k` must have been produced by `lr_babel_route_key_new` and not
- * already freed.
- */
-void lr_babel_route_key_free(lr_babel_route_key_t k);
-
-/**
- * Construct a BabelRoute. `next_hop` is the IPv4 or IPv6 next hop
- * (16 bytes for IPv6, 4 for IPv4). `feasible` and `installed` are
- * initial state flags (typically 0 / 0).
- *
- * # Safety
- * `next_hop` must point to 4 (IPv4) or 16 (IPv6) readable bytes.
- */
-lr_babel_route_t lr_babel_route_new(lr_babel_route_key_t key,
-                                    uint16_t seqno,
-                                    uint32_t metric,
-                                    uint8_t next_hop_is_ipv6,
-                                    const uint8_t *next_hop,
-                                    uint8_t feasible,
-                                    uint8_t installed);
-
-/**
- * Drop a BabelRoute. Safe to call with NULL.
- *
- * # Safety
- * `r` must have been produced by `lr_babel_route_new` and not
- * already freed.
- */
-void lr_babel_route_free(lr_babel_route_t r);
-
-/**
- * Insert a route into the table. The route is cloned (the caller
- * retains ownership of the handle). Returns 0 on success,
- * `LR_ERR_NULL` (-1) on a NULL table or route handle.
- *
- * Mirrors `BabelRouteTable::insert`. Routes are kept in a `BTreeMap`
- * keyed by `RouteKey` so duplicate inserts update in place.
- *
- * # Safety
- * `table` must be a valid handle returned by `lr_babel_route_table_new`.
- * `route` must be a valid handle.
- */
-int32_t lr_babel_route_table_insert(lr_babel_route_table_t table, lr_babel_route_t route);
-
-/**
- * Insert a route together with its reception time and the interval
- * its Update announced (RFC 8966 §3.2.5). An exact re-announcement
- * of the same claim (same source, same seqno, same metric) is a
- * refresh — it must not re-enter the feasibility machinery but it
- * does push the expiry deadline out.
- *
- * # Safety
- * See [`lr_babel_route_table_insert`].
- */
-int32_t lr_babel_route_table_insert_timed(lr_babel_route_table_t table,
-                                          lr_babel_route_t route,
-                                          uint16_t interval_cs,
-                                          uint64_t now_ms);
-
-/**
- * Withdraw a route by key. Returns 0 on success, `LR_ERR_NULL` (-1)
- * on a NULL table or key handle.
- *
- * # Safety
- * `table` and `key` must be valid handles.
- */
-int32_t lr_babel_route_table_withdraw(lr_babel_route_table_t table, lr_babel_route_key_t key);
-
-/**
- * Expire the routes whose re-announcement hold time lapsed
- * (RFC 8966 §3.2.5). Returns the number of routes withdrawn. The
- * caller can then walk the table to discover which keys are gone.
- *
- * # Safety
- * `table` must be a valid handle.
- */
-uintptr_t lr_babel_route_table_expire(lr_babel_route_table_t table, uint64_t now_ms);
-
-/**
- * True when the table holds a route for the given key.
- *
- * # Safety
- * `table` and `key` must be valid handles.
- */
-uint8_t lr_babel_route_table_contains(lr_babel_route_table_t table, lr_babel_route_key_t key);
-
-/**
- * Number of best (lowest-metric, feasible) routes per destination.
- * Mirrors `BabelRouteTable::best_routes().len()`. Useful for
- * diagnostics — the full routes themselves are not enumerated via
- * this entry point.
- *
- * # Safety
- * `table` must be a valid handle.
- */
-uintptr_t lr_babel_route_table_best_routes_count(lr_babel_route_table_t table);
-
-/**
- * Look up the route stored under `key`. Returns a borrowed
- * `lr_babel_route_t` (the table retains ownership — DO NOT pass the
- * returned handle to `lr_babel_route_free`). Returns NULL when the
- * key is not present, when either handle is NULL, or on a panic.
- *
- * The returned handle is invalidated by any subsequent mutation of
- * the table (insert / withdraw / expire) — embedders that need a
- * stable handle across mutations must clone the route fields out via
- * the reader entry points below.
- *
- * # Safety
- * `table` and `key` must be valid handles. The returned pointer is
- * borrowed from the table and is only valid until the next table
- * mutation.
- */
-lr_babel_route_t lr_babel_route_table_get(lr_babel_route_table_t table, lr_babel_route_key_t key);
-
-/**
- * Iterate over every route in the table (RFC 8966 §3.5). The
- * callback is invoked once per route, in `BTreeMap<RouteKey, _>`
- * order (deterministic). The route handle passed to the callback
- * is borrowed from the table — DO NOT free it.
- *
- * Returns 0 if the callback returned 0 for every entry, the
- * callback's non-zero return value if it stopped early, or
- * `LR_ERR_NULL` (-1) on a NULL `table` or `cb`.
- *
- * Iteration is invalidated by any table mutation that runs
- * concurrently on another thread (the table is not `Sync`).
- *
- * # Safety
- * `table` must be a valid handle. `cb` must be a valid function
- * pointer. `user` is opaque to the library and is passed through
- * unchanged.
- */
-int32_t lr_babel_route_table_iter(lr_babel_route_table_t table,
-                                  lr_babel_route_iter_cb cb,
-                                  void *user);
-
-/**
- * Iterate over the best (lowest-metric, feasible) route per
- * destination (RFC 8966 §3.5 — the routes eligible for FIB
- * install). The callback gets a borrowed route handle — DO NOT
- * free it. Iteration order is `BTreeMap<RouteKey, _>` order, the
- * same order `BabelRouteTable::best_routes()` yields in Rust.
- *
- * Returns 0 if the callback returned 0 for every entry, the
- * callback's non-zero return value if it stopped early, or
- * `LR_ERR_NULL` (-1) on a NULL `table` or `cb`.
- *
- * # Safety
- * See [`lr_babel_route_table_iter`].
- */
-int32_t lr_babel_route_table_best_routes_iter(lr_babel_route_table_t table,
-                                              lr_babel_route_iter_cb cb,
-                                              void *user);
-
-/**
- * 1 when the destination prefix is IPv6, 0 for IPv4. Returns 0 on
- * a NULL handle.
- *
- * # Safety
- * `k` must be a valid handle (owned or borrowed).
- */
-uint8_t lr_babel_route_key_destination_is_ipv6(lr_babel_route_key_t k);
-
-/**
- * Copy the destination address into the 16-byte `out` buffer (the
- * IPv4 address is written to the last 4 bytes, matching the
- * `IpAddr::V4([u8;4])` → `[u8;16]` IPv4-mapped layout the rest of
- * the C ABI uses). Returns 0 on success, `LR_ERR_NULL` (-1) on a
- * NULL `k` or `out`.
- *
- * # Safety
- * `k` must be a valid handle. `out` must point to 16 writable bytes.
- */
-int32_t lr_babel_route_key_destination_addr(lr_babel_route_key_t k, uint8_t *out);
-
-/**
- * Destination prefix length in bits. Returns 0 on a NULL handle.
- */
-uint8_t lr_babel_route_key_destination_prefix_len(lr_babel_route_key_t k);
-
-/**
- * 1 when the RouteKey is source-specific (RFC 8966 §3.1 — a
- * source-specific route narrows the match to a source prefix). 0
- * otherwise or on a NULL handle.
- */
-uint8_t lr_babel_route_key_source_present(lr_babel_route_key_t k);
-
-/**
- * 1 when the source prefix (if present) is IPv6, 0 for IPv4. Returns
- * 0 when the key is not source-specific or the handle is NULL.
- */
-uint8_t lr_babel_route_key_source_is_ipv6(lr_babel_route_key_t k);
-
-/**
- * Copy the source prefix address into the 16-byte `out` buffer (the
- * IPv4 address is written to the last 4 bytes). Returns 0 on
- * success, `LR_ERR_NULL` (-1) on a NULL `k` or `out`, and
- * `LR_ERR_INVALID_HANDLE` (-2) when the key is not source-specific.
- *
- * # Safety
- * `k` must be a valid handle. `out` must point to 16 writable bytes.
- */
-int32_t lr_babel_route_key_source_addr(lr_babel_route_key_t k, uint8_t *out);
-
-/**
- * Source prefix length in bits. Returns 0 when the key is not
- * source-specific or the handle is NULL.
- */
-uint8_t lr_babel_route_key_source_prefix_len(lr_babel_route_key_t k);
-
-/**
- * Copy the 8-byte Babel router identifier into `out`. Returns 0 on
- * success, `LR_ERR_NULL` (-1) on a NULL `k` or `out`.
- *
- * # Safety
- * `k` must be a valid handle. `out` must point to 8 writable bytes.
- */
-int32_t lr_babel_route_key_router_id(lr_babel_route_key_t k, uint8_t *out);
-
-/**
- * Read the route's seqno (RFC 8966 §3.2 — the 16-bit monotonically
- * increasing sequence number from the source). Returns 0 on a NULL
- * handle.
- */
-uint16_t lr_babel_route_seqno(lr_babel_route_t r);
-
-/**
- * Read the route's metric (RFC 8966 §3.4.4 — link cost + neighbour
- * cost). Returns 0 on a NULL handle.
- */
-uint32_t lr_babel_route_metric(lr_babel_route_t r);
-
-/**
- * 1 when the route's next hop is IPv6, 0 for IPv4. Returns 0 on a
- * NULL handle.
- */
-uint8_t lr_babel_route_next_hop_is_ipv6(lr_babel_route_t r);
-
-/**
- * Copy the route's next-hop address into the 16-byte `out` buffer
- * (the IPv4 address is written to the last 4 bytes). Returns 0 on
- * success, `LR_ERR_NULL` (-1) on a NULL `r` or `out`.
- *
- * # Safety
- * `r` must be a valid handle (owned or borrowed). `out` must point
- * to 16 writable bytes.
- */
-int32_t lr_babel_route_next_hop(lr_babel_route_t r, uint8_t *out);
-
-/**
- * 1 when the route's feasibility predicate is satisfied (RFC 8966
- * §3.4.4 — the route's seqno is strictly greater than the source's
- * feas-seqno, or the metric is lower). 0 otherwise or on a NULL
- * handle.
- */
-uint8_t lr_babel_route_feasible(lr_babel_route_t r);
-
-/**
- * 1 when the route has been installed into the FIB by the
- * embedder. This is a per-route flag the daemon sets; lr itself
- * never mutates it after `BabelRoute::new`. 0 otherwise or on a
- * NULL handle.
- */
-uint8_t lr_babel_route_installed(lr_babel_route_t r);
-
-/**
- * Borrow the route's key as a `lr_babel_route_key_t`. The returned
- * handle is **borrowed** from the route — the caller MUST NOT free
- * it via `lr_babel_route_key_free`. The key handle is invalidated
- * when the route is freed (or, when the route was itself borrowed
- * from a table via `lr_babel_route_table_get` / `_iter` /
- * `_best_routes_iter`, when the table is mutated).
- *
- * Returns NULL on a NULL `r` handle.
- *
- * # Safety
- * `r` must be a valid handle (owned or borrowed). The returned
- * pointer shares the route's lifetime — do not use it after the
- * route is freed/mutated.
- */
-lr_babel_route_key_t lr_babel_route_borrow_key(lr_babel_route_t r);
 
 lr_babel_codec_t lr_babel_codec_new(void);
 
@@ -6465,6 +6060,398 @@ uintptr_t lr_babel_route_table_len(lr_babel_route_table_t r);
 uint8_t lr_babel_route_table_is_empty(lr_babel_route_table_t r);
 
 /**
+ * Construct an empty Babel frame (RFC 8966 §4.1). Useful as a builder
+ * starting point — call [`lr_babel_frame_push_tlv`] to add TLVs.
+ */
+lr_babel_frame_t lr_babel_frame_new_empty(void);
+
+/**
+ * Construct a Babel frame from a flat array of TLV handles. The
+ * frame takes ownership of the TLV handles — they are consumed and
+ * must not be reused. The `tlvs` array itself is borrowed (the
+ * caller owns the buffer).
+ *
+ * Returns NULL on a NULL `tlvs` pointer with non-zero `count`, or on
+ * a panic. An empty `tlvs` array produces an empty frame (same as
+ * [`lr_babel_frame_new_empty`]).
+ *
+ * # Safety
+ * `tlvs` must point to `count` readable `lr_babel_tlv_t` values.
+ * Each TLV handle must have been produced by `lr_babel_tlv_new` /
+ * `_pad1` / `_pad_n` and must not be reused after this call.
+ */
+lr_babel_frame_t lr_babel_frame_new_from_tlvs(const lr_babel_tlv_t *tlvs, uintptr_t count);
+
+/**
+ * Push one TLV onto the frame's body. The TLV handle is consumed
+ * and freed. Returns 0 on success, `LR_ERR_NULL` (-1) on a NULL
+ * frame or TLV handle.
+ *
+ * # Safety
+ * `frame` must be a valid handle. `tlv` must be a valid handle and
+ * is invalid after this call.
+ */
+int32_t lr_babel_frame_push_tlv(lr_babel_frame_t frame, lr_babel_tlv_t tlv);
+
+/**
+ * Construct a TLV with a kind and a value (RFC 8966 §4.3). `kind`
+ * is a `LR_BABEL_TLV_*` constant. `value_len` above 255 is rejected
+ * with NULL whether or not `value` is NULL, because the one-octet
+ * Length field cannot encode it. Returns NULL on a panic.
+ */
+lr_babel_tlv_t lr_babel_tlv_new(uint8_t kind, const uint8_t *value, uintptr_t value_len);
+
+/**
+ * Construct a Pad1 TLV (RFC 8966 §4.6.1 — single-byte pad, no
+ * value field).
+ */
+lr_babel_tlv_t lr_babel_tlv_pad1(void);
+
+/**
+ * Construct a PadN TLV (RFC 8966 §4.6.2 — N bytes of zero
+ * padding). Returns NULL when `n` exceeds the 255-octet TLV Length
+ * field (a PadN that long can never be encoded).
+ */
+lr_babel_tlv_t lr_babel_tlv_pad_n(uintptr_t n);
+
+/**
+ * Read the TLV's kind code (`LR_BABEL_TLV_*`). Returns 0 on a NULL
+ * handle.
+ *
+ * # Safety
+ * `t` must be a valid handle.
+ */
+uint8_t lr_babel_tlv_kind(lr_babel_tlv_t t);
+
+/**
+ * Read the TLV's value bytes into a freshly-allocated
+ * `lr_bytes_t`. The caller owns the bytes and must free them via
+ * `lr_bytes_free`.
+ *
+ * # Safety
+ * `t` must be a valid handle. `out` must point to a writable
+ * `lr_bytes_t`.
+ */
+int32_t lr_babel_tlv_value(lr_babel_tlv_t t, struct lr_bytes_t *out);
+
+/**
+ * Drop a TLV. Safe to call with NULL.
+ *
+ * # Safety
+ * `t` must have been produced by `lr_babel_tlv_new` / `_pad1` /
+ * `_pad_n` and not already freed.
+ */
+void lr_babel_tlv_free(lr_babel_tlv_t t);
+
+/**
+ * Construct a RouteKey for a destination prefix (RFC 8966 §3.2).
+ * `router_id` is the 8-byte Babel router identifier of the source.
+ *
+ * Returns NULL on a panic. The optional `source_prefix` arguments
+ * build a source-specific RouteKey; pass `source_present = 0` for a
+ * plain (non-source-specific) route.
+ *
+ * # Safety
+ * `dest_addr` and `source_addr` must point to readable bytes of the
+ * right length for the address family.
+ */
+lr_babel_route_key_t lr_babel_route_key_new(uint8_t dest_is_ipv6,
+                                            const uint8_t *dest_addr,
+                                            uint8_t dest_prefix_len,
+                                            uint8_t source_present,
+                                            uint8_t source_is_ipv6,
+                                            const uint8_t *source_addr,
+                                            uint8_t source_prefix_len,
+                                            const uint8_t *router_id);
+
+/**
+ * Drop a RouteKey. Safe to call with NULL.
+ *
+ * # Safety
+ * `k` must have been produced by `lr_babel_route_key_new` and not
+ * already freed.
+ */
+void lr_babel_route_key_free(lr_babel_route_key_t k);
+
+/**
+ * Construct a BabelRoute. `next_hop` is the IPv4 or IPv6 next hop
+ * (16 bytes for IPv6, 4 for IPv4). `feasible` and `installed` are
+ * initial state flags (typically 0 / 0).
+ *
+ * # Safety
+ * `next_hop` must point to 4 (IPv4) or 16 (IPv6) readable bytes.
+ */
+lr_babel_route_t lr_babel_route_new(lr_babel_route_key_t key,
+                                    uint16_t seqno,
+                                    uint32_t metric,
+                                    uint8_t next_hop_is_ipv6,
+                                    const uint8_t *next_hop,
+                                    uint8_t feasible,
+                                    uint8_t installed);
+
+/**
+ * Drop a BabelRoute. Safe to call with NULL.
+ *
+ * # Safety
+ * `r` must have been produced by `lr_babel_route_new` and not
+ * already freed.
+ */
+void lr_babel_route_free(lr_babel_route_t r);
+
+/**
+ * Insert a route into the table. The route is cloned (the caller
+ * retains ownership of the handle). Returns 0 on success,
+ * `LR_ERR_NULL` (-1) on a NULL table or route handle.
+ *
+ * Mirrors `BabelRouteTable::insert`. Routes are kept in a `BTreeMap`
+ * keyed by `RouteKey` so duplicate inserts update in place.
+ *
+ * # Safety
+ * `table` must be a valid handle returned by `lr_babel_route_table_new`.
+ * `route` must be a valid handle.
+ */
+int32_t lr_babel_route_table_insert(lr_babel_route_table_t table, lr_babel_route_t route);
+
+/**
+ * Insert a route together with its reception time and the interval
+ * its Update announced (RFC 8966 §3.2.5). An exact re-announcement
+ * of the same claim (same source, same seqno, same metric) is a
+ * refresh — it must not re-enter the feasibility machinery but it
+ * does push the expiry deadline out.
+ *
+ * # Safety
+ * See [`lr_babel_route_table_insert`].
+ */
+int32_t lr_babel_route_table_insert_timed(lr_babel_route_table_t table,
+                                          lr_babel_route_t route,
+                                          uint16_t interval_cs,
+                                          uint64_t now_ms);
+
+/**
+ * Withdraw a route by key. Returns 0 on success, `LR_ERR_NULL` (-1)
+ * on a NULL table or key handle.
+ *
+ * # Safety
+ * `table` and `key` must be valid handles.
+ */
+int32_t lr_babel_route_table_withdraw(lr_babel_route_table_t table, lr_babel_route_key_t key);
+
+/**
+ * Expire the routes whose re-announcement hold time lapsed
+ * (RFC 8966 §3.2.5). Returns the number of routes withdrawn. The
+ * caller can then walk the table to discover which keys are gone.
+ *
+ * # Safety
+ * `table` must be a valid handle.
+ */
+uintptr_t lr_babel_route_table_expire(lr_babel_route_table_t table, uint64_t now_ms);
+
+/**
+ * True when the table holds a route for the given key.
+ *
+ * # Safety
+ * `table` and `key` must be valid handles.
+ */
+uint8_t lr_babel_route_table_contains(lr_babel_route_table_t table, lr_babel_route_key_t key);
+
+/**
+ * Number of best (lowest-metric, feasible) routes per destination.
+ * Mirrors `BabelRouteTable::best_routes().len()`. Useful for
+ * diagnostics — the full routes themselves are not enumerated via
+ * this entry point.
+ *
+ * # Safety
+ * `table` must be a valid handle.
+ */
+uintptr_t lr_babel_route_table_best_routes_count(lr_babel_route_table_t table);
+
+/**
+ * Look up the route stored under `key`. Returns a borrowed
+ * `lr_babel_route_t` (the table retains ownership — DO NOT pass the
+ * returned handle to `lr_babel_route_free`). Returns NULL when the
+ * key is not present, when either handle is NULL, or on a panic.
+ *
+ * The returned handle is invalidated by any subsequent mutation of
+ * the table (insert / withdraw / expire) — embedders that need a
+ * stable handle across mutations must clone the route fields out via
+ * the reader entry points below.
+ *
+ * # Safety
+ * `table` and `key` must be valid handles. The returned pointer is
+ * borrowed from the table and is only valid until the next table
+ * mutation.
+ */
+lr_babel_route_t lr_babel_route_table_get(lr_babel_route_table_t table, lr_babel_route_key_t key);
+
+/**
+ * Iterate over every route in the table (RFC 8966 §3.5). The
+ * callback is invoked once per route, in `BTreeMap<RouteKey, _>`
+ * order (deterministic). The route handle passed to the callback
+ * is borrowed from the table — DO NOT free it.
+ *
+ * Returns 0 if the callback returned 0 for every entry, the
+ * callback's non-zero return value if it stopped early, or
+ * `LR_ERR_NULL` (-1) on a NULL `table` or `cb`.
+ *
+ * Iteration is invalidated by any table mutation that runs
+ * concurrently on another thread (the table is not `Sync`).
+ *
+ * # Safety
+ * `table` must be a valid handle. `cb` must be a valid function
+ * pointer. `user` is opaque to the library and is passed through
+ * unchanged.
+ */
+int32_t lr_babel_route_table_iter(lr_babel_route_table_t table,
+                                  lr_babel_route_iter_cb cb,
+                                  void *user);
+
+/**
+ * Iterate over the best (lowest-metric, feasible) route per
+ * destination (RFC 8966 §3.5 — the routes eligible for FIB
+ * install). The callback gets a borrowed route handle — DO NOT
+ * free it. Iteration order is `BTreeMap<RouteKey, _>` order, the
+ * same order `BabelRouteTable::best_routes()` yields in Rust.
+ *
+ * Returns 0 if the callback returned 0 for every entry, the
+ * callback's non-zero return value if it stopped early, or
+ * `LR_ERR_NULL` (-1) on a NULL `table` or `cb`.
+ *
+ * # Safety
+ * See [`lr_babel_route_table_iter`].
+ */
+int32_t lr_babel_route_table_best_routes_iter(lr_babel_route_table_t table,
+                                              lr_babel_route_iter_cb cb,
+                                              void *user);
+
+/**
+ * 1 when the destination prefix is IPv6, 0 for IPv4. Returns 0 on
+ * a NULL handle.
+ *
+ * # Safety
+ * `k` must be a valid handle (owned or borrowed).
+ */
+uint8_t lr_babel_route_key_destination_is_ipv6(lr_babel_route_key_t k);
+
+/**
+ * Copy the destination address into the 16-byte `out` buffer (the
+ * IPv4 address is written to the last 4 bytes, matching the
+ * `IpAddr::V4([u8;4])` → `[u8;16]` IPv4-mapped layout the rest of
+ * the C ABI uses). Returns 0 on success, `LR_ERR_NULL` (-1) on a
+ * NULL `k` or `out`.
+ *
+ * # Safety
+ * `k` must be a valid handle. `out` must point to 16 writable bytes.
+ */
+int32_t lr_babel_route_key_destination_addr(lr_babel_route_key_t k, uint8_t *out);
+
+/**
+ * Destination prefix length in bits. Returns 0 on a NULL handle.
+ */
+uint8_t lr_babel_route_key_destination_prefix_len(lr_babel_route_key_t k);
+
+/**
+ * 1 when the RouteKey is source-specific (RFC 8966 §3.1 — a
+ * source-specific route narrows the match to a source prefix). 0
+ * otherwise or on a NULL handle.
+ */
+uint8_t lr_babel_route_key_source_present(lr_babel_route_key_t k);
+
+/**
+ * 1 when the source prefix (if present) is IPv6, 0 for IPv4. Returns
+ * 0 when the key is not source-specific or the handle is NULL.
+ */
+uint8_t lr_babel_route_key_source_is_ipv6(lr_babel_route_key_t k);
+
+/**
+ * Copy the source prefix address into the 16-byte `out` buffer (the
+ * IPv4 address is written to the last 4 bytes). Returns 0 on
+ * success, `LR_ERR_NULL` (-1) on a NULL `k` or `out`, and
+ * `LR_ERR_INVALID_HANDLE` (-2) when the key is not source-specific.
+ *
+ * # Safety
+ * `k` must be a valid handle. `out` must point to 16 writable bytes.
+ */
+int32_t lr_babel_route_key_source_addr(lr_babel_route_key_t k, uint8_t *out);
+
+/**
+ * Source prefix length in bits. Returns 0 when the key is not
+ * source-specific or the handle is NULL.
+ */
+uint8_t lr_babel_route_key_source_prefix_len(lr_babel_route_key_t k);
+
+/**
+ * Copy the 8-byte Babel router identifier into `out`. Returns 0 on
+ * success, `LR_ERR_NULL` (-1) on a NULL `k` or `out`.
+ *
+ * # Safety
+ * `k` must be a valid handle. `out` must point to 8 writable bytes.
+ */
+int32_t lr_babel_route_key_router_id(lr_babel_route_key_t k, uint8_t *out);
+
+/**
+ * Read the route's seqno (RFC 8966 §3.2 — the 16-bit monotonically
+ * increasing sequence number from the source). Returns 0 on a NULL
+ * handle.
+ */
+uint16_t lr_babel_route_seqno(lr_babel_route_t r);
+
+/**
+ * Read the route's metric (RFC 8966 §3.4.4 — link cost + neighbour
+ * cost). Returns 0 on a NULL handle.
+ */
+uint32_t lr_babel_route_metric(lr_babel_route_t r);
+
+/**
+ * 1 when the route's next hop is IPv6, 0 for IPv4. Returns 0 on a
+ * NULL handle.
+ */
+uint8_t lr_babel_route_next_hop_is_ipv6(lr_babel_route_t r);
+
+/**
+ * Copy the route's next-hop address into the 16-byte `out` buffer
+ * (the IPv4 address is written to the last 4 bytes). Returns 0 on
+ * success, `LR_ERR_NULL` (-1) on a NULL `r` or `out`.
+ *
+ * # Safety
+ * `r` must be a valid handle (owned or borrowed). `out` must point
+ * to 16 writable bytes.
+ */
+int32_t lr_babel_route_next_hop(lr_babel_route_t r, uint8_t *out);
+
+/**
+ * 1 when the route's feasibility predicate is satisfied (RFC 8966
+ * §3.4.4 — the route's seqno is strictly greater than the source's
+ * feas-seqno, or the metric is lower). 0 otherwise or on a NULL
+ * handle.
+ */
+uint8_t lr_babel_route_feasible(lr_babel_route_t r);
+
+/**
+ * 1 when the route has been installed into the FIB by the
+ * embedder. This is a per-route flag the daemon sets; lr itself
+ * never mutates it after `BabelRoute::new`. 0 otherwise or on a
+ * NULL handle.
+ */
+uint8_t lr_babel_route_installed(lr_babel_route_t r);
+
+/**
+ * Borrow the route's key as a `lr_babel_route_key_t`. The returned
+ * handle is **borrowed** from the route — the caller MUST NOT free
+ * it via `lr_babel_route_key_free`. The key handle is invalidated
+ * when the route is freed (or, when the route was itself borrowed
+ * from a table via `lr_babel_route_table_get` / `_iter` /
+ * `_best_routes_iter`, when the table is mutated).
+ *
+ * Returns NULL on a NULL `r` handle.
+ *
+ * # Safety
+ * `r` must be a valid handle (owned or borrowed). The returned
+ * pointer shares the route's lifetime — do not use it after the
+ * route is freed/mutated.
+ */
+lr_babel_route_key_t lr_babel_route_borrow_key(lr_babel_route_t r);
+
+/**
  * Construct a `BestPathConfig` with the RFC 4271 §9.1.2.2 defaults.
  */
 struct lr_best_path_config_t lr_best_path_config_default(void);
@@ -6980,6 +6967,18 @@ int32_t lr_bfd_session_update_timers(lr_bfd_session_t s,
 uint8_t lr_bfd_session_remote_detect_mult(lr_bfd_session_t s);
 
 uint8_t lr_bfd_session_poll_active(lr_bfd_session_t s);
+
+/**
+ * Read the AuthType wire code (`LR_BFD_AUTH_TYPE_*` per RFC 5880 §8)
+ * for a keyed-auth algorithm id (`LR_BFD_AUTH_ALGO_*`). Returns
+ * `LR_BFD_AUTH_TYPE_SIMPLE_PASSWORD` (1) for an unknown algorithm
+ * id (defensive — RFC 5880 §8 reserves 0 as reserved).
+ *
+ * Stateless. Mirrors `KeyedAuthAlgorithm::auth_type().to_u8()`.
+ * The canonical `LR_BFD_AUTH_TYPE_*` constants live in
+ * `bfd_auth_section.rs` and use the IANA-assigned wire codes (1-5).
+ */
+int32_t lr_bfd_auth_type_from_algorithm(int32_t algorithm);
 
 /**
  * Expected digest length for the keyed-hash auth types
@@ -11678,6 +11677,41 @@ uint8_t lr_ospf_lsa_checksum_ok(const uint8_t *lsa, uintptr_t len);
 uint32_t lr_fletcher32(const uint8_t *bytes, uintptr_t len);
 
 /**
+ * Take the inner `Prefix` out of an `IpNet`, copying it to `*out`.
+ * Returns 0 on success, `LR_ERR_NULL` on a NULL pointer.
+ *
+ * The C ABI does not expose `IpNet` as a separate opaque type — the
+ * embedder always has the inner `Prefix` already (it is what
+ * `lr_prefix_t` carries), so this function exists only as a parity
+ * stub for the Rust `IpNet::into_inner` method. It is the identity
+ * function on the prefix portion.
+ *
+ * # Safety
+ * `net` must point to a valid `lr_prefix_t`. `out` must point to a
+ * writable `lr_prefix_t`.
+ */
+int32_t lr_ip_net_into_inner(const struct lr_prefix_t *net, struct lr_prefix_t *out);
+
+/**
+ * True (1) when the ASN is the AS_TRANS placeholder 23456 (RFC 4893).
+ *
+ * Takes the ASN by value (`lr_asn_t`) rather than by pointer so the
+ * C ABI does not have to expose `Asn` as an opaque-handle type — the
+ * repr-C `lr_asn_t` is the canonical C view of an ASN.
+ */
+uint8_t lr_asn_is_as23456(struct lr_asn_t asn);
+
+/**
+ * Subtract `other` from `instant`, writing the duration to `*out`.
+ * Returns 0 on success, `LR_ERR_INVALID_HANDLE` when the subtraction
+ * underflows.
+ *
+ * # Safety
+ * `instant` and `out` must point to valid memory.
+ */
+int32_t lr_instant_checked_sub(uint64_t instant, uint64_t other, uint64_t *out);
+
+/**
  * Construct a `DampingTable` from a config. Pass `cfg = NULL` to use
  * the RFC 2439 defaults (see [`lr_damping_default_config`]).
  */
@@ -12006,294 +12040,6 @@ int32_t lr_filter_evaluate(lr_filter_t filter,
                            struct lr_bytes_t *out_reason);
 
 /**
- * Construct a Label with just the value (TC=0, TTL=0). Used for the
- * BGP-LU 3-octet NLRI form, where TTL is absent (RFC 8277 §2.2).
- * Infallible — the value is masked to 20 bits on encode.
- */
-lr_mpls_label_t lr_mpls_label_new_value(uint32_t value);
-
-/**
- * True when `value` fits in the 20-bit label range (RFC 3032 §2.1).
- * Stateless — does not allocate.
- */
-uint8_t lr_mpls_label_is_valid_value(uint32_t value);
-
-/**
- * Alias for `lr_mpls_label_new_checked` — the Rust fn `Label::try_new`
- * maps to the same surface (validate the 20-bit range, return NULL on
- * out-of-range). Kept as a separate symbol so a C consumer searching
- * for `try_new` finds it.
- */
-lr_mpls_label_t lr_mpls_label_try_new(uint32_t value);
-
-/**
- * Wrap an existing Vec of labels into a LabelStack. Takes ownership
- * of the array contents — the caller must not free the labels
- * afterwards.
- *
- * The whole array is validated before the first handle is consumed:
- * a NULL entry (or the same handle twice — taking the same box twice
- * would free it twice) makes the call return NULL with every input
- * handle still live, so the caller either retries or frees them all
- * by hand. Nothing is half-consumed.
- *
- * # Safety
- * `labels` must point to `count` readable `lr_mpls_label_t` handles
- * produced by `lr_mpls_label_new` / `_new_value` / `_try_new`. Each
- * handle is consumed (freed) by this call.
- */
-lr_mpls_label_stack_t lr_mpls_label_stack_from_vec(const lr_mpls_label_t *labels, uintptr_t count);
-
-/**
- * Take the underlying Vec of labels out of the stack. Returns a
- * freshly-allocated `lr_bytes_t` carrying `count * 4` bytes (one
- * 4-octet wire entry per label, no S bit set — caller must add the
- * bottom-of-stack bit if needed). The stack handle is consumed
- * and freed.
- *
- * The shape is bytes (not a label-handle array) because label
- * handles are owned by the caller and would need individual
- * `lr_mpls_label_free` calls; the byte form is what an embedder
- * typically wants when round-tripping through a `Vec<Label>`.
- *
- * # Safety
- * `stack` must be a valid handle produced by a `lr_mpls_label_stack_*`
- * constructor. `out` must point to a writable `lr_bytes_t`.
- */
-int32_t lr_mpls_label_stack_into_vec(lr_mpls_label_stack_t stack, struct lr_bytes_t *out);
-
-/**
- * Read the AuthType wire code (`LR_BFD_AUTH_TYPE_*` per RFC 5880 §8)
- * for a keyed-auth algorithm id (`LR_BFD_AUTH_ALGO_*`). Returns
- * `LR_BFD_AUTH_TYPE_SIMPLE_PASSWORD` (1) for an unknown algorithm
- * id (defensive — RFC 5880 §8 reserves 0 as reserved).
- *
- * Stateless. Mirrors `KeyedAuthAlgorithm::auth_type().to_u8()`.
- * The canonical `LR_BFD_AUTH_TYPE_*` constants live in
- * `bfd_auth_section.rs` and use the IANA-assigned wire codes (1-5).
- */
-int32_t lr_bfd_auth_type_from_algorithm(int32_t algorithm);
-
-/**
- * Construct an empty HelperEntry (RFC 3623 §3 helper state).
- */
-lr_ospf_helper_entry_t lr_ospf_helper_entry_new(void);
-
-/**
- * Drop a HelperEntry handle. Safe on NULL.
- *
- * # Safety
- * `h` must have been produced by `lr_ospf_helper_entry_new` and not
- * already freed.
- */
-void lr_ospf_helper_entry_free(lr_ospf_helper_entry_t h);
-
-/**
- * True (1) when helper mode is currently active for this neighbour.
- *
- * # Safety
- * `h` must be a valid handle.
- */
-uint8_t lr_ospf_helper_entry_is_active(lr_ospf_helper_entry_t h);
-
-/**
- * The grace deadline on the caller's clock (0 when inactive).
- *
- * # Safety
- * `h` must be a valid handle.
- */
-uint64_t lr_ospf_helper_entry_grace_deadline_ms(lr_ospf_helper_entry_t h);
-
-/**
- * The grace period last advertised by the restarting neighbour.
- *
- * # Safety
- * `h` must be a valid handle.
- */
-uint32_t lr_ospf_helper_entry_last_period_secs(lr_ospf_helper_entry_t h);
-
-/**
- * True (1) when the tracker is in the recovering phase.
- *
- * # Safety
- * `t` must be a valid handle.
- */
-uint8_t lr_ospf_restart_tracker_recovering(lr_ospf_restart_tracker_t t);
-
-/**
- * The grace deadline on the caller's clock (0 when inactive).
- *
- * # Safety
- * `t` must be a valid handle.
- */
-uint64_t lr_ospf_restart_tracker_grace_deadline_ms(lr_ospf_restart_tracker_t t);
-
-/**
- * Construct a BGP SessionConfig with the default knobs (matches
- * `SessionConfig::bgp` in Rust).
- */
-lr_session_config_t lr_session_config_bgp(uint32_t local_as,
-                                          uint32_t peer_as,
-                                          uint32_t local_bgp_id);
-
-/**
- * Construct an OSPFv2 SessionConfig (matches `SessionConfig::ospfv2`).
- */
-lr_session_config_t lr_session_config_ospfv2(uint32_t router_id, uint32_t area_id);
-
-/**
- * Construct an OSPFv3 SessionConfig (matches `SessionConfig::ospfv3`).
- */
-lr_session_config_t lr_session_config_ospfv3(uint32_t router_id, uint32_t area_id);
-
-/**
- * Construct a Babel SessionConfig (matches `SessionConfig::babel`).
- *
- * # Safety
- * `addr` must point to 16 readable bytes (IPv6 link-local).
- */
-lr_session_config_t lr_session_config_babel(const uint8_t *addr, uintptr_t addr_len);
-
-/**
- * Drop a SessionConfig handle. Safe on NULL.
- *
- * # Safety
- * `c` must have been produced by one of the `lr_session_config_*`
- * constructors and not already freed.
- */
-void lr_session_config_free(lr_session_config_t c);
-
-/**
- * Apply `with_mp_families` (RFC 4760). Returns the same handle on
- * success, NULL on a NULL handle.
- *
- * # Safety
- * `c` must be a valid handle. `families` must point to `count`
- * readable `lr_nlri_family_t` structs.
- */
-lr_session_config_t lr_session_config_with_mp_families(lr_session_config_t c,
-                                                       const struct lr_afi_safi_t *families,
-                                                       uintptr_t count);
-
-/**
- * Apply `with_add_path` (RFC 7911). Returns the same handle.
- *
- * # Safety
- * `c` must be a valid handle.
- */
-lr_session_config_t lr_session_config_with_add_path(lr_session_config_t c);
-
-/**
- * Apply `with_extended_next_hop` (RFC 5549 canonical tuple). Returns
- * the same handle.
- *
- * # Safety
- * `c` must be a valid handle.
- */
-lr_session_config_t lr_session_config_with_extended_next_hop(lr_session_config_t c);
-
-/**
- * Apply `with_extended_next_hop_tuple` (RFC 5549 arbitrary tuple).
- * Returns the same handle.
- *
- * # Safety
- * `c` must be a valid handle.
- */
-lr_session_config_t lr_session_config_with_extended_next_hop_tuple(lr_session_config_t c,
-                                                                   uint16_t nlri_afi,
-                                                                   uint8_t nlri_safi,
-                                                                   uint16_t nexthop_afi);
-
-/**
- * Apply `with_graceful_restart` (RFC 4724). Returns the same handle.
- *
- * # Safety
- * `c` must be a valid handle.
- */
-lr_session_config_t lr_session_config_with_graceful_restart(lr_session_config_t c,
-                                                            uint16_t restart_time_secs);
-
-/**
- * Apply `with_long_lived_gr` (RFC 9494). Returns the same handle.
- *
- * # Safety
- * `c` must be a valid handle.
- */
-lr_session_config_t lr_session_config_with_long_lived_gr(lr_session_config_t c,
-                                                         uint32_t stale_time_secs);
-
-/**
- * Apply `with_llgr_max_stale_time`. Returns the same handle.
- *
- * # Safety
- * `c` must be a valid handle.
- */
-lr_session_config_t lr_session_config_with_llgr_max_stale_time(lr_session_config_t c,
-                                                               uint32_t cap_secs);
-
-/**
- * Apply `with_mrai_ms`. Returns the same handle.
- *
- * # Safety
- * `c` must be a valid handle.
- */
-lr_session_config_t lr_session_config_with_mrai_ms(lr_session_config_t c, uint64_t mrai_ms);
-
-/**
- * Apply `with_route_reflector_client` (RFC 4456 §3). Returns the
- * same handle.
- *
- * # Safety
- * `c` must be a valid handle.
- */
-lr_session_config_t lr_session_config_with_route_reflector_client(lr_session_config_t c);
-
-/**
- * Apply `with_maximum_prefix`. Returns the same handle. `action` is
- * one of the `LR_MAX_PREFIX_*` constants.
- *
- * # Safety
- * `c` must be a valid handle.
- */
-lr_session_config_t lr_session_config_with_maximum_prefix(lr_session_config_t c,
-                                                          uint32_t limit,
-                                                          int32_t action);
-
-/**
- * Apply `with_maximum_prefix_threshold` (0–100 percent). Returns
- * the same handle.
- *
- * # Safety
- * `c` must be a valid handle.
- */
-lr_session_config_t lr_session_config_with_maximum_prefix_threshold(lr_session_config_t c,
-                                                                    uint8_t pct);
-
-/**
- * Apply `with_maximum_prefix_restart_time`. Returns the same handle.
- *
- * # Safety
- * `c` must be a valid handle.
- */
-lr_session_config_t lr_session_config_with_maximum_prefix_restart_time(lr_session_config_t c,
-                                                                       uint32_t secs);
-
-/**
- * True (1) when the GTSM error indicates the kernel does not support
- * the requested operation (e.g. min-TTL filter on BSD).
- *
- * # Safety
- * `err` must point to a valid `lr_gtsm_error_t` (i32 code).
- */
-uint8_t lr_gtsm_error_is_kernel_unsupported(int32_t err_code);
-
-/**
- * True (1) when the TCP auth error indicates the kernel does not
- * support the requested operation (e.g. TCP_MD5SIG on BSD).
- */
-uint8_t lr_tcp_auth_error_is_kernel_unsupported(int32_t err_code);
-
-/**
  * Refuse a byte-form peephole run. There is no byte codec for the
  * filter VM's `Instr` values (the instruction stream only exists as
  * `Vec<Instr>` inside `lr-policy`), so this entry point cannot
@@ -12363,41 +12109,6 @@ uint8_t lr_policy_binary_op_precedence(int32_t op);
  * `LR_ROUTE_FIELD_*` constants; an unknown id answers 0.
  */
 uint8_t lr_policy_route_field_is_settable(int32_t kind);
-
-/**
- * Take the inner `Prefix` out of an `IpNet`, copying it to `*out`.
- * Returns 0 on success, `LR_ERR_NULL` on a NULL pointer.
- *
- * The C ABI does not expose `IpNet` as a separate opaque type — the
- * embedder always has the inner `Prefix` already (it is what
- * `lr_prefix_t` carries), so this function exists only as a parity
- * stub for the Rust `IpNet::into_inner` method. It is the identity
- * function on the prefix portion.
- *
- * # Safety
- * `net` must point to a valid `lr_prefix_t`. `out` must point to a
- * writable `lr_prefix_t`.
- */
-int32_t lr_ip_net_into_inner(const struct lr_prefix_t *net, struct lr_prefix_t *out);
-
-/**
- * True (1) when the ASN is the AS_TRANS placeholder 23456 (RFC 4893).
- *
- * Takes the ASN by value (`lr_asn_t`) rather than by pointer so the
- * C ABI does not have to expose `Asn` as an opaque-handle type — the
- * repr-C `lr_asn_t` is the canonical C view of an ASN.
- */
-uint8_t lr_asn_is_as23456(struct lr_asn_t asn);
-
-/**
- * Subtract `other` from `instant`, writing the duration to `*out`.
- * Returns 0 on success, `LR_ERR_INVALID_HANDLE` when the subtraction
- * underflows.
- *
- * # Safety
- * `instant` and `out` must point to valid memory.
- */
-int32_t lr_instant_checked_sub(uint64_t instant, uint64_t other, uint64_t *out);
 
 /**
  * Count of sessions currently registered on the router. Mirrors
@@ -14186,6 +13897,63 @@ int32_t lr_mpls_label_stack_decode_3octet_count(const uint8_t *data,
 uint8_t lr_mpls_label_stack_all_reserved(lr_mpls_label_stack_t stack);
 
 uint8_t lr_mpls_label_stack_contains(lr_mpls_label_stack_t stack, lr_mpls_label_t label);
+
+/**
+ * Construct a Label with just the value (TC=0, TTL=0). Used for the
+ * BGP-LU 3-octet NLRI form, where TTL is absent (RFC 8277 §2.2).
+ * Infallible — the value is masked to 20 bits on encode.
+ */
+lr_mpls_label_t lr_mpls_label_new_value(uint32_t value);
+
+/**
+ * True when `value` fits in the 20-bit label range (RFC 3032 §2.1).
+ * Stateless — does not allocate.
+ */
+uint8_t lr_mpls_label_is_valid_value(uint32_t value);
+
+/**
+ * Alias for `lr_mpls_label_new_checked` — the Rust fn `Label::try_new`
+ * maps to the same surface (validate the 20-bit range, return NULL on
+ * out-of-range). Kept as a separate symbol so a C consumer searching
+ * for `try_new` finds it.
+ */
+lr_mpls_label_t lr_mpls_label_try_new(uint32_t value);
+
+/**
+ * Wrap an existing Vec of labels into a LabelStack. Takes ownership
+ * of the array contents — the caller must not free the labels
+ * afterwards.
+ *
+ * The whole array is validated before the first handle is consumed:
+ * a NULL entry (or the same handle twice — taking the same box twice
+ * would free it twice) makes the call return NULL with every input
+ * handle still live, so the caller either retries or frees them all
+ * by hand. Nothing is half-consumed.
+ *
+ * # Safety
+ * `labels` must point to `count` readable `lr_mpls_label_t` handles
+ * produced by `lr_mpls_label_new` / `_new_value` / `_try_new`. Each
+ * handle is consumed (freed) by this call.
+ */
+lr_mpls_label_stack_t lr_mpls_label_stack_from_vec(const lr_mpls_label_t *labels, uintptr_t count);
+
+/**
+ * Take the underlying Vec of labels out of the stack. Returns a
+ * freshly-allocated `lr_bytes_t` carrying `count * 4` bytes (one
+ * 4-octet wire entry per label, no S bit set — caller must add the
+ * bottom-of-stack bit if needed). The stack handle is consumed
+ * and freed.
+ *
+ * The shape is bytes (not a label-handle array) because label
+ * handles are owned by the caller and would need individual
+ * `lr_mpls_label_free` calls; the byte form is what an embedder
+ * typically wants when round-tripping through a `Vec<Label>`.
+ *
+ * # Safety
+ * `stack` must be a valid handle produced by a `lr_mpls_label_stack_*`
+ * constructor. `out` must point to a writable `lr_bytes_t`.
+ */
+int32_t lr_mpls_label_stack_into_vec(lr_mpls_label_stack_t stack, struct lr_bytes_t *out);
 
 /**
  * `lr_mpls_stack_last_err_code` — return the discriminant of the
@@ -16745,6 +16513,60 @@ int32_t lr_ospf_originate_network_lsa(uint32_t dr_router_id,
                                       const uint32_t *prev_seq,
                                       lr_ospf_lsa_box_t *out);
 
+/**
+ * Construct an empty HelperEntry (RFC 3623 §3 helper state).
+ */
+lr_ospf_helper_entry_t lr_ospf_helper_entry_new(void);
+
+/**
+ * Drop a HelperEntry handle. Safe on NULL.
+ *
+ * # Safety
+ * `h` must have been produced by `lr_ospf_helper_entry_new` and not
+ * already freed.
+ */
+void lr_ospf_helper_entry_free(lr_ospf_helper_entry_t h);
+
+/**
+ * True (1) when helper mode is currently active for this neighbour.
+ *
+ * # Safety
+ * `h` must be a valid handle.
+ */
+uint8_t lr_ospf_helper_entry_is_active(lr_ospf_helper_entry_t h);
+
+/**
+ * The grace deadline on the caller's clock (0 when inactive).
+ *
+ * # Safety
+ * `h` must be a valid handle.
+ */
+uint64_t lr_ospf_helper_entry_grace_deadline_ms(lr_ospf_helper_entry_t h);
+
+/**
+ * The grace period last advertised by the restarting neighbour.
+ *
+ * # Safety
+ * `h` must be a valid handle.
+ */
+uint32_t lr_ospf_helper_entry_last_period_secs(lr_ospf_helper_entry_t h);
+
+/**
+ * True (1) when the tracker is in the recovering phase.
+ *
+ * # Safety
+ * `t` must be a valid handle.
+ */
+uint8_t lr_ospf_restart_tracker_recovering(lr_ospf_restart_tracker_t t);
+
+/**
+ * The grace deadline on the caller's clock (0 when inactive).
+ *
+ * # Safety
+ * `t` must be a valid handle.
+ */
+uint64_t lr_ospf_restart_tracker_grace_deadline_ms(lr_ospf_restart_tracker_t t);
+
 lr_ospf_retransmit_t lr_ospf_retransmit_new(void);
 
 void lr_ospf_retransmit_free(lr_ospf_retransmit_t r);
@@ -17387,6 +17209,21 @@ int32_t lr_osroute_check_source_compatibility(uint8_t local_is_v6,
                                               uint8_t peer_is_v6,
                                               const uint8_t *peer,
                                               uint8_t *out_kind);
+
+/**
+ * True (1) when the GTSM error indicates the kernel does not support
+ * the requested operation (e.g. min-TTL filter on BSD).
+ *
+ * # Safety
+ * `err` must point to a valid `lr_gtsm_error_t` (i32 code).
+ */
+uint8_t lr_gtsm_error_is_kernel_unsupported(int32_t err_code);
+
+/**
+ * True (1) when the TCP auth error indicates the kernel does not
+ * support the requested operation (e.g. TCP_MD5SIG on BSD).
+ */
+uint8_t lr_tcp_auth_error_is_kernel_unsupported(int32_t err_code);
 
 /**
  * Resolve an interface name to its kernel index. Returns 0 when
@@ -22278,6 +22115,156 @@ int32_t lr_seg6_netlink_last_request_bytes(lr_seg6_netlink_t nl, struct lr_bytes
 int32_t lr_seg6_netlink_last_response_bytes(lr_seg6_netlink_t nl, struct lr_bytes_t *out);
 
 void lr_seg6_netlink_free(lr_seg6_netlink_t nl);
+
+/**
+ * Construct a BGP SessionConfig with the default knobs (matches
+ * `SessionConfig::bgp` in Rust).
+ */
+lr_session_config_t lr_session_config_bgp(uint32_t local_as,
+                                          uint32_t peer_as,
+                                          uint32_t local_bgp_id);
+
+/**
+ * Construct an OSPFv2 SessionConfig (matches `SessionConfig::ospfv2`).
+ */
+lr_session_config_t lr_session_config_ospfv2(uint32_t router_id, uint32_t area_id);
+
+/**
+ * Construct an OSPFv3 SessionConfig (matches `SessionConfig::ospfv3`).
+ */
+lr_session_config_t lr_session_config_ospfv3(uint32_t router_id, uint32_t area_id);
+
+/**
+ * Construct a Babel SessionConfig (matches `SessionConfig::babel`).
+ *
+ * # Safety
+ * `addr` must point to 16 readable bytes (IPv6 link-local).
+ */
+lr_session_config_t lr_session_config_babel(const uint8_t *addr, uintptr_t addr_len);
+
+/**
+ * Drop a SessionConfig handle. Safe on NULL.
+ *
+ * # Safety
+ * `c` must have been produced by one of the `lr_session_config_*`
+ * constructors and not already freed.
+ */
+void lr_session_config_free(lr_session_config_t c);
+
+/**
+ * Apply `with_mp_families` (RFC 4760). Returns the same handle on
+ * success, NULL on a NULL handle.
+ *
+ * # Safety
+ * `c` must be a valid handle. `families` must point to `count`
+ * readable `lr_nlri_family_t` structs.
+ */
+lr_session_config_t lr_session_config_with_mp_families(lr_session_config_t c,
+                                                       const struct lr_afi_safi_t *families,
+                                                       uintptr_t count);
+
+/**
+ * Apply `with_add_path` (RFC 7911). Returns the same handle.
+ *
+ * # Safety
+ * `c` must be a valid handle.
+ */
+lr_session_config_t lr_session_config_with_add_path(lr_session_config_t c);
+
+/**
+ * Apply `with_extended_next_hop` (RFC 5549 canonical tuple). Returns
+ * the same handle.
+ *
+ * # Safety
+ * `c` must be a valid handle.
+ */
+lr_session_config_t lr_session_config_with_extended_next_hop(lr_session_config_t c);
+
+/**
+ * Apply `with_extended_next_hop_tuple` (RFC 5549 arbitrary tuple).
+ * Returns the same handle.
+ *
+ * # Safety
+ * `c` must be a valid handle.
+ */
+lr_session_config_t lr_session_config_with_extended_next_hop_tuple(lr_session_config_t c,
+                                                                   uint16_t nlri_afi,
+                                                                   uint8_t nlri_safi,
+                                                                   uint16_t nexthop_afi);
+
+/**
+ * Apply `with_graceful_restart` (RFC 4724). Returns the same handle.
+ *
+ * # Safety
+ * `c` must be a valid handle.
+ */
+lr_session_config_t lr_session_config_with_graceful_restart(lr_session_config_t c,
+                                                            uint16_t restart_time_secs);
+
+/**
+ * Apply `with_long_lived_gr` (RFC 9494). Returns the same handle.
+ *
+ * # Safety
+ * `c` must be a valid handle.
+ */
+lr_session_config_t lr_session_config_with_long_lived_gr(lr_session_config_t c,
+                                                         uint32_t stale_time_secs);
+
+/**
+ * Apply `with_llgr_max_stale_time`. Returns the same handle.
+ *
+ * # Safety
+ * `c` must be a valid handle.
+ */
+lr_session_config_t lr_session_config_with_llgr_max_stale_time(lr_session_config_t c,
+                                                               uint32_t cap_secs);
+
+/**
+ * Apply `with_mrai_ms`. Returns the same handle.
+ *
+ * # Safety
+ * `c` must be a valid handle.
+ */
+lr_session_config_t lr_session_config_with_mrai_ms(lr_session_config_t c, uint64_t mrai_ms);
+
+/**
+ * Apply `with_route_reflector_client` (RFC 4456 §3). Returns the
+ * same handle.
+ *
+ * # Safety
+ * `c` must be a valid handle.
+ */
+lr_session_config_t lr_session_config_with_route_reflector_client(lr_session_config_t c);
+
+/**
+ * Apply `with_maximum_prefix`. Returns the same handle. `action` is
+ * one of the `LR_MAX_PREFIX_*` constants.
+ *
+ * # Safety
+ * `c` must be a valid handle.
+ */
+lr_session_config_t lr_session_config_with_maximum_prefix(lr_session_config_t c,
+                                                          uint32_t limit,
+                                                          int32_t action);
+
+/**
+ * Apply `with_maximum_prefix_threshold` (0–100 percent). Returns
+ * the same handle.
+ *
+ * # Safety
+ * `c` must be a valid handle.
+ */
+lr_session_config_t lr_session_config_with_maximum_prefix_threshold(lr_session_config_t c,
+                                                                    uint8_t pct);
+
+/**
+ * Apply `with_maximum_prefix_restart_time`. Returns the same handle.
+ *
+ * # Safety
+ * `c` must be a valid handle.
+ */
+lr_session_config_t lr_session_config_with_maximum_prefix_restart_time(lr_session_config_t c,
+                                                                       uint32_t secs);
 
 /**
  * Add an OSPFv2 session with the library defaults: MTU 1500,

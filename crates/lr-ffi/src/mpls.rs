@@ -66,10 +66,9 @@ pub struct OpaqueMplsLabelStack {
 
 pub type lr_mpls_label_stack_t = *mut OpaqueMplsLabelStack;
 
-/// Box a `Label` into an opaque handle. Public to crate so the
-/// gap-fill module (`crates/lr-ffi/src/gap_fill_batch.rs`) can wrap
-/// `Label::new_value` / `Label::try_new` results in the same handle
-/// type the rest of the FFI uses.
+/// Box a `Label` into an opaque handle — the one handle type the
+/// whole `lr_mpls_label_*` surface (including the `Label::new_value`
+/// / `Label::try_new` entry points) hands out.
 pub(crate) fn box_label(l: Label) -> lr_mpls_label_t {
     Box::into_raw(Box::new(l)) as lr_mpls_label_t
 }
@@ -797,6 +796,155 @@ pub struct lr_mpls_label_spec_t {
     pub ttl: u8,
 }
 
+// ===========================================================================
+// lr-mpls gap-fill: Label::new_value / try_new / is_valid_value /
+// LabelStack::from_vec / into_vec
+// ===========================================================================
+
+// Re-export the opaque-handle type aliases so the gap-fill functions
+// use the same `lr_mpls_label_t` / `lr_mpls_label_stack_t` surface
+// as the rest of the FFI (see `crates/lr-ffi/src/mpls.rs`). The
+// previous shape returned `*mut Label` (the inner Rust type) — cbindgen
+// does not know how to render that and emits `Label *` in the header,
+// which has no typedef and breaks every C consumer's compile.
+
+/// Construct a Label with just the value (TC=0, TTL=0). Used for the
+/// BGP-LU 3-octet NLRI form, where TTL is absent (RFC 8277 §2.2).
+/// Infallible — the value is masked to 20 bits on encode.
+#[no_mangle]
+pub extern "C" fn lr_mpls_label_new_value(value: u32) -> lr_mpls_label_t {
+    guarded(
+        || crate::mpls::box_label(Label::new_value(value)),
+        std::ptr::null_mut(),
+    )
+}
+
+/// True when `value` fits in the 20-bit label range (RFC 3032 §2.1).
+/// Stateless — does not allocate.
+#[no_mangle]
+pub extern "C" fn lr_mpls_label_is_valid_value(value: u32) -> u8 {
+    guarded(|| Label::is_valid_value(value) as u8, 0)
+}
+
+// Note: lr_mpls_label_try_new is already exposed via the existing
+// lr_mpls_label_new_checked in mpls.rs. Adding an alias here for the
+// Rust fn name.
+//
+/// Alias for `lr_mpls_label_new_checked` — the Rust fn `Label::try_new`
+/// maps to the same surface (validate the 20-bit range, return NULL on
+/// out-of-range). Kept as a separate symbol so a C consumer searching
+/// for `try_new` finds it.
+#[no_mangle]
+pub extern "C" fn lr_mpls_label_try_new(value: u32) -> lr_mpls_label_t {
+    guarded(
+        || match Label::try_new(value) {
+            Ok(l) => crate::mpls::box_label(l),
+            Err(e) => {
+                set_last_error(e.to_string());
+                std::ptr::null_mut()
+            }
+        },
+        std::ptr::null_mut(),
+    )
+}
+
+/// Wrap an existing Vec of labels into a LabelStack. Takes ownership
+/// of the array contents — the caller must not free the labels
+/// afterwards.
+///
+/// The whole array is validated before the first handle is consumed:
+/// a NULL entry (or the same handle twice — taking the same box twice
+/// would free it twice) makes the call return NULL with every input
+/// handle still live, so the caller either retries or frees them all
+/// by hand. Nothing is half-consumed.
+///
+/// # Safety
+/// `labels` must point to `count` readable `lr_mpls_label_t` handles
+/// produced by `lr_mpls_label_new` / `_new_value` / `_try_new`. Each
+/// handle is consumed (freed) by this call.
+#[no_mangle]
+pub unsafe extern "C" fn lr_mpls_label_stack_from_vec(
+    labels: *const lr_mpls_label_t,
+    count: usize,
+) -> lr_mpls_label_stack_t {
+    guarded(
+        || unsafe {
+            if labels.is_null() && count != 0 {
+                return std::ptr::null_mut();
+            }
+            let slice = if count == 0 {
+                &[]
+            } else {
+                unsafe { std::slice::from_raw_parts(labels, count) }
+            };
+            // Validate the whole array before consuming the first
+            // handle, so the doc's ownership contract holds: on NULL
+            // nothing is consumed, and a duplicate never reaches the
+            // second `Box::from_raw` (which would free the box twice
+            // in one call).
+            let mut seen = std::collections::HashSet::with_capacity(slice.len());
+            for &ptr in slice {
+                if ptr.is_null() {
+                    set_last_error("NULL label in from_vec input".into());
+                    return std::ptr::null_mut();
+                }
+                if !seen.insert(ptr) {
+                    set_last_error("duplicate label handle in from_vec input".into());
+                    return std::ptr::null_mut();
+                }
+            }
+            let mut v = Vec::with_capacity(count);
+            for &ptr in slice {
+                // Reclaim the boxed Label and move it into our Vec.
+                let boxed: Box<Label> = unsafe { Box::from_raw(ptr as *mut Label) };
+                v.push(*boxed);
+            }
+            crate::mpls::box_label_stack(LabelStack::from_vec(v))
+        },
+        std::ptr::null_mut(),
+    )
+}
+
+/// Take the underlying Vec of labels out of the stack. Returns a
+/// freshly-allocated `lr_bytes_t` carrying `count * 4` bytes (one
+/// 4-octet wire entry per label, no S bit set — caller must add the
+/// bottom-of-stack bit if needed). The stack handle is consumed
+/// and freed.
+///
+/// The shape is bytes (not a label-handle array) because label
+/// handles are owned by the caller and would need individual
+/// `lr_mpls_label_free` calls; the byte form is what an embedder
+/// typically wants when round-tripping through a `Vec<Label>`.
+///
+/// # Safety
+/// `stack` must be a valid handle produced by a `lr_mpls_label_stack_*`
+/// constructor. `out` must point to a writable `lr_bytes_t`.
+#[no_mangle]
+pub unsafe extern "C" fn lr_mpls_label_stack_into_vec(
+    stack: lr_mpls_label_stack_t,
+    out: *mut lr_bytes_t,
+) -> i32 {
+    guarded(
+        || unsafe {
+            if stack.is_null() || out.is_null() {
+                return LR_ERR_NULL;
+            }
+            // Reclaim the boxed LabelStack behind the opaque handle.
+            let boxed: Box<LabelStack> = unsafe { Box::from_raw(stack as *mut LabelStack) };
+            // Each Label encodes as 4 octets (label + tc + 0 + ttl); we
+            // emit them with bottom=0 since the caller decides which
+            // entry is the bottom of the stack.
+            let mut bytes = Vec::with_capacity(boxed.len() * 4);
+            for l in boxed.labels() {
+                bytes.extend_from_slice(&l.encode_4octet(false));
+            }
+            unsafe { *out = lr_bytes_t::from_vec(bytes) }
+            0
+        },
+        LR_ERR_PANIC,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1097,5 +1245,58 @@ mod tests {
                 lr_mpls_label_with_ttl(l, ttl)
             }
         }
+    }
+
+    #[test]
+    fn ffi_mpls_label_new_value_round_trip() {
+        let l = lr_mpls_label_new_value(16);
+        assert!(!l.is_null());
+        unsafe { drop(Box::from_raw(l)) };
+    }
+
+    #[test]
+    fn ffi_mpls_label_is_valid_value() {
+        assert_eq!(lr_mpls_label_is_valid_value(0xfffff), 1);
+        assert_eq!(lr_mpls_label_is_valid_value(0x100000), 0);
+    }
+
+    #[test]
+    fn ffi_mpls_label_try_new_rejects_oversize() {
+        let l = lr_mpls_label_try_new(0x100000);
+        assert!(l.is_null());
+    }
+
+    #[test]
+    fn ffi_mpls_label_stack_from_vec_null_entry_consumes_nothing() {
+        // [good, NULL]: the call must refuse before taking the first
+        // handle, so `good` stays live and is freed exactly once here.
+        let good = lr_mpls_label_new_value(16);
+        assert!(!good.is_null());
+        let input = [good, std::ptr::null_mut()];
+        let s = unsafe { lr_mpls_label_stack_from_vec(input.as_ptr(), input.len()) };
+        assert!(s.is_null(), "a NULL entry must refuse the call");
+        unsafe { drop(Box::from_raw(good)) };
+    }
+
+    #[test]
+    fn ffi_mpls_label_stack_from_vec_duplicate_handle_consumes_nothing() {
+        // [a, a]: taking the box twice would free it twice — the call
+        // must refuse while both slots still name one live handle.
+        let a = lr_mpls_label_new_value(16);
+        assert!(!a.is_null());
+        let input = [a, a];
+        let s = unsafe { lr_mpls_label_stack_from_vec(input.as_ptr(), input.len()) };
+        assert!(s.is_null(), "a duplicate handle must refuse the call");
+        unsafe { drop(Box::from_raw(a)) };
+    }
+
+    #[test]
+    fn ffi_mpls_label_stack_from_vec_consumes_all_handles() {
+        let a = lr_mpls_label_new_value(16);
+        let b = lr_mpls_label_new_value(17);
+        let input = [a, b];
+        let s = unsafe { lr_mpls_label_stack_from_vec(input.as_ptr(), input.len()) };
+        assert!(!s.is_null());
+        unsafe { lr_mpls_label_stack_free(s) };
     }
 }

@@ -2317,7 +2317,7 @@ int main() {
     }
 
     // ----- Attributes container + apply_set_checked (issue #92). -----
-    // Mirrors crates/lr-ffi/src/attributes.rs and policy_batch.rs
+    // Mirrors crates/lr-ffi/src/attributes.rs and policy_chain.rs
     // (and bindings/lr-python/tests/test_attributes.py /
     // bindings/lr-go/attributes_test.go). The C++ surface exercises
     // every method on the Attributes RAII class plus every

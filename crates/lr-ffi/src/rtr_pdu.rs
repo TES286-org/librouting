@@ -60,7 +60,7 @@ const LR_ERR_OTHER: i32 = LrError::Other as i32;
 // the single crate-level definition: a second set here whose values
 // are cross-crate paths is a value cbindgen cannot evaluate, and the
 // duplicate name made the header emission order-dependent.
-pub use crate::constants_batch::{
+pub use crate::constants::{
     LR_RTR_FLAG_ANNOUNCE, LR_RTR_HEADER_LEN, LR_RTR_PDU_MAX_LEN, LR_RTR_VERSION_0,
     LR_RTR_VERSION_1, LR_RTR_VERSION_2, LR_RTR_VERSION_MAX,
 };

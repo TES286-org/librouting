@@ -1,7 +1,7 @@
 // Tests for the Attributes container + ApplySetChecked binding.
 //
 // Mirrors the Rust-side `crates/lr-ffi/src/attributes.rs` and
-// `crates/lr-ffi/src/policy_batch.rs` unit tests and the Python
+// `crates/lr-ffi/src/policy_chain.rs` unit tests and the Python
 // `bindings/lr-python/tests/test_attributes.py`. Every Rust pub-API
 // method on `Attributes` and every SetAction variant handled by
 // `apply_set_checked` is exercised through the Go class surface.

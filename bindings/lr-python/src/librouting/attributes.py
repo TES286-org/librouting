@@ -58,7 +58,7 @@ SET_METRIC = 5
 SET_TAG = 6
 
 # ApplySetError discriminants (LR_APPLY_SET_ERROR_*). Mirrors the
-# constants defined in crates/lr-ffi/src/policy_batch.rs. The OK case
+# constants defined in crates/lr-ffi/src/policy_chain.rs. The OK case
 # is 0; the four ``*_NO_BGP`` cases correspond to the four BGP-specific
 # SetActions when the lr-policy crate is built without the ``bgp``
 # feature (fail-closed).
