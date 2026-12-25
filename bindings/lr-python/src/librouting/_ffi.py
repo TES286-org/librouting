@@ -74,6 +74,7 @@ int32_t lr_router_add_ospf_session_ext(lr_router_t r,
                                        uint32_t interface_ip,
                                        int32_t has_neighbor_ip,
                                        uint32_t neighbor_ip,
+                                       uint8_t instance_id,
                                        uint64_t *out_handle);
 int32_t lr_router_add_babel_session(lr_router_t r,
                                     const uint8_t *local_addr,

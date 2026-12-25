@@ -1759,11 +1759,10 @@ fn frr_ospfv3_interface_directives_map() {
 }
 
 #[test]
-fn frr_ospfv3_instance_id_is_noted() {
-    // `ospfv3 instance-id N` has no lr equivalent (lr's OSPFv3 daemon
-    // does not carry a per-interface instance ID); the converter notes
-    // the gap on the matching `[[ospf.interface]]` row instead of
-    // silently dropping it.
+fn frr_ospfv3_instance_id_maps() {
+    // `ospfv3 instance-id N` (RFC 5340 §A.3.1) maps onto the
+    // per-interface `instance_id`; the v2 `ip ospf instance-id`
+    // (RFC 6549 multi-instance) stays a note.
     let dsl = render(translate_frr(
         "router ospfv3\n\
          area 1 stub\n\
@@ -1773,8 +1772,33 @@ fn frr_ospfv3_instance_id_is_noted() {
          ospfv3 instance-id 7\n\
          !\n",
     ));
-    assert!(dsl.contains("ospfv3 instance-id"));
-    assert!(dsl.contains("no lr equivalent"));
+    let cfg = roundtrip_ospf(&dsl);
+    assert_eq!(cfg.ospf_interfaces.len(), 1);
+    assert_eq!(cfg.ospf_interfaces[0].instance_id, Some(7));
+    assert!(!dsl.contains("no lr equivalent"), "the v3 key maps: {dsl}");
+
+    // The v2 spelling has no mapping — RFC 6549 multi-instance is out
+    // of scope — and the note says so on the matching row.
+    let dsl = render(translate_frr(
+        "router ospf\n\
+         area 1 stub\n\
+         !\n\
+         interface eth0\n\
+         ip ospf instance-id 7\n\
+         !\n",
+    ));
+    assert!(dsl.contains("no lr equivalent (RFC 6549"));
+
+    // A non-numeric value is a typo the note surfaces instead of a
+    // silently dropped key.
+    let dsl = render(translate_frr(
+        "router ospfv3\n\
+         !\n\
+         interface eth0\n\
+         ospfv3 instance-id x\n\
+         !\n",
+    ));
+    assert!(dsl.contains("not a value in 0..=255"));
 }
 
 #[test]
@@ -4015,4 +4039,68 @@ fn bird_ospf_v3_and_v2_in_one_config_note_the_conflict() {
         "the conflict is visible: {dsl}"
     );
     assert!(dsl.contains("version v3;"), "the first stanza's v3 wins");
+}
+
+#[test]
+fn bird_ospf_instance_id_maps_per_interface_and_default() {
+    // BIRD's per-interface `interface "eth0" instance 5 { }` suffix
+    // and the protocol-level `instance id 3;` default both map onto
+    // the v3 `[[ospf.interface]] instance_id` (RFC 5340 §A.3.1 — the
+    // per-interface suffix wins over the protocol-level default).
+    let dsl = render(translate_bird(
+        r#"
+protocol ospf v3 backbone {
+    instance id 3;
+    area 0 {
+        interface "eth0" instance 5 { };
+        interface "eth1" { };
+    };
+}
+"#,
+    ));
+    let cfg = roundtrip_ospf(&dsl);
+    assert_eq!(cfg.ospf_version, "v3", "the v3 marker maps the stanza");
+    assert_eq!(cfg.ospf_interfaces.len(), 2);
+    let eth0 = cfg
+        .ospf_interfaces
+        .iter()
+        .find(|i| i.name.as_deref() == Some("eth0"))
+        .expect("eth0 row");
+    assert_eq!(
+        eth0.instance_id,
+        Some(5),
+        "the suffix overrides the default"
+    );
+    let eth1 = cfg
+        .ospf_interfaces
+        .iter()
+        .find(|i| i.name.as_deref() == Some("eth1"))
+        .expect("eth1 row");
+    assert_eq!(
+        eth1.instance_id,
+        Some(3),
+        "the protocol default fills unset interfaces"
+    );
+    assert!(!dsl.contains("no lr equivalent"), "nothing noted: {dsl}");
+
+    // A v2 stanza's `instance id` is the RFC 6549 multi-instance
+    // reading — out of scope, noted instead of silently dropped.
+    let dsl = render(translate_bird(
+        r#"
+protocol ospf v2 internal {
+    instance id 3;
+    area 0 {
+        interface "eth0" instance 5 { };
+    };
+}
+"#,
+    ));
+    assert!(
+        dsl.contains("RFC 6549 OSPFv2 multi-instance is out of scope"),
+        "{dsl}"
+    );
+    // The rendered config carries no instance key (a v2 daemon would
+    // reject it at finalize).
+    let cfg = roundtrip_ospf(&dsl);
+    assert_eq!(cfg.ospf_interfaces[0].instance_id, None);
 }

@@ -416,6 +416,7 @@ func routerWithOspfArea(t *testing.T, areaID uint32, areaKind uint32, defaultMet
 		NetPtp,   // network_type=PTP
 		false, 0, // no interface_ip
 		false, 0, // no neighbor_ip
+		0,        // instance_id
 	)
 	if err != nil {
 		t.Fatalf("AddOSPFSessionExt: %v", err)

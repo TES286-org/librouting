@@ -342,11 +342,14 @@ pub(super) struct OspfStep {
     pub(super) actions: Vec<Action>,
 }
 
-/// Build one LS-Update packet for an area.
+/// Build one LS-Update packet for an area. `instance_id` is the
+/// sending session's RFC 5340 §A.3.1 Instance ID (0 under v2 — the
+/// same header slot is the auth AuType there).
 pub(super) fn ospf_ls_update(
     protocol: Protocol,
     router_id: u32,
     area_id: u32,
+    instance_id: u8,
     lsas: Vec<Lsa>,
 ) -> OspfPacket {
     OspfPacket {
@@ -361,7 +364,11 @@ pub(super) fn ospf_ls_update(
             router_id,
             area_id,
             checksum: 0,
-            au_type_or_instance: 0,
+            au_type_or_instance: if protocol == Protocol::Ospfv3 {
+                u16::from(instance_id)
+            } else {
+                0
+            },
             auth_data: 0,
         },
         body: OspfBody::LsUpdate(LsUpdateBody {
@@ -658,6 +665,7 @@ impl OspfRuntime {
         neighbor_ip: Option<u32>,
         rxmt_interval_ms: u64,
         area_type: OspfAreaType,
+        instance_id: u8,
     ) -> Self {
         Self {
             router_id,
@@ -691,6 +699,10 @@ impl OspfRuntime {
                 },
             )
             .with_rxmt_interval(rxmt_interval_ms)
+            // RFC 5340 §A.3.1: the v3 session's packets carry the
+            // configured Instance ID in header byte 14 (0 for v2 —
+            // the slot is the auth AuType there).
+            .with_instance_id(instance_id)
             // RFC 2328 §10.8: the DD E-bit is set if and only if the
             // attached area is not a stub area — stub and NSSA areas
             // alike refuse type-5 flooding, so both clear it. The

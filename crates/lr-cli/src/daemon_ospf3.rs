@@ -131,8 +131,8 @@ use lr_router::{
 use crate::daemon_config::{area_kind, area_label, DaemonConfig, OspfIfSpec, OspfSrv6LocatorSpec};
 use crate::daemon_multi::{EngineHost, EngineReport};
 use crate::daemon_ospf::{
-    grace_sequence_base, DropWarnGate, DROP_WARN_AUTH, DROP_WARN_HELLO, GRACE_FLOOD_INTERVAL_MS,
-    GRACE_FLOOD_REPEATS, GRACE_PUMP_SLICE_MS,
+    datagram_may_open_session, grace_sequence_base, packet_kind_name, DropWarnGate, DROP_WARN_AUTH,
+    DROP_WARN_HELLO, GRACE_FLOOD_INTERVAL_MS, GRACE_FLOOD_REPEATS, GRACE_PUMP_SLICE_MS,
 };
 
 /// The interface transport's poll-registration input: its raw fd on
@@ -438,6 +438,15 @@ struct Ospf3Interface {
     end_x_lan: Option<([u8; 16], u8)>,
     /// Router Priority advertised in Hellos (§A.3.2; 0 = never DR/BDR).
     priority: u8,
+    /// RFC 5340 §A.3.1 Instance ID (`[[ospf.interface]] instance_id`,
+    /// FRR `ipv6 ospf6 instance-id`, BIRD `instance id`): the
+    /// community tag this interface's packets carry in the v3
+    /// header's byte 14 — 0 (the RFC 5340 §4.2.2 default) unless the
+    /// operator split one link into several OSPF communities. The
+    /// receive side matches every demultiplexed header against it
+    /// (§4.2.2: a mismatched instance is another community's
+    /// traffic and is discarded).
+    instance_id: u8,
     /// Interface FSM state (§9.1): Waiting until the WaitTimer or
     /// BackupSeen, then DR/Backup/DR-Other from the election. p2p
     /// interfaces stay PointToPoint.
@@ -590,6 +599,10 @@ struct Ospf3IfEffective {
     priority: u8,
     end_x_sid: Option<([u8; 16], u8)>,
     end_x_lan: Option<([u8; 16], u8)>,
+    /// RFC 5340 §A.3.1 Instance ID — identity, not a timer: a change
+    /// restarts the interface (adjacencies re-form on the new
+    /// community), the same reload semantic an area change carries.
+    instance_id: u8,
 }
 
 impl Ospf3IfEffective {
@@ -635,6 +648,7 @@ impl Ospf3IfEffective {
             priority: spec.priority.unwrap_or(1),
             end_x_sid,
             end_x_lan,
+            instance_id: spec.instance_id.unwrap_or(0),
         })
     }
 }
@@ -828,7 +842,10 @@ fn plan_ospf3_reload(
             ));
             continue;
         };
-        if old.area != eff.area || old.network_type != eff.network_type {
+        if old.area != eff.area
+            || old.network_type != eff.network_type
+            || old.instance_id != eff.instance_id
+        {
             let teardown = matches!(
                 ops.last(),
                 Some(Ospf3IfOp::Remove(n)) if *n == eff.name
@@ -947,7 +964,10 @@ fn plan_ospf3_reload(
 
 /// Encode one self-origination LSU (the reoriginate_area wire shape —
 /// the v3 checksum is finalized per-packet at send time, so the
-/// encoded bytes feed the anchor directly).
+/// encoded bytes feed the anchor directly). The header's Instance ID
+/// is 0: the bytes never reach the wire — the anchor session's
+/// output is discarded and the flooding path re-encodes per-session
+/// LS-Updates with each session's own instance (RFC 5340 §A.3.1).
 fn v3_reload_lsu(rid: RouterId, area: u32, lsas: Vec<Lsa>) -> Option<Vec<u8>> {
     let packet = lr_ospf::packet::OspfPacket {
         header: lr_ospf::packet::OspfHeader {
@@ -1928,6 +1948,7 @@ fn resolve_interface(cfg: &DaemonConfig, spec: &OspfIfSpec) -> Result<Ospf3Inter
         end_x_sid,
         end_x_lan,
         priority,
+        instance_id: spec.instance_id.unwrap_or(0),
         // §9.3: broadcast interfaces come up in Waiting and wait
         // RouterDeadInterval before electing (p2p has no election;
         // priority-0 routers skip Waiting per §9.4 — never eligible,
@@ -2970,10 +2991,35 @@ impl Ospf3Daemon {
         }
         let mut accepted: Vec<(u32, u32, u32, usize, u16)> = Vec::new();
         for (idx, (interface_id, iface_area, bytes, _src)) in datagrams.iter().enumerate() {
-            let Some((rid, area, _len)) = demux_header(bytes) else {
+            let Some((rid, area, instance, _len)) = demux_header(bytes) else {
                 continue;
             };
             if area != *iface_area || rid == self.router_id.as_u32() {
+                continue;
+            }
+            // RFC 5340 §4.2.2/§A.3.1: a packet whose Instance ID does
+            // not equal the receiving interface's is another OSPF
+            // community's traffic — discarded without a log (the same
+            // silent drop the area check above applies; a shared link
+            // legitimately carries foreign instances). The debug trace
+            // keeps the drop observable.
+            let iface_instance = self
+                .interfaces
+                .iter()
+                .find(|i| i.interface_id == *interface_id)
+                .map(|i| i.instance_id)
+                .unwrap_or(0);
+            if instance != iface_instance {
+                if ospf_debug_enabled() {
+                    log_debug!(
+                        Component::Ospfv3,
+                        "dbg-drop instance {} != {} from {} on iface {}",
+                        instance,
+                        iface_instance,
+                        fmt_rid(rid),
+                        interface_id
+                    );
+                }
                 continue;
             }
             let mtu = self
@@ -2992,6 +3038,33 @@ impl Ospf3Daemon {
         for (interface_id, area, rid, idx, mtu) in accepted {
             let key = (area, rid);
             if !self.neighbors.contains_key(&key) {
+                // RFC 2328 §8.2 (carried by RFC 5340 §4.2): only Hellos
+                // come from routers the Hello Protocol has not yet
+                // introduced — every other packet type is sent/received
+                // on adjacencies, and "Packets not matching any active
+                // neighbor are discarded". The `heard` map is that
+                // neighbor table: a DD/LSR/LSU/LSAck from an unknown
+                // router is dropped (the debug trace keeps it
+                // observable), not turned into a session that the dead
+                // timer — which scans `heard` — would never reap.
+                let kind = datagrams[idx].2.get(1).copied().unwrap_or(0);
+                let heard = self
+                    .interfaces
+                    .iter()
+                    .find(|i| i.interface_id == interface_id)
+                    .is_some_and(|i| i.heard.contains_key(&rid));
+                if !datagram_may_open_session(kind, heard) {
+                    if ospf_debug_enabled() {
+                        log_debug!(
+                            Component::Ospfv3,
+                            "dbg-drop {} from {} (area {}) — not an active neighbor",
+                            packet_kind_name(kind),
+                            fmt_rid(rid),
+                            area_label(area)
+                        );
+                    }
+                    continue;
+                }
                 // Broadcast segments carry the network type and the
                 // segment identities into the session: §10.4 gates
                 // adjacency on the elected DR/BDR, identified by
@@ -3013,7 +3086,8 @@ impl Ospf3Daemon {
                             .with_ospf_mtu(mtu)
                             .with_ospf_network_type(iface.network_type)
                             .with_ospf_rxmt_interval(iface.rxmt_interval_ms)
-                            .with_ospf_area_type(area_kind_live);
+                            .with_ospf_area_type(area_kind_live)
+                            .with_ospf_instance_id(iface.instance_id);
                         match iface.network_type {
                             OspfNetworkType::Broadcast => cfg
                                 .with_ospf_interface_ip(self.router_id.as_u32())
@@ -3619,7 +3693,10 @@ impl Ospf3Daemon {
                     router_id: our_rid,
                     area_id: iface.area,
                     checksum: 0,
-                    au_type_or_instance: 0,
+                    // RFC 5340 §A.3.1: the grace flush rides the
+                    // interface's Instance ID — the community the
+                    // neighbours listen on.
+                    au_type_or_instance: u16::from(iface.instance_id),
                     auth_data: 0,
                 },
                 body: OspfBody::LsUpdate(lr_ospf::packet::LsUpdateBody {
@@ -3837,7 +3914,11 @@ impl Ospf3Daemon {
                     router_id: self.router_id.as_u32(),
                     area_id: iface.area,
                     checksum: 0,
-                    au_type_or_instance: 0,
+                    // RFC 5340 §A.3.1: the Hello carries the
+                    // interface's Instance ID — the neighbours' §4.2.2
+                    // receive check matches against exactly this
+                    // byte.
+                    au_type_or_instance: u16::from(iface.instance_id),
                     auth_data: 0,
                 },
                 body: OspfBody::Hello(hello),
@@ -4677,6 +4758,9 @@ impl Ospf3Daemon {
                 router_id: self.router_id.as_u32(),
                 area_id: area,
                 checksum: 0,
+                // 0 for the same reason as `v3_reload_lsu`: the anchor
+                // feed never reaches the wire — flooding re-encodes
+                // per-session with each session's own instance.
                 au_type_or_instance: 0,
                 auth_data: 0,
             },
@@ -4718,8 +4802,9 @@ fn parse_hello_body_v3(bytes: &[u8]) -> Option<HelloBody> {
     }
 }
 
-/// Parse the fixed 16-byte v3 header for demux: (router-id, area, length).
-fn demux_header(bytes: &[u8]) -> Option<(u32, u32, u16)> {
+/// Parse the fixed 16-byte v3 header for demux:
+/// (router-id, area, instance id, length).
+fn demux_header(bytes: &[u8]) -> Option<(u32, u32, u8, u16)> {
     if bytes.len() < lr_ospf::packet::OspfHeader::LEN_V3 {
         return None;
     }
@@ -4733,6 +4818,9 @@ fn demux_header(bytes: &[u8]) -> Option<(u32, u32, u16)> {
     Some((
         u32::from_be_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]),
         u32::from_be_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]),
+        // RFC 5340 §A.3.1: byte 14 is the Instance ID; byte 15 is
+        // reserved 0.
+        bytes[14],
         len,
     ))
 }

@@ -6211,6 +6211,7 @@ impl RouterInstance for DefaultRouter {
                     cfg.ospf_neighbor_ip,
                     cfg.ospf_rxmt_interval_ms,
                     cfg.ospf_area_type,
+                    cfg.ospf_instance_id,
                 );
                 self.sessions.insert(
                     h.0,
@@ -6974,7 +6975,13 @@ impl RouterInstance for DefaultRouter {
             if lsas.is_empty() {
                 continue;
             }
-            let packet = ospf_ls_update(runtime.protocol, runtime.router_id, runtime.area_id, lsas);
+            let packet = ospf_ls_update(
+                runtime.protocol,
+                runtime.router_id,
+                runtime.area_id,
+                runtime.exchange.instance_id(),
+                lsas,
+            );
             if let Ok(mut bytes) = runtime.codec.encode_vec(&packet) {
                 Self::finalize_ospf_v2_egress(runtime.protocol, &mut bytes);
                 conn.put_output(&bytes);
@@ -9347,6 +9354,9 @@ impl DefaultRouter {
                         // Virtual links ride the backbone (RFC 2328
                         // §15) — never a stub area.
                         OspfAreaType::Normal,
+                        // Virtual links are an OSPFv2 surface here —
+                        // no Instance ID to carry.
+                        0,
                     );
                     self.sessions.insert(
                         handle.0,

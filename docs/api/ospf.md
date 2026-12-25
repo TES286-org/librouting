@@ -258,11 +258,12 @@ for ev in router.drain_ospf_grace_events() {
 OSPF is reachable without Rust: the C ABI has
 `lr_router_add_ospf_session`, `lr_router_add_ospfv3_session` and
 `lr_router_add_ospf_session_ext` (version, area kind, MTU, network type,
-interface and neighbor identity), and the daemon runs `--protocol ospf`
-with `[ospf]` plus `[[ospf.area]]`, `[[ospf.interface]]`,
-`[[ospf.prefix_sid]]`, `[[ospf.mapping_server]]` and
-`[[ospf.srv6_locator]]`. See [`compat-matrix.md`](compat-matrix.md) and
-[`../lr-cli.md`](../lr-cli.md).
+interface and neighbor identity, and the RFC 5340 §A.3.1 Instance ID the
+v3 session's packets carry in header byte 14), and the daemon runs
+`--protocol ospf` with `[ospf]` plus `[[ospf.area]]`,
+`[[ospf.interface]]`, `[[ospf.prefix_sid]]`, `[[ospf.mapping_server]]`
+and `[[ospf.srv6_locator]]`. See [`compat-matrix.md`](compat-matrix.md)
+and [`../lr-cli.md`](../lr-cli.md).
 
 ## RFCs
 

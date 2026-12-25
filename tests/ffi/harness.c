@@ -852,27 +852,37 @@ int main(void) {
         rc = lr_router_add_ospf_session_ext(r, LR_OSPF_V2, 0x0a000001u, 1,
                                             LR_AREA_NSSA_NO_SUMMARY, 1000, 1500,
                                             LR_NET_BROADCAST, 1, 0x0a000101u,
-                                            1, 0x0a000102u, &ohx);
+                                            1, 0x0a000102u, 0, &ohx);
         check(rc == 0, "add_ospf_session_ext totally-NSSA + broadcast");
+
+        /* RFC 5340 §A.3.1: a v3 session through the ext entry point
+         * carries the Instance ID (header byte 14 of every packet it
+         * emits; 0 keeps the §4.2.2 default). */
+        uint64_t ohx3 = 0;
+        rc = lr_router_add_ospf_session_ext(r, LR_OSPF_V3, 0x0a000001u, 4,
+                                            LR_AREA_NORMAL, 0, 1500,
+                                            LR_NET_PTP, 0, 0, 0, 0, 9,
+                                            &ohx3);
+        check(rc == 0, "add_ospf_session_ext v3 instance-id attaches");
 
         /* RFC 2328 §3.6: the backbone can never be a stub. */
         rc = lr_router_add_ospf_session_ext(r, LR_OSPF_V2, 0x0a000001u, 0,
                                             LR_AREA_STUB, 1000, 1500, LR_NET_PTP,
-                                            0, 0, 0, 0, &ohbad);
+                                            0, 0, 0, 0, 0, &ohbad);
         check(rc == -3, "add_ospf_session_ext rejects backbone stub");
 
         /* Unknown enums fail closed. */
         rc = lr_router_add_ospf_session_ext(r, 4, 1, 0, LR_AREA_NORMAL, 0, 1500,
-                                            LR_NET_PTP, 0, 0, 0, 0, &ohbad);
+                                            LR_NET_PTP, 0, 0, 0, 0, 0, &ohbad);
         check(rc == -3, "add_ospf_session_ext rejects version 4");
         rc = lr_router_add_ospf_session_ext(r, LR_OSPF_V3, 1, 3, 9, 0, 1500,
-                                            LR_NET_PTP, 0, 0, 0, 0, &ohbad);
+                                            LR_NET_PTP, 0, 0, 0, 0, 0, &ohbad);
         check(rc == -3, "add_ospf_session_ext rejects area kind 9");
         rc = lr_router_add_ospf_session_ext(r, LR_OSPF_V3, 1, 3, LR_AREA_NORMAL, 0,
-                                            1500, 7, 0, 0, 0, 0, &ohbad);
+                                            1500, 7, 0, 0, 0, 0, 0, &ohbad);
         check(rc == -3, "add_ospf_session_ext rejects network type 7");
         rc = lr_router_add_ospf_session_ext(r, LR_OSPF_V3, 1, 3, LR_AREA_NORMAL, 0,
-                                            1500, LR_NET_PTP, 0, 0, 0, 0, NULL);
+                                            1500, LR_NET_PTP, 0, 0, 0, 0, 0, NULL);
         check(rc == -1, "add_ospf_session_ext rejects NULL out_handle");
 
         /* Babel: one IPv6 link-local interface and one IPv4 interface
@@ -908,7 +918,7 @@ int main(void) {
         uint64_t session_h = 0;
         rc = lr_router_add_ospf_session_ext(r, LR_OSPF_V2, 0xc0a80001u,
                                             1, LR_AREA_NORMAL, 0, 1500,
-                                            LR_NET_PTP, 0, 0, 0, 0,
+                                            LR_NET_PTP, 0, 0, 0, 0, 0,
                                             &session_h);
         check(rc == 0, "add_ospf_session_ext for DR/BDR test");
 

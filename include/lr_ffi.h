@@ -22327,6 +22327,12 @@ int32_t lr_router_add_ospfv3_session(lr_router_t r,
  * * `has_neighbor_ip` / `neighbor_ip` — the neighbor's identity on
  *   the segment (v2 interface address / v3 Router ID), what the
  *   elected DR/BDR is compared against. Ignored when 0.
+ * * `instance_id` — the RFC 5340 §A.3.1 Instance ID the session's
+ *   v3 packets carry in header byte 14 (FRR `ipv6 ospf6
+ *   instance-id`, BIRD `instance id`). Only meaningful with
+ *   [`LR_OSPF_V3`]; the v2 path ignores it (the same header slot is
+ *   the authentication AuType under v2). 0 keeps the RFC 5340
+ *   §4.2.2 default.
  *
  * Return codes: 0 ok, -1 null out pointer, -2 invalid handle, -3
  * malformed argument (unknown version/area kind/network type) or
@@ -22347,6 +22353,7 @@ int32_t lr_router_add_ospf_session_ext(lr_router_t r,
                                        uint32_t interface_ip,
                                        int32_t has_neighbor_ip,
                                        uint32_t neighbor_ip,
+                                       uint8_t instance_id,
                                        uint64_t *out_handle);
 
 /**

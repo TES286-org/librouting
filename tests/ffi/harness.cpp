@@ -307,6 +307,14 @@ int main() {
                                         true, 0x0a000102u);
         check(ohx != 0, "add_ospf_session_ext (RAII) totally-NSSA + broadcast");
 
+        // RFC 5340 §A.3.1: the v3 Instance ID rides the ext entry
+        // point's trailing knob (header byte 14 of every packet the
+        // session emits; 0 keeps the §4.2.2 default).
+        auto ohx3 = add_ospf_session_ext(r, OspfVersion::V3, 0x0a000001u, 4,
+                                         OspfAreaKind::Normal, 0, 1500,
+                                         OspfNetType::Ptp, false, 0, false, 0, 9);
+        check(ohx3 != 0, "add_ospf_session_ext (RAII) v3 instance-id attaches");
+
         bool threw = false;
         try {
             add_ospf_session(r, 0x0a000002u, 5);
@@ -1497,6 +1505,7 @@ int main() {
                 /*default_metric=*/0, /*mtu=*/1500, /*net_type=*/0 /* ptp */,
                 /*has_interface_ip=*/0, /*interface_ip=*/0,
                 /*has_neighbor_ip=*/0, /*neighbor_ip=*/0,
+                /*instance_id=*/0,
                 &session_h);
             check(rc == 0, "lr_router_add_ospf_session_ext returns 0 (C ABI)");
 
@@ -1611,6 +1620,7 @@ int main() {
                 /*default_metric=*/42, /*mtu=*/1500, /*net_type=*/0,
                 /*has_interface_ip=*/0, /*interface_ip=*/0,
                 /*has_neighbor_ip=*/0, /*neighbor_ip=*/0,
+                /*instance_id=*/0,
                 &session_h);
             check(rc == 0, "lr_router_add_ospf_session_ext (NSSA) returns 0");
             auto t = ospf_area_type(r2, /*area_id=*/7);
@@ -1649,7 +1659,7 @@ int main() {
                 r3.get(), /*version=*/2, /*router_id=*/0xc0a80002,
                 /*area_id=*/0, /*area_kind=*/0 /* normal */,
                 /*default_metric=*/0, /*mtu=*/1500, /*net_type=*/0,
-                0, 0, 0, 0, &bb_h);
+                0, 0, 0, 0, /*instance_id=*/0, &bb_h);
             check(rc2 == 0, "backbone area attaches");
             check(!ospf_set_area_type(r3, /*area_id=*/0,
                                        OspfAreaType::stub(1)),
@@ -1669,7 +1679,7 @@ int main() {
                 r.get(), /*version=*/2, /*router_id=*/0xc0a80001,
                 /*area_id=*/1, /*area_kind=*/0 /* normal */,
                 /*default_metric=*/0, /*mtu=*/1500, /*net_type=*/0,
-                0, 0, 0, 0, &session_h);
+                0, 0, 0, 0, /*instance_id=*/0, &session_h);
             check(rc == 0, "lr_router_add_ospf_session_ext returns 0");
 
             // Reader before any state change: V=0, E=0, B=0.

@@ -97,12 +97,18 @@ SRC = socket.inet_pton(socket.AF_INET6, "fe80::42")
 DST = socket.inet_pton(socket.AF_INET6, "ff02::5")
 
 # RFC 5340 A.3.2.1 Hello body: Interface ID(4) | Rtr Pri(1) |
-# Options(3) | HelloInterval(2) | RouterDeadInterval(2).
+# Options(3) | HelloInterval(2) | RouterDeadInterval(2) | DR(4) |
+# BDR(4) — DR/BDR are mandatory fields, and a Hello without them is
+# malformed: the receive boundary's Hello tracking (which feeds the
+# neighbor-table gate) parses the body, so a truncated body never
+# introduces the speaker.
 body = (
     (1).to_bytes(4, "big")          # Interface ID
-    + bytes([1, 0x00, 0x00, 0x00])  # priority 1, options (all clear)
+    + bytes([1, 0x00, 0x00, 0x13])  # priority 1, options V6|R|E (normal area)
     + (1).to_bytes(2, "big")        # HelloInterval 1 s
     + (4).to_bytes(2, "big")        # RouterDeadInterval 4 s
+    + (0).to_bytes(4, "big")        # Designated Router (none)
+    + (0).to_bytes(4, "big")        # Backup Designated Router (none)
 )
 pkt = bytearray()
 pkt += bytes([3, 1])                        # version 3, type Hello

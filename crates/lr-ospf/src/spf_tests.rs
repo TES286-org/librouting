@@ -902,3 +902,108 @@ fn ecmp_dedupes_identical_next_hops_from_equal_cost_parents() {
     );
     assert_eq!(r4_nhs[0], IpAddr::V4([10, 0, 0, 1]));
 }
+
+// RFC 2328 §16.1 (3) tie-break: "when there is a choice of vertices
+// closest to the root, network vertices must be chosen before router
+// vertices in order to necessarily find all equal-cost paths." The
+// heap's equal-distance ordering settles the network first; the
+// observable is the ECMP hop order of the tied child — the path
+// through the transit network is discovered (and therefore recorded)
+// before the path through the equal-cost router.
+#[test]
+fn tie_break_settles_network_vertices_before_router_vertices() {
+    // Topology: root ties at distance 10 between the router A (p2p)
+    // and the transit network N (root's own transit link). B is
+    // reachable both ways at distance 10 — attached to N (zero-cost
+    // network edge, §16.1) and A's zero-metric p2p link:
+    //
+    //   root --10-- A --0-- B
+    //     \                /
+    //      10 (transit)  N (5.0.0.5/24) -- B attached
+    //
+    // N settling first discovers B through the network (next hop B's
+    // own address on N); A's equal-distance relaxation then merges
+    // A's address into B's ECMP set. Router-first order would record
+    // A's hop first — the same set, the opposite discovery order.
+    let root = 0x01010101;
+    let a = 0x02020202;
+    let b = 0x03030303;
+    let dr_ip = 0x05000005;
+    let mut db = Lsdb::new();
+    // Root: p2p to A (metric 10) and a transit link to N (metric 10).
+    db.install(
+        router_lsa(
+            root,
+            vec![
+                (a, 0, RouterLinkType::PointToPoint as u8, 10),
+                (dr_ip, 0x05000001, RouterLinkType::TransitNetwork as u8, 10),
+            ],
+        ),
+        0,
+    );
+    // A: back to root carrying A's address (10.0.0.1); zero-metric
+    // p2p link to B.
+    db.install(
+        router_lsa(
+            a,
+            vec![
+                (root, 0x0a000001, RouterLinkType::PointToPoint as u8, 10),
+                (b, 0x0a000002, RouterLinkType::PointToPoint as u8, 0),
+            ],
+        ),
+        0,
+    );
+    // B: back to A; the transit link into N carrying B's address on
+    // the segment (5.0.0.3).
+    db.install(
+        router_lsa(
+            b,
+            vec![
+                (a, 0x0a000002, RouterLinkType::PointToPoint as u8, 0),
+                (dr_ip, 0x05000003, RouterLinkType::TransitNetwork as u8, 10),
+            ],
+        ),
+        0,
+    );
+    // N's Network-LSA (the DR is B): mask + every router on the
+    // segment — root and B both carry transit links into N, and the
+    // §16.1 (2)(b) reverse-link rule reads this list.
+    db.install(
+        Lsa {
+            header: LsaHeader {
+                ls_age: 0,
+                options: 2,
+                ls_type: LsaTypeV2::NetworkLsa as u16,
+                link_state_id: dr_ip,
+                advertising_router: b,
+                ls_sequence_number: 0x80000001,
+                ls_checksum: 0,
+                length: (LsaHeader::LEN + 12) as u16,
+            },
+            body: [
+                0xffffff00u32.to_be_bytes(),
+                b.to_be_bytes(),
+                root.to_be_bytes(),
+            ]
+            .concat(),
+        },
+        0,
+    );
+    let res = run_spf(&db, root);
+    let b_nhs = res
+        .next_hops
+        .get(&VertexId::Router(b))
+        .expect("B reachable");
+    assert_eq!(b_nhs.len(), 2, "both equal-cost paths are found");
+    // The network's path lands first — the §16.1 (3) tie-break.
+    assert_eq!(
+        b_nhs[0],
+        IpAddr::V4([5, 0, 0, 3]),
+        "the transit-network path is discovered first (§16.1 (3))"
+    );
+    assert_eq!(
+        b_nhs[1],
+        IpAddr::V4([10, 0, 0, 1]),
+        "A's equal-cost path merges after"
+    );
+}
