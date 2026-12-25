@@ -3965,25 +3965,34 @@ impl DefaultRouter {
                 )
             })
             .collect();
-        let sent =
-            if let Some(SessionState::Bgp { peer, conn, .. }) = self.sessions.get_mut(&session) {
-                let mut sent = false;
-                for route in routes {
-                    let (originator, origin_is_rr_client) = originators
-                        .get(&route.origin.peer)
-                        .copied()
-                        .unwrap_or((None, false));
-                    sent |= peer.advertise_with_originator(route, originator, origin_is_rr_client);
+        // Per-route accounting: only the routes whose UPDATE actually
+        // went out are recorded in Adj-RIB-Out. `advertise` returns
+        // `false` (and encodes nothing) for a route this peer will
+        // not receive — iBGP split-horizon, OTC's RFC 9234 §5 egress
+        // rule, LLGR_STALE to a non-LLGR neighbour — and recording
+        // those anyway diverged the Adj-RIB-Out from the wire: the
+        // export diff believed the route advertised, so later
+        // recomputes never re-tried it and the peer's view and the
+        // Adj-RIB-Out disagreed permanently. The initial-dump and
+        // refresh paths already record only the succeeded set; this
+        // path matches them.
+        let mut advertised: Vec<&Route> = Vec::with_capacity(routes.len());
+        if let Some(SessionState::Bgp { peer, conn, .. }) = self.sessions.get_mut(&session) {
+            for route in routes {
+                let (originator, origin_is_rr_client) = originators
+                    .get(&route.origin.peer)
+                    .copied()
+                    .unwrap_or((None, false));
+                if peer.advertise_with_originator(route, originator, origin_is_rr_client) {
+                    advertised.push(route);
                 }
-                let bytes = peer.drain_outgoing();
-                if !bytes.is_empty() {
-                    conn.put_output(&bytes);
-                }
-                sent
-            } else {
-                false
-            };
-        if sent {
+            }
+            let bytes = peer.drain_outgoing();
+            if !bytes.is_empty() {
+                conn.put_output(&bytes);
+            }
+        }
+        if !advertised.is_empty() {
             self.mrai
                 .entry(session)
                 .or_default()
@@ -3993,7 +4002,7 @@ impl DefaultRouter {
                 proto: 0,
                 peer: session,
             };
-            for route in routes {
+            for route in advertised {
                 self.adj_rib_out.advertise(dest, route, route.path_id);
             }
             self.pending_events
