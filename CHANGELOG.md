@@ -17,6 +17,33 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the Babel AE rules bound Plen by the address family and
+keep skipped AEs out of the parser state (RFC 8966 §4.1.4/§4.5.2/§4.6.9)
+
+The Update decoder accepted any Plen up to 128 whatever the AE, so an
+AE 1 (IPv4) or AE 4 (IPv4-via-IPv6) Update with Plen 33-128 decoded
+into a family-oversized `Prefix` through the embedder API — babeld's
+`network_prefix` refuses `pb > 4` for the IPv4 AEs and BIRD answers
+`PARSE_ERROR` (`IP4_MAX_PREFIX_LENGTH`). The family bound now applies
+to every Plen the decoder reads: Updates, Route Requests, Seqno
+Requests, and the RFC 9079 Source Prefix sub-TLV each reject a Plen
+beyond the family their AE names.
+
+An Update of an AE this receiver does not apply — AE 3 (link-local
+IPv6) or an unknown AE — was parsed and silently dropped, but not
+before its Prefix flag had seeded the v6 compression slot: a packet
+pairing [unknown AE, Prefix flag, prefix X] with [AE 2, Omitted > 0]
+expanded the second Update against X and installed a route for a
+prefix the peer never announced. `DecodedUpdate::Skip` (a new variant)
+now names the outcome — the TLV is skipped whole with no parser state
+derived from it, the posture both references take (BIRD's
+`PARSE_IGNORE` for AE 3 and unknown AEs; babeld's `known_ae` gate plus
+a default-prefix switch with no AE 3 case), and the compression slots
+are keyed on the exact AE so no skipped encoding reads or writes
+another family's state. AE 3 in a Route or Seqno Request is refused
+the same way (BIRD answers PARSE_ERROR), and an AE 3 Update with
+Omitted non-zero — a MUST violation under §4.6.9 — no longer decodes.
+
 ### Fixed — Babel answers Acknowledgment Requests and satisfies or
 forwards Seqno Requests (RFC 8966 §3.3 / §3.8.1.2)
 
