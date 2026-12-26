@@ -925,6 +925,16 @@ struct SessionPolicy {
     /// thousands of OTC-tagged routes and a per-route line would bury
     /// the log.
     warned_otc_egress: bool,
+    /// Rejections the admission gates (the safety net with
+    /// `allowas-in`, `enforce-first-as`) have logged for this session:
+    /// the first rejection logs its full detail, every later one
+    /// counts silently, the decade crossings log one line each and
+    /// the session teardown logs the total. A full-table peer that
+    /// fails a gate pushes one event per route — a per-route line
+    /// for a 400k-route feed buries every session-level message —
+    /// so the detail level is once and the volume is bounded at one
+    /// line per decade of rejections.
+    gate_rejections: u64,
     /// Latched after the PATHS-LIMIT §4 teardown NOTIFICATION was
     /// queued for this session, so the Cease fires once per session
     /// lifetime. Cleared in `teardown_bgp_session` — a re-established
@@ -3226,7 +3236,8 @@ impl DefaultRouter {
         // operator wants it).
         if self.enforce_first_as && is_ebgp {
             if let Some(rejection) = self.check_first_as(route) {
-                self.pending_events.push(RouterEvent::Log(rejection));
+                let session = route.origin.peer;
+                self.log_admission_rejection(session, rejection);
                 return false;
             }
         }
@@ -3254,7 +3265,7 @@ impl DefaultRouter {
         is_ebgp: bool,
     ) -> bool {
         let reject = |me: &mut Self, reason: String| {
-            me.pending_events.push(RouterEvent::Log(reason));
+            me.log_admission_rejection(route.origin.peer, reason);
             false
         };
         // The local-AS count the tolerance is measured against: the
@@ -3305,6 +3316,28 @@ impl DefaultRouter {
                     route.key.prefix, count, tolerance, is_ebgp
                 ),
             )
+        }
+    }
+
+    /// Record one admission-gate rejection (the safety net with
+    /// `allowas-in`, `enforce-first-as`): the first rejection on a
+    /// session logs the full `detail`; every later one counts, one
+    /// line per decade crossing carries the running total, and
+    /// `teardown_bgp_session` logs the final count. Bounded volume
+    /// for any table size — see `SessionPolicy::gate_rejections`.
+    fn log_admission_rejection(&mut self, session: u64, detail: String) {
+        let st = self.session_policy.entry(session).or_default();
+        st.gate_rejections = st.gate_rejections.saturating_add(1);
+        let n = st.gate_rejections;
+        match n {
+            1 => self.pending_events.push(RouterEvent::Log(detail)),
+            10 | 100 | 1_000 | 10_000 | 100_000 | 1_000_000 | 10_000_000 => {
+                self.pending_events.push(RouterEvent::Log(format!(
+                    "session {session}: admission gates have now rejected {n} routes \
+                     (latest: {detail})"
+                )));
+            }
+            _ => {}
         }
     }
 
@@ -5734,10 +5767,22 @@ impl DefaultRouter {
         }
         // The PATHS-LIMIT latches follow the same rule: a
         // re-established session starts with a fresh §5 discard log
-        // and a fresh §4 teardown arm.
+        // and a fresh §4 teardown arm. The admission-gate rejection
+        // counter resets too, after one closing line carries its
+        // total — the session-level summary of what the gates
+        // withheld over the session's lifetime (the first rejection
+        // and every decade crossing were logged as they happened).
         if let Some(state) = self.session_policy.get_mut(&session) {
             state.warned_paths_limit = false;
             state.torndown_paths_limit = false;
+            let rejections = state.gate_rejections;
+            state.gate_rejections = 0;
+            if rejections > 1 {
+                self.pending_events.push(RouterEvent::Log(format!(
+                    "session {session}: admission gates rejected {rejections} routes \
+                     over the session"
+                )));
+            }
         }
         // Exchange plane: the record sets a session sent leave with
         // it; the partial-transit counter resets too (feature
