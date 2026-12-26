@@ -59,6 +59,36 @@ keep their semantics. Done when the grammar reference lists each
 shorthand and a differential test compiles the shorthand and its
 expanded form to identical bytecode.
 
+**Per-route attribute-set interning.** Every `Route` owns its own
+`Attributes` bag, and the receive path clones the whole bag per NLRI,
+so a full-table speaker holds one deep copy per stored path in each of
+Adj-RIB-In, Loc-RIB and Adj-RIB-Out — the dominant term of the
+per-route memory cost. BIRD's `ea_cache` and FRR's `bgp_attr_intern`
+deduplicate equal attribute sets behind a hash table and share one
+instance per distinct set; the table's real per-route payload is the
+tuple, not the attributes. The work is an intern table keyed on the
+normalized attribute encoding (`lr-core::attr::Attributes` keeps its
+public type; the clone becomes a refcount bump behind it), with the
+FSM's per-NLRI clone and the three RIB stores ending up on shared
+instances. Done when a full-table replay holds a route count
+proportional to distinct attribute sets — measurable with the
+`adj_rib_out_footprint` example and the `bench replay` storage
+benchmark — without a behaviour change on the wire.
+
+**UPDATE packing on the initial dump.** The egress path encodes one
+UPDATE per route: the initial table dump to a peer is one message per
+prefix, where RFC 4271 §4.3 designed the UPDATE to carry a list of
+NLRI sharing one attribute set, and both BIRD and FRR pack dozens of
+attribute-equal NLRI per message. At full-table scale the per-route
+form multiplies the message count (TCP buffers, encode CPU and peak
+queue memory together). The work is an equivalence-class pass over the
+dump snapshot — same family, same post-egress attributes, same
+next-hop treatment — emitting packed UPDATEs bounded by the negotiated
+message ceiling (RFC 4271 §4.1, or RFC 8654 when Extended Message was
+negotiated). Done when a dump to a second lr-daemon carries
+`ceil(routes / packing factor)` UPDATEs instead of one per route, and
+the interop labs' route-diff checks stay green.
+
 ## Compatibility
 
 **RISC-V targeted compatibility improvements.** The CI matrix covers
