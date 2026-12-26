@@ -17,6 +17,22 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — a peer on a loopback alias is no longer refused as a
+self-connect
+
+The daemon's self-connect guard (the protection against an outbound
+SYN the kernel delivers to the daemon's own listener via loopback)
+tested the destination for exactly `127.0.0.1`/`::1`, so a peer
+listening on any other loopback address — `127.0.0.2`, `127.10.0.1`,
+…, the standard multi-daemon lab topology on one host — was refused
+as a self-connect on every dial, with the reconnect backoff doubling
+to 30 s and the session never establishing. The destination test now
+matches the whole loopback range: a loopback destination is a peer,
+whatever loopback address the kernel picked as the source, and the
+source test widens to the whole loopback range so a daemon bound to
+a loopback alias dialling a blackholed non-loopback destination is
+still caught.
+
 ### Changed — the egress UPDATE packs attribute-sharing NLRI
 
 The egress path encoded one UPDATE per route: a table dump to a peer
