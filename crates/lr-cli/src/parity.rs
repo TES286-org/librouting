@@ -593,6 +593,156 @@ pub fn cmd_mrt_diff(a: &str, b: &str) -> ExitCode {
     print_diff_report(&report, a, b)
 }
 
+/// `lr mrt diff --prefixes A.mrt B.mrt` — prefix-set comparison: the
+/// fingerprints (AS path, next hop) are ignored, and the two dumps
+/// agree exactly when they carry the same prefix set. The reverse
+/// bench leg (a reference implementation feeding lr out of its own
+/// table) compares what the source holds against what the target
+/// received this way: a locally-originated route on the source side
+/// carries no AS path while the receiving side stamps one, so the
+/// fingerprint comparison would report every route mismatched — the
+/// observable a feed can be short-changed on is the prefix set.
+pub fn cmd_mrt_diff_prefixes(a: &str, b: &str) -> ExitCode {
+    let (ra, rb) = match (lr_mrt::parse_file(a), lr_mrt::parse_file(b)) {
+        (Ok(x), Ok(y)) => (x, y),
+        (Err(e), _) | (_, Err(e)) => {
+            eprintln!("mrt diff: parse error: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    print_diff_report(&diff_prefix_sets(&ra, &rb), a, b)
+}
+
+/// The prefix-set comparison itself: the fingerprints (AS path, next
+/// hop) are ignored, and the two dumps agree exactly when they carry
+/// the same prefix set. Unlike the fingerprint map, every RIB record
+/// counts — a locally-originated route (empty attribute set, no
+/// fingerprint) still names a prefix the source holds.
+pub fn diff_prefix_sets(a: &[MrtRecord], b: &[MrtRecord]) -> DiffReport {
+    let collect = |records: &[MrtRecord]| {
+        records
+            .iter()
+            .filter_map(|r| match r {
+                MrtRecord::Rib(t) => Some(t.prefix),
+                _ => None,
+            })
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let sa = collect(a);
+    let sb = collect(b);
+    DiffReport {
+        only_in_a: sa.difference(&sb).copied().collect(),
+        only_in_b: sb.difference(&sa).copied().collect(),
+        mismatched: Vec::new(),
+        identical: sa.intersection(&sb).count(),
+    }
+}
+
+/// `lr mrt to-bird <file.mrt> [--cap N]` — write a BIRD 2 static-protocol
+/// fragment that originates the dump's prefixes. A reference
+/// implementation cannot replay an MRT dump, so the reverse bench leg
+/// (BIRD feeding lr) needs its table materialized as configuration:
+/// one `protocol static` per address family, one `route <prefix>
+/// blackhole;` per prefix the dump carries. The fragment is meant to
+/// be embedded in a larger config (router id, the BGP export
+/// protocol) by the caller. `--cap N` keeps at most N prefixes per
+/// family (`0` keeps every) — the same family-aware semantics the MRT
+/// feed loader applies, so a capped dump still carries both stacks.
+pub fn cmd_mrt_to_bird(args: &[String]) -> ExitCode {
+    let mut path: Option<&str> = None;
+    let mut cap = 0usize;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--cap" => {
+                i += 1;
+                match args.get(i).and_then(|v| v.parse::<usize>().ok()) {
+                    Some(n) => cap = n,
+                    None => {
+                        eprintln!("usage: lr mrt to-bird <file.mrt> [--cap N]");
+                        return ExitCode::from(2);
+                    }
+                }
+            }
+            other if other.starts_with("--") => {
+                eprintln!("error: unknown to-bird flag '{other}'");
+                return ExitCode::from(2);
+            }
+            other => {
+                if path.is_none() {
+                    path = Some(other);
+                } else {
+                    eprintln!("usage: lr mrt to-bird <file.mrt> [--cap N]");
+                    return ExitCode::from(2);
+                }
+            }
+        }
+        i += 1;
+    }
+    let Some(path) = path else {
+        eprintln!("usage: lr mrt to-bird <file.mrt> [--cap N]");
+        return ExitCode::from(2);
+    };
+    let records = match lr_mrt::parse_file(path) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("mrt parse error: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let (v4, v6) = feed_prefixes(&records, cap);
+    if v4.is_empty() && v6.is_empty() {
+        eprintln!("to-bird: {path} carries no RIB prefixes");
+        return ExitCode::from(1);
+    }
+    // The two families ride one protocol each; a family with no
+    // prefixes is omitted rather than emitted empty (a BIRD protocol
+    // with a channel and no routes is fine, but an omitted one keeps
+    // the emitted config the minimum the caller needs).
+    if !v4.is_empty() {
+        println!("protocol static feed_v4 {{\n    ipv4;");
+        for prefix in &v4 {
+            println!("    route {prefix} blackhole;");
+        }
+        println!("}}");
+    }
+    if !v6.is_empty() {
+        println!("protocol static feed_v6 {{\n    ipv6;");
+        for prefix in &v6 {
+            println!("    route {prefix} blackhole;");
+        }
+        println!("}}");
+    }
+    eprintln!(
+        "to-bird: wrote {} ipv4 and {} ipv6 route(s) from {path}",
+        v4.len(),
+        v6.len()
+    );
+    ExitCode::SUCCESS
+}
+
+/// The dump's unique prefixes per family, capped per family the way
+/// `mrt_feed::load` caps a feed: the cap counts each family's kept
+/// prefixes independently, so a capped dual-stack dump still carries
+/// both stacks.
+fn feed_prefixes(records: &[MrtRecord], cap: usize) -> (Vec<String>, Vec<String>) {
+    let mut v4: std::collections::BTreeSet<String> = Default::default();
+    let mut v6: std::collections::BTreeSet<String> = Default::default();
+    for record in records {
+        if let MrtRecord::Rib(table) = record {
+            let bucket = if table.prefix.is_ipv4() {
+                &mut v4
+            } else {
+                &mut v6
+            };
+            if cap == 0 || bucket.len() < cap {
+                bucket.insert(table.prefix.to_string());
+            }
+        }
+    }
+    (v4.into_iter().collect(), v6.into_iter().collect())
+}
+
 #[cfg(test)]
 #[path = "parity_tests.rs"]
 mod tests;

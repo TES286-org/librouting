@@ -313,3 +313,107 @@ fn capture_json_roundtrip() {
     assert_eq!(hex_decode(&msgs[1].hex).unwrap(), vec![1, 2, 3]);
     let _ = std::fs::remove_file(&capture);
 }
+
+/// The reverse bench leg's prefix-set comparison: the source's
+/// locally-originated routes carry no AS path while the target's
+/// received view stamps one, so the fingerprint comparison reports
+/// every route mismatched — the prefix-set comparison stays clean on
+/// the same pair, and a genuinely missing prefix still reports.
+#[test]
+fn prefix_set_diff_ignores_fingerprints_and_catches_missing_prefixes() {
+    let v4 = Prefix::new_v4([203, 0, 113, 0], 24);
+    let v6 = Prefix::new_v6(
+        [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+        64,
+    );
+    // The source side: static-originated routes, no attributes.
+    let empty = RibEntry {
+        peer_index: 0,
+        originated_time: 0,
+        path_id: 0,
+        attributes: vec![],
+    };
+    // The target side: the same prefixes as received over eBGP — an
+    // AS_PATH and a NEXT_HOP the source never carried.
+    let received = RibEntry {
+        peer_index: 0,
+        originated_time: 0,
+        path_id: 0,
+        // AS_PATH [64520] + NEXT_HOP 192.0.2.9.
+        attributes: vec![0x40, 2, 6, 1, 1, 0, 0, 0xfc, 0xa4, 0x40, 3, 4, 192, 0, 2, 9],
+    };
+    let table = |prefix, e: RibEntry| {
+        MrtRecord::Rib(RibTable {
+            sequence: 0,
+            prefix,
+            add_path: false,
+            entries: vec![e],
+        })
+    };
+    let source = vec![table(v4, empty.clone()), table(v6, empty)];
+    let target = vec![table(v4, received.clone()), table(v6, received)];
+
+    // The fingerprint diff reports the received view's prefix only
+    // (the source's empty-attribute routes produce no fingerprint);
+    // the prefix-set diff on the same pair sees both sides.
+    assert_eq!(diff_rib_dumps(&source, &target).mismatched.len(), 0);
+    let report = diff_prefix_sets(&source, &target);
+    assert!(report.is_clean(), "{report:?}");
+    assert_eq!(report.identical, 2);
+
+    // A prefix the target never received reports as only-in-source.
+    let short_target = vec![target[0].clone()];
+    let report = diff_prefix_sets(&source, &short_target);
+    assert_eq!(report.only_in_a, vec![v6], "{report:?}");
+    assert!(!report.is_clean());
+}
+
+/// The to-bird converter's prefix collection: families split per
+/// family, the cap counts each family independently, and a dump with
+/// duplicate prefix records (a collector's multi-view dump) yields
+/// one route per prefix.
+#[test]
+fn to_bird_prefixes_split_by_family_and_cap_per_family() {
+    let entry = RibEntry {
+        peer_index: 0,
+        originated_time: 0,
+        path_id: 0,
+        attributes: vec![0x40, 1, 1, 0],
+    };
+    let table = |prefix| {
+        MrtRecord::Rib(RibTable {
+            sequence: 0,
+            prefix,
+            add_path: false,
+            entries: vec![entry.clone()],
+        })
+    };
+    let p = |octets: [u8; 4]| Prefix::new_v4(octets, 24);
+    let v6 = Prefix::new_v6(
+        [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        48,
+    );
+    // Two records for one prefix (two collector views) plus two more
+    // v4 prefixes and one v6.
+    let records = vec![
+        table(p([203, 0, 113, 0])),
+        table(p([203, 0, 113, 0])),
+        table(p([198, 51, 100, 0])),
+        table(p([192, 0, 2, 0])),
+        table(v6),
+    ];
+    let (v4, v6out) = feed_prefixes(&records, 0);
+    assert_eq!(
+        v4,
+        vec!["192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24"]
+    );
+    assert_eq!(v6out, vec!["2001:db8::/48"]);
+
+    // The cap counts per family and keeps the first prefixes the
+    // dump's record order reaches: 203.0.113.0 (and its duplicate
+    // view) then 198.51.100.0 fill the v4 cap; the lone v6 prefix is
+    // a different family's count.
+    let (v4, v6out) = feed_prefixes(&records, 2);
+    assert_eq!(v4, vec!["198.51.100.0/24", "203.0.113.0/24"]);
+    assert_eq!(v6out, vec!["2001:db8::/48"]);
+}

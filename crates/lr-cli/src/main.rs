@@ -273,17 +273,30 @@ fn routes(args: &[String]) -> ExitCode {
 
 /// `lr mrt <parse|rib> <file>` — MRT dump tooling on top of `lr-mrt`.
 fn mrt(args: &[String]) -> ExitCode {
-    if args.len() < 2 {
-        eprintln!("usage: lr mrt <parse|rib|diff|diff-frr> <files...>");
+    if args.is_empty() {
+        eprintln!("usage: lr mrt <parse|rib|diff|diff --prefixes|diff-frr|to-bird> <files...>");
         return ExitCode::from(2);
     }
     let sub = args[0].as_str();
     if sub == "diff" {
+        // `diff --prefixes A B` compares the prefix sets only — the
+        // mode the reverse bench leg uses, where the source's
+        // locally-originated routes carry no fingerprints.
+        if args.get(1).map(String::as_str) == Some("--prefixes") {
+            if args.len() < 4 {
+                eprintln!("usage: lr mrt diff --prefixes <a.mrt> <b.mrt>");
+                return ExitCode::from(2);
+            }
+            return parity::cmd_mrt_diff_prefixes(&args[2], &args[3]);
+        }
         if args.len() < 3 {
             eprintln!("usage: lr mrt diff <a.mrt> <b.mrt>");
             return ExitCode::from(2);
         }
         return parity::cmd_mrt_diff(&args[1], &args[2]);
+    }
+    if sub == "to-bird" {
+        return parity::cmd_mrt_to_bird(&args[1..]);
     }
     if sub == "diff-frr" {
         if args.len() < 3 {

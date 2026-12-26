@@ -98,6 +98,22 @@ MRT (RFC 6396) tooling on top of `lr-mrt`.
   compares AS path, next hop, MED and communities, each as a set. It
   prints `IDENTICAL (<n> prefixes)` and exits 0, or `DIFFER (<a> vs
   <b>):` with one line per difference and exits 1.
+- `mrt diff --prefixes <a> <b>` — set-diff the two dumps' prefixes,
+  ignoring the per-entry fingerprints. The reverse benchmark leg
+  compares a reference implementation's own table against what lr
+  received this way: a locally-originated route on the source side
+  carries no AS path while the receiving side stamps one, so the
+  content diff would report every route mismatched. The same output
+  and exit codes as `mrt diff`, with `mismatched` always empty.
+- `mrt to-bird <file.mrt> [--cap N]` — write a BIRD 2 static-route
+  fragment that originates the dump's prefixes, one `protocol
+  static` per address family (`feed_v4`/`feed_v6`) with one `route
+  <prefix> blackhole;` line per prefix. A reference implementation
+  cannot replay an MRT dump, so the reverse leg materializes the
+  table as configuration instead; embed the fragment in a config with
+  the router id and the BGP export protocol of your own. `--cap N`
+  keeps at most N prefixes per family (`0`, the default, keeps
+  every). The count summary goes to stderr.
 - `mrt diff-frr <frr.json> <reference.mrt>...` compares FRR's overall
   best IPv4 unicast path for each prefix with each MRT reference. Get
   the snapshot with `show bgp ipv4 unicast detail json`. The command

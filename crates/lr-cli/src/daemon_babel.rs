@@ -264,11 +264,12 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
         // daemon that keeps running without it silently voids the
         // benchmark the same way the BGP daemon's failed feed does.
         if let Some(mrt_path) = cfg.mrt_feed.as_deref() {
-            let outcome = crate::mrt_feed::load(mrt_path, cfg.mrt_feed_cap, 1).map(|feed| {
-                let rib = r.rib_handle();
-                let installed = crate::mrt_feed::install(&rib, &feed);
-                (feed.sets.len(), installed, feed.dump_paths)
-            });
+            let feed_rib = r.rib_handle();
+            let outcome =
+                crate::mrt_feed::load(mrt_path, cfg.mrt_feed_cap, 1, &feed_rib).map(|feed| {
+                    let installed = crate::mrt_feed::install(&feed_rib, &feed);
+                    (feed.sets.len(), installed, feed.dump_paths)
+                });
             match outcome {
                 Ok((prefixes, installed, dump_paths)) => {
                     log_info!(

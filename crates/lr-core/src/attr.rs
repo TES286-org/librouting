@@ -53,9 +53,20 @@ pub struct Attribute {
 /// A set is thread-safe (`Send + Sync`) because the wrapped map is;
 /// the count itself is the only interior state and `Arc` maintains
 /// it atomically.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Eq)]
 pub struct Attributes {
     inner: Arc<BTreeMap<u8, Attribute>>,
+}
+
+/// Two sets are equal when their contents are. When an interning table
+/// (see [`intern::AttrInternTable`]) has already merged both sides onto
+/// one shared bag, the comparison is one pointer check — the fast path
+/// a re-install's byte-identical check and a selection comparison both
+/// hit on every route a full table carries.
+impl PartialEq for Attributes {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.inner, &other.inner) || self.inner == other.inner
+    }
 }
 
 impl Attributes {
@@ -143,7 +154,35 @@ impl Attributes {
     pub fn len(&self) -> usize {
         self.inner.len()
     }
+
+    /// Report whether two sets share one bag. Interning merges equal
+    /// sets onto one shared instance (see [`intern::AttrInternTable`]);
+    /// this is the observation surface for that sharing — a test, an
+    /// example or an embedder can tell a deduplicated table from a
+    /// per-route bag without reaching into the type's storage.
+    pub fn shares_storage_with(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.inner, &other.inner)
+    }
+
+    /// The shared bag behind the set. Interning (see
+    /// [`intern::AttrInternTable`]) keys the table on the bag's content
+    /// and hands one reference to every equal set; these two accessors
+    /// are the plumbing between the set and the table. The intern
+    /// table is `std`-only, and so are they.
+    #[cfg(feature = "std")]
+    pub(crate) fn bag(&self) -> &Arc<std::collections::BTreeMap<u8, Attribute>> {
+        &self.inner
+    }
+
+    /// Wrap a shared bag — the intern table's return form.
+    #[cfg(feature = "std")]
+    pub(crate) fn from_bag(bag: Arc<std::collections::BTreeMap<u8, Attribute>>) -> Self {
+        Self { inner: bag }
+    }
 }
+
+#[cfg(feature = "std")]
+pub mod intern;
 
 #[cfg(test)]
 mod tests {

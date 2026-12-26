@@ -205,6 +205,10 @@ pub struct BenchReport {
     pub routes_per_sec: u64,
     pub loc_rib_prefixes: usize,
     pub loc_rib_paths: usize,
+    /// Distinct attribute sets the feed's bags merged onto — the RIB's
+    /// intern table's live count. The difference between this and
+    /// `loc_rib_paths` is the bag sharing the interning bought.
+    pub interned_attr_sets: usize,
     pub rss_peak_kb: Option<u64>,
     pub rss_final_kb: Option<u64>,
     pub soft_reload_ms: u64,
@@ -234,6 +238,7 @@ impl BenchReport {
              \"routes_per_sec\":{rps},\
              \"loc_rib_prefixes\":{prefixes},\
              \"loc_rib_paths\":{paths},\
+             \"interned_attr_sets\":{interned},\
              \"rss_peak_kb\":{rss_peak},\
              \"rss_final_kb\":{rss_final},\
              \"soft_reload_ms\":{sr_ms},\
@@ -255,6 +260,7 @@ impl BenchReport {
             rps = self.routes_per_sec,
             prefixes = self.loc_rib_prefixes,
             paths = self.loc_rib_paths,
+            interned = self.interned_attr_sets,
             rss_peak = opt_json(self.rss_peak_kb),
             rss_final = opt_json(self.rss_final_kb),
             sr_ms = self.soft_reload_ms,
@@ -304,6 +310,11 @@ impl std::fmt::Display for BenchReport {
         )?;
         writeln!(
             f,
+            "  interned:     {} distinct attribute sets",
+            self.interned_attr_sets
+        )?;
+        writeln!(
+            f,
             "  rss ({}):    peak {} KB, final {} KB",
             self.rss_platform,
             opt_str(self.rss_peak_kb),
@@ -343,16 +354,19 @@ pub(crate) fn run_replay(cfg: &ReplayConfig) -> Result<BenchReport, String> {
     // `mrt_feed::load` owns the whole read side: parse the dump, build
     // one `Route` per entry, group by prefix, and run the BGP decision
     // process. That is the work a daemon does at startup when it seeds
-    // its Loc-RIB from a dump.
+    // its Loc-RIB from a dump. The rib exists first so the loader's
+    // bags merge onto its intern table — the kept sets hold one bag
+    // per distinct attribute set, the number the report's
+    // `interned_attr_sets` line names.
+    let rib = LocRib::new();
     let parse_start = Instant::now();
-    let feed = crate::mrt_feed::load(&cfg.mrt, cfg.cap, 0)?;
+    let feed = crate::mrt_feed::load(&cfg.mrt, cfg.cap, 0, &rib)?;
     let parse_ms = parse_start.elapsed().as_millis() as u64;
 
-    // ---- install into a fresh Loc-RIB ----
+    // ---- install into the Loc-RIB ----
     // `install_set` takes the ranked set, best first. Installing each
     // candidate through `LocRib::install` would replace the previous
     // one (all non-Add-Path entries share `path_id = 0`).
-    let rib = LocRib::new();
     let (rss_hwm_before, _) = read_vm_status().unwrap_or((0, 0));
     let install_start = Instant::now();
     let installed = crate::mrt_feed::install(&rib, &feed);
@@ -370,6 +384,7 @@ pub(crate) fn run_replay(cfg: &ReplayConfig) -> Result<BenchReport, String> {
     let routes_in = feed.dump_paths;
     let loc_rib_prefixes = rib.len();
     let loc_rib_paths = rib.paths_len();
+    let interned_attr_sets = rib.interned_attr_sets();
     let routes_per_sec = (installed as u64 * 1000)
         .checked_div(install_ms)
         .unwrap_or_else(|| {
@@ -441,6 +456,7 @@ pub(crate) fn run_replay(cfg: &ReplayConfig) -> Result<BenchReport, String> {
         routes_per_sec,
         loc_rib_prefixes,
         loc_rib_paths,
+        interned_attr_sets,
         rss_peak_kb,
         rss_final_kb: if rss_after == 0 {
             None
@@ -734,6 +750,10 @@ mod tests {
         assert_eq!(report.correctness.mismatched, 0);
         assert_eq!(report.correctness.missing, 0);
         assert_eq!(report.correctness.extra, 0);
+        // The three entries carry the same (empty) attribute set, so
+        // the loader's interning merged their bags onto one canonical
+        // instance — three paths, one distinct set.
+        assert_eq!(report.interned_attr_sets, 1);
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -785,6 +805,7 @@ mod tests {
             "routes_per_sec",
             "loc_rib_prefixes",
             "loc_rib_paths",
+            "interned_attr_sets",
             "rss_peak_kb",
             "rss_final_kb",
             "soft_reload_ms",

@@ -1104,11 +1104,12 @@ pub(crate) fn run_bgp_daemon(
         // silently voids the comparison the same way a failed API
         // or metrics bind does (both return their own exit code 1).
         if let Some(mrt_path) = cfg.mrt_feed.as_deref() {
-            let outcome = crate::mrt_feed::load(mrt_path, cfg.mrt_feed_cap, 1).map(|feed| {
-                let rib = r.rib_handle();
-                let installed = crate::mrt_feed::install(&rib, &feed);
-                (feed.sets.len(), installed, feed.dump_paths)
-            });
+            let feed_rib = r.rib_handle();
+            let outcome =
+                crate::mrt_feed::load(mrt_path, cfg.mrt_feed_cap, 1, &feed_rib).map(|feed| {
+                    let installed = crate::mrt_feed::install(&feed_rib, &feed);
+                    (feed.sets.len(), installed, feed.dump_paths)
+                });
             match outcome {
                 Ok((prefixes, installed, dump_paths)) => {
                     log_info!(

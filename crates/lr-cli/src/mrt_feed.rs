@@ -65,7 +65,12 @@ pub(crate) struct Feed {
 /// whole dump's candidates held beside a second, ranked copy of
 /// everything until the end; a fed daemon's load-time peak is the
 /// kept sets plus one prefix, not the whole dump.
-pub(crate) fn load(path: &str, cap: usize, max_paths: usize) -> Result<Feed, String> {
+///
+/// Every kept route's bag merges onto `rib`'s intern table — the
+/// receive funnel the feed is: distinct attribute sets on a real
+/// table number far below its routes, so the kept sets share one bag
+/// per distinct set instead of one per path.
+pub(crate) fn load(path: &str, cap: usize, max_paths: usize, rib: &LocRib) -> Result<Feed, String> {
     let mut have_peer_table = false;
     let mut sets: Vec<(RouteKey, Vec<Route>)> = Vec::new();
     let mut pending: Option<(RouteKey, Vec<Route>)> = None;
@@ -97,7 +102,7 @@ pub(crate) fn load(path: &str, cap: usize, max_paths: usize) -> Result<Feed, Str
                 // proof nothing more can be kept.
                 if pending.as_ref().is_none_or(|(k, _)| *k != key) {
                     if let Some((done, candidates)) = pending.take() {
-                        finalize(&mut sets, done, candidates, max_paths, &cfg);
+                        finalize(&mut sets, rib, done, candidates, max_paths, &cfg);
                     }
                     let kept_for_family = if family == NlriFamily::IPV4_UNICAST {
                         &mut kept_v4
@@ -127,7 +132,7 @@ pub(crate) fn load(path: &str, cap: usize, max_paths: usize) -> Result<Feed, Str
         }
     })?;
     if let Some((done, candidates)) = pending.take() {
-        finalize(&mut sets, done, candidates, max_paths, &cfg);
+        finalize(&mut sets, rib, done, candidates, max_paths, &cfg);
     }
     if !have_peer_table {
         return Err(format!(
@@ -139,12 +144,14 @@ pub(crate) fn load(path: &str, cap: usize, max_paths: usize) -> Result<Feed, Str
 }
 
 /// Rank one prefix's candidate set best-first, truncate it to
-/// `max_paths` (`0` = keep every candidate) and append it to the
-/// kept sets. The candidates release here — the kept ranked entries
-/// share the attribute bags of the paths they kept, so everything the
+/// `max_paths` (`0` = keep every candidate), merge every kept bag onto
+/// the RIB's canonical instances and append the set to the kept sets.
+/// The candidates release here — the kept ranked entries share the
+/// attribute bags of the paths they kept, so everything the
 /// truncation dropped frees immediately.
 fn finalize(
     sets: &mut Vec<(RouteKey, Vec<Route>)>,
+    rib: &LocRib,
     key: RouteKey,
     candidates: Vec<Route>,
     max_paths: usize,
@@ -156,6 +163,9 @@ fn finalize(
         .collect();
     if max_paths != 0 {
         ranked.truncate(max_paths);
+    }
+    for route in &mut ranked {
+        route.attributes = rib.intern_attributes(&route.attributes);
     }
     sets.push((key, ranked));
 }
@@ -338,7 +348,8 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("feed.mrt");
         std::fs::write(&path, dump_bytes()).unwrap();
-        let feed = load(path.to_str().unwrap(), 0, 0).expect("load complete dump");
+        let rib = LocRib::new();
+        let feed = load(path.to_str().unwrap(), 0, 0, &rib).expect("load complete dump");
         assert_eq!(feed.dump_paths, 6);
         assert_eq!(feed.sets.len(), 2);
         assert_eq!(feed.sets.iter().map(|(_, set)| set.len()).sum::<usize>(), 6);
@@ -359,7 +370,8 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("feed.mrt");
         std::fs::write(&path, dump_bytes()).unwrap();
-        let feed = load(path.to_str().unwrap(), 1, 0).expect("load capped prefix");
+        let rib = LocRib::new();
+        let feed = load(path.to_str().unwrap(), 1, 0, &rib).expect("load capped prefix");
         assert_eq!(
             feed.dump_paths, 3,
             "the capped-out prefix's entries are not read"
@@ -424,7 +436,8 @@ mod tests {
         }
         std::fs::write(&path, dump.encode(1_700_000_000).unwrap()).unwrap();
 
-        let feed = load(path.to_str().unwrap(), 1, 0).expect("load family-capped dump");
+        let rib = LocRib::new();
+        let feed = load(path.to_str().unwrap(), 1, 0, &rib).expect("load family-capped dump");
         let families: Vec<bool> = feed
             .sets
             .iter()
@@ -441,7 +454,8 @@ mod tests {
         // A cap past a family's own size keeps that family whole: the
         // five-prefix dump under a two-per-family cap keeps both v4
         // prefixes and both v6 ones.
-        let feed = load(path.to_str().unwrap(), 2, 0).expect("load family-capped dump");
+        let rib = LocRib::new();
+        let feed = load(path.to_str().unwrap(), 2, 0, &rib).expect("load family-capped dump");
         assert_eq!(feed.sets.len(), 4);
         assert_eq!(
             feed.sets
@@ -468,7 +482,8 @@ mod tests {
         bytes.truncate(bytes.len() - 1);
         std::fs::write(&path, bytes).unwrap();
 
-        let result = load(path.to_str().unwrap(), 0, 0);
+        let rib = LocRib::new();
+        let result = load(path.to_str().unwrap(), 0, 0, &rib);
         std::fs::remove_file(&path).unwrap();
 
         let Err(error) = result else {
