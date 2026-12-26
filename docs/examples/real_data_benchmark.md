@@ -30,24 +30,27 @@ difference fails the run. The harness saves download errors in
 | --- | --- |
 | `LR_BENCH_MRT` | Use a local uncompressed MRT dump |
 | `LR_BENCH_MRT_URL` | Override the RIPE RIS RRC26 gzip download URL |
-| `LR_BENCH_CAP` | Limit the prefixes read. Use `0` for no cap |
+| `LR_BENCH_CAP` | Prefix limit per address family. Use `0` for no cap — the nightly job replays the whole dual-stack table |
 | `LR_BENCH_OUT` | Parent for run directories. Defaults to `/tmp/lr_bench` |
 | `LR_BENCH_BIN_DIR` | Directory containing `lr`, `lr-daemon`, and `lrctl` |
 | `LR_BENCH_PORT` | Source BGP port. Set a free port for parallel runs |
 | `LR_BENCH_BIRD_PORT` | BIRD's local BGP port |
 | `LR_BENCH_DEADLINE` | Per-phase deadline in seconds for sampling, soft reload, and FRR snapshot capture |
+| `LR_BENCH_READY` | Seconds the source daemon may take to come up. The MRT feed loads before the runtime API binds, so an uncapped full-table dump needs minutes |
 | `LR_BENCH_NO_BIRD` | Skip BIRD when nonempty |
 | `LR_BENCH_NO_FRR` | Skip FRR when nonempty |
 | `BIRD`, `BIRDC`, `FRR_BGPD` | Override the reference binary paths |
 
 If a reference daemon is absent, the harness runs the available
-targets. The pull-request and nightly jobs install both reference daemons
-and run [the smoke test](../../tests/bench/smoke.sh) with a local MRT
-fixture. The nightly job also runs the public replay and a synthetic
-Criterion benchmark, which can still run if the public replay fails.
-The smoke test checks the memory report and rejects a failed download,
-a reload acknowledgment without a BGP request, a changed FRR path,
-and an enabled FRR process that exits early.
+targets. The pull-request and nightly jobs install both reference
+daemons and run [the smoke test](../../tests/bench/smoke.sh) with a
+local MRT fixture. The nightly job runs the public replay with no
+cap — the whole dual-stack table — the Criterion replay bench against
+the same resolved dump, and the multi-collector scenario below.
+The smoke test checks the memory report and rejects a failed
+download, a reload acknowledgment without a BGP request, a changed
+FRR path, an enabled FRR process that exits early, and a
+multi-collector run that loses a feed.
 
 ## Read the comparison
 
@@ -141,7 +144,8 @@ The source advertises the best path over BGP.
 
 `lr bench replay` runs the same loader against an in-process Loc-RIB.
 If the loader reads to the end of the file, a partial record fails the
-load. A prefix cap can stop the scan before the end of the file.
+load. A prefix cap stops keeping prefixes once every family present
+has reached it, so a capped dual-stack dump still fills both stacks.
 The harness stores its JSON result as `storage.json` using the feed's
 prefix limit. Its correctness counters compare the paths in the table
 with the ranked sets. The live comparisons check path attributes
@@ -153,4 +157,40 @@ cargo bench -p lr-mrt --bench mrt_replay
 ```
 
 The Criterion benchmark accepts an uncompressed dump through
-`LR_BENCH_MRT` and uses a generated fixture when the variable is unset.
+`LR_BENCH_MRT` and uses a generated fixture when the variable is
+unset. It measures the library-level storage hot path — parse plus
+Loc-RIB install, with no reactor, locks, or API socket — so its
+numbers are not comparable with the daemon-pipeline measurements
+above; the nightly job points it at the dump the replay resolved to
+keep the two on one table.
+
+## Replay several collectors into one target
+
+The single-feed comparison above gives every target one peer's view
+of the table.
+[`tests/bench/multi_feed.sh`](../../tests/bench/multi_feed.sh) builds
+the multi-peer shape a transit router sees: one source daemon per
+collector dump, each speaking from its own ASN, all advertising into
+a single target daemon that runs best-path selection across the
+feeds.
+
+```sh
+LR_MULTI_FEED_URLS="<bview url> <bview url> <bview url>" \
+    bash tests/bench/multi_feed.sh
+```
+
+The default collectors are RIPE RIS Stockholm, New York and
+Singapore; `LR_MULTI_FEED_MRTS` feeds local dumps instead. Each
+source keeps `LR_MULTI_FEED_CAP` prefixes per family (400 000 by
+default — a whole public IPv6 table is around 270 000 prefixes, so
+the cap bounds the IPv4 half and the IPv6 half rides whole). The
+target imports every feed and exports nothing: a transit router
+does not re-advertise learned prefixes back toward the sessions it
+learned them from, and with several sources an accept-all export
+would build a reflection loop that silently rewrites the sources'
+own tables. The run settles when every session is Established and
+both the per-session Adj-RIB-In counts and the Loc-RIB total stop
+moving, then writes `report.json` with the per-feed counts, the
+target's combined Adj-RIB-In and Loc-RIB path totals, convergence
+time and per-daemon memory, and fails if a feed lands short of what
+its source advertised.
