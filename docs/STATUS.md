@@ -136,7 +136,9 @@ files of the `lr-cli` binary crate, which is not a library.
 | Source records carry freshness: a record past the GC window stops gating, is replaced by the claim that broke through it, and is collected when no live route references it (babeld `SOURCE_GC_TIME`, BIRD `BABEL_GARBAGE_INTERVAL`) | yes | `lr-babel::route_cache::BabelRouteCache` |
 | A Hello with interval 0 keeps the previously learned cadence; a neighbour that never announced one fails dead on the first expiry sweep (RFC 8966 §4.6.2) | yes | `lr-babel::neighbor::BabelNeighbor::hello`, `lr-babel::neighbor::BabelNeighbor::expire_hellos` |
 | The neighbour table flushes a peer whose Hello history is fully clear; its routes age out on their own hold time and the peer is re-created by its next frame (BIRD `babel_flush_neighbor`) | yes | `lr-router::instance::babel::BabelRuntime::gc` |
-| Source-specific Route and Seqno Requests (RFC 9079 §4/§5): the Source Prefix sub-TLV is parsed, and a wildcard/unknown-AE/degenerate-router-id request is rejected | yes | `lr-babel::message::{RouteRequest, SeqnoRequest}` |
+| Source-specific Route and Seqno Requests (RFC 9079 §4/§5): the Source Prefix sub-TLV is parsed, and a wildcard/unknown-AE/AE-3/degenerate-router-id request is rejected | yes | `lr-babel::message::{RouteRequest, SeqnoRequest}` |
+| Every Plen the decoder reads is bounded by the AE's address family — an Update's, a Route/Seqno Request's, the Source Prefix sub-TLV's (RFC 8966 §4.1.4) | yes | `lr-babel::message` |
+| An Update of an AE the receiver does not apply (AE 3, link-local IPv6; an unknown AE) is skipped whole — no parser state derives from it, so its Prefix flag cannot seed another encoding's compression slot (RFC 8966 §4.5.2); an AE 3 Update with Omitted non-zero does not decode (§4.6.9 MUST) | yes | `lr-babel::message::PrefixCache::decode_update`, `lr-babel::message::DecodedUpdate::Skip` |
 
 ## LDP — `lr-ldp`
 

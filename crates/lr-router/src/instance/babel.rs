@@ -36,9 +36,11 @@ pub(super) struct ForeignSeqnoRequest {
 
 /// Resolve a request TLV's address fields onto the route cache's
 /// destination shape: AE 1/4 are IPv4 (RFC 9229 §2.4 carries v4 over
-/// v6), AE 2/3 are IPv6 with the fe80::/64 prefix implied, and the RFC
-/// 9079 Source Prefix sub-TLV names the source. `None` on an AE or
-/// prefix shape this router cannot resolve — the request is ignored.
+/// v6), AE 2 is IPv6, and the RFC 9079 Source Prefix sub-TLV names the
+/// source. The decoder already bounded every Plen by its family and
+/// refused AE 3, so the octet caps here are a defensive backstop, not
+/// the gate. `None` on an AE or prefix shape this router cannot
+/// resolve — the request is ignored.
 pub(super) fn resolve_request_dest(
     ae: u8,
     prefix_len: u8,
@@ -48,15 +50,15 @@ pub(super) fn resolve_request_dest(
 ) -> Option<RouteDest> {
     let dest = match ae {
         1 | 4 => {
-            if prefix.len() > 4 {
+            if prefix_len > 32 || prefix.len() > 4 {
                 return None;
             }
             let mut a = [0u8; 4];
             a[..prefix.len()].copy_from_slice(prefix);
             Prefix::new_v4(a, prefix_len)
         }
-        2 | 3 => {
-            if prefix.len() > 16 {
+        2 => {
+            if prefix_len > 128 || prefix.len() > 16 {
                 return None;
             }
             let mut a = [0u8; 16];
@@ -68,14 +70,15 @@ pub(super) fn resolve_request_dest(
     .normalized();
     let src = if src_prefix_len > 0 {
         // The source prefix follows the destination's family (RFC 9079
-        // §2; the decoder already rejected a family mismatch).
+        // §2; the decoder already rejected a family mismatch and a
+        // Source Plen beyond the family width).
         match dest.addr {
-            IpAddr::V4(_) if src_prefix.len() <= 4 => {
+            IpAddr::V4(_) if src_prefix_len <= 32 && src_prefix.len() <= 4 => {
                 let mut s = [0u8; 4];
                 s[..src_prefix.len()].copy_from_slice(src_prefix);
                 Some(Prefix::new_v4(s, src_prefix_len).normalized())
             }
-            IpAddr::V6(_) if src_prefix.len() <= 16 => {
+            IpAddr::V6(_) if src_prefix_len <= 128 && src_prefix.len() <= 16 => {
                 let mut s = [0u8; 16];
                 s[..src_prefix.len()].copy_from_slice(src_prefix);
                 Some(Prefix::new_v6(s, src_prefix_len).normalized())
@@ -550,6 +553,12 @@ impl BabelRuntime {
                             }
                         }
                         DecodedUpdate::Corrupt => {}
+                        DecodedUpdate::Skip => {
+                            // AE 3 (link-local IPv6) or an unknown AE:
+                            // a destination this receiver does not
+                            // apply, and one no parser state may be
+                            // derived from — see the variant's doc.
+                        }
                     }
                 }
                 TlvType::RouteRequest => {
@@ -681,13 +690,15 @@ impl BabelRuntime {
             return;
         }
         // AE 0 = wildcard retraction; AE 1 = IPv4; AE 2 = IPv6;
-        // AE 4 = IPv4-via-IPv6 (RFC 9229 §2.4). The Update has been
-        // through `PrefixCache::expand`, so `prefix.len() ==
-        // ceil(plen/8)` always holds: an empty prefix means Plen=0 —
-        // the default route, whose in-band octets are "(Plen/8 -
-        // Omitted) rounded upwards" = 0 with "the remaining octets
-        // set to 0" (RFC 8966 §4.6.9) — not a malformed Update. The
-        // length caps stay as a defensive bound on the family width.
+        // AE 4 = IPv4-via-IPv6 (RFC 9229 §2.4). AE 3 and unknown AEs
+        // never reach here — `PrefixCache::decode_update` answers
+        // `DecodedUpdate::Skip` for them. The Update has been through
+        // `PrefixCache::expand`, so `prefix.len() == ceil(plen/8)`
+        // always holds: an empty prefix means Plen=0 — the default
+        // route, whose in-band octets are "(Plen/8 - Omitted) rounded
+        // upwards" = 0 with "the remaining octets set to 0" (RFC 8966
+        // §4.6.9) — not a malformed Update. The length caps stay as a
+        // defensive bound on the family width.
         let prefix = match u.ae {
             1 | 4 => {
                 if u.prefix.len() > 4 {

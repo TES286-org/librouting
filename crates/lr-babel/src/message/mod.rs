@@ -631,6 +631,19 @@ struct UpdateHead {
     tail: (usize, usize),
 }
 
+/// The prefix-length ceiling of one address encoding (RFC 8966
+/// §4.1.4): AE 1 (IPv4) and AE 4 (IPv4-via-IPv6, RFC 9229 §2.4)
+/// carry an IPv4 prefix; every other encoding tops out at 128 bits.
+/// babeld's `network_prefix` enforces the same ceiling (`pb > 4` for
+/// the IPv4 AEs, `pb > 16` otherwise) and BIRD answers PARSE_ERROR
+/// (`IP4_MAX_PREFIX_LENGTH` / `IP6_MAX_PREFIX_LENGTH`).
+fn family_plen_max(ae: u8) -> u8 {
+    match ae {
+        1 | 4 => 32,
+        _ => 128,
+    }
+}
+
 /// Parse the fixed head and the prefix of one Update TLV body.
 fn parse_update_head(v: &[u8]) -> Option<UpdateHead> {
     // Fixed header is 10 bytes: AE Flags Plen Omitted Interval Seqno
@@ -645,7 +658,17 @@ fn parse_update_head(v: &[u8]) -> Option<UpdateHead> {
     let interval_cs = u16::from_be_bytes([v[4], v[5]]);
     let seqno = u16::from_be_bytes([v[6], v[7]]);
     let metric = u16::from_be_bytes([v[8], v[9]]);
-    if prefix_len > 128 {
+    // The AE names the family, and Plen is bounded by that family. A
+    // wider Plen must not decode: it would surface through the
+    // embedder API as an IPv4 `Prefix` whose length exceeds the
+    // family.
+    if prefix_len > family_plen_max(ae) {
+        return None;
+    }
+    // RFC 8966 §4.6.9: "If AE is 3 (link-local IPv6), the Omitted
+    // field MUST be 0" — §4.1.4 allows no compression for AE 3. The
+    // omitted-octet machinery belongs to the IPv4/IPv6 AEs alone.
+    if ae == 3 && omitted != 0 {
         return None;
     }
     // RFC 8966 §4.6.9: "If AE is 0, the Update TLV carries a wildcard
@@ -774,6 +797,17 @@ pub enum DecodedUpdate {
     /// inconsistent with the saved state); ignored with no
     /// parser-state change.
     Corrupt,
+    /// The TLV names a destination this receiver does not apply: AE 3
+    /// (link-local IPv6) or an unknown AE. Skipped whole — not
+    /// applied, and no parser state advances from it. Both references
+    /// agree on the posture: BIRD answers PARSE_IGNORE for AE 3 (its
+    /// `/* ??? */` case) and every unknown AE, and babeld's `known_ae`
+    /// gate ignores unknown AEs while its default-prefix switch has no
+    /// AE 3 case — so a Prefix-flagged Update of a skipped AE never
+    /// seeds the compression state of another address encoding (RFC
+    /// 8966 §4.5.2 keys the omitted octets on "the same address
+    /// encoding").
+    Skip,
 }
 
 /// Per-packet prefix-compression state (RFC 8966 §4.5.2): the last
@@ -805,6 +839,23 @@ impl PrefixCache {
         let Some(h) = parse_update_head(v) else {
             return DecodedUpdate::Corrupt;
         };
+        // A destination this receiver does not apply — AE 3
+        // (link-local IPv6) or an unknown AE — is skipped before any
+        // state advances. The references agree on the compression
+        // state at least: BIRD answers PARSE_IGNORE for both shapes,
+        // babeld's `known_ae` gate ignores unknown AEs, and its
+        // default-prefix switch has no AE 3 case, so neither lets a
+        // skipped AE seed another encoding's omitted octets (the
+        // §4.5.2 state-advance rule belongs to the mandatory-sub-TLV
+        // ignore, not to an unsupported family). On the one point the
+        // references differ — babeld still reads an AE 3 R-flag
+        // router-id — the BIRD posture wins: babeld never originates
+        // AE 3 destinations, and the RFC's own field-size formula
+        // (§4.6.9, "Plen/8 - Omitted" with Omitted 0) contradicts
+        // babeld's implied-fe80::/64 wire reading.
+        if h.ae == 3 || h.ae > 4 {
+            return DecodedUpdate::Skip;
+        }
         let Some(full_octets) = self.expand_octets(h.ae, h.omitted, h.prefix_len, &h.prefix) else {
             return DecodedUpdate::Corrupt;
         };
@@ -879,17 +930,27 @@ impl PrefixCache {
         Some(full_octets)
     }
 
-    /// The saved prefix octets of the cache matching `ae`.
+    /// The saved prefix octets of the cache matching `ae`. Only the
+    /// compressible AEs have a slot: RFC 8966 §4.1.4 allows no
+    /// compression for AE 3, an unknown AE names no family, and
+    /// §4.5.2 keys the omitted octets on "the same address
+    /// encoding" — so neither may read or write another family's
+    /// slot.
     fn saved(&self, ae: u8) -> Option<&[u8]> {
         match ae {
             1 => self.v4.as_ref().map(|a| &a[..]),
+            2 => self.v6.as_ref().map(|a| &a[..]),
             4 => self.v4_via_v6.as_ref().map(|a| &a[..]),
-            _ => self.v6.as_ref().map(|a| &a[..]),
+            _ => None,
         }
     }
 
     /// Save `octets` as the new default prefix of the cache for `ae`
-    /// (the Prefix flag, §4.5.2).
+    /// (the Prefix flag, §4.5.2). Only the compressible AEs have a
+    /// slot ([`saved`]); babeld's default-prefix switch skips every
+    /// other AE the same way, so an AE 3 or unknown-AE Update cannot
+    /// seed the state a later compressed Update of another encoding
+    /// reads.
     fn save(&mut self, ae: u8, octets: &[u8]) {
         match ae {
             1 => {
@@ -904,12 +965,13 @@ impl PrefixCache {
                 a[..n].copy_from_slice(&octets[..n]);
                 self.v4_via_v6 = Some(a);
             }
-            _ => {
+            2 => {
                 let mut a = [0u8; 16];
                 let n = octets.len().min(16);
                 a[..n].copy_from_slice(&octets[..n]);
                 self.v6 = Some(a);
             }
+            _ => {}
         }
     }
 }
@@ -942,8 +1004,22 @@ impl RouteRequest {
         if ae > 4 {
             return None;
         }
+        // AE 3 (link-local IPv6) names no routable destination, and
+        // its prefix wire form is ambiguous — the RFC's §4.6.10
+        // "Plen/8 rounded upwards" conflicts with babeld's
+        // implied-fe80::/64 reading, and babeld never originates the
+        // shape. BIRD answers PARSE_ERROR for an AE 3 request.
+        if ae == 3 {
+            return None;
+        }
         if ae == 0 && prefix_len != 0 {
             return None; // wildcard request with non-zero Plen MUST be ignored
+        }
+        // The family bounds the Plen (RFC 8966 §4.1.4): AE 1 and AE 4
+        // carry an IPv4 prefix, AE 2 tops out at 128. A wider Plen
+        // would surface as a family-oversized `Prefix`.
+        if prefix_len > family_plen_max(ae) {
+            return None;
         }
         let n = (prefix_len as usize).div_ceil(8);
         if 2 + n > v.len() {
@@ -962,6 +1038,14 @@ impl RouteRequest {
             Some((plen, octets)) => (plen, octets),
             None => (0, Vec::new()),
         };
+        // RFC 9079's Source Plen is bounded by the request's address
+        // family the same way the destination Plen is — babeld runs
+        // the sub-TLV prefix through `network_prefix` with the
+        // enclosing AE, so a v4 request cannot name a source prefix
+        // wider than 32 bits.
+        if src_prefix_len > family_plen_max(ae) {
+            return None;
+        }
         Some(Self {
             ae,
             prefix_len,
@@ -1017,10 +1101,23 @@ impl SeqnoRequest {
         if ae == 0 || ae > 4 {
             return None;
         }
+        // AE 3 (link-local IPv6) names no routable destination and its
+        // prefix wire form is ambiguous (the §4.6.11 "Plen/8 rounded
+        // upwards" formula vs babeld's implied-fe80::/64 reading, a
+        // shape babeld never originates). BIRD answers PARSE_ERROR
+        // for an AE 3 seqno request.
+        if ae == 3 {
+            return None;
+        }
         // RFC 8966 §4.6.11: the Router-Id "MUST NOT consist of all
         // zeroes or all ones" — a request naming either names no
         // real source.
         if rid == [0u8; 8] || rid == [0xffu8; 8] {
+            return None;
+        }
+        // The family bounds the Plen (RFC 8966 §4.1.4): AE 1 and AE 4
+        // carry an IPv4 prefix, AE 2 tops out at 128.
+        if prefix_len > family_plen_max(ae) {
             return None;
         }
         let n = (prefix_len as usize).div_ceil(8);
@@ -1034,6 +1131,13 @@ impl SeqnoRequest {
             Some((plen, octets)) => (plen, octets),
             None => (0, Vec::new()),
         };
+        // RFC 9079's Source Plen is bounded by the request's address
+        // family, the same rule the Route Request applies — babeld
+        // parses the sub-TLV prefix through `network_prefix` with the
+        // enclosing AE.
+        if src_prefix_len > family_plen_max(ae) {
+            return None;
+        }
         Some(Self {
             ae,
             prefix_len,

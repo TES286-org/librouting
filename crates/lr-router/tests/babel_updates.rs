@@ -1864,3 +1864,125 @@ fn an_old_selected_route_forces_the_seqno_request() {
     assert_eq!(requests[0].0, peer_b);
     assert_eq!(requests[0].1.seqno, 6);
 }
+
+/// RFC 8966 §4.5.2: the omitted octets of a compressed Update come
+/// from "a previous Update TLV ... with the same address encoding" —
+/// an AE the receiver skips (AE 3, link-local IPv6, or an unknown AE)
+/// cannot seed the v6 default prefix, whatever flags it carries.
+/// babeld's default-prefix switch has no AE 3 case and its `known_ae`
+/// gate ignores unknown AEs; BIRD answers PARSE_IGNORE for both. A
+/// peer that sends [AE 3 or unknown AE, Prefix flag, prefix X] and
+/// then [AE 2, Omitted > 0] must fail to install a route: without the
+/// gate the compressed Update expands against X and the router learns
+/// a prefix the peer never announced.
+#[test]
+fn skipped_ae_update_cannot_seed_v6_compression_on_the_wire() {
+    for ae in [3u8, 5u8] {
+        let (mut r, h) = babel_session();
+        // The seed: an Update of a skipped AE carrying the Prefix
+        // flag, naming fd10:127:286:6::/64-shaped octets.
+        let seed = update_tlv(
+            ae,
+            64,
+            Update::FLAG_PREFIX,
+            0,
+            &[0xfd, 0x10, 0x01, 0x27, 0x02, 0x86, 0x00, 0x06],
+            3,
+            100,
+        );
+        // The compressed follow-up: an AE 2 Update for a /64 that
+        // omits the first two octets — legal only against a v6
+        // default prefix the same packet saved (§4.5.2).
+        let compressed = update_tlv(2, 64, 0, 2, &[0x00, 0x02, 0x86, 0x01, 0x1e, 0x00], 3, 100);
+        let bytes = frame(vec![
+            router_id_tlv(PEER_ID),
+            Tlv::new(
+                TlvType::NextHop,
+                NextHop {
+                    ae: 2,
+                    address: IpAddr::V6([0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2]),
+                }
+                .encode(),
+            ),
+            seed,
+            compressed,
+        ]);
+        r.feed_input(h, &bytes).unwrap();
+        assert!(
+            !snapshot_has(r.as_ref(), fd00_6(), Protocol::Babel),
+            "an AE {ae} Prefix-flag Update must not seed the v6 compression state"
+        );
+        // The prefix the polluted expansion would produce: the seed's
+        // first two octets (fd10) ahead of the compressed Update's
+        // in-band octets — a prefix the peer never announced.
+        let polluted = Prefix::new_v6(
+            [
+                0xfd, 0x10, 0x00, 0x02, 0x86, 0x01, 0x1e, 0x00, 0, 0, 0, 0, 0, 0, 0, 0,
+            ],
+            64,
+        );
+        assert!(
+            !snapshot_has(r.as_ref(), polluted, Protocol::Babel),
+            "the compressed AE 2 Update must not expand against a skipped AE's octets"
+        );
+        // Control: the same compressed Update after a genuine AE 2
+        // Prefix-flag Update of the same leading octets applies — the
+        // pair installs fd00:286:11e:6::/64, proving the compressed
+        // shape itself is well-formed and the gate is what stopped it.
+        let (mut r2, h2) = babel_session();
+        let v6_seed = update_tlv(
+            2,
+            64,
+            Update::FLAG_PREFIX,
+            0,
+            &[0xfd, 0x00, 0x02, 0x86, 0x01, 0x1e, 0x00, 0x06],
+            3,
+            100,
+        );
+        let bytes2 = frame(vec![
+            router_id_tlv(PEER_ID),
+            Tlv::new(
+                TlvType::NextHop,
+                NextHop {
+                    ae: 2,
+                    address: IpAddr::V6([0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2]),
+                }
+                .encode(),
+            ),
+            v6_seed,
+            update_tlv(2, 64, 0, 2, &[0x00, 0x02, 0x86, 0x01, 0x1e, 0x00], 4, 100),
+        ]);
+        r2.feed_input(h2, &bytes2).unwrap();
+        assert!(
+            snapshot_has(r2.as_ref(), fd00_6(), Protocol::Babel),
+            "the control: a genuine AE 2 seed lets the same compressed Update apply"
+        );
+    }
+}
+
+/// RFC 8966 §4.1.4 with §4.6.10/§4.6.11: the AE names the address
+/// family, so an AE 1 request cannot name a prefix wider than the
+/// family — the decoder refuses the TLV, the router never resolves
+/// it, and no route-request answer or seqno-request forward fires for
+/// a family-oversized shape.
+#[test]
+fn request_plen_beyond_the_family_never_resolves() {
+    let (mut r, h) = babel_session();
+    // Five prefix octets, so the framing check cannot reject the TLV
+    // first — the family bound is what has to fire.
+    let over = [1u8, 33, 203, 0, 113, 7, 7];
+    assert!(RouteRequest::decode(&over).is_none());
+    let mut seqno = vec![1u8, 33, 0, 42, 3, 0];
+    seqno.extend_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+    seqno.extend_from_slice(&[203, 0, 113, 7, 7]);
+    assert!(SeqnoRequest::decode(&seqno).is_none());
+    // The wire shape a hostile peer would send: feeding it must leave
+    // no state — no route-request answer and no seqno forward.
+    let bytes = frame(vec![
+        Tlv::new(TlvType::RouteRequest, over.to_vec()),
+        Tlv::new(TlvType::SeqnoRequest, seqno),
+    ]);
+    r.feed_input(h, &bytes).unwrap();
+    assert!(!r.babel_take_route_request(h));
+    assert!(r.babel_take_seqno_forwards(h, usize::MAX).is_empty());
+}

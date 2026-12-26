@@ -865,3 +865,219 @@ fn decode_update_reports_a_truncated_head_as_corrupt() {
         DecodedUpdate::Corrupt
     ));
 }
+
+#[test]
+fn update_v4_plen_beyond_the_family_is_rejected() {
+    // RFC 8966 §4.1.4: AE 1 names the IPv4 family, so Plen cannot
+    // exceed 32 — babeld's network_prefix refuses `pb > 4`, BIRD
+    // answers PARSE_ERROR. The body carries the 5 octets Plen=33
+    // implies, so the framing check cannot reject the TLV first: the
+    // family bound has to fire.
+    let mut v = vec![0u8; 10 + 5];
+    v[0] = 1; // AE = IPv4
+    v[2] = 33; // Plen beyond the family
+    v[10] = 203;
+    v[11] = 0;
+    v[12] = 113;
+    v[13] = 7;
+    v[14] = 7;
+    assert!(
+        Update::decode(&v).is_none(),
+        "AE 1 with Plen > 32 must not decode"
+    );
+    let mut cache = PrefixCache::default();
+    assert!(
+        matches!(cache.decode_update(&v), DecodedUpdate::Corrupt),
+        "AE 1 with Plen > 32 is corrupt, not a route"
+    );
+}
+
+#[test]
+fn update_v4_via_v6_plen_beyond_the_family_is_rejected() {
+    // RFC 9229 §2.4: AE 4 carries an IPv4 prefix, the same 32-bit
+    // ceiling as AE 1.
+    let mut v = vec![0u8; 10 + 5];
+    v[0] = 4; // AE = IPv4-via-IPv6
+    v[2] = 33;
+    v[10..].copy_from_slice(&[203, 0, 113, 7, 7]);
+    assert!(
+        Update::decode(&v).is_none(),
+        "AE 4 with Plen > 32 must not decode"
+    );
+}
+
+#[test]
+fn update_ae3_with_omitted_is_rejected() {
+    // RFC 8966 §4.6.9: "If AE is 3 (link-local IPv6), the Omitted
+    // field MUST be 0" — §4.1.4 allows no compression for AE 3. The
+    // body carries the octets the in-band size implies (8 - 1 = 7).
+    let mut v = vec![0u8; 10 + 7];
+    v[0] = 3; // AE = link-local IPv6
+    v[2] = 64; // Plen
+    v[3] = 1; // Omitted — illegal under AE 3
+    v[10..].copy_from_slice(&[1, 2, 3, 4, 5, 6, 7]);
+    assert!(
+        Update::decode(&v).is_none(),
+        "AE 3 with Omitted > 0 must be rejected (RFC 8966 §4.6.9)"
+    );
+}
+
+#[test]
+fn update_ae3_with_omitted_zero_decodes() {
+    // The matching positive case: an AE 3 Update with Omitted 0 is a
+    // well-formed TLV the codec decodes (the router side skips it —
+    // `DecodedUpdate::Skip` — because a link-local destination names
+    // no route this receiver applies).
+    let mut v = vec![0u8; 10 + 8];
+    v[0] = 3;
+    v[2] = 64;
+    v[10..].copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+    let dec = Update::decode(&v).expect("AE 3 with Omitted 0 decodes");
+    assert_eq!(dec.ae, 3);
+    assert_eq!(dec.omitted, 0);
+}
+
+#[test]
+fn decode_update_skips_ae3_and_unknown_ae_destinations() {
+    // BIRD answers PARSE_IGNORE for an AE 3 Update (its `/* ??? */`
+    // case) and for every unknown AE; babeld's known_ae gate ignores
+    // unknown AEs. Neither destination reaches the route table.
+    let mut v3 = vec![0u8; 10 + 8];
+    v3[0] = 3;
+    v3[2] = 64;
+    v3[10..].copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+    let mut v5 = vec![0u8; 10 + 4];
+    v5[0] = 5; // an unknown AE
+    v5[2] = 32;
+    v5[10..].copy_from_slice(&[203, 0, 113, 7]);
+    let mut cache = PrefixCache::default();
+    assert!(
+        matches!(cache.decode_update(&v3), DecodedUpdate::Skip),
+        "AE 3 destinations are skipped, not applied"
+    );
+    assert!(
+        matches!(cache.decode_update(&v5), DecodedUpdate::Skip),
+        "unknown AE destinations are skipped, not applied"
+    );
+}
+
+#[test]
+fn skipped_ae_pflag_update_does_not_seed_the_v6_compression() {
+    // RFC 8966 §4.5.2: the omitted octets come from "a previous
+    // Update TLV ... with the same address encoding" — an AE 3 or
+    // unknown-AE Update with the Prefix flag cannot seed the v6
+    // slot. babeld's default-prefix switch skips both AEs; BIRD
+    // ignores the TLVs whole. Without the gate, the AE 2 Update that
+    // follows would expand against the skipped AE's octets and
+    // install a route for a prefix the peer never announced.
+    for ae in [3u8, 5u8] {
+        let mut seed = vec![0u8; 10 + 8];
+        seed[0] = ae;
+        seed[1] = Update::FLAG_PREFIX; // the Prefix flag
+        seed[2] = 64;
+        seed[10..].copy_from_slice(&[0xfd, 0x10, 1, 2, 3, 4, 5, 6]);
+        // An AE 2 Update for fd00::/64 omitting the first two octets:
+        // legal only against a v6 default prefix the packet saved.
+        let mut compressed = vec![0u8; 10 + 6];
+        compressed[0] = 2;
+        compressed[2] = 64;
+        compressed[3] = 2; // Omitted
+        compressed[10..].copy_from_slice(&[0x00, 0x02, 0x86, 0x01, 0x1e, 0x00]);
+        let mut cache = PrefixCache::default();
+        let _ = cache.decode_update(&seed);
+        assert!(
+            matches!(cache.decode_update(&compressed), DecodedUpdate::Corrupt),
+            "an AE {ae} Prefix-flag Update must not seed the v6 slot"
+        );
+    }
+}
+
+#[test]
+fn route_request_v4_plen_beyond_the_family_is_rejected() {
+    // RFC 8966 §4.6.10 with §4.1.4: the AE names the family, so an
+    // AE 1 request cannot ask for a 33-bit prefix. BIRD answers
+    // PARSE_ERROR; babeld's network_prefix refuses `pb > 4`. The
+    // five prefix octets Plen=33 implies are all carried, so the
+    // framing check cannot reject first — the family bound has to.
+    let v = [1u8, 33, 203, 0, 113, 7, 7];
+    assert!(RouteRequest::decode(&v).is_none());
+}
+
+#[test]
+fn seqno_request_v4_plen_beyond_the_family_is_rejected() {
+    let mut v = vec![1u8, 33, 0, 42, 3, 0];
+    v.extend_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+    v.extend_from_slice(&[203, 0, 113, 7, 7]);
+    assert!(SeqnoRequest::decode(&v).is_none());
+}
+
+#[test]
+fn route_request_ae3_is_rejected() {
+    // AE 3 names no routable destination, and its prefix wire form is
+    // ambiguous (the §4.6.10 "Plen/8 rounded upwards" formula vs
+    // babeld's implied-fe80::/64 reading). BIRD answers PARSE_ERROR.
+    let v = [3u8, 64, 1, 2, 3, 4, 5, 6, 7, 8];
+    assert!(RouteRequest::decode(&v).is_none());
+}
+
+#[test]
+fn seqno_request_ae3_is_rejected() {
+    let mut v = vec![3u8, 64, 0, 42, 3, 0];
+    v.extend_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+    v.extend_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+    assert!(SeqnoRequest::decode(&v).is_none());
+}
+
+#[test]
+fn request_source_prefix_beyond_the_family_is_rejected() {
+    // RFC 9079's Source Plen follows the destination's family: an AE 1
+    // request cannot name a 40-bit source prefix (babeld parses the
+    // sub-TLV prefix through network_prefix with the enclosing AE), and
+    // an AE 2 request cannot name one beyond 128 bits.
+    let mut v4 = vec![1u8, 24, 203, 0, 113];
+    v4.extend_from_slice(&[SOURCE_PREFIX_SUBTLV, 6, 40, 10, 1, 2, 3, 4]);
+    assert!(
+        RouteRequest::decode(&v4).is_none(),
+        "an AE 1 request with a 40-bit source prefix must be rejected"
+    );
+    let mut v6 = vec![2u8, 64];
+    v6.extend_from_slice(&[0xfd, 0, 0, 0, 0, 0, 0, 1]);
+    v6.extend_from_slice(&[
+        SOURCE_PREFIX_SUBTLV,
+        18,
+        129,
+        0xfd,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+    ]);
+    assert!(
+        RouteRequest::decode(&v6).is_none(),
+        "an AE 2 request with a 129-bit source prefix must be rejected"
+    );
+}
+
+#[test]
+fn seqno_request_source_prefix_beyond_the_family_is_rejected() {
+    let mut v = vec![1u8, 24, 0, 42, 3, 0];
+    v.extend_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+    v.extend_from_slice(&[203, 0, 113]);
+    v.extend_from_slice(&[SOURCE_PREFIX_SUBTLV, 6, 40, 10, 1, 2, 3, 4]);
+    assert!(
+        SeqnoRequest::decode(&v).is_none(),
+        "an AE 1 seqno request with a 40-bit source prefix must be rejected"
+    );
+}

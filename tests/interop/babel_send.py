@@ -40,6 +40,7 @@ Usage:
   babel_send.py teach <rid-hex> <ae> <plen> <prefix-hex> <seqno> <metric> > frame.bin
   babel_send.py retract-wildcard > frame.bin
   babel_send.py retract-prefix <ae> <plen> <prefix-hex> > frame.bin
+  babel_send.py compression-poison <rid-hex> <seed-ae> > frame.bin
 """
 import struct
 import sys
@@ -251,12 +252,46 @@ def cmd_seqno_request(args: list[str]) -> bytes:
     ])
 
 
+def cmd_compression_poison(args: list[str]) -> bytes:
+    """compression-poison <rid-hex> <seed-ae>
+
+    A neighbour frame pairing an Update of an AE the receiver skips
+    (AE 3, link-local IPv6, or an unknown AE) carrying the Prefix flag
+    with an AE 2 Update whose Omitted > 0 — the stimulus for RFC 8966
+    §4.5.2's "same address encoding" rule. The skipped AE's Update
+    must not seed the v6 default prefix, so the compressed AE 2 Update
+    fails to expand and installs nothing; pre-fix, the expansion
+    glued the seed's leading octets onto the compressed Update's
+    in-band octets and installed a prefix the peer never announced
+    (fd10:2:8601:1e00::/64 here).
+    """
+    if len(args) != 2:
+        raise SystemExit("compression-poison needs: <rid-hex> <seed-ae>")
+    rid = parse_rid_hex(args[0])
+    seed_ae = int(args[1])
+    return frame([
+        hello(1, 100),
+        ihu(0, 96, 300, b""),
+        router_id(rid),
+        # The seed: fd10:127:286:6::/64-shaped octets under a skipped AE,
+        # with the Prefix flag (0x80) that would save them as the AE's
+        # default prefix.
+        update(seed_ae, 0x80, 64, 0, 300, 5, 100,
+               bytes.fromhex("fd10012702860006")),
+        # The compressed follow-up: an AE 2 /64 omitting the first two
+        # octets — legal only against a v6 default prefix the same
+        # packet saved (§4.5.2).
+        update(2, 0, 64, 2, 300, 6, 100, bytes.fromhex("000286011e00")),
+    ])
+
+
 COMMANDS = {
     "teach": cmd_teach,
     "retract-wildcard": cmd_retract_wildcard,
     "retract-prefix": cmd_retract_prefix,
     "ackreq": cmd_ackreq,
     "seqno-request": cmd_seqno_request,
+    "compression-poison": cmd_compression_poison,
 }
 
 

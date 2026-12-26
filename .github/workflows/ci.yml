@@ -1591,6 +1591,15 @@ jobs:
         # crafted neighbour, rootless user namespace.
         timeout-minutes: 10
         run: ./tests/interop/babel_seqno_request.sh
+      - name: Babel AE boundary e2e (RFC 8966 §4.1.4 / §4.5.2)
+        # An Update of an AE the receiver does not apply (AE 3,
+        # link-local IPv6, or an unknown AE) must not seed the v6
+        # prefix-compression state — its Prefix flag cannot make a
+        # later compressed AE 2 Update expand against its octets and
+        # install a prefix the peer never announced. One lr speaker
+        # with a crafted neighbour, rootless user namespace.
+        timeout-minutes: 10
+        run: ./tests/interop/babel_ae_boundary.sh
       - name: OSPF x BIRD interop (real DBD/LSR exchange, RFC 2328 7.2)
         timeout-minutes: 10
         run: ./tests/interop/ospf_bird.sh
