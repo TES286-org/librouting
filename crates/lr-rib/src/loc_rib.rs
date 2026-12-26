@@ -203,14 +203,17 @@ struct RibHistory {
 pub struct LocRib {
     shards: RwLock<BTreeMap<NlriFamily, Arc<RwLock<RibShard>>>>,
     history: Mutex<RibHistory>,
-    /// The attribute-set intern table the RIB's stores share. Every
-    /// [`Self::install_set`] merges the incoming bags onto one canonical
-    /// instance per distinct attribute set, and [`Self::intern_attributes`]
-    /// serves every other store of the same routing instance (the
-    /// Adj-RIB-In feed the router runs). The mutex rides the single
-    /// writer the router's own lock already serialises; the table is
-    /// interior-mutable so the intern surface can take `&self` beside
-    /// the shard locks. See `lr_core::attr::intern` for the semantics.
+    /// The attribute-set intern table the RIB's stores share. The
+    /// two receive funnels — the router's import path
+    /// ([`Self::intern_attributes`], called where the Adj-RIB-In store
+    /// is fed) and the MRT feed loader — merge the bags they receive
+    /// onto one canonical instance per distinct attribute set, and the
+    /// stores' route clones then Arc-share those instances across the
+    /// Adj-RIB-In, the Loc-RIB and the Adj-RIB-Out. The mutex rides
+    /// the single writer the router's own lock already serialises; the
+    /// table is interior-mutable so the intern surface can take `&self`
+    /// beside the shard locks. See `lr_core::attr::intern` for the
+    /// semantics.
     attr_intern: Mutex<AttrInternTable>,
 }
 
@@ -374,19 +377,6 @@ impl LocRib {
         if ranked.is_empty() {
             self.uninstall(key);
             return;
-        }
-        // Merge the incoming bags onto the canonical instances before
-        // the shard lock: every route this set carries the same content
-        // as one already stored shares that bag from here on, and the
-        // byte-identical early-return below then compares interned sets
-        // through the pointer fast path. Cloned candidates that already
-        // hold the canonical instance pay one hash lookup each.
-        let mut ranked = ranked;
-        {
-            let mut table = self.attr_intern.lock().unwrap();
-            for route in &mut ranked {
-                route.attributes = table.intern(&route.attributes);
-            }
         }
         let family = key.family;
         let shard = self.shard_or_insert(family);

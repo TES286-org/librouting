@@ -10739,9 +10739,10 @@ fn interned_bags_leave_the_table_with_their_last_holder() {
     );
 
     // Roll the ring past the teardown with 20 fresh locally
-    // originated routes of one distinct attribute set: the new bag
-    // replaces the old as the table's single live entry, proving the
-    // withdrawn bag left with its last holder rather than being pinned.
+    // originated routes: their single-path installs carry no
+    // interning, so once the ring drops the teardown's diffs the
+    // table's live count is zero — the withdrawn bag left with its
+    // last holder, and nothing new entered the table.
     for i in 0..20u8 {
         b.originate(
             Prefix::new_v4([198, 51, i, 0], 24),
@@ -10751,7 +10752,7 @@ fn interned_bags_leave_the_table_with_their_last_holder() {
     b.tick(Instant(1));
     assert_eq!(
         b.rib_handle().interned_attr_sets(),
-        1,
+        0,
         "the withdrawn bag left the table with the ring's last holder"
     );
 }

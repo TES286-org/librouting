@@ -118,7 +118,8 @@ impl AttrInternTable {
             // through and let the entry replace the dead reference.
         }
         let bag = Arc::clone(attrs.bag());
-        self.map.insert(key.into_boxed_slice(), Arc::downgrade(&bag));
+        self.map
+            .insert(key.into_boxed_slice(), Arc::downgrade(&bag));
         Attributes::from_bag(bag)
     }
 
@@ -216,7 +217,10 @@ mod tests {
         // must not reach into the shared canonical bag.
         assert!(!a.shares_storage_with(&twin));
         assert_eq!(twin.get_u32_be(AttrTag(4)), Some(100));
-        assert_eq!(a.get(AttrTag(7)).map(|v| v.value.as_slice()), Some(&[1, 2, 3][..]));
+        assert_eq!(
+            a.get(AttrTag(7)).map(|v| v.value.as_slice()),
+            Some(&[1, 2, 3][..])
+        );
     }
 
     #[test]
@@ -246,7 +250,7 @@ mod tests {
         for i in 0..(SWEEP_CHECK_EVERY * 3) as u32 {
             held.push(table.intern(&bag_with(0, i)));
         }
-        assert_eq!(table.live_entries(), held.len() as usize);
+        assert_eq!(table.live_entries(), held.len());
         assert!(
             table.sweep.sweeps <= 2,
             "a pure feed does not pay a sweep per window (ran {})",
