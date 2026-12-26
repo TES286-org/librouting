@@ -50,16 +50,6 @@ use super::{ApiContext, DaemonInfo};
 /// the original hand-rolled approach.
 unsafe impl Send for NamedPipeStream {}
 
-/// `route_label` — same as the Unix side; defined here so the
-/// `routes` command's output is byte-identical across platforms.
-fn route_label(route: &lr_core::rib::Route) -> Option<u32> {
-    let attr = route.attributes.get(lr_core::attr::AttrTag(
-        lr_bgp::path::AttrType::LrMplsLabelStack.to_u8(),
-    ))?;
-    let stack = lr_mpls::LabelStack::decode_4octet(&attr.value).ok()?;
-    stack.labels().first().map(|l| l.value)
-}
-
 // ---------------------------------------------------------------------------
 // NamedPipeStream — Read/Write wrapper over a raw pipe handle
 // ---------------------------------------------------------------------------
@@ -678,6 +668,21 @@ fn serve_connection(stream: NamedPipeStream, deps: &ConnDeps<'_>) {
             }
             continue;
         }
+        // `routes <prefix>` — the point form of the dump, mirroring
+        // the Unix side (the Loc-RIB's exact-prefix point read).
+        if let Some(arg) = cmd.strip_prefix("routes ") {
+            let arg = arg.trim();
+            match arg.parse::<lr_core::addr::Prefix>() {
+                Ok(prefix) => super::write_routes(deps.rib, &mut out, Some(prefix)),
+                Err(_) => {
+                    let _ = writeln!(out, "error: cannot parse prefix '{arg}'");
+                }
+            }
+            if out.flush().is_err() {
+                return;
+            }
+            continue;
+        }
         match cmd {
             "quit" => return,
             "help" => {
@@ -687,6 +692,7 @@ fn serve_connection(stream: NamedPipeStream, deps: &ConnDeps<'_>) {
                      status    daemon summary (version, identity, uptime, counters)\n  \
                      sessions  one line per configured session\n  \
                      routes    Loc-RIB dump (one route per line)\n  \
+                     routes <prefix>  Loc-RIB paths of one prefix (point read)\n  \
                      mrt PATH  write the Loc-RIB as an MRT dump (RFC 6396)\n  \
                      show status            extended summary (per-protocol counts, memory)\n  \
                      show sessions [detail] per-session stats (transitions, uptime, last error)\n  \
@@ -761,25 +767,9 @@ fn serve_connection(stream: NamedPipeStream, deps: &ConnDeps<'_>) {
             }
             "routes" => {
                 // The dump reads through the shared Loc-RIB handle
-                // (per-family shard locks).
-                for route in deps.rib.iter_paths() {
-                    let _ = writeln!(
-                        out,
-                        "{} via {} proto={:?} metric={} path-id={}{}",
-                        route.key.prefix,
-                        route
-                            .next_hop
-                            .map(|n| n.to_string())
-                            .unwrap_or_else(|| "(none)".to_string()),
-                        route.protocol,
-                        route.preference.metric,
-                        route.path_id,
-                        match route_label(&route) {
-                            Some(label) => format!(" label={label}"),
-                            None => String::new(),
-                        }
-                    );
-                }
+                // (per-family shard locks); the line shape is the
+                // shared `write_routes` (byte-identical to Unix).
+                super::write_routes(deps.rib, &mut out, None);
             }
             "reload" => {
                 for line in (deps.reload)() {

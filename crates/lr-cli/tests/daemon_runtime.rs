@@ -330,6 +330,81 @@ fn api_socket_serves_status_sessions_routes_and_shutdown() {
     );
 }
 
+/// `routes <prefix>` is the point form of the dump: the daemon's
+/// Loc-RIB answers through the exact-prefix point read, so only the
+/// named prefix's paths cross the socket. `show route <prefix>` takes
+/// the same point read on the BIRD-style view. A malformed prefix is
+/// refused with an `error:` reply rather than an empty one.
+#[test]
+fn api_routes_prefix_form_answers_the_point_read() {
+    let socket = std::env::temp_dir().join(format!(
+        "lr-daemon-test-api-point-{}.sock",
+        std::process::id()
+    ));
+    let mut d = Daemon::spawn(
+        &[
+            "--local-as",
+            "64512",
+            "--peer-as",
+            "64513",
+            "--router-id",
+            "10.0.0.1",
+            "--listen",
+            "127.0.0.1:17991",
+            "--network",
+            "203.0.113.0/24",
+            "--network",
+            "198.51.100.0/24",
+            "--api-socket",
+            socket.to_str().unwrap(),
+        ],
+        "api-point",
+    );
+    d.wait_log("runtime API on", "api socket up");
+
+    let point = api_ask(&socket, "routes 203.0.113.0/24");
+    assert!(point.contains("203.0.113.0/24"), "point: {point}");
+    assert!(
+        !point.contains("198.51.100.0/24"),
+        "the point form must not carry other prefixes: {point}"
+    );
+    assert_eq!(
+        point.lines().count(),
+        1,
+        "one line per stored path — exactly the named prefix's: {point}"
+    );
+
+    // A prefix the table does not hold answers empty (not an error).
+    let missing = api_ask(&socket, "routes 192.0.2.0/24");
+    assert_eq!(missing.trim(), "", "missing: {missing}");
+
+    // A malformed prefix is refused loudly.
+    let malformed = api_ask(&socket, "routes not-a-prefix");
+    assert!(
+        malformed.contains("error: cannot parse prefix"),
+        "malformed: {malformed}"
+    );
+
+    // The BIRD-style view takes the same point read.
+    let show_point = api_ask(&socket, "show route 203.0.113.0/24");
+    assert!(
+        show_point.contains("203.0.113.0/24"),
+        "show point: {show_point}"
+    );
+    assert!(
+        !show_point.contains("198.51.100.0/24"),
+        "show point must not carry other prefixes: {show_point}"
+    );
+    let show_missing = api_ask(&socket, "show route 192.0.2.0/24");
+    assert!(
+        show_missing.contains("error: no route for 192.0.2.0/24"),
+        "show missing: {show_missing}"
+    );
+
+    let _ = api_ask(&socket, "shutdown");
+    let _ = d.wait_exit();
+}
+
 /// a TOML config no longer starts the daemon: the load path answers
 /// with the removal error naming the `config to-dsl` migration
 /// command, and the process exits non-zero without touching the API

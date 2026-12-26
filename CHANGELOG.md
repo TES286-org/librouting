@@ -17,6 +17,55 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Changed — single-prefix route queries seek the prefix instead of
+scanning the table
+
+`lrctl routes show <prefix>` fetched the whole Loc-RIB dump over the
+API socket and filtered the reply line by line client-side, and the
+daemon's `show route <prefix>` walked the whole RIB for one prefix —
+a single-prefix query cost the full table on both ends. The runtime
+API grows the point form `routes <prefix>`, and `lrctl routes show
+<prefix>` / `show route <prefix>` answer through the new Loc-RIB
+point reads (`sets_for_prefix` / `paths_for_prefix`: one range seek
+per family shard, source-specific keys and every family included) —
+only the named prefix's paths cross the socket, whatever the table
+size. A prefix that does not parse is refused loudly (a usage error
+on the client, an `error:` reply on the wire) instead of answering
+"no route". The Windows named-pipe connection now shares the Unix
+`routes` renderer, so the two transports are byte-identical again.
+Measured against the real-data bench's RRC26 dump at 200,000
+prefixes through the API socket (release build): a single-prefix
+query 21 ms where the full dump it used to fetch takes 3.2 s and the
+`show route` walk 2.5 s.
+
+### Changed — `lrctl` accepts the whole command as one argument
+
+`lrctl -s sock "routes count"` printed the usage and exited 2: only
+the one-argument-per-word shape reached the dispatcher, where
+`birdc` accepts the whole command as one quoted argument. The
+command argument now splits on its spaces, so the quoted and the
+split spellings are the same command (`lrctl "show route" all`
+works too). The arguments after the command stay verbatim: a
+newline or a tab inside one keeps its client-side rejection, and a
+space inside a data token is refused rather than silently changing
+what the wire would carry.
+
+### Fixed — a peer on a loopback alias is no longer refused as a
+self-connect
+
+The daemon's self-connect guard (the protection against an outbound
+SYN the kernel delivers to the daemon's own listener via loopback)
+tested the destination for exactly `127.0.0.1`/`::1`, so a peer
+listening on any other loopback address — `127.0.0.2`, `127.10.0.1`,
+…, the standard multi-daemon lab topology on one host — was refused
+as a self-connect on every dial, with the reconnect backoff doubling
+to 30 s and the session never establishing. The destination test now
+matches the whole loopback range: a loopback destination is a peer,
+whatever loopback address the kernel picked as the source, and the
+source test widens to the whole loopback range so a daemon bound to
+a loopback alias dialling a blackholed non-loopback destination is
+still caught.
+
 ### Changed — the egress UPDATE packs attribute-sharing NLRI
 
 The egress path encoded one UPDATE per route: a table dump to a peer

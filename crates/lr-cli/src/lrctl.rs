@@ -193,6 +193,26 @@ fn main() -> ExitCode {
         print_usage();
         return ExitCode::from(1);
     }
+    // `birdc` accepts the whole command as one quoted argument
+    // (`birdc "show route"`) as well as one argument per word, and a
+    // script migrating from BIRD passes exactly that shape here.
+    // Split the COMMAND argument on its spaces so both spellings
+    // reach the same dispatcher. The words of a data argument are not
+    // re-split — an argument after the command stays verbatim, so a
+    // newline or a tab inside one keeps its `wire_token_err`
+    // rejection and a space inside a data token (a dump path) is
+    // refused rather than silently changing what the wire would
+    // carry. Only U+0020 separates: a newline smuggled into the
+    // command string cannot ride the split into a data argument.
+    let cmd_args: Vec<String> = match cmd_args.split_first() {
+        Some((first, rest)) if first.contains(' ') => first
+            .split(' ')
+            .filter(|word| !word.is_empty())
+            .map(str::to_string)
+            .chain(rest.iter().cloned())
+            .collect(),
+        _ => cmd_args,
+    };
     let cmd = cmd_args[0].as_str();
     let rest = &cmd_args[1..];
     match cmd {
@@ -478,34 +498,36 @@ fn routes(socket: &str, rest: &[String], output: Output) -> ExitCode {
 }
 
 fn routes_show(socket: &str, prefix: Option<&str>, output: Output) -> ExitCode {
-    print_reply(transport::route_dump(socket), output, |body| {
-        let filtered;
-        let body = if let Some(prefix) = prefix {
-            filtered = filter_routes(body, prefix);
-            if filtered.is_empty() && matches!(output.format, Format::Plain) {
-                eprintln!("no route for {prefix}");
+    // A prefix narrows the query server-side (`routes <prefix>` —
+    // the daemon's exact-prefix point read): only the named
+    // prefix's paths cross the socket, where the previous shape
+    // dragged the whole table over it and filtered the reply
+    // client-side, line by line. A malformed prefix is rejected
+    // here — the daemon's reply shape is for missing routes, not
+    // for typos, and a loud usage error beats a silent "no route".
+    let wire = match prefix {
+        Some(p) => match p.parse::<lr_core::addr::Prefix>() {
+            Ok(_) => format!("routes {p}"),
+            Err(_) => {
+                eprintln!("error: invalid prefix '{p}'");
+                eprintln!("usage: lrctl routes show [prefix]");
+                return ExitCode::from(2);
             }
-            &filtered
-        } else {
-            body
-        };
+        },
+        None => "routes".to_string(),
+    };
+    print_reply(transport::route_dump(socket, &wire), output, |body| {
+        if let Some(p) = prefix {
+            if body.is_empty() && matches!(output.format, Format::Plain) {
+                eprintln!("no route for {p}");
+            }
+        }
         if matches!(output.format, Format::Plain) {
             print!("{body}");
         } else {
             print_formatted_body(body, output, parse_routes_body, lrctl_pretty::render_routes);
         }
     })
-}
-
-fn filter_routes(body: &str, prefix: &str) -> String {
-    let mut filtered = String::new();
-    for line in body.lines() {
-        if line.split_ascii_whitespace().next() == Some(prefix) {
-            filtered.push_str(line);
-            filtered.push('\n');
-        }
-    }
-    filtered
 }
 
 fn routes_count(socket: &str, output: Output) -> ExitCode {
@@ -1237,8 +1259,12 @@ mod transport {
         request(socket, cmd, super::REPLY_SILENCE)
     }
 
-    pub fn route_dump(socket: &str) -> Result<String, String> {
-        request(socket, "routes", super::DUMP_SILENCE)
+    /// Send a `routes …` dump command (the bare dump or the
+    /// `routes <prefix>` point form) and read its whole reply. The
+    /// dump budget applies to both: a full table's reply spans many
+    /// writes.
+    pub fn route_dump(socket: &str, cmd: &str) -> Result<String, String> {
+        request(socket, cmd, super::DUMP_SILENCE)
     }
 
     /// Send one command and read its whole reply. The command is
@@ -1327,8 +1353,11 @@ mod transport {
         request(socket, cmd, super::REPLY_SILENCE)
     }
 
-    pub fn route_dump(socket: &str) -> Result<String, String> {
-        request(socket, "routes", super::DUMP_SILENCE)
+    /// Send a `routes …` dump command and read its whole reply —
+    /// the same dump budget and EOF contract the Unix transport
+    /// documents.
+    pub fn route_dump(socket: &str, cmd: &str) -> Result<String, String> {
+        request(socket, cmd, super::DUMP_SILENCE)
     }
 
     /// Send one command and read its whole reply, pipelining `quit`
@@ -1546,8 +1575,8 @@ mod transport {
 // BSDs, Windows) is covered above; this is the theoretical remainder.
 #[cfg(not(any(unix, windows)))]
 mod transport {
-    pub fn route_dump(socket: &str) -> Result<String, String> {
-        round_trip(socket, "routes")
+    pub fn route_dump(socket: &str, cmd: &str) -> Result<String, String> {
+        round_trip(socket, cmd)
     }
 
     pub fn round_trip(_socket: &str, _cmd: &str) -> Result<String, String> {
@@ -2133,18 +2162,20 @@ mod show_status_json_tests {
 
 #[cfg(test)]
 mod route_output_tests {
-    use super::{filter_routes, parse_routes_body};
+    use super::parse_routes_body;
 
+    /// Multiple paths of one prefix — the exact-prefix point read's
+    /// reply shape (`routes <prefix>`: one line per stored path,
+    /// RFC 7911 Add-Path identifiers included) — parses into one
+    /// object per path.
     #[test]
-    fn exact_prefix_keeps_every_matching_path() {
+    fn every_path_of_a_prefix_parses_into_its_own_object() {
         let body = concat!(
             "203.0.113.0/24 via 192.0.2.1 proto=Bgp metric=100 path-id=1 label=16000\n",
-            "203.0.113.0/25 via 192.0.2.2 proto=Bgp metric=100 path-id=3\n",
             "203.0.113.0/24 via (none) proto=Bgp metric=200 path-id=4294967295\n",
         );
-        let filtered = filter_routes(body, "203.0.113.0/24");
         assert_eq!(
-            parse_routes_body(&filtered).to_json(),
+            parse_routes_body(body).to_json(),
             concat!(
                 r#"[{"prefix":"203.0.113.0/24","next_hop":"192.0.2.1","protocol":"Bgp","#,
                 r#""metric":100,"path_id":1,"label":16000},"#,
