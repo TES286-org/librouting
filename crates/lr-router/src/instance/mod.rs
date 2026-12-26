@@ -3363,7 +3363,7 @@ impl DefaultRouter {
         Some((limit, cfg.paths_limit_action, cfg.paths_limit_cease_subcode))
     }
 
-    fn import_route(&mut self, route: Route) {
+    fn import_route(&mut self, mut route: Route) {
         let is_ebgp = route.protocol == Protocol::Bgp && route.origin.proto == 0;
         if let Some((limit, action, cease_subcode)) = self.exceeded_paths_limit(&route) {
             let session = route.origin.peer;
@@ -3457,6 +3457,12 @@ impl DefaultRouter {
                     .entry((route.key.clone(), route.path_id))
                     .or_insert(false);
             }
+            // The pre-policy snapshot shares the RIB's intern table, so
+            // its bags merge onto the same canonical instances the
+            // post-hook store holds — the raw and the filtered view of
+            // one route share one bag wherever the hooks changed
+            // nothing.
+            route.attributes = self.loc_rib.intern_attributes(&route.attributes);
             self.pre_policy_adj_rib_in
                 .feed_pre_policy(route.origin, route.clone());
         }
@@ -3465,11 +3471,19 @@ impl DefaultRouter {
         if !self.import_admission(&route, is_ebgp) {
             return;
         }
-        let mut route = route;
         route.age_ms = self.now_ms;
         if matches!(self.hooks.run_import(&mut route), HookVerdict::Drop) {
             return;
         }
+        // Merge the final bag onto its canonical instance before the
+        // Adj-RIB-In store takes it: every route the RIBs hold from
+        // here on shares one bag per distinct attribute set (the
+        // Adj-RIB-In entry, the Loc-RIB's selected set and the
+        // Adj-RIB-Out copy all Arc-clone this instance), instead of a
+        // private bag per route. A hook that rewrote the bag interned
+        // here still deduplicates — equal rewrites of equal inputs
+        // produce equal bags.
+        route.attributes = self.loc_rib.intern_attributes(&route.attributes);
         let key = route.key.clone();
         let origin = route.origin;
         let session = origin.peer;

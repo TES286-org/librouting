@@ -10657,3 +10657,101 @@ fn initial_dump_packs_shared_attribute_routes() {
     b.feed_input(b_session, &dump).unwrap();
     assert_eq!(b.rib_snapshot().len(), 50);
 }
+
+/// The received bag merges onto one shared instance: every route of a
+/// table dump that carries the same attribute set holds one bag, not
+/// one bag per route — the Adj-RIB-In entry, the Loc-RIB's selected
+/// set and the intern table's live count all tell the same story
+/// (the cross-route attribute-set interning, ROADMAP "Daemon
+/// refactoring").
+#[test]
+fn equal_attribute_routes_share_one_bag_across_the_ribs() {
+    let (mut a, a_session, mut b, b_session) = ebgp_pair_local_address();
+    for i in 0..50u8 {
+        a.originate(
+            Prefix::new_v4([203, 0, i, 0], 24),
+            Some(IpAddr::V4([192, 0, 2, 1])),
+        );
+    }
+    establish(&mut a, a_session, &mut b, b_session);
+    let dump = a.drain_output(a_session);
+    b.feed_input(b_session, &dump).unwrap();
+    assert_eq!(b.rib_snapshot().len(), 50);
+
+    // Adj-RIB-In: 50 routes, all sharing the canonical bag the import
+    // path interned — the bags were private per route before (the
+    // peer-source stamping copies the map per route).
+    let stored: Vec<Route> = b.adj_rib_in.iter_all().cloned().collect();
+    assert_eq!(stored.len(), 50);
+    let first = &stored[0];
+    assert!(
+        stored
+            .iter()
+            .all(|r| r.attributes.shares_storage_with(&first.attributes)),
+        "one bag serves every equal-attribute route in Adj-RIB-In"
+    );
+
+    // Loc-RIB: the selected best paths share the same canonical
+    // instance the Adj-RIB-In entries hold — the two stores of one
+    // path share one bag.
+    let bests = b.rib_snapshot();
+    assert!(bests
+        .iter()
+        .all(|r| r.attributes.shares_storage_with(&first.attributes)));
+
+    // The intern table holds exactly one live entry for the 50
+    // routes (all 50 carried one distinct attribute set; the private
+    // stamp attributes are session-wide and therefore equal).
+    assert_eq!(b.rib_handle().interned_attr_sets(), 1);
+}
+
+/// A withdrawn route's bag leaves the intern table with its last
+/// holder: the table never pins a route the RIBs no longer store.
+/// The Loc-RIB's diff history keeps the last 16 diffs, and those
+/// carry route clones — so the teardown's bag stays alive until the
+/// ring rolls past it; after enough later installs the count is the
+/// new routes' alone.
+#[test]
+fn interned_bags_leave_the_table_with_their_last_holder() {
+    let (mut a, a_session, mut b, b_session) = ebgp_pair_local_address();
+    for i in 0..10u8 {
+        a.originate(
+            Prefix::new_v4([203, 0, i, 0], 24),
+            Some(IpAddr::V4([192, 0, 2, 1])),
+        );
+    }
+    establish(&mut a, a_session, &mut b, b_session);
+    let dump = a.drain_output(a_session);
+    b.feed_input(b_session, &dump).unwrap();
+    assert_eq!(b.rib_handle().interned_attr_sets(), 1);
+
+    // The session teardown withdraws the routes from both RIBs and
+    // drains the events; the one holder left is the Loc-RIB's diff
+    // ring, whose window is bounded at 16 diffs.
+    b.close_session(b_session);
+    b.tick(Instant(0));
+    let _ = b.poll_events();
+    assert_eq!(b.rib_snapshot().len(), 0, "the routes withdrew");
+    assert_eq!(
+        b.rib_handle().interned_attr_sets(),
+        1,
+        "the diff ring still holds the withdrawn bag within its window"
+    );
+
+    // Roll the ring past the teardown with 20 fresh locally
+    // originated routes of one distinct attribute set: the new bag
+    // replaces the old as the table's single live entry, proving the
+    // withdrawn bag left with its last holder rather than being pinned.
+    for i in 0..20u8 {
+        b.originate(
+            Prefix::new_v4([198, 51, i, 0], 24),
+            Some(IpAddr::V4([192, 0, 2, 1])),
+        );
+    }
+    b.tick(Instant(1));
+    assert_eq!(
+        b.rib_handle().interned_attr_sets(),
+        1,
+        "the withdrawn bag left the table with the ring's last holder"
+    );
+}
