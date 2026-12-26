@@ -54,6 +54,40 @@ build): `lrctl routes count` 21 ms — the API socket round trip —
 where the walk it used to pay took over 100 ms, and the metrics
 scrape's per-protocol grouping no longer walks the table either.
 
+### Changed — equal attribute sets share one bag (cross-route
+interning)
+
+Every stored route carried its own attribute bag even when the next
+route held the same set: a full-table feed held one bag per path
+where the distinct sets number a fraction of that — BIRD (`ea_cache`)
+and FRR (`bgp_attr_intern`) share one instance per distinct set.
+`lr-core::attr` grows the intern table (`AttrInternTable`: one hash
+lookup keyed on the bag's canonical encoding; a miss makes the
+caller's bag the canonical instance, a hit returns the shared one),
+the Loc-RIB owns it, and the two receive funnels — the router's
+import path (before the Adj-RIB-In store takes the route) and the
+MRT feed loader — merge the bags they receive onto the canonical
+instances, so the Adj-RIB-In entry, the Loc-RIB's selected set and
+the Adj-RIB-Out copy Arc-clone one bag per distinct set. The table
+holds no strong reference: a withdrawn route's bag leaves with its
+last holder, and dead entries leave on an amortised sweep that never
+walks a pure feed. Two interned sets now compare equal through one
+pointer check — the fast path the byte-identical re-install check
+and the selection comparator both hit per route.
+
+Measured on the real-data bench's RRC26 dump (release builds, the
+same machine): the Loc-RIB storage bench at 200,000 prefixes
+(1,049,537 paths, 215,601 distinct attribute sets) 936 MB to
+488 MB resident with the install throughput up from 2.8M to 3.7M
+routes/sec; at 50,000 prefixes 238 MB to 154 MB. A fed daemon at
+200,000 prefixes settles at 257 MB where the pre-interning build
+settled at 466 MB. On the full dual-stack table (1,380,163 prefixes,
+4,000,119 paths, 662,844 distinct sets) the replay now fits in
+1.69 GB, where the pre-interning build was killed by the OOM killer
+in the same 4 GB sandbox. The `bench replay` report names the
+distinct-set count as `interned_attr_sets`.
+
+
 ### Changed — single-prefix route queries seek the prefix instead of
 scanning the table
 

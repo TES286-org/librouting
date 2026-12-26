@@ -136,6 +136,7 @@ that the other crates configure:
 | `Prefix` | `addr` (an `IpAddr`) + `prefix_len`; host bits are not normalized; `normalized()` returns the canonical network form, `network()` masks them, `last_address()` returns the covered range's top |
 | `IpAddr` | `to_ipv4_mapped()` maps V4 into `::ffff:a.b.c.d` (RFC 4291 §2.5.5.2); `to_ipv4_unmapped()` is its exact inverse (only the mapped form converts — the deprecated IPv4-compatible form does not); `canonical()` collapses the two spellings onto the IPv4 value |
 | `Asn` | Always 4-byte in memory; `as_u16()` is `None` above `0xffff` |
+| `Attributes` | Reference-counted attribute bag: a clone copies one pointer, a mutation copies the map first (copy-on-write). `intern` (the `attr::intern` module, `std` only) deduplicates equal bags behind one hash table — see "Sharing attribute bags" below |
 | `RouteKey` | `prefix` + `family` + optional source-specific `source` |
 | `RouteOrigin` | `proto` (numeric) + `peer` (the session it came from) |
 | `Preference` | `admin_distance` + `metric`; the RIB compares these first |
@@ -150,6 +151,40 @@ route constructor applies by session kind and origination.
 `Protocol::matches_selector(name)` is the `show route protocol <name>`
 predicate: it accepts the BIRD name and the daemon's own `proto=` spelling,
 so a token read off a `routes` dump selects the same routes.
+
+## Sharing attribute bags
+
+An `Attributes` value is a tagged map behind a reference count: a clone
+shares the bag, the first mutation after a clone copies the map. Read
+the previous sentence as "two routes can share one bag" and the next
+question follows — two routes carrying *equal* attributes can share one
+too, through `attr::intern::AttrInternTable`:
+
+```rust
+use lr_core::attr::intern::AttrInternTable;
+
+let mut table = AttrInternTable::new();
+let a = table.intern(&bag_one);   // a miss: bag_one becomes the canonical
+let b = table.intern(&bag_two);   // a hit: b shares a's bag
+```
+
+The lookup keys on the bag's canonical encoding (every attribute's
+flags, tag, length and value in tag order), so two bags merge exactly
+when their contents are equal. The table holds no strong reference: a
+canonical bag stays alive while any route stores it, and the entries
+left behind by withdrawn routes leave on an amortised sweep that never
+walks a pure feed. Interned bags make equality cheap as a side effect:
+two merged sets compare equal through one pointer check.
+
+The Loc-RIB owns one table per routing instance
+(`LocRib::intern_attributes` is the surface) and the two receive
+funnels feed it — the router's import path before the Adj-RIB-In
+store takes the route, and the MRT feed loader — so the Adj-RIB-In
+entry, the Loc-RIB's selected set and the Adj-RIB-Out copy share one
+bag per distinct attribute set. The `bench replay` report names the
+distinct-set count as `interned_attr_sets`. On a full Internet table
+the distinct sets are a fraction of the paths, which is the memory
+BIRD's `ea_cache` and FRR's `bgp_attr_intern` have always banked.
 
 ## RFCs
 
