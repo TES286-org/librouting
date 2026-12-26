@@ -704,6 +704,10 @@ jobs:
       # fraction of the artifact size. Every other job keeps the
       # workspace's full dev-profile debuginfo.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      # One-shot CI builds never reuse an incremental compilation
+      # cache — the `incremental/` tree is pure disk on the same
+      # crowded pods (the rust-cache restore does not carry it).
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v7
       - name: Free disk space (RISE pod image)
@@ -712,13 +716,39 @@ jobs:
         # (one job per pod), so reclaiming them affects nothing but
         # this run. Every removal is a no-op when its target is
         # absent; `df` before and after records what was reclaimed.
+        #
+        # The RISE image is a riscv64 port of the hosted runner
+        # image, and the pods' free space varies wildly run to run —
+        # from tens of GiB down to a nearly-full root filesystem (one
+        # pod booted with 4 GiB free and the old pre-clean, which
+        # only knew the four paths below, reclaimed nothing on it:
+        # the compile died writing rustc temp files 25 minutes in).
+        # A workspace clippy + build + nextest + doctest pass needs
+        # several GiB of target dir, so the pre-clean now takes every
+        # big reclaim the image offers, not only the ones the
+        # x86_64 runners carry: the whole hosted tool cache (the
+        # preinstalled Python trees live beside CodeQL in it), the
+        # .NET and Java SDKs, Go, GHC, Android, Boost and Chrome —
+        # none of which this job's steps (cargo plus two bash
+        # interop scripts) invoke. The docker steps keep the daemon
+        # itself (this job cannot know whether its own runner is
+        # containerised under it, so stopping it is not safe) and
+        # only drop the unreachable layers and the build cache.
         timeout-minutes: 5
         run: |
           df -h / || true
           sudo rm -rf /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
-                       /opt/hostedtoolcache/CodeQL || true
+                       /opt/hostedtoolcache \
+                       /usr/share/dotnet \
+                       /usr/local/share/boost \
+                       /usr/lib/jvm \
+                       /usr/local/go \
+                       /opt/google/chrome \
+                       /usr/local/share/chrome_driver || true
           sudo docker system prune -af --volumes >/dev/null 2>&1 || true
+          sudo docker builder prune -af >/dev/null 2>&1 || true
           sudo apt-get clean || true
+          sudo apt-get autoremove --purge -y >/dev/null 2>&1 || true
           sudo rm -rf /var/lib/apt/lists/* || true
           sudo journalctl --vacuum-size=1M >/dev/null 2>&1 || true
           # Keep only the toolchain rust-toolchain.toml pins (stable);
@@ -728,6 +758,13 @@ jobs:
             rustup toolchain uninstall "$t" || true
           done
           df -h / || true
+          # A pod that still has no room after the pre-clean surfaces
+          # in minute one with an actionable warning instead of an
+          # ENOSPC deep inside the build.
+          avail_kb=$(df -k / | awk 'NR==2 {print $4}')
+          if [ "$avail_kb" -lt 6291456 ]; then
+            echo "::warning::only $((avail_kb / 1024)) MiB free after the pre-clean; the workspace build needs several GiB and this pod may run out mid-build"
+          fi
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
