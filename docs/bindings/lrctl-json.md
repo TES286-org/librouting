@@ -148,8 +148,9 @@ per protocol kind present in the daemon's session table) and a
 ### `lrctl --json routes show [prefix]`
 
 `routes show` and `show routes` return an array with one object per
-path. With a prefix argument, `lrctl` selects paths whose prefix text
-matches exactly. An empty result returns `[]` with exit code 0.
+path. With a prefix argument, the daemon answers the exact-prefix
+point read — the array holds the paths of that one prefix. An empty
+result returns `[]` with exit code 0.
 
 `protocol` uses the daemon's spelling. `metric` and `path_id` are
 numbers. `next_hop` is `null` when the route has no next hop. `label`

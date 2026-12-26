@@ -17,6 +17,23 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Changed — single-prefix route queries seek the prefix instead of
+scanning the table
+
+`lrctl routes show <prefix>` fetched the whole Loc-RIB dump over the
+API socket and filtered the reply line by line client-side, and the
+daemon's `show route <prefix>` walked the whole RIB for one prefix —
+a single-prefix query cost the full table on both ends. The runtime
+API grows the point form `routes <prefix>`, and `lrctl routes show
+<prefix>` / `show route <prefix>` answer through the new Loc-RIB
+point reads (`sets_for_prefix` / `paths_for_prefix`: one range seek
+per family shard, source-specific keys and every family included) —
+only the named prefix's paths cross the socket, whatever the table
+size. A prefix that does not parse is refused loudly (a usage error
+on the client, an `error:` reply on the wire) instead of answering
+"no route". The Windows named-pipe connection now shares the Unix
+`routes` renderer, so the two transports are byte-identical again.
+
 ### Fixed — a peer on a loopback alias is no longer refused as a
 self-connect
 

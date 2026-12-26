@@ -140,7 +140,13 @@ paths use: `iter_best_more_specific(prefix, family)` walks the best
 route of every key more specific than a covering prefix, and
 `has_more_specific(prefix, family)` answers that question at the first
 match. `Prefix::network()` and `Prefix::last_address()` (lr-core)
-bracket the covered address range the walk descends into.
+bracket the covered address range the walk descends into. For the
+exact-prefix query — the shape behind the runtime API's
+`routes <prefix>` and `show route <prefix>` —
+`sets_for_prefix(prefix)` returns every ranked set that names the
+prefix (source-specific keys and every family included) and
+`paths_for_prefix(prefix)` its paths, each through one range seek per
+family shard rather than a table walk.
 
 ## Event bus
 

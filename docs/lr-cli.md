@@ -245,7 +245,7 @@ Each format treats the spellings its own way:
 | `lrctl sessions [list]` | `sessions` | One line per neighbour (a bidirectional peer's directions merge) |
 | `lrctl sessions directions` | `sessions directions` | One line per session direction |
 | `lrctl session <name> <sub>` | `session <name> <sub>` | Per-session control: `soft-in`, `refresh-in`, etc.; the target is the configured peer name or the numeric handle |
-| `lrctl routes show [prefix]` | `routes` | Loc-RIB dump |
+| `lrctl routes show [prefix]` | `routes [prefix]` | Loc-RIB dump; a prefix narrows it to the one prefix (point read) |
 | `lrctl routes count` | `show routes count` | Loc-RIB size only (cheaper than `routes show` on a full table) |
 | `lrctl routes dump <path>` | `mrt <path>` | Write the Loc-RIB as MRT |
 | `lrctl reload` | `reload` | Re-apply the configuration |
@@ -256,7 +256,7 @@ Each format treats the spellings its own way:
 | `lrctl show protocols [name]` | `show protocols …` | One line per BGP neighbour and per OSPF/Babel engine |
 | `lrctl show ospf [name]` | `show ospf …` | OSPF summary, neighbours, interfaces, topology, state, LSDB |
 | `lrctl show babel [name]` | `show babel …` | Babel summary, interfaces, neighbours, entries, routes |
-| `lrctl show routes [prefix]` | `routes` | Alias for `routes show [prefix]` |
+| `lrctl show routes [prefix]` | `routes [prefix]` | Alias for `routes show [prefix]` |
 | `lrctl show routes count` | `show routes count` | Alias for `routes count` |
 | `lrctl show roa` / `lrctl show roa count` | `show roa [count]` | ROA table dump or count |
 | `lrctl show peer-health` | `show peer-health` | Per-session peer-health state |
@@ -271,11 +271,12 @@ Each format treats the spellings its own way:
 | `lrctl version`, `lrctl help` | (none) | Version or banner |
 
 `routes show` and `show routes` support all output formats. When you
-supply a prefix, `lrctl` fetches the Loc-RIB and filters the reply by
-the exact prefix text. An empty result exits 0. The `pretty` format
-prints `(no routes)`, and JSON prints `[]`. The `plain` format leaves
-stdout empty and prints `no route for <prefix>` to stderr for a
-prefix lookup.
+supply a prefix, the daemon answers the point read — only the named
+prefix's paths cross the socket, whatever the table size. An empty
+result exits 0. The `pretty` format prints `(no routes)`, and JSON
+prints `[]`. The `plain` format leaves stdout empty and prints
+`no route for <prefix>` to stderr for a prefix lookup. A prefix that
+does not parse is a usage error (exit 2), not an empty lookup.
 
 ### `lrctl show route`, `show protocols`, `show ospf`, `show babel`
 
