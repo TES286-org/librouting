@@ -43,9 +43,184 @@
 
 use core::cmp::Ordering;
 
+use lr_core::addr::{Asn, IpAddr};
+use lr_core::attr::{AttrTag, Attributes};
 use lr_core::rib::Route;
 
-use crate::path::{AsPath, AttrType, Community, PathAttributes};
+use crate::path::{AttrType, Community, LocalPref, Med, Origin};
+
+/// Zero-allocation bag reads for the decision process.
+///
+/// Every step of [`BestPath::compare`] reads a scalar out of the
+/// route's [`Attributes`]; the previous shape rebuilt a
+/// `PathAttributes` — one `Vec` allocation per attribute of the bag
+/// — for each side of each pair compared, so ranking a candidate
+/// set paid one bag per pair. `stable_rank` compares each candidate
+/// against the ranked prefix once per insert, and a full-table
+/// convergence runs one ranking per imported route, which put the
+/// conversion at the centre of the selection hot path. The readers
+/// below decode the value bytes in place — the same fixed-width
+/// decodes the typed accessors run — and walk the AS_PATH segment
+/// headers directly (the route bag holds the canonical 4-byte form;
+/// the FSM's normalize step merges AS4_PATH into AS_PATH before the
+/// route reaches the RIB).
+mod read {
+    use super::*;
+
+    /// The raw value bytes of one attribute, absent when the route
+    /// does not carry it.
+    fn value(attrs: &Attributes, ty: AttrType) -> Option<&[u8]> {
+        attrs.get(AttrTag(ty.to_u8())).map(|a| a.value.as_slice())
+    }
+
+    /// A big-endian `u32` attribute whose wire form is exactly four
+    /// octets.
+    fn u32_value(attrs: &Attributes, ty: AttrType) -> Option<u32> {
+        let v = value(attrs, ty)?;
+        let b: [u8; 4] = v.try_into().ok()?;
+        Some(u32::from_be_bytes(b))
+    }
+
+    /// True when the COMMUNITIES attribute contains `c`. Walks the
+    /// 4-octet communities in place; a trailing partial community is
+    /// ignored, the same tolerant decode [`Community::decode_set`]
+    /// performs.
+    pub(super) fn has_community(attrs: &Attributes, c: Community) -> bool {
+        value(attrs, AttrType::Communities).is_some_and(|v| {
+            v.as_chunks::<4>()
+                .0
+                .iter()
+                .any(|ch| u32::from_be_bytes(*ch) == c.0)
+        })
+    }
+
+    pub(super) fn local_pref(attrs: &Attributes) -> Option<u32> {
+        value(attrs, AttrType::LocalPref)
+            .and_then(LocalPref::decode)
+            .map(|p| p.0)
+    }
+
+    pub(super) fn med(attrs: &Attributes) -> Option<u32> {
+        value(attrs, AttrType::MultiExitDisc)
+            .and_then(Med::decode)
+            .map(|m| m.0)
+    }
+
+    pub(super) fn origin(attrs: &Attributes) -> Option<u8> {
+        value(attrs, AttrType::Origin)
+            .and_then(Origin::decode)
+            .map(|o| o.0 as u8)
+    }
+
+    /// The AS_PATH length per RFC 4271 §9.1.2.2(a): every member of an
+    /// AS_SEQUENCE counts one, an AS_SET counts one, confederation
+    /// segments count only under
+    /// [`BestPathConfig::count_confed_in_path_len`] (RFC 5065 §5.3).
+    /// A malformed segment makes the whole path read as absent
+    /// (length 0) — the same `unwrap_or(0)` a failed
+    /// [`AsPath::decode_4`] took.
+    pub(super) fn as_path_len(attrs: &Attributes, count_confed: bool) -> usize {
+        let Some(v) = value(attrs, AttrType::AsPath) else {
+            return 0;
+        };
+        let mut i = 0usize;
+        let mut len = 0usize;
+        while i < v.len() {
+            // The segment header and its members must fit — the same
+            // validation `AsPath::decode_4` runs, and a Path Segment
+            // Length of zero is malformed (RFC 7606 §7.2).
+            if i + 2 > v.len() {
+                return 0;
+            }
+            let kind = v[i];
+            let count = v[i + 1] as usize;
+            i += 2;
+            if count == 0 || i + count * 4 > v.len() || !matches!(kind, 1..=4) {
+                return 0;
+            }
+            i += count * 4;
+            len += match (kind, count_confed) {
+                (2, _) => count,    // AS_SEQUENCE: every member counts
+                (1, _) => 1,        // AS_SET: the set counts as one
+                (3, true) => count, // AS_CONFED_SEQUENCE, counted
+                (4, true) => 1,     // AS_CONFED_SET, counted as one
+                _ => 0,             // confederation segments, not counted
+            };
+        }
+        len
+    }
+
+    /// The first AS of the first segment — `same_neighbor`'s notion of
+    /// the neighboring AS (FRR's `aspath_cmp_left`). A path without
+    /// an AS_PATH, or with a malformed one, has no first AS.
+    pub(super) fn as_path_first_as(attrs: &Attributes) -> Option<Asn> {
+        let v = value(attrs, AttrType::AsPath)?;
+        if v.len() < 6 || !matches!(v[0], 1..=4) || v[1] == 0 {
+            return None;
+        }
+        let count = v[1] as usize;
+        if 2 + count * 4 > v.len() {
+            return None;
+        }
+        Some(Asn(u32::from_be_bytes([v[2], v[3], v[4], v[5]])))
+    }
+
+    /// The private `LrIgpMetric` tag: absent or malformed reads as
+    /// `None` so the comparator's step 7 falls back to `u32::MAX`.
+    pub(super) fn igp_metric(attrs: &Attributes) -> Option<u32> {
+        u32_value(attrs, AttrType::LrIgpMetric)
+    }
+
+    /// The private `LrPeerSourceAddress` tag: 4 octets for an IPv4
+    /// address, 16 for an IPv6 address.
+    pub(super) fn peer_source_address(attrs: &Attributes) -> Option<IpAddr> {
+        let v = value(attrs, AttrType::LrPeerSourceAddress)?;
+        match v.len() {
+            4 => {
+                let mut b = [0u8; 4];
+                b.copy_from_slice(v);
+                Some(IpAddr::V4(b))
+            }
+            16 => {
+                let mut b = [0u8; 16];
+                b.copy_from_slice(v);
+                Some(IpAddr::V6(b))
+            }
+            _ => None,
+        }
+    }
+
+    /// The route's identifier for the step-10 tiebreak (RFC 5004
+    /// deterministic mode, RFC 4456 §9): the ORIGINATOR_ID when the
+    /// route carries one, otherwise the advertising peer's BGP
+    /// Identifier, otherwise 0.
+    pub(super) fn originator_id(attrs: &Attributes) -> u32 {
+        u32_value(attrs, AttrType::OriginatorId)
+            .or_else(|| u32_value(attrs, AttrType::LrPeerBgpId))
+            .unwrap_or(0)
+    }
+
+    /// CLUSTER_LIST length in cluster IDs (RFC 4456): the value's
+    /// octet length over four.
+    pub(super) fn cluster_list_len(attrs: &Attributes) -> usize {
+        value(attrs, AttrType::ClusterList).map_or(0, |v| v.len() / 4)
+    }
+
+    /// The private `LrPeerHealthTier` tag, clamped to `0..=3`.
+    pub(super) fn peer_health_tier(attrs: &Attributes) -> Option<u8> {
+        let v = value(attrs, AttrType::LrPeerHealthTier)?;
+        if v.is_empty() {
+            return Some(0);
+        }
+        Some(v[0].min(3))
+    }
+
+    /// The private `LrPeerHealthStale` tag: false when absent or
+    /// fresh.
+    pub(super) fn peer_health_stale(attrs: &Attributes) -> bool {
+        value(attrs, AttrType::LrPeerHealthStale).is_some_and(|v| !v.is_empty() && v[0] != 0)
+    }
+}
 
 /// Knobs that control the best-path algorithm.
 ///
@@ -294,19 +469,13 @@ impl BestPath {
     pub fn tiered_candidates(routes: &[Route]) -> Vec<&Route> {
         let min_tier = routes
             .iter()
-            .map(|r| {
-                let attrs: PathAttributes = r.attributes.clone().into();
-                attrs.peer_health_tier().unwrap_or(0)
-            })
+            .map(|r| read::peer_health_tier(&r.attributes).unwrap_or(0))
             .min()
             .unwrap_or(0);
         if min_tier == 0 {
             routes
                 .iter()
-                .filter(|r| {
-                    let attrs: PathAttributes = r.attributes.clone().into();
-                    attrs.peer_health_tier().unwrap_or(0) == 0
-                })
+                .filter(|r| read::peer_health_tier(&r.attributes).unwrap_or(0) == 0)
                 .collect()
         } else {
             routes.iter().collect()
@@ -355,8 +524,7 @@ impl BestPath {
         // input order.
         let mut out: Vec<&Route> = Vec::new();
         for r in routes {
-            let attrs: PathAttributes = r.attributes.clone().into();
-            if attrs.peer_health_stale() {
+            if read::peer_health_stale(&r.attributes) {
                 continue;
             }
             if Self::compare_multipath(r, best, cfg) == Ordering::Equal
@@ -387,12 +555,9 @@ impl BestPath {
     /// the private `LrPeerBgpId` tag, and two different peers have different
     /// identifiers by construction.
     pub fn compare_multipath(a: &Route, b: &Route, cfg: &BestPathConfig) -> Ordering {
-        let attrs_a: PathAttributes = a.attributes.clone().into();
-        let attrs_b: PathAttributes = b.attributes.clone().into();
-
         // RFC 9494 §4.4 applies ahead of every multipath-eligible step.
-        let stale_a = Self::is_llgr_stale(&attrs_a);
-        let stale_b = Self::is_llgr_stale(&attrs_b);
+        let stale_a = read::has_community(&a.attributes, Community::LLGR_STALE);
+        let stale_b = read::has_community(&b.attributes, Community::LLGR_STALE);
         if stale_a != stale_b {
             return if stale_a {
                 Ordering::Greater
@@ -404,8 +569,8 @@ impl BestPath {
         // RFC 8326 §4: the same least-preferred treatment for paths
         // carrying the GRACEFUL_SHUTDOWN community.
         if cfg.graceful_shutdown_least_preferred {
-            let gshut_a = Self::is_graceful_shutdown(&attrs_a);
-            let gshut_b = Self::is_graceful_shutdown(&attrs_b);
+            let gshut_a = read::has_community(&a.attributes, Community::GRACEFUL_SHUTDOWN);
+            let gshut_b = read::has_community(&b.attributes, Community::GRACEFUL_SHUTDOWN);
             if gshut_a != gshut_b {
                 return if gshut_a {
                     Ordering::Greater
@@ -425,8 +590,8 @@ impl BestPath {
         //    and an inbound `set local-pref` policy overrides it, so
         //    pinning eBGP routes at 100 ignored the attribute and
         //    made `set local-pref 50` on an eBGP neighbor a no-op.
-        let p_a = attrs_a.local_pref().map(|p| p.0).unwrap_or(100);
-        let p_b = attrs_b.local_pref().map(|p| p.0).unwrap_or(100);
+        let p_a = read::local_pref(&a.attributes).unwrap_or(100);
+        let p_b = read::local_pref(&b.attributes).unwrap_or(100);
         let cmp = p_b.cmp(&p_a);
         if cmp != Ordering::Equal {
             return cmp;
@@ -451,28 +616,22 @@ impl BestPath {
             };
         }
 
-        let len_a = attrs_a
-            .as_path()
-            .map(|p| Self::as_path_len(&p, cfg))
-            .unwrap_or(0);
-        let len_b = attrs_b
-            .as_path()
-            .map(|p| Self::as_path_len(&p, cfg))
-            .unwrap_or(0);
+        let len_a = read::as_path_len(&a.attributes, cfg.count_confed_in_path_len);
+        let len_b = read::as_path_len(&b.attributes, cfg.count_confed_in_path_len);
         let cmp = len_a.cmp(&len_b);
         if cmp != Ordering::Equal {
             return cmp;
         }
 
-        let o_a = attrs_a.origin().map(|o| o.0 as u8).unwrap_or(2);
-        let o_b = attrs_b.origin().map(|o| o.0 as u8).unwrap_or(2);
+        let o_a = read::origin(&a.attributes).unwrap_or(2);
+        let o_b = read::origin(&b.attributes).unwrap_or(2);
         let cmp = o_a.cmp(&o_b);
         if cmp != Ordering::Equal {
             return cmp;
         }
 
-        let med_a = attrs_a.med().map(|m| m.0);
-        let med_b = attrs_b.med().map(|m| m.0);
+        let med_a = read::med(&a.attributes);
+        let med_b = read::med(&b.attributes);
         let same_neighbor = cfg.always_compare_med || Self::same_neighbor(a, b);
         if same_neighbor {
             let ma = med_a.unwrap_or(if cfg.missing_med_as_infinity {
@@ -506,8 +665,8 @@ impl BestPath {
         // RFC 4271 §9.1.2.2 step (e) — interior cost to NEXT_HOP. Same
         // shape as `compare`'s step 7; see that step for the rationale.
         if cfg.compare_igp_metric {
-            let igp_a = attrs_a.igp_metric().unwrap_or(u32::MAX);
-            let igp_b = attrs_b.igp_metric().unwrap_or(u32::MAX);
+            let igp_a = read::igp_metric(&a.attributes).unwrap_or(u32::MAX);
+            let igp_b = read::igp_metric(&b.attributes).unwrap_or(u32::MAX);
             let cmp = igp_a.cmp(&igp_b);
             if cmp != Ordering::Equal {
                 return cmp;
@@ -519,10 +678,10 @@ impl BestPath {
         if cfg.prefer_next_hop_self {
             let nh_a_matches = a
                 .next_hop
-                .is_some_and(|nh| attrs_a.peer_source_address() == Some(nh));
+                .is_some_and(|nh| read::peer_source_address(&a.attributes) == Some(nh));
             let nh_b_matches = b
                 .next_hop
-                .is_some_and(|nh| attrs_b.peer_source_address() == Some(nh));
+                .is_some_and(|nh| read::peer_source_address(&b.attributes) == Some(nh));
             if nh_a_matches != nh_b_matches {
                 return if nh_a_matches {
                     Ordering::Less
@@ -538,8 +697,8 @@ impl BestPath {
         // multipath eligibility. Including it here — with the
         // `LrPeerBgpId` fallback every learned route carries — reduced
         // eBGP ECMP across two peers to a single path.
-        let cl_a = Self::cluster_list_len(&attrs_a);
-        let cl_b = Self::cluster_list_len(&attrs_b);
+        let cl_a = read::cluster_list_len(&a.attributes);
+        let cl_b = read::cluster_list_len(&b.attributes);
         let cmp = cl_a.cmp(&cl_b);
         if cmp != Ordering::Equal {
             return cmp;
@@ -551,14 +710,11 @@ impl BestPath {
     /// Compare two routes per the configured decision process. Returns
     /// `Ordering::Less` if `a` is preferred over `b`.
     pub fn compare(a: &Route, b: &Route, cfg: &BestPathConfig) -> Ordering {
-        let attrs_a: PathAttributes = a.attributes.clone().into();
-        let attrs_b: PathAttributes = b.attributes.clone().into();
-
         // 0. RFC 9494 §4.4: a route marked LLGR_STALE is the least
         //    preferred — any non-stale route beats it; between two stale
         //    routes the normal tiebreakers below apply.
-        let stale_a = Self::is_llgr_stale(&attrs_a);
-        let stale_b = Self::is_llgr_stale(&attrs_b);
+        let stale_a = read::has_community(&a.attributes, Community::LLGR_STALE);
+        let stale_b = read::has_community(&b.attributes, Community::LLGR_STALE);
         if stale_a != stale_b {
             return if stale_a {
                 Ordering::Greater
@@ -577,8 +733,8 @@ impl BestPath {
         //     LOCAL_PREF keeps an untagged-policy deployment working
         //     (FRR keeps the same belt-and-braces shape).
         if cfg.graceful_shutdown_least_preferred {
-            let gshut_a = Self::is_graceful_shutdown(&attrs_a);
-            let gshut_b = Self::is_graceful_shutdown(&attrs_b);
+            let gshut_a = read::has_community(&a.attributes, Community::GRACEFUL_SHUTDOWN);
+            let gshut_b = read::has_community(&b.attributes, Community::GRACEFUL_SHUTDOWN);
             if gshut_a != gshut_b {
                 return if gshut_a {
                     Ordering::Greater
@@ -598,8 +754,8 @@ impl BestPath {
         //    silently ignored the policy.
         let internal_a = a.protocol == lr_core::rib::Protocol::Bgp && a.origin.proto == 1;
         let internal_b = b.protocol == lr_core::rib::Protocol::Bgp && b.origin.proto == 1;
-        let p_a = attrs_a.local_pref().map(|p| p.0).unwrap_or(100);
-        let p_b = attrs_b.local_pref().map(|p| p.0).unwrap_or(100);
+        let p_a = read::local_pref(&a.attributes).unwrap_or(100);
+        let p_b = read::local_pref(&b.attributes).unwrap_or(100);
         let cmp = p_b.cmp(&p_a); // higher LOCAL_PREF is better
         if cmp != Ordering::Equal {
             return cmp;
@@ -625,22 +781,16 @@ impl BestPath {
         }
 
         // 3. AS_PATH length (shorter wins).
-        let len_a = attrs_a
-            .as_path()
-            .map(|p| Self::as_path_len(&p, cfg))
-            .unwrap_or(0);
-        let len_b = attrs_b
-            .as_path()
-            .map(|p| Self::as_path_len(&p, cfg))
-            .unwrap_or(0);
+        let len_a = read::as_path_len(&a.attributes, cfg.count_confed_in_path_len);
+        let len_b = read::as_path_len(&b.attributes, cfg.count_confed_in_path_len);
         let cmp = len_a.cmp(&len_b);
         if cmp != Ordering::Equal {
             return cmp;
         }
 
         // 4. ORIGIN (IGP=0 < EGP=1 < INCOMPLETE=2).
-        let o_a = attrs_a.origin().map(|o| o.0 as u8).unwrap_or(2);
-        let o_b = attrs_b.origin().map(|o| o.0 as u8).unwrap_or(2);
+        let o_a = read::origin(&a.attributes).unwrap_or(2);
+        let o_b = read::origin(&b.attributes).unwrap_or(2);
         let cmp = o_a.cmp(&o_b);
         if cmp != Ordering::Equal {
             return cmp;
@@ -648,8 +798,8 @@ impl BestPath {
 
         // 5. MED (lower wins) — only when AS paths' first hop matches,
         //    unless `always_compare_med` is set.
-        let med_a = attrs_a.med().map(|m| m.0);
-        let med_b = attrs_b.med().map(|m| m.0);
+        let med_a = read::med(&a.attributes);
+        let med_b = read::med(&b.attributes);
         let same_neighbor = cfg.always_compare_med || Self::same_neighbor(a, b);
         if same_neighbor {
             let ma = med_a.unwrap_or(if cfg.missing_med_as_infinity {
@@ -688,8 +838,8 @@ impl BestPath {
         //    route with no IGP metric never beats a route with a real
         //    metric — when both are absent they tie through to step 8.
         if cfg.compare_igp_metric {
-            let igp_a = attrs_a.igp_metric().unwrap_or(u32::MAX);
-            let igp_b = attrs_b.igp_metric().unwrap_or(u32::MAX);
+            let igp_a = read::igp_metric(&a.attributes).unwrap_or(u32::MAX);
+            let igp_b = read::igp_metric(&b.attributes).unwrap_or(u32::MAX);
             let cmp = igp_a.cmp(&igp_b);
             if cmp != Ordering::Equal {
                 return cmp;
@@ -708,10 +858,10 @@ impl BestPath {
         if cfg.prefer_next_hop_self {
             let nh_a_matches = a
                 .next_hop
-                .is_some_and(|nh| attrs_a.peer_source_address() == Some(nh));
+                .is_some_and(|nh| read::peer_source_address(&a.attributes) == Some(nh));
             let nh_b_matches = b
                 .next_hop
-                .is_some_and(|nh| attrs_b.peer_source_address() == Some(nh));
+                .is_some_and(|nh| read::peer_source_address(&b.attributes) == Some(nh));
             if nh_a_matches != nh_b_matches {
                 return if nh_a_matches {
                     Ordering::Less
@@ -726,8 +876,8 @@ impl BestPath {
 
         // 10. Lower ORIGINATOR_ID wins (RFC 4456 + RFC 5004).
         if cfg.deterministic_router_id {
-            let rid_a = Self::originator_id(&attrs_a);
-            let rid_b = Self::originator_id(&attrs_b);
+            let rid_a = read::originator_id(&a.attributes);
+            let rid_b = read::originator_id(&b.attributes);
             let cmp = rid_a.cmp(&rid_b);
             if cmp != Ordering::Equal {
                 return cmp;
@@ -740,8 +890,8 @@ impl BestPath {
         }
 
         // 11. Shortest CLUSTER_LIST wins (RFC 4456).
-        let cl_a = Self::cluster_list_len(&attrs_a);
-        let cl_b = Self::cluster_list_len(&attrs_b);
+        let cl_a = read::cluster_list_len(&a.attributes);
+        let cl_b = read::cluster_list_len(&b.attributes);
         let cmp = cl_a.cmp(&cl_b);
         if cmp != Ordering::Equal {
             return cmp;
@@ -758,8 +908,8 @@ impl BestPath {
         //    back to the session handle — stable within one process
         //    run, unlike the address, but the fallback never applies
         //    to a pair of daemon-learned routes.
-        let pa = attrs_a.peer_source_address();
-        let pb = attrs_b.peer_source_address();
+        let pa = read::peer_source_address(&a.attributes);
+        let pb = read::peer_source_address(&b.attributes);
         if let (Some(x), Some(y)) = (pa, pb) {
             let cmp = x.cmp(&y);
             if cmp != Ordering::Equal {
@@ -774,31 +924,6 @@ impl BestPath {
         Ordering::Equal
     }
 
-    fn as_path_len(path: &AsPath, cfg: &BestPathConfig) -> usize {
-        if cfg.count_confed_in_path_len {
-            // Operator opted into FRR `bgp bestpath as-path confed`:
-            // count confederation members too. AS_SET still counts as 1.
-            path.length_with_confed()
-        } else {
-            // RFC 4271 §9.1.2.2(a) + RFC 5065 §5.3(3): AS_SET counts as 1,
-            // confederation segments are not counted.
-            path.length()
-        }
-    }
-
-    /// RFC 9494 §4.4: a route carrying the LLGR_STALE community is
-    /// "least preferred".
-    fn is_llgr_stale(attrs: &PathAttributes) -> bool {
-        attrs.has_community(Community::LLGR_STALE)
-    }
-
-    /// RFC 8326 §4: a route carrying the GRACEFUL_SHUTDOWN community is
-    /// "least preferred" (when
-    /// [`BestPathConfig::graceful_shutdown_least_preferred`] is set).
-    fn is_graceful_shutdown(attrs: &PathAttributes) -> bool {
-        attrs.has_community(Community::GRACEFUL_SHUTDOWN)
-    }
-
     /// Whether two paths were learned from the same neighboring AS —
     /// RFC 4271 §9.1.2.2 (c) compares MED only then. The neighbor is
     /// the leftmost AS of each path's AS_PATH (FRR's `aspath_cmp_left`).
@@ -809,44 +934,9 @@ impl BestPath {
     /// same reason, and a path with an AS_PATH never compares against
     /// one without (the leftmost ASes differ).
     fn same_neighbor(a: &Route, b: &Route) -> bool {
-        let attrs_a: PathAttributes = a.attributes.clone().into();
-        let attrs_b: PathAttributes = b.attributes.clone().into();
-        let first_a = attrs_a
-            .as_path()
-            .and_then(|p| p.segments.first().and_then(|s| s.ases.first().copied()));
-        let first_b = attrs_b
-            .as_path()
-            .and_then(|p| p.segments.first().and_then(|s| s.ases.first().copied()));
+        let first_a = read::as_path_first_as(&a.attributes);
+        let first_b = read::as_path_first_as(&b.attributes);
         first_a == first_b
-    }
-
-    /// The route's identifier for the step-10 tiebreak (RFC 5004
-    /// deterministic mode, RFC 4456 §9): the ORIGINATOR_ID when the
-    /// route carries one, otherwise the advertising peer's BGP
-    /// Identifier (the FRR/BIRD substitution — without it every
-    /// route lacking ORIGINATOR_ID compared as 0 and beat every
-    /// real router id), otherwise 0.
-    fn originator_id(attrs: &PathAttributes) -> u32 {
-        attrs
-            .get(AttrType::OriginatorId)
-            .and_then(|a| {
-                if a.value.len() == 4 {
-                    Some(u32::from_be_bytes([
-                        a.value[0], a.value[1], a.value[2], a.value[3],
-                    ]))
-                } else {
-                    None
-                }
-            })
-            .or_else(|| attrs.peer_bgp_id())
-            .unwrap_or(0)
-    }
-
-    fn cluster_list_len(attrs: &PathAttributes) -> usize {
-        attrs
-            .get(AttrType::ClusterList)
-            .map(|a| a.value.len() / 4)
-            .unwrap_or(0)
     }
 }
 
@@ -857,6 +947,148 @@ mod tests {
     use lr_core::attr::{Attribute, Attributes};
     use lr_core::nlri::NlriFamily;
     use lr_core::rib::{Preference, Protocol, RouteKey, RouteOrigin};
+
+    // ===== zero-allocation bag reads =====
+
+    /// Differential check: the wire-walking `read::as_path_len` must
+    /// agree with the decoded `AsPath::length()` /
+    /// `AsPath::length_with_confed()` on every segment shape, with and
+    /// without the confederation-counting knob.
+    #[test]
+    fn read_as_path_len_matches_the_decoded_length() {
+        use crate::path::{AsPath, AsPathSegment, AsPathType};
+        let shapes: Vec<AsPath> = vec![
+            AsPath::from_sequence([Asn(64500), Asn(64501), Asn(64502)]),
+            AsPath::from_sequence([Asn(64500)]),
+            {
+                // A set beside a sequence.
+                let mut p = AsPath::new();
+                p.segments.push(AsPathSegment {
+                    kind: AsPathType::Set,
+                    ases: vec![Asn(64510), Asn(64511)],
+                });
+                p.segments.push(AsPathSegment {
+                    kind: AsPathType::Sequence,
+                    ases: vec![Asn(64500)],
+                });
+                p
+            },
+            {
+                // Confederation segments beside a sequence: not
+                // counted by default (RFC 5065 §5.3(3)), counted when
+                // the operator opts in.
+                let mut p = AsPath::new();
+                p.segments.push(AsPathSegment {
+                    kind: AsPathType::ConfedSequence,
+                    ases: vec![Asn(64512), Asn(64513)],
+                });
+                p.segments.push(AsPathSegment {
+                    kind: AsPathType::ConfedSet,
+                    ases: vec![Asn(64514), Asn(64515), Asn(64516)],
+                });
+                p.segments.push(AsPathSegment {
+                    kind: AsPathType::Sequence,
+                    ases: vec![Asn(64500)],
+                });
+                p
+            },
+        ];
+        for path in &shapes {
+            let route = route_with_attr(2, path.encode_4(), 1);
+            for count_confed in [false, true] {
+                let decoded = if count_confed {
+                    path.length_with_confed()
+                } else {
+                    path.length()
+                };
+                assert_eq!(
+                    read::as_path_len(&route.attributes, count_confed),
+                    decoded,
+                    "wire walk disagrees with the decoded length                      (confed counted: {count_confed})"
+                );
+            }
+        }
+    }
+
+    /// A malformed AS_PATH — truncated members, an unknown segment
+    /// type, a zero Path Segment Length — reads as absent (length 0),
+    /// the same failure a failed `AsPath::decode_4` produced.
+    #[test]
+    fn read_as_path_len_reads_malformed_as_absent() {
+        // Header promises two members, one fits.
+        let route = route_with_attr(2, vec![2, 2, 0, 0, 0, 10], 1);
+        assert_eq!(read::as_path_len(&route.attributes, false), 0);
+        // Unknown segment kind (RFC 9072 reuses none of 1..=4 here).
+        let route = route_with_attr(2, vec![9, 1, 0, 0, 0, 10], 1);
+        assert_eq!(read::as_path_len(&route.attributes, false), 0);
+        // Zero member count (RFC 7606 §7.2 malformed).
+        let route = route_with_attr(2, vec![2, 0], 1);
+        assert_eq!(read::as_path_len(&route.attributes, false), 0);
+        // Truncated header.
+        let route = route_with_attr(2, vec![2], 1);
+        assert_eq!(read::as_path_len(&route.attributes, false), 0);
+        // No AS_PATH at all.
+        let route = route_with_attr(1, vec![0], 1);
+        assert_eq!(read::as_path_len(&route.attributes, false), 0);
+    }
+
+    /// `read::as_path_first_as` returns the first AS of the first
+    /// segment, and nothing for a malformed or absent path.
+    #[test]
+    fn read_as_path_first_as_reads_the_leading_as() {
+        use crate::path::AsPath;
+        let path = AsPath::from_sequence([Asn(64501), Asn(64502)]);
+        let route = route_with_attr(2, path.encode_4(), 1);
+        assert_eq!(read::as_path_first_as(&route.attributes), Some(Asn(64501)));
+        // Truncated past the first member.
+        let route = route_with_attr(2, vec![2, 2, 0, 0, 0, 10], 1);
+        assert_eq!(read::as_path_first_as(&route.attributes), None);
+        // No path: no neighbor AS.
+        let route = route_with_attr(1, vec![0], 1);
+        assert_eq!(read::as_path_first_as(&route.attributes), None);
+    }
+
+    /// Differential check: `read::has_community` walks the same
+    /// 4-octet communities the decoded set holds, and a trailing
+    /// partial community is ignored.
+    #[test]
+    fn read_has_community_matches_the_decoded_set() {
+        let set = [
+            Community::GRACEFUL_SHUTDOWN,
+            Community::LLGR_STALE,
+            Community(42),
+        ];
+        let value = Community::encode_set(&set);
+        let route = route_with_attr(8, value.clone(), 1);
+        for c in [
+            Community::GRACEFUL_SHUTDOWN,
+            Community::LLGR_STALE,
+            Community(42),
+            Community::NO_EXPORT,
+        ] {
+            let decoded = Community::decode_set(&value).contains(&c);
+            assert_eq!(read::has_community(&route.attributes, c), decoded);
+        }
+    }
+
+    /// The fixed-width reads take exactly the wire width — LOCAL_PREF,
+    /// MED and ORIGIN of another length read as absent, matching the
+    /// typed decoders.
+    #[test]
+    fn read_fixed_width_attributes_reject_other_widths() {
+        let route = route_with_attr(5, vec![0, 0, 0, 100], 1);
+        assert_eq!(read::local_pref(&route.attributes), Some(100));
+        let route = route_with_attr(5, vec![0, 0, 100], 1);
+        assert_eq!(read::local_pref(&route.attributes), None);
+        let route = route_with_attr(4, vec![0, 0, 0, 20], 1);
+        assert_eq!(read::med(&route.attributes), Some(20));
+        let route = route_with_attr(4, vec![0, 0, 20], 1);
+        assert_eq!(read::med(&route.attributes), None);
+        let route = route_with_attr(1, vec![1], 1);
+        assert_eq!(read::origin(&route.attributes), Some(1));
+        let route = route_with_attr(1, vec![1, 1], 1);
+        assert_eq!(read::origin(&route.attributes), None);
+    }
 
     fn route_with_attr(attr_type: u8, value: Vec<u8>, peer: u64) -> Route {
         let mut attrs = Attributes::new();

@@ -59,20 +59,21 @@ keep their semantics. Done when the grammar reference lists each
 shorthand and a differential test compiles the shorthand and its
 expanded form to identical bytecode.
 
-**Per-route attribute-set interning.** Every `Route` owns its own
-`Attributes` bag, and the receive path clones the whole bag per NLRI,
-so a full-table speaker holds one deep copy per stored path in each of
-Adj-RIB-In, Loc-RIB and Adj-RIB-Out — the dominant term of the
-per-route memory cost. BIRD's `ea_cache` and FRR's `bgp_attr_intern`
-deduplicate equal attribute sets behind a hash table and share one
-instance per distinct set; the table's real per-route payload is the
-tuple, not the attributes. The work is an intern table keyed on the
-normalized attribute encoding (`lr-core::attr::Attributes` keeps its
-public type; the clone becomes a refcount bump behind it), with the
-FSM's per-NLRI clone and the three RIB stores ending up on shared
-instances. Done when a full-table replay holds a route count
-proportional to distinct attribute sets — measurable with the
-`adj_rib_out_footprint` example and the `bench replay` storage
+**Cross-route attribute-set interning.** A route bag clones share
+their storage (`lr-core::attr::Attributes` is reference-counted with
+copy-on-write mutation), so the three stores of one path — Adj-RIB-In,
+Loc-RIB, Adj-RIB-Out — hold one bag between them, and the comparator
+reads the bag in place. What is still one bag per path is the *distinct*
+sets: two routes carrying equal attributes hold two bags. BIRD's
+`ea_cache` and FRR's `bgp_attr_intern` deduplicate equal attribute
+sets behind a hash table and share one instance per distinct set; the
+table's real per-route payload is the tuple, not the attributes. The
+work is an intern table keyed on the normalized attribute encoding
+(`lr-core::attr::Attributes` keeps its public type; lookups return
+the shared instance), with the receive path and the three RIB stores
+ending up on shared instances. Done when a full-table replay holds a
+route count proportional to distinct attribute sets — measurable with
+the `adj_rib_out_footprint` example and the `bench replay` storage
 benchmark — without a behaviour change on the wire.
 
 **UPDATE packing on the initial dump.** The egress path encodes one

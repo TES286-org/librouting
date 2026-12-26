@@ -17,6 +17,43 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Changed — route attribute bags share their storage
+
+`Attributes` was an owned `BTreeMap` with one heap allocation per
+attribute, and every layer that stores a route — Adj-RIB-In, Loc-RIB,
+Adj-RIB-Out, the ranked candidate list a re-selection walks, the
+routes an event or a dump hands to an embedder — held a deep copy of
+the whole bag. The map now lives behind a reference count: a clone
+copies one pointer, and the first mutation after a clone copies the
+map (copy-on-write), so the value semantics stay identical to a deep
+clone — mutating a copy never changes the original, and two sets
+compare equal exactly when their contents do. The BGP receive path
+converts the UPDATE's attribute set once per message and hands every
+NLRI's route a reference to it (RFC 4271 §4.3 packs one attribute set
+and a list of destinations into each message), and the best-path
+comparator reads the decision scalars out of the bag in place instead
+of rebuilding a typed copy per comparison. Measured with the
+real-data storage bench (`lr bench replay`, RRC26 dump, 50,000
+prefixes / 152,235 paths): 211 MB to 133 MB resident, 1.5M to
+3.7M routes/sec installed; the learning daemon's resident set at the
+same table dropped 30 percent. The public type, its methods and the
+C ABI (the bag crosses as an opaque handle) are unchanged.
+
+### Changed — the MRT feed load streams prefix by prefix
+
+The loader held every dump candidate in a keyed map while it ranked
+the kept sets beside it, so a fed daemon's load-time peak was the
+whole dump's candidates plus the ranked result, and the allocator
+kept the freed candidates resident — the load peak stayed as the
+daemon's permanent floor. TABLE_DUMP_V2 writes one record per prefix
+in prefix order, so a prefix's candidates are complete when the next
+prefix's record starts: the set is ranked, truncated and released
+there. The fed source's load peak dropped from 118 MiB to 66 MiB
+and its settled resident set from 115 MiB to 63 MiB at 50,000
+prefixes, and the daemon feed path returns the load's heap
+transient to the OS once every reading is taken (`malloc_trim(0)`,
+glibc only).
+
 ### Fixed — the OTC egress gate no longer withholds routes on
 role-less sessions (RFC 9234 §5)
 

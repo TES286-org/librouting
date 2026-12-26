@@ -2137,6 +2137,66 @@ fn route_update_is_not_end_of_rib() {
     assert!(!actions.iter().any(|x| matches!(x, BgpAction::EndOfRib(_))));
 }
 
+/// RFC 4271 §4.3: one UPDATE carries one attribute set and a list of
+/// destinations — every destination describes a route carrying that
+/// same set. One message with three prefixes installs three routes,
+/// each holding the full attribute bag of the message (the decoder
+/// builds one shared bag per UPDATE and hands every route a reference
+/// to it, so a multi-prefix message costs one bag, not one per route).
+#[test]
+fn one_update_installs_every_destination_with_the_shared_attribute_set() {
+    use crate::message::update::Update;
+    let (mut a, _b) = establish_llgr_pair();
+    let mut u = Update::new();
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::Origin,
+        vec![0],
+    ));
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::AsPath,
+        AsPath::from_sequence([Asn(64513), Asn(64500)]).encode_4(),
+    ));
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::NextHop,
+        vec![192, 0, 2, 1],
+    ));
+    for last in [1u8, 2, 3] {
+        u.nlri.push(crate::message::update::Nlri::plain(
+            lr_core::addr::Prefix::new_v4([203, 0, 113, last], 24),
+        ));
+    }
+    let actions = a.step(BgpEvent::Message(BgpMessage::Update(u)));
+    let installed: Vec<&lr_core::rib::Route> = actions
+        .iter()
+        .filter_map(|x| match x {
+            BgpAction::InstallRoute(r) => Some(r),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(installed.len(), 3, "one route per destination");
+    let first = &installed[0].attributes;
+    assert_eq!(installed[1].attributes, *first);
+    assert_eq!(installed[2].attributes, *first);
+    // The bag each route carries is the message's whole set: the
+    // decoded AS_PATH survived the shared hand-off.
+    let bag: PathAttributes = installed[2].attributes.clone().into();
+    assert_eq!(
+        bag.as_path().unwrap(),
+        AsPath::from_sequence([Asn(64513), Asn(64500)])
+    );
+    assert_eq!(
+        installed[0].key.prefix,
+        lr_core::addr::Prefix::new_v4([203, 0, 113, 1], 24)
+    );
+    assert_eq!(
+        installed[2].key.prefix,
+        lr_core::addr::Prefix::new_v4([203, 0, 113, 3], 24)
+    );
+}
+
 // ===== FRR `no bgp default ipv4-unicast` =====
 
 /// Build a BGP peer with `default_ipv4_unicast = false` and IPv4
