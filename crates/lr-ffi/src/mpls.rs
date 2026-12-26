@@ -39,7 +39,7 @@
 
 use lr_mpls::{Label, LabelStack, LabelStackError};
 
-use crate::error::{set_last_error, LrError, LR_ERR_PANIC};
+use crate::error::{name_ptr, set_last_error, LrError, LR_ERR_PANIC};
 use crate::guarded;
 use crate::handle::lr_bytes_t;
 
@@ -945,9 +945,44 @@ pub unsafe extern "C" fn lr_mpls_label_stack_into_vec(
     )
 }
 
+// ---- LabelStackError name accessor (the bgp_enums.rs pattern) ----
+
+#[no_mangle]
+pub extern "C" fn lr_mpls_label_stack_error_name(v: i32) -> *const std::os::raw::c_char {
+    guarded(
+        || {
+            // Match the LR_MPLS_STACK_ERR_* constants
+            // (mpls_constants.rs — the values in `lr_ffi.h` and the
+            // ones `lr_mpls_stack_last_err_code` returns), NOT a
+            // 1-based count: the two numberings previously disagreed,
+            // so `error_name(last_err_code())` answered "unknown"
+            // for every real error.
+            let s = match v {
+                crate::mpls_constants::LR_MPLS_STACK_ERR_TOO_SHORT => "TooShort",
+                crate::mpls_constants::LR_MPLS_STACK_ERR_UNEVEN_LENGTH => "UnevenLength",
+                crate::mpls_constants::LR_MPLS_STACK_ERR_MID_STACK_BOTTOM => "MidStackBottom",
+                crate::mpls_constants::LR_MPLS_STACK_ERR_VALUE_OUT_OF_RANGE => "ValueOutOfRange",
+                _ => "unknown",
+            };
+            name_ptr(s)
+        },
+        std::ptr::null(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// SAFETY: the tests read NUL-terminated C strings produced by
+    /// name_ptr(); the buffers live until the next call on the same
+    /// thread, which is fine for a sequential test.
+    unsafe fn name_to_string(p: *const std::os::raw::c_char) -> String {
+        if p.is_null() {
+            return "<null>".to_string();
+        }
+        std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned()
+    }
 
     /// Reclaim a `lr_bytes_t` into a Rust `Vec<u8>` for assertions.
     /// Takes ownership — the caller must not use the handle afterwards.
@@ -1298,5 +1333,40 @@ mod tests {
         let s = unsafe { lr_mpls_label_stack_from_vec(input.as_ptr(), input.len()) };
         assert!(!s.is_null());
         unsafe { lr_mpls_label_stack_free(s) };
+    }
+
+    #[test]
+    fn mpls_label_stack_error_name() {
+        // The name lookup and lr_mpls_stack_last_err_code share the
+        // LR_MPLS_STACK_ERR_* numbering (0-based) — pin the pairing
+        // the mismatch previously broke (name(last_err_code()) was
+        // "unknown" for every real error).
+        use crate::mpls_constants::{
+            LR_MPLS_STACK_ERR_MID_STACK_BOTTOM, LR_MPLS_STACK_ERR_TOO_SHORT,
+            LR_MPLS_STACK_ERR_UNEVEN_LENGTH, LR_MPLS_STACK_ERR_VALUE_OUT_OF_RANGE,
+        };
+        let name =
+            unsafe { name_to_string(lr_mpls_label_stack_error_name(LR_MPLS_STACK_ERR_TOO_SHORT)) };
+        assert_eq!(name, "TooShort");
+        let name = unsafe {
+            name_to_string(lr_mpls_label_stack_error_name(
+                LR_MPLS_STACK_ERR_UNEVEN_LENGTH,
+            ))
+        };
+        assert_eq!(name, "UnevenLength");
+        let name = unsafe {
+            name_to_string(lr_mpls_label_stack_error_name(
+                LR_MPLS_STACK_ERR_MID_STACK_BOTTOM,
+            ))
+        };
+        assert_eq!(name, "MidStackBottom");
+        let name = unsafe {
+            name_to_string(lr_mpls_label_stack_error_name(
+                LR_MPLS_STACK_ERR_VALUE_OUT_OF_RANGE,
+            ))
+        };
+        assert_eq!(name, "ValueOutOfRange");
+        let name = unsafe { name_to_string(lr_mpls_label_stack_error_name(99)) };
+        assert_eq!(name, "unknown");
     }
 }

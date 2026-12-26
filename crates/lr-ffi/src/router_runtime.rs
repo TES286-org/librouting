@@ -45,8 +45,7 @@ use lr_core::addr::IpAddr;
 use lr_router::{RouterInstance, SessionHandle};
 
 use crate::core::lr_ip_addr_t;
-use crate::enum_extras::name_ptr;
-use crate::error::{set_last_error, LR_ERR_PANIC};
+use crate::error::{name_ptr, set_last_error, LR_ERR_PANIC};
 use crate::guarded;
 use crate::handle::{lock_router, lr_route_t, lr_router_t};
 

@@ -37,7 +37,7 @@
 //! invalid router handle, `-3` malformed argument / rejected by the
 //! router, [`LR_ERR_PANIC`] on panic).
 
-use crate::error::{set_last_error, LR_ERR_PANIC};
+use crate::error::{name_ptr, set_last_error, LR_ERR_PANIC};
 use crate::guarded;
 use crate::handle::{lock_router, lr_router_t};
 use lr_core::addr::IpAddr;
@@ -317,6 +317,56 @@ pub unsafe extern "C" fn lr_router_add_babel_session(
             }
         },
         LR_ERR_PANIC,
+    )
+}
+
+// ---- Session enum name accessors (the bgp_enums.rs pattern) ----
+//
+// OspfNetworkType and SessionErrorKind walk their documented wire
+// values; both are small closed sets where the integer cast in a
+// `from_u8` would add nothing over the constants the header already
+// carries.
+
+#[no_mangle]
+pub extern "C" fn lr_router_ospf_network_type_name(v: i32) -> *const std::os::raw::c_char {
+    guarded(
+        || {
+            // OspfNetworkType has two variants (PointToPoint=0,
+            // Broadcast=1) — walk the documented wire values.
+            let s = match v {
+                0 => "PointToPoint",
+                1 => "Broadcast",
+                _ => "unknown",
+            };
+            name_ptr(s)
+        },
+        std::ptr::null(),
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn lr_router_session_error_kind_name(v: i32) -> *const std::os::raw::c_char {
+    guarded(
+        || {
+            // SessionErrorKind is #[repr(u8)] with variants 0..=11.
+            let s = match v {
+                0 => "None",
+                1 => "NotificationReceived",
+                2 => "TransportClosed",
+                3 => "HoldTimerExpired",
+                4 => "ParseError",
+                5 => "Manual",
+                6 => "Other",
+                7 => "OspfKill",
+                8 => "OspfSeqMismatch",
+                9 => "OspfBadLsa",
+                10 => "BfdDown",
+                11 => "OspfOneWay",
+                _ => "unknown",
+            };
+            name_ptr(s)
+        },
+        std::ptr::null(),
     )
 }
 
@@ -646,5 +696,35 @@ mod tests {
         }
         assert!(packets > 0, "the session emitted at least one packet");
         drop_router(r);
+    }
+
+    /// SAFETY: the tests read NUL-terminated C strings produced by
+    /// name_ptr(); the buffers live until the next call on the same
+    /// thread, which is fine for a sequential test.
+    unsafe fn name_to_string(p: *const std::os::raw::c_char) -> String {
+        if p.is_null() {
+            return "<null>".to_string();
+        }
+        std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn router_ospf_network_type_name() {
+        let name = unsafe { name_to_string(lr_router_ospf_network_type_name(0)) };
+        assert_eq!(name, "PointToPoint");
+        let name = unsafe { name_to_string(lr_router_ospf_network_type_name(1)) };
+        assert_eq!(name, "Broadcast");
+        let name = unsafe { name_to_string(lr_router_ospf_network_type_name(99)) };
+        assert_eq!(name, "unknown");
+    }
+
+    #[test]
+    fn router_session_error_kind_name() {
+        let name = unsafe { name_to_string(lr_router_session_error_kind_name(0)) };
+        assert_eq!(name, "None");
+        let name = unsafe { name_to_string(lr_router_session_error_kind_name(1)) };
+        assert_eq!(name, "NotificationReceived");
+        let name = unsafe { name_to_string(lr_router_session_error_kind_name(99)) };
+        assert_eq!(name, "unknown");
     }
 }

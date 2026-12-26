@@ -26,11 +26,11 @@
 // the crate's `-D warnings` clippy gate.
 #![allow(unused_unsafe)]
 
-use lr_bmp::{BmpCodec, BmpMessage, PeerDownReason, PeerFlags, PeerHeader, PeerType};
+use lr_bmp::{BmpCodec, BmpMessage, BmpMsgType, PeerDownReason, PeerFlags, PeerHeader, PeerType};
 use lr_core::buf::WriteBuf;
 use lr_core::codec::Encoder;
 
-use crate::error::{set_last_error, LrError, LR_ERR_PANIC};
+use crate::error::{name_ptr, set_last_error, LrError, LR_ERR_PANIC};
 use crate::guarded;
 use crate::handle::lr_bytes_t;
 
@@ -592,6 +592,96 @@ fn to_rust_peer_header(p: &lr_bmp_peer_header_t) -> PeerHeader {
     }
 }
 
+// ---- Enum accessor triplets (the bgp_enums.rs pattern, BMP edition) ----
+//
+// PeerType and PeerDownReason do not have from_u8 in lr-bmp; the FFI
+// walks the discriminants via the documented wire values (the enums
+// are #[repr(u8)] so the integer cast is sound).
+
+#[no_mangle]
+pub extern "C" fn lr_bmp_msg_type_from_u8(v: u8) -> u8 {
+    guarded(|| BmpMsgType::from_u8(v).map(|t| t as u8).unwrap_or(0), 0)
+}
+
+#[no_mangle]
+pub extern "C" fn lr_bmp_msg_type_to_u8(v: u8) -> u8 {
+    v
+}
+
+#[no_mangle]
+pub extern "C" fn lr_bmp_msg_type_name(v: u8) -> *const std::os::raw::c_char {
+    guarded(
+        || match BmpMsgType::from_u8(v) {
+            Some(t) => name_ptr(&format!("{t:?}")),
+            None => name_ptr("unknown"),
+        },
+        std::ptr::null(),
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn lr_bmp_peer_type_from_u8(v: u8) -> u8 {
+    // PeerType is #[repr(u8)] with variants 0..=2 — return the input
+    // when it matches a known variant, 0 otherwise.
+    match v {
+        0..=2 => v,
+        _ => 0,
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn lr_bmp_peer_type_to_u8(v: u8) -> u8 {
+    v
+}
+
+#[no_mangle]
+pub extern "C" fn lr_bmp_peer_type_name(v: u8) -> *const std::os::raw::c_char {
+    guarded(
+        || match v {
+            0 => name_ptr("Global"),
+            1 => name_ptr("Rd"),
+            2 => name_ptr("Local"),
+            _ => name_ptr("unknown"),
+        },
+        std::ptr::null(),
+    )
+}
+
+/// Decode a wire reason code into the `lr-bmp` enum. Kept next to the
+/// name mapping so the two can never disagree about which variant a
+/// code denotes.
+fn peer_down_reason(v: u8) -> Option<PeerDownReason> {
+    Some(match v {
+        1 => PeerDownReason::LocalCloseNotification,
+        2 => PeerDownReason::LocalCloseNoNotification,
+        3 => PeerDownReason::RemoteCloseNotification,
+        4 => PeerDownReason::RemoteClose,
+        5 => PeerDownReason::PeerConfigRemoved,
+        _ => return None,
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn lr_bmp_peer_down_reason_from_u8(v: u8) -> u8 {
+    peer_down_reason(v).map(|r| r as u8).unwrap_or(0)
+}
+
+#[no_mangle]
+pub extern "C" fn lr_bmp_peer_down_reason_to_u8(v: u8) -> u8 {
+    v
+}
+
+#[no_mangle]
+pub extern "C" fn lr_bmp_peer_down_reason_name(v: u8) -> *const std::os::raw::c_char {
+    guarded(
+        || match peer_down_reason(v) {
+            Some(reason) => name_ptr(&format!("{reason:?}")),
+            None => name_ptr("unknown"),
+        },
+        std::ptr::null(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -793,5 +883,52 @@ mod tests {
             assert_eq!(lr_bmp_message_peer_present(m), 1);
             lr_bmp_message_free(m);
         }
+    }
+
+    /// SAFETY: the tests read NUL-terminated C strings produced by
+    /// name_ptr(); the buffers live until the next call on the same
+    /// thread, which is fine for a sequential test.
+    unsafe fn name_to_string(p: *const std::os::raw::c_char) -> String {
+        if p.is_null() {
+            return "<null>".to_string();
+        }
+        std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn bmp_msg_type_round_trip() {
+        assert_eq!(lr_bmp_msg_type_from_u8(0), 0); // RouteMonitoring
+        let name = unsafe { name_to_string(lr_bmp_msg_type_name(0)) };
+        assert!(name.contains("RouteMonitoring"), "got: {name}");
+        assert_eq!(lr_bmp_msg_type_from_u8(1), 1); // StatisticsReport
+        let name = unsafe { name_to_string(lr_bmp_msg_type_name(1)) };
+        assert!(name.contains("StatisticsReport"), "got: {name}");
+    }
+
+    #[test]
+    fn bmp_peer_type_round_trip() {
+        assert_eq!(lr_bmp_peer_type_from_u8(0), 0); // Global
+        let name = unsafe { name_to_string(lr_bmp_peer_type_name(0)) };
+        assert!(name.contains("Global"), "got: {name}");
+    }
+
+    #[test]
+    fn bmp_peer_down_reason_round_trip() {
+        // RFC 7854 §4.9 names, in wire-code order.
+        for (code, expected) in [
+            (1, "LocalCloseNotification"),
+            (2, "LocalCloseNoNotification"),
+            (3, "RemoteCloseNotification"),
+            (4, "RemoteClose"),
+            (5, "PeerConfigRemoved"),
+        ] {
+            assert_eq!(lr_bmp_peer_down_reason_from_u8(code), code);
+            let name = unsafe { name_to_string(lr_bmp_peer_down_reason_name(code)) };
+            assert_eq!(name, expected);
+        }
+        // Unknown value 99 → 0 and "unknown".
+        assert_eq!(lr_bmp_peer_down_reason_from_u8(99), 0);
+        let name = unsafe { name_to_string(lr_bmp_peer_down_reason_name(99)) };
+        assert_eq!(name, "unknown");
     }
 }

@@ -21,20 +21,8 @@ use lr_bgp::{
     BgpUpdateErrorSubcode,
 };
 
+use crate::error::name_ptr;
 use crate::guarded;
-
-fn name_ptr(s: &str) -> *const std::os::raw::c_char {
-    thread_local! {
-        static BUF: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
-    }
-    BUF.with(|b| {
-        let mut b = b.borrow_mut();
-        b.clear();
-        b.extend_from_slice(s.as_bytes());
-        b.push(0);
-        b.as_ptr() as *const std::os::raw::c_char
-    })
-}
 
 // ---- BgpErrorCode (RFC 4271 §6) ----
 

@@ -26,11 +26,12 @@
 // the crate's `-D warnings` clippy gate.
 #![allow(unused_unsafe)]
 
+use lr_bfd::auth::AuthType;
 use lr_bfd::packet::{BfdCodec, BfdPacket, Diagnostic, PacketFlags, State, BFD_VERSION};
 use lr_core::buf::{ReadBuf, WriteBuf};
 use lr_core::codec::{Decoder, Encoder};
 
-use crate::error::{set_last_error, LrError, LR_ERR_PANIC};
+use crate::error::{name_ptr, set_last_error, LrError, LR_ERR_PANIC};
 use crate::guarded;
 use crate::handle::lr_bytes_t;
 
@@ -692,6 +693,119 @@ pub unsafe extern "C" fn lr_bfd_packet_auth(
     )
 }
 
+// ---- Enum accessor triplets (the bgp_enums.rs pattern, BFD edition) ----
+//
+// `from_u8` round-trips a wire value (0 — never a valid BFD variant —
+// is the "unknown" sentinel), `to_u8` is the identity (the wire form
+// IS the discriminant), `name` returns the variant's name from this
+// thread's name buffer.
+
+#[no_mangle]
+pub extern "C" fn lr_bfd_auth_type_from_u8(v: u8) -> u8 {
+    guarded(|| AuthType::from_u8(v).to_u8(), 0)
+}
+
+#[no_mangle]
+pub extern "C" fn lr_bfd_auth_type_to_u8(v: u8) -> u8 {
+    v
+}
+
+#[no_mangle]
+pub extern "C" fn lr_bfd_auth_type_name(v: u8) -> *const std::os::raw::c_char {
+    guarded(
+        || {
+            let t = AuthType::from_u8(v);
+            name_ptr(&format!("{t:?}"))
+        },
+        std::ptr::null(),
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn lr_bfd_diagnostic_from_u8(v: u8) -> u8 {
+    guarded(|| Diagnostic::from_u8(v).to_u8(), 0)
+}
+
+#[no_mangle]
+pub extern "C" fn lr_bfd_diagnostic_to_u8(v: u8) -> u8 {
+    v
+}
+
+#[no_mangle]
+pub extern "C" fn lr_bfd_diagnostic_name(v: u8) -> *const std::os::raw::c_char {
+    guarded(
+        || {
+            let d = Diagnostic::from_u8(v);
+            name_ptr(d.name())
+        },
+        std::ptr::null(),
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn lr_bfd_state_from_u8(v: u8) -> u8 {
+    guarded(|| State::from_u8(v).map(|s| s as u8).unwrap_or(0), 0)
+}
+
+#[no_mangle]
+pub extern "C" fn lr_bfd_state_to_u8(v: u8) -> u8 {
+    v
+}
+
+#[no_mangle]
+pub extern "C" fn lr_bfd_state_name(v: u8) -> *const std::os::raw::c_char {
+    guarded(
+        || match State::from_u8(v) {
+            Some(s) => name_ptr(s.name()),
+            None => name_ptr("unknown"),
+        },
+        std::ptr::null(),
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn lr_bfd_keyed_auth_algorithm_from_u8(v: u8) -> u8 {
+    guarded(
+        || {
+            // KeyedAuthAlgorithm has no from_u8; reconstruct via the
+            // AuthType round-trip (every algorithm corresponds to a
+            // distinct auth_type code per RFC 5880 §4.3/§4.4).
+            let auth = AuthType::from_u8(v);
+            match auth {
+                AuthType::KeyedMd5 => 2,
+                AuthType::MeticulousKeyedMd5 => 3,
+                AuthType::KeyedSha1 => 4,
+                AuthType::MeticulousKeyedSha1 => 5,
+                _ => 0,
+            }
+        },
+        0,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn lr_bfd_keyed_auth_algorithm_to_u8(v: u8) -> u8 {
+    v
+}
+
+#[no_mangle]
+pub extern "C" fn lr_bfd_keyed_auth_algorithm_name(v: u8) -> *const std::os::raw::c_char {
+    guarded(
+        || {
+            let auth = AuthType::from_u8(v);
+            let s = match auth {
+                AuthType::KeyedMd5 => "KeyedMd5",
+                AuthType::MeticulousKeyedMd5 => "MeticulousKeyedMd5",
+                AuthType::KeyedSha1 => "KeyedSha1",
+                AuthType::MeticulousKeyedSha1 => "MeticulousKeyedSha1",
+                _ => "unknown",
+            };
+            name_ptr(s)
+        },
+        std::ptr::null(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -933,5 +1047,55 @@ mod tests {
             LR_ERR_NULL
         );
         unsafe { lr_bfd_packet_free(p) };
+    }
+
+    /// SAFETY: the tests read NUL-terminated C strings produced by
+    /// name_ptr(); the buffers live until the next call on the same
+    /// thread, which is fine for a sequential test.
+    unsafe fn name_to_string(p: *const std::os::raw::c_char) -> String {
+        if p.is_null() {
+            return "<null>".to_string();
+        }
+        std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn bfd_auth_type_round_trip() {
+        assert_eq!(lr_bfd_auth_type_from_u8(2), 2); // KeyedMd5
+        assert_eq!(lr_bfd_auth_type_to_u8(2), 2);
+        let name = unsafe { name_to_string(lr_bfd_auth_type_name(2)) };
+        assert!(name.contains("KeyedMd5"), "got: {name}");
+        // Unknown value 99 falls through to Unknown(99); name still
+        // surfaces the Debug form.
+        let name = unsafe { name_to_string(lr_bfd_auth_type_name(99)) };
+        assert!(name.contains("Unknown"), "got: {name}");
+    }
+
+    #[test]
+    fn bfd_diagnostic_round_trip() {
+        assert_eq!(lr_bfd_diagnostic_from_u8(1), 1); // ControlDetectionTimeExpired
+        let name = unsafe { name_to_string(lr_bfd_diagnostic_name(1)) };
+        assert!(!name.is_empty());
+    }
+
+    #[test]
+    fn bfd_state_round_trip() {
+        assert_eq!(lr_bfd_state_from_u8(3), 3); // Up
+        let name = unsafe { name_to_string(lr_bfd_state_name(3)) };
+        assert_eq!(name, "Up");
+        // Unknown value 99 → 0, name "unknown".
+        assert_eq!(lr_bfd_state_from_u8(99), 0);
+        let name = unsafe { name_to_string(lr_bfd_state_name(99)) };
+        assert_eq!(name, "unknown");
+    }
+
+    #[test]
+    fn bfd_keyed_auth_algorithm_round_trip() {
+        assert_eq!(lr_bfd_keyed_auth_algorithm_from_u8(2), 2); // KeyedMd5
+        assert_eq!(lr_bfd_keyed_auth_algorithm_from_u8(5), 5); // MeticulousKeyedSha1
+        let name = unsafe { name_to_string(lr_bfd_keyed_auth_algorithm_name(2)) };
+        assert_eq!(name, "KeyedMd5");
+        let name = unsafe { name_to_string(lr_bfd_keyed_auth_algorithm_name(99)) };
+        assert_eq!(name, "unknown");
     }
 }

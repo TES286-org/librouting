@@ -52,6 +52,24 @@ single-path entries: 1,725 bytes per advertised prefix before, 376
 after (337 MB → 74 MB resident). The public `AdjRibOut` surface is
 unchanged.
 
+### Changed — the last junk-drawer FFI modules carry content names
+
+`misc_helpers.rs` and `enum_extras.rs` were the last FFI modules named
+by accumulation rather than content. The first dissolves along its
+three seams: the Babel metric entry points into `babel_metric.rs`,
+the RFC 5036 §2.5.2 transport-address comparison and role decision
+into `ldp_session.rs`, and the OSPF SR stateless helpers into
+`ospf_sr.rs`. The second dissolves into the module a reader already
+associates with each enum (BFD into `bfd.rs`, BMP into `bmp.rs`, LDP
+into `ldp.rs`, the LSA types into `ospf_enums.rs`, session names into
+`sessions.rs`, SRv6 into `srv6.rs`, the label-stack error into
+`mpls.rs`), and `name_ptr` — the thread-local C-string buffer every
+`*_name` accessor shares — moves to `error.rs` beside the last-error
+string, replacing `bgp_enums.rs`'s private duplicate. No exported
+symbol, signature or header value changed; the ABI gates and all four
+binding harnesses pass untouched.
+3d151fdf (docs: the FFI module-map dissolution)
+
 ### Fixed — the Babel AE rules bound Plen by the address family and
 keep skipped AEs out of the parser state (RFC 8966 §4.1.4/§4.5.2/§4.6.9)
 
