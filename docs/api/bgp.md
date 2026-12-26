@@ -57,7 +57,11 @@ let actions = peer.feed_bytes(&inbound)?;  // Vec<BgpAction>
 arm/cancel a timer, install or withdraw a route, close); `feed_bytes`
 takes `&[u8]` and returns `Result<Vec<BgpAction>, ParseError>`.
 `peer.state()`, `peer.is_established()` and `peer.message_stats()` are
-the observable state. `peer.last_sent_notification()` reports the
+the observable state. `peer.otc_withheld()` counts the routes the
+RFC 9234 §5 egress rule refused on this session — a configured role
+withholding a route that already carried OTC; `DefaultRouter` turns
+the first nonzero reading into one log line per session lifetime.
+`peer.last_sent_notification()` reports the
 NOTIFICATION the FSM last queued — the RFC 4271 §4.5 error code,
 subcode and the diagnostic text from the Data field — so an
 embedder can classify a close the FSM initiated (a malformed UPDATE,

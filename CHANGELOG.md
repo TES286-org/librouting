@@ -17,6 +17,41 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the OTC egress gate no longer withholds routes on
+role-less sessions (RFC 9234 §5)
+
+`otc_can_advertise` refused a route that already carried the OTC
+attribute toward every role except Provider and Route Server —
+including `OtcRole::Unset`, the default for every session without a
+`bgp_role` key. RFC 9234 states each §5 rule relative to a configured
+role (§4 defines the roles as what the local AS configures per
+session); FRR's `bgp_otc_egress` returns before any OTC filtering when
+`PEER_FLAG_ROLE` is not set, and BIRD's `local_role` matching no
+configured role runs no OTC procedure. A role-less lr speaker
+therefore silently withheld every OTC-tagged route from every peer —
+the initial dump, the steady-state export and the ROUTE-REFRESH
+re-dump alike, with no log line and no counter — while the attribute
+grows more common on the real table. A role-less session now passes
+the route through with its OTC unchanged (optional transitive, §5:
+preserved once set); only a configured upstream role withholds, each
+withhold is counted per session (`BgpPeer::otc_withheld`), and the
+router surfaces the first one as a single log line per session
+lifetime.
+
+### Changed — Adj-RIB-Out stores the single advertised path inline
+
+The per-prefix value was a `BTreeMap<u32, Route>` keyed by transmit
+path identifier, so single-path operation — every prefix a
+pre-Add-Path peer holds, and most prefixes of an Add-Path peer — paid
+a full eleven-slot leaf node allocation to store one entry. The slot
+now holds the `(identifier, route)` pair inline; a second distinct
+identifier promotes it to the map and suppressing back to one demotes
+it again, so every query sees the same paths whichever form a slot is
+in. Measured with the `adj_rib_out_footprint` example at 200,000
+single-path entries: 1,725 bytes per advertised prefix before, 376
+after (337 MB → 74 MB resident). The public `AdjRibOut` surface is
+unchanged.
+
 ### Fixed — the Babel AE rules bound Plen by the address family and
 keep skipped AEs out of the parser state (RFC 8966 §4.1.4/§4.5.2/§4.6.9)
 

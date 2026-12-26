@@ -4,6 +4,132 @@ use std::collections::BTreeMap;
 
 use lr_core::rib::{Route, RouteKey, RouteOrigin};
 
+/// The advertised paths of one `(destination, route key)` slot.
+///
+/// Single-path operation is the common case — pre-Add-Path peers hold
+/// exactly one path per prefix, and an Add-Path peer's ranked set is
+/// one path for most prefixes most of the time — so the single path is
+/// stored inline. A one-entry `BTreeMap` instead costs a full leaf
+/// node allocation (eleven slots) per advertised prefix, which at
+/// full-table scale dominated the Adj-RIB-Out footprint. The second
+/// distinct transmit path identifier promotes the slot to the map;
+/// dropping back to one demotes it again.
+enum AdvertisedPaths {
+    /// No advertised path. Occurs only inside [`AdjRibOut::suppress`],
+    /// between removing the last path and the outer map dropping the
+    /// slot — no method leaves a `None` slot behind.
+    None,
+    /// Exactly one advertised path under its transmit path identifier.
+    Single((u32, Route)),
+    /// Two or more, keyed by transmit path identifier.
+    Multi(BTreeMap<u32, Route>),
+}
+
+impl AdvertisedPaths {
+    fn insert(&mut self, tx_path_id: u32, route: &Route) {
+        match self {
+            AdvertisedPaths::None => *self = AdvertisedPaths::Single((tx_path_id, route.clone())),
+            AdvertisedPaths::Single((id, _)) if *id == tx_path_id => {
+                *self = AdvertisedPaths::Single((tx_path_id, route.clone()));
+            }
+            AdvertisedPaths::Single((id, existing)) => {
+                let old = (*id, existing.clone());
+                *self = AdvertisedPaths::Multi(BTreeMap::from([old, (tx_path_id, route.clone())]));
+            }
+            AdvertisedPaths::Multi(m) => {
+                m.insert(tx_path_id, route.clone());
+            }
+        }
+    }
+
+    /// Remove one path. The slot reports emptiness so the caller drops
+    /// the outer entry — the `None` variant never escapes
+    /// [`AdjRibOut::suppress`].
+    fn remove(&mut self, tx_path_id: u32) -> (Option<Route>, bool) {
+        match self {
+            AdvertisedPaths::None => (None, true),
+            AdvertisedPaths::Single((id, _)) if *id == tx_path_id => {
+                let AdvertisedPaths::Single((_, route)) =
+                    std::mem::replace(self, AdvertisedPaths::None)
+                else {
+                    unreachable!("the match arm pinned the Single variant");
+                };
+                (Some(route), true)
+            }
+            AdvertisedPaths::Single((_, _)) => (None, false),
+            AdvertisedPaths::Multi(m) => {
+                let removed = m.remove(&tx_path_id);
+                match m.len() {
+                    0 => *self = AdvertisedPaths::None,
+                    1 => {
+                        // Demote: the single remaining path goes back
+                        // inline, releasing the map's node allocation.
+                        let (id, route) = m.pop_first().expect("len() said one entry");
+                        *self = AdvertisedPaths::Single((id, route));
+                    }
+                    _ => {}
+                }
+                (removed, matches!(self, AdvertisedPaths::None))
+            }
+        }
+    }
+
+    fn len(&self) -> usize {
+        match self {
+            AdvertisedPaths::None => 0,
+            AdvertisedPaths::Single(_) => 1,
+            AdvertisedPaths::Multi(m) => m.len(),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        matches!(self, AdvertisedPaths::None)
+    }
+
+    /// The transmit path identifiers, ascending.
+    fn ids(&self) -> Vec<u32> {
+        match self {
+            AdvertisedPaths::None => Vec::new(),
+            AdvertisedPaths::Single((id, _)) => vec![*id],
+            AdvertisedPaths::Multi(m) => m.keys().copied().collect(),
+        }
+    }
+
+    fn routes(&self) -> impl Iterator<Item = &Route> {
+        // `None` and `Single` need a owned-or-borrowed iteration; both
+        // arms produce `&Route` items.
+        match self {
+            AdvertisedPaths::None => PathsIter::None,
+            AdvertisedPaths::Single((_, r)) => PathsIter::One(r),
+            AdvertisedPaths::Multi(m) => PathsIter::Many(m.values()),
+        }
+    }
+}
+
+/// The iterator [`AdvertisedPaths::routes`] returns — `None`, one
+/// borrowed route, or a map's values iterator.
+enum PathsIter<'a> {
+    None,
+    One(&'a Route),
+    Many(std::collections::btree_map::Values<'a, u32, Route>),
+}
+
+impl<'a> Iterator for PathsIter<'a> {
+    type Item = &'a Route;
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            PathsIter::None => None,
+            PathsIter::One(r) => {
+                let route: &'a Route = r;
+                // Exhaust after one item.
+                *self = PathsIter::None;
+                Some(route)
+            }
+            PathsIter::Many(it) => it.next(),
+        }
+    }
+}
+
 /// Per-peer pre-policy RIB for outgoing advertisement.
 ///
 /// Entries are keyed by `(destination, route key)` and, within a key, by
@@ -12,7 +138,7 @@ use lr_core::rib::{Route, RouteKey, RouteOrigin};
 /// which preserves the pre-Add-Path one-entry-per-key behaviour.
 #[derive(Default)]
 pub struct AdjRibOut {
-    inner: BTreeMap<(RouteOrigin, RouteKey), BTreeMap<u32, Route>>,
+    inner: BTreeMap<(RouteOrigin, RouteKey), AdvertisedPaths>,
 }
 
 impl AdjRibOut {
@@ -24,8 +150,8 @@ impl AdjRibOut {
     pub fn advertise(&mut self, dest: RouteOrigin, route: &Route, tx_path_id: u32) {
         self.inner
             .entry((dest, route.key.clone()))
-            .or_default()
-            .insert(tx_path_id, route.clone());
+            .or_insert(AdvertisedPaths::None)
+            .insert(tx_path_id, route);
     }
 
     /// Remove one advertised path. Returns the withdrawn route when it
@@ -36,9 +162,9 @@ impl AdjRibOut {
         key: &RouteKey,
         tx_path_id: u32,
     ) -> Option<Route> {
-        let map = self.inner.get_mut(&(dest, key.clone()))?;
-        let removed = map.remove(&tx_path_id);
-        if map.is_empty() {
+        let slot = self.inner.get_mut(&(dest, key.clone()))?;
+        let (removed, empty) = slot.remove(tx_path_id);
+        if empty {
             self.inner.remove(&(dest, key.clone()));
         }
         removed
@@ -48,16 +174,17 @@ impl AdjRibOut {
     pub fn tx_path_ids(&self, dest: RouteOrigin, key: &RouteKey) -> Vec<u32> {
         self.inner
             .get(&(dest, key.clone()))
-            .map(|m| m.keys().copied().collect())
+            .map(AdvertisedPaths::ids)
             .unwrap_or_default()
     }
 
     /// Every advertised path of a key: `(tx_path_id, route)` pairs.
     pub fn paths_for(&self, dest: RouteOrigin, key: &RouteKey) -> Vec<(u32, Route)> {
-        self.inner
-            .get(&(dest, key.clone()))
-            .map(|m| m.iter().map(|(id, r)| (*id, r.clone())).collect())
-            .unwrap_or_default()
+        match self.inner.get(&(dest, key.clone())) {
+            Some(AdvertisedPaths::Single((id, r))) => vec![(*id, r.clone())],
+            Some(AdvertisedPaths::Multi(m)) => m.iter().map(|(id, r)| (*id, r.clone())).collect(),
+            _ => Vec::new(),
+        }
     }
 
     /// Every key of `dest` belonging to `family`, with its advertised
@@ -75,7 +202,7 @@ impl AdjRibOut {
         self.inner
             .range((dest, crate::min_route_key())..=(dest, crate::max_route_key()))
             .filter(|((_, k), _)| k.family == family)
-            .map(|((_, k), m)| (k.clone(), m.keys().copied().collect()))
+            .map(|((_, k), m)| (k.clone(), m.ids()))
             .collect()
     }
 
@@ -88,14 +215,14 @@ impl AdjRibOut {
     pub fn iter_for<'a>(&'a self, dest: RouteOrigin) -> impl Iterator<Item = &'a Route> + 'a {
         self.inner
             .range((dest, crate::min_route_key())..=(dest, crate::max_route_key()))
-            .flat_map(|(_, m)| m.values())
+            .flat_map(|(_, m)| m.routes())
     }
 
     pub fn len(&self) -> usize {
-        self.inner.values().map(|m| m.len()).sum()
+        self.inner.values().map(AdvertisedPaths::len).sum()
     }
     pub fn is_empty(&self) -> bool {
-        self.inner.is_empty()
+        self.inner.values().all(AdvertisedPaths::is_empty)
     }
     pub fn clear(&mut self) {
         self.inner.clear();
@@ -246,5 +373,94 @@ mod tests {
 
         let labeled: Vec<_> = rib.advertised_keys(a, NlriFamily::IPV4_LABELED_UNICAST);
         assert!(labeled.is_empty(), "a advertised nothing labelled");
+    }
+
+    /// The slot transitions between the inline single-path form and the
+    /// multi-path map: a second distinct transmit path identifier
+    /// promotes, and suppressing back to one path demotes — every query
+    /// sees the same paths whichever form the slot is in.
+    #[test]
+    fn slot_promotes_and_demotes_between_single_and_multi() {
+        let mut rib = AdjRibOut::new();
+        let dest = RouteOrigin { proto: 0, peer: 1 };
+        let key = RouteKey::new(Prefix::new_v4([192, 0, 2, 0], 24), NlriFamily::IPV4_UNICAST);
+
+        // Single: one path inline.
+        rib.advertise(dest, &route([192, 0, 2, 0], 24, 0), 1);
+        assert_eq!(rib.tx_path_ids(dest, &key), vec![1]);
+        assert_eq!(rib.paths_for(dest, &key).len(), 1);
+
+        // Promote: a second identifier grows the slot to the map.
+        rib.advertise(dest, &route([192, 0, 2, 0], 24, 0), 2);
+        assert_eq!(rib.tx_path_ids(dest, &key), vec![1, 2]);
+        assert_eq!(rib.len(), 2);
+
+        // Demote: suppressing one of two returns the slot inline.
+        assert!(rib.suppress(dest, &key, 1).is_some());
+        assert_eq!(rib.tx_path_ids(dest, &key), vec![2]);
+        assert_eq!(rib.len(), 1);
+        assert_eq!(rib.paths_for(dest, &key).len(), 1);
+
+        // Re-promote and empty the slot through both arms: the outer
+        // entry leaves with the last path.
+        rib.advertise(dest, &route([192, 0, 2, 0], 24, 0), 1);
+        assert!(rib.suppress(dest, &key, 2).is_some());
+        assert!(rib.suppress(dest, &key, 1).is_some());
+        assert!(rib.tx_path_ids(dest, &key).is_empty());
+        assert!(rib.paths_for(dest, &key).is_empty());
+        assert!(rib.is_empty());
+        assert_eq!(rib.len(), 0);
+    }
+
+    /// Advertising the same transmit path identifier twice replaces the
+    /// stored route — the Adj-RIB-Out keeps the attributes the last
+    /// advertisement carried, in either slot form.
+    #[test]
+    fn re_advertising_the_same_path_id_replaces() {
+        let mut rib = AdjRibOut::new();
+        let dest = RouteOrigin { proto: 0, peer: 1 };
+        let key = RouteKey::new(
+            Prefix::new_v4([198, 51, 100, 0], 24),
+            NlriFamily::IPV4_UNICAST,
+        );
+        let mut first = route([198, 51, 100, 0], 24, 0);
+        first.age_ms = 100;
+        let mut second = first.clone();
+        second.age_ms = 200;
+
+        // Replace in the single-path form.
+        rib.advertise(dest, &first, 1);
+        rib.advertise(dest, &second, 1);
+        assert_eq!(rib.len(), 1, "no duplicate slot");
+        assert_eq!(rib.paths_for(dest, &key)[0].1.age_ms, 200);
+
+        // Replace in the multi-path form.
+        rib.advertise(dest, &first, 2);
+        rib.advertise(dest, &second, 2);
+        let paths = rib.paths_for(dest, &key);
+        assert_eq!(paths.len(), 2);
+        assert!(paths.iter().all(|(_, r)| r.age_ms == 200));
+    }
+
+    /// Suppressing an identifier the slot does not hold changes nothing
+    /// — in either form, and the empty slot left by a full suppress is
+    /// not observable through any query.
+    #[test]
+    fn suppressing_an_absent_path_id_is_inert() {
+        let mut rib = AdjRibOut::new();
+        let dest = RouteOrigin { proto: 0, peer: 1 };
+        let key = RouteKey::new(
+            Prefix::new_v4([203, 0, 113, 0], 24),
+            NlriFamily::IPV4_UNICAST,
+        );
+
+        rib.advertise(dest, &route([203, 0, 113, 0], 24, 0), 1);
+        assert!(rib.suppress(dest, &key, 99).is_none());
+        assert_eq!(rib.len(), 1);
+
+        rib.advertise(dest, &route([203, 0, 113, 0], 24, 0), 2);
+        assert!(rib.suppress(dest, &key, 99).is_none());
+        assert_eq!(rib.len(), 2);
+        assert_eq!(rib.tx_path_ids(dest, &key), vec![1, 2]);
     }
 }

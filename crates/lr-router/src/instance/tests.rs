@@ -9583,6 +9583,149 @@ fn adj_rib_out_records_only_the_paths_that_were_advertised() {
     );
 }
 
+/// RFC 9234 §5 states every egress rule relative to a configured role
+/// (§4), and FRR's `bgp_otc_egress` returns before any OTC filtering
+/// when no role is configured (`PEER_FLAG_ROLE`). A receiver session
+/// with no role therefore gets the OTC-carrying path too, with the
+/// attribute preserved — the old gate treated "no role" as the
+/// strictest direction and silently withheld every OTC-tagged route
+/// from every role-less session.
+#[test]
+fn otc_route_reaches_a_session_without_a_configured_role() {
+    // Hub A (AS 64512) with two eBGP upstreams — B's path carries an
+    // OTC attribute, C's does not — and an Add-Path receiver D whose
+    // session has no OTC role configured.
+    let mut a = DefaultRouter::new();
+    a.set_add_path_max_paths(2);
+    let mut b = DefaultRouter::new(); // upstream, AS 64520, advertises with OTC
+    let mut c = DefaultRouter::new(); // upstream, AS 64521, plain path
+    let mut d = DefaultRouter::new(); // add-path receiver, AS 64513, no role
+
+    let cfg = |local: u32, remote: u32, id: u32| {
+        SessionConfig::bgp(Asn(local), Asn(remote), RouterId::from_u32(id)).with_mrai_ms(0)
+    };
+    let a_b = a.add_session(cfg(64512, 64520, 1)).unwrap();
+    let b_a = b.add_session(cfg(64520, 64512, 2)).unwrap();
+    let a_c = a.add_session(cfg(64512, 64521, 3)).unwrap();
+    let c_a = c.add_session(cfg(64521, 64512, 4)).unwrap();
+    let a_d = a.add_session(cfg(64512, 64513, 7).with_add_path()).unwrap();
+    let d_a = d.add_session(cfg(64513, 64512, 8).with_add_path()).unwrap();
+
+    establish(&mut a, a_d, &mut d, d_a);
+    establish(&mut a, a_b, &mut b, b_a);
+    establish(&mut a, a_c, &mut c, c_a);
+    let _ = a.drain_output(a_d);
+
+    feed_upstream_advertisement_with_otc(&mut a, a_b, 64520, 2, [192, 0, 2, 20], 64520);
+    feed_upstream_advertisement(&mut a, a_c, 64521, 2, [192, 0, 2, 21]);
+    let updates = decode_addpath_updates(&a.drain_output(a_d));
+    let mut advertised_nhs: Vec<[u8; 4]> = updates.iter().map(update_next_hop_v4).collect();
+    advertised_nhs.sort();
+    assert_eq!(
+        advertised_nhs,
+        vec![[192, 0, 2, 20], [192, 0, 2, 21]],
+        "both paths reach the role-less receiver"
+    );
+
+    // The OTC attribute rides B's UPDATE unchanged: nothing at A
+    // marks or strips it toward a role-less session.
+    let b_update = updates
+        .iter()
+        .find(|u| update_next_hop_v4(u) == [192, 0, 2, 20])
+        .expect("B's OTC path was advertised");
+    assert_eq!(
+        b_update.attributes.otc(),
+        Some(lr_bgp::role::otc::Otc(64520)),
+        "the optional-transitive OTC passes through unchanged"
+    );
+
+    // No §5 notice: a role-less session never withholds.
+    assert!(
+        !logs_contain(&mut a, "RFC 9234 §5"),
+        "no withhold notice for a session with no configured role"
+    );
+}
+
+/// The RFC 9234 §5 egress withhold surfaces as one log line per
+/// session lifetime — not one per route. A full-table peer with a
+/// configured role may see thousands of OTC-tagged routes; a per-route
+/// line would bury the log.
+#[test]
+fn otc_egress_withhold_logs_once_per_session() {
+    // Same shape as `adj_rib_out_records_only_the_paths_that_were_advertised`:
+    // B advertises with OTC, C plain, and D's session plays a Peer
+    // role, so B's path is withheld on export.
+    let mut a = DefaultRouter::new();
+    a.set_add_path_max_paths(2);
+    let mut b = DefaultRouter::new();
+    let mut c = DefaultRouter::new();
+    let mut d = DefaultRouter::new();
+
+    let cfg = |local: u32, remote: u32, id: u32| {
+        SessionConfig::bgp(Asn(local), Asn(remote), RouterId::from_u32(id)).with_mrai_ms(0)
+    };
+    let a_b = a.add_session(cfg(64512, 64520, 1)).unwrap();
+    let b_a = b.add_session(cfg(64520, 64512, 2)).unwrap();
+    let a_c = a.add_session(cfg(64512, 64521, 3)).unwrap();
+    let c_a = c.add_session(cfg(64521, 64512, 4)).unwrap();
+    let mut d_cfg = cfg(64512, 64513, 7).with_add_path();
+    d_cfg.otc_role = Some(lr_bgp::role::OtcRole::Peer);
+    let a_d = a.add_session(d_cfg).unwrap();
+    let d_a = d.add_session(cfg(64513, 64512, 8).with_add_path()).unwrap();
+
+    establish(&mut a, a_d, &mut d, d_a);
+    establish(&mut a, a_b, &mut b, b_a);
+    establish(&mut a, a_c, &mut c, c_a);
+    let _ = a.drain_output(a_d);
+
+    feed_upstream_advertisement_with_otc(&mut a, a_b, 64520, 2, [192, 0, 2, 20], 64520);
+    feed_upstream_advertisement(&mut a, a_c, 64521, 2, [192, 0, 2, 21]);
+    let updates = decode_addpath_updates(&a.drain_output(a_d));
+    assert_eq!(
+        updates.iter().map(update_next_hop_v4).collect::<Vec<_>>(),
+        vec![[192, 0, 2, 21]],
+        "only C's OTC-free path reaches the Peer-role receiver"
+    );
+
+    let first = a.poll_events();
+    let notices: Vec<_> = first
+        .iter()
+        .filter(|e| matches!(e, RouterEvent::Log(m) if m.contains("RFC 9234 §5")))
+        .collect();
+    assert_eq!(
+        notices.len(),
+        1,
+        "the withhold surfaces once, not per route; got {first:?}"
+    );
+    assert!(
+        matches!(
+            notices[0],
+            RouterEvent::Log(m) if m.contains("1 OTC-carrying") && m.contains("session")
+        ),
+        "the notice names the session and the count: {notices:?}"
+    );
+
+    // A second withheld export (B re-announces behind a longer path,
+    // still OTC-tagged) counts but does not log again.
+    feed_upstream_advertisement_with_otc(&mut a, a_b, 64520, 3, [192, 0, 2, 20], 64520);
+    let updates = decode_addpath_updates(&a.drain_output(a_d));
+    assert!(
+        !updates
+            .iter()
+            .any(|u| update_next_hop_v4(u) == [192, 0, 2, 20]),
+        "B's path stays withheld"
+    );
+    let second = a.poll_events();
+    assert!(
+        second
+            .iter()
+            .filter(|e| matches!(e, RouterEvent::Log(m) if m.contains("RFC 9234 §5")))
+            .count()
+            == 0,
+        "the notice fires once per session lifetime; got {second:?}"
+    );
+}
+
 /// The peer's PATHS-LIMIT receive value caps the Add-Path set the
 /// *initial* dump sends — the cap `export_work_for` (steady state) and
 /// the refresh snapshot already apply. Without it a peer that enforces
