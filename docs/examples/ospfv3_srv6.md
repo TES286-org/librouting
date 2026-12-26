@@ -198,7 +198,9 @@ lrctl --socket /run/lr-daemon.api routes show 2001:db8:a:1::/48
 ```
 
 The route carries `proto=Ospfv3` and a link-local next hop, and the
-receiver logs `route installed 2001:db8:a:1::/64` as it goes in.
+receiver logs `route installed 2001:db8:a:1::/64` as it goes in under
+`--log-target rib=debug` (per-route records sit at debug severity by
+default).
 
 The 3-node interop lab `tests/interop/ospf6_frr_srv6.sh` runs this
 through a real FRR `ospf6d` relay: `ospf6d` has no SRv6 support, but per

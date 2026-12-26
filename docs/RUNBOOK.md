@@ -509,9 +509,12 @@ Kernel installation is opt-in: `--install-kernel-routes` or
 `install_kernel = true`. For BGP-LU routes and OSPF prefix-SIDs the
 mirror needs the `AF_MPLS` stack; without it only the plain IP routes
 install. Linux and BSD need root or the route capability, Windows needs
-an elevated console. Grep the log for `mirror: route installed` or
-`mirror: route install failed`, then verify independently with
-`lr routes list`. `--user` together with `--install-kernel-routes` warns
+an elevated console. A failed install logs
+`mirror: route install failed` at error severity on its own; the
+successful per-route `mirror: route installed` lines sit at debug
+severity (`--log-target osroute=debug` lifts them). Then verify
+independently with `lr routes list`. `--user` together with
+`--install-kernel-routes` warns
 `daemon: warning: --user with --install-kernel-routes: kernel installs
 may be denied after the privilege drop` — that warning is usually the
 answer.
