@@ -245,7 +245,7 @@ vty_cmd 26114 "show ipv6 ospf6 graceful-restart helper" 2>/dev/null \
 echo "   helper support: enabled (graceful-restart helper enable)"
 
 echo "== starting lr-daemon (1.1.1.1, v3, graceful restart, grace 60 s) =="
-nsenter -t "$R1" -n "$BIN" --protocol ospf --ospf-version 3 --router-id 1.1.1.1 \
+nsenter -t "$R1" -n "$BIN" --log-target rib=debug --log-target osroute=debug --protocol ospf --ospf-version 3 --router-id 1.1.1.1 \
     --ospf-interface veth0 \
     --ospf-hello-interval 1 --ospf-dead-interval 4 \
     --ospf-graceful-restart --ospf-grace-period 60 \
@@ -334,7 +334,7 @@ printf '%s\n' "$helper_still" | grep -qF 'Routerid : 1.1.1.1' || {
 echo "PASS: helper retention — fd00:20::/64 still in ospf6d's table"
 
 echo "== restarting lr: recovery against the FRR helper (RFC 5187 2.2) =="
-nsenter -t "$R1" -n "$BIN" --protocol ospf --ospf-version 3 --router-id 1.1.1.1 \
+nsenter -t "$R1" -n "$BIN" --log-target rib=debug --log-target osroute=debug --protocol ospf --ospf-version 3 --router-id 1.1.1.1 \
     --ospf-interface veth0 \
     --ospf-hello-interval 1 --ospf-dead-interval 4 \
     --ospf-graceful-restart --ospf-grace-period 60 \

@@ -108,7 +108,7 @@ sleep 1
 # ("no export route-map; announcing nothing" and "no import
 # route-map; discarding received routes").
 echo "== Phase 1: lr-daemon default (RFC 8212) — no explicit policy =="
-"$BIN" --local-as 64512 --peer-as 64513 --router-id 10.0.0.1 \
+"$BIN" --log-target rib=debug --log-target osroute=debug --local-as 64512 --peer-as 64513 --router-id 10.0.0.1 \
     --peer "127.0.0.1:$PORT" --local-address 192.0.2.1 \
     --network 203.0.113.0/24 \
     >"$OUT/lr-phase1.log" 2>&1 &
@@ -191,7 +191,7 @@ peer {
 }
 EOF
 
-"$BIN" --config "$OUT/lr-phase2.lr" >"$OUT/lr-phase2.log" 2>&1 &
+"$BIN" --log-target rib=debug --log-target osroute=debug --config "$OUT/lr-phase2.lr" >"$OUT/lr-phase2.log" 2>&1 &
 LR_PID=$!
 
 # Wait for the route to propagate both directions (up to 30 s).

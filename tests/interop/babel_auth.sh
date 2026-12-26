@@ -67,7 +67,7 @@ cleanup() {
 trap cleanup EXIT
 
 start_a() {  # speaker A: 127.10.0.1, key "link-secret", network 10.99.1.0/24
-    "$BIN" --protocol babel \
+    "$BIN" --log-target rib=debug --log-target osroute=debug --protocol babel \
         --local-address "$A_ADDR" \
         --babel-group "$GROUP" --babel-port "$PORT" \
         --babel-key "link-secret" \
@@ -77,7 +77,7 @@ start_a() {  # speaker A: 127.10.0.1, key "link-secret", network 10.99.1.0/24
 }
 
 start_b() {  # speaker B: 127.10.0.2, key "link-secret", network 10.99.2.0/24
-    "$BIN" --protocol babel \
+    "$BIN" --log-target rib=debug --log-target osroute=debug --protocol babel \
         --local-address "$B_ADDR" \
         --babel-group "$GROUP" --babel-port "$PORT" \
         --babel-key "link-secret" \
@@ -119,7 +119,7 @@ echo "== phase 2: A restarts (fresh Index + router-id) -> challenge resync =="
 kill "$DAEMON_A" 2>/dev/null; wait "$DAEMON_A" 2>/dev/null || true
 DAEMON_A=""
 sleep 1
-"$BIN" --protocol babel \
+"$BIN" --log-target rib=debug --log-target osroute=debug --protocol babel \
     --local-address "$A_ADDR" \
     --babel-group "$GROUP" --babel-port "$PORT" \
     --babel-key "link-secret" \
@@ -136,14 +136,14 @@ echo "== phase 3: mismatched keys fail closed =="
 kill "$DAEMON_A" "$DAEMON_B" 2>/dev/null || true
 wait 2>/dev/null || true
 DAEMON_A=""; DAEMON_B=""
-"$BIN" --protocol babel \
+"$BIN" --log-target rib=debug --log-target osroute=debug --protocol babel \
     --local-address "$A_ADDR" \
     --babel-group "$GROUP" --babel-port "$PORT" \
     --babel-key "link-secret" \
     --network 10.99.1.0/24 \
     >"$OUT/c.log" 2>&1 &
 DAEMON_A=$!
-"$BIN" --protocol babel \
+"$BIN" --log-target rib=debug --log-target osroute=debug --protocol babel \
     --local-address "$B_ADDR" \
     --babel-group "$GROUP" --babel-port "$PORT" \
     --babel-key "wrong-secret" \
@@ -166,13 +166,13 @@ kill "$DAEMON_A" "$DAEMON_B" 2>/dev/null || true
 wait 2>/dev/null || true
 DAEMON_A=""; DAEMON_B=""
 # A runs unsigned; B signs and accepts unauthenticated inbound.
-"$BIN" --protocol babel \
+"$BIN" --log-target rib=debug --log-target osroute=debug --protocol babel \
     --local-address "$A_ADDR" \
     --babel-group "$GROUP" --babel-port "$PORT" \
     --network 10.99.1.0/24 \
     >"$OUT/e.log" 2>&1 &
 DAEMON_A=$!
-"$BIN" --protocol babel \
+"$BIN" --log-target rib=debug --log-target osroute=debug --protocol babel \
     --local-address "$B_ADDR" \
     --babel-group "$GROUP" --babel-port "$PORT" \
     --babel-key "link-secret" --babel-accept-unauthenticated \

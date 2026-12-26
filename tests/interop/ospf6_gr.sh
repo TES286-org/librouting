@@ -136,14 +136,14 @@ route_count() { # <api-socket> <prefix>
 
 echo "== phase 1: planned graceful restart (RFC 5187 2/3) =="
 echo "-- starting r1 (1.1.1.1, v3, graceful restart, grace 15 s) --"
-nsenter -t "$R1" -n "$BIN" --protocol ospf --ospf-version 3 --router-id 1.1.1.1 \
+nsenter -t "$R1" -n "$BIN" --log-target rib=debug --log-target osroute=debug --protocol ospf --ospf-version 3 --router-id 1.1.1.1 \
     --ospf-interface veth0 \
     --ospf-hello-interval 1 --ospf-dead-interval 4 \
     --ospf-graceful-restart --ospf-grace-period 15 \
     --api-socket "$OUT/r1.ctl" >"$OUT/r1.log" 2>&1 &
 DAEMON_A=$!
 echo "-- starting r2 (2.2.2.2, v3, helper default on) --"
-nsenter -t "$R2" -n "$BIN" --protocol ospf --ospf-version 3 --router-id 2.2.2.2 \
+nsenter -t "$R2" -n "$BIN" --log-target rib=debug --log-target osroute=debug --protocol ospf --ospf-version 3 --router-id 2.2.2.2 \
     --ospf-interface veth1 \
     --ospf-hello-interval 1 --ospf-dead-interval 4 \
     --api-socket "$OUT/r2.ctl" >"$OUT/r2.log" 2>&1 &
@@ -184,7 +184,7 @@ echo "-- restarting r1: recovery, re-sync, exit (RFC 5187 2.2 (1)) --"
 # path, so the grace state file (<api-socket>.gr) written at shutdown
 # is found and recovery is resumed (exactly how an operator restarts
 # the daemon with its config).
-nsenter -t "$R1" -n "$BIN" --protocol ospf --ospf-version 3 --router-id 1.1.1.1 \
+nsenter -t "$R1" -n "$BIN" --log-target rib=debug --log-target osroute=debug --protocol ospf --ospf-version 3 --router-id 1.1.1.1 \
     --ospf-interface veth0 \
     --ospf-hello-interval 1 --ospf-dead-interval 4 \
     --ospf-graceful-restart --ospf-grace-period 15 \

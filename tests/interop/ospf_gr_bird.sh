@@ -138,7 +138,7 @@ EOF
 nsenter -t "$R2" -n "$BIRD" -c "$OUT/bird.conf" -s "$OUT/bird.ctl" -P "$OUT/bird.pid"
 
 echo "== starting lr-daemon r1 (1.1.1.1, graceful restart, grace 20 s) =="
-nsenter -t "$R1" -n "$BIN" --protocol ospf --router-id 1.1.1.1 \
+nsenter -t "$R1" -n "$BIN" --log-target rib=debug --log-target osroute=debug --protocol ospf --router-id 1.1.1.1 \
     --ospf-interface veth0 \
     --ospf-hello-interval 1 --ospf-dead-interval 4 \
     --ospf-graceful-restart --ospf-grace-period 20 \
@@ -184,7 +184,7 @@ bird_has_route || {
 echo "   retention: OK (BIRD still routes 10.99.2.0/24 while 1.1.1.1 is down)"
 
 echo "== restarting r1: recovery + flush, BIRD releases the helper =="
-nsenter -t "$R1" -n "$BIN" --protocol ospf --router-id 1.1.1.1 \
+nsenter -t "$R1" -n "$BIN" --log-target rib=debug --log-target osroute=debug --protocol ospf --router-id 1.1.1.1 \
     --ospf-interface veth0 \
     --ospf-hello-interval 1 --ospf-dead-interval 4 \
     --ospf-graceful-restart --ospf-grace-period 20 \

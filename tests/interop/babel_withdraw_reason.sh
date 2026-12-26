@@ -87,7 +87,7 @@ RID_HEX="00000000ac170a61"  # 172.23.10.97 as a router-id
 # Start the daemon in babel-only mode. --local-address pins the babel
 # transport to loopback; the daemon's manual babel path derives the
 # transport from the local address.
-"$BIN" --protocol babel \
+"$BIN" --log-target rib=debug --log-target osroute=debug --protocol babel \
     --router-id 172.23.10.102 \
     --local-address 127.0.0.1 \
     --babel-port "$PORT" \

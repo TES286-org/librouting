@@ -290,7 +290,7 @@ ospf {
     }
 }
 EOF
-nsenter -t "$R1" -n "$BIN" --protocol ospf --config "$OUT/r1.lr" \
+nsenter -t "$R1" -n "$BIN" --log-target rib=debug --log-target osroute=debug --protocol ospf --config "$OUT/r1.lr" \
     --router-id 1.1.1.1 \
     --ospf-interface veth0 \
     --ospf-hello-interval 1 --ospf-dead-interval 4 \
@@ -298,7 +298,7 @@ nsenter -t "$R1" -n "$BIN" --protocol ospf --config "$OUT/r1.lr" \
 LR1_PID=$!
 
 echo "== starting lr2 (3.3.3.3, SRv6 receiver) =="
-nsenter -t "$R3" -n "$BIN" --protocol ospf --ospf-version 3 --router-id 3.3.3.3 \
+nsenter -t "$R3" -n "$BIN" --log-target rib=debug --log-target osroute=debug --protocol ospf --ospf-version 3 --router-id 3.3.3.3 \
     --ospf-interface veth3 \
     --ospf-hello-interval 1 --ospf-dead-interval 4 \
     --ospf-srv6-receive \

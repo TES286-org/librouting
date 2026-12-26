@@ -121,13 +121,13 @@ EOF
 
 echo "== phase 1: two lr-daemons on a broadcast segment =="
 echo "== starting r1 (1.1.1.1 @ 10.99.1.1, stub 10.99.2.0/24) =="
-nsenter -t "$R1" -n "$BIN" --protocol ospf --router-id 1.1.1.1 \
+nsenter -t "$R1" -n "$BIN" --log-target rib=debug --log-target osroute=debug --protocol ospf --router-id 1.1.1.1 \
     --config "$OUT/r1.lr" \
     --api-socket "$OUT/r1.ctl" >"$OUT/r1.log" 2>&1 &
 LR_PID=$!
 
 echo "== starting r2 (2.2.2.2 @ 10.99.1.2, stub 10.99.3.0/24) =="
-nsenter -t "$R2" -n "$BIN" --protocol ospf --router-id 2.2.2.2 \
+nsenter -t "$R2" -n "$BIN" --log-target rib=debug --log-target osroute=debug --protocol ospf --router-id 2.2.2.2 \
     --config "$OUT/r2.lr" \
     --api-socket "$OUT/r2.ctl" >"$OUT/r2.log" 2>&1 &
 LR_PID2=$!
@@ -200,7 +200,7 @@ ospf {
 EOF
 
 echo "== starting lr (1.1.1.1 @ 10.98.1.1) and BIRD (2.2.2.2 @ 10.98.1.2) =="
-nsenter -t "$R1" -n "$BIN" --protocol ospf --router-id 1.1.1.1 \
+nsenter -t "$R1" -n "$BIN" --log-target rib=debug --log-target osroute=debug --protocol ospf --router-id 1.1.1.1 \
     --config "$OUT/lr.lr" \
     --api-socket "$OUT/lr.ctl" >"$OUT/lr.log" 2>&1 &
 LR_PID=$!

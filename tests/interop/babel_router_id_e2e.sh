@@ -77,7 +77,7 @@ trap cleanup EXIT
 
 # Speaker A: router-id 172.23.10.102 → BIRD-format
 # `00:00:00:00:ac:17:0a:66`, originates 10.99.1.0/24.
-"$BIN" --protocol babel \
+"$BIN" --log-target rib=debug --log-target osroute=debug --protocol babel \
     --router-id 172.23.10.102 \
     --local-address "$A_ADDR" \
     --babel-group "$GROUP" --babel-port "$PORT" \
@@ -88,7 +88,7 @@ DAEMONS="$DAEMONS $A"
 
 # Speaker B: router-id 172.23.10.103 → BIRD-format
 # `00:00:00:00:ac:17:0a:67`, originates 10.99.2.0/24.
-"$BIN" --protocol babel \
+"$BIN" --log-target rib=debug --log-target osroute=debug --protocol babel \
     --router-id 172.23.10.103 \
     --local-address "$B_ADDR" \
     --babel-group "$GROUP" --babel-port "$PORT" \

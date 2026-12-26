@@ -182,7 +182,7 @@ if [ $vty_ok -ne 0 ]; then
 fi
 
 echo "== starting lr-daemon from the FRR dialect config (AS64512, connector) =="
-"$BIN" --config "$OUT/lr.frr.conf" >"$OUT/lr.log" 2>&1 &
+"$BIN" --log-target rib=debug --log-target osroute=debug --config "$OUT/lr.frr.conf" >"$OUT/lr.log" 2>&1 &
 LR_PID=$!
 trap 'kill ${BGPD_PID:-} ${LR_PID:-} 2>/dev/null || true' EXIT
 

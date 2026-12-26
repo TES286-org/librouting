@@ -230,7 +230,7 @@ if [ $vty_ok -ne 0 ]; then
 fi
 
 echo "== starting lr-daemon (1.1.1.1, v3, nets fd00:10::/64 + fd00:20::/64) =="
-LR_OSPF_DEBUG=1 nsenter -t "$R1" -n "$BIN" --protocol ospf --ospf-version 3 --router-id 1.1.1.1 \
+LR_OSPF_DEBUG=1 nsenter -t "$R1" -n "$BIN" --log-target rib=debug --log-target osroute=debug --protocol ospf --ospf-version 3 --router-id 1.1.1.1 \
     --ospf-interface veth0 \
     --ospf-hello-interval 1 --ospf-dead-interval 4 \
     --api-socket "$OUT/r1.ctl" >"$OUT/r1.log" 2>&1 &

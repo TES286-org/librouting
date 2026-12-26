@@ -267,7 +267,7 @@ ospf {
     }
 }
 EOF
-LR_OSPF_DEBUG=1 nsenter -t "$R1" -n "$BIN" --protocol ospf --ospf-version 3 --router-id 1.1.1.1 \
+LR_OSPF_DEBUG=1 nsenter -t "$R1" -n "$BIN" --log-target rib=debug --log-target osroute=debug --protocol ospf --ospf-version 3 --router-id 1.1.1.1 \
     --config "$OUT/r1.lr" \
     --api-socket "$OUT/r1.ctl" >"$OUT/r1.log" 2>&1 &
 LR_PID=$!
