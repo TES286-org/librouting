@@ -29,8 +29,8 @@
 //! - **install_ms** — wall time spent installing every ranked set into
 //!   the Loc-RIB through `LocRib::install_set`.
 //! - **routes_in**, **routes_installed** — count of `(prefix, entry)`
-//!   pairs read (the read stops at `--cap` prefixes) and count of
-//!   ranked paths that landed in the Loc-RIB.
+//!   pairs read (the read stops once `--cap` prefixes of each family
+//!   are held) and count of ranked paths that landed in the Loc-RIB.
 //! - **routes_per_sec** — `routes_installed / install_ms * 1000`.
 //! - **loc_rib_prefixes**, **loc_rib_paths** — `LocRib::len` and
 //!   `LocRib::paths_len` after install.
@@ -101,10 +101,10 @@ replay:
     Parse the MRT dump, rank each prefix's candidate paths with the
     BGP decision process, install the ranked sets into a fresh
     Loc-RIB, and print the metrics. --json emits the same fields as
-    one JSON object. --cap N keeps the first N prefixes (0 = all);
-    a full public RIB is hundreds of MiB and millions of entries, so
-    the harness caps it. --no-soft-reload skips the decision-process
-    re-run pass.
+    one JSON object. --cap N keeps the first N prefixes per address
+    family (0 = all); a full public RIB is hundreds of MiB and
+    millions of entries, so the harness caps it. --no-soft-reload
+    skips the decision-process re-run pass.
 
 diff:
     Content-level diff of two MRT RIB dumps (delegates to `lr mrt

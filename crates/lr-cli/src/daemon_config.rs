@@ -1111,10 +1111,14 @@ pub(crate) struct DaemonConfig {
     /// BGP export path advertises them to peers as if learned from a
     /// session. `None` (the default) keeps the classic daemon shape.
     pub mrt_feed: Option<String>,
-    /// Cap on the number of routes installed from [`Self::mrt_feed`].
-    /// `0` (the default) means no cap — install every route in the
-    /// dump. The harness uses a non-zero cap to keep the BIRD
-    /// comparison leg within a CI job's budget.
+    /// Cap on the number of prefixes installed from [`Self::mrt_feed`],
+    /// counted per address family: the first `cap` IPv4 unicast
+    /// prefixes and the first `cap` IPv6 unicast ones (a public dump
+    /// writes its whole IPv4 block ahead of the first IPv6 record, so
+    /// a whole-dump cap would slice the second stack off every
+    /// capped dual-stack feed). `0` (the default) means no cap —
+    /// install every route in the dump. The harness uses a non-zero
+    /// cap to keep the BIRD comparison leg within a CI job's budget.
     pub mrt_feed_cap: usize,
     /// Locally originated RFC 8277 labelled networks, in the form
     /// `"prefix label1[,label2,...]"`, e.g. `"203.0.113.0/24 100"` or
