@@ -426,6 +426,11 @@ pub(crate) fn run_replay(cfg: &ReplayConfig) -> Result<BenchReport, String> {
     } else {
         None
     };
+    // The loader's heap transient (the parse churn and the candidate
+    // sets the ranked sets replaced) stays resident in the
+    // allocator's arena; every RSS sample above is taken, so the
+    // release cannot distort a reading.
+    crate::mrt_feed::release_load_transient();
 
     Ok(BenchReport {
         mrt_path: cfg.mrt.clone(),

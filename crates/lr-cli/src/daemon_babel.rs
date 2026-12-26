@@ -264,18 +264,21 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
         // daemon that keeps running without it silently voids the
         // benchmark the same way the BGP daemon's failed feed does.
         if let Some(mrt_path) = cfg.mrt_feed.as_deref() {
-            match crate::mrt_feed::load(mrt_path, cfg.mrt_feed_cap, 1) {
-                Ok(feed) => {
-                    let rib = r.rib_handle();
-                    let installed = crate::mrt_feed::install(&rib, &feed);
+            let outcome = crate::mrt_feed::load(mrt_path, cfg.mrt_feed_cap, 1).map(|feed| {
+                let rib = r.rib_handle();
+                let installed = crate::mrt_feed::install(&rib, &feed);
+                (feed.sets.len(), installed, feed.dump_paths)
+            });
+            match outcome {
+                Ok((prefixes, installed, dump_paths)) => {
                     log_info!(
                         Component::Daemon,
                         "mrt-feed: {} prefix(es), {} path(s) installed from {} \
                          ({} entries in dump)",
-                        feed.sets.len(),
+                        prefixes,
                         installed,
                         mrt_path,
-                        feed.dump_paths
+                        dump_paths
                     );
                 }
                 Err(e) => {
@@ -288,6 +291,12 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
                     return ExitCode::from(1);
                 }
             }
+            // The feed (its ranked sets) dropped with the closure
+            // above: whatever the load churned stays resident in the
+            // allocator's arena unless it is returned — a fed dump
+            // would otherwise pin its load-time peak as the daemon's
+            // permanent floor.
+            crate::mrt_feed::release_load_transient();
         }
     }
 

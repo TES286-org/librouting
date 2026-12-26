@@ -146,6 +146,32 @@ pub(crate) fn install(rib: &LocRib, feed: &Feed) -> usize {
     installed
 }
 
+/// Return the loader's heap transient to the operating system.
+///
+/// `load` holds one candidate per dump entry while it groups and
+/// ranks — a public RIB dump carries roughly three candidates per
+/// prefix — and the decoder's per-record temporaries churn the heap
+/// on top. Everything the load freed stays in glibc's arena: the
+/// allocator keeps freed chunks resident, so the load-time peak
+/// becomes a permanent floor of the daemon's resident set. Call this
+/// after the feed is dropped and installed; `malloc_trim(0)` hands
+/// the arena's free top back to the OS. The call exists only where
+/// glibc does (a musl or non-Linux build needs nothing — their
+/// allocators do not retain the arena this way, or expose no trim).
+pub(crate) fn release_load_transient() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        // The hand-rolled libc FFI follows `lr-osroute`'s shims — one
+        // symbol is not a dependency.
+        extern "C" {
+            fn malloc_trim(pad: usize) -> core::ffi::c_int;
+        }
+        unsafe {
+            malloc_trim(0);
+        }
+    }
+}
+
 /// Build one Loc-RIB route from an MRT RIB entry.
 fn build_route(prefix: Prefix, family: NlriFamily, entry: &lr_mrt::RibEntry) -> Route {
     let attrs: Attributes = decode_attributes(&entry.attributes);
