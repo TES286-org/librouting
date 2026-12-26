@@ -301,11 +301,15 @@ fn lrctl_status_round_trips_over_named_pipe() {
         ok,
         "lrctl routes show over the named pipe: {stdout} {stderr}"
     );
+    // The shared `write_routes` renderer (the same JSON the Unix
+    // socket transport emits, pinned in `tests/lrctl.rs`) carries
+    // the origin attribute in the tail — `label` is no longer the
+    // last field.
     assert_eq!(
         stdout.trim(),
         concat!(
             r#"[{"prefix":"203.0.113.0/24","next_hop":null,"protocol":"Bgp","#,
-            r#""metric":0,"path_id":0,"label":null}]"#,
+            r#""metric":0,"path_id":0,"label":null,"origin":"igp"}]"#,
         ),
     );
 
