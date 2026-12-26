@@ -51,6 +51,8 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, RwLock};
 
+use lr_core::attr::intern::AttrInternTable;
+use lr_core::attr::Attributes;
 use lr_core::nlri::NlriFamily;
 use lr_core::rib::{Protocol, Route, RouteKey};
 
@@ -201,6 +203,15 @@ struct RibHistory {
 pub struct LocRib {
     shards: RwLock<BTreeMap<NlriFamily, Arc<RwLock<RibShard>>>>,
     history: Mutex<RibHistory>,
+    /// The attribute-set intern table the RIB's stores share. Every
+    /// [`Self::install_set`] merges the incoming bags onto one canonical
+    /// instance per distinct attribute set, and [`Self::intern_attributes`]
+    /// serves every other store of the same routing instance (the
+    /// Adj-RIB-In feed the router runs). The mutex rides the single
+    /// writer the router's own lock already serialises; the table is
+    /// interior-mutable so the intern surface can take `&self` beside
+    /// the shard locks. See `lr_core::attr::intern` for the semantics.
+    attr_intern: Mutex<AttrInternTable>,
 }
 
 impl LocRib {
@@ -364,6 +375,19 @@ impl LocRib {
             self.uninstall(key);
             return;
         }
+        // Merge the incoming bags onto the canonical instances before
+        // the shard lock: every route this set carries the same content
+        // as one already stored shares that bag from here on, and the
+        // byte-identical early-return below then compares interned sets
+        // through the pointer fast path. Cloned candidates that already
+        // hold the canonical instance pay one hash lookup each.
+        let mut ranked = ranked;
+        {
+            let mut table = self.attr_intern.lock().unwrap();
+            for route in &mut ranked {
+                route.attributes = table.intern(&route.attributes);
+            }
+        }
         let family = key.family;
         let shard = self.shard_or_insert(family);
         let prev_best;
@@ -412,6 +436,27 @@ impl LocRib {
             },
         };
         self.push_history(diff);
+    }
+
+    /// Merge one bag onto the canonical instance for its content — the
+    /// intern surface every non-Loc-RIB store of the same routing
+    /// instance uses, so the Adj-RIB-In store the router feeds and the
+    /// Loc-RIB's own [`Self::install_set`] path share one bag per
+    /// distinct attribute set instead of one per route. An `Attributes`
+    /// value equal to a stored one is returned sharing that bag; the
+    /// caller's own allocation is free to drop. See
+    /// `lr_core::attr::intern` for the table's semantics.
+    pub fn intern_attributes(&self, attrs: &Attributes) -> Attributes {
+        self.attr_intern.lock().unwrap().intern(attrs)
+    }
+
+    /// Count the distinct attribute sets the intern table currently
+    /// holds a live bag for — the table's live-entry walk, not a table
+    /// scan of the RIB. A full feed's count is the number the table
+    /// deduplicated the per-route bags down to; the difference between
+    /// this and `paths_len` is the sharing the interning bought.
+    pub fn interned_attr_sets(&self) -> usize {
+        self.attr_intern.lock().unwrap().live_entries()
     }
 
     /// Remove a key's whole path set. Returns the withdrawn best path
