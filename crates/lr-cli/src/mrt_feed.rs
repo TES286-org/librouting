@@ -28,8 +28,6 @@
 //! advertises over a non-Add-Path session — while the bench keeps the
 //! full ranked set to exercise multi-path storage.
 
-use std::collections::BTreeMap;
-
 use lr_bgp::best_path::{BestPath, BestPathConfig};
 use lr_core::addr::Prefix;
 use lr_core::attr::Attributes;
@@ -51,10 +49,21 @@ pub(crate) struct Feed {
 /// candidate set with the BGP decision process, and keep the first
 /// `cap` prefixes (`0` = no cap). Each kept set is truncated to
 /// `max_paths` after ranking (`0` = keep every candidate).
+///
+/// The load streams prefix by prefix: TABLE_DUMP_V2 writes one record
+/// per prefix in prefix order, so a prefix's candidates finish
+/// arriving when the next prefix's record starts — the set is ranked,
+/// truncated and released there. Only the one in-flight candidate set
+/// and the ranked sets kept so far are resident, instead of the
+/// whole dump's candidates held beside a second, ranked copy of
+/// everything until the end; a fed daemon's load-time peak is the
+/// kept sets plus one prefix, not the whole dump.
 pub(crate) fn load(path: &str, cap: usize, max_paths: usize) -> Result<Feed, String> {
     let mut have_peer_table = false;
-    let mut by_key: BTreeMap<RouteKey, Vec<Route>> = BTreeMap::new();
+    let mut sets: Vec<(RouteKey, Vec<Route>)> = Vec::new();
+    let mut pending: Option<(RouteKey, Vec<Route>)> = None;
     let mut dump_paths = 0usize;
+    let cfg = BestPathConfig::default();
     stream_records(path, |record| {
         match record {
             MrtRecord::PeerIndexTable(_) => have_peer_table = true,
@@ -67,39 +76,65 @@ pub(crate) fn load(path: &str, cap: usize, max_paths: usize) -> Result<Feed, Str
                 let key = RouteKey::new(table.prefix, family);
                 // TABLE_DUMP_V2 writes one record per prefix in
                 // prefix order, so once `cap` distinct prefixes are
-                // held, every later record is beyond the cap.
-                if cap != 0 && by_key.len() >= cap && !by_key.contains_key(&key) {
+                // held, every later record is beyond the cap — the
+                // in-flight prefix still takes its remaining records
+                // (the old `contains_key` arm, in streaming form).
+                // The in-flight prefix counts as held: a held
+                // prefix is one that will be kept, finalized or not.
+                if cap != 0
+                    && sets.len() + usize::from(pending.is_some()) >= cap
+                    && pending.as_ref().is_none_or(|(k, _)| *k != key)
+                {
                     return false;
                 }
-                let set = by_key.entry(key).or_default();
+                if pending.as_ref().is_none_or(|(k, _)| *k != key) {
+                    if let Some((done, candidates)) = pending.take() {
+                        finalize(&mut sets, done, candidates, max_paths, &cfg);
+                    }
+                    pending = Some((key, Vec::new()));
+                }
+                let candidates = &mut pending.as_mut().expect("armed above").1;
                 for entry in &table.entries {
                     dump_paths += 1;
-                    set.push(build_route(table.prefix, family, entry));
+                    candidates.push(build_route(table.prefix, family, entry));
                 }
             }
             _ => {}
         }
         true
     })?;
+    if let Some((done, candidates)) = pending.take() {
+        finalize(&mut sets, done, candidates, max_paths, &cfg);
+    }
     if !have_peer_table {
         return Err(format!(
             "{path}: no PEER_INDEX_TABLE — not a TABLE_DUMP_V2 RIB dump"
         ));
     }
 
-    let cfg = BestPathConfig::default();
-    let mut sets = Vec::with_capacity(by_key.len());
-    for (key, candidates) in by_key {
-        let mut ranked: Vec<Route> = BestPath::rank(&candidates, &cfg)
-            .into_iter()
-            .cloned()
-            .collect();
-        if max_paths != 0 {
-            ranked.truncate(max_paths);
-        }
-        sets.push((key, ranked));
-    }
     Ok(Feed { sets, dump_paths })
+}
+
+/// Rank one prefix's candidate set best-first, truncate it to
+/// `max_paths` (`0` = keep every candidate) and append it to the
+/// kept sets. The candidates release here — the kept ranked entries
+/// share the attribute bags of the paths they kept, so everything the
+/// truncation dropped frees immediately.
+fn finalize(
+    sets: &mut Vec<(RouteKey, Vec<Route>)>,
+    key: RouteKey,
+    candidates: Vec<Route>,
+    max_paths: usize,
+    cfg: &BestPathConfig,
+) {
+    let mut ranked: Vec<Route> = BestPath::rank(&candidates, cfg)
+        .into_iter()
+        .cloned()
+        .collect();
+    if max_paths != 0 {
+        ranked.truncate(max_paths);
+    }
+    sets.push((key, ranked));
 }
 
 /// Decode every record in `path`, handing each one to `on_record`.
