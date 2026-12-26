@@ -1743,17 +1743,14 @@ fn render_show_session(ctx: &ShowCtx<'_>, target: &str) -> String {
 /// `show routes count` — Loc-RIB size grouped by `Route::protocol`.
 /// Mirrors BIRD `show route count` and FRR `show ip route summary`.
 fn render_show_routes_count(ctx: &ShowCtx<'_>) -> String {
-    // The walk reads through the shared Loc-RIB handle (per-family
-    // shard locks) — no router lock, no wait behind the
-    // writer's tick.
-    let mut by_proto: std::collections::BTreeMap<&'static str, u64> =
-        std::collections::BTreeMap::new();
-    let mut total = 0u64;
-    for route in ctx.rib.iter_paths() {
-        let name = route.protocol.bird_name();
-        *by_proto.entry(name).or_insert(0) += 1;
-        total += 1;
-    }
+    // The counts read through the shared Loc-RIB handle (per-family
+    // shard locks) — no router lock, no wait behind the writer's
+    // tick, and no walk over the table: the shards maintain the
+    // per-protocol totals at install time, so a full-table count
+    // answers in O(families + protocols) instead of cloning every
+    // route.
+    let by_proto = ctx.rib.paths_len_by_protocol();
+    let total: u64 = by_proto.values().sum();
     let mut out = String::with_capacity(128);
     let _ = writeln!(out, "total {}", total);
     for (proto, n) in &by_proto {
