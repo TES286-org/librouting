@@ -391,7 +391,7 @@ fn lrctl_accepts_the_whole_command_as_one_argument() {
             "--router-id",
             "10.0.0.1",
             "--listen",
-            "127.0.0.1:18095",
+            "127.0.0.1:18096",
             "--network",
             "203.0.113.0/24",
             "--api-socket",
@@ -696,7 +696,8 @@ fn lrctl_version_prints_version() {
 /// on", so its test burns the full 60 s wait and fails. The ranges:
 ///
 /// - 18091..18095 — the `lrctl_status` / `routes` / `dump` / `reload`
-///   family at the top of the file;
+///   family at the top of the file, with 18096 for the
+///   whole-command-as-one-argument test;
 /// - 18101..18118 — the `show …` family;
 /// - 18121..18124 — the ROA `list` / `count` / `bogus` / multi-write
 ///   family;
