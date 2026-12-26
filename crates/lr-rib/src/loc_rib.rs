@@ -520,6 +520,62 @@ impl LocRib {
         self.snapshot_sets_by_family(family).into_iter()
     }
 
+    /// The whole ranked path sets of every key that names exactly
+    /// `prefix` — every family the prefix can appear in, and every
+    /// source-specific (SADR) key on the prefix. A point read: one
+    /// range seek per family shard (`O(log F + log N + matches)`),
+    /// where a filtered [`iter_sets`](Self::iter_sets) walk pays the
+    /// whole table. Key order within the prefix follows
+    /// [`RouteKey`] (the source-specific keys after the plain one).
+    pub fn sets_for_prefix(&self, prefix: &lr_core::addr::Prefix) -> Vec<(RouteKey, Vec<Route>)> {
+        let mut out = Vec::new();
+        for (family, shard) in self.family_arcs() {
+            let shard = shard.read().unwrap();
+            // The first key of this prefix in this shard: keys order by
+            // (prefix, family, source) and the family is the shard's
+            // own, so the seek lands on the plain key when it exists
+            // and just before the first source-specific one when it
+            // does not.
+            let start = RouteKey {
+                prefix: *prefix,
+                family,
+                source: None,
+            };
+            for (key, set) in shard.inner.range(start..) {
+                if key.prefix != *prefix {
+                    break;
+                }
+                out.push((key.clone(), set.clone()));
+            }
+        }
+        out
+    }
+
+    /// Every stored path of every key that names exactly `prefix`
+    /// (the Add-Path view of one prefix, every source included). A
+    /// point read with the same shape as
+    /// [`sets_for_prefix`](Self::sets_for_prefix); callers that want
+    /// only the best path take the first element of each returned
+    /// set instead.
+    pub fn paths_for_prefix(&self, prefix: &lr_core::addr::Prefix) -> Vec<Route> {
+        let mut out = Vec::new();
+        for (family, shard) in self.family_arcs() {
+            let shard = shard.read().unwrap();
+            let start = RouteKey {
+                prefix: *prefix,
+                family,
+                source: None,
+            };
+            for (key, set) in shard.inner.range(start..) {
+                if key.prefix != *prefix {
+                    break;
+                }
+                out.extend(set.iter().cloned());
+            }
+        }
+        out
+    }
+
     /// Number of keys (prefixes) in one family. `0` when the RIB holds
     /// no routes for `family`.
     pub fn len_by_family(&self, family: NlriFamily) -> usize {
@@ -1400,5 +1456,94 @@ mod tests {
             ],
             "the source-specific key lands inside the bracket, in key order"
         );
+    }
+
+    /// `sets_for_prefix` answers the exact-prefix point read: every
+    /// ranked set on the prefix (plain and source-specific, every
+    /// family), nothing from any other prefix — where a filtered
+    /// `iter_sets` walk would pay the whole table.
+    #[test]
+    fn sets_for_prefix_is_exact_and_covers_all_sources() {
+        let rib = LocRib::new();
+        rib.install(route([203, 0, 113, 0], 24));
+        rib.install(route([203, 0, 113, 0], 25));
+        rib.install(route([198, 51, 100, 0], 24));
+        let mut src = route([203, 0, 113, 0], 24);
+        src.key = RouteKey::with_source(
+            Prefix::new_v4([203, 0, 113, 0], 24),
+            NlriFamily::IPV4_UNICAST,
+            Prefix::new_v4([192, 0, 2, 0], 24),
+        );
+        rib.install(src);
+
+        let got = rib.sets_for_prefix(&Prefix::new_v4([203, 0, 113, 0], 24));
+        let got: Vec<String> = got
+            .iter()
+            .map(|(k, set)| format!("{}/{}:{}", k.prefix, k.source.is_some(), set.len()))
+            .collect();
+        assert_eq!(
+            got,
+            vec!["203.0.113.0/24/false:1", "203.0.113.0/24/true:1"],
+            "the plain key and the source-specific key, in key order — \
+             the /25 more-specific and the 198.51.100.0/24 other prefix \
+             are absent"
+        );
+
+        // Absent prefix: empty, no panic.
+        assert!(rib
+            .sets_for_prefix(&Prefix::new_v4([192, 0, 2, 0], 24))
+            .is_empty());
+    }
+
+    /// `paths_for_prefix` is the Add-Path view of one prefix: every
+    /// stored path of every set on the prefix, in ranked order.
+    #[test]
+    fn paths_for_prefix_walks_the_ranked_sets() {
+        let rib = LocRib::new();
+        let key = route([203, 0, 113, 0], 24).key;
+        let mut best = route([203, 0, 113, 0], 24);
+        best.path_id = 1;
+        let mut second = route([203, 0, 113, 0], 24);
+        second.path_id = 2;
+        second.preference.metric = 5;
+        rib.install_set(&key, vec![best, second]);
+        rib.install(route([203, 0, 113, 0], 25));
+
+        let got: Vec<u32> = rib
+            .paths_for_prefix(&Prefix::new_v4([203, 0, 113, 0], 24))
+            .iter()
+            .map(|r| r.path_id)
+            .collect();
+        assert_eq!(
+            got,
+            vec![1, 2],
+            "both paths of the /24, ranked; the /25 set is absent"
+        );
+    }
+
+    /// A prefix can appear in more than one family (a v4 prefix in
+    /// two SAFIs — unicast and labelled-unicast — is the wire shape);
+    /// the point read visits every family shard that can hold the
+    /// prefix and each shard answers only its own keys. Modelled here
+    /// with one v4 and one v6 shard.
+    #[test]
+    fn sets_for_prefix_spans_families() {
+        let rib = LocRib::new();
+        rib.install(route([203, 0, 113, 0], 24));
+        rib.install(route_v6(
+            [0x20, 0x01, 0xdb, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+            64,
+        ));
+
+        let v4 = rib.sets_for_prefix(&Prefix::new_v4([203, 0, 113, 0], 24));
+        assert_eq!(v4.len(), 1);
+        let v6 = rib.sets_for_prefix(&Prefix::new_v6(
+            [0x20, 0x01, 0xdb, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+            64,
+        ));
+        assert_eq!(v6.len(), 1);
+        // Each family answers only its own shard.
+        assert_eq!(v4[0].0.family, NlriFamily::IPV4_UNICAST);
+        assert_eq!(v6[0].0.family, NlriFamily::IPV6_UNICAST);
     }
 }
