@@ -194,3 +194,32 @@ moving, then writes `report.json` with the per-feed counts, the
 target's combined Adj-RIB-In and Loc-RIB path totals, convergence
 time and per-daemon memory, and fails if a feed lands short of what
 its source advertised.
+
+## Feed the table out of BIRD (the reverse leg)
+
+Every leg above feeds its targets from an `lr` source, so a
+source-side defect — an attribute set the exporter drops, a route it
+silently withholds — short-changes every target symmetrically and
+the comparison legs stay clean while routes go missing. The reverse
+leg turns the direction around:
+[`tests/bench/reverse_feed.sh`](../../tests/bench/reverse_feed.sh)
+materializes the dump's prefixes as BIRD static routes through
+`lr mrt to-bird`, starts BIRD as the eBGP source, and receives the
+table into an `lr-daemon` target.
+
+```sh
+BIRD=bird BIRDC=birdc LR_BENCH_MRT=<bview.mrt> \
+    bash tests/bench/reverse_feed.sh
+```
+
+The run fails if the target's Adj-RIB-In count never reaches the
+route count the converter wrote, or if the prefix-set comparison
+(`lr mrt diff --prefixes`) finds a prefix in the source's dump the
+target's dump lacks — the receive-side gap this leg exists to catch.
+Prefixes the target holds beyond the source's are the target's own
+connected routes (the source's config carries no kernel routes) and
+stay within a host's interface count. `LR_BENCH_CAP` bounds the
+per-family prefixes (`0`, the default, keeps the whole dual-stack
+table); `LR_REVERSE_DEADLINE` and `LR_REVERSE_BIRD_READY` scale the
+target's receive window and BIRD's config-parse window. The report
+carries both daemons' route counts and resident-memory readings.

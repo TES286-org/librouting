@@ -556,6 +556,53 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+  # The reverse leg of the real-data benchmark (issue #101): BIRD as
+  # the source, lr-daemon as the target. Every other leg feeds its
+  # targets from an lr source, so a source-side defect short-changes
+  # every target symmetrically and the comparisons stay clean while
+  # routes silently go missing. Here the table originates on the
+  # reference side: the dump's prefixes become BIRD static routes,
+  # BIRD exports its own table over eBGP, and the target's received
+  # prefix set is compared against what the source holds — a
+  # receive-side gap shows up as a prefix the target never received.
+  bench-real-data-reverse-feed:
+    name: Bench real-data reverse (BIRD source, lr target)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo registry + target
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "bench-real-data-reverse-feed"
+      - name: Install BIRD
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y bird2
+      - name: Build benchmark binaries
+        run: cargo build --release -p lr-cli --bin lr --bin lr-daemon --bin lrctl
+      - name: Feed the full dual-stack table out of BIRD
+        env:
+          # 0 = no cap: BIRD originates the whole dump (both stacks),
+          # the same posture the comparison leg runs.
+          LR_BENCH_CAP: "0"
+          LR_REVERSE_DEADLINE: "3600"
+          LR_REVERSE_BIRD_READY: "1800"
+        run: bash tests/bench/reverse_feed.sh
+      - name: Upload reverse-feed report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bench-real-data-reverse-feed-report
+          path: |
+            /tmp/lr_reverse_feed/
+            !/tmp/lr_reverse_feed/**/*.gz
+            !/tmp/lr_reverse_feed/**/*.mrt
+            !/tmp/lr_reverse_feed/**/*.mmt
+          if-no-files-found: ignore
+          retention-days: 30
+
   # macOS moved from the per-push CI to the nightly — the same trade
   # the IBM Power-Z nightly-native matrix makes: one daily pass
   # covering the day's commits instead of a leg on every push. The

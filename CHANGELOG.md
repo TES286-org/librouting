@@ -54,6 +54,24 @@ build): `lrctl routes count` 21 ms — the API socket round trip —
 where the walk it used to pay took over 100 ms, and the metrics
 scrape's per-protocol grouping no longer walks the table either.
 
+### Added — the reverse real-data bench leg: BIRD as the source
+
+Every real-data leg fed its targets from an lr source, so a
+source-side defect short-changed every target symmetrically and the
+comparisons stayed clean while routes went missing. The reverse leg
+originates the table on the reference side: `lr mrt to-bird` writes
+the dump's prefixes as a BIRD static-route fragment (one `protocol
+static` per family, `--cap` counting per family like the feed
+loader), BIRD exports its own table over eBGP, and the lr target's
+received set is checked — the Adj-RIB-In count must reach the
+converter's route count, and the new `lr mrt diff --prefixes` must
+find no prefix in the source's dump the target's dump lacks. The
+prefix-set mode exists because a locally-originated route on the
+source side carries no AS path while the receiving side stamps one —
+the content diff would report every route mismatched. The nightly
+runs the leg on the full dual-stack table
+(`bench-real-data-reverse-feed`).
+
 ### Changed — equal attribute sets share one bag (cross-route
 interning)
 
