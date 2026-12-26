@@ -192,7 +192,7 @@ fn unit_scale(section: &str, key: &str) -> Option<Scale> {
             | "targeted_hold_time"
             | "decay_interval_s" => Some(Scale::Secs),
             "bfd_min_rx_ms" | "bfd_min_tx_ms" | "gr_reconnect_ms" | "gr_recovery_ms"
-            | "hello_interval_ms" | "update_interval_ms" => Some(Scale::Millis),
+            | "hello_interval_ms" | "update_interval_ms" | "mrai_ms" => Some(Scale::Millis),
             "max_prefixes" | "add_path_max_paths" | "label_max" | "label_min" => Some(Scale::Count),
             _ => None,
         },

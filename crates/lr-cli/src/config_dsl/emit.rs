@@ -589,6 +589,9 @@ fn bgp_block(cfg: &DaemonConfig, base: &DaemonConfig) -> Result<Vec<(String, Str
     if cfg.hold_time != base.hold_time {
         v.push(("hold_time".into(), cfg.hold_time.to_string()));
     }
+    if let Some(ms) = cfg.mrai_ms {
+        v.push(("mrai_ms".into(), ms.to_string()));
+    }
     if cfg.gr_restart_time != base.gr_restart_time {
         v.push((
             "graceful_restart_time".into(),
@@ -917,6 +920,9 @@ fn peer_block(peer: &crate::daemon_config::PeerSpec) -> Result<Vec<(String, Stri
     }
     if let Some(x) = peer.hold_time {
         v.push(("hold_time".into(), x.to_string()));
+    }
+    if let Some(x) = peer.mrai_ms {
+        v.push(("mrai_ms".into(), x.to_string()));
     }
     if let Some(x) = peer.gr_restart_time {
         v.push(("graceful_restart_time".into(), x.to_string()));
