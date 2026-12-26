@@ -918,6 +918,13 @@ struct SessionPolicy {
     /// Latched after the first PATHS-LIMIT ingress discard is logged
     /// for this session (draft-ietf-idr-addpath-paths-limit-00 §5).
     warned_paths_limit: bool,
+    /// Latched after the first RFC 9234 §5 egress withhold is logged
+    /// for this session: a configured role refused a route carrying
+    /// OTC (`BgpPeer::otc_withheld` counts them). Once per session
+    /// lifetime, like `warned_export` — a full-table peer may see
+    /// thousands of OTC-tagged routes and a per-route line would bury
+    /// the log.
+    warned_otc_egress: bool,
     /// Latched after the PATHS-LIMIT §4 teardown NOTIFICATION was
     /// queued for this session, so the Cease fires once per session
     /// lifetime. Cleared in `teardown_bgp_session` — a re-established
@@ -3987,6 +3994,28 @@ impl DefaultRouter {
         self.send_advertisement_set(session, &routes);
     }
 
+    /// Surface the first RFC 9234 §5 egress withhold of session `h` as a
+    /// log event, once per session lifetime: the export passes count each
+    /// withheld route on `BgpPeer::otc_withheld`, and the first nonzero
+    /// reading after a pass turns into one log line. A role-less session
+    /// never reaches here — without a configured role the §5 procedure
+    /// does not apply and nothing is withheld.
+    fn note_otc_egress_withhold(&mut self, h: u64, withheld: u64) {
+        if withheld == 0 {
+            return;
+        }
+        let st = self.session_policy.entry(h).or_default();
+        if st.warned_otc_egress {
+            return;
+        }
+        st.warned_otc_egress = true;
+        self.pending_events.push(RouterEvent::Log(format!(
+            "session {h}: RFC 9234 §5 withheld {withheld} OTC-carrying \
+             route(s) from this peer (the configured role confines OTC \
+             routes to customers and RS-clients)"
+        )));
+    }
+
     /// Transmit the advertisement set: one UPDATE per path (each path has
     /// its own attributes), recorded in Adj-RIB-Out under its assigned
     /// transmit path identifier.
@@ -4029,6 +4058,9 @@ impl DefaultRouter {
         // refresh paths already record only the succeeded set; this
         // path matches them.
         let mut advertised: Vec<&Route> = Vec::with_capacity(routes.len());
+        // Read after the route loop: the first nonzero value turns into
+        // the once-per-session RFC 9234 §5 notice.
+        let mut otc_withheld = 0;
         if let Some(SessionState::Bgp { peer, conn, .. }) = self.sessions.get_mut(&session) {
             for route in routes {
                 let (originator, origin_is_rr_client) = originators
@@ -4039,11 +4071,13 @@ impl DefaultRouter {
                     advertised.push(route);
                 }
             }
+            otc_withheld = peer.otc_withheld();
             let bytes = peer.drain_outgoing();
             if !bytes.is_empty() {
                 conn.put_output(&bytes);
             }
         }
+        self.note_otc_egress_withhold(session, otc_withheld);
         if !advertised.is_empty() {
             self.mrai
                 .entry(session)
@@ -4717,6 +4751,9 @@ impl DefaultRouter {
             })
             .collect();
 
+        // Read after the route loops: the first nonzero value turns
+        // into the once-per-session RFC 9234 §5 notice.
+        let mut otc_withheld = 0;
         if let Some(SessionState::Bgp { peer, conn, .. }) = self.sessions.get_mut(&session) {
             if !peer.is_established() {
                 self.hooks = hooks;
@@ -4747,6 +4784,7 @@ impl DefaultRouter {
                     }
                 }
             }
+            otc_withheld = peer.otc_withheld();
             // ORF can defer a family's initial dump (RFC 5291 §6).
             // RFC 7313 §3.2 places its EoR before any enhanced refresh.
             if initial_dump && family != NlriFamily::BGP_LS {
@@ -4760,6 +4798,7 @@ impl DefaultRouter {
                 conn.put_output(&bytes);
             }
         }
+        self.note_otc_egress_withhold(session, otc_withheld);
         self.hooks = hooks;
         let re_advertised = advertised.len();
         for route in advertised {
@@ -5047,6 +5086,9 @@ impl DefaultRouter {
         }
         let hooks = std::mem::take(&mut self.hooks);
         let mut advertised: Vec<Route> = Vec::new();
+        // Read after the route loop: the first nonzero value turns into
+        // the once-per-session RFC 9234 §5 notice.
+        let mut otc_withheld = 0;
         // RFC 8212 §3: an external session with no explicit export
         // policy receives an empty initial dump (EoR still flows — the
         // peer's convergence logic depends on it). Warn once per
@@ -5126,6 +5168,7 @@ impl DefaultRouter {
                     advertised.push(r);
                 }
             }
+            otc_withheld = peer.otc_withheld();
             // RFC 4724 §4: signal convergence for every completed dump.
             // RFC 5291 §6: a deferred family gets its marker when ORF
             // or the first Route Refresh releases its initial dump.
@@ -5140,6 +5183,7 @@ impl DefaultRouter {
                 conn.put_output(&bytes);
             }
         }
+        self.note_otc_egress_withhold(h, otc_withheld);
         self.hooks = hooks;
         for r in advertised {
             self.adj_rib_out
