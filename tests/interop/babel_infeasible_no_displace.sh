@@ -65,7 +65,7 @@ PREFIX_HEX="0a630400"  # 10.99.4.0
 PLEN=24
 RID_HEX="00000000ac170a61"  # 172.23.10.97 as a router-id
 
-"$BIN" --protocol babel \
+"$BIN" --log-target rib=debug --log-target osroute=debug --protocol babel \
     --router-id 172.23.10.102 \
     --local-address 127.0.0.1 \
     --babel-port "$PORT" \

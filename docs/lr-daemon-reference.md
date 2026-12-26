@@ -101,6 +101,23 @@ the dialect instead of a generic parse failure.
 | `--bgp-ls-area ID` | `[bgp_ls] areas` | every area | Repeatable |
 | `--bgp-ls-instance-id ID` | `[bgp_ls] instance_id` | 0 | RFC 9552 §3.2 |
 
+At the default `info` level the log carries session-level events:
+state changes, policy denials, End-of-RIB, listener and API sockets.
+Per-route records — `route installed <prefix>` / `route withdrawn
+<prefix>` (`rib` component) and the kernel mirror's per-route lines
+(`osroute` component) — sit at `debug` severity: a full-table peer
+sync pushes one event per route, and a per-route Info record would
+bury every session-level line under a hundred-thousand-line table
+dump. `--log-target rib=debug` (or the `[logging] target` config
+equivalent) lifts the per-route records back; FRR and BIRD keep the
+same split (`debug bgp updates`, the protocol's `debug all`).
+
+Admission-gate rejections (the safety net with `allowas-in`,
+`enforce-first-as`) log the first rejection with its full detail, one
+line per decade crossing with the running total, and the session
+teardown logs the final total — bounded at one line per power of ten
+whatever the table size.
+
 ### BGP identity and peers
 
 | Flag | Config equivalent | Default | Notes |

@@ -98,7 +98,7 @@ bgp_role "provider";
 LR_EOF
 
 echo "== starting lr-daemon (AS64512, role provider) =="
-"$BIN" --config "$OUT/lr.conf" >"$OUT/lr.log" 2>&1 &
+"$BIN" --log-target rib=debug --log-target osroute=debug --config "$OUT/lr.conf" >"$OUT/lr.log" 2>&1 &
 LR_PID=$!
 trap 'kill $LR_PID $BIRD_PID 2>/dev/null || true' EXIT
 

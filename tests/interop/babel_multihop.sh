@@ -119,9 +119,9 @@ DAEMONS=""
 start() { # name netns args...
     local name=$1 netns=$2; shift 2
     if [ "$netns" = "-" ]; then
-        "$BIN" "$@" >"$OUT/$name.log" 2>&1 &
+        "$BIN" "$@" --log-target rib=debug --log-target osroute=debug >"$OUT/$name.log" 2>&1 &
     else
-        nsenter -t "$netns" -n "$BIN" "$@" >"$OUT/$name.log" 2>&1 &
+        nsenter -t "$netns" -n "$BIN" "$@" --log-target rib=debug --log-target osroute=debug >"$OUT/$name.log" 2>&1 &
     fi
     echo $!
 }

@@ -45,7 +45,7 @@
 //! | `lr_session_last_keepalive_received_ms` | gauge | `kind`, `session`, `peer` | per-session `SessionStats::last_keepalive_received_ms` (BGP only) |
 //! | `lr_session_last_error`     | gauge=1 | `kind`, `session`, `peer`, `error_kind` | per-session last error kind (one series holds 1, the rest 0) |
 //! | `lr_rib_entries`             | gauge   | —                               | `rib_len()`                              |
-//! | `lr_rib_entries_by_protocol` | gauge  | `protocol`                      | `rib_snapshot()` grouped by `Route::protocol` |
+//! | `lr_rib_entries_by_protocol` | gauge  | `protocol`                      | `len_by_protocol()` (the shards' running counts) |
 //! | `lr_adj_rib_in_entries`      | gauge   | `kind`                          | sum of `adj_rib_in_len` per kind         |
 //! | `lr_aggregates_count`        | gauge   | —                               | `aggregate_prefixes().len()`              |
 //! | `lr_static_routes_count`     | gauge   | —                               | `static_routes().len()`                   |
@@ -428,14 +428,12 @@ mod imp {
             // BIRD-style name (the same one `show routes count`
             // uses — kept in lockstep via the shared
             // `bird_name()` accessor so the two surfaces never
-            // drift).
-            let mut by_proto: std::collections::BTreeMap<&'static str, u64> =
-                std::collections::BTreeMap::new();
-            for route in rib.iter_best() {
-                let name = route.protocol.bird_name();
-                *by_proto.entry(name).or_insert(0) += 1;
-            }
-            let rib_by_protocol = by_proto.into_iter().collect();
+            // drift). The shard maintains the per-protocol totals at
+            // install time, so the scrape reads a small map per
+            // shard instead of walking (and cloning) the whole
+            // table.
+            let rib_by_protocol: Vec<(&'static str, u64)> =
+                rib.len_by_protocol().into_iter().collect();
             // `aggregate_prefixes`, `static_routes` and
             // `originated_keys` are all `pub` on `DefaultRouter`
             // (the `RouterInstance` trait only carries the

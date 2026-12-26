@@ -145,7 +145,7 @@ ospf {
     }
 }
 EOF
-nsenter -t "$NR2" -n "$BIN" --protocol ospf --ospf-version 3 --router-id 2.2.2.2 \
+nsenter -t "$NR2" -n "$BIN" --log-target rib=debug --log-target osroute=debug --protocol ospf --ospf-version 3 --router-id 2.2.2.2 \
     --config "$OUT/r2.lr" --api-socket "$OUT/r2.ctl" \
     >"$OUT/r2.log" 2>&1 &
 DAEMON_R2=$!
@@ -166,7 +166,7 @@ ospf {
     }
 }
 EOF
-nsenter -t "$NR3" -n "$BIN" --protocol ospf --ospf-version 3 --router-id 3.3.3.3 \
+nsenter -t "$NR3" -n "$BIN" --log-target rib=debug --log-target osroute=debug --protocol ospf --ospf-version 3 --router-id 3.3.3.3 \
     --config "$OUT/r3.lr" --api-socket "$OUT/r3.ctl" \
     >"$OUT/r3.log" 2>&1 &
 DAEMON_R3=$!
@@ -199,7 +199,7 @@ ospf {
     }
 }
 EOF
-nsenter -t "$NR1" -n "$BIN" --protocol ospf --ospf-version 3 --router-id 1.1.1.1 \
+nsenter -t "$NR1" -n "$BIN" --log-target rib=debug --log-target osroute=debug --protocol ospf --ospf-version 3 --router-id 1.1.1.1 \
     --config "$OUT/r1.lr" --api-socket "$OUT/r1.ctl" \
     >"$OUT/r1.log" 2>&1 &
 DAEMON_R1=$!

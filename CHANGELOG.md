@@ -17,6 +17,43 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Changed — the default log level carries session events, not
+per-route records
+
+Per-route records — `route installed` / `route withdrawn` (the
+`rib` component) and the kernel mirror's per-route lines
+(`osroute`) — moved from `info` to `debug` severity. A full-table
+peer sync pushes one event per route, so a per-route Info record
+turned a 400k-route feed into 400k log lines that buried every
+session-level message; FRR and BIRD keep the same split (`debug bgp
+updates`, the protocol's `debug all`). `--log-target rib=debug`
+(or the `[logging] target` equivalent) lifts the records back.
+Measured on the real-data bench's RRC26 dump feeding a peer
+(400,000 prefixes, release build): the receiving daemon's whole log
+is 26 lines, where the per-route records previously produced one
+line per route.
+
+Admission-gate rejections (the safety net with `allowas-in`,
+`enforce-first-as`) changed from one log line per rejected route to
+a bounded volume: the first rejection logs its full detail, every
+decade crossing logs one running-total line, and the session
+teardown logs the final count. A misbehaving peer's whole table
+surfaces as a handful of lines with the exact totals instead of one
+per route.
+
+### Changed — route counting reads the shards' running totals
+instead of walking the table
+
+The Loc-RIB shards keep per-protocol path and key counts next to
+the map (maintained inside the same write critical section), and
+`show routes count` / the metrics scraper's per-protocol gauges read
+them: O(families + protocols) instead of cloning every route on
+every query. `paths_len` answers in O(families) the same way.
+Measured at 400,000 prefixes through the API socket (release
+build): `lrctl routes count` 21 ms — the API socket round trip —
+where the walk it used to pay took over 100 ms, and the metrics
+scrape's per-protocol grouping no longer walks the table either.
+
 ### Changed — single-prefix route queries seek the prefix instead of
 scanning the table
 

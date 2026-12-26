@@ -138,7 +138,7 @@ trap 'kill $BIRD_PID 2>/dev/null || true' EXIT
 sleep 1
 
 echo "== starting lr-daemon (AS64512, filter DSL, ROA validation) =="
-"$BIN" --config "$OUT/lr.lr" >"$OUT/lr.log" 2>&1 &
+"$BIN" --log-target rib=debug --log-target osroute=debug --config "$OUT/lr.lr" >"$OUT/lr.log" 2>&1 &
 LR_PID=$!
 trap 'kill $LR_PID 2>/dev/null || true; kill $BIRD_PID 2>/dev/null || true' EXIT
 

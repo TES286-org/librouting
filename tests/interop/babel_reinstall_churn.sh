@@ -85,7 +85,7 @@ cleanup() {
 trap cleanup EXIT
 
 # Speaker A: originates 10.99.3.0/24.
-"$BIN" --protocol babel \
+"$BIN" --log-target rib=debug --log-target osroute=debug --protocol babel \
     --router-id 172.23.10.102 \
     --local-address "$A_ADDR" \
     --babel-group "$GROUP" --babel-port "$PORT" \
@@ -95,7 +95,7 @@ A=$!
 DAEMONS="$DAEMONS $A"
 
 # Speaker B: listens, learns A's route via Babel.
-"$BIN" --protocol babel \
+"$BIN" --log-target rib=debug --log-target osroute=debug --protocol babel \
     --router-id 172.23.10.103 \
     --local-address "$B_ADDR" \
     --babel-group "$GROUP" --babel-port "$PORT" \

@@ -3821,6 +3821,105 @@ fn allow_local_as_zero_rejects_local_as_in_path() {
     );
 }
 
+/// A burst of gate rejections is bounded, not per-route: the first
+/// rejection logs its full detail, the decade crossings log one
+/// running-total line each, and the session teardown logs the final
+/// total. A full-table peer that fails a gate pushes one event per
+/// route — a per-route line would bury every session-level message.
+#[test]
+fn admission_rejection_volume_is_bounded() {
+    use lr_bgp::codec::BgpCodec;
+    use lr_bgp::message::update::{Nlri, Update};
+    use lr_bgp::message::BgpMessage;
+    use lr_bgp::path::{
+        AsPath, AsPathSegment, AsPathType, AttrType, NextHop, PathAttrFlags, PathAttribute,
+        PathAttributes,
+    };
+
+    let (mut a, a_session, mut b, b_session) = ebgp_pair();
+    establish(&mut a, a_session, &mut b, b_session);
+
+    // Twelve prefixes, every path carrying the local AS once — the
+    // safety net's loop check rejects all twelve.
+    let mut ases = vec![lr_core::addr::Asn(64513)];
+    ases.push(lr_core::addr::Asn(64512));
+    let as_path = AsPath {
+        segments: vec![AsPathSegment {
+            kind: AsPathType::Sequence,
+            ases,
+        }],
+    };
+    let mut attrs = PathAttributes::new();
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::Origin,
+        vec![0],
+    ));
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::AsPath,
+        as_path.encode_4(),
+    ));
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::NextHop,
+        NextHop::from_v4([192, 0, 2, 10]).encode().to_vec(),
+    ));
+    let mut u = Update::new();
+    u.attributes = attrs;
+    for i in 0..12u8 {
+        u.nlri
+            .push(Nlri::plain(Prefix::new_v4([198, 51, 100, i], 24)));
+    }
+    let codec = BgpCodec::new().with_asn4(true);
+    let bytes = codec.encode_vec(&BgpMessage::Update(u)).unwrap();
+    a.feed_input(a_session, &bytes).unwrap();
+    assert_eq!(a.rib_len(), 0, "every route is rejected by the loop check");
+
+    let logs: Vec<String> = a
+        .poll_events()
+        .into_iter()
+        .filter_map(|e| match e {
+            RouterEvent::Log(m) => Some(m),
+            _ => None,
+        })
+        .collect();
+    let details = logs
+        .iter()
+        .filter(|m| m.starts_with("safety: rejected"))
+        .count();
+    assert_eq!(
+        details, 1,
+        "one full-detail line for the first rejection, not one per route"
+    );
+    assert!(
+        logs.iter()
+            .any(|m| m.contains("admission gates have now rejected 10 routes")),
+        "the first decade crossing logs the running total"
+    );
+    assert!(
+        !logs.iter().any(|m| m.contains("rejected 12 routes")),
+        "the total is not logged while the session is up"
+    );
+
+    // The teardown carries the session's total.
+    a.close_session(a_session);
+    let teardown_logs: Vec<String> = a
+        .poll_events()
+        .into_iter()
+        .filter_map(|e| match e {
+            RouterEvent::Log(m) => Some(m),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        teardown_logs
+            .iter()
+            .any(|m| m.contains("admission gates rejected 12 routes over the session")),
+        "the teardown logs the final total: {teardown_logs:?}"
+    );
+}
+
 #[test]
 fn allow_local_as_one_admits_single_occurrence() {
     // FRR `allowas-in 1`: admit a route whose AS_PATH contains

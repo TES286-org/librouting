@@ -41,6 +41,10 @@ impl Daemon {
             .expect("create log file");
         let child = Command::new(BIN)
             .args(args)
+            // The per-route records these tests wait on as
+            // convergence markers sit at Debug severity by
+            // default; the daemons opt in.
+            .args(["--log-target", "rib=debug"])
             .stdout(Stdio::from(log_file.try_clone().expect("clone stdout")))
             .stderr(Stdio::from(log_file))
             .spawn()

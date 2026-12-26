@@ -147,7 +147,7 @@ wait_log() { # <file> <pattern> [timeout-seconds]
 
 echo "== starting router r1 (tail: originates 198.51.100.0/24 label 100) =="
 if [ "$MPLS" -eq 1 ]; then FLAGS=(--install-kernel-routes); else FLAGS=(); fi
-nsenter -t "$R1" -n "$BIN" --local-as 64512 --peer-as 64513 --router-id 10.0.0.1 \
+nsenter -t "$R1" -n "$BIN" --log-target rib=debug --log-target osroute=debug --local-as 64512 --peer-as 64513 --router-id 10.0.0.1 \
     --ebgp-policy accept-all \
     --mp-family ipv4-unicast --mp-family ipv4-labeled-unicast \
     --labeled-network "198.51.100.0/24 100" \
@@ -157,7 +157,7 @@ nsenter -t "$R1" -n "$BIN" --local-as 64512 --peer-as 64513 --router-id 10.0.0.1
 DAEMON_A=$!
 
 echo "== starting router r2 (head: receives the labelled route) =="
-nsenter -t "$R2" -n "$BIN" --local-as 64513 --peer-as 64512 --router-id 10.0.0.2 \
+nsenter -t "$R2" -n "$BIN" --log-target rib=debug --log-target osroute=debug --local-as 64513 --peer-as 64512 --router-id 10.0.0.2 \
     --ebgp-policy accept-all \
     --mp-family ipv4-unicast --mp-family ipv4-labeled-unicast \
     --peer 10.99.1.1:$PORT --local-address 10.99.1.2 \

@@ -52,7 +52,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, RwLock};
 
 use lr_core::nlri::NlriFamily;
-use lr_core::rib::{Route, RouteKey};
+use lr_core::rib::{Protocol, Route, RouteKey};
 
 /// Generation counter — callers can ask "what changed since generation X?"
 #[derive(Debug, Default, Clone)]
@@ -81,9 +81,31 @@ pub struct OriginSummary {
 /// family is the shard's identity, so a `RouteKey`'s family field
 /// and the shard it lives in always agree (debug-asserted on every
 /// install).
+///
+/// The shard also keeps two running count summaries — `paths` (the
+/// total path count) and the per-protocol maps — maintained inside
+/// the same write critical section as the map mutation, so the
+/// count readers ([`LocRib::paths_len`],
+/// [`LocRib::paths_len_by_protocol`],
+/// [`LocRib::len_by_protocol`]) answer in O(families) instead of
+/// walking the table. A full-table `show routes count` or a metrics
+/// scrape pays a per-shard `read()` plus a small map merge, not a
+/// clone of every route.
 #[derive(Default)]
 struct RibShard {
     inner: BTreeMap<RouteKey, Vec<Route>>,
+    /// Total stored paths across every key (the Add-Path view). The
+    /// invariant `paths == inner.values().map(Vec::len).sum()` is
+    /// pinned by tests.
+    paths: usize,
+    /// Stored paths grouped by `Route::protocol` — the counting
+    /// behind `show routes count`.
+    paths_by_protocol: std::collections::HashMap<Protocol, usize>,
+    /// Keys grouped by the protocol of their best path (the set's
+    /// first element) — the counting behind the daemon's
+    /// per-protocol metrics. The invariant `values sum == inner.len()`
+    /// is pinned by tests.
+    keys_by_protocol: std::collections::HashMap<Protocol, usize>,
 }
 
 impl RibShard {
@@ -94,7 +116,56 @@ impl RibShard {
         self.inner.is_empty()
     }
     fn paths_len(&self) -> usize {
-        self.inner.values().map(|s| s.len()).sum()
+        self.paths
+    }
+
+    /// Count one stored path (a push or an in-place replacement's new
+    /// value).
+    fn note_path_added(&mut self, protocol: Protocol) {
+        self.paths += 1;
+        *self.paths_by_protocol.entry(protocol).or_insert(0) += 1;
+    }
+
+    /// Uncount one stored path (a removal or an in-place
+    /// replacement's old value).
+    fn note_path_removed(&mut self, protocol: Protocol) {
+        self.paths -= 1;
+        if let Some(n) = self.paths_by_protocol.get_mut(&protocol) {
+            *n -= 1;
+            if *n == 0 {
+                self.paths_by_protocol.remove(&protocol);
+            }
+        }
+    }
+
+    /// Adjust the key count when a key's best-path protocol changes:
+    /// `old` is the protocol the key was counted under (`None` when
+    /// the key is new), `new` the protocol it is counted under now
+    /// (`None` when the key is gone).
+    fn note_best_protocol(&mut self, old: Option<Protocol>, new: Option<Protocol>) {
+        if old == new {
+            return;
+        }
+        if let Some(p) = old {
+            if let Some(n) = self.keys_by_protocol.get_mut(&p) {
+                *n -= 1;
+                if *n == 0 {
+                    self.keys_by_protocol.remove(&p);
+                }
+            }
+        }
+        if let Some(p) = new {
+            *self.keys_by_protocol.entry(p).or_insert(0) += 1;
+        }
+    }
+
+    /// The best path's protocol for `key` in this shard, if present —
+    /// the set's first element, the one non-Add-Path consumers see.
+    fn best_protocol(&self, key: &RouteKey) -> Option<Protocol> {
+        self.inner
+            .get(key)
+            .and_then(|set| set.first())
+            .map(|r| r.protocol)
     }
 }
 
@@ -205,18 +276,46 @@ impl LocRib {
                 "install: shard family mismatch"
             );
             was_present = s.inner.contains_key(&key);
-            let set = s.inner.entry(key.clone()).or_default();
-            match set.iter_mut().find(|r| r.path_id == route.path_id) {
-                Some(existing) => {
-                    if *existing == route {
-                        // Byte-identical re-install: silent no-op. Matches
-                        // `install_set`'s identical-set early-return.
-                        return false;
+            let prev_best_protocol = s.best_protocol(&key);
+            // The count deltas this mutation causes, applied inside
+            // the same critical section: `bucket_old` is the replaced
+            // path's protocol (`None` for a plain push), `bucket_new`
+            // the protocol that entered the shard.
+            let bucket_old;
+            let bucket_new;
+            {
+                let set = s.inner.entry(key.clone()).or_default();
+                match set.iter_mut().find(|r| r.path_id == route.path_id) {
+                    Some(existing) => {
+                        if *existing == route {
+                            // Byte-identical re-install: silent no-op. Matches
+                            // `install_set`'s identical-set early-return.
+                            return false;
+                        }
+                        bucket_old = Some(existing.protocol);
+                        *existing = route;
+                        bucket_new = Some(existing.protocol);
                     }
-                    *existing = route;
+                    None => {
+                        bucket_old = None;
+                        bucket_new = Some(route.protocol);
+                        set.push(route);
+                    }
                 }
-                None => set.push(route),
             }
+            match (bucket_old, bucket_new) {
+                // A replacement moves the path between protocol
+                // buckets only when the protocol itself changed; a
+                // push adds one path under its own protocol.
+                (Some(old), Some(new)) if old != new => {
+                    s.note_path_removed(old);
+                    s.note_path_added(new);
+                }
+                (None, Some(new)) => s.note_path_added(new),
+                _ => {}
+            }
+            let next_best_protocol = s.best_protocol(&key);
+            s.note_best_protocol(prev_best_protocol, next_best_protocol);
             best = s.inner.get(&key).and_then(|s| s.first()).cloned();
         }
         let diff = if was_present {
@@ -277,7 +376,23 @@ impl LocRib {
                 // Identical set: nothing to record.
                 return;
             }
-            s.inner.insert(key.clone(), ranked);
+            // Count the incoming paths before the set moves into the
+            // map, uncount the replaced set after — the two walk the
+            // same critical section, so the counts and the map never
+            // disagree for a reader without the write lock.
+            for r in &ranked {
+                s.note_path_added(r.protocol);
+            }
+            let old_set = s.inner.insert(key.clone(), ranked);
+            if let Some(old) = &old_set {
+                for r in old {
+                    s.note_path_removed(r.protocol);
+                }
+            }
+            s.note_best_protocol(
+                prev_best.as_ref().map(|r| r.protocol),
+                Some(new_best.protocol),
+            );
         }
         let diff = match &prev_best {
             None => RibDiff {
@@ -313,6 +428,12 @@ impl LocRib {
             let mut s = shard.write().unwrap();
             removed_set = s.inner.remove(key);
             best = removed_set.as_ref().and_then(|s| s.first()).cloned();
+            if let Some(set) = &removed_set {
+                for r in set {
+                    s.note_path_removed(r.protocol);
+                }
+            }
+            s.note_best_protocol(best.as_ref().map(|r| r.protocol), None);
         }
         if removed_set.is_some() {
             self.push_history(RibDiff {
@@ -443,12 +564,48 @@ impl LocRib {
     }
 
     /// Total number of stored paths (>= `len()` with Add-Path), across
-    /// every family.
+    /// every family. O(families): each shard keeps the running total
+    /// beside the map.
     pub fn paths_len(&self) -> usize {
         self.family_arcs()
             .into_iter()
             .map(|(_, shard)| shard.read().unwrap().paths_len())
             .sum()
+    }
+
+    /// Stored paths per protocol, across every family, keyed by the
+    /// BIRD-style protocol name (`Route::protocol`'s `bird_name`) —
+    /// the grouping `show routes count` prints. O(families +
+    /// protocols): the shard keeps the per-protocol counts beside the
+    /// map, so the answer never walks the table — a full-table count
+    /// query pays a per-shard read lock plus a small map merge, not a
+    /// clone of every route. `Protocol::Other` values collapse into
+    /// the one `"unknown"` bucket, the same name `bird_name()` gives
+    /// them.
+    pub fn paths_len_by_protocol(&self) -> BTreeMap<&'static str, u64> {
+        let mut out: BTreeMap<&'static str, u64> = BTreeMap::new();
+        for (_, shard) in self.family_arcs() {
+            let s = shard.read().unwrap();
+            for (proto, n) in &s.paths_by_protocol {
+                *out.entry(proto.bird_name()).or_insert(0) += *n as u64;
+            }
+        }
+        out
+    }
+
+    /// Keys per protocol — the best path's protocol — across every
+    /// family, keyed like [`Self::paths_len_by_protocol`]. The values
+    /// sum to [`Self::len`]; O(families + protocols). The counting
+    /// behind the daemon's per-protocol metrics gauge.
+    pub fn len_by_protocol(&self) -> BTreeMap<&'static str, u64> {
+        let mut out: BTreeMap<&'static str, u64> = BTreeMap::new();
+        for (_, shard) in self.family_arcs() {
+            let s = shard.read().unwrap();
+            for (proto, n) in &s.keys_by_protocol {
+                *out.entry(proto.bird_name()).or_insert(0) += *n as u64;
+            }
+        }
+        out
     }
 
     pub fn generation(&self) -> u64 {
@@ -825,6 +982,96 @@ mod tests {
         rib.uninstall(&route([10, 0, 0, 0], 8).key);
         let diff2 = rib.diff_since(rib.generation() - 1);
         assert_eq!(diff2.removed.len(), 1);
+    }
+
+    /// The running counts match a walk of the table after every
+    /// mutation shape: pushes, in-place replacements (same and
+    /// different protocol), whole-set replacement (same and different
+    /// best protocol) and removals, across both families.
+    #[test]
+    fn counters_track_the_walked_table() {
+        let rib = LocRib::new();
+        let key = route([203, 0, 113, 0], 24).key;
+        // Two Add-Path paths under one key, one path under another, one
+        // v6 path: three keys, four paths.
+        let mut a = route([203, 0, 113, 0], 24);
+        a.path_id = 1;
+        let mut b = route([203, 0, 113, 0], 24);
+        b.path_id = 2;
+        let v6 = route_v6(
+            [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+            64,
+        );
+        rib.install_set(&key, vec![a.clone(), b.clone()]);
+        rib.install(route([198, 51, 100, 0], 24));
+        rib.install(v6.clone());
+        let assert_counts = |rib: &LocRib| {
+            // The walked ground truth: paths and keys grouped by
+            // `bird_name`, the exact grouping the counter API returns.
+            let mut walked_paths: BTreeMap<&'static str, u64> = BTreeMap::new();
+            for r in rib.iter_paths() {
+                *walked_paths.entry(r.protocol.bird_name()).or_insert(0) += 1;
+            }
+            let mut walked_keys: BTreeMap<&'static str, u64> = BTreeMap::new();
+            for r in rib.iter_best() {
+                *walked_keys.entry(r.protocol.bird_name()).or_insert(0) += 1;
+            }
+            assert_eq!(
+                rib.paths_len_by_protocol(),
+                walked_paths,
+                "path counts per protocol match the walk"
+            );
+            assert_eq!(
+                rib.len_by_protocol(),
+                walked_keys,
+                "key counts per protocol match the walk"
+            );
+            assert_eq!(
+                rib.paths_len(),
+                walked_paths.values().sum::<u64>() as usize,
+                "total paths match the walk"
+            );
+            assert_eq!(
+                rib.len(),
+                walked_keys.values().sum::<u64>() as usize,
+                "total keys match the walk"
+            );
+        };
+        assert_counts(&rib);
+
+        // In-place replacement with a different protocol: the path
+        // moves between buckets, the set's best (path 1) changes its
+        // protocol too.
+        let mut replacement = a.clone();
+        replacement.protocol = Protocol::Ospfv2;
+        assert!(rib.install(replacement.clone()));
+        assert_counts(&rib);
+
+        // Whole-set replacement with a different best protocol.
+        let mut set = vec![a.clone(), b.clone()];
+        set[0].protocol = Protocol::Static;
+        rib.install_set(&key, set);
+        assert_counts(&rib);
+
+        // Withdraw one path of the Add-Path key by replacing the set
+        // with a single-path set, then remove the key entirely.
+        rib.install_set(&key, vec![a]);
+        assert_counts(&rib);
+        rib.uninstall(&key);
+        assert_counts(&rib);
+        rib.uninstall(&v6.key);
+        assert_counts(&rib);
+        rib.uninstall(&route([198, 51, 100, 0], 24).key);
+        assert!(
+            rib.paths_len_by_protocol().is_empty() && rib.len_by_protocol().is_empty(),
+            "an emptied RIB carries no protocol buckets"
+        );
+
+        // A byte-identical re-install is a no-op for the counters.
+        let r = route([198, 51, 100, 0], 24);
+        rib.install(r.clone());
+        assert!(!rib.install(r));
+        assert_counts(&rib);
     }
 
     #[test]

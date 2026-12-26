@@ -148,6 +148,14 @@ prefix (source-specific keys and every family included) and
 `paths_for_prefix(prefix)` its paths, each through one range seek per
 family shard rather than a table walk.
 
+For counting, the shards keep running per-protocol totals beside the
+map: `len()` and `paths_len()` answer in O(families), and
+`len_by_protocol()` / `paths_len_by_protocol()` group the keys /
+paths by the BIRD-style protocol name without walking the table —
+the surface behind `show routes count` and the daemon's
+per-protocol metrics gauges, so a count on a full table costs the
+same as a count on an empty one.
+
 ## Event bus
 
 Read this section if you drain `poll_events` on one thread and apply

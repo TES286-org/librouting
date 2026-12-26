@@ -91,7 +91,7 @@ static {
     }
 }
 EOF
-"$BIN" --config "$OUT/lr.lr" >"$OUT/lr.log" 2>&1 &
+"$BIN" --log-target rib=debug --log-target osroute=debug --config "$OUT/lr.lr" >"$OUT/lr.log" 2>&1 &
 LR_PID=$!
 sleep 1
 

@@ -80,7 +80,7 @@ trap 'kill $BIRD_PID 2>/dev/null || true' EXIT
 sleep 1
 
 echo "== starting lr-daemon (AS64512, exchange-plane ON) =="
-"$BIN" --local-as 64512 --peer-as 64513 --router-id 10.0.0.1 --ebgp-policy accept-all \
+"$BIN" --log-target rib=debug --log-target osroute=debug --local-as 64512 --peer-as 64513 --router-id 10.0.0.1 --ebgp-policy accept-all \
     --listen 127.0.0.1:$PORT --local-address 127.0.0.1 \
     --network 203.0.113.0/24 \
     --exchange-plane --exchange-plane-key 1:alpha \

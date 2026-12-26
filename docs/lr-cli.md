@@ -254,7 +254,7 @@ Each format treats the spellings its own way:
 | `lrctl sessions directions` | `sessions directions` | One line per session direction |
 | `lrctl session <name> <sub>` | `session <name> <sub>` | Per-session control: `soft-in`, `refresh-in`, etc.; the target is the configured peer name or the numeric handle |
 | `lrctl routes show [prefix]` | `routes [prefix]` | Loc-RIB dump; a prefix narrows it to the one prefix (point read) |
-| `lrctl routes count` | `show routes count` | Loc-RIB size only (cheaper than `routes show` on a full table) |
+| `lrctl routes count` | `show routes count` | Loc-RIB size grouped by protocol (reads the shards' running counts — constant in table size) |
 | `lrctl routes dump <path>` | `mrt <path>` | Write the Loc-RIB as MRT |
 | `lrctl reload` | `reload` | Re-apply the configuration |
 | `lrctl show status` | `show status` | Daemon status (alias of `status`) |

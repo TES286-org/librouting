@@ -168,7 +168,11 @@ lr_start_daemon() { # <pid> <log_file> <args...>
     local pid=$1 logfile=$2; shift 2
     local bin
     bin=$(lr_resolve_daemon)
-    nsenter -t "$pid" -n "$bin" "$@" >"$logfile" 2>&1 &
+    # The labs wait on the daemon's per-route records ("route
+    # installed ...") as their convergence markers; those records sit
+    # at Debug severity by default, so every lab daemon opts in.
+    nsenter -t "$pid" -n "$bin" "$@" \
+        --log-target rib=debug --log-target osroute=debug >"$logfile" 2>&1 &
     local dpid=$!
     LR_DAEMON_PIDS="$LR_DAEMON_PIDS $dpid"
     echo "$dpid"
@@ -359,7 +363,10 @@ lr_daemon_spawn() { # <logfile> <args...>
     shift
     local bin
     bin=$(lr_resolve_daemon)
-    "$bin" "$@" >"$logfile" 2>&1 &
+    # Same opt-in as lr_start_daemon: the labs' convergence markers are
+    # per-route Debug records.
+    "$bin" "$@" \
+        --log-target rib=debug --log-target osroute=debug >"$logfile" 2>&1 &
     local pid=$!
     LR_DAEMON_PIDS="$LR_DAEMON_PIDS $pid"
     echo "$pid" >>"$LR_DAEMON_PID_REG"
@@ -391,7 +398,10 @@ lr_daemon_spawn_elevated() { # <pidfile> <logfile> <args...>
     shift 2
     local bin
     bin=$(lr_resolve_daemon)
-    lr_elevate bash -c 'echo $$ >"$1"; exec "$2" "${@:4}" >"$3" 2>&1' \
+    # Same opt-in as lr_start_daemon: the labs' convergence markers are
+    # per-route Debug records. The flags ride the elevated exec's
+    # argument vector (before the caller's own args).
+    lr_elevate bash -c 'echo $$ >"$1"; exec "$2" --log-target rib=debug --log-target osroute=debug "${@:4}" >"$3" 2>&1' \
         _ "$pidfile" "$bin" "$logfile" "$@" </dev/null >/dev/null 2>&1 &
     local i
     for ((i = 0; i < 50; i++)); do

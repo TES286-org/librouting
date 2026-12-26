@@ -108,7 +108,7 @@ trap 'kill $BIRD_PID 2>/dev/null || true' EXIT
 sleep 1
 
 echo "== starting lr-daemon from the BIRD dialect config (AS64512, connector) =="
-"$BIN" --config "$OUT/lr.bird.conf" >"$OUT/lr.log" 2>&1 &
+"$BIN" --log-target rib=debug --log-target osroute=debug --config "$OUT/lr.bird.conf" >"$OUT/lr.log" 2>&1 &
 LR_PID=$!
 trap 'kill $LR_PID $BIRD_PID 2>/dev/null || true' EXIT
 
