@@ -26,6 +26,7 @@ use crate::role::otc::Otc;
 use crate::role::PeerRole;
 
 use lr_core::addr::{Asn, RouterId};
+use lr_core::attr::Attributes;
 use lr_core::error::ParseError;
 use lr_core::fsm::{Action, StateId, StateMachine, TimerId, TimerSpec};
 use lr_core::nlri::NlriFamily;
@@ -2757,6 +2758,16 @@ impl BgpPeer {
             return (actions, None);
         }
 
+        // One conversion serves every NLRI the UPDATE advertises:
+        // RFC 4271 §4.3 packs one attribute set and a list of
+        // destinations into each message, and every destination
+        // describes a route carrying that same set. The per-NLRI
+        // clone deep-copied the whole bag once per prefix, so a
+        // full-table dump paid one bag per route where the wire
+        // carries one per message; the shared bag clones as one
+        // reference count bump and the router's import path takes
+        // over from there (see `lr_core::attr::Attributes`).
+        let shared: Attributes = normalized.clone().into();
         let announce = |prefix: lr_core::addr::Prefix,
                         family: NlriFamily,
                         path_id: u32,
@@ -2769,7 +2780,7 @@ impl BgpPeer {
                 protocol: Protocol::Bgp,
                 preference: Preference::new(admin_distance, metric),
                 next_hop,
-                attributes: normalized.clone().into(),
+                attributes: shared.clone(),
                 age_ms: 0, // stamped by the router when it imports
                 path_id,
                 tag: None,
@@ -2912,8 +2923,16 @@ impl BgpPeer {
                         });
                         continue;
                     }
-                    let mut attrs = normalized.clone();
-                    attrs.set_label_stack(&e.label_stack);
+                    // RFC 8277: every entry carries its own label stack,
+                    // so the shared bag forks per entry — one copy-on-write
+                    // copy of the map, then the stack's attribute rides in
+                    // the entry's own bag.
+                    let mut attrs = shared.clone();
+                    attrs.insert(lr_core::attr::Attribute {
+                        tag: lr_core::attr::AttrTag(AttrType::LrMplsLabelStack.to_u8()),
+                        flags: PathAttrFlags::new().set_optional(true).0,
+                        value: e.label_stack.encode_4octet(),
+                    });
                     let metric = canonical_path.length() as u32;
                     let route = Route {
                         key: RouteKey::new(e.prefix, *family),
@@ -2921,7 +2940,7 @@ impl BgpPeer {
                         protocol: Protocol::Bgp,
                         preference: Preference::new(admin_distance, metric),
                         next_hop: nh,
-                        attributes: attrs.into(),
+                        attributes: attrs,
                         age_ms: 0,
                         path_id: e.path_id,
                         tag: None,
