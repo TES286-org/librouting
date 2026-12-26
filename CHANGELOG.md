@@ -33,6 +33,10 @@ size. A prefix that does not parse is refused loudly (a usage error
 on the client, an `error:` reply on the wire) instead of answering
 "no route". The Windows named-pipe connection now shares the Unix
 `routes` renderer, so the two transports are byte-identical again.
+Measured against the real-data bench's RRC26 dump at 200,000
+prefixes through the API socket (release build): a single-prefix
+query 21 ms where the full dump it used to fetch takes 3.2 s and the
+`show route` walk 2.5 s.
 
 ### Changed — `lrctl` accepts the whole command as one argument
 
