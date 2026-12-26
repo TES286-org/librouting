@@ -6014,6 +6014,47 @@ int32_t lr_babel_ack_encode(lr_babel_ack_t a, struct lr_bytes_t *out);
 void lr_babel_ack_free(lr_babel_ack_t a);
 
 /**
+ * Compute the link cost from a peer's RX cost (RFC 8966 §3.4.2).
+ */
+uint32_t lr_babel_link_cost(uint16_t rxcost);
+
+/**
+ * The RTT-based extra link cost (RFC 8966 §A.2.4, BABEL-RTT): a
+ * linear ramp from 0 at `rtt_min_us` to `max_penalty` at
+ * `rtt_max_us`, clamped at `max_penalty` above it.
+ * `max_penalty == 0` disables the feature.
+ */
+uint16_t lr_babel_rtt_penalty(uint32_t rtt_us,
+                              uint32_t rtt_min_us,
+                              uint32_t rtt_max_us,
+                              uint16_t max_penalty);
+
+/**
+ * Compute the total route metric: sum of link costs (RFC 8966 §3.1).
+ *
+ * Renamed from `lr_babel_route_metric` so the unqualified name is
+ * free for the per-route field reader on `lr_babel_route_t` (the
+ * `BabelRoute::metric` field). The two functions are semantically
+ * distinct: this one computes a metric from a list of link costs;
+ * the field reader reads the stored metric from a route handle.
+ *
+ * # Safety
+ * `link_metrics` must point to `count` readable `uint32_t` values.
+ */
+uint32_t lr_babel_route_metric_sum(const uint32_t *link_metrics, uintptr_t count);
+
+/**
+ * Feasibility condition (RFC 8966 §3.2.2): a route is feasible iff
+ * its (seqno, metric) pair is strictly better than the current
+ * best-known feasible metric for the same source. Returns 1 when
+ * feasible, 0 when not.
+ */
+uint8_t lr_babel_feasible(uint16_t route_seqno,
+                          uint32_t route_metric,
+                          uint16_t feasible_seqno,
+                          uint32_t feasible_metric);
+
+/**
  * Construct a `BabelNeighbor` for the given remote address (RFC
  * 8966 §3.4.1). `addr_v4` is the 4-byte IPv4 address (NULL when
  * IPv6); `addr_v6` is the 16-byte IPv6 address (NULL when IPv4).
@@ -6888,6 +6929,30 @@ uint8_t lr_bfd_packet_auth_present(lr_bfd_packet_t packet);
  * `lr_bfd_auth_section_t`.
  */
 int32_t lr_bfd_packet_auth(lr_bfd_packet_t packet, lr_bfd_auth_section_t *out);
+
+uint8_t lr_bfd_auth_type_from_u8(uint8_t v);
+
+uint8_t lr_bfd_auth_type_to_u8(uint8_t v);
+
+const char *lr_bfd_auth_type_name(uint8_t v);
+
+uint8_t lr_bfd_diagnostic_from_u8(uint8_t v);
+
+uint8_t lr_bfd_diagnostic_to_u8(uint8_t v);
+
+const char *lr_bfd_diagnostic_name(uint8_t v);
+
+uint8_t lr_bfd_state_from_u8(uint8_t v);
+
+uint8_t lr_bfd_state_to_u8(uint8_t v);
+
+const char *lr_bfd_state_name(uint8_t v);
+
+uint8_t lr_bfd_keyed_auth_algorithm_from_u8(uint8_t v);
+
+uint8_t lr_bfd_keyed_auth_algorithm_to_u8(uint8_t v);
+
+const char *lr_bfd_keyed_auth_algorithm_name(uint8_t v);
 
 lr_bfd_keyed_auth_t lr_bfd_keyed_auth_new(int32_t algorithm,
                                           uint8_t key_id,
@@ -10156,6 +10221,24 @@ int32_t lr_bmp_message_payload(lr_bmp_message_t message, struct lr_bytes_t *out)
  */
 void lr_bmp_message_free(lr_bmp_message_t message);
 
+uint8_t lr_bmp_msg_type_from_u8(uint8_t v);
+
+uint8_t lr_bmp_msg_type_to_u8(uint8_t v);
+
+const char *lr_bmp_msg_type_name(uint8_t v);
+
+uint8_t lr_bmp_peer_type_from_u8(uint8_t v);
+
+uint8_t lr_bmp_peer_type_to_u8(uint8_t v);
+
+const char *lr_bmp_peer_type_name(uint8_t v);
+
+uint8_t lr_bmp_peer_down_reason_from_u8(uint8_t v);
+
+uint8_t lr_bmp_peer_down_reason_to_u8(uint8_t v);
+
+const char *lr_bmp_peer_down_reason_name(uint8_t v);
+
 lr_bmp_codec_t lr_bmp_codec_new(void);
 
 /**
@@ -11915,94 +11998,6 @@ int32_t lr_damping_table_at(lr_damping_table_t t, uintptr_t index, struct lr_dam
  */
 void lr_damping_table_free(lr_damping_table_t t);
 
-uint8_t lr_bfd_auth_type_from_u8(uint8_t v);
-
-uint8_t lr_bfd_auth_type_to_u8(uint8_t v);
-
-const char *lr_bfd_auth_type_name(uint8_t v);
-
-uint8_t lr_bfd_diagnostic_from_u8(uint8_t v);
-
-uint8_t lr_bfd_diagnostic_to_u8(uint8_t v);
-
-const char *lr_bfd_diagnostic_name(uint8_t v);
-
-uint8_t lr_bfd_state_from_u8(uint8_t v);
-
-uint8_t lr_bfd_state_to_u8(uint8_t v);
-
-const char *lr_bfd_state_name(uint8_t v);
-
-uint8_t lr_bfd_keyed_auth_algorithm_from_u8(uint8_t v);
-
-uint8_t lr_bfd_keyed_auth_algorithm_to_u8(uint8_t v);
-
-const char *lr_bfd_keyed_auth_algorithm_name(uint8_t v);
-
-uint8_t lr_bmp_msg_type_from_u8(uint8_t v);
-
-uint8_t lr_bmp_msg_type_to_u8(uint8_t v);
-
-const char *lr_bmp_msg_type_name(uint8_t v);
-
-uint8_t lr_bmp_peer_type_from_u8(uint8_t v);
-
-uint8_t lr_bmp_peer_type_to_u8(uint8_t v);
-
-const char *lr_bmp_peer_type_name(uint8_t v);
-
-uint8_t lr_bmp_peer_down_reason_from_u8(uint8_t v);
-
-uint8_t lr_bmp_peer_down_reason_to_u8(uint8_t v);
-
-const char *lr_bmp_peer_down_reason_name(uint8_t v);
-
-uint8_t lr_ospf_lsa_type_v2_from_u8(uint8_t v);
-
-uint8_t lr_ospf_lsa_type_v2_to_u8(uint8_t v);
-
-const char *lr_ospf_lsa_type_v2_name(uint8_t v);
-
-uint16_t lr_ospf_lsa_type_v3_from_u16(uint16_t v);
-
-uint16_t lr_ospf_lsa_type_v3_to_u16(uint16_t v);
-
-const char *lr_ospf_lsa_type_v3_name(uint16_t v);
-
-uint8_t lr_ospf_router_link_type_from_u8(uint8_t v);
-
-uint8_t lr_ospf_router_link_type_to_u8(uint8_t v);
-
-const char *lr_ospf_router_link_type_name(uint8_t v);
-
-uint16_t lr_ldp_message_type_from_u16(uint16_t v);
-
-uint16_t lr_ldp_message_type_to_u16(uint16_t v);
-
-const char *lr_ldp_message_type_name(uint16_t v);
-
-uint16_t lr_ldp_tlv_type_from_u16(uint16_t v);
-
-uint16_t lr_ldp_tlv_type_to_u16(uint16_t v);
-
-const char *lr_ldp_tlv_type_name(uint16_t v);
-
-uint8_t lr_ldp_advertisement_mode_from_u8(uint8_t v);
-
-uint8_t lr_ldp_advertisement_mode_to_u8(uint8_t v);
-
-const char *lr_ldp_advertisement_mode_name(uint8_t v);
-
-const char *lr_router_ospf_network_type_name(int32_t v);
-
-const char *lr_router_session_error_kind_name(int32_t v);
-
-const char *lr_srv6_sid_parse_error_name(int32_t v);
-
-const char *lr_srv6_locator_parse_error_name(int32_t v);
-
-const char *lr_mpls_label_stack_error_name(int32_t v);
-
 /**
  * Get the last error message. Returned string is NUL-terminated UTF-8.
  *
@@ -12400,6 +12395,24 @@ uint8_t lr_ldp_pdu_message_u_bit_at(lr_ldp_pdu_t pdu, uintptr_t index);
  * used after this call.
  */
 void lr_ldp_pdu_free(lr_ldp_pdu_t pdu);
+
+uint16_t lr_ldp_message_type_from_u16(uint16_t v);
+
+uint16_t lr_ldp_message_type_to_u16(uint16_t v);
+
+const char *lr_ldp_message_type_name(uint16_t v);
+
+uint16_t lr_ldp_tlv_type_from_u16(uint16_t v);
+
+uint16_t lr_ldp_tlv_type_to_u16(uint16_t v);
+
+const char *lr_ldp_tlv_type_name(uint16_t v);
+
+uint8_t lr_ldp_advertisement_mode_from_u8(uint8_t v);
+
+uint8_t lr_ldp_advertisement_mode_to_u8(uint8_t v);
+
+const char *lr_ldp_advertisement_mode_name(uint8_t v);
 
 /**
  * Construct a default LdpDiscoveryConfig. The local_id is set from
@@ -13313,6 +13326,37 @@ int32_t lr_ldp_session_enqueue_notification(lr_ldp_session_t r,
                                             uint16_t msg_type);
 
 /**
+ * Compare two transport addresses per RFC 5036 §2.5.2. Returns:
+ * - `-1` when `a < b`
+ * - `0` when `a == b`
+ * - `1` when `a > b`
+ * - `-2` (`LR_ERR_OTHER`) when the addresses are in different
+ *   families (incomparable — no session can be established).
+ *
+ * # Safety
+ * `a` must point to 4 (v4) or 16 (v6) readable bytes; `b` likewise.
+ */
+int32_t lr_ldp_compare_transport_addrs(uint8_t a_is_v6,
+                                       const uint8_t *a,
+                                       uint8_t b_is_v6,
+                                       const uint8_t *b);
+
+/**
+ * The §2.5.2 role decision: the LSR with the higher transport
+ * address plays the active role (RFC 5036 §2.5.2). Returns:
+ * - `0` = Active (local > remote)
+ * - `1` = Passive (local <= remote)
+ * - `-1` = None (different families — no session)
+ *
+ * # Safety
+ * See [`lr_ldp_compare_transport_addrs`].
+ */
+int32_t lr_ldp_role_for(uint8_t local_is_v6,
+                        const uint8_t *local,
+                        uint8_t remote_is_v6,
+                        const uint8_t *remote);
+
+/**
  * Construct a `GenericLabel` (RFC 5036 §3.4.2.1) from the 20-bit
  * label value.
  */
@@ -13561,137 +13605,6 @@ int32_t lr_memory_conn_drain_output(lr_memory_conn_t c, struct lr_bytes_t *out);
  * [`lr_memory_conn_pair`] and must not be used after this call.
  */
 void lr_memory_conn_free(lr_memory_conn_t c);
-
-/**
- * Compute the link cost from a peer's RX cost (RFC 8966 §3.4.2).
- */
-uint32_t lr_babel_link_cost(uint16_t rxcost);
-
-/**
- * The RTT-based extra link cost (RFC 8966 §A.2.4, BABEL-RTT): a
- * linear ramp from 0 at `rtt_min_us` to `max_penalty` at
- * `rtt_max_us`, clamped at `max_penalty` above it.
- * `max_penalty == 0` disables the feature.
- */
-uint16_t lr_babel_rtt_penalty(uint32_t rtt_us,
-                              uint32_t rtt_min_us,
-                              uint32_t rtt_max_us,
-                              uint16_t max_penalty);
-
-/**
- * Compute the total route metric: sum of link costs (RFC 8966 §3.1).
- *
- * Renamed from `lr_babel_route_metric` so the unqualified name is
- * free for the per-route field reader on `lr_babel_route_t` (the
- * `BabelRoute::metric` field). The two functions are semantically
- * distinct: this one computes a metric from a list of link costs;
- * the field reader reads the stored metric from a route handle.
- *
- * # Safety
- * `link_metrics` must point to `count` readable `uint32_t` values.
- */
-uint32_t lr_babel_route_metric_sum(const uint32_t *link_metrics, uintptr_t count);
-
-/**
- * Feasibility condition (RFC 8966 §3.2.2): a route is feasible iff
- * its (seqno, metric) pair is strictly better than the current
- * best-known feasible metric for the same source. Returns 1 when
- * feasible, 0 when not.
- */
-uint8_t lr_babel_feasible(uint16_t route_seqno,
-                          uint32_t route_metric,
-                          uint16_t feasible_seqno,
-                          uint32_t feasible_metric);
-
-/**
- * Compare two transport addresses per RFC 5036 §2.5.2. Returns:
- * - `-1` when `a < b`
- * - `0` when `a == b`
- * - `1` when `a > b`
- * - `-2` (`LR_ERR_OTHER`) when the addresses are in different
- *   families (incomparable — no session can be established).
- *
- * # Safety
- * `a` must point to 4 (v4) or 16 (v6) readable bytes; `b` likewise.
- */
-int32_t lr_ldp_compare_transport_addrs(uint8_t a_is_v6,
-                                       const uint8_t *a,
-                                       uint8_t b_is_v6,
-                                       const uint8_t *b);
-
-/**
- * The §2.5.2 role decision: the LSR with the higher transport
- * address plays the active role (RFC 5036 §2.5.2). Returns:
- * - `0` = Active (local > remote)
- * - `1` = Passive (local <= remote)
- * - `-1` = None (different families — no session)
- *
- * # Safety
- * See [`lr_ldp_compare_transport_addrs`].
- */
-int32_t lr_ldp_role_for(uint8_t local_is_v6,
-                        const uint8_t *local,
-                        uint8_t remote_is_v6,
-                        const uint8_t *remote);
-
-/**
- * Compute the MPLS label a remote node's SRGB maps a SID index to
- * (RFC 8665 §5 / RFC 8402 §3.1.1). Returns the label, or 0 with
- * `*out_present = 0` when the index falls outside the originator's
- * advertised range, the SID carries the V/L flags (absolute/local
- * — the global mapping does not apply), or the base + index sum is
- * not a representable label (an SRGB outside the MPLS label space —
- * refused, never wrapped).
- *
- * `srgb_base` and `srgb_range` are the originator's SRGB; `sid` is
- * the SID index; `flags` are the Prefix-SID flags (bit 0 = V, bit 1
- * = L, per RFC 8665 §5).
- *
- * # Safety
- * `out` and `out_present` must point to writable `uint32_t` / `uint8_t`.
- */
-int32_t lr_ospf_sr_remote_label(uint32_t srgb_base,
-                                uint32_t srgb_range,
-                                uint32_t sid,
-                                uint8_t flags,
-                                uint32_t *out,
-                                uint8_t *out_present);
-
-/**
- * Encode an RI-SR LSA body (RFC 8665 §3: the SRGB descriptor TLV).
- * Returns the wire bytes through `*out`. Returns `LR_ERR_OTHER`
- * when the SRGB range is zero (no SRGB to advertise).
- *
- * # Safety
- * `out` must point to a writable `lr_bytes_t`.
- */
-int32_t lr_ospf_sr_encode_ri_lsa_body(uint32_t srgb_base,
-                                      uint32_t srgb_range,
-                                      struct lr_bytes_t *out);
-
-/**
- * Decode an RI-SR LSA body (RFC 8665 §3). Writes the SRGB base to
- * `*out_srgb_base`, the SRGB range to `*out_srgb_range`, and `1`
- * to `*out_present` when the body carries a valid SRGB; `0` to
- * `*out_present` when the body is well-formed but carries no SRGB
- * block. Returns `LR_ERR_INVALID_HANDLE` (-2) on a malformed body.
- *
- * # Safety
- * `data` must point to `len` readable bytes; all out-pointers must
- * point to writable memory of the documented type.
- */
-int32_t lr_ospf_sr_decode_ri_lsa_body(const uint8_t *data,
-                                      uintptr_t len,
-                                      uint32_t *out_srgb_base,
-                                      uint32_t *out_srgb_range,
-                                      uint8_t *out_present);
-
-/**
- * Extract the Opaque Type from an Opaque LSA's Link State ID (RFC
- * 5250 §3.1: the high 8 bits of the LS-ID). Takes the raw 32-bit
- * `link_state_id` field (not a full LSA handle).
- */
-uint8_t lr_ospf_sr_opaque_type_from_lsid(uint32_t link_state_id);
 
 /**
  * Construct a `Label` with default TC=0 and TTL=64 (RFC 3032 §2.1).
@@ -14006,6 +13919,8 @@ lr_mpls_label_stack_t lr_mpls_label_stack_from_vec(const lr_mpls_label_t *labels
  * constructor. `out` must point to a writable `lr_bytes_t`.
  */
 int32_t lr_mpls_label_stack_into_vec(lr_mpls_label_stack_t stack, struct lr_bytes_t *out);
+
+const char *lr_mpls_label_stack_error_name(int32_t v);
 
 /**
  * `lr_mpls_stack_last_err_code` — return the discriminant of the
@@ -15370,6 +15285,24 @@ int32_t lr_ospf_router_lsa_flags_from_word(uint16_t word,
                                            uint8_t *out_v,
                                            uint8_t *out_e,
                                            uint8_t *out_b);
+
+uint8_t lr_ospf_lsa_type_v2_from_u8(uint8_t v);
+
+uint8_t lr_ospf_lsa_type_v2_to_u8(uint8_t v);
+
+const char *lr_ospf_lsa_type_v2_name(uint8_t v);
+
+uint16_t lr_ospf_lsa_type_v3_from_u16(uint16_t v);
+
+uint16_t lr_ospf_lsa_type_v3_to_u16(uint16_t v);
+
+const char *lr_ospf_lsa_type_v3_name(uint16_t v);
+
+uint8_t lr_ospf_router_link_type_from_u8(uint8_t v);
+
+uint8_t lr_ospf_router_link_type_to_u8(uint8_t v);
+
+const char *lr_ospf_router_link_type_name(uint8_t v);
 
 /**
  * Construct an `ExternalDestination` for type-5 / type-7 origination
@@ -16910,6 +16843,65 @@ uint8_t lr_ospf_spf_v3_locator_route_type_at(lr_ospf_spf_v3_result_t r, uintptr_
  * `r` must be a valid SpfResultV3 handle.
  */
 uint64_t lr_ospf_spf_v3_locator_internal_cost_at(lr_ospf_spf_v3_result_t r, uintptr_t index);
+
+/**
+ * Compute the MPLS label a remote node's SRGB maps a SID index to
+ * (RFC 8665 §5 / RFC 8402 §3.1.1). Returns the label, or 0 with
+ * `*out_present = 0` when the index falls outside the originator's
+ * advertised range, the SID carries the V/L flags (absolute/local
+ * — the global mapping does not apply), or the base + index sum is
+ * not a representable label (an SRGB outside the MPLS label space —
+ * refused, never wrapped).
+ *
+ * `srgb_base` and `srgb_range` are the originator's SRGB; `sid` is
+ * the SID index; `flags` are the Prefix-SID flags (bit 0 = V, bit 1
+ * = L, per RFC 8665 §5).
+ *
+ * # Safety
+ * `out` and `out_present` must point to writable `uint32_t` / `uint8_t`.
+ */
+int32_t lr_ospf_sr_remote_label(uint32_t srgb_base,
+                                uint32_t srgb_range,
+                                uint32_t sid,
+                                uint8_t flags,
+                                uint32_t *out,
+                                uint8_t *out_present);
+
+/**
+ * Encode an RI-SR LSA body (RFC 8665 §3: the SRGB descriptor TLV).
+ * Returns the wire bytes through `*out`. Returns `LR_ERR_OTHER`
+ * when the SRGB range is zero (no SRGB to advertise).
+ *
+ * # Safety
+ * `out` must point to a writable `lr_bytes_t`.
+ */
+int32_t lr_ospf_sr_encode_ri_lsa_body(uint32_t srgb_base,
+                                      uint32_t srgb_range,
+                                      struct lr_bytes_t *out);
+
+/**
+ * Decode an RI-SR LSA body (RFC 8665 §3). Writes the SRGB base to
+ * `*out_srgb_base`, the SRGB range to `*out_srgb_range`, and `1`
+ * to `*out_present` when the body carries a valid SRGB; `0` to
+ * `*out_present` when the body is well-formed but carries no SRGB
+ * block. Returns `LR_ERR_INVALID_HANDLE` (-2) on a malformed body.
+ *
+ * # Safety
+ * `data` must point to `len` readable bytes; all out-pointers must
+ * point to writable memory of the documented type.
+ */
+int32_t lr_ospf_sr_decode_ri_lsa_body(const uint8_t *data,
+                                      uintptr_t len,
+                                      uint32_t *out_srgb_base,
+                                      uint32_t *out_srgb_range,
+                                      uint8_t *out_present);
+
+/**
+ * Extract the Opaque Type from an Opaque LSA's Link State ID (RFC
+ * 5250 §3.1: the high 8 bits of the LS-ID). Takes the raw 32-bit
+ * `link_state_id` field (not a full LSA handle).
+ */
+uint8_t lr_ospf_sr_opaque_type_from_lsid(uint32_t link_state_id);
 
 /**
  * Construct an `SrDatabase` by projecting from `lsdb`. The LSDB is
@@ -22482,6 +22474,10 @@ int32_t lr_router_add_babel_session(lr_router_t r,
                                     int32_t is_ipv6,
                                     uint64_t *out_handle);
 
+const char *lr_router_ospf_network_type_name(int32_t v);
+
+const char *lr_router_session_error_kind_name(int32_t v);
+
 /**
  * Encode an SRH from a list of SID bytes. Each SID is 16 bytes; the
  * caller passes a flat `data` of `len = n * 16` bytes. The encoded
@@ -22758,6 +22754,10 @@ uint8_t lr_srv6_sid_is_inside_locator(lr_srv6_sid_t sid,
  * pointer (it borrows from the SID handle).
  */
 const uint8_t *lr_srv6_sid_as_ptr(lr_srv6_sid_t sid);
+
+const char *lr_srv6_sid_parse_error_name(int32_t v);
+
+const char *lr_srv6_locator_parse_error_name(int32_t v);
 
 /**
  * `lr_srv6_srh_err_code` — return the discriminant of the most recent

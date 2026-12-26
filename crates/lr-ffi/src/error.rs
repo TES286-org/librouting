@@ -84,6 +84,24 @@ pub extern "C" fn lr_last_error() -> *const std::os::raw::c_char {
     })
 }
 
+/// Copy `s` into this thread's name buffer and return it as a
+/// NUL-terminated C string — the shared backing of every
+/// `lr_*_name` accessor. The pointer is valid until the next call
+/// on the same thread, the same contract
+/// [`lr_last_error`](crate::lr_last_error) has.
+pub(crate) fn name_ptr(s: &str) -> *const std::os::raw::c_char {
+    thread_local! {
+        static BUF: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    BUF.with(|b| {
+        let mut b = b.borrow_mut();
+        b.clear();
+        b.extend_from_slice(s.as_bytes());
+        b.push(0);
+        b.as_ptr() as *const std::os::raw::c_char
+    })
+}
+
 /// ABI version packed as u32. Compare to `lr_core::ABI_VERSION`.
 ///
 /// This is the **only** ABI-compatibility surface: the library performs no

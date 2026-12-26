@@ -16,10 +16,12 @@
 
 use lr_ospf::external::ExternalMetricType;
 use lr_ospf::interface::IfState;
+use lr_ospf::lsa::{LsaTypeV2, LsaTypeV3, RouterLinkType};
 use lr_ospf::neighbor::NeighborState;
 use lr_ospf::packet::{OspfPacketType, OspfVersion};
 use lr_ospf::{exchange::Phase, lsa::grace::GraceReason, lsa::grace::GraceTlvType};
 
+use crate::error::name_ptr;
 use crate::guarded;
 
 /// Sentinel returned by `lr_ospf_*_from_u8` / `_from_u16` when the
@@ -331,9 +333,90 @@ pub unsafe extern "C" fn lr_ospf_router_lsa_flags_from_word(
     )
 }
 
+// ---- LSA and Router-Link types (the lsa:: enums) ----
+//
+// LsaTypeV2 and RouterLinkType are u8 discriminants; LsaTypeV3 is a
+// u16 discriminant, hence the `_u16` suffix.
+
+#[no_mangle]
+pub extern "C" fn lr_ospf_lsa_type_v2_from_u8(v: u8) -> u8 {
+    guarded(|| LsaTypeV2::from_u8(v).map(|t| t as u8).unwrap_or(0), 0)
+}
+
+#[no_mangle]
+pub extern "C" fn lr_ospf_lsa_type_v2_to_u8(v: u8) -> u8 {
+    v
+}
+
+#[no_mangle]
+pub extern "C" fn lr_ospf_lsa_type_v2_name(v: u8) -> *const std::os::raw::c_char {
+    guarded(
+        || match LsaTypeV2::from_u8(v) {
+            Some(t) => name_ptr(&format!("{t:?}")),
+            None => name_ptr("unknown"),
+        },
+        std::ptr::null(),
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn lr_ospf_lsa_type_v3_from_u16(v: u16) -> u16 {
+    guarded(|| LsaTypeV3::from_u16(v).map(|t| t as u16).unwrap_or(0), 0)
+}
+
+#[no_mangle]
+pub extern "C" fn lr_ospf_lsa_type_v3_to_u16(v: u16) -> u16 {
+    v
+}
+
+#[no_mangle]
+pub extern "C" fn lr_ospf_lsa_type_v3_name(v: u16) -> *const std::os::raw::c_char {
+    guarded(
+        || match LsaTypeV3::from_u16(v) {
+            Some(t) => name_ptr(&format!("{t:?}")),
+            None => name_ptr("unknown"),
+        },
+        std::ptr::null(),
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn lr_ospf_router_link_type_from_u8(v: u8) -> u8 {
+    guarded(
+        || RouterLinkType::from_u8(v).map(|t| t as u8).unwrap_or(0),
+        0,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn lr_ospf_router_link_type_to_u8(v: u8) -> u8 {
+    v
+}
+
+#[no_mangle]
+pub extern "C" fn lr_ospf_router_link_type_name(v: u8) -> *const std::os::raw::c_char {
+    guarded(
+        || match RouterLinkType::from_u8(v) {
+            Some(t) => name_ptr(&format!("{t:?}")),
+            None => name_ptr("unknown"),
+        },
+        std::ptr::null(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// SAFETY: the tests read NUL-terminated C strings produced by
+    /// name_ptr(); the buffers live until the next call on the same
+    /// thread, which is fine for a sequential test.
+    unsafe fn name_to_string(p: *const std::os::raw::c_char) -> String {
+        if p.is_null() {
+            return "<null>".to_string();
+        }
+        std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned()
+    }
 
     #[test]
     fn ffi_packet_type_round_trip() {
@@ -439,5 +522,31 @@ mod tests {
         assert_eq!(lr_ospf_grace_tlv_type_from_u16(1), 1); // Period
         assert_eq!(lr_ospf_grace_tlv_type_from_u16(2), 2); // Reason
         assert_eq!(lr_ospf_grace_tlv_type_from_u16(99), LR_OSPF_ENUM_UNKNOWN);
+    }
+
+    #[test]
+    fn ospf_lsa_type_v2_round_trip() {
+        assert_eq!(lr_ospf_lsa_type_v2_from_u8(1), 1); // RouterLsa
+        let name = unsafe { name_to_string(lr_ospf_lsa_type_v2_name(1)) };
+        assert!(name.contains("RouterLsa"), "got: {name}");
+        // Unknown value 99 → 0.
+        assert_eq!(lr_ospf_lsa_type_v2_from_u8(99), 0);
+    }
+
+    #[test]
+    fn ospf_lsa_type_v3_round_trip() {
+        // 0x2001 = RouterLsa in v3.
+        assert_eq!(lr_ospf_lsa_type_v3_from_u16(0x2001), 0x2001);
+        let name = unsafe { name_to_string(lr_ospf_lsa_type_v3_name(0x2001)) };
+        assert!(name.contains("RouterLsa"), "got: {name}");
+        // Unknown value → 0.
+        assert_eq!(lr_ospf_lsa_type_v3_from_u16(0x9999), 0);
+    }
+
+    #[test]
+    fn ospf_router_link_type_round_trip() {
+        assert_eq!(lr_ospf_router_link_type_from_u8(1), 1); // PointToPoint
+        let name = unsafe { name_to_string(lr_ospf_router_link_type_name(1)) };
+        assert!(name.contains("PointToPoint"), "got: {name}");
     }
 }

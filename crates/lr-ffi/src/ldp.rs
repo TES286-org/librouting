@@ -23,11 +23,11 @@
 use lr_core::buf::{ReadBuf, WriteBuf};
 use lr_core::codec::{Decoder, Encoder};
 use lr_ldp::message::HelloMsg;
-use lr_ldp::pdu::{LdpId, LDP_VERSION};
+use lr_ldp::pdu::{LdpId, MessageType, TlvType, LDP_VERSION};
 use lr_ldp::tlv::HelloParams;
 use lr_ldp::{LdpCodec, LdpMessage, LdpPdu};
 
-use crate::error::{set_last_error, LrError, LR_ERR_PANIC};
+use crate::error::{name_ptr, set_last_error, LrError, LR_ERR_PANIC};
 use crate::guarded;
 use crate::handle::lr_bytes_t;
 
@@ -416,6 +416,86 @@ fn message_id(m: &LdpMessage) -> u32 {
     }
 }
 
+// ---- Enum accessor triplets (the bgp_enums.rs pattern, LDP edition) ----
+//
+// For the 16-bit discriminant enums (`MessageType`, `TlvType`) the
+// suffix is `_u16`. AdvertisementMode has no from_u16 in lr-ldp; the
+// FFI surfaces the constants directly (1 = DownstreamUnsolicited, 2 =
+// DownstreamOnDemand). The name accessor walks the two valid values
+// only.
+
+#[no_mangle]
+pub extern "C" fn lr_ldp_message_type_from_u16(v: u16) -> u16 {
+    guarded(
+        || MessageType::from_u16(v).map(|t| t as u16).unwrap_or(0),
+        0,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn lr_ldp_message_type_to_u16(v: u16) -> u16 {
+    v
+}
+
+#[no_mangle]
+pub extern "C" fn lr_ldp_message_type_name(v: u16) -> *const std::os::raw::c_char {
+    guarded(
+        || match MessageType::from_u16(v) {
+            Some(t) => name_ptr(&format!("{t:?}")),
+            None => name_ptr("unknown"),
+        },
+        std::ptr::null(),
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn lr_ldp_tlv_type_from_u16(v: u16) -> u16 {
+    guarded(|| TlvType::from_u16(v).map(|t| t as u16).unwrap_or(0), 0)
+}
+
+#[no_mangle]
+pub extern "C" fn lr_ldp_tlv_type_to_u16(v: u16) -> u16 {
+    v
+}
+
+#[no_mangle]
+pub extern "C" fn lr_ldp_tlv_type_name(v: u16) -> *const std::os::raw::c_char {
+    guarded(
+        || match TlvType::from_u16(v) {
+            Some(t) => name_ptr(&format!("{t:?}")),
+            None => name_ptr("unknown"),
+        },
+        std::ptr::null(),
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn lr_ldp_advertisement_mode_from_u8(v: u8) -> u8 {
+    // The enum has two valid discriminants; everything else is unknown
+    // (returns 0).
+    match v {
+        1 | 2 => v,
+        _ => 0,
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn lr_ldp_advertisement_mode_to_u8(v: u8) -> u8 {
+    v
+}
+
+#[no_mangle]
+pub extern "C" fn lr_ldp_advertisement_mode_name(v: u8) -> *const std::os::raw::c_char {
+    guarded(
+        || match v {
+            1 => name_ptr("DownstreamUnsolicited"),
+            2 => name_ptr("DownstreamOnDemand"),
+            _ => name_ptr("unknown"),
+        },
+        std::ptr::null(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use lr_ldp::pdu::LDP_PORT;
@@ -554,5 +634,40 @@ mod tests {
     #[test]
     fn ffi_pdu_version_returns_zero_on_null() {
         assert_eq!(unsafe { lr_ldp_pdu_version(std::ptr::null_mut()) }, 0);
+    }
+
+    /// SAFETY: the tests read NUL-terminated C strings produced by
+    /// name_ptr(); the buffers live until the next call on the same
+    /// thread, which is fine for a sequential test.
+    unsafe fn name_to_string(p: *const std::os::raw::c_char) -> String {
+        if p.is_null() {
+            return "<null>".to_string();
+        }
+        std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn ldp_message_type_round_trip() {
+        assert_eq!(lr_ldp_message_type_from_u16(0x0100), 0x0100); // Hello
+        let name = unsafe { name_to_string(lr_ldp_message_type_name(0x0100)) };
+        assert!(name.contains("Hello"), "got: {name}");
+    }
+
+    #[test]
+    fn ldp_tlv_type_round_trip() {
+        // 0x0100 = Fec
+        assert_eq!(lr_ldp_tlv_type_from_u16(0x0100), 0x0100);
+        let name = unsafe { name_to_string(lr_ldp_tlv_type_name(0x0100)) };
+        assert!(name.contains("Fec"), "got: {name}");
+    }
+
+    #[test]
+    fn ldp_advertisement_mode_round_trip() {
+        assert_eq!(lr_ldp_advertisement_mode_from_u8(1), 1);
+        assert_eq!(lr_ldp_advertisement_mode_from_u8(99), 0);
+        let name = unsafe { name_to_string(lr_ldp_advertisement_mode_name(1)) };
+        assert_eq!(name, "DownstreamUnsolicited");
+        let name = unsafe { name_to_string(lr_ldp_advertisement_mode_name(2)) };
+        assert_eq!(name, "DownstreamOnDemand");
     }
 }

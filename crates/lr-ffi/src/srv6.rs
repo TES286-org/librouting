@@ -17,7 +17,7 @@
 
 use lr_srv6::{Behavior, Locator, Sid, Srh};
 
-use crate::error::{set_last_error, LrError, LR_ERR_PANIC};
+use crate::error::{name_ptr, set_last_error, LrError, LR_ERR_PANIC};
 use crate::guarded;
 use crate::handle::lr_bytes_t;
 
@@ -730,9 +730,58 @@ pub unsafe extern "C" fn lr_srv6_sid_as_ptr(sid: lr_srv6_sid_t) -> *const u8 {
     )
 }
 
+// ---- Parse-error name accessors (the bgp_enums.rs pattern) ----
+//
+// SidParseError / LocatorParseError are not #[repr(i32)] so they cannot
+// be cast from an integer; the FFI exposes a fixed wire code per variant
+// and the name accessor returns the documented variant name.
+
+#[no_mangle]
+pub extern "C" fn lr_srv6_sid_parse_error_name(v: i32) -> *const std::os::raw::c_char {
+    guarded(
+        || {
+            let s = match v {
+                1 => "Empty",
+                2 => "DoubleDoubleColon",
+                3 => "BadHextet",
+                4 => "WrongLength",
+                _ => "unknown",
+            };
+            name_ptr(s)
+        },
+        std::ptr::null(),
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn lr_srv6_locator_parse_error_name(v: i32) -> *const std::os::raw::c_char {
+    guarded(
+        || {
+            let s = match v {
+                1 => "MissingPrefixLen",
+                2 => "BadAddr",
+                3 => "BadPrefixLen",
+                _ => "unknown",
+            };
+            name_ptr(s)
+        },
+        std::ptr::null(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// SAFETY: the tests read NUL-terminated C strings produced by
+    /// name_ptr(); the buffers live until the next call on the same
+    /// thread, which is fine for a sequential test.
+    unsafe fn name_to_string(p: *const std::os::raw::c_char) -> String {
+        if p.is_null() {
+            return "<null>".to_string();
+        }
+        std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned()
+    }
     use core::str::FromStr;
 
     /// Reclaim a `lr_bytes_t` into a Rust `Vec<u8>` for assertions.
@@ -1098,5 +1147,21 @@ mod tests {
         let bytes = unsafe { std::slice::from_raw_parts(p, 16) };
         assert_eq!(bytes, &octets);
         unsafe { lr_srv6_sid_free(sid) };
+    }
+
+    #[test]
+    fn srv6_sid_parse_error_name() {
+        let name = unsafe { name_to_string(lr_srv6_sid_parse_error_name(1)) };
+        assert_eq!(name, "Empty");
+        let name = unsafe { name_to_string(lr_srv6_sid_parse_error_name(99)) };
+        assert_eq!(name, "unknown");
+    }
+
+    #[test]
+    fn srv6_locator_parse_error_name() {
+        let name = unsafe { name_to_string(lr_srv6_locator_parse_error_name(1)) };
+        assert_eq!(name, "MissingPrefixLen");
+        let name = unsafe { name_to_string(lr_srv6_locator_parse_error_name(99)) };
+        assert_eq!(name, "unknown");
     }
 }

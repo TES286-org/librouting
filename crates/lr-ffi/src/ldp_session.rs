@@ -28,18 +28,22 @@
 
 #![allow(unused_unsafe)]
 
+use lr_core::addr::IpAddr;
 use lr_core::buf::WriteBuf;
 use lr_core::codec::Encoder;
 use lr_core::time::Instant;
 use lr_ldp::message::{LdpCodec, LdpPdu};
 use lr_ldp::pdu::{AdvertisementMode, LdpId, LDP_VERSION};
-use lr_ldp::session::{LdpSession, SessionConfig, SessionRole, SessionState};
+use lr_ldp::session::{
+    compare_transport_addrs, role_for, LdpSession, SessionConfig, SessionRole, SessionState,
+};
 
 use crate::error::{set_last_error, LrError, LR_ERR_PANIC};
 use crate::guarded;
 use crate::handle::lr_bytes_t;
 
 const LR_ERR_NULL: i32 = LrError::Null as i32;
+const LR_ERR_OTHER: i32 = LrError::Other as i32;
 
 // ---- LDP session state constants (mirrors SessionState enum) ----
 
@@ -691,6 +695,119 @@ pub unsafe extern "C" fn lr_ldp_session_enqueue_notification(
     )
 }
 
+// ---- Transport-address comparison (RFC 5036 §2.5.2) ----
+//
+// The §2.5.2 establishment decisions are pure functions of the two
+// transport addresses; they ride the session surface because that is
+// where an embedder consults them (before opening the TCP
+// connection).
+
+/// Compare two transport addresses per RFC 5036 §2.5.2. Returns:
+/// - `-1` when `a < b`
+/// - `0` when `a == b`
+/// - `1` when `a > b`
+/// - `-2` (`LR_ERR_OTHER`) when the addresses are in different
+///   families (incomparable — no session can be established).
+///
+/// # Safety
+/// `a` must point to 4 (v4) or 16 (v6) readable bytes; `b` likewise.
+#[no_mangle]
+pub unsafe extern "C" fn lr_ldp_compare_transport_addrs(
+    a_is_v6: u8,
+    a: *const u8,
+    b_is_v6: u8,
+    b: *const u8,
+) -> i32 {
+    guarded(
+        || unsafe {
+            if a.is_null() || b.is_null() {
+                return LR_ERR_NULL;
+            }
+            let addr_a = if a_is_v6 != 0 {
+                let bytes = unsafe { core::slice::from_raw_parts(a, 16) };
+                let mut arr = [0u8; 16];
+                arr.copy_from_slice(bytes);
+                IpAddr::V6(arr)
+            } else {
+                let bytes = unsafe { core::slice::from_raw_parts(a, 4) };
+                let mut arr = [0u8; 4];
+                arr.copy_from_slice(bytes);
+                IpAddr::V4(arr)
+            };
+            let addr_b = if b_is_v6 != 0 {
+                let bytes = unsafe { core::slice::from_raw_parts(b, 16) };
+                let mut arr = [0u8; 16];
+                arr.copy_from_slice(bytes);
+                IpAddr::V6(arr)
+            } else {
+                let bytes = unsafe { core::slice::from_raw_parts(b, 4) };
+                let mut arr = [0u8; 4];
+                arr.copy_from_slice(bytes);
+                IpAddr::V4(arr)
+            };
+            match compare_transport_addrs(&addr_a, &addr_b) {
+                Some(core::cmp::Ordering::Less) => -1,
+                Some(core::cmp::Ordering::Equal) => 0,
+                Some(core::cmp::Ordering::Greater) => 1,
+                None => LR_ERR_OTHER,
+            }
+        },
+        LR_ERR_PANIC,
+    )
+}
+
+/// The §2.5.2 role decision: the LSR with the higher transport
+/// address plays the active role (RFC 5036 §2.5.2). Returns:
+/// - `0` = Active (local > remote)
+/// - `1` = Passive (local <= remote)
+/// - `-1` = None (different families — no session)
+///
+/// # Safety
+/// See [`lr_ldp_compare_transport_addrs`].
+#[no_mangle]
+pub unsafe extern "C" fn lr_ldp_role_for(
+    local_is_v6: u8,
+    local: *const u8,
+    remote_is_v6: u8,
+    remote: *const u8,
+) -> i32 {
+    guarded(
+        || unsafe {
+            if local.is_null() || remote.is_null() {
+                return LR_ERR_NULL;
+            }
+            let addr_local = if local_is_v6 != 0 {
+                let bytes = unsafe { core::slice::from_raw_parts(local, 16) };
+                let mut arr = [0u8; 16];
+                arr.copy_from_slice(bytes);
+                IpAddr::V6(arr)
+            } else {
+                let bytes = unsafe { core::slice::from_raw_parts(local, 4) };
+                let mut arr = [0u8; 4];
+                arr.copy_from_slice(bytes);
+                IpAddr::V4(arr)
+            };
+            let addr_remote = if remote_is_v6 != 0 {
+                let bytes = unsafe { core::slice::from_raw_parts(remote, 16) };
+                let mut arr = [0u8; 16];
+                arr.copy_from_slice(bytes);
+                IpAddr::V6(arr)
+            } else {
+                let bytes = unsafe { core::slice::from_raw_parts(remote, 4) };
+                let mut arr = [0u8; 4];
+                arr.copy_from_slice(bytes);
+                IpAddr::V4(arr)
+            };
+            match role_for(&addr_local, &addr_remote) {
+                Some(SessionRole::Active) => 0,
+                Some(SessionRole::Passive) => 1,
+                None => -1,
+            }
+        },
+        LR_ERR_PANIC,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -980,5 +1097,73 @@ mod tests {
         let rc = unsafe { lr_ldp_session_send_address_message(s, buf.as_ptr(), usize::MAX, 0) };
         assert_eq!(rc, LrError::Other as i32);
         unsafe { lr_ldp_session_free(s) };
+    }
+
+    #[test]
+    fn ffi_ldp_compare_transport_addrs_v4() {
+        let a = [10u8, 0, 0, 1];
+        let b = [10u8, 0, 0, 2];
+        assert_eq!(
+            unsafe { lr_ldp_compare_transport_addrs(0, a.as_ptr(), 0, b.as_ptr()) },
+            -1,
+            "10.0.0.1 < 10.0.0.2"
+        );
+        assert_eq!(
+            unsafe { lr_ldp_compare_transport_addrs(0, b.as_ptr(), 0, a.as_ptr()) },
+            1,
+            "10.0.0.2 > 10.0.0.1"
+        );
+        assert_eq!(
+            unsafe { lr_ldp_compare_transport_addrs(0, a.as_ptr(), 0, a.as_ptr()) },
+            0,
+            "10.0.0.1 == 10.0.0.1"
+        );
+    }
+
+    #[test]
+    fn ffi_ldp_compare_transport_addrs_mismatched_families() {
+        let a = [10u8, 0, 0, 1];
+        let b = [0u8; 16];
+        assert_eq!(
+            unsafe { lr_ldp_compare_transport_addrs(0, a.as_ptr(), 1, b.as_ptr()) },
+            LR_ERR_OTHER,
+            "v4 vs v6 is incomparable"
+        );
+    }
+
+    #[test]
+    fn ffi_ldp_role_for() {
+        let lower = [10u8, 0, 0, 1];
+        let higher = [10u8, 0, 0, 2];
+        // local=10.0.0.1, remote=10.0.0.2 → local < remote → Passive (1).
+        assert_eq!(
+            unsafe { lr_ldp_role_for(0, lower.as_ptr(), 0, higher.as_ptr()) },
+            1,
+            "lower local → Passive"
+        );
+        // local=10.0.0.2, remote=10.0.0.1 → local > remote → Active (0).
+        assert_eq!(
+            unsafe { lr_ldp_role_for(0, higher.as_ptr(), 0, lower.as_ptr()) },
+            0,
+            "higher local → Active"
+        );
+    }
+
+    #[test]
+    fn ffi_ldp_role_for_mismatched_families() {
+        let v4 = [10u8, 0, 0, 1];
+        let v6 = [0u8; 16];
+        assert_eq!(
+            unsafe { lr_ldp_role_for(0, v4.as_ptr(), 1, v6.as_ptr()) },
+            -1,
+            "mismatched families → None (-1)"
+        );
+    }
+
+    #[test]
+    fn ffi_null_handle_returns_err_null() {
+        let rc =
+            unsafe { lr_ldp_compare_transport_addrs(0, std::ptr::null(), 0, std::ptr::null()) };
+        assert_eq!(rc, LR_ERR_NULL);
     }
 }
