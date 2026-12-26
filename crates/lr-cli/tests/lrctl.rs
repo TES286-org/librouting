@@ -371,6 +371,77 @@ fn lrctl_routes_show_and_filter() {
     let _ = d.wait_exit();
 }
 
+/// The whole command may arrive as one quoted argument
+/// (`lrctl "routes count"`) as well as one argument per word — the
+/// shape `birdc` accepts, which scripts migrating from BIRD rely
+/// on. The command argument splits on its spaces; the arguments
+/// after it stay verbatim, so a hostile newline in a data argument
+/// keeps its client-side rejection.
+#[test]
+fn lrctl_accepts_the_whole_command_as_one_argument() {
+    let socket =
+        std::env::temp_dir().join(format!("lrctl-test-wholecmd-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&socket);
+    let d = Daemon::spawn(
+        &[
+            "--local-as",
+            "64512",
+            "--peer-as",
+            "64513",
+            "--router-id",
+            "10.0.0.1",
+            "--listen",
+            "127.0.0.1:18096",
+            "--network",
+            "203.0.113.0/24",
+            "--api-socket",
+            socket.to_str().unwrap(),
+        ],
+        "wholecmd",
+    );
+    d.wait_log("runtime API on", "api socket up");
+
+    // One quoted argument, whole command with a sub-command word.
+    let (ok, stdout, stderr) = lrctl(&["--socket", socket.to_str().unwrap(), "routes count"]);
+    assert!(ok, "lrctl \"routes count\" failed: stderr={stderr}");
+    assert!(stdout.contains("total "), "count stdout: {stdout}");
+
+    // One quoted argument with a prefix argument inside it.
+    let (ok, stdout, stderr) = lrctl(&[
+        "--socket",
+        socket.to_str().unwrap(),
+        "routes show 203.0.113.0/24",
+    ]);
+    assert!(ok, "lrctl \"routes show <prefix>\" failed: stderr={stderr}");
+    assert!(stdout.contains("203.0.113.0/24"), "point stdout: {stdout}");
+
+    // The command string may carry the verbs while a trailing
+    // argument rides separately.
+    let (ok, stdout, stderr) = lrctl(&["--socket", socket.to_str().unwrap(), "show route", "all"]);
+    assert!(ok, "lrctl \"show route\" all failed: stderr={stderr}");
+    assert!(stdout.contains("203.0.113.0/24"), "all stdout: {stdout}");
+
+    // A newline inside the command string cannot ride the split into
+    // a data argument: the injection attempt stays a client-side
+    // rejection, never a wire command.
+    let (ok, _stdout, stderr) = lrctl(&[
+        "--socket",
+        socket.to_str().unwrap(),
+        "routes dump /tmp/lrctl-inject.mrt\nshutdown",
+    ]);
+    assert!(
+        !ok,
+        "a newline in the quoted command must not reach the wire"
+    );
+    assert!(
+        stderr.contains("invalid argument"),
+        "the rejection names the argument: {stderr}"
+    );
+
+    lrctl(&["--socket", socket.to_str().unwrap(), "shutdown"]);
+    let _ = d.wait_exit();
+}
+
 /// `lrctl routes dump <path>` writes an MRT dump through the daemon's
 /// `mrt <path>` command. Verifies the file exists and the daemon's
 /// reply contains `mrt-dump`.
@@ -625,7 +696,8 @@ fn lrctl_version_prints_version() {
 /// on", so its test burns the full 60 s wait and fails. The ranges:
 ///
 /// - 18091..18095 — the `lrctl_status` / `routes` / `dump` / `reload`
-///   family at the top of the file;
+///   family at the top of the file, with 18096 for the
+///   whole-command-as-one-argument test;
 /// - 18101..18118 — the `show …` family;
 /// - 18121..18124 — the ROA `list` / `count` / `bogus` / multi-write
 ///   family;

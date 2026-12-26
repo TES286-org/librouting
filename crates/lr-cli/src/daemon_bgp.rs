@@ -3292,23 +3292,25 @@ fn connect_secure(
     }
 }
 
-/// True for the canonical loopback address (127.0.0.1 or ::1) — NOT
-/// for all of 127.0.0.0/8. Used by the self-connect guard in
-/// `spawn_connector` to detect when an outbound TCP SYN was delivered
-/// to this daemon's own listener via the loopback adapter.
+/// True when an established outbound connection shows the self-connect
+/// symptom: the kernel sourced the dial from a loopback address while
+/// the destination is not loopback at all.
 ///
-/// Only the canonical 127.0.0.1 / ::1 counts: Windows sources a
-/// self-routed connection from 127.0.0.1 (the loopback adapter's
-/// primary address), while a legitimate connection from a configured
-/// loopback alias (127.0.0.2, 127.10.0.1, etc. — the standard lab
-/// topology for multi-daemon BGP tests) is NOT a self-connect. The
-/// broader `is_loopback()` check (all of 127.0.0.0/8) would false-
-/// positive on every lab test that uses loopback aliases.
-fn is_canonical_loopback(ip: &std::net::IpAddr) -> bool {
-    match ip {
-        std::net::IpAddr::V4(v4) => *v4 == std::net::Ipv4Addr::LOCALHOST,
-        std::net::IpAddr::V6(v6) => v6.is_loopback(),
-    }
+/// The source test covers the whole loopback range, not just
+/// 127.0.0.1/::1: a daemon with `local_address 127.0.0.2` dialling a
+/// blackholed destination is the same self-delivery as the
+/// kernel-chosen 127.0.0.1 case. The destination test is the mirror
+/// image — it must NOT fire for any loopback destination, because
+/// loopback aliases (127.0.0.2, 127.10.0.1, … — the standard lab
+/// topology for multi-daemon BGP tests on one host) are legitimate
+/// peers: Linux sources a dial to any 127/8 address from 127.0.0.1,
+/// and the peer daemon listening on the alias receives it. Only a
+/// non-loopback destination that resolves to a loopback source is
+/// the symptom: the SYN was delivered to this daemon's own listener
+/// via the loopback adapter (a blackhole route the daemon installed
+/// covering the peer), not to the peer.
+fn is_self_connect_symptom(local: &std::net::IpAddr, remote: &std::net::IpAddr) -> bool {
+    local.is_loopback() && !remote.is_loopback()
 }
 
 /// Ask the kernel whether a USABLE route exists to `peer` — a route
@@ -3755,29 +3757,30 @@ pub(crate) fn spawn_connector(
                             );
                         }
                         // Self-connect guard: if the kernel routed the
-                        // outbound SYN through loopback (source IP is
-                        // 127.0.0.1 or ::1) AND the destination is NOT
-                        // a loopback address, the connection was
-                        // accepted by THIS daemon's own listener on
-                        // 0.0.0.0:179. Both ends of the TCP connection
-                        // are the same process — the BGP OPEN exchange
-                        // sees the same router-id on both sides, and
-                        // §6.8 collision resolution fires endlessly
-                        // (Cease/7 every reconnect cycle). This happens
-                        // when the destination is covered by a blackhole
-                        // route the daemon itself installed (e.g. a
-                        // static `172.23.10.96/27 blackhole` covering
-                        // the peer `172.23.10.98`) and Windows delivers
-                        // the SYN to loopback instead of discarding it.
+                        // outbound SYN through loopback (a loopback
+                        // source address) AND the destination is not a
+                        // loopback address, the connection was accepted
+                        // by THIS daemon's own listener on 0.0.0.0:179.
+                        // Both ends of the TCP connection are the same
+                        // process — the BGP OPEN exchange sees the same
+                        // router-id on both sides, and §6.8 collision
+                        // resolution fires endlessly (Cease/7 every
+                        // reconnect cycle). This happens when the
+                        // destination is covered by a blackhole route
+                        // the daemon itself installed (e.g. a static
+                        // `172.23.10.96/27 blackhole` covering the
+                        // peer `172.23.10.98`) and Windows delivers
+                        // the SYN to loopback instead of discarding
+                        // it.
                         //
-                        // The guard ONLY fires when the source is
-                        // 127.0.0.1/::1 AND the destination is NOT
-                        // loopback — a legitimate connection to
-                        // 127.0.0.1 (the standard lab topology) sources
-                        // from 127.0.0.1 too, and that is NOT a
-                        // self-connect. Only a non-loopback destination
-                        // that somehow resolves to a loopback source is
-                        // the self-connect symptom.
+                        // The guard fires only when the destination is
+                        // not loopback at all. A dial to a loopback
+                        // alias (127.0.0.2, 127.10.0.1, … — the
+                        // standard multi-daemon lab topology) also
+                        // sources from 127.0.0.1 on Linux, and that
+                        // peer is a different daemon listening on the
+                        // alias — not a self-connect. `is_self_connect_symptom`
+                        // keeps the two apart.
                         //
                         // Abort the connection immediately — do NOT
                         // proceed to BGP OPEN exchange. The connector's
@@ -3786,9 +3789,7 @@ pub(crate) fn spawn_connector(
                         // blackhole and lets the next dial reach the
                         // actual peer.
                         if let Some(la) = &actual_local {
-                            if is_canonical_loopback(&la.ip())
-                                && !is_canonical_loopback(&sockaddr.ip())
-                            {
+                            if is_self_connect_symptom(&la.ip(), &sockaddr.ip()) {
                                 log_error!(
                                     Component::Bgp,
                                     "peer {label}: ABORTED self-connect from {la} — \
@@ -3973,5 +3974,61 @@ mod collision_loss_backoff_tests {
             "a saturated ladder clamps instead of overflowing"
         );
         assert_eq!(collision_loss_backoff_ms(Some(false), 0, 90_000), 1_000);
+    }
+}
+
+/// Unit tests for the self-connect guard predicate
+/// (`is_self_connect_symptom`). The E2E shape — a daemon dialling a
+/// peer on a loopback alias establishing a session — is pinned by
+/// `crates/lr-cli/tests/daemon_loopback_peer.rs`; these pin the pure
+/// decision table.
+#[cfg(test)]
+mod self_connect_guard_tests {
+    use super::is_self_connect_symptom;
+    use std::net::IpAddr;
+
+    fn ip(s: &str) -> IpAddr {
+        s.parse().expect("test address parses")
+    }
+
+    /// The symptom the guard exists for: the kernel sourced the dial
+    /// from loopback while the destination is not loopback — the SYN
+    /// was delivered to this daemon's own listener, not to the peer.
+    #[test]
+    fn loopback_source_to_non_loopback_destination_is_self_connect() {
+        assert!(is_self_connect_symptom(
+            &ip("127.0.0.1"),
+            &ip("172.23.10.98")
+        ));
+        assert!(is_self_connect_symptom(&ip("127.0.0.5"), &ip("10.0.0.5")));
+        assert!(is_self_connect_symptom(&ip("::1"), &ip("2001:db8::5")));
+    }
+
+    /// The standard multi-daemon lab topology: the peer listens on a
+    /// loopback alias and the kernel sources the dial from 127.0.0.1.
+    /// A loopback destination is a peer, not a self-delivery — the
+    /// previous destination test (exactly 127.0.0.1) false-positived
+    /// on every alias.
+    #[test]
+    fn loopback_destination_is_a_peer_whatever_the_source() {
+        assert!(!is_self_connect_symptom(&ip("127.0.0.1"), &ip("127.0.0.2")));
+        assert!(!is_self_connect_symptom(
+            &ip("127.0.0.1"),
+            &ip("127.10.0.1")
+        ));
+        assert!(!is_self_connect_symptom(&ip("127.0.0.2"), &ip("127.0.0.3")));
+        assert!(!is_self_connect_symptom(&ip("127.0.0.1"), &ip("::1")));
+    }
+
+    /// A normal egress-sourced dial to a real peer never trips the
+    /// guard, even when both ends sit on the same host's addresses.
+    #[test]
+    fn ordinary_dials_do_not_trip_the_guard() {
+        assert!(!is_self_connect_symptom(&ip("192.0.2.1"), &ip("192.0.2.2")));
+        assert!(!is_self_connect_symptom(&ip("192.0.2.1"), &ip("127.0.0.2")));
+        assert!(!is_self_connect_symptom(
+            &ip("2001:db8::1"),
+            &ip("2001:db8::2")
+        ));
     }
 }

@@ -331,6 +331,10 @@ pub fn dispatch(rest: &str, ctx: &ShowCtx<'_>) -> Option<String> {
 /// Loc-RIB view. `all` walks the full ranked path set (Add-Path);
 /// without it, only the best path per prefix is printed. `count`
 /// keeps the `show routes count` shape for muscle memory.
+///
+/// A bare prefix selects that exact prefix through the Loc-RIB's
+/// point read (one range seek per family shard) — a prefix query
+/// never walks the table, whatever its size.
 fn render_show_route(ctx: &ShowCtx<'_>, args: &str) -> String {
     let mut all = false;
     let mut prefix: Option<Prefix> = None;
@@ -363,19 +367,34 @@ fn render_show_route(ctx: &ShowCtx<'_>, args: &str) -> String {
     }
 
     let matches = |route: &Route| {
-        prefix.is_none_or(|p| route.key.prefix == p)
-            && proto
-                .as_deref()
-                .is_none_or(|name| route.protocol.matches_selector(name))
+        proto
+            .as_deref()
+            .is_none_or(|name| route.protocol.matches_selector(name))
     };
 
     let mut out = String::with_capacity(256);
     let mut printed = 0usize;
-    if all {
-        for (key, set) in ctx.rib.iter_sets() {
-            if prefix.is_some_and(|p| key.prefix != p) {
-                continue;
+    if let Some(p) = prefix {
+        // Point read: every ranked set on exactly this prefix —
+        // plain and source-specific keys, every family.
+        for (_key, set) in ctx.rib.sets_for_prefix(&p) {
+            if all {
+                for (rank, route) in set.iter().enumerate() {
+                    if !matches(route) {
+                        continue;
+                    }
+                    push_route_line(&mut out, route, Some(rank == 0));
+                    printed += 1;
+                }
+            } else if let Some(best) = set.first() {
+                if matches(best) {
+                    push_route_line(&mut out, best, None);
+                    printed += 1;
+                }
             }
+        }
+    } else if all {
+        for (_key, set) in ctx.rib.iter_sets() {
             for (rank, route) in set.iter().enumerate() {
                 if !matches(route) {
                     continue;

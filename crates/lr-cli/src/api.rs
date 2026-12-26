@@ -38,6 +38,64 @@ use std::sync::{Arc, RwLock};
 
 use lr_router::DefaultRouter;
 
+/// The top MPLS label of a route's private label stack (the
+/// `LrMplsLabelStack` attribute BGP-LU and OSPF SR reception use),
+/// for the `routes` output. `None` for unlabelled routes. Shared by
+/// the Unix and the Windows connections so the `routes` command's
+/// output is byte-identical across platforms.
+pub(crate) fn route_label(route: &lr_core::rib::Route) -> Option<u32> {
+    let attr = route.attributes.get(lr_core::attr::AttrTag(
+        lr_bgp::path::AttrType::LrMplsLabelStack.to_u8(),
+    ))?;
+    let stack = lr_mpls::LabelStack::decode_4octet(&attr.value).ok()?;
+    stack.labels().first().map(|l| l.value)
+}
+
+/// Write the `routes` dump — one line per stored path, with RFC 7911
+/// Add-Path a prefix can hold several ranked paths, distinguished by
+/// their path identifiers. Labelled routes (RFC 8277 BGP-LU, RFC 8665
+/// OSPF prefix-SIDs) append `label=<top>` — the MPLS label the kernel
+/// mirror installs, what `show mpls table` on FRR would print. BGP
+/// rows carry their live path attributes (the `show route` tail:
+/// as-path, origin, local-pref, med, communities) so an operator can
+/// read what a peer advertised without an offline MRT dump.
+///
+/// `prefix` narrows the dump to the exact-prefix point read
+/// (`routes <prefix>`): the Loc-RIB seeks the prefix instead of
+/// walking the table, so a single-prefix query costs one range seek,
+/// not the full dump a client-side filter needed. The reads go
+/// through the shared Loc-RIB handle (per-family shard locks) — an
+/// API client dumping routes never waits behind the writer's tick.
+pub(crate) fn write_routes(
+    rib: &lr_rib::LocRib,
+    out: &mut dyn std::io::Write,
+    prefix: Option<lr_core::addr::Prefix>,
+) {
+    let routes: Vec<lr_core::rib::Route> = match prefix {
+        Some(p) => rib.paths_for_prefix(&p),
+        None => rib.iter_paths().collect(),
+    };
+    for route in routes {
+        let _ = writeln!(
+            out,
+            "{} via {} proto={:?} metric={} path-id={}{}{}",
+            route.key.prefix,
+            route
+                .next_hop
+                .map(|n| n.to_string())
+                .unwrap_or_else(|| "(none)".to_string()),
+            route.protocol,
+            route.preference.metric,
+            route.path_id,
+            match route_label(&route) {
+                Some(label) => format!(" label={label}"),
+                None => String::new(),
+            },
+            crate::show::route_attr_tail(&route)
+        );
+    }
+}
+
 /// Static daemon facts served by `status`.
 ///
 /// Read by the platform-specific `spawn` implementation (Unix
@@ -133,17 +191,6 @@ mod imp {
     use lr_router::{DefaultRouter, RouterInstance};
 
     use super::{ApiContext, DaemonInfo};
-
-    /// The top MPLS label of a route's private label stack (the
-    /// `LrMplsLabelStack` attribute BGP-LU and OSPF SR reception use),
-    /// for the `routes` output. `None` for unlabelled routes.
-    fn route_label(route: &lr_core::rib::Route) -> Option<u32> {
-        let attr = route.attributes.get(lr_core::attr::AttrTag(
-            lr_bgp::path::AttrType::LrMplsLabelStack.to_u8(),
-        ))?;
-        let stack = lr_mpls::LabelStack::decode_4octet(&attr.value).ok()?;
-        stack.labels().first().map(|l| l.value)
-    }
 
     use std::os::unix::fs::FileTypeExt as _;
 
@@ -853,6 +900,24 @@ mod imp {
                     continue;
                 }
             }
+            // `routes <prefix>` — the point form of the dump: the
+            // Loc-RIB's exact-prefix point read answers, so only the
+            // named prefix's paths cross the socket (a full `routes`
+            // dump filtered client-side costs the whole table per
+            // query). The line shape is the dump's own.
+            if let Some(arg) = cmd.strip_prefix("routes ") {
+                let arg = arg.trim();
+                match arg.parse::<lr_core::addr::Prefix>() {
+                    Ok(prefix) => super::write_routes(deps.rib, &mut out, Some(prefix)),
+                    Err(_) => {
+                        let _ = writeln!(out, "error: cannot parse prefix '{arg}'");
+                    }
+                }
+                if out.flush().is_err() {
+                    return;
+                }
+                continue;
+            }
             // `session <handle> <op>` — write-side fine-grained
             // operations on one session. The router core already
             // implements `soft_reconfig_inbound(h)` (FRR `clear ip
@@ -877,6 +942,7 @@ mod imp {
                          sessions  one line per neighbour (bidirectional peers merge)\n  \
                          sessions directions  one line per session direction\n  \
                          routes    Loc-RIB dump (one route per line)\n  \
+                         routes <prefix>  Loc-RIB paths of one prefix (point read)\n  \
                          mrt PATH  write the Loc-RIB as an MRT dump (RFC 6396)\n  \
                          show status            extended summary (per-protocol counts, memory)\n  \
                          show sessions [directions] [detail] per-neighbour stats (name, direction, transitions, uptime, last error)\n  \
@@ -972,43 +1038,7 @@ mod imp {
                     }
                     let _ = out.write_all(body.as_bytes());
                 }
-                "routes" => {
-                    // Hold the lock only for the dump: rib_paths_snapshot()
-                    // borrows from the router. One line per path: with
-                    // RFC 7911 Add-Path a prefix can hold several ranked
-                    // paths, distinguished by their path identifiers.
-                    // Labelled routes (RFC 8277 BGP-LU, RFC 8665 OSPF
-                    // prefix-SIDs) append `label=<top>` — the MPLS
-                    // label the kernel mirror installs, what `show
-                    // mpls table` on FRR would print. BGP rows carry
-                    // their live path attributes (the
-                    // `show route` tail: as-path, origin, local-pref,
-                    // med, communities) so an operator can read what a
-                    // peer advertised without an offline MRT dump.
-                    // The dump reads through the shared Loc-RIB handle
-                    // (per-family shard locks) — an API
-                    // client dumping routes never waits behind the
-                    // writer's tick.
-                    for route in deps.rib.iter_paths() {
-                        let _ = writeln!(
-                            out,
-                            "{} via {} proto={:?} metric={} path-id={}{}{}",
-                            route.key.prefix,
-                            route
-                                .next_hop
-                                .map(|n| n.to_string())
-                                .unwrap_or_else(|| "(none)".to_string()),
-                            route.protocol,
-                            route.preference.metric,
-                            route.path_id,
-                            match route_label(&route) {
-                                Some(label) => format!(" label={label}"),
-                                None => String::new(),
-                            },
-                            crate::show::route_attr_tail(&route)
-                        );
-                    }
-                }
+                "routes" => super::write_routes(deps.rib, &mut out, None),
                 "reload" => {
                     for line in (deps.reload)() {
                         let _ = writeln!(out, "{}", line);

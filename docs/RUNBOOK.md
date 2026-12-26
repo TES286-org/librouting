@@ -108,6 +108,7 @@ daemon: runtime API on /run/lr-daemon.api
 | `sessions` | One line per neighbour (a bidirectional peer's directions merge) |
 | `sessions directions` | One line per session direction |
 | `routes` | One line per Loc-RIB path |
+| `routes <prefix>` | The paths of exactly that prefix (point read) |
 | `mrt PATH` | `mrt-dump <path> records=<n>` |
 | `show status` | Extended summary (per-protocol session counts, memory) |
 | `show sessions [directions] [detail]` | Per-neighbour stats (name, direction, transitions, uptime, last error) |
@@ -197,7 +198,12 @@ carrying the well-known path attributes appends them —
 `med=`, `communities=` and `large-communities=` (comma-joined) — each
 present only when the route carries it, so an operator reads what a
 peer advertised straight off the line; rows from OSPF, Babel and
-static carry none of them.
+static carry none of them. `routes <prefix>` prints the same line
+shape for exactly the named prefix: the Loc-RIB answers through its
+exact-prefix point read, so the query costs one seek whatever the
+table size, and a prefix the table does not hold replies empty. A
+prefix that does not parse replies `error: cannot parse prefix
+'<arg>'`.
 
 `mrt PATH` writes the current Loc-RIB as an RFC 6396 `TABLE_DUMP_V2`
 file and answers `mrt-dump <path> records=<n>`; a write failure answers
