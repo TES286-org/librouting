@@ -1605,6 +1605,71 @@ fn otc_marking_preserves_an_existing_value() {
     );
 }
 
+/// RFC 9234 §5 states the egress withhold relative to a configured
+/// role (§4: the role is what the local AS configures per session);
+/// FRR's `bgp_otc_egress` returns before any OTC filtering when
+/// `PEER_FLAG_ROLE` is not set. A session with no configured role
+/// passes an OTC-carrying route through with the attribute intact —
+/// the old gate lumped `Unset` in with the upstream roles and
+/// silently withheld every OTC-tagged route from every role-less
+/// session.
+#[test]
+fn otc_route_passes_egress_on_a_session_without_a_configured_role() {
+    let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_u32(1));
+    cfg.otc_role = crate::role::OtcRole::Unset;
+    let mut peer = established_peer(cfg);
+    let mut route = bgp_route(&[64500], [192, 0, 2, 1], [203, 0, 113, 0], 24, 0);
+    let mut attrs: PathAttributes = route.attributes.clone().into();
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_optional(true).set_transitive(true),
+        AttrType::Otc,
+        crate::role::otc::Otc::new(64599).encode().to_vec(),
+    ));
+    route.attributes = attrs.into();
+
+    assert!(
+        peer.advertise(&route),
+        "no configured role: the OTC route is advertised"
+    );
+    assert_eq!(
+        peer.otc_withheld(),
+        0,
+        "the counter only moves on a configured-role withhold"
+    );
+    let wire = peer.drain_outgoing();
+    let update = decode_first_update(&wire);
+    assert_eq!(
+        update.attributes.otc(),
+        Some(crate::role::otc::Otc(64599)),
+        "the optional-transitive attribute passes through unchanged"
+    );
+}
+
+/// The same OTC-carrying route toward a Peer-role session is
+/// withheld, the counter accounts it, and no UPDATE leaves the
+/// speaker for it.
+#[test]
+fn otc_route_withheld_on_a_configured_peer_role_counts_on_the_peer() {
+    let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_u32(1));
+    cfg.otc_role = crate::role::OtcRole::Peer;
+    let mut peer = established_peer(cfg);
+    let mut route = bgp_route(&[64500], [192, 0, 2, 1], [203, 0, 113, 0], 24, 0);
+    let mut attrs: PathAttributes = route.attributes.clone().into();
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_optional(true).set_transitive(true),
+        AttrType::Otc,
+        crate::role::otc::Otc::new(64599).encode().to_vec(),
+    ));
+    route.attributes = attrs.into();
+
+    assert!(!peer.advertise(&route), "Peer role: the route is withheld");
+    assert_eq!(peer.otc_withheld(), 1, "the withhold is counted");
+    assert!(
+        peer.drain_outgoing().is_empty(),
+        "no UPDATE was queued for the withheld route"
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Egress non-transitive attributes (RFC 4271 §5, RFC 4456 §5) and
 // well-known communities (RFC 1997 §2).

@@ -330,6 +330,15 @@ pub struct BgpPeer {
     /// by [`BgpPeer::reset`]; `None` while no NOTIFICATION was sent in
     /// this session incarnation.
     sent_notification: Option<SentNotification>,
+    /// Routes the RFC 9234 §5 egress rule withheld on this session: a
+    /// configured role refused a route that already carried OTC
+    /// (`advertise_with_originator` counts each). Monotonic across
+    /// re-establishment like [`Self::message_stats`] — it is pure
+    /// accounting, and the router surfaces it as a once-per-session
+    /// notice instead of a per-route log line. A role-less session
+    /// never counts: without a configured role the §5 procedure does
+    /// not apply.
+    pub(crate) otc_withheld: u64,
 }
 
 /// The NOTIFICATION the FSM last queued for the peer: the wire codes
@@ -427,6 +436,7 @@ impl BgpPeer {
             received_cease_collision: false,
             received_notification: false,
             sent_notification: None,
+            otc_withheld: 0,
         }
     }
 
@@ -435,6 +445,13 @@ impl BgpPeer {
     /// see [`PeerMessageStats`].
     pub fn message_stats(&self) -> &PeerMessageStats {
         &self.msg_stats
+    }
+
+    /// How many routes the RFC 9234 §5 egress rule withheld on this
+    /// session (see the field's doc). The counter survives
+    /// [`Self::reset`].
+    pub fn otc_withheld(&self) -> u64 {
+        self.otc_withheld
     }
 
     pub fn state(&self) -> BgpState {

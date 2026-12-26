@@ -148,10 +148,16 @@ impl BgpPeer {
 
         // OTC (RFC 9234 §5 egress rule 2): a route that already carries an
         // OTC attribute MUST NOT be propagated to Providers, Peers, or
-        // RSes — it may go only to Customers and RS-clients.
+        // RSes — it may go only to Customers and RS-clients. The rule is
+        // stated relative to a configured role (§4), so a session with no
+        // role passes the route through with its OTC intact; the withhold
+        // only fires when `topo.otc` names one of the upstream roles.
+        // Each withhold is counted on the peer for the once-per-session
+        // notice the router surfaces.
         let mut attrs: PathAttributes = route.attributes.clone().into();
         let route_otc = attrs.get(AttrType::Otc).and_then(|a| Otc::decode(&a.value));
         if !crate::role::otc::otc_can_advertise(route_otc.unwrap_or(Otc(0)), topo.otc) {
+            self.otc_withheld += 1;
             return false;
         }
         // RFC 9234 §5 egress rule 1: a route advertised to a Customer,

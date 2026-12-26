@@ -19,6 +19,9 @@
 //! | Outbound to peer         | Peer         | Stamp OTC=local_as if absent        |
 //! | Outbound to RS client    | RouteServer  | Stamp OTC=local_as if absent        |
 //! | Outbound to provider/peer/RS | any upstream | Reject if OTC set               |
+//! | Outbound, no role configured | Unset    | No OTC procedure (§5 rules are      |
+//! |                          |              | stated relative to a configured     |
+//! |                          |              | role; the attribute passes through) |
 //!
 //! [`otc_on_receive`] runs rules 1-3 (the inbound column);
 //! [`otc_can_advertise`] and the egress marking in
@@ -214,6 +217,16 @@ pub struct OtcLeak;
 /// 9234 §5 egress rule 2: a route that already contains OTC MUST NOT be
 /// propagated to Providers, Peers, or RSes. It may go to Customers and to
 /// RS-clients (rule 1).
+///
+/// The rule is stated relative to a *configured* role — RFC 9234 §4
+/// defines the Provider/Peer/RS relationships as something the local AS
+/// configures per session, and §5 conditions each rule on one. A session
+/// with no configured role has no such relationship, so a route carrying
+/// OTC passes through untouched (the attribute is optional transitive and
+/// §5 requires it be preserved unchanged once set). FRR's
+/// `bgp_otc_egress` gates the whole procedure on `PEER_FLAG_ROLE` the
+/// same way, and BIRD's `local_role` matching no configured role runs no
+/// OTC procedure.
 pub fn otc_can_advertise(route_otc: Otc, local_role: OtcRole) -> bool {
     if !route_otc.is_set() {
         return true;
@@ -221,6 +234,10 @@ pub fn otc_can_advertise(route_otc: Otc, local_role: OtcRole) -> bool {
     match local_role {
         // The target is our customer or an RS-client.
         OtcRole::Provider | OtcRole::RouteServer => true,
+        // No role configured: no Providers/Peers/RSes relationship
+        // exists on this session, so the §5 egress rule does not
+        // apply.
+        OtcRole::Unset => true,
         _ => false,
     }
 }
@@ -300,9 +317,29 @@ mod tests {
         assert!(!otc_can_advertise(otc, OtcRole::Customer)); // peer is our provider
         assert!(!otc_can_advertise(otc, OtcRole::Peer));
         assert!(!otc_can_advertise(otc, OtcRole::RsClient)); // peer is an RS
-        assert!(!otc_can_advertise(otc, OtcRole::Unset));
-        // A route without OTC may go anywhere.
+                                                             // A route without OTC may go anywhere.
         assert!(otc_can_advertise(Otc(0), OtcRole::Peer));
+    }
+
+    /// RFC 9234 §5 states every egress rule relative to a configured
+    /// role (§4: the role is what the local AS configures per session);
+    /// FRR's `bgp_otc_egress` returns early when `PEER_FLAG_ROLE` is
+    /// not set. A session with no configured role passes an
+    /// OTC-carrying route through untouched — the attribute is
+    /// optional transitive and §5 requires it be preserved unchanged.
+    #[test]
+    fn otc_advertise_without_configured_role_passes_through() {
+        assert!(
+            otc_can_advertise(Otc::new(100), OtcRole::Unset),
+            "no configured role: no Providers/Peers/RSes relationship, no withhold"
+        );
+        // The ingress column agrees: `otc_on_receive` with `Unset`
+        // neither rejects nor stamps (the route keeps whatever OTC it
+        // carried).
+        assert_eq!(
+            otc_on_receive(Some(Otc::new(100)), OtcRole::Unset, Asn(200)),
+            Ok(Otc::new(100))
+        );
     }
 
     // CONTRIBUTING.md: a new wire codec needs a fuzz target or
