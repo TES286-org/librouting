@@ -2664,8 +2664,16 @@ fn log_event(ev: &RouterEvent) {
         RouterEvent::PeerStateChange { session, state } => {
             log_info!(Component::Bgp, "session #{} → {}", session.0, state);
         }
+        // Per-route records sit at Debug, not Info: a full-table peer
+        // sync pushes one event per route — a default-Info level
+        // turns a 400k-route feed into 400k log lines and buries
+        // every session-level message. `--log-target rib=debug` (or
+        // the `[logging.targets]` equivalent) lifts the detail back
+        // per route; the reference daemons keep the same split (FRR
+        // logs per-route install behind `debug bgp updates`, BIRD
+        // behind the protocol's `debug all`).
         RouterEvent::RouteInstalled(r) => {
-            log_info!(
+            log_debug!(
                 Component::Rib,
                 "route installed {} via {}",
                 r.key.prefix,
@@ -2675,7 +2683,7 @@ fn log_event(ev: &RouterEvent) {
             );
         }
         RouterEvent::RouteWithdrawn(k) => {
-            log_info!(Component::Rib, "route withdrawn {}", k.prefix);
+            log_debug!(Component::Rib, "route withdrawn {}", k.prefix);
         }
         RouterEvent::Log(msg) => log_info!(Component::Router, "{msg}"),
         RouterEvent::ProtocolError { session, message } => {

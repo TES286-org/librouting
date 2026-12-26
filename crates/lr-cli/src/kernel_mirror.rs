@@ -733,7 +733,7 @@ impl KernelMirror {
         // kernel holds as *connected* must not replace the on-link row
         // — see `KernelMirror::connected`.
         if self.connected.contains(&prefix) {
-            log_info!(
+            log_debug!(
                 Component::Osroute,
                 "mirror: keeping kernel connected route {} over learned route via {}",
                 prefix,
@@ -809,7 +809,11 @@ impl KernelMirror {
                 let src = prefsrc
                     .map(|a| a.to_string())
                     .unwrap_or_else(|| "(none)".into());
-                log_info!(
+                // Per-route mirror records sit at Debug — the RIB-side
+                // per-route events (see `log_event`) carry the same
+                // split, and a full-table feed installs one kernel
+                // row per route.
+                log_debug!(
                     Component::Osroute,
                     "mirror: route installed {} via {} oif {} src {} ({})",
                     prefix,
@@ -918,7 +922,7 @@ impl KernelMirror {
                                 );
                                 match mpls.add_route(&lsp) {
                                     Ok(()) => {
-                                        log_info!(
+                                        log_debug!(
                                             Component::Osroute,
                                             "lsp: in-label {} -> pop (local delivery) for {}",
                                             label.value,
@@ -955,7 +959,7 @@ impl KernelMirror {
                             if let (Some(mpls), Some(nh)) = (self.mpls.as_mut(), r.next_hop) {
                                 match mpls.add_encap_route(&r.key.prefix, &stack, nh, 0) {
                                     Ok(()) => {
-                                        log_info!(
+                                        log_debug!(
                                             Component::Osroute,
                                             "lsp: {} encap mpls [{}] via {}",
                                             r.key.prefix,
@@ -1044,7 +1048,7 @@ impl KernelMirror {
                             // parallel kernel blackhole would be both
                             // redundant and harmful.
                             if self.connected.contains(&r.key.prefix) {
-                                log_info!(
+                                log_debug!(
                                     Component::Osroute,
                                     "mirror: skipping blackhole install for {} — \
                                      kernel connected route covers it (own address)",
@@ -1057,7 +1061,7 @@ impl KernelMirror {
                                         self.installed.insert(r.key.prefix);
                                         #[cfg(target_os = "linux")]
                                         self.heads.remove(&r.key.prefix);
-                                        log_info!(
+                                        log_debug!(
                                             Component::Osroute,
                                             "mirror: blackhole route installed {} (kernel discard)",
                                             r.key.prefix
@@ -1120,7 +1124,7 @@ impl KernelMirror {
                     if self.heads.remove(&k.prefix) {
                         if let Some(mpls) = self.mpls.as_mut() {
                             match mpls.delete_encap_route(&k.prefix) {
-                                Ok(()) => log_info!(
+                                Ok(()) => log_debug!(
                                     Component::Osroute,
                                     "lsp: encap route removed {}",
                                     k.prefix
@@ -1145,7 +1149,7 @@ impl KernelMirror {
                     if let Some(table) = self.ip_table.as_mut() {
                         match table.delete_route(k.prefix) {
                             Ok(()) => {
-                                log_info!(Component::Osroute, "mirror: route removed {}", k.prefix)
+                                log_debug!(Component::Osroute, "mirror: route removed {}", k.prefix)
                             }
                             Err(e) => {
                                 log_error!(
