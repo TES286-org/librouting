@@ -158,6 +158,14 @@ reply. `filter compile` runs client-side through `lr-policy`.
 Use `--socket PATH`, `-s PATH` or `--socket=PATH` to select the runtime
 API endpoint. The flag can appear anywhere in the command.
 
+The command itself may arrive as one argument or one argument per
+word: `lrctl "routes count"`, `lrctl routes count` and
+`lrctl "show route" all` are the same command. The command argument
+splits on its spaces — the shape `birdc` accepts, so a script
+migrating from BIRD needs no quoting changes. The arguments after the
+command stay verbatim; a token that carries whitespace is refused
+before it reaches the wire.
+
 Without `--socket`, the endpoint resolves in this order:
 
 1. `LRCTL_SOCKET` — a one-shot override for scripts and sidecars.

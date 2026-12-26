@@ -34,6 +34,18 @@ on the client, an `error:` reply on the wire) instead of answering
 "no route". The Windows named-pipe connection now shares the Unix
 `routes` renderer, so the two transports are byte-identical again.
 
+### Changed — `lrctl` accepts the whole command as one argument
+
+`lrctl -s sock "routes count"` printed the usage and exited 2: only
+the one-argument-per-word shape reached the dispatcher, where
+`birdc` accepts the whole command as one quoted argument. The
+command argument now splits on its spaces, so the quoted and the
+split spellings are the same command (`lrctl "show route" all`
+works too). The arguments after the command stay verbatim: a
+newline or a tab inside one keeps its client-side rejection, and a
+space inside a data token is refused rather than silently changing
+what the wire would carry.
+
 ### Fixed — a peer on a loopback alias is no longer refused as a
 self-connect
 

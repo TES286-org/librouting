@@ -193,6 +193,26 @@ fn main() -> ExitCode {
         print_usage();
         return ExitCode::from(1);
     }
+    // `birdc` accepts the whole command as one quoted argument
+    // (`birdc "show route"`) as well as one argument per word, and a
+    // script migrating from BIRD passes exactly that shape here.
+    // Split the COMMAND argument on its spaces so both spellings
+    // reach the same dispatcher. The words of a data argument are not
+    // re-split — an argument after the command stays verbatim, so a
+    // newline or a tab inside one keeps its `wire_token_err`
+    // rejection and a space inside a data token (a dump path) is
+    // refused rather than silently changing what the wire would
+    // carry. Only U+0020 separates: a newline smuggled into the
+    // command string cannot ride the split into a data argument.
+    let cmd_args: Vec<String> = match cmd_args.split_first() {
+        Some((first, rest)) if first.contains(' ') => first
+            .split(' ')
+            .filter(|word| !word.is_empty())
+            .map(str::to_string)
+            .chain(rest.iter().cloned())
+            .collect(),
+        _ => cmd_args,
+    };
     let cmd = cmd_args[0].as_str();
     let rest = &cmd_args[1..];
     match cmd {
