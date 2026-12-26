@@ -183,16 +183,16 @@ pub(crate) fn install(rib: &LocRib, feed: &Feed) -> usize {
 
 /// Return the loader's heap transient to the operating system.
 ///
-/// `load` holds one candidate per dump entry while it groups and
-/// ranks — a public RIB dump carries roughly three candidates per
-/// prefix — and the decoder's per-record temporaries churn the heap
-/// on top. Everything the load freed stays in glibc's arena: the
-/// allocator keeps freed chunks resident, so the load-time peak
-/// becomes a permanent floor of the daemon's resident set. Call this
-/// after the feed is dropped and installed; `malloc_trim(0)` hands
-/// the arena's free top back to the OS. The call exists only where
-/// glibc does (a musl or non-Linux build needs nothing — their
-/// allocators do not retain the arena this way, or expose no trim).
+/// The streaming load holds one prefix's candidates at a time beside
+/// the kept ranked sets, and the decoder's per-record temporaries
+/// churn the heap on top; when the load finishes, the freed chunks
+/// stay in glibc's arena — the allocator keeps them resident, so the
+/// load-time peak reads as the daemon's floor until something asks
+/// for the pages back. Call this after the feed is dropped and
+/// installed; `malloc_trim(0)` hands the arena's free top to the OS.
+/// The call exists only where glibc does (a musl or non-Linux build
+/// needs nothing — their allocators do not retain the arena this
+/// way, or expose no trim).
 pub(crate) fn release_load_transient() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     {
