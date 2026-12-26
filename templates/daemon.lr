@@ -76,6 +76,13 @@ bgp {
     # Hold time in seconds (default 90; 0 disables keepalives).
     hold_time 90s;
 
+    # RFC 4271 §9.2.1.1 Minimum Route Advertisement Interval in
+    # milliseconds. Unset keeps the role-based defaults (30s eBGP /
+    # 5s iBGP); 0 disables the pacing, the posture FRR ships by
+    # default. A SIGHUP that changes it applies the fresh interval
+    # in place - no session bounce. Per-peer `mrai_ms` overrides this.
+    # mrai_ms 30000;
+
     # Install best routes into the kernel FIB (root + Linux; the CLI
     # flag is --install-kernel-routes). A SIGHUP that changes it (or
     # the export filter, or the preferred source) reports the key as
@@ -288,7 +295,8 @@ bgp {
 # and unknown names are startup errors).
 #
 # Available keys: name, remote, address, peer_as, extends, hold_time,
-# graceful_restart_time, llgr_stale_time, llgr_max_stale_time,
+# mrai_ms, graceful_restart_time, llgr_stale_time,
+# llgr_max_stale_time,
 # local_address, local_address_v6, next_hop_self, next_hop_self_force,
 # next_hop_preserve, md5_key, tcp_ao_keys, tcp_ao_algorithm,
 # tcp_ao_maclen, add_path, add_path_max_paths, mp_families,

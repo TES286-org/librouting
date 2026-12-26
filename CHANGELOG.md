@@ -17,6 +17,41 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Changed — the egress UPDATE packs attribute-sharing NLRI
+
+The egress path encoded one UPDATE per route: a table dump to a peer
+was one message per prefix, where RFC 4271 §4.3 designed the
+UPDATE to carry a list of NLRI sharing one attribute set — the shape
+FRR's announce queue and BIRD's TX buffer emit for a dump. The initial
+table dump and the ROUTE-REFRESH re-dump now group the snapshot's
+routes by their egress form (identical wire attribute section, family,
+next-hop encoding and — for RFC 8277 labelled unicast — label stack)
+and pack each group into shared UPDATEs filled up to the session's
+message ceiling (RFC 4271 §4.1 4096 octets, RFC 8654 §3 65535
+with Extended Message negotiated). Every route still runs the full
+per-route egress pipeline — gates, per-role attribute rewrites,
+RFC 7911 path identifiers — so the packed stream carries exactly the
+wire content the per-route calls would, minus the redundant
+per-message headers. At full-table scale this is the difference
+between about a million messages per peer sync and the tens of
+thousands a BIRD or FRR peer sees.
+
+### Changed — `mrai_ms` configures the UPDATE pacing in the daemon
+
+RFC 4271 §9.2.1.1's Minimum Route Advertisement Interval was a
+library-only knob (`SessionConfig::with_mrai_ms`, reachable from the
+daemon through nothing): a daemon deployment paced eBGP announcements
+at the RFC's suggested 30 s with no configuration surface, where FRR
+ships the pacing off by default and BIRD does not implement it. The
+daemon now takes `mrai_ms` under `[bgp]` (the default every peer
+inherits) and per `peer` block, in milliseconds with `s`/`ms` unit
+suffixes, capped at 600000 (the ceiling FRR's
+`neighbor PEER advertisement-interval` also enforces); `0` disables
+the pacing, unset keeps the role defaults (30 s eBGP / 5 s iBGP). A
+SIGHUP that changes the resolved interval applies it in place — no
+session bounce — because the interval is a local timer, not
+negotiated state.
+
 ### Changed — route attribute bags share their storage
 
 `Attributes` was an owned `BTreeMap` with one heap allocation per

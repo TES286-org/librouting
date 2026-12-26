@@ -1724,3 +1724,88 @@ fn dual_family_listen_addresses_serve_simultaneously() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// RFC 4271 §9.2.1.1: a SIGHUP that changes only the MRAI (per-peer
+/// override or the inherited `[bgp]` global) applies the fresh
+/// interval in place — one report line, no session bounce, no
+/// NOTIFICATION at the peer (the interval is a local timer, not
+/// negotiated state; FRR's `neighbor X advertisement-interval` also
+/// takes effect without a reset).
+#[test]
+fn sighup_applies_mrai_change_without_session_bounce() {
+    let dir = std::env::temp_dir().join(format!("lr-daemon-pr-mrai-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // 18401: above the ladder this file owns (18341..18391), keeping
+    // every e2e binary's ports disjoint.
+    let port_b = 18401u16;
+
+    let _b = listener_daemon("mrai-b", "64513", "10.0.0.2", port_b, None);
+
+    let conf = dir.join("daemon.lr");
+    let write_conf = |global: Option<u64>, peer: Option<u64>| {
+        let global_key = global
+            .map(|ms| format!("\n    mrai_ms {ms};"))
+            .unwrap_or_default();
+        let peer_key = peer
+            .map(|ms| format!("\n    mrai_ms {ms};"))
+            .unwrap_or_default();
+        std::fs::write(
+            &conf,
+            format!(
+                "bgp {{\n\
+             local_as 64512;\n\
+             peer_as 64513;\n\
+             router_id \"10.0.0.1\";\n\
+             ebgp_policy \"accept-all\";{global_key}\n\
+             }}\n\
+             peer {{\n\
+             remote \"127.0.0.1:{port_b}\";{peer_key}\n\
+             }}\n"
+            ),
+        )
+        .unwrap();
+    };
+    // Start with a per-peer override at the eBGP default.
+    write_conf(None, Some(30_000));
+    let mut a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "mrai-a");
+    wait_log_all(&a.log, &["session #1 → Established"]);
+    let baseline = std::fs::read_to_string(&a.log).unwrap_or_default();
+    let establishments_before = baseline.matches("→ Established").count();
+
+    // Per-peer override -> 0 (pacing off): applied in place.
+    write_conf(None, Some(0));
+    a.signal(SIGHUP);
+    let after = wait_log_all(
+        &a.log,
+        &["reload: peer 127.0.0.1:18401: mrai 30000 ms -> 0 ms (applied in place)"],
+    );
+    assert_eq!(
+        after.matches("→ Established").count(),
+        establishments_before,
+        "an mrai-only reload must not bounce the session; log:\n{after}"
+    );
+    assert!(
+        !after.contains("NOTIFICATION"),
+        "the peer must not see a Cease; log:\n{after}"
+    );
+
+    // Drop the per-peer key and set the [bgp] global: the resolution
+    // chain moves through the global without a bounce either.
+    write_conf(Some(5_000), None);
+    a.signal(SIGHUP);
+    let after = wait_log_all(
+        &a.log,
+        &["reload: peer 127.0.0.1:18401: mrai 0 ms -> 5000 ms (applied in place)"],
+    );
+    assert_eq!(
+        after.matches("→ Established").count(),
+        establishments_before,
+        "a global mrai-only reload must not bounce the session; log:\n{after}"
+    );
+    assert!(
+        !after.contains("NOTIFICATION"),
+        "the peer must not see a Cease; log:\n{after}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

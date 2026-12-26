@@ -49,6 +49,155 @@ use lr_core::addr::{Prefix, RouterId};
 use lr_core::nlri::NlriFamily;
 use lr_core::rib::Route;
 
+// ---------------------------------------------------------------------------
+// Egress packing types
+//
+// [`BgpPeer::advertise_batch_with_originator`] runs the per-route egress
+// transformation once per route and then groups the results: two routes
+// share one RFC 4271 §4.3 UPDATE exactly when the bytes their UPDATE
+// would carry are identical, which is what the key below captures.
+// ---------------------------------------------------------------------------
+
+/// Which section of the UPDATE carries the NLRI — decided per route by
+/// the family, the negotiated RFC 5549 posture and the next-hop, and
+/// part of the packing key (the attribute section alone does not say).
+#[derive(Clone, Debug)]
+enum EgressForm {
+    /// Legacy IPv4 unicast: prefixes in the trailing NLRI field, the
+    /// next-hop in the well-known NEXT_HOP attribute (RFC 4271 §4.3).
+    LegacyV4,
+    /// MP_REACH_NLRI (RFC 4760 §3): prefixes inside the attribute,
+    /// next-hop encoded per the wire form (the RFC 5549 V4OverV6 twin
+    /// included).
+    Mp(MpNextHop),
+    /// RFC 8277 labelled unicast: like [`EgressForm::Mp`], but every
+    /// NLRI entry embeds the route's label stack ahead of the prefix.
+    #[cfg(feature = "labeled_unicast")]
+    Labeled {
+        next_hop: MpNextHop,
+        stack: lr_mpls::LabelStack,
+    },
+}
+
+/// The per-route output of the egress transformation: the UPDATE's
+/// attribute section and NLRI form, before any NLRI is packed in.
+#[derive(Clone, Debug)]
+struct EgressParts {
+    /// The transformed attribute bag (per-role rewrites applied,
+    /// private tags removed, stale MP_REACH/MP_UNREACH dropped).
+    attrs: PathAttributes,
+    family: NlriFamily,
+    form: EgressForm,
+}
+
+impl EgressParts {
+    /// Bytes every UPDATE pays before its first NLRI entry: the
+    /// 16-octet marker, the 2-octet length, the 1-octet type, the
+    /// 2-octet withdrawn-routes length and the 2-octet total path
+    /// attribute length (RFC 4271 §4.1, §4.3).
+    const FIXED_MESSAGE_BYTES: usize = 23;
+
+    /// The attribute section's wire length — the group key's encoded
+    /// bytes, so the packer's arithmetic is exactly what the encoder
+    /// will emit.
+    fn key_attr_len(&self) -> usize {
+        crate::codec::encode_attr_section(&self.attrs).len()
+    }
+
+    /// The fixed bytes a message of this form pays beyond the
+    /// attribute section and the NLRI: the MP_REACH_NLRI attribute's
+    /// own header (flags, type, length) and its fixed value prefix —
+    /// AFI, SAFI, next-hop length, the next-hop itself and the
+    /// reserved octet, five octets plus the next-hop (RFC 4760 §3) —
+    /// for the MP and labelled forms; zero for the legacy form,
+    /// whose NLRI rides the trailing section. The attribute header is
+    /// accounted at its 2-octet-length form (RFC 4271 §4.3) — an
+    /// upper bound that never undershoots a small message whose
+    /// value would fit the 1-octet form.
+    fn fixed_message_overhead(&self) -> usize {
+        match &self.form {
+            EgressForm::LegacyV4 => 0,
+            EgressForm::Mp(nh) => 4 + 5 + nh.encode().len(),
+            #[cfg(feature = "labeled_unicast")]
+            EgressForm::Labeled { next_hop, .. } => 4 + 5 + next_hop.encode().len(),
+        }
+    }
+
+    /// One NLRI entry's wire size under the given framing: the
+    /// prefix-length octet plus the prefix octets, the RFC 7911 path
+    /// identifier when Add-Path is active, and — for RFC 8277 labelled
+    /// unicast — the 3-octet-per-label stack ahead of the prefix.
+    fn nlri_wire_len(&self, entry: &Nlri, add_path: bool) -> usize {
+        let mut size =
+            if add_path { 4 } else { 0 } + 1 + (entry.prefix.prefix_len as usize).div_ceil(8);
+        #[cfg(feature = "labeled_unicast")]
+        if let EgressForm::Labeled { stack, .. } = &self.form {
+            size += stack.len() * 3;
+        }
+        size
+    }
+}
+
+/// The batch-packing key: everything an UPDATE would carry besides the
+/// NLRI list itself. Equal keys mean byte-identical UPDATE bodies for
+/// any NLRI list — the receiver cannot tell two packed entries apart
+/// from two messages carrying the same pair.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct EgressGroupKey {
+    /// The NLRI-carrying form (discriminant only; the payload below
+    /// carries the wire inputs it embeds).
+    kind: EgressFormKind,
+    family: NlriFamily,
+    /// MP forms: the wire next-hop bytes ([`MpNextHop::encode`]).
+    next_hop: Vec<u8>,
+    /// Labelled unicast: the label stack embedded in every NLRI entry.
+    #[cfg(feature = "labeled_unicast")]
+    stack: lr_mpls::LabelStack,
+    /// The wire-encoded attribute section, under the encoder's own
+    /// private-tag skip rule — equality here is equality of what the
+    /// peer receives.
+    attrs: Vec<u8>,
+}
+
+/// The form discriminant the group key hashes on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum EgressFormKind {
+    LegacyV4,
+    Mp,
+    #[cfg(feature = "labeled_unicast")]
+    Labeled,
+}
+
+impl EgressGroupKey {
+    fn of(parts: &EgressParts) -> Self {
+        let (kind, next_hop, stack) = match &parts.form {
+            EgressForm::LegacyV4 => (EgressFormKind::LegacyV4, Vec::new(), None),
+            EgressForm::Mp(nh) => (EgressFormKind::Mp, nh.encode(), None),
+            #[cfg(feature = "labeled_unicast")]
+            EgressForm::Labeled { next_hop, stack } => (
+                EgressFormKind::Labeled,
+                next_hop.encode(),
+                Some(stack.clone()),
+            ),
+        };
+        Self {
+            kind,
+            family: parts.family,
+            next_hop,
+            #[cfg(feature = "labeled_unicast")]
+            stack: stack.unwrap_or_default(),
+            attrs: crate::codec::encode_attr_section(&parts.attrs),
+        }
+    }
+}
+
+/// One packing group: the shared egress form and the route indices
+/// that produced it.
+struct EgressGroup {
+    parts: EgressParts,
+    routes: Vec<usize>,
+}
+
 impl BgpPeer {
     /// RFC 4760 §8: both speakers advertise the MP address family.
     fn multiprotocol_family_active(&self, family: NlriFamily) -> bool {
@@ -118,8 +267,136 @@ impl BgpPeer {
         originator_bgp_id: Option<RouterId>,
         origin_is_rr_client: bool,
     ) -> bool {
-        if !self.is_established() || !self.update_family_active(route.key.family) {
+        let Some(parts) = self.egress_parts(route, originator_bgp_id, origin_is_rr_client) else {
             return false;
+        };
+        let nlri = [Nlri::new(route.path_id, route.key.prefix)];
+        self.send_egress_update(&parts, &nlri)
+    }
+
+    /// Advertise a batch of routes to this peer, packing
+    /// attribute-sharing routes into shared UPDATEs per RFC 4271 §4.3:
+    /// an UPDATE's NLRI field carries a list of prefixes that all share
+    /// the message's path attributes — the shape FRR's announce queue
+    /// and BIRD's TX buffer already emit for a table dump. Routes whose
+    /// egress attribute sections, address family, next-hop encoding
+    /// and (for RFC 8277 labelled unicast) label stack are identical
+    /// share one message, and each shared message is filled up to the
+    /// session's message ceiling (RFC 4271 §4.1 4096 octets, RFC 8654
+    /// §3 65535 with Extended Message) before the next one opens.
+    ///
+    /// Every route still runs the full [`Self::advertise`] egress
+    /// pipeline individually — gates, per-role attribute transforms,
+    /// RFC 7911 path identifiers — so a mixed batch produces exactly
+    /// the wire content the per-route calls would, minus the redundant
+    /// per-message headers.
+    ///
+    /// `originator_of` supplies the RFC 4456 §8 ORIGINATOR_ID source
+    /// and §6 RR-client origin flag per route (the same inputs
+    /// [`BgpPeer::advertise_with_originator`] takes), so a dump that
+    /// mixes source sessions still stamps each route's real
+    /// originator.
+    ///
+    /// Returns the indices into `routes` whose advertisement went out.
+    /// A route gated out of egress — iBGP split horizon, the RFC 9234
+    /// §5 OTC role rule, RFC 8326 LLGR, the RFC 1997 §2
+    /// communities, no usable next-hop for the family — is not
+    /// returned, and neither is a route whose UPDATE the codec refuses,
+    /// so the caller records Adj-RIB-Out state for exactly the subset
+    /// that reached the wire.
+    pub fn advertise_batch_with_originator(
+        &mut self,
+        routes: &[Route],
+        originator_of: impl Fn(&Route) -> (Option<RouterId>, bool),
+    ) -> Vec<usize> {
+        if !self.is_established() {
+            return Vec::new();
+        }
+        // Groups keyed by the exact bytes an UPDATE would carry: the
+        // wire-encoded attribute section plus the form inputs (family,
+        // next-hop encoding, label stack) that frame the NLRI. Two
+        // routes with one key produce byte-identical UPDATE bodies for
+        // any NLRI list, so sharing a message is unobservable to the
+        // receiver beyond the saved per-message headers.
+        let mut groups: Vec<EgressGroup> = Vec::new();
+        let mut index: std::collections::HashMap<EgressGroupKey, usize> =
+            std::collections::HashMap::new();
+        for (i, route) in routes.iter().enumerate() {
+            let (originator, origin_is_rr_client) = originator_of(route);
+            let Some(parts) = self.egress_parts(route, originator, origin_is_rr_client) else {
+                continue;
+            };
+            let key = EgressGroupKey::of(&parts);
+            match index.get(&key) {
+                Some(&slot) => groups[slot].routes.push(i),
+                None => {
+                    index.insert(key, groups.len());
+                    groups.push(EgressGroup {
+                        parts,
+                        routes: vec![i],
+                    });
+                }
+            }
+        }
+        let mut announced: Vec<usize> = Vec::new();
+        for group in &groups {
+            // Pack the group's NLRI into messages that fit the
+            // negotiated ceiling. The fixed cost every message pays is
+            // the 19-octet header, the two section length fields, the
+            // attribute section and (MP forms) the NLRI-carrying
+            // attribute's own header and fixed value prefix; the
+            // per-entry cost is the NLRI wire size under the session's
+            // Add-Path framing.
+            let family = group.parts.family;
+            let add_path = self.add_path_tx_for(family);
+            let ceiling = self.codec.max_len() as usize;
+            let fixed = EgressParts::FIXED_MESSAGE_BYTES
+                + group.parts.key_attr_len()
+                + group.parts.fixed_message_overhead();
+            let mut batch: Vec<Nlri> = Vec::new();
+            let mut used = fixed;
+            // `batch_from` tracks where the current batch starts in
+            // `group.routes`, so the per-batch send result maps back
+            // to exactly the routes that batch carried: a refused
+            // batch (an attribute section the codec will not encode)
+            // withholds its own routes, not the group's.
+            let mut batch_from = 0;
+            for (pos, &i) in group.routes.iter().enumerate() {
+                let nlri = Nlri::new(routes[i].path_id, routes[i].key.prefix);
+                let size = group.parts.nlri_wire_len(&nlri, add_path);
+                if !batch.is_empty() && used + size > ceiling {
+                    if self.send_egress_update(&group.parts, &batch) {
+                        announced.extend_from_slice(&group.routes[batch_from..pos]);
+                    }
+                    batch.clear();
+                    used = fixed;
+                    batch_from = pos;
+                }
+                batch.push(nlri);
+                used += size;
+            }
+            if !batch.is_empty() && self.send_egress_update(&group.parts, &batch) {
+                announced.extend_from_slice(&group.routes[batch_from..]);
+            }
+        }
+        announced
+    }
+
+    /// The per-route egress transformation of [`Self::advertise`]:
+    /// every gate (split horizon, OTC, LLGR, communities, next-hop
+    /// usability) and every per-role attribute rewrite, ending in the
+    /// attribute section and NLRI form one UPDATE needs. `None` is the
+    /// "do not advertise this route to this peer" answer. Split out of
+    /// [`Self::advertise_with_originator`] so the batch packer can run
+    /// the same transformation per route and then group the results.
+    fn egress_parts(
+        &mut self,
+        route: &Route,
+        originator_bgp_id: Option<RouterId>,
+        origin_is_rr_client: bool,
+    ) -> Option<EgressParts> {
+        if !self.is_established() || !self.update_family_active(route.key.family) {
+            return None;
         }
         let topo = self.cfg.compute_topology();
 
@@ -143,7 +420,7 @@ impl BgpPeer {
             && topo.role.is_internal()
             && !(reflector && (topo.rr_client || origin_is_rr_client))
         {
-            return false;
+            return None;
         }
 
         // OTC (RFC 9234 §5 egress rule 2): a route that already carries an
@@ -158,7 +435,7 @@ impl BgpPeer {
         let route_otc = attrs.get(AttrType::Otc).and_then(|a| Otc::decode(&a.value));
         if !crate::role::otc::otc_can_advertise(route_otc.unwrap_or(Otc(0)), topo.otc) {
             self.otc_withheld += 1;
-            return false;
+            return None;
         }
         // RFC 9234 §5 egress rule 1: a route advertised to a Customer,
         // a Peer, or an RS-Client (when this speaker is the RS) that
@@ -187,7 +464,7 @@ impl BgpPeer {
         // capability. The community itself is passed through untouched for
         // neighbors that did — §4.3 forbids stripping LLGR_STALE.
         if attrs.has_community(Community::LLGR_STALE) && !self.llgr_negotiated() {
-            return false;
+            return None;
         }
 
         // --- Well-known communities (RFC 1997 §2) ---
@@ -200,15 +477,15 @@ impl BgpPeer {
         // and FRR in `bgp_community_filter`; NOPEER (RFC 3765, obsoleted
         // by RFC 9234's OTC) is enforced by neither and by nothing here.
         if attrs.has_community(Community::NO_ADVERTISE) {
-            return false;
+            return None;
         }
         if attrs.has_community(Community::NO_EXPORT) && matches!(topo.role, PeerRole::Ebgp) {
-            return false;
+            return None;
         }
         if attrs.has_community(Community::NO_EXPORT_SUBCONFED)
             && matches!(topo.role, PeerRole::Ebgp | PeerRole::ConfederationExternal)
         {
-            return false;
+            return None;
         }
 
         // Exchange plane (feature `exchange-plane`): attach the
@@ -474,12 +751,12 @@ impl BgpPeer {
         if let Some(lr_core::addr::IpAddr::V6(b)) = next_hop {
             if crate::extensions::link_local_next_hop::is_link_local(&b) {
                 if !self.link_local_next_hop_allowed() {
-                    return false;
+                    return None;
                 }
                 if topo.rs_client || (topo.role.is_internal() && route.origin.proto != 2) {
                     match self.cfg.local_address {
                         Some(local @ lr_core::addr::IpAddr::V6(_)) => next_hop = Some(local),
-                        _ => return false,
+                        _ => return None,
                     }
                 }
             }
@@ -554,23 +831,29 @@ impl BgpPeer {
             ));
         }
 
-        // --- NLRI ---
+        // --- NLRI form ---
+        // Which section of the UPDATE carries this family decides what
+        // the message looks like and which routes may share it: legacy
+        // IPv4 puts the prefixes in the trailing NLRI field, every other
+        // family packs them inside MP_REACH_NLRI (RFC 4760 §3), and
+        // RFC 8277 labelled unicast embeds the label stack ahead of each
+        // prefix. The stale MP_REACH/MP_UNREACH of a previous family form
+        // never rides along (RFC 4760 §3/§4): a peer would otherwise
+        // receive foreign-family NLRI in the same UPDATE.
         let family = route.key.family;
-        let mut update = Update::new();
+        attrs.remove(AttrType::MpReachNlri);
+        attrs.remove(AttrType::MpUnreachNlri);
 
-        // RFC 8277 labelled-unicast: the NLRI carries the label stack
-        // before the prefix. Pull the stack from the route's private
-        // `LrMplsLabelStack` attribute (set by the FSM on receive or by
-        // `originate_labeled` on the local side) and encode it via the
-        // labelled MP_REACH helper. Skip advertisement when the route
-        // carries no label stack — a label-less labelled route is a
-        // consistency violation, not something to send on the wire.
         #[cfg(feature = "labeled_unicast")]
-        if family.is_labeled_unicast() {
-            let stack = attrs.label_stack();
-            let Some(stack) = stack else {
-                return false;
-            };
+        let labeled: Option<EgressForm> = if family.is_labeled_unicast() {
+            // RFC 8277 labelled-unicast: the NLRI carries the label
+            // stack before the prefix. Pull the stack from the route's
+            // private `LrMplsLabelStack` attribute (set by the FSM on
+            // receive or by `originate_labeled` on the local side).
+            // Skip advertisement when the route carries no label stack
+            // — a label-less labelled route is a consistency
+            // violation, not something to send on the wire.
+            let stack = attrs.label_stack()?;
             let nh = match next_hop {
                 Some(lr_core::addr::IpAddr::V4(b)) => MpNextHop::V4(b),
                 Some(lr_core::addr::IpAddr::V6(b))
@@ -579,106 +862,116 @@ impl BgpPeer {
                     MpNextHop::V6LinkLocal(b)
                 }
                 Some(lr_core::addr::IpAddr::V6(b)) => MpNextHop::V6Global(b),
-                None => return false,
+                None => return None,
             };
             attrs.remove(AttrType::NextHop);
-            attrs.remove(AttrType::MpReachNlri);
-            attrs.remove(AttrType::MpUnreachNlri);
             attrs.remove(AttrType::LrMplsLabelStack); // never sent on wire
-            let entries = vec![crate::path::LabeledNlri::with_path_id(
-                route.path_id,
+            Some(EgressForm::Labeled {
+                next_hop: nh,
                 stack,
-                route.key.prefix,
-            )];
-            attrs.insert(PathAttribute::new(
-                PathAttrFlags::new().set_optional(true),
-                AttrType::MpReachNlri,
-                crate::path::encode_labeled_mp_reach(
-                    family,
-                    &nh,
-                    &entries,
-                    self.add_path_tx_for(family),
-                ),
-            ));
-            update.attributes = attrs;
-            return self.send_msg(&BgpMessage::Update(update));
-        }
-
-        // RFC 5549: when (1, 1, 2) is negotiated and the next-hop is IPv6,
-        // IPv4 NLRI is carried by MP_REACH_NLRI (AFI=1, SAFI=1) with a
-        // 16-byte IPv6 next-hop. BIRD 2.x rejects a 16-byte well-known
-        // NEXT_HOP attribute even with ENH negotiated, so MP_REACH is the
-        // interoperable form.
-        let enh_ipv4_over_v6 = family == NlriFamily::IPV4_UNICAST
-            && matches!(next_hop, Some(lr_core::addr::IpAddr::V6(_)))
-            && self.ipv4_over_ipv6_active();
-        if enh_ipv4_over_v6 {
-            // The `enh_ipv4_over_v6` guard above narrows `next_hop` to
-            // `Some(IpAddr::V6(_))`; `let`-`else` makes the proof local
-            // at the type level — no inline `match` whose `_` arm can
-            // rot if the guard is ever refactored.
-            let Some(lr_core::addr::IpAddr::V6(b)) = next_hop else {
-                unreachable!("enh_ipv4_over_v6 guard narrowed next_hop to Some(V6)");
-            };
-            let nh = MpNextHop::V4OverV6(b);
-            attrs.remove(AttrType::NextHop);
-            attrs.remove(AttrType::MpReachNlri);
-            attrs.remove(AttrType::MpUnreachNlri);
-            let entries = vec![Nlri::new(route.path_id, route.key.prefix)];
-            attrs.insert(PathAttribute::new(
-                PathAttrFlags::new().set_optional(true),
-                AttrType::MpReachNlri,
-                MpReach::new(family, nh, entries).encode_ex(self.add_path_tx_for(family)),
-            ));
+            })
         } else {
-            match family {
-                NlriFamily::IPV4_UNICAST => {
-                    // RFC 4271 §5.1.3: NEXT_HOP is four octets for IPv4
-                    // NLRI. A 16-octet IPv6 next-hop is legal only with
-                    // RFC 5549 / RFC 8950 Extended Next-Hop (1,1,2)
-                    // negotiated — that case took the MP_REACH branch
-                    // above. Without it we must not emit a 16-octet
-                    // well-known NEXT_HOP (BIRD and FRR reject it), nor
-                    // an UPDATE with no NEXT_HOP at all (RFC 4271 §6.3).
-                    // Withhold the route; the caller then skips the
-                    // Adj-RIB-Out entry.
-                    match next_hop {
-                        Some(lr_core::addr::IpAddr::V4(b)) => {
-                            if attrs.get(AttrType::NextHop).is_none() {
-                                attrs.insert(Self::next_hop_attr(lr_core::addr::IpAddr::V4(b)));
-                            }
-                        }
-                        Some(lr_core::addr::IpAddr::V6(_)) | None => return false,
+            None
+        };
+
+        let form = if let Some(form) = labeled {
+            form
+        } else if family == NlriFamily::IPV4_UNICAST
+            && matches!(next_hop, Some(lr_core::addr::IpAddr::V6(_)))
+            && self.ipv4_over_ipv6_active()
+        {
+            // RFC 5549: when (1, 1, 2) is negotiated and the next-hop
+            // is IPv6, IPv4 NLRI is carried by MP_REACH_NLRI
+            // (AFI=1, SAFI=1) with a 16-byte IPv6 next-hop. BIRD 2.x
+            // rejects a 16-byte well-known NEXT_HOP attribute even with
+            // ENH negotiated, so MP_REACH is the interoperable form.
+            // The guard above narrows `next_hop` to
+            // `Some(IpAddr::V6(_))`; `let`-`else` makes the proof
+            // local at the type level — no inline `match` whose `_`
+            // arm can rot if the guard is ever refactored.
+            let Some(lr_core::addr::IpAddr::V6(b)) = next_hop else {
+                unreachable!("the guard narrowed next_hop to Some(V6)");
+            };
+            attrs.remove(AttrType::NextHop);
+            EgressForm::Mp(MpNextHop::V4OverV6(b))
+        } else if family == NlriFamily::IPV4_UNICAST {
+            // RFC 4271 §5.1.3: NEXT_HOP is four octets for IPv4 NLRI.
+            // A 16-octet IPv6 next-hop is legal only with RFC 5549 /
+            // RFC 8950 Extended Next-Hop (1,1,2) negotiated — that case
+            // took the MP_REACH branch above. Without it we must not
+            // emit a 16-octet well-known NEXT_HOP (BIRD and FRR reject
+            // it), nor an UPDATE with no NEXT_HOP at all (RFC 4271
+            // §6.3). Withhold the route; the caller then skips the
+            // Adj-RIB-Out entry.
+            match next_hop {
+                Some(lr_core::addr::IpAddr::V4(b)) => {
+                    if attrs.get(AttrType::NextHop).is_none() {
+                        attrs.insert(Self::next_hop_attr(lr_core::addr::IpAddr::V4(b)));
                     }
-                    // Legacy IPv4 NLRI must not ride alongside a stale
-                    // MP_REACH/MP_UNREACH attribution from the route's
-                    // previous family form (RFC 4760 §3/§4): a v4
-                    // peer would otherwise receive foreign-family NLRI
-                    // in the same UPDATE.
-                    attrs.remove(AttrType::MpReachNlri);
-                    attrs.remove(AttrType::MpUnreachNlri);
-                    update.nlri.push(Nlri::new(route.path_id, route.key.prefix));
+                    EgressForm::LegacyV4
                 }
-                _ => {
-                    let nh = match next_hop {
-                        Some(lr_core::addr::IpAddr::V4(b)) => MpNextHop::V4(b),
-                        Some(lr_core::addr::IpAddr::V6(b))
-                            if crate::extensions::link_local_next_hop::is_link_local(&b) =>
-                        {
-                            MpNextHop::V6LinkLocal(b)
-                        }
-                        Some(lr_core::addr::IpAddr::V6(b)) => MpNextHop::V6Global(b),
-                        None => return false, // cannot encode MP_REACH without next-hop
-                    };
-                    attrs.remove(AttrType::MpReachNlri);
-                    attrs.remove(AttrType::MpUnreachNlri);
-                    let entries = vec![Nlri::new(route.path_id, route.key.prefix)];
-                    attrs.insert(PathAttribute::new(
-                        PathAttrFlags::new().set_optional(true),
-                        AttrType::MpReachNlri,
-                        MpReach::new(family, nh, entries).encode_ex(self.add_path_tx_for(family)),
-                    ));
+                Some(lr_core::addr::IpAddr::V6(_)) | None => return None,
+            }
+        } else {
+            let nh = match next_hop {
+                Some(lr_core::addr::IpAddr::V4(b)) => MpNextHop::V4(b),
+                Some(lr_core::addr::IpAddr::V6(b))
+                    if crate::extensions::link_local_next_hop::is_link_local(&b) =>
+                {
+                    MpNextHop::V6LinkLocal(b)
                 }
+                Some(lr_core::addr::IpAddr::V6(b)) => MpNextHop::V6Global(b),
+                None => return None, // cannot encode MP_REACH without next-hop
+            };
+            EgressForm::Mp(nh)
+        };
+
+        Some(EgressParts {
+            attrs,
+            family,
+            form,
+        })
+    }
+
+    /// Build and queue the UPDATE one egress group produces for
+    /// `nlri`: the transformed attribute section plus the packed NLRI
+    /// in the form the family dictates. Returns whether the codec
+    /// accepted the message — the caller records Adj-RIB-Out state
+    /// only on success, so a refused message must not be mistaken for
+    /// an advertisement.
+    fn send_egress_update(&mut self, parts: &EgressParts, nlri: &[Nlri]) -> bool {
+        let mut attrs = parts.attrs.clone();
+        let mut update = Update::new();
+        match &parts.form {
+            EgressForm::LegacyV4 => {
+                update.nlri = nlri.to_vec();
+            }
+            EgressForm::Mp(nh) => {
+                attrs.insert(PathAttribute::new(
+                    PathAttrFlags::new().set_optional(true),
+                    AttrType::MpReachNlri,
+                    MpReach::new(parts.family, nh.clone(), nlri.to_vec())
+                        .encode_ex(self.add_path_tx_for(parts.family)),
+                ));
+            }
+            #[cfg(feature = "labeled_unicast")]
+            EgressForm::Labeled { next_hop, stack } => {
+                let entries: Vec<crate::path::LabeledNlri> = nlri
+                    .iter()
+                    .map(|n| {
+                        crate::path::LabeledNlri::with_path_id(n.path_id, stack.clone(), n.prefix)
+                    })
+                    .collect();
+                attrs.insert(PathAttribute::new(
+                    PathAttrFlags::new().set_optional(true),
+                    AttrType::MpReachNlri,
+                    crate::path::encode_labeled_mp_reach(
+                        parts.family,
+                        next_hop,
+                        &entries,
+                        self.add_path_tx_for(parts.family),
+                    ),
+                ));
             }
         }
         update.attributes = attrs;

@@ -299,6 +299,11 @@ pub(super) fn classify_peer_change(
         .unwrap_or(RouterId::from_u32(0));
     let normalize = |mut p: PeerSpec| {
         p.shutdown = None;
+        // The MRAI (RFC 4271 §9.2.1.1) applies in place (see the
+        // apply-phase pass): the interval must not reclassify an
+        // interval-only edit as a session restart — an interval change
+        // is a HotUpdate, not a cold field.
+        p.mrai_ms = None;
         p
     };
     // The listen table is its own reload unit (attach / re-arm /
@@ -312,8 +317,17 @@ pub(super) fn classify_peer_change(
         g.listen_addrs = Vec::new();
         g
     };
-    let old_g = without_listeners(current.clone());
-    let fresh_g = without_listeners(fresh.clone());
+    // The `[bgp]` global the per-peer `mrai_ms` inherits must stay out
+    // of the resolved-shape comparison for the same reason the
+    // per-peer value does: a global-only interval edit classifies the
+    // peers as Keep while the apply pass delivers the new value in
+    // place.
+    let without_mrai = |mut g: DaemonConfig| {
+        g.mrai_ms = None;
+        g
+    };
+    let old_g = without_mrai(without_listeners(current.clone()));
+    let fresh_g = without_mrai(without_listeners(fresh.clone()));
     let old_shape = (
         build_session_config(&old_g, &normalize(old.clone()), rid),
         build_peer_tcp_auth(&old_g, old).unwrap_or(TcpAuth::None),
@@ -1802,6 +1816,64 @@ impl BgpReloadContext {
             }
         }
 
+        // RFC 4271 §9.2.1.1 MRAI: the interval applies in place — it is
+        // a per-session timer, not negotiated state, so neither a
+        // per-peer edit (classified HotUpdate above) nor a global-only
+        // edit (classified Keep; the shape comparison normalizes the
+        // interval away) may bounce the session. Every surviving peer
+        // whose freshly resolved interval differs from what its live
+        // spec resolved to is re-timed here; restarted and added peers
+        // resolved theirs at add_session. FRR's
+        // `neighbor X advertisement-interval` also takes effect
+        // without a reset.
+        {
+            let moves: Vec<(String, u64, u64)> = live
+                .iter()
+                .filter_map(|old| {
+                    let fresh_spec = fresh
+                        .peers
+                        .iter()
+                        .find(|p| peer_identity(p) == peer_identity(&old.spec))?;
+                    let new_ms = crate::daemon_bgp::effective_mrai_ms(fresh, fresh_spec);
+                    let old_ms = crate::daemon_bgp::effective_mrai_ms(&current, &old.spec);
+                    (new_ms != old_ms).then(|| (old.label().to_string(), old_ms, new_ms))
+                })
+                .collect();
+            if !moves.is_empty() {
+                let mut r = self.router.write().unwrap();
+                let registry = self.registry.read().unwrap();
+                for entry in registry.iter() {
+                    // Sessions surviving this reload keep their handles;
+                    // restarted peers built fresh sessions (fresh
+                    // interval included), so only identity matches with
+                    // the pre-reload snapshot are re-timed.
+                    if !live
+                        .iter()
+                        .any(|old| peer_identity(&old.spec) == peer_identity(&entry.spec))
+                    {
+                        continue;
+                    }
+                    let Some(fresh_spec) = fresh
+                        .peers
+                        .iter()
+                        .find(|p| peer_identity(p) == peer_identity(&entry.spec))
+                    else {
+                        continue;
+                    };
+                    let new_ms = crate::daemon_bgp::effective_mrai_ms(fresh, fresh_spec);
+                    for hh in [Some(entry.handle), entry.handle_in].into_iter().flatten() {
+                        let _ = r.set_mrai(hh, new_ms);
+                    }
+                }
+                for (label, old_ms, new_ms) in moves {
+                    lines.push(format!(
+                        "reload: peer {label}: mrai {old_ms} ms -> {new_ms} ms (applied \
+                         in place)"
+                    ));
+                }
+            }
+        }
+
         // RFC 8326 §3.1 exemptions: recompute against the post-diff
         // handles.
         {
@@ -2792,6 +2864,37 @@ mod tests {
         fresh.hold_time = 60;
         let mut p = spec(Some("1.2.3.4:179"), None);
         p.hold_time = Some(30);
+        assert_eq!(
+            classify_peer_change(&current, &p, &fresh, &p),
+            PeerAction::Keep
+        );
+    }
+
+    #[test]
+    fn mrai_peer_edit_is_a_hot_update() {
+        // RFC 4271 §9.2.1.1: the interval is a local per-session
+        // timer, not negotiated state — an mrai-only edit must apply
+        // in place (the apply-phase pass), never as a session
+        // restart.
+        let defaults = DaemonConfig::with_defaults();
+        let old = spec(Some("1.2.3.4:179"), None);
+        let mut new = old.clone();
+        new.mrai_ms = Some(5_000);
+        assert_eq!(
+            classify_peer_change(&defaults, &old, &defaults, &new),
+            PeerAction::HotUpdate
+        );
+    }
+
+    #[test]
+    fn mrai_global_edit_keeps_the_peer() {
+        // A global-only interval edit classifies every peer as Keep
+        // (the shape comparison normalizes the interval away); the
+        // apply-phase pass still delivers the fresh value in place.
+        let current = DaemonConfig::with_defaults();
+        let mut fresh = DaemonConfig::with_defaults();
+        fresh.mrai_ms = Some(0);
+        let p = spec(Some("1.2.3.4:179"), None);
         assert_eq!(
             classify_peer_change(&current, &p, &fresh, &p),
             PeerAction::Keep

@@ -108,8 +108,11 @@ impl BgpCodec {
 
     /// The maximum BGP message length the codec currently accepts
     /// (RFC 4271 §4.1 4096 by default; RFC 8654 65535 when
-    /// [`set_extended_message`] has been called with `true`).
-    fn max_len(&self) -> u16 {
+    /// [`set_extended_message`] has been called with `true`). The
+    /// egress UPDATE packer (RFC 4271 §4.3 NLRI coalescing) reads the
+    /// ceiling so a packed message never exceeds what the session
+    /// negotiated.
+    pub(crate) fn max_len(&self) -> u16 {
         if self.extended_message {
             MAX_LEN_EXTENDED
         } else {
@@ -1013,26 +1016,7 @@ fn encode_update(
     let attr_len_pos = out.reserve(2).ok_or(EncodeError::BufferFull)?;
     let attr_start = out.position();
     for a in u.attributes.iter() {
-        // The private LrMplsLabelStack / LrExchangePlaneRecords /
-        // LrOspfMetric2 / LrOspfRouterId / LrBabelSeqno /
-        // LrBabelRouterId / LrIgpMetric / LrPeerSourceAddress /
-        // LrPeerBgpId / LrPeerHealthTier / LrPeerHealthStale tags
-        // carry router-internal state and are never sent on the
-        // wire. Skip all eleven during encode.
-        if matches!(
-            a.attr_type,
-            crate::path::AttrType::LrMplsLabelStack
-                | crate::path::AttrType::LrExchangePlaneRecords
-                | crate::path::AttrType::LrOspfMetric2
-                | crate::path::AttrType::LrOspfRouterId
-                | crate::path::AttrType::LrBabelSeqno
-                | crate::path::AttrType::LrBabelRouterId
-                | crate::path::AttrType::LrIgpMetric
-                | crate::path::AttrType::LrPeerSourceAddress
-                | crate::path::AttrType::LrPeerBgpId
-                | crate::path::AttrType::LrPeerHealthTier
-                | crate::path::AttrType::LrPeerHealthStale
-        ) {
+        if is_never_wire_encoded(a) {
             continue;
         }
         encode_path_attribute(a, out)?;
@@ -1045,6 +1029,56 @@ fn encode_update(
         encode_nlri(n, tx_v4_add_path, out)?;
     }
     Ok(())
+}
+
+/// True for the router-internal private tags the encoder never puts
+/// on the wire. The single predicate behind both [`encode_update`]
+/// and [`encode_attr_section`] so the two can never drift apart on
+/// which attributes an UPDATE carries.
+fn is_never_wire_encoded(a: &PathAttribute) -> bool {
+    matches!(
+        a.attr_type,
+        crate::path::AttrType::LrMplsLabelStack
+            | crate::path::AttrType::LrExchangePlaneRecords
+            | crate::path::AttrType::LrOspfMetric2
+            | crate::path::AttrType::LrOspfRouterId
+            | crate::path::AttrType::LrBabelSeqno
+            | crate::path::AttrType::LrBabelRouterId
+            | crate::path::AttrType::LrIgpMetric
+            | crate::path::AttrType::LrPeerSourceAddress
+            | crate::path::AttrType::LrPeerBgpId
+            | crate::path::AttrType::LrPeerHealthTier
+            | crate::path::AttrType::LrPeerHealthStale
+    )
+}
+
+/// Encode one UPDATE's path-attribute section into a flat vector —
+/// the same bytes [`encode_update`] writes between the withdrawn-routes
+/// length and the (legacy) NLRI section, in the same order, under the
+/// same private-tag skip rule. The egress UPDATE packer uses the bytes
+/// as its attribute-sharing group key and for the message-size
+/// arithmetic (RFC 4271 §4.1 / RFC 8654 §3 ceiling), so both the key
+/// and the size are exactly what the wire encoder will produce.
+pub(crate) fn encode_attr_section(attrs: &PathAttributes) -> Vec<u8> {
+    let mut out = Vec::new();
+    for a in attrs.iter() {
+        if is_never_wire_encoded(a) {
+            continue;
+        }
+        let mut flags = a.flags;
+        if a.value.len() > 255 {
+            flags = flags.set_extended(true);
+        }
+        out.push(flags.0);
+        out.push(a.attr_type.to_u8());
+        if flags.extended_length() {
+            out.extend_from_slice(&(a.value.len() as u16).to_be_bytes());
+        } else {
+            out.push(a.value.len() as u8);
+        }
+        out.extend_from_slice(&a.value);
+    }
+    out
 }
 
 /// Encode one NLRI entry into the plain IPv4 section. With RFC 7911

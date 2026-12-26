@@ -10522,3 +10522,39 @@ fn ospfv3_instance_id_rides_the_session_output() {
     let v2 = SessionConfig::ospfv2(r1, 0).with_ospf_instance_id(9);
     assert_eq!(v2.ospf_instance_id, 0, "v2 has no Instance ID slot");
 }
+
+/// RFC 4271 §4.3: the initial table dump packs attribute-sharing routes
+/// into shared UPDATEs — one message per distinct attribute set (plus
+/// the End-of-RIB marker) instead of one message per route, the shape
+/// FRR and BIRD emit for a table dump.
+#[test]
+fn initial_dump_packs_shared_attribute_routes() {
+    let (mut a, a_session, mut b, b_session) = ebgp_pair_local_address();
+    // 50 locally originated routes with identical egress attributes:
+    // the dump packs them all into one UPDATE.
+    for i in 0..50u8 {
+        a.originate(
+            Prefix::new_v4([203, 0, i, 0], 24),
+            Some(IpAddr::V4([192, 0, 2, 1])),
+        );
+    }
+    establish(&mut a, a_session, &mut b, b_session);
+    let dump = a.drain_output(a_session);
+    let (announced, _) = decode_update_prefixes(&dump);
+    assert_eq!(announced.len(), 50);
+    // Walk the raw frames: the packed UPDATE plus the End-of-RIB
+    // marker are the only type-2 frames, where the per-route shape
+    // would emit 51.
+    let mut updates = 0;
+    let mut off = 0;
+    while off + 19 <= dump.len() {
+        let len = u16::from_be_bytes([dump[off + 16], dump[off + 17]]) as usize;
+        if dump[off + 18] == 2 {
+            updates += 1;
+        }
+        off += len;
+    }
+    assert_eq!(updates, 2, "one packed UPDATE plus the EoR marker");
+    b.feed_input(b_session, &dump).unwrap();
+    assert_eq!(b.rib_snapshot().len(), 50);
+}

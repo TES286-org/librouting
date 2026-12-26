@@ -4833,3 +4833,65 @@ fn ospf_instance_id_key_parses_v3_and_rejects_v2() {
     .unwrap_err();
     assert!(err.contains("bad instance_id"), "parse error: {err}");
 }
+
+/// RFC 4271 §9.2.1.1: the `mrai_ms` key parses in both shapes (global
+/// `[bgp]` and per-peer), the unit suffixes the duration whitelist
+/// carries for it expand, and the typo / out-of-range values fail
+/// closed naming the key instead of silently disabling the pacing.
+#[test]
+fn mrai_ms_key_parses_suffixes_and_fails_closed() {
+    // Global + per-peer + suffix forms resolve into the IR.
+    let text = "bgp { local_as 64512; peer_as 64513; router_id \"10.0.0.1\"; mrai_ms 30s; }\n\
+                peer { remote \"192.0.2.2:179\"; mrai_ms 500ms; }\n";
+    let mut cfg = DaemonConfig::with_defaults();
+    crate::config_dsl::parse_dsl_text(text, None, &mut cfg).unwrap();
+    cfg.finalize().unwrap();
+    assert_eq!(cfg.mrai_ms, Some(30_000), "the global key expands 30s");
+    assert_eq!(
+        cfg.peers[0].mrai_ms,
+        Some(500),
+        "the peer key expands 500ms"
+    );
+
+    // A plain number needs no suffix.
+    let text = "bgp { local_as 64512; peer_as 64513; router_id \"10.0.0.1\"; mrai_ms 0; }\n";
+    let mut cfg = DaemonConfig::with_defaults();
+    crate::config_dsl::parse_dsl_text(text, None, &mut cfg).unwrap();
+    cfg.finalize().unwrap();
+    assert_eq!(cfg.mrai_ms, Some(0), "0 disables the pacing");
+
+    // A non-numeric value fails closed naming the key.
+    let mut cfg = DaemonConfig::with_defaults();
+    let err = crate::config_dsl::parse_dsl_text(
+        "bgp { local_as 64512; peer_as 64513; router_id \"10.0.0.1\"; mrai_ms off; }\n",
+        None,
+        &mut cfg,
+    )
+    .unwrap_err();
+    assert!(
+        err.contains("bad bgp.mrai_ms"),
+        "the error names the key: {err}"
+    );
+
+    // The FRR ceiling: 600000 ms is the largest accepted value.
+    let mut cfg = DaemonConfig::with_defaults();
+    crate::config_dsl::parse_dsl_text(
+        "bgp { local_as 64512; peer_as 64513; router_id \"10.0.0.1\"; mrai_ms 600000; }\n",
+        None,
+        &mut cfg,
+    )
+    .unwrap();
+    assert_eq!(cfg.mrai_ms, Some(600_000));
+
+    let mut cfg = DaemonConfig::with_defaults();
+    let err = crate::config_dsl::parse_dsl_text(
+        "bgp { local_as 64512; peer_as 64513; router_id \"10.0.0.1\"; mrai_ms 600001; }\n",
+        None,
+        &mut cfg,
+    )
+    .unwrap_err();
+    assert!(
+        err.contains("bad bgp.mrai_ms") && err.contains("600000"),
+        "the range error names the key and the ceiling: {err}"
+    );
+}

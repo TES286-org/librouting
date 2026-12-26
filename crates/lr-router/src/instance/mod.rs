@@ -4687,7 +4687,11 @@ impl DefaultRouter {
             snapshot.push(vec![c]);
         }
         let hooks = std::mem::take(&mut self.hooks);
-        let mut advertised = Vec::new();
+        let mut advertised: Vec<&Route> = Vec::new();
+        // The flattened refresh snapshot the batch packer receives;
+        // declared outside the session borrow because `advertised`
+        // holds references into it past the borrow's end.
+        let mut candidates: Vec<Route> = Vec::new();
         // RFC 8212 §3: an external session with no explicit export
         // policy re-advertises nothing after a route refresh — the
         // prior entries were withdrawn above, leaving the session's
@@ -4774,16 +4778,19 @@ impl DefaultRouter {
                 }
             }
             for set in snapshot {
-                for route in set {
-                    let (originator, origin_is_rr_client) = originators
-                        .get(&route.origin.peer)
-                        .copied()
-                        .unwrap_or((None, false));
-                    if peer.advertise_with_originator(&route, originator, origin_is_rr_client) {
-                        advertised.push(route);
-                    }
-                }
+                candidates.extend(set);
             }
+            // RFC 4271 §4.3: like the initial dump, the refresh
+            // re-advertisement packs attribute-sharing routes into
+            // shared UPDATEs instead of one message per prefix.
+            let originators_ref = &originators;
+            let announced = peer.advertise_batch_with_originator(&candidates, |r| {
+                originators_ref
+                    .get(&r.origin.peer)
+                    .copied()
+                    .unwrap_or((None, false))
+            });
+            advertised.extend(announced.into_iter().map(|i| &candidates[i]));
             otc_withheld = peer.otc_withheld();
             // ORF can defer a family's initial dump (RFC 5291 §6).
             // RFC 7313 §3.2 places its EoR before any enhanced refresh.
@@ -4802,7 +4809,7 @@ impl DefaultRouter {
         self.hooks = hooks;
         let re_advertised = advertised.len();
         for route in advertised {
-            self.adj_rib_out.advertise(origin, &route, route.path_id);
+            self.adj_rib_out.advertise(origin, route, route.path_id);
             self.pending_events
                 .push(RouterEvent::PrefixAdvertised(route.key.prefix));
         }
@@ -5085,7 +5092,12 @@ impl DefaultRouter {
             }
         }
         let hooks = std::mem::take(&mut self.hooks);
-        let mut advertised: Vec<Route> = Vec::new();
+        let mut advertised: Vec<&Route> = Vec::new();
+        // The gate-surviving, hook-adjusted routes the batch packer
+        // receives: RFC 4271 §4.3 packs these into shared UPDATEs.
+        // Lives outside the session borrow because `advertised` holds
+        // references into it past the borrow's end.
+        let mut candidates: Vec<Route> = Vec::new();
         // Read after the route loop: the first nonzero value turns into
         // the once-per-session RFC 9234 §5 notice.
         let mut otc_withheld = 0;
@@ -5160,14 +5172,20 @@ impl DefaultRouter {
                 if matches!(hooks.run_export_to(&mut r, h), HookVerdict::Drop) {
                     continue;
                 }
-                let (originator, origin_is_rr_client) = originators
+                candidates.push(r);
+            }
+            // RFC 4271 §4.3: the dump packs routes whose egress
+            // attributes are identical into shared UPDATEs (one message
+            // carries many prefixes) instead of one message per route —
+            // the shape FRR and BIRD emit for a table dump.
+            let originators_ref = &originators;
+            let announced = peer.advertise_batch_with_originator(&candidates, |r| {
+                originators_ref
                     .get(&r.origin.peer)
                     .copied()
-                    .unwrap_or((None, false));
-                if peer.advertise_with_originator(&r, originator, origin_is_rr_client) {
-                    advertised.push(r);
-                }
-            }
+                    .unwrap_or((None, false))
+            });
+            advertised.extend(announced.into_iter().map(|i| &candidates[i]));
             otc_withheld = peer.otc_withheld();
             // RFC 4724 §4: signal convergence for every completed dump.
             // RFC 5291 §6: a deferred family gets its marker when ORF
@@ -5187,7 +5205,7 @@ impl DefaultRouter {
         self.hooks = hooks;
         for r in advertised {
             self.adj_rib_out
-                .advertise(RouteOrigin { proto: 0, peer: h }, &r, r.path_id);
+                .advertise(RouteOrigin { proto: 0, peer: h }, r, r.path_id);
         }
     }
 

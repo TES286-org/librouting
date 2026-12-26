@@ -62,6 +62,12 @@ pub(crate) struct PeerSpec {
 
     // --- per-peer overrides (None/empty = inherit the global value) ---
     pub hold_time: Option<u16>,
+    /// RFC 4271 §9.2.1.1 Minimum Route Advertisement Interval
+    /// (milliseconds) for this peer; `None` inherits the `[bgp]
+    /// global, whose own `None` keeps the session-role defaults
+    /// (30 s eBGP / 5 s iBGP). `0` disables the pacing. A reload
+    /// applies the change in place — no session bounce.
+    pub mrai_ms: Option<u64>,
     /// RFC 4724 graceful restart time (seconds).
     pub gr_restart_time: Option<u16>,
     /// RFC 9494 LLGR stale time (seconds).
@@ -1132,6 +1138,15 @@ pub(crate) struct DaemonConfig {
     pub kernel_export_filter: Option<String>,
     /// BGP hold time (seconds).
     pub hold_time: u16,
+    /// RFC 4271 §9.2.1.1 Minimum Route Advertisement Interval
+    /// (milliseconds) for eBGP sessions and the shorter iBGP pacing.
+    /// `Some(ms)` overrides the session-role defaults (30 s eBGP /
+    /// 5 s iBGP); `None` keeps them. `0` disables the pacing, the
+    /// posture FRR ships by default. The per-peer override
+    /// (`PeerSpec::mrai_ms`) inherits this when unset, and a reload
+    /// applies the freshly resolved value in place — no session
+    /// bounce (the interval is a local timer, not negotiated state).
+    pub mrai_ms: Option<u64>,
     /// RFC 4724 graceful restart time to advertise (seconds). 0 disables.
     pub gr_restart_time: u16,
     /// RFC 9494 Long-Lived Graceful Restart stale time (seconds).
@@ -4085,6 +4100,30 @@ fn check_bfd_interval_ms(key: &str, ms: u32, lineno: usize) -> Result<(), String
     Ok(())
 }
 
+/// The largest RFC 4271 §9.2.1.1 Minimum Route Advertisement Interval
+/// the daemon accepts, in milliseconds: FRR caps its
+/// `neighbor PEER advertisement-interval` at 600 seconds, and an
+/// interval beyond that has no operational meaning while hiding
+/// unit-confusion typos (`mrai_ms 300` read as seconds).
+pub(crate) const MRAI_MS_MAX: u64 = 600_000;
+
+/// Parse an `mrai_ms` configuration value, failing closed on a typo and
+/// rejecting the out-of-range values FRR's knob also refuses: `0`
+/// disables the pacing (the posture FRR ships), and the ceiling keeps
+/// a unit-confused value from silently pacing for hours.
+fn parse_mrai_ms(key: &str, value: &str) -> Result<u64, String> {
+    let ms: u64 = value
+        .parse()
+        .map_err(|_| format!("bad {key} '{value}' (expected milliseconds)"))?;
+    if ms > MRAI_MS_MAX {
+        return Err(format!(
+            "bad {key} '{ms}' (0..={MRAI_MS_MAX} milliseconds; FRR caps its \
+             advertisement-interval at 600 seconds)"
+        ));
+    }
+    Ok(ms)
+}
+
 /// Parse a numeric configuration value, failing closed on a typo: the
 /// silent `unwrap_or(default)` predecessor turned `hold_time = "9O"`
 /// into 90 without a word, and a typo'd `max_prefixes` into *no limit
@@ -5048,6 +5087,9 @@ pub(crate) fn apply_config_key(
         "bgp.local_address" => cfg.local_address = Some(normalize_addr_value(value)),
         "bgp.hold_time" => {
             cfg.hold_time = parse_num_line("bgp.hold_time", value, lineno)?;
+        }
+        "bgp.mrai_ms" => {
+            cfg.mrai_ms = Some(parse_mrai_ms("bgp.mrai_ms", value)?);
         }
         "bgp.graceful_restart_time" => {
             cfg.gr_restart_time = parse_num_line("bgp.graceful_restart_time", value, lineno)?;
@@ -7274,6 +7316,7 @@ fn apply_peer_key(peer: &mut PeerSpec, key: &str, value: &str) -> Result<bool, S
         }
         "extends" => peer.extends = Some(value.to_string()),
         "hold_time" => peer.hold_time = Some(value.parse().map_err(|_| "bad hold_time")?),
+        "mrai_ms" => peer.mrai_ms = Some(parse_mrai_ms("mrai_ms", value)?),
         "graceful_restart_time" => {
             peer.gr_restart_time = Some(value.parse().map_err(|_| "bad graceful_restart_time")?)
         }

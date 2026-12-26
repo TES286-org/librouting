@@ -2296,3 +2296,377 @@ fn locally_originated_route_keeps_its_synthesized_next_hop_under_preserve() {
         _ => panic!("UPDATE did not decode"),
     }
 }
+
+// ---------------------------------------------------------------------------
+// RFC 4271 §4.3 NLRI coalescing — `advertise_batch_with_originator`
+// ---------------------------------------------------------------------------
+
+/// Decode every complete frame in `bytes` (UPDATEs and any other
+/// message) for the batch tests below, with the given inbound Add-Path
+/// families so RFC 7911 framing parses.
+fn decode_all(bytes: &[u8]) -> Vec<BgpMessage> {
+    decode_all_add_path(bytes, &[])
+}
+
+fn decode_all_add_path(bytes: &[u8], rx_add_path: &[NlriFamily]) -> Vec<BgpMessage> {
+    let mut dec = crate::codec::BgpCodec::new();
+    if !rx_add_path.is_empty() {
+        dec.set_add_path(vec![], rx_add_path.to_vec());
+    }
+    let mut r = lr_core::buf::ReadBuf::new(bytes);
+    let mut out = Vec::new();
+    while let Ok(Some(msg)) = dec.decode(&mut r) {
+        out.push(msg);
+    }
+    out
+}
+
+/// The updates among a decoded frame stream.
+fn updates_only(msgs: &[BgpMessage]) -> Vec<&Update> {
+    msgs.iter()
+        .filter_map(|m| match m {
+            BgpMessage::Update(u) => Some(u),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Routes whose egress attributes are identical share one UPDATE:
+/// the wire shape RFC 4271 §4.3 defines for the NLRI field ("a list
+/// of prefixes ... with the same path attributes") and both FRR and
+/// BIRD emit for a table dump.
+#[test]
+fn batch_packs_attribute_sharing_routes_into_one_update() {
+    let cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    let mut peer = established_peer(cfg);
+    let routes: Vec<Route> = (0..3)
+        .map(|i| bgp_route(&[64500], [192, 0, 2, 1], [203, 0, 113 + i as u8, 0], 24, 0))
+        .collect();
+
+    let announced = peer.advertise_batch_with_originator(&routes, |_| (None, false));
+    assert_eq!(announced, vec![0, 1, 2]);
+    let msgs = decode_all(&peer.drain_outgoing());
+    let updates = updates_only(&msgs);
+    assert_eq!(updates.len(), 1, "three routes, one shared UPDATE");
+    assert_eq!(updates[0].nlri.len(), 3);
+    // One message on the wire: the count the receiver's `update_sent`
+    // statistic reports.
+    assert_eq!(peer.message_stats().update_sent, 1);
+    // Every prefix of the batch reached the wire, in batch order.
+    let prefixes: Vec<Prefix> = updates[0].nlri.iter().map(|n| n.prefix).collect();
+    assert_eq!(
+        prefixes,
+        (0..3)
+            .map(|i| Prefix::new_v4([203, 0, 113 + i as u8, 0], 24))
+            .collect::<Vec<_>>()
+    );
+}
+
+/// Attribute differences must not leak into one shared UPDATE: each
+/// distinct attribute section keeps its own message.
+#[test]
+fn batch_splits_updates_on_attribute_differences() {
+    let cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    let mut peer = established_peer(cfg);
+    let routes = vec![
+        bgp_route(&[64500], [192, 0, 2, 1], [203, 0, 113, 0], 24, 0),
+        bgp_route(&[64500, 64501], [192, 0, 2, 1], [203, 0, 113, 1], 24, 0),
+    ];
+
+    let announced = peer.advertise_batch_with_originator(&routes, |_| (None, false));
+    assert_eq!(announced, vec![0, 1]);
+    let msgs = decode_all(&peer.drain_outgoing());
+    let updates = updates_only(&msgs);
+    assert_eq!(updates.len(), 2);
+    assert_eq!(updates[0].nlri.len(), 1);
+    assert_eq!(updates[1].nlri.len(), 1);
+    // Each UPDATE still carries its own AS_PATH: the group split
+    // preserved the wire content.
+    let len = |u: &Update| u.attributes.as_path_wire(true).unwrap().encode_4().len();
+    assert_ne!(len(updates[0]), len(updates[1]));
+}
+
+/// The packer fills each shared UPDATE up to the negotiated message
+/// ceiling (RFC 4271 §4.1 4096 octets) before opening the next one,
+/// and no prefix is lost across the split.
+#[test]
+fn batch_respects_the_message_ceiling() {
+    let cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    let mut peer = established_peer(cfg);
+    // 3000 /24 routes: each NLRI is 4 octets on the wire, so a single
+    // 4096-octet message cannot hold them all behind the shared
+    // attribute section.
+    let routes: Vec<Route> = (0..3000)
+        .map(|_| bgp_route(&[64500], [192, 0, 2, 1], [203, 0, 113, 0], 24, 0))
+        .enumerate()
+        .map(|(i, mut r)| {
+            r.key = RouteKey::new(
+                Prefix::new_v4([203, 0, 113, 0], 24),
+                NlriFamily::IPV4_UNICAST,
+            );
+            // distinct prefixes via the path-agnostic host octet
+            r.key.prefix = Prefix::new_v4([(i >> 16) as u8, (i >> 8) as u8, i as u8, 0], 24);
+            r
+        })
+        .collect();
+
+    let announced = peer.advertise_batch_with_originator(&routes, |_| (None, false));
+    assert_eq!(announced.len(), routes.len());
+    let bytes = peer.drain_outgoing();
+    // The decoder enforces the ceiling per frame — a packed message
+    // above 4096 would fail to decode.
+    let msgs = decode_all(&bytes);
+    let updates = updates_only(&msgs);
+    assert!(updates.len() > 1, "the batch must split across messages");
+    let total: usize = updates.iter().map(|u| u.nlri.len()).sum();
+    assert_eq!(total, routes.len());
+}
+
+/// RFC 7911: with Add-Path negotiated every NLRI entry carries its own
+/// path identifier — packing routes with distinct identifiers into one
+/// UPDATE must keep them distinct on the wire.
+#[test]
+fn batch_keeps_addpath_identifiers_per_nlri() {
+    let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    cfg.add_path = true;
+    let mut dummy = PeerConfig::new(Asn(64513), Asn(64512), RouterId::from_v4([10, 9, 9, 9]));
+    dummy.add_path = true;
+    let mut peer = established_peer_with_dummy(cfg, dummy);
+    let routes: Vec<Route> = (1..=3)
+        .map(|id: u32| {
+            let mut r = bgp_route(&[64500], [192, 0, 2, 1], [203, 0, 113, 0], 24, 0);
+            r.key.prefix = Prefix::new_v4([203, 0, 113 + id as u8, 0], 24);
+            r.path_id = id;
+            r
+        })
+        .collect();
+
+    let announced = peer.advertise_batch_with_originator(&routes, |_| (None, false));
+    assert_eq!(announced, vec![0, 1, 2]);
+    let msgs = decode_all_add_path(&peer.drain_outgoing(), &[NlriFamily::IPV4_UNICAST]);
+    let updates = updates_only(&msgs);
+    assert_eq!(updates.len(), 1);
+    let ids: Vec<u32> = updates[0].nlri.iter().map(|n| n.path_id).collect();
+    assert_eq!(ids, vec![1, 2, 3]);
+}
+
+/// MP_REACH families pack the same way: one attribute, many NLRI
+/// entries (RFC 4760 §3).
+#[test]
+fn batch_packs_mp_families_into_one_mp_reach() {
+    let family = NlriFamily::IPV6_UNICAST;
+    let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    cfg.mp_families = vec![family];
+    let mut dummy = PeerConfig::new(Asn(64513), Asn(64512), RouterId::from_v4([10, 9, 9, 9]));
+    dummy.mp_families = vec![family];
+    let mut peer = established_peer_with_dummy(cfg, dummy);
+
+    let routes: Vec<Route> = (1..=3)
+        .map(|i| {
+            let mut r = bgp_route(&[64500], [192, 0, 2, 1], [203, 0, 113, 0], 24, 0);
+            r.key = RouteKey::new(format!("2001:db8:{i:x}::/48").parse().unwrap(), family);
+            r.next_hop = Some(IpAddr::V6([
+                0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+            ]));
+            r
+        })
+        .collect();
+
+    let announced = peer.advertise_batch_with_originator(&routes, |_| (None, false));
+    assert_eq!(announced, vec![0, 1, 2]);
+    let msgs = decode_all(&peer.drain_outgoing());
+    let updates = updates_only(&msgs);
+    assert_eq!(updates.len(), 1, "three MP routes, one shared UPDATE");
+    let reach = MpReach::decode(
+        &updates[0]
+            .attributes
+            .get(AttrType::MpReachNlri)
+            .unwrap()
+            .value,
+    )
+    .expect("MP_REACH decodes");
+    assert_eq!(reach.family, family);
+    assert_eq!(reach.nlri.len(), 3);
+}
+
+/// A gated route is absent from the announced indices and from the
+/// wire: the batch must not announce what the per-route path would
+/// withhold (here: NO_ADVERTISE, RFC 1997 §2).
+#[test]
+fn batch_skips_gated_routes_in_the_announced_indices() {
+    let cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    let mut peer = established_peer(cfg);
+    let mut gated = bgp_route(&[64500], [192, 0, 2, 1], [203, 0, 113, 1], 24, 0);
+    let mut attrs = PathAttributes::new();
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_optional(true).set_transitive(true),
+        AttrType::Communities,
+        Community::NO_ADVERTISE.0.to_be_bytes().to_vec(),
+    ));
+    gated.attributes = attrs.into();
+    gated.next_hop = None;
+    gated.attributes = {
+        // keep ORIGIN/AS_PATH/NEXT_HOP of the base route, add the
+        // well-known community
+        let mut base = PathAttributes::from(gated.attributes.clone());
+        base.insert(PathAttribute::new(
+            PathAttrFlags::new().set_optional(true).set_transitive(true),
+            AttrType::Communities,
+            Community::NO_ADVERTISE.0.to_be_bytes().to_vec(),
+        ));
+        base.into()
+    };
+    let routes = vec![
+        bgp_route(&[64500], [192, 0, 2, 1], [203, 0, 113, 0], 24, 0),
+        gated,
+        bgp_route(&[64500], [192, 0, 2, 1], [203, 0, 115, 0], 24, 0),
+    ];
+
+    let announced = peer.advertise_batch_with_originator(&routes, |_| (None, false));
+    assert_eq!(announced, vec![0, 2], "the NO_ADVERTISE route is withheld");
+    let msgs = decode_all(&peer.drain_outgoing());
+    let updates = updates_only(&msgs);
+    assert_eq!(updates.len(), 1);
+    assert_eq!(updates[0].nlri.len(), 2);
+    assert_eq!(
+        updates[0].nlri[0].prefix,
+        Prefix::new_v4([203, 0, 113, 0], 24)
+    );
+    assert_eq!(
+        updates[0].nlri[1].prefix,
+        Prefix::new_v4([203, 0, 115, 0], 24)
+    );
+}
+
+/// The packed stream carries exactly the wire content the per-route
+/// calls produce — the same attribute sections and the same prefix
+/// multiset, message framing aside.
+#[test]
+fn batch_matches_per_route_wire_content() {
+    let cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    let mut batch_peer = established_peer(cfg.clone());
+    let mut per_route_peer = established_peer(cfg);
+
+    let routes: Vec<Route> = (0..12)
+        .map(|i| bgp_route(&[64500 + i % 3], [192, 0, 2, 1], [203, 0, 113, 0], 24, 0))
+        .enumerate()
+        .map(|(i, mut r)| {
+            r.key.prefix = Prefix::new_v4([(i >> 16) as u8, (i >> 8) as u8, i as u8, 0], 24);
+            r
+        })
+        .collect();
+
+    let announced = batch_peer.advertise_batch_with_originator(&routes, |_| (None, false));
+    assert_eq!(announced.len(), routes.len());
+    for route in &routes {
+        assert!(per_route_peer.advertise(route));
+    }
+
+    let packed_msgs = decode_all(&batch_peer.drain_outgoing());
+    let loose_msgs = decode_all(&per_route_peer.drain_outgoing());
+    let packed = updates_only(&packed_msgs);
+    let loose = updates_only(&loose_msgs);
+    let flatten = |ups: Vec<&Update>| -> Vec<(Vec<u8>, Prefix)> {
+        ups.iter()
+            .flat_map(|u| {
+                let section = crate::codec::encode_attr_section(&u.attributes);
+                u.nlri.iter().map(move |n| (section.clone(), n.prefix))
+            })
+            .collect()
+    };
+    let mut packed_pairs = flatten(packed);
+    let mut loose_pairs = flatten(loose);
+    packed_pairs.sort();
+    loose_pairs.sort();
+    assert_eq!(packed_pairs, loose_pairs);
+}
+
+/// The MP form's ceiling math must include the MP_REACH attribute's own
+/// header and fixed value prefix: an underestimate packs a message the
+/// codec refuses (RFC 4271 §4.1), and the group's routes would be
+/// silently withheld. Enough /64 IPv6 routes to cross the 4096-octet
+/// boundary prove the split happens while every NLRI still arrives.
+#[test]
+fn batch_respects_the_message_ceiling_for_mp_families() {
+    let family = NlriFamily::IPV6_UNICAST;
+    let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    cfg.mp_families = vec![family];
+    let mut dummy = PeerConfig::new(Asn(64513), Asn(64512), RouterId::from_v4([10, 9, 9, 9]));
+    dummy.mp_families = vec![family];
+    let mut peer = established_peer_with_dummy(cfg, dummy);
+
+    // A /48 NLRI is 7 octets on the wire; 700 of them cannot fit one
+    // 4096-octet message behind the shared attributes, and the
+    // MP_REACH overhead the ceiling math must account for is what
+    // keeps each packed message decodable.
+    let routes: Vec<Route> = (1..=700u16)
+        .map(|i| {
+            let mut r = bgp_route(&[64500], [192, 0, 2, 1], [203, 0, 113, 0], 24, 0);
+            r.key = RouteKey::new(format!("2001:db8:{i:x}::/48").parse().unwrap(), family);
+            r.next_hop = Some(IpAddr::V6([
+                0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+            ]));
+            r
+        })
+        .collect();
+
+    let announced = peer.advertise_batch_with_originator(&routes, |_| (None, false));
+    assert_eq!(announced.len(), routes.len());
+    // Every frame must decode under the 4096-octet ceiling — a
+    // refusal above it would show up as missing announcements.
+    let msgs = decode_all(&peer.drain_outgoing());
+    let updates = updates_only(&msgs);
+    assert!(updates.len() > 1, "the MP batch must split across messages");
+    let total: usize = updates
+        .iter()
+        .map(|u| {
+            MpReach::decode(&u.attributes.get(AttrType::MpReachNlri).unwrap().value)
+                .expect("MP_REACH decodes")
+                .nlri
+                .len()
+        })
+        .sum();
+    assert_eq!(total, routes.len());
+}
+// quick probe appended as a temporary test
+
+/// RFC 8277 labelled unicast packs the same way: routes whose egress
+/// attributes and label stack are identical share one UPDATE's
+/// MP_REACH, and a different stack keeps its own message (the stack is
+/// part of every NLRI entry, so mixed stacks cannot share).
+#[cfg(feature = "labeled_unicast")]
+#[test]
+fn batch_packs_labelled_unicast_by_label_stack() {
+    let family = NlriFamily::IPV4_LABELED_UNICAST;
+    let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    cfg.mp_families = vec![NlriFamily::IPV4_UNICAST, family];
+    let mut dummy = PeerConfig::new(Asn(64513), Asn(64512), RouterId::from_v4([10, 9, 9, 9]));
+    dummy.mp_families = cfg.mp_families.clone();
+    let mut peer = established_peer_with_dummy(cfg, dummy);
+
+    let route = |i: u8, label: u32| {
+        let mut r = bgp_route(&[64500], [192, 0, 2, 1], [203, 0, 113 + i, 0], 24, 0);
+        r.key = RouteKey::new(Prefix::new_v4([203, 0, 113 + i, 0], 24), family);
+        let mut attrs = PathAttributes::from(r.attributes.clone());
+        attrs.set_label_stack(&lr_mpls::LabelStack::from_values([label]));
+        r.attributes = attrs.into();
+        r
+    };
+    // Three routes on one label share a message; the fourth rides its
+    // own label and therefore its own UPDATE.
+    let routes = vec![route(0, 100), route(1, 100), route(2, 100), route(3, 200)];
+
+    let announced = peer.advertise_batch_with_originator(&routes, |_| (None, false));
+    assert_eq!(announced, vec![0, 1, 2, 3]);
+    let msgs = decode_all(&peer.drain_outgoing());
+    let updates = updates_only(&msgs);
+    assert_eq!(updates.len(), 2);
+    let entries = |u: &Update| {
+        let value = &u.attributes.get(AttrType::MpReachNlri).unwrap().value;
+        crate::path::decode_labeled_mp_reach(value, false)
+            .expect("labelled MP_REACH decodes")
+            .2
+    };
+    assert_eq!(entries(updates[0]).len(), 3);
+    assert_eq!(entries(updates[1]).len(), 1);
+}

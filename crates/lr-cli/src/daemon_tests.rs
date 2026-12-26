@@ -2032,6 +2032,41 @@ mod route_reflector_wiring_tests {
         );
     }
 
+    /// RFC 4271 §9.2.1.1: the session's MRAI resolves per-peer
+    /// override over `[bgp]` global over the role default (30 s eBGP /
+    /// 5 s iBGP) — the same chain the reload pass applies in place.
+    #[test]
+    fn build_session_config_resolves_mrai_peer_over_global_over_default() {
+        let rid = RouterId::from_v4([10, 0, 0, 1]);
+        let peer = |peer_as: u32, mrai: Option<u64>| PeerSpec {
+            remote: Some("192.0.2.2".to_string()),
+            peer_as,
+            mrai_ms: mrai,
+            ..PeerSpec::default()
+        };
+        // eBGP role default: 30 s.
+        let mut g = DaemonConfig::with_defaults();
+        g.local_as = 64512;
+        assert_eq!(
+            build_session_config(&g, &peer(64513, None), rid).mrai_ms,
+            30_000
+        );
+        // iBGP role default: 5 s.
+        assert_eq!(
+            build_session_config(&g, &peer(64512, None), rid).mrai_ms,
+            5_000
+        );
+        // The global overrides both role defaults...
+        g.mrai_ms = Some(0);
+        assert_eq!(build_session_config(&g, &peer(64513, None), rid).mrai_ms, 0);
+        assert_eq!(build_session_config(&g, &peer(64512, None), rid).mrai_ms, 0);
+        // ...and the per-peer key wins over the global.
+        assert_eq!(
+            build_session_config(&g, &peer(64513, Some(7_500)), rid).mrai_ms,
+            7_500
+        );
+    }
+
     /// A peer flagged as an RR client without a global cluster id
     /// still enables reflection on the local speaker — the cluster
     /// id then falls back to the local BGP identifier (RFC 4456
