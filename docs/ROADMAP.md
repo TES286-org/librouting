@@ -76,20 +76,6 @@ route count proportional to distinct attribute sets — measurable with
 the `adj_rib_out_footprint` example and the `bench replay` storage
 benchmark — without a behaviour change on the wire.
 
-**UPDATE packing on the initial dump.** The egress path encodes one
-UPDATE per route: the initial table dump to a peer is one message per
-prefix, where RFC 4271 §4.3 designed the UPDATE to carry a list of
-NLRI sharing one attribute set, and both BIRD and FRR pack dozens of
-attribute-equal NLRI per message. At full-table scale the per-route
-form multiplies the message count (TCP buffers, encode CPU and peak
-queue memory together). The work is an equivalence-class pass over the
-dump snapshot — same family, same post-egress attributes, same
-next-hop treatment — emitting packed UPDATEs bounded by the negotiated
-message ceiling (RFC 4271 §4.1, or RFC 8654 when Extended Message was
-negotiated). Done when a dump to a second lr-daemon carries
-`ceil(routes / packing factor)` UPDATEs instead of one per route, and
-the interop labs' route-diff checks stay green.
-
 ## Compatibility
 
 **RISC-V targeted compatibility improvements.** The CI matrix covers

@@ -185,6 +185,7 @@ bgp {
     peer_as 64513;
     router_id 10.0.0.1;
     hold_time 90s;                      # unit suffix: 90 seconds
+    mrai_ms 30s;                        # RFC 4271 §9.2.1.1 pacing (ms; 0 = off, FRR's default posture)
     mp_families [ipv4-unicast, ipv6-unicast];
     install_kernel true;
     networks [203.0.113.0/24, 198.51.100.0/24];
@@ -278,7 +279,9 @@ key name may carry different units in different sections
 - **Milliseconds** (`ms` ×1, `s` ×1000): `bfd_min_rx_ms`, `bfd_min_tx_ms`
   (both capped at `4294967` — RFC 5880 encodes the intervals as a
   u32-microsecond field), `gr_reconnect_ms`, `gr_recovery_ms`,
-  `hello_interval_ms`, `update_interval_ms`, and the `hello_interval` /
+  `hello_interval_ms`, `update_interval_ms`, `mrai_ms` (RFC 4271
+  §9.2.1.1 pacing, capped at 600000 — FRR caps its
+  `advertisement-interval` at 600 seconds), and the `hello_interval` /
   `update_interval` aliases inside `babel interface` blocks.
 - **Microseconds** (`us` ×1, `ms` ×1000): `rtt_min`, `rtt_max` (Babel RTT,
   RFC 8966 §3.4.2).

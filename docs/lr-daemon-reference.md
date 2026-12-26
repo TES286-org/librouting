@@ -472,6 +472,7 @@ warning, not a value.
 | `labeled_networks` | array | — | |
 | `install_kernel` | bool | false | |
 | `hold_time` | int | 90 | Seconds |
+| `mrai_ms` | int | — | RFC 4271 §9.2.1.1 pacing, milliseconds; unset keeps 30000 eBGP / 5000 iBGP, 0 disables, capped at 600000; a reload applies it in place |
 | `graceful_restart_time` | int | 0 | Seconds |
 | `llgr_stale_time` | int | 0 | Seconds |
 | `llgr_max_stale_time` | int | 0 | Seconds |
@@ -572,6 +573,7 @@ posture there as well (the session's OPEN checks still apply).
 | `import_filter` | string | — | `[[filter]]` name |
 | `export_filter` | string | — | `[[filter]]` name |
 | `hold_time` | int | global | Seconds |
+| `mrai_ms` | int | global | RFC 4271 §9.2.1.1 pacing, milliseconds; a reload applies it in place |
 | `graceful_restart_time` | int | global | Seconds |
 | `llgr_stale_time` | int | global | Seconds |
 | `llgr_max_stale_time` | int | global | Seconds |
