@@ -167,12 +167,15 @@ impl Attributes {
     /// The shared bag behind the set. Interning (see
     /// [`intern::AttrInternTable`]) keys the table on the bag's content
     /// and hands one reference to every equal set; these two accessors
-    /// are the plumbing between the set and the table.
+    /// are the plumbing between the set and the table. The intern
+    /// table is `std`-only, and so are they.
+    #[cfg(feature = "std")]
     pub(crate) fn bag(&self) -> &Arc<std::collections::BTreeMap<u8, Attribute>> {
         &self.inner
     }
 
     /// Wrap a shared bag — the intern table's return form.
+    #[cfg(feature = "std")]
     pub(crate) fn from_bag(bag: Arc<std::collections::BTreeMap<u8, Attribute>>) -> Self {
         Self { inner: bag }
     }
