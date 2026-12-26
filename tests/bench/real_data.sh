@@ -27,6 +27,11 @@ echo "Report directory: $OUT"
 
 CAP=${LR_BENCH_CAP:-1000}
 DEADLINE=${LR_BENCH_DEADLINE:-120}
+# How long the source's "runtime API on" may take: the MRT feed
+# loads during startup before the API socket binds, and an uncapped
+# full-table dump takes minutes to parse and install on a slow
+# runner — a fixed 30 s window times out exactly there.
+READY=${LR_BENCH_READY:-30}
 SOURCE_PORT=${LR_BENCH_PORT:-18080}
 BIRD_PORT=${LR_BENCH_BIRD_PORT:-18082}
 SOURCE_AS=64520
@@ -58,6 +63,11 @@ if [ ! -s "$MRT" ]; then
     echo "FAIL: MRT dump $MRT is empty or missing"
     exit 1
 fi
+# The resolved dump path, for the step after this one in the nightly
+# job: the criterion replay bench re-reads the same file so the
+# library-level numbers measure the real table instead of the
+# synthetic fallback.
+printf '%s\n' "$MRT" >"$OUT_ROOT/real_dump_path"
 
 source_pid=
 target_pid=
@@ -82,7 +92,7 @@ echo "== starting lr-daemon with $MRT (prefix cap $CAP) =="
     --api-socket "$SOURCE_API" >"$OUT/source.log" 2>&1 &
 source_pid=$!
 
-ready_by=$((SECONDS + 30))
+ready_by=$((SECONDS + READY))
 while ! "$LRCTL" --socket "$SOURCE_API" status >/dev/null 2>&1; do
     if ! kill -0 "$source_pid" 2>/dev/null || [ "$SECONDS" -ge "$ready_by" ]; then
         echo "FAIL: source daemon did not start"
