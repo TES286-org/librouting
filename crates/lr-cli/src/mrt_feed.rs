@@ -22,11 +22,13 @@
 //! The dump is streamed: `MrtReader` decodes one record at a time from
 //! fixed-size reads, so a multi-hundred-megabyte dump never has to be
 //! held in memory as a `Vec<MrtRecord>`. `cap` bounds the number of
-//! prefixes kept (the read stops once it is reached), and
-//! `max_paths` bounds the ranked set stored per prefix (`0` keeps
-//! every candidate). The daemon feed keeps the best path only — it
-//! advertises over a non-Add-Path session — while the bench keeps the
-//! full ranked set to exercise multi-path storage.
+//! prefixes kept per address family (the read stops once every family
+//! present in the dump has reached it — a capped dual-stack feed
+//! still carries both stacks), and `max_paths` bounds the ranked set
+//! stored per prefix (`0` keeps every candidate). The daemon feed
+//! keeps the best path only — it advertises over a non-Add-Path
+//! session — while the bench keeps the full ranked set to exercise
+//! multi-path storage.
 
 use lr_bgp::best_path::{BestPath, BestPathConfig};
 use lr_core::addr::Prefix;
@@ -41,14 +43,19 @@ use lr_rib::LocRib;
 pub(crate) struct Feed {
     /// One `(key, ranked set)` per prefix, in key order.
     pub sets: Vec<(RouteKey, Vec<Route>)>,
-    /// `(prefix, entry)` pairs read before the cap stopped the parse.
+    /// `(prefix, entry)` pairs read into the kept sets — a family past
+    /// its cap contributes nothing, so this is the entry count the
+    /// feed actually installed from, not the dump's whole size.
     pub dump_paths: usize,
 }
 
 /// Parse `path`, group its RIB entries by prefix, rank each prefix's
 /// candidate set with the BGP decision process, and keep the first
-/// `cap` prefixes (`0` = no cap). Each kept set is truncated to
-/// `max_paths` after ranking (`0` = keep every candidate).
+/// `cap` prefixes **per address family** (`0` = no cap; a family that
+/// carries fewer than `cap` prefixes keeps all of them, so a capped
+/// dual-stack feed still carries both stacks). Each kept set is
+/// truncated to `max_paths` after ranking (`0` = keep every
+/// candidate).
 ///
 /// The load streams prefix by prefix: TABLE_DUMP_V2 writes one record
 /// per prefix in prefix order, so a prefix's candidates finish
@@ -63,10 +70,15 @@ pub(crate) fn load(path: &str, cap: usize, max_paths: usize) -> Result<Feed, Str
     let mut sets: Vec<(RouteKey, Vec<Route>)> = Vec::new();
     let mut pending: Option<(RouteKey, Vec<Route>)> = None;
     let mut dump_paths = 0usize;
+    let mut kept_v4: usize = 0;
+    let mut kept_v6: usize = 0;
     let cfg = BestPathConfig::default();
     stream_records(path, |record| {
         match record {
-            MrtRecord::PeerIndexTable(_) => have_peer_table = true,
+            MrtRecord::PeerIndexTable(_) => {
+                have_peer_table = true;
+                true
+            }
             MrtRecord::Rib(table) => {
                 let family = if table.prefix.is_ipv4() {
                     NlriFamily::IPV4_UNICAST
@@ -74,34 +86,45 @@ pub(crate) fn load(path: &str, cap: usize, max_paths: usize) -> Result<Feed, Str
                     NlriFamily::IPV6_UNICAST
                 };
                 let key = RouteKey::new(table.prefix, family);
-                // TABLE_DUMP_V2 writes one record per prefix in
-                // prefix order, so once `cap` distinct prefixes are
-                // held, every later record is beyond the cap — the
-                // in-flight prefix still takes its remaining records
-                // (the old `contains_key` arm, in streaming form).
-                // The in-flight prefix counts as held: a held
-                // prefix is one that will be kept, finalized or not.
-                if cap != 0
-                    && sets.len() + usize::from(pending.is_some()) >= cap
-                    && pending.as_ref().is_none_or(|(k, _)| *k != key)
-                {
-                    return false;
-                }
+                // The cap counts per family. TABLE_DUMP_V2 writes one
+                // record per prefix, and a public dump writes its IPv4
+                // block before its IPv6 block — a whole-dump prefix
+                // cap would therefore slice the IPv6 stack off
+                // entirely, leaving every capped feed single-stack.
+                // A family at its cap stops keeping prefixes but the
+                // scan continues: the other family's records are
+                // still ahead, and only the pair being at cap is
+                // proof nothing more can be kept.
                 if pending.as_ref().is_none_or(|(k, _)| *k != key) {
                     if let Some((done, candidates)) = pending.take() {
                         finalize(&mut sets, done, candidates, max_paths, &cfg);
                     }
-                    pending = Some((key, Vec::new()));
+                    let kept_for_family = if family == NlriFamily::IPV4_UNICAST {
+                        &mut kept_v4
+                    } else {
+                        &mut kept_v6
+                    };
+                    if cap == 0 || *kept_for_family < cap {
+                        *kept_for_family += 1;
+                        pending = Some((key.clone(), Vec::new()));
+                    }
                 }
-                let candidates = &mut pending.as_mut().expect("armed above").1;
-                for entry in &table.entries {
-                    dump_paths += 1;
-                    candidates.push(build_route(table.prefix, family, entry));
+                let in_flight = pending.as_mut().filter(|(k, _)| *k == key);
+                if let Some((_, candidates)) = in_flight {
+                    for entry in &table.entries {
+                        dump_paths += 1;
+                        candidates.push(build_route(table.prefix, family, entry));
+                    }
                 }
+                // Both families at cap: every later record of this
+                // dump belongs to a family that is full, so the scan
+                // can stop. A dump carrying one family only never
+                // reaches this stop and pays the full scan instead —
+                // the parse is a fraction of the install cost.
+                cap == 0 || kept_v4 < cap || kept_v6 < cap
             }
-            _ => {}
+            _ => true,
         }
-        true
     })?;
     if let Some((done, candidates)) = pending.take() {
         finalize(&mut sets, done, candidates, max_paths, &cfg);
@@ -335,17 +358,104 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("lr_mrt_feed_cap_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("feed.mrt");
-        let mut bytes = dump_bytes();
-        // The cap stops the scan after discovering the second prefix.
-        bytes.extend_from_slice(&[0; 4]);
-        std::fs::write(&path, bytes).unwrap();
+        std::fs::write(&path, dump_bytes()).unwrap();
         let feed = load(path.to_str().unwrap(), 1, 0).expect("load capped prefix");
-        assert_eq!(feed.dump_paths, 3, "the read stops at the capped prefix");
+        assert_eq!(
+            feed.dump_paths, 3,
+            "the capped-out prefix's entries are not read"
+        );
         assert_eq!(feed.sets.len(), 1);
         assert_eq!(
             feed.sets[0].1.len(),
             3,
             "the kept prefix keeps its candidates"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A dual-stack dump under a cap keeps both stacks: public dumps
+    /// write the whole IPv4 block ahead of the first IPv6 record, so
+    /// a whole-dump prefix cap would keep only IPv4.
+    #[test]
+    fn cap_keeps_each_family() {
+        let dir =
+            std::env::temp_dir().join(format!("lr_mrt_feed_cap_family_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("feed.mrt");
+        let mut dump = MrtRibDump::new(0x0a00_0001, "dual");
+        dump.add_peer(PeerEntry {
+            bgp_id: 0x0a00_0002,
+            ip: IpAddr::V4([10, 0, 0, 2]),
+            asn: Asn(64512),
+        });
+        let entry = |i: u16| RibEntry {
+            peer_index: i,
+            originated_time: 1_700_000_000,
+            path_id: 0,
+            attributes: origin(),
+        };
+        let mut v4 = 0;
+        let mut v6 = 0;
+        let prefixes = [
+            Prefix::new_v4([100, 64, 0, 0], 10),
+            Prefix::new_v4([100, 128, 0, 0], 10),
+            Prefix::new_v4([198, 51, 100, 0], 24),
+            Prefix::new_v6(
+                [0x20, 0x01, 0x0d, 0xb8, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                64,
+            ),
+            Prefix::new_v6(
+                [0x20, 0x01, 0x0d, 0xb8, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                64,
+            ),
+        ];
+        for (sequence, prefix) in prefixes.into_iter().enumerate() {
+            if prefix.is_ipv4() {
+                v4 += 1;
+            } else {
+                v6 += 1;
+            }
+            dump.add_table(RibTable {
+                sequence: sequence as u32,
+                prefix,
+                add_path: false,
+                entries: vec![entry(0)],
+            });
+        }
+        std::fs::write(&path, dump.encode(1_700_000_000).unwrap()).unwrap();
+
+        let feed = load(path.to_str().unwrap(), 1, 0).expect("load family-capped dump");
+        let families: Vec<bool> = feed
+            .sets
+            .iter()
+            .map(|(key, _)| key.prefix.is_ipv4())
+            .collect();
+        assert_eq!(families, vec![true, false], "one prefix per family");
+        assert_eq!(
+            feed.dump_paths, 2,
+            "only the kept prefixes' entries are read"
+        );
+        assert_eq!(v4, 3);
+        assert_eq!(v6, 2);
+
+        // A cap past a family's own size keeps that family whole: the
+        // five-prefix dump under a two-per-family cap keeps both v4
+        // prefixes and both v6 ones.
+        let feed = load(path.to_str().unwrap(), 2, 0).expect("load family-capped dump");
+        assert_eq!(feed.sets.len(), 4);
+        assert_eq!(
+            feed.sets
+                .iter()
+                .filter(|(key, _)| key.prefix.is_ipv4())
+                .count(),
+            2
+        );
+        assert_eq!(
+            feed.sets
+                .iter()
+                .filter(|(key, _)| !key.prefix.is_ipv4())
+                .count(),
+            2
         );
         std::fs::remove_dir_all(&dir).ok();
     }

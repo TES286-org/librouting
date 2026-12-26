@@ -128,3 +128,31 @@ if LR_BENCH_OUT="$smoke/noop" LR_BENCH_DEADLINE=20 LR_BENCH_NO_FRR=1 BIRDC="$smo
 fi
 grep -Fq 'bird soft reload: routes did not settle after a live refresh; source requests 0' "$smoke/noop.log"
 echo "PASS: the benchmark detected a reload acknowledgment without a BGP request"
+
+# The multi-collector scenario with fixture-size feeds: the same
+# mechanics the nightly multi-feed job runs at full scale — three
+# sources in three ASes, one target importing every feed, the settle
+# detection and the per-session bounds.
+LR_MULTI_FEED_MRTS="$smoke/fixture.mrt $smoke/fixture.mrt $smoke/fixture.mrt" \
+LR_MULTI_FEED_CAP=0 LR_MULTI_FEED_DEADLINE=60 LR_MULTI_FEED_READY=30 \
+LR_MULTI_FEED_PORT=18310 LR_MULTI_FEED_OUT="$smoke/multi" \
+    bash tests/bench/multi_feed.sh >"$smoke/multi.log" 2>&1 || {
+    echo "FAIL: the multi-collector scenario failed on fixture feeds"
+    cat "$smoke/multi.log"
+    exit 1
+}
+python3 - "$smoke/multi" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+run, = Path(sys.argv[1]).glob("run.*/report.json")
+report = json.loads(run.read_text())
+assert report["feeds"] == 3, report
+assert report["failures"] == [], report
+assert sorted(report["source_prefix_counts"].values()) == [2, 2, 2], report
+assert report["target_adj_rib_in_total"] == 6, report
+assert report["target_loc_rib_bgp_paths"] == 6, report
+assert sorted(report["target_adj_rib_in_per_session"].values()) == [2, 2, 2], report
+print("PASS: three fixture feeds landed whole in the one target")
+PY

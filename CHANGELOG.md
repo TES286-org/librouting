@@ -66,6 +66,25 @@ source test widens to the whole loopback range so a daemon bound to
 a loopback alias dialling a blackholed non-loopback destination is
 still caught.
 
+### Changed — the nightly real-data bench replays the full table and
+several collectors at once
+
+The nightly comparison job replayed a thousand-prefix slice of one
+RIPE RIS dump; the storage-side Criterion bench, pointed at no dump,
+measured its own synthetic fixture of a thousand empty-attribute
+prefixes — numbers that had nothing to do with the daemon pipeline
+it sat beside. The nightly now runs the replay uncapped (the RRC26
+dump carries the full dual-stack table a collector's peers see),
+points the Criterion bench at the same resolved dump (its numbers
+stay labelled as the library-level storage hot path: no reactor, no
+locks, no API socket), and a second job feeds three collectors'
+dumps — Stockholm, New York and Singapore, one source daemon per
+dump each in its own ASN — into a single target daemon that runs
+best-path selection across the multi-peer table a transit router
+holds. A whole-dump prefix cap also stopped slicing the second
+stack off capped feeds: the cap now counts per address family, so a
+capped dual-stack feed keeps both stacks.
+
 ### Changed — the egress UPDATE packs attribute-sharing NLRI
 
 The egress path encoded one UPDATE per route: a table dump to a peer

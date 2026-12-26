@@ -438,10 +438,18 @@ jobs:
 
   # Verify path parity and live soft reload with a local fixture before
   # replaying a public RIPE RIS dump.
+  #
+  # The replay is uncapped: the whole public table (the RRC26 dump
+  # carries the dual-stack DFZ — every prefix the collector's peers
+  # see) flows through the lr / BIRD / FRR targets, so the nightly
+  # numbers are the full-table ones an operator cares about, not a
+  # thousand-prefix slice. The full table also means minutes, not
+  # seconds: the job's budget and every settle deadline scale up with
+  # it.
   bench-real-data:
-    name: Bench real-data (RIPE RIS MRT replay)
+    name: Bench real-data (RIPE RIS MRT replay, full table)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -461,8 +469,16 @@ jobs:
       - name: Verify path parity and live soft reload with a local MRT fixture
         run: bash tests/bench/smoke.sh
       - name: Run public MRT replay and measure live soft reload
+        id: real-data
         env:
-          LR_BENCH_CAP: "1000"
+          # 0 = no cap: the source feeds and every target replays the
+          # whole dump. The full table takes minutes to load (the
+          # source's ready window) and minutes per target to settle,
+          # and a soft re-dump takes as long again — the deadlines
+          # below carry all of it with headroom.
+          LR_BENCH_CAP: "0"
+          LR_BENCH_DEADLINE: "900"
+          LR_BENCH_READY: "600"
         run: bash tests/bench/real_data.sh
       - name: Upload bench report
         if: always()
@@ -473,12 +489,22 @@ jobs:
             /tmp/lr_bench/
             !/tmp/lr_bench/**/*.gz
             !/tmp/lr_bench/**/bview.mrt
+            !/tmp/lr_bench/**/collector_*.mrt
+            !/tmp/lr_bench/**/lr_target.mrt
+            !/tmp/lr_bench/**/bird_target.mrt
           if-no-files-found: ignore
           retention-days: 30
-      - name: Run the synthetic Criterion replay benchmark
-        if: ${{ !cancelled() && steps.build-bench.outcome == 'success' }}
+      - name: Run the Criterion replay benchmark on the real dump
+        # The bench measures the library-level storage hot path (parse
+        # + LocRib install — no reactor, no locks, no API socket); the
+        # daemon-pipeline numbers come from the replay legs above.
+        # Pointing it at the dump the replay just resolved keeps the
+        # two on the same table, where the synthetic fallback (1 000
+        # empty-attribute prefixes) measured nothing comparable.
+        if: ${{ !cancelled() && steps.build-bench.outcome == 'success' && steps.real-data.outcome == 'success' }}
         run: |
-          cargo bench -p lr-mrt --bench mrt_replay -- \
+          dump=$(cat /tmp/lr_bench/real_dump_path)
+          LR_BENCH_MRT="$dump" cargo bench -p lr-mrt --bench mrt_replay -- \
             --sample-size 10 \
             --warm-up-time 1 \
             --measurement-time 3 \
@@ -489,6 +515,44 @@ jobs:
         with:
           name: bench-real-data-criterion
           path: target/criterion/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # The multi-collector leg of the real-data benchmark (issue #101):
+  # three RIPE RIS collectors on three continents, one source daemon
+  # per collector dump each speaking from its own ASN, all feeding one
+  # target daemon. The target holds the multi-peer dual-stack table a
+  # transit router sees — the same prefixes from several vantage
+  # points with distinct paths — where the comparison leg above
+  # measures one peer's view. No BIRD/FRR here: the reference parity
+  # is the comparison job's job; this one measures lr's own data
+  # plane at multi-peer scale.
+  bench-real-data-multi-feed:
+    name: Bench real-data multi-collector (three feeds, one target)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo registry + target
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "bench-real-data-multi-feed"
+      - name: Build benchmark binaries
+        run: cargo build --release -p lr-cli --bin lr --bin lr-daemon --bin lrctl
+      - name: Replay three collectors into one multi-peer target
+        run: bash tests/bench/multi_feed.sh
+      - name: Upload multi-feed report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bench-real-data-multi-feed-report
+          path: |
+            /tmp/lr_multi_feed/**/*.json
+            /tmp/lr_multi_feed/**/*.log
+            /tmp/lr_multi_feed/**/target.conf
+            !/tmp/lr_multi_feed/**/*.gz
+            !/tmp/lr_multi_feed/**/*.mrt
           if-no-files-found: ignore
           retention-days: 30
 
