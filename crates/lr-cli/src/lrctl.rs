@@ -1295,7 +1295,7 @@ mod transport {
 }
 
 // ---------------------------------------------------------------------------
-// Windows named-pipe client — the counterpart of `api_imp_windows.rs`'s
+// Windows named-pipe client — the counterpart of `api_windows.rs`'s
 // server. `lr-daemon` already listens on `\\.\pipe\<name>`; without this
 // transport `lrctl` could not talk to it (issue #43: the runtime API was
 // inconsistent across the CLI binaries — the daemon listened, the client
@@ -1407,7 +1407,7 @@ mod transport {
     ///   name-gone windows (a `CreateNamedPipeW` failing for seconds
     ///   under kernel nonpaged-pool exhaustion) is server-side — the
     ///   accept loop retries the creation while the daemon runs (see
-    ///   `api_imp_windows.rs::create_listening_instance`); this
+    ///   `api_windows.rs::create_listening_instance`); this
     ///   client window only absorbs the short handoff stalls.
     ///
     /// Windows docs recommend `WaitNamedPipe`, but a bounded sleep is
@@ -1453,7 +1453,7 @@ mod transport {
     /// One end of an established named-pipe client connection. `Read`
     /// and `Write` delegate to `ReadFile`/`WriteFile` on the
     /// underlying handle. The handle is closed when the stream is
-    /// dropped. Mirrors `api_imp_windows.rs::NamedPipeStream` on the
+    /// dropped. Mirrors `api_windows.rs::NamedPipeStream` on the
     /// server side.
     struct NamedPipeClientStream {
         handle: isize,

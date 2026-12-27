@@ -303,7 +303,7 @@ the named pipe is created with a DACL that grants connect rights —
 generic read/write, the access a client's `CreateFileW` asks for, and
 nothing more — to the daemon's own account, `SYSTEM` and the local
 Administrators group
-(`PipeSecurity` in `crates/lr-cli/src/api_imp_windows.rs`) — not the
+(`PipeSecurity` in `crates/lr-cli/src/api_windows.rs`) — not the
 Windows default pipe ACL, which grants read access to Everyone and the
 anonymous logon. Either way there
 is no authentication beyond that and no per-command authorization:

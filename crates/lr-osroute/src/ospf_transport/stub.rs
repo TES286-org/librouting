@@ -83,7 +83,7 @@ impl OspfV2Transport {
     }
 }
 
-/// Non-Linux placeholder for the OSPFv3 transport (see `imp_linux.rs`).
+/// Non-Linux placeholder for the OSPFv3 transport (see `linux.rs`).
 pub struct OspfV6Transport {
     _private: (),
 }

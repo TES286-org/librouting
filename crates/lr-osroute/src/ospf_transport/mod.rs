@@ -212,17 +212,16 @@ pub fn prefix_mask(prefix_len: u8) -> u32 {
 /// the adapter's `IfIndex`; elsewhere the kernel has a single index and
 /// this is [`ifindex_of`].
 #[cfg(all(feature = "std", target_os = "windows"))]
-pub use imp::ipv6_ifindex_of;
+pub use windows::ipv6_ifindex_of;
 #[cfg(all(feature = "std", not(target_os = "windows")))]
 pub fn ipv6_ifindex_of(interface: &str) -> Option<u32> {
     ifindex_of(interface)
 }
 
 #[cfg(all(feature = "std", target_os = "linux"))]
-#[path = "imp_linux.rs"]
-mod imp;
+mod linux;
 #[cfg(all(feature = "std", target_os = "linux"))]
-pub use imp::{
+pub use linux::{
     ifindex_of, interface_v4_addrs, interface_v6_addrs, list_interfaces, OspfV2Transport,
     OspfV6Transport,
 };
@@ -241,8 +240,7 @@ pub use imp::{
         target_os = "dragonfly",
     )
 ))]
-#[path = "imp_bsd.rs"]
-mod imp;
+mod bsd;
 #[cfg(all(
     feature = "std",
     any(
@@ -254,7 +252,7 @@ mod imp;
         target_os = "dragonfly",
     )
 ))]
-pub use imp::{
+pub use bsd::{
     ifindex_of, interface_v4_addrs, interface_v6_addrs, list_interfaces, OspfV2Transport,
     OspfV6Transport,
 };
@@ -262,10 +260,9 @@ pub use imp::{
 // Windows: `list_interfaces` and friends are real (via
 // GetAdaptersAddresses); the raw OSPF socket types stay stubs.
 #[cfg(all(feature = "std", target_os = "windows"))]
-#[path = "imp_windows.rs"]
-mod imp;
+mod windows;
 #[cfg(all(feature = "std", target_os = "windows"))]
-pub use imp::{
+pub use windows::{
     ifindex_of, interface_v4_addrs, interface_v6_addrs, list_interfaces, OspfV2Transport,
     OspfV6Transport,
 };
@@ -401,7 +398,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn live_raw_socket_multicast_loopback() {
-        use super::imp::OspfV2Transport;
+        use super::linux::OspfV2Transport;
         // Loopback must exist and be up for the send path.
         let sock = match OspfV2Transport::bind("lo", true) {
             Ok(s) => s,

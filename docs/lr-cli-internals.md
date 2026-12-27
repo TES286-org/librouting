@@ -68,7 +68,7 @@ can run any of them without a parser framework.
 | `yang.rs` | `yang render` XML instance data |
 | `metrics.rs` | Prometheus `/metrics` HTTP endpoint |
 | `api.rs` | Runtime API command dispatcher |
-| `api_imp_windows.rs` | Windows named-pipe transport for the same API |
+| `api_windows.rs` | Windows named-pipe transport for the same API |
 | `pipe_name.rs` | Named-pipe path normalization shared by both Windows ends |
 | `lrctl_json.rs` | Minimal JSON serializer for `lrctl --json` |
 | `signal.rs` | Cross-platform `SIGHUP` / `SIGINT` / `SIGTERM` handling |
