@@ -449,7 +449,10 @@ jobs:
   bench-real-data:
     name: Bench real-data (RIPE RIS MRT replay, full table)
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # The full-table legs under one deadline of 1800 s per phase: a
+    # passing run sits near forty minutes, a failing one names its
+    # failing leg inside the artifacts before the timeout cuts in.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -475,9 +478,15 @@ jobs:
           # whole dump. The full table takes minutes to load (the
           # source's ready window) and minutes per target to settle,
           # and a soft re-dump takes as long again — the deadlines
-          # below carry all of it with headroom.
+          # below carry all of it with headroom. The FRR leg is the
+          # slow one: its refresh re-delivery walks the Loc-RIB's
+          # packed attribute sets (~1 UPDATE per prefix on a real
+          # table, an order more messages than the initial dump's
+          # peer-grouped MRT entries), and bgpd's single input thread
+          # digests them at a rate that puts a full-table refresh in
+          # the fifteen-minute class on a shared runner.
           LR_BENCH_CAP: "0"
-          LR_BENCH_DEADLINE: "900"
+          LR_BENCH_DEADLINE: "1800"
           LR_BENCH_READY: "600"
         run: bash tests/bench/real_data.sh
       - name: Upload bench report

@@ -815,6 +815,19 @@ pub struct DefaultRouter {
     /// decision process. When the source route disappears, the copy is
     /// dropped via `unredistribute_route`.
     redistributed_bgp: BTreeMap<RouteKey, Route>,
+    /// Loc-RIB keys an OSPF-target pipe (`redistribute <src> -> ospf`)
+    /// currently feeds, with the attribution of the source route that
+    /// last ran through the pipe: `(source protocol, origin peer)`.
+    /// The attribution drives the withdrawal side of the pipe: when
+    /// the source route disappears (`unredistribute_route` when the
+    /// key holds no candidate at all, `unredistribute_route_sourced_by`
+    /// when one contribution vanished while others may remain), the
+    /// type-5/0x4005 externals the pipe originated are MaxAge-flushed
+    /// through [`Self::ospf_unredistribute`] instead of flooding
+    /// forever, and `remove_redistribution_pipe` drops the entries a
+    /// removed pipe fed. Without this map the receive side had no
+    /// record to trigger on — the LSA outlived its source route.
+    redistributed_ospf: BTreeMap<RouteKey, (Protocol, u64)>,
     /// Protocol-direct Loc-RIB contributions (OSPF/Babel runtimes, rc.3):
     /// routes installed through `apply_runtime_delta` without passing
     /// through the Adj-RIB-In pipeline. Keyed like
@@ -1036,6 +1049,7 @@ impl Default for DefaultRouter {
             administrative_close: BTreeSet::new(),
             pipes: Vec::new(),
             redistributed_bgp: BTreeMap::new(),
+            redistributed_ospf: BTreeMap::new(),
             direct_rib: BTreeMap::new(),
             bmp_sink: None,
             aggregates: BTreeMap::new(),
@@ -7821,18 +7835,47 @@ impl DefaultRouter {
     /// removed, the re-originated copies it produced are flushed and the
     /// affected prefixes re-selected, so the Loc-RIB falls back to the
     /// remaining candidates (a copy produced by another still-configured
-    /// BGP-target pipe is re-created on the next source change).
+    /// BGP-target pipe is re-created on the next source change). When a
+    /// pipe targeting OSPF is removed, the type-5/0x4005 externals it
+    /// originated are MaxAge-flushed — the LSAs are not Loc-RIB
+    /// candidates, so no re-select is owed — while a still-configured
+    /// pipe from another source protocol to OSPF re-feeds the same
+    /// key on the next source change.
     pub fn remove_redistribution_pipe(&mut self, source: Protocol, target: Protocol) -> usize {
         let before = self.pipes.len();
         self.pipes
             .retain(|p| !(p.source == source && p.target == target));
         let removed = before - self.pipes.len();
-        if removed > 0 && target == Protocol::Bgp {
-            let keys: Vec<RouteKey> = self.redistributed_bgp.keys().cloned().collect();
-            for key in keys {
-                self.unredistribute_route(&key);
-                self.reselect(&key);
+        if removed == 0 {
+            return removed;
+        }
+        match target {
+            Protocol::Bgp => {
+                let keys: Vec<RouteKey> = self.redistributed_bgp.keys().cloned().collect();
+                for key in keys {
+                    // The BGP copy alone — an OSPF-target pipe (still
+                    // configured, possibly from another source) can hold
+                    // an attribution for the same key and must keep it.
+                    self.redistributed_bgp.remove(&key);
+                    self.pending_events.push(RouterEvent::Log(format!(
+                        "redistribute: withdraw {} from BGP",
+                        key.prefix
+                    )));
+                    self.reselect(&key);
+                }
             }
+            Protocol::Ospfv2 | Protocol::Ospfv3 => {
+                let keys: Vec<RouteKey> = self
+                    .redistributed_ospf
+                    .iter()
+                    .filter(|(_, &(proto, _))| proto == source)
+                    .map(|(key, _)| key.clone())
+                    .collect();
+                for key in keys {
+                    self.unredistribute_ospf_route(&key);
+                }
+            }
+            _ => {}
         }
         removed
     }
@@ -7989,7 +8032,13 @@ impl DefaultRouter {
                                 route_tag: pipe.tag,
                                 p_bit: true,
                             };
-                            self.ospf_redistribute(dest);
+                            if self.ospf_redistribute(dest) {
+                                // The attribution the withdrawal side
+                                // triggers on: the type-5 must not
+                                // outlive the route that fed the pipe.
+                                self.redistributed_ospf
+                                    .insert(route.key.clone(), (route.protocol, route.origin.peer));
+                            }
                             self.pending_events.push(RouterEvent::Log(format!(
                                 "redistribute: {} -> OSPF (metric={})",
                                 route.key.prefix, metric
@@ -8004,7 +8053,10 @@ impl DefaultRouter {
                                 // 0 means "no tag" — the T bit stays clear.
                                 route_tag: (pipe.tag != 0).then_some(pipe.tag),
                             };
-                            self.ospf_redistribute_v3(dest);
+                            if self.ospf_redistribute_v3(dest) {
+                                self.redistributed_ospf
+                                    .insert(route.key.clone(), (route.protocol, route.origin.peer));
+                            }
                             self.pending_events.push(RouterEvent::Log(format!(
                                 "redistribute: {} -> OSPFv3 (metric={})",
                                 route.key.prefix, metric
@@ -8020,17 +8072,40 @@ impl DefaultRouter {
         }
     }
 
-    /// Withdraw a redistributed BGP route. Called when the source route
-    /// disappears from the Loc-RIB (or a locally originated route is
-    /// unoriginated, or the producing pipe is removed). The copy is
-    /// dropped from the redistributed pool; the caller re-runs the
-    /// decision process so the Loc-RIB converges to the remaining
-    /// candidates (RFC 4271 §9.1.2).
+    /// Withdraw the redistributed copies a key's disappearance takes with
+    /// it. Called when the source route disappears from the Loc-RIB —
+    /// an empty ranking (`apply_selection`), so no candidate remains to
+    /// re-feed any pipe. The BGP copy is dropped from the redistributed
+    /// pool and the OSPF externals the key's pipe originated are
+    /// MaxAge-flushed; the caller re-runs the decision process so the
+    /// Loc-RIB converges to the remaining candidates (RFC 4271
+    /// §9.1.2).
     fn unredistribute_route(&mut self, key: &RouteKey) {
         if self.redistributed_bgp.remove(key).is_some() {
             self.pending_events.push(RouterEvent::Log(format!(
                 "redistribute: withdraw {} from BGP",
                 key.prefix
+            )));
+        }
+        self.unredistribute_ospf_route(key);
+    }
+
+    /// MaxAge-flush the OSPF externals a key's pipe originated, when
+    /// the key carries an OSPF-redistribution record. Split out of
+    /// [`Self::unredistribute_route`] so the sourced-by variant can
+    /// match its attribution before dropping the record.
+    fn unredistribute_ospf_route(&mut self, key: &RouteKey) {
+        if self.redistributed_ospf.remove(key).is_some() {
+            let prefix = key.prefix;
+            let flushed = self.ospf_unredistribute(prefix);
+            self.pending_events.push(RouterEvent::Log(format!(
+                "redistribute: withdraw {} from OSPF{}",
+                prefix,
+                if flushed {
+                    ""
+                } else {
+                    " (no attached area held it)"
+                }
             )));
         }
     }
@@ -8044,13 +8119,31 @@ impl DefaultRouter {
     /// source through `redistribute_route`. An unconditional drop
     /// here would silently withdraw the surviving copy's advertisement
     /// until its source flapped.
+    ///
+    /// The OSPF-side record follows the same attribution discipline:
+    /// the type-5 the pipe originated for the key is flushed only when
+    /// the vanished contribution is the one that fed the pipe; the
+    /// reselect that follows re-feeds a surviving candidate through
+    /// `redistribute_route` and re-originates the LSA with its
+    /// metric.
     fn unredistribute_route_sourced_by(&mut self, key: &RouteKey, source_peer: u64) {
         let sourced = self
             .redistributed_bgp
             .get(key)
             .is_some_and(|copy| copy.origin.peer == source_peer);
         if sourced {
-            self.unredistribute_route(key);
+            self.redistributed_bgp.remove(key);
+            self.pending_events.push(RouterEvent::Log(format!(
+                "redistribute: withdraw {} from BGP",
+                key.prefix
+            )));
+        }
+        let ospf_sourced = self
+            .redistributed_ospf
+            .get(key)
+            .is_some_and(|&(_, peer)| peer == source_peer);
+        if ospf_sourced {
+            self.unredistribute_ospf_route(key);
         }
     }
 

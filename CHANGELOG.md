@@ -17,6 +17,82 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the Windows runtime-API pipe is scoped to its owner
+
+The Windows named pipe of the runtime API was created with a null
+security descriptor, which selects the Windows *default* pipe ACL —
+and that ACL grants read access to Everyone and the anonymous logon,
+while the pipe is duplex (the read grant reaches the write side) and
+the API's command set includes `shutdown`, `reload` and `mrt <path>`
+(a file write as the daemon's account): every local principal could
+drive the management surface. The Unix side's gate is the 0600 socket
+mode plus the `SO_PEERCRED` owner check. The pipe is now created with
+a DACL that grants full pipe access to the daemon's own account,
+`SYSTEM` and the local Administrators group, and nothing else — built
+once per daemon from the running account's token (`OpenProcessToken`
+→ `TokenUser` → SDDL), reused by every instance the accept loop
+creates, and a build failure is a startup error rather than a silent
+fall-back to the permissive default ACL. The kernel refuses a foreign
+account's `CreateFileW` before any command is read, so no
+per-connection credential check is owed.
+
+### Fixed — OSPF-target redistribution withdraws with its source
+
+A pipe targeting OSPF (`redistribute <src> -> ospf`) originated its
+type-5/0x4005 AS-external LSAs but never withdrew them: the source
+route's disappearance cleared the BGP-side bookkeeping only, so the
+LSA flooded for the life of the OSPF process with the externals map
+pinning the prefix forever — `ospf_unredistribute` existed but no
+receive-side path called it. The router now keeps the source
+attribution of every OSPF-target pipe feed (`(source protocol, origin
+peer)`, the same discipline the BGP copies follow) and MaxAge-flushes
+the externals when the source contribution disappears (a peer path
+withdrawal, an unoriginated network, a removed static, an empty
+ranking), when the pipe itself is removed, and never when a different
+source still feeds the same key. FRR's `ospf_external_info_delete`
+follows the same trigger.
+
+### Fixed — the netlink reads size their buffer to the datagram
+
+The rtnetlink backend's reads (the FIB dump the kernel mirror
+bootstraps from, and the single-reply ACK path beside it) sized every
+`recv` into a fixed 8 KiB buffer and never asked the kernel whether
+the datagram was longer — a datagram socket discards whatever the
+buffer cannot hold. A dump chunk larger than the buffer arrived with
+its tail silently cut: the parser then walked into a partial
+`nlmsghdr` and either returned a short FIB or waited for a message
+tail that never comes (the dump timeout). Both reads now size
+themselves the way `iproute2`'s `__rtnl_recv` and `libnl`'s
+`nl_recv` do — `MSG_PEEK | MSG_TRUNC` reports the datagram's real
+length without consuming it, the read that follows takes the whole
+datagram — and a datagram that claims more than a 1 MiB ceiling
+fails as a protocol error rather than an allocation. `recv` also
+restarts on `EINTR` now (the old path turned an interrupted read
+into a typed error).
+
+### Fixed — the real-data bench settles only on the feed's count
+
+The full-table comparison leg could hand its soft-reload measurement a
+half-imported FRR target: the sampler's five-second stability window
+read a mid-import stall as settled (bgpd throttles input while its
+route-install work queue drains into zebra, and its accepted-route
+counter can sit at a partial value of the table for minutes with the
+import still in flight), and the refresh measurement then started from
+a counting baseline that could never hold again. The leg now computes
+the route count the feed advertises (the dump's IPv4 prefixes under
+the per-family cap — the same count the feed loader keeps) and the
+sampler settles only on that number; a partial count holds the window
+open until the deadline names the gap. The FRR leg's refresh
+re-delivery — an order more UPDATE messages than the initial dump's
+MRT-grouped entries, near one UPDATE per prefix on a real table —
+gets a deadline that carries it. Two sibling repairs ride along: the
+reverse leg's expected-count parse used ripgrep, which the nightly
+runner image does not carry, and the loopback-alias peer test now
+probes the 127/8 alias bind it depends on instead of assuming every
+Unix kernel accepts one (Linux does; macOS and the BSDs bind only
+addresses assigned to the loopback interface — the macOS nightly
+native job failed the test with `EADDRNOTAVAIL` the day it landed).
+
 ### Changed — the per-session table dumps walk one family shard, not
 the whole RIB
 

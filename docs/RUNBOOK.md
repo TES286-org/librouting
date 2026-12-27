@@ -299,7 +299,11 @@ summary line — convenient for scripted polling.
 
 On Unix the socket file is created mode 0600 (`chmod_0600` in
 `crates/lr-cli/src/api.rs`), so only its owner can connect. On Windows
-the named pipe carries a security descriptor instead. Either way there
+the named pipe is created with a DACL that grants full pipe access to
+the daemon's own account, `SYSTEM` and the local Administrators group
+(`PipeSecurity` in `crates/lr-cli/src/api_imp_windows.rs`) — not the
+Windows default pipe ACL, which grants read access to Everyone and the
+anonymous logon. Either way there
 is no authentication beyond that and no per-command authorization:
 anyone who can open the channel can read the Loc-RIB, write an MRT dump
 anywhere the daemon user can write, trigger a reload and stop the

@@ -17,8 +17,22 @@
 //! | Static    | BGP    | `originate_family` |
 //!
 //! OSPF → OSPF and Babel → OSPF pipes are also supported via
-//! `ospf_redistribute`. The router tracks which pipes contributed each
-//! redistributed route so withdrawals propagate correctly.
+//! `ospf_redistribute`.
+//!
+//! # Withdrawal propagation
+//!
+//! Both target planes track what their pipes produced so the
+//! redistribution follows its source route out: the BGP copies live in
+//! the router's `redistributed_bgp` map and drop when the source
+//! contribution disappears, and the OSPF externals carry their source
+//! attribution (`redistributed_ospf`) — when the source route leaves
+//! the Loc-RIB (an empty ranking) or the feeding contribution
+//! vanishes (a peer path withdrawal, an unoriginated network, a
+//! removed static), the type-5/0x4005 LSAs the pipe originated are
+//! MaxAge-flushed through `ospf_unredistribute`, and a pipe's removal
+//! flushes the externals that pipe fed. A still-configured pipe from
+//! another source protocol to the same target re-feeds the key when
+//! its own contribution re-ranks the key.
 //!
 //! # Metric policy
 //!
