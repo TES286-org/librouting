@@ -17,6 +17,17 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Added — the `--mrai-ms` startup flag
+
+The RFC 4271 §9.2.1.1 Minimum Route Advertisement Interval is now
+settable on the command line (`--mrai-ms MS`, the CLI form of the DSL
+`[bgp] mrai_ms` key), applying the same value grammar `parse_mrai_ms`
+enforces on the other frontends: `0` disables the pacing, and the
+600-second ceiling rejects unit-confused values. The flag fills the
+last gap in the pacing's configuration surface — the reload path
+already hot-updates the interval, and the DSL carried the key; the
+startup command line was the only frontend without it.
+
 ### Fixed — the Windows runtime API pipe carries a restrictive DACL
 
 Every listening instance of the named pipe the Windows runtime API

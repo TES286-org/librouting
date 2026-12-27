@@ -142,6 +142,7 @@ logged as `daemon: peer <name>: unknown mp_family '<x>' (skipped)`.
 | Flag | Config equivalent | Default | Notes |
 | --- | --- | --- | --- |
 | `--hold-time SEC` | `[bgp] hold_time` | 90 | 0 disables keepalives |
+| `--mrai-ms MS` | `[bgp] mrai_ms` | 30 s eBGP / 5 s iBGP | RFC 4271 §9.2.1.1; 0 disables pacing; 0..=600000 |
 | `--graceful-restart SEC` | `[bgp] graceful_restart_time` | 0 | Off unless set |
 | `--llgr SEC` | `[bgp] llgr_stale_time` | 0 | RFC 9494; needs GR |
 | `--llgr-max-stale SEC` | `[bgp] llgr_max_stale_time` | 0 | Cap on the peer's value |
