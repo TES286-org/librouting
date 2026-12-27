@@ -69,6 +69,29 @@ fi
 # synthetic fallback.
 printf '%s\n' "$MRT" >"$OUT_ROOT/real_dump_path"
 
+# The route count every target must reach. The comparison leg's
+# targets negotiate IPv4-unicast only, so the expected count is the
+# dump's IPv4 prefixes under the cap — the same count the
+# `--mrt-feed-cap` loader keeps (both cap per address family).
+# The sampler settles only on this number: FRR's bgpd throttles
+# input while its route-install work queue drains into zebra, and
+# its accepted-route counter can sit at a partial value for minutes
+# with the import still in flight — a time-window-only settle read
+# that pause as done and handed the refresh measurement a
+# half-imported target. The converter's count line names the
+# families' sizes (POSIX grep: CI images do not guarantee `rg`).
+expected_v4=0
+if "$BIN" mrt to-bird "$MRT" --cap "$CAP" >/dev/null 2>"$OUT/count.err"; then
+    expected_v4=$(grep -oE 'wrote [0-9]+ ipv4 and [0-9]+ ipv6' "$OUT/count.err" |
+        awk '{ print $2 + 0 }')
+fi
+if [ "$expected_v4" -le 0 ]; then
+    echo "FAIL: could not count the dump's IPv4 prefixes"
+    cat "$OUT/count.err"
+    exit 1
+fi
+echo "== the feed advertises $expected_v4 IPv4 route(s) =="
+
 source_pid=
 target_pid=
 stop_process() {
@@ -126,7 +149,8 @@ sample_target() {
     local kind=$1 endpoint=$2 series="$OUT/${1}_target.jsonl"
     echo "== sampling $kind =="
     if ! python3 tests/bench/sample_metrics.py "$kind" "$target_pid" "$series" "$endpoint" \
-            --deadline "$DEADLINE" >"$OUT/${kind}_sampler.log" 2>&1; then
+            --deadline "$DEADLINE" --expected "$expected_v4" \
+            >"$OUT/${kind}_sampler.log" 2>&1; then
         echo "FAIL: $kind did not produce a settled BGP route count and RSS"
         cat "$OUT/${kind}_sampler.log"
         tail -n 30 "$OUT/${kind}_target.log" "$OUT/source.log"

@@ -61,8 +61,9 @@ def resident_kb(pid: int) -> int | None:
 
 
 class Settlement:
-    def __init__(self, seconds: float):
+    def __init__(self, seconds: float, expected: int = 0):
         self.seconds = seconds
+        self.expected = expected
         self.routes = None
         self.since = 0.0
 
@@ -71,13 +72,24 @@ class Settlement:
         if observed != self.routes:
             self.routes = observed
             self.since = elapsed
-        return observed is not None and elapsed - self.since >= self.seconds
+        if observed is None or elapsed - self.since < self.seconds:
+            return False
+        if self.expected:
+            # A mid-import stall must not read as settled: FRR's
+            # bgpd throttles input while the route-install work queue
+            # drains into zebra, and the accepted-route counter can
+            # sit at a partial value for minutes with the import
+            # still in flight. Only the expected route count settles.
+            return observed == self.expected
+        return True
 
 
-def sample(kind: str, pid: int, endpoint: str, series: Path, deadline: float) -> bool:
+def sample(
+    kind: str, pid: int, endpoint: str, series: Path, deadline: float, expected: int = 0
+) -> bool:
     start = time.monotonic()
     end = start + deadline
-    settlement = Settlement(seconds=SETTLE_SECONDS)
+    settlement = Settlement(seconds=SETTLE_SECONDS, expected=expected)
     last_error = "no stable nonzero learned-route count"
     with series.open("w", encoding="utf-8") as samples:
         while (poll_start := time.monotonic()) < end:
@@ -101,7 +113,11 @@ def sample(kind: str, pid: int, endpoint: str, series: Path, deadline: float) ->
             delay = min(poll_start + 1, end) - time.monotonic()
             if delay > 0:
                 time.sleep(delay)
-    print(f"{kind}: deadline expired: {last_error}", file=sys.stderr)
+    print(
+        f"{kind}: deadline expired: {last_error}"
+        + (f" (expected {expected} routes, last seen {settlement.routes})" if expected else ""),
+        file=sys.stderr,
+    )
     return False
 
 
@@ -112,10 +128,17 @@ def main() -> int:
     parser.add_argument("series", type=Path)
     parser.add_argument("endpoint")
     parser.add_argument("--deadline", type=int, required=True)
+    parser.add_argument(
+        "--expected", type=int, default=0,
+        help="the route count the feed advertises; settle only on it",
+    )
     args = parser.parse_args()
     if args.deadline <= 0:
         parser.error("--deadline must be positive")
-    return 0 if sample(args.kind, args.pid, args.endpoint, args.series, args.deadline) else 1
+    if args.expected < 0:
+        parser.error("--expected must not be negative")
+    ok = sample(args.kind, args.pid, args.endpoint, args.series, args.deadline, args.expected)
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":
