@@ -17,6 +17,17 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the pipe DACL grants connect rights, not instance creation
+
+The runtime API's named-pipe DACL grants generic read/write — the
+exact access a client's `CreateFileW(GENERIC_READ | GENERIC_WRITE)`
+asks for — and nothing more. The full pipe access the first cut of
+the descriptor carried also includes `FILE_CREATE_PIPE_INSTANCE`,
+which would let a compromised client process running as one of the
+three granted principals (the daemon's own account, `SYSTEM`, the
+local Administrators group) mint further listening instances of the
+daemon's pipe and answer other clients' connections as the server.
+
 ### Fixed — the remaining rtnetlink reads size their buffer too
 
 The sized receive the rtnetlink backend reads through now covers the

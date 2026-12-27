@@ -321,9 +321,10 @@ fn create_pipe_instance(name_wide: &[u16], security: &PipeSecurity) -> isize {
 }
 
 /// The security attributes every listening instance of the runtime
-/// API's named pipe is created with: a DACL that grants full pipe
-/// access to the daemon's own account, `SYSTEM` and the local
-/// Administrators group — and, deliberately, to nobody else.
+/// API's named pipe is created with: a DACL that grants connect
+/// rights (generic read/write) to the daemon's own account, `SYSTEM`
+/// and the local Administrators group — and, deliberately, to nobody
+/// else.
 ///
 /// A pipe created with a null `lpSecurityAttributes` carries the
 /// Windows *default* pipe ACL, which grants read access to Everyone
@@ -366,14 +367,22 @@ impl Drop for PipeSecurity {
 impl PipeSecurity {
     /// Build the DACL-scoped attributes from the running account's
     /// SID: `D:P` (the descriptor carries a DACL, protected), then
-    /// `GA` (full pipe access) grants for `SY` (the operating
-    /// system), `BA` (the local Administrators group) and the account
-    /// the daemon runs under. `OICI` makes the grants object-inherit
-    /// only where the kernel applies inheritance (container objects
-    /// like pipes resolve it to the object grant itself).
+    /// connect-rights grants for `SY` (the operating system), `BA`
+    /// (the local Administrators group) and the account the daemon
+    /// runs under. The mask is `GRGW` — generic read and write, the
+    /// exact access a client's `CreateFileW(GENERIC_READ |
+    /// GENERIC_WRITE)` asks for — and deliberately nothing more: a
+    /// `GA` (full pipe access) grant also carries
+    /// `FILE_CREATE_PIPE_INSTANCE`, which would let a compromised
+    /// client process running as one of the three principals mint
+    /// further listening instances of the daemon's pipe and answer
+    /// other clients' connections as the server. `OICI` makes the
+    /// grants object-inherit only where the kernel applies
+    /// inheritance (container objects like pipes resolve it to the
+    /// object grant itself).
     fn build() -> Result<Self, String> {
         let user = user_sid_sddl()?;
-        let sddl = format!("D:P(A;OICI;GA;;;SY)(A;OICI;GA;;;BA)(A;OICI;GA;;;{user})");
+        let sddl = format!("D:P(A;OICI;GRGW;;;SY)(A;OICI;GRGW;;;BA)(A;OICI;GRGW;;;{user})");
         let mut wide: Vec<u16> = sddl.encode_utf16().collect();
         wide.push(0);
         let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
