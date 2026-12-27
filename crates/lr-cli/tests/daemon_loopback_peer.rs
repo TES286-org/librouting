@@ -119,8 +119,10 @@ fn loopback_alias_peer_session_establishes() {
     let probe = match std::net::TcpListener::bind(format!("{LISTENER_ADDR}:0")) {
         Ok(listener) => listener,
         Err(e) if e.kind() == std::io::ErrorKind::AddrNotAvailable => {
-            eprintln!("skipped (kernel): no loopback alias assigned ({e}); \
-                       this platform binds only loopback addresses it holds");
+            eprintln!(
+                "skipped (kernel): no loopback alias assigned ({e}); \
+                       this platform binds only loopback addresses it holds"
+            );
             return;
         }
         Err(e) => panic!("probing the loopback-alias bind failed: {e}"),

@@ -17,6 +17,47 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the netlink reads size their buffer to the datagram
+
+The rtnetlink backend's reads (the FIB dump the kernel mirror
+bootstraps from, and the single-reply ACK path beside it) sized every
+`recv` into a fixed 8 KiB buffer and never asked the kernel whether
+the datagram was longer — a datagram socket discards whatever the
+buffer cannot hold. A dump chunk larger than the buffer arrived with
+its tail silently cut: the parser then walked into a partial
+`nlmsghdr` and either returned a short FIB or waited for a message
+tail that never comes (the dump timeout). Both reads now size
+themselves the way `iproute2`'s `__rtnl_recv` and `libnl`'s
+`nl_recv` do — `MSG_PEEK | MSG_TRUNC` reports the datagram's real
+length without consuming it, the read that follows takes the whole
+datagram — and a datagram that claims more than a 1 MiB ceiling
+fails as a protocol error rather than an allocation. `recv` also
+restarts on `EINTR` now (the old path turned an interrupted read
+into a typed error).
+
+### Fixed — the real-data bench settles only on the feed's count
+
+The full-table comparison leg could hand its soft-reload measurement a
+half-imported FRR target: the sampler's five-second stability window
+read a mid-import stall as settled (bgpd throttles input while its
+route-install work queue drains into zebra, and its accepted-route
+counter can sit at a partial value of the table for minutes with the
+import still in flight), and the refresh measurement then started from
+a counting baseline that could never hold again. The leg now computes
+the route count the feed advertises (the dump's IPv4 prefixes under
+the per-family cap — the same count the feed loader keeps) and the
+sampler settles only on that number; a partial count holds the window
+open until the deadline names the gap. The FRR leg's refresh
+re-delivery — an order more UPDATE messages than the initial dump's
+MRT-grouped entries, near one UPDATE per prefix on a real table —
+gets a deadline that carries it. Two sibling repairs ride along: the
+reverse leg's expected-count parse used ripgrep, which the nightly
+runner image does not carry, and the loopback-alias peer test now
+probes the 127/8 alias bind it depends on instead of assuming every
+Unix kernel accepts one (Linux does; macOS and the BSDs bind only
+addresses assigned to the loopback interface — the macOS nightly
+native job failed the test with `EADDRNOTAVAIL` the day it landed).
+
 ### Changed — the per-session table dumps walk one family shard, not
 the whole RIB
 

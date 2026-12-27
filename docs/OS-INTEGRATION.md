@@ -77,6 +77,14 @@ same budget while it loops to `NLMSG_DONE`. A kernel that lost the
 request (or never had a reply to send) fails the caller with a typed
 error instead of parking its thread on a blocking `recv` — the
 guideline 5 bound the BSD backend has kept since it first shipped.
+Every read sizes its buffer to the datagram first — `MSG_PEEK |
+MSG_TRUNC` reports the datagram's real length without consuming it,
+the way `iproute2`'s `__rtnl_recv` and `libnl`'s `nl_recv` size — so
+a dump chunk larger than the 8 KiB floor buffer arrives whole instead
+of with its tail silently discarded (a truncated read would hand the
+parser a partial `nlmsghdr` and a short table); a datagram that claims
+more than a 1 MiB ceiling fails as a protocol error rather than an
+allocation.
 
 Adds carry `NLM_F_CREATE | NLM_F_REPLACE`, so a missing route is created
 and an existing best route for the prefix is replaced atomically. When
