@@ -5345,3 +5345,169 @@ fn connect_retry_expiry_in_active_rearms_and_moves_to_connect() {
         "the arm must re-arm CONNECT_RETRY so the next retry can fire"
     );
 }
+
+/// RFC 4271 §8.2.3 (Active): a transport failure "restarts the
+/// ConnectRetryTimer (with the initial value)" on its way to Idle.
+/// The catch-all below used to drop the timer restart, so a death in
+/// Active looked exactly like a ManualStop to the embedder — nothing
+/// was left armed and nothing distinguished a retryable dial failure
+/// from a deliberate shutdown.
+#[test]
+fn transport_failure_in_active_restarts_connect_retry_on_the_way_to_idle() {
+    let (mut a, _b) = make_peer_pair();
+    a.step(BgpEvent::ManualStart);
+    a.step(BgpEvent::TransportOpen);
+    let _ = a.drain_outgoing();
+    a.step(BgpEvent::TransportClose);
+    assert_eq!(a.state(), BgpState::Active);
+    let actions = a.step(BgpEvent::TransportFatal);
+    assert_eq!(a.state(), BgpState::Idle, "§8.2.3 moves to Idle");
+    assert!(
+        actions.iter().any(|action| matches!(
+            action,
+            BgpAction::SetTimer(id, _) if *id == timer_ids::CONNECT_RETRY
+        )),
+        "the arm must restart CONNECT_RETRY (§8.2.3's action list)"
+    );
+    assert!(
+        actions
+            .iter()
+            .any(|action| matches!(action, BgpAction::Close)),
+        "the transport closes on the way to Idle"
+    );
+}
+
+/// RFC 4271 §8.2.2 (Connect) and §8.2.5 (OpenConfirm): a transport
+/// failure sets the ConnectRetryTimer to zero on the way to Idle — no
+/// timer restart. This pins the catch-all's behaviour as deliberate:
+/// only Active restarts the timer, so an embedder watching the
+/// actions can tell a retryable death in Active from the terminal
+/// deaths in Connect and OpenConfirm.
+#[test]
+fn transport_failure_in_connect_and_openconfirm_leave_no_timer_armed() {
+    let (mut a, _b) = make_peer_pair();
+    a.step(BgpEvent::ManualStart);
+    assert_eq!(a.state(), BgpState::Connect);
+    let actions = a.step(BgpEvent::TransportFatal);
+    assert_eq!(a.state(), BgpState::Idle, "§8.2.2 moves to Idle");
+    assert!(
+        !actions.iter().any(|action| matches!(
+            action,
+            BgpAction::SetTimer(id, _) if *id == timer_ids::CONNECT_RETRY
+        )),
+        "§8.2.2 sets the ConnectRetryTimer to zero — no restart"
+    );
+
+    let (mut c, mut d) = make_peer_pair();
+    c.step(BgpEvent::ManualStart);
+    c.step(BgpEvent::TransportOpen);
+    d.step(BgpEvent::ManualStart);
+    d.step(BgpEvent::TransportOpen);
+    let c_open = c.drain_outgoing();
+    let d_open = d.drain_outgoing();
+    let _ = d.feed_bytes(&c_open).unwrap();
+    let _ = c.feed_bytes(&d_open).unwrap();
+    assert_eq!(c.state(), BgpState::OpenConfirm);
+    let _ = c.drain_outgoing(); // the OpenConfirm KEEPALIVEs
+    let actions = c.step(BgpEvent::TransportClose);
+    assert_eq!(c.state(), BgpState::Idle, "§8.2.5 moves to Idle");
+    assert!(
+        !actions.iter().any(|action| matches!(
+            action,
+            BgpAction::SetTimer(id, _) if *id == timer_ids::CONNECT_RETRY
+        )),
+        "§8.2.5 sets the ConnectRetryTimer to zero — no restart"
+    );
+}
+
+/// RFC 4271 §8.2.1 (Idle): the IdleHoldTimer expiry (Event 13) is
+/// one of the three damping events the Idle state defines; it
+/// re-starts the session with the same action set as a start event.
+/// Both references re-dial from Idle on a timer (FRR's `t_start`,
+/// BIRD's startup-delay `bgp_active`), and the event is part of the
+/// public API — the FFI exports `lr_bgp_peer_step_timer_idle_hold`
+/// — so a timer-driven embedder gets a working restart path. The
+/// FSM itself never arms IDLE_HOLD; the embedder that wants the
+/// automation arms it on its own backoff.
+#[test]
+fn idle_hold_expiry_in_idle_restarts_the_session() {
+    let (mut a, _b) = make_peer_pair();
+    let actions = a.step(BgpEvent::TimerIdleHold);
+    assert_eq!(a.state(), BgpState::Connect, "the IdleHold restart dials");
+    assert!(
+        actions.iter().any(|action| matches!(
+            action,
+            BgpAction::SetTimer(id, _) if *id == timer_ids::CONNECT_RETRY
+        )),
+        "the restart arms CONNECT_RETRY like a start event does"
+    );
+}
+
+/// RFC 4271 §8.2.1: events 9-12 in Idle change nothing — a stale
+/// ConnectRetryTimer left over from a prior session incarnation
+/// firing in Idle is silently ignored, and the restarted timer the
+/// Active arm leaves behind is inert until the embedder feeds it a
+/// restart event.
+#[test]
+fn connect_retry_expiry_in_idle_is_ignored() {
+    let (mut a, _b) = make_peer_pair();
+    a.step(BgpEvent::ManualStart);
+    a.step(BgpEvent::TransportOpen);
+    let _ = a.drain_outgoing();
+    a.step(BgpEvent::TransportClose);
+    a.step(BgpEvent::TransportFatal);
+    assert_eq!(a.state(), BgpState::Idle);
+    let actions = a.step(BgpEvent::TimerConnectRetry);
+    assert_eq!(a.state(), BgpState::Idle, "§8.2.1 ignores event 9 in Idle");
+    assert!(
+        !actions
+            .iter()
+            .any(|action| matches!(action, BgpAction::SetTimer(..))),
+        "the ignored event arms nothing"
+    );
+}
+
+/// The full FSM-driven retry chain after a dial failure: the
+/// embedder's dial fails in Connect (Event 18), the session falls to
+/// Idle, the embedder arms IDLE_HOLD on its own backoff ladder, the
+/// expiry re-starts the dial and the second attempt establishes.
+/// This is the loop the old catch-all-only handling broke: one dial
+/// failure stranded the session in Idle with nothing left armed.
+#[test]
+fn fsm_driven_session_redials_after_a_dial_failure() {
+    let (mut a, mut b) = make_peer_pair();
+    b.step(BgpEvent::ManualStart);
+
+    // First attempt: the dial fails under the OPEN wait.
+    a.step(BgpEvent::ManualStart);
+    let _ = a.drain_outgoing();
+    a.step(BgpEvent::TransportOpen);
+    let _ = a.drain_outgoing();
+    a.step(BgpEvent::TransportClose);
+    assert_eq!(a.state(), BgpState::Active);
+    // The re-dial the Active state scheduled also fails (the peer's
+    // listener is gone): the death moves through §8.2.3 to Idle with
+    // the timer restarted — the embedder's cue to arm IDLE_HOLD.
+    a.step(BgpEvent::TransportFatal);
+    assert_eq!(a.state(), BgpState::Idle);
+
+    // Second attempt: the IdleHold expiry restarts the session and
+    // the dial succeeds — b accepts the connection, and the OPEN
+    // exchange completes from the restart.
+    a.step(BgpEvent::TimerIdleHold);
+    assert_eq!(a.state(), BgpState::Connect);
+    a.step(BgpEvent::TransportOpen);
+    let a_open = a.drain_outgoing();
+    assert!(!a_open.is_empty(), "the restarted session sends its OPEN");
+
+    b.step(BgpEvent::ManualStart);
+    b.step(BgpEvent::TransportOpen);
+    let b_open = b.drain_outgoing();
+    let _ = b.feed_bytes(&a_open).unwrap();
+    let _ = a.feed_bytes(&b_open).unwrap();
+    let a_ka = a.drain_outgoing();
+    let b_ka = b.drain_outgoing();
+    let _ = b.feed_bytes(&a_ka).unwrap();
+    let _ = a.feed_bytes(&b_ka).unwrap();
+    assert!(a.is_established(), "the re-dialed session establishes");
+}

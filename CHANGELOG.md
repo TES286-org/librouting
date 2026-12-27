@@ -28,6 +28,30 @@ last gap in the pacing's configuration surface — the reload path
 already hot-updates the interval, and the DSL carried the key; the
 startup command line was the only frontend without it.
 
+### Fixed — the transport-failure arms leave a working retry chain
+
+A transport failure in Active now follows RFC 4271 §8.2.3's action
+list: the ConnectRetryTimer restarts before the session releases to
+Idle, so the death is a retryable one in the embedder's bookkeeping
+rather than indistinguishable from a ManualStop. Connect and
+OpenConfirm keep §8.2.2 / §8.2.5's zero-the-timer posture, and
+Established keeps §8.2.6's.
+
+The IdleHoldTimer expiry (`BgpEvent::TimerIdleHold`) in Idle now
+re-starts the session — RFC 4271 §8.2.1's Event 13 is one of the
+three damping events the state defines, and both references re-dial
+from Idle on a timer (FRR's `t_start`, BIRD's startup-delay
+`bgp_active`). The event is part of the public API — the FFI exports
+`lr_bgp_peer_step_timer_idle_hold` and the tutorial lists the timer
+among those the FSM expects — but it used to fall into the silent
+fallthrough and do nothing. The FSM never arms IDLE_HOLD itself: an
+embedder that wants the automated restart arms it with its own
+backoff when a session lands in Idle, and one that manages restarts
+itself (the daemon's connector thread) never sees the arm fire.
+Together the two arms close the gap where a session driven purely
+through the FSM API lost its retry chain for good on the first dial
+failure.
+
 ### Fixed — the pipe DACL grants connect rights, not instance creation
 
 The runtime API's named-pipe DACL grants generic read/write — the
