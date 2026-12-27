@@ -1619,6 +1619,31 @@ impl BgpPeer {
                 ));
                 BgpState::Connect
             }
+            // RFC 4271 §8.2.1 (Idle): the IdleHoldTimer expiry (Event
+            // 13, one of the three damping events the state defines)
+            // re-starts the session — same action set as a start event.
+            // The RFC leaves the damping method to the implementation
+            // ("the method of preventing persistent peer oscillation is
+            // outside the scope of this document"), and both
+            // references re-dial from Idle on a timer: FRR arms its
+            // `t_start` in the Idle entry (bgp_timer_set) and BIRD
+            // re-runs `bgp_active` off the proto event with the
+            // startup-delay backoff. The FSM never arms IDLE_HOLD
+            // itself — an embedder that wants the automated restart
+            // arms it with its own backoff when a session lands in
+            // Idle; one that manages restarts itself (the daemon's
+            // connector thread does) never sees the arm fire. The
+            // event used to fall into the `(s, _)` fallthrough and do
+            // nothing, while the FFI exports
+            // `lr_bgp_peer_step_timer_idle_hold` and the tutorial lists
+            // `TimerIdleHold` among the events the FSM expects.
+            (BgpState::Idle, BgpEvent::TimerIdleHold) => {
+                my_actions.push(BgpAction::SetTimer(
+                    timer_ids::CONNECT_RETRY,
+                    TimerSpec::once(CONNECT_RETRY_MS),
+                ));
+                BgpState::Connect
+            }
             (BgpState::Connect, BgpEvent::TransportOpen)
             | (BgpState::Active, BgpEvent::TransportOpen) => {
                 if !self.enqueue_open() {
@@ -1990,7 +2015,8 @@ impl BgpPeer {
             // attribute (§8.2.4's Connect Event-18 arm goes to Active
             // only when the DelayOpenTimer runs; without DelayOpen it
             // — and every other state's connection-lost event — goes
-            // to Idle per the catch-all below).
+            // to Idle, Active through its dedicated §8.2.3 arm below
+            // and the rest through the catch-all).
             (BgpState::OpenSent, BgpEvent::TransportFatal | BgpEvent::TransportClose) => {
                 self.established = false;
                 my_actions.push(BgpAction::Close);
@@ -1999,6 +2025,28 @@ impl BgpPeer {
                     TimerSpec::once(CONNECT_RETRY_MS),
                 ));
                 BgpState::Active
+            }
+            // RFC 4271 §8.2.3 (Active): the transport failing while
+            // the session listens (Event 18, TcpConnectionFails)
+            // "restarts the ConnectRetryTimer (with the initial
+            // value)" before releasing the session to Idle — the
+            // action list is explicit. The restarted timer firing in
+            // Idle changes nothing (§8.2.1 ignores events 9-12
+            // there), so the arm is bookkeeping for the embedder:
+            // it marks the death as a retryable dial failure rather
+            // than a session the operator stopped. The other states'
+            // connection-lost events stay in the catch-all below —
+            // §8.2.2 (Connect) and §8.2.5 (OpenConfirm) set the
+            // ConnectRetryTimer to zero on their way to Idle, and
+            // §8.2.6 (Established) does the same.
+            (BgpState::Active, BgpEvent::TransportFatal | BgpEvent::TransportClose) => {
+                self.established = false;
+                my_actions.push(BgpAction::Close);
+                my_actions.push(BgpAction::SetTimer(
+                    timer_ids::CONNECT_RETRY,
+                    TimerSpec::once(CONNECT_RETRY_MS),
+                ));
+                BgpState::Idle
             }
             (_, BgpEvent::ManualStop)
             | (_, BgpEvent::TransportFatal)
