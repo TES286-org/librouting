@@ -5111,6 +5111,16 @@ fn remove_session_cleans_up_bookkeeping() {
             ..Default::default()
         },
     );
+    // The bookkeeping the teardown path keeps on purpose (a
+    // re-establishment of the same handle would still need it) but a
+    // removed session has no re-establishment: ORF in both
+    // directions, the administrative-close latch and a §6.8 collision
+    // loss must leave with the session, not stay keyed to a handle
+    // nothing will ever use again.
+    a.orf_rx.insert(a_session.0, OrfSessionState::default());
+    a.orf_tx.insert(a_session.0, Vec::new());
+    a.administrative_close.insert(a_session.0);
+    a.collision_lost.insert(a_session.0);
 
     a.remove_session(a_session).unwrap();
     assert!(a.adj_rib_in.is_empty(), "Adj-RIB-In purged");
@@ -5122,6 +5132,22 @@ fn remove_session_cleans_up_bookkeeping() {
     assert!(!a.llgr_caps.contains_key(&a_session.0));
     assert!(!a.max_prefix_state.contains_key(&a_session.0));
     assert!(!a.mrai.contains_key(&a_session.0));
+    assert!(
+        !a.orf_rx.contains_key(&a_session.0),
+        "received ORF entries die with the session"
+    );
+    assert!(
+        !a.orf_tx.contains_key(&a_session.0),
+        "the configured ORF the session would resend dies with it"
+    );
+    assert!(
+        !a.administrative_close.contains(&a_session.0),
+        "the administrative-close latch dies with the session"
+    );
+    assert!(
+        !a.collision_lost.contains(&a_session.0),
+        "the collision-loss latch dies with the session"
+    );
 }
 
 // ----- Exchange plane (feature `exchange-plane`): router-level

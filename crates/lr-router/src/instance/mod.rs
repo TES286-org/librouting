@@ -6465,6 +6465,26 @@ impl RouterInstance for DefaultRouter {
         // §6.8 bookkeeping must not outlive the session either — a stale
         // group entry would make a future session collide with a ghost.
         self.collision_meta.remove(&h.0);
+        // The ORF state of both directions: the peer's received entries
+        // die with the transport incarnation (`teardown_bgp_session`
+        // clears them on Close), and the locally configured entries the
+        // session would resend on a re-establishment die with the
+        // session itself — the entries of a removed session can never
+        // reach a wire again, and session handles are never reused, so
+        // keeping them is a leak with no aliasing upside.
+        self.orf_rx.remove(&h.0);
+        self.orf_tx.remove(&h.0);
+        // The latches `start_session` clears on a session's next
+        // incarnation have no next incarnation to clear them: a session
+        // deleted while administratively closed, or after losing a
+        // §6.8 collision, keeps its marker forever otherwise.
+        self.administrative_close.remove(&h.0);
+        self.collision_lost.remove(&h.0);
+        // Exchange-plane records the session sent leave with it (the
+        // feature is compiled out of some builds; the teardown path
+        // clears the same entry on transport close).
+        #[cfg(feature = "exchange-plane")]
+        self.exchange_plane_state.remove(&h.0);
         for origin in [
             RouteOrigin {
                 proto: 0,
