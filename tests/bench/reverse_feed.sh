@@ -100,9 +100,11 @@ if ! "$BIN" mrt to-bird "$MRT" --cap "$CAP" >"$OUT/bird-static.conf" 2>"$OUT/to-
 fi
 cat "$OUT/to-bird.err"
 # The converter's own count line names what the source will hold; the
-# target must receive exactly that many routes.
-expected=$(rg -o 'wrote ([0-9]+) ipv4 and ([0-9]+) ipv6' -r '$1 $2' "$OUT/to-bird.err" |
-    awk '{ s += $1 + $2 } END { print s + 0 }')
+# target must receive exactly that many routes. The count match uses
+# POSIX `grep -oE`, not ripgrep — CI images do not guarantee `rg` on
+# PATH (the same posture the interop labs take).
+expected=$(grep -oE 'wrote [0-9]+ ipv4 and [0-9]+ ipv6' "$OUT/to-bird.err" |
+    awk '{ s += $2 + $5 } END { print s + 0 }')
 if [ "$expected" -le 0 ]; then
     echo "FAIL: the converter wrote no routes"
     exit 1
