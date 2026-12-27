@@ -2128,6 +2128,77 @@ fn decode_update_prefixes(bytes: &[u8]) -> (Vec<Prefix>, Vec<Prefix>) {
     (announced, withdrawn)
 }
 
+/// A session that does not speak legacy IPv4 unicast
+/// (`default_ipv4_unicast = false`, IPv6-only `mp_families`) dumps
+/// only the IPv6 shard: every IPv4 route in the Loc-RIB stays out of
+/// the dump, and no UPDATE carries legacy IPv4 NLRI. The dump walk
+/// iterates one shard per spoken family, so a v6-only session never
+/// touches the IPv4 table — the egress gate would refuse each of its
+/// routes one by one, after the walk had cloned and filtered them.
+#[test]
+fn initial_dump_walks_only_the_families_the_session_speaks() {
+    fn v6_only_config(local: u32, remote: u32, id: [u8; 4]) -> SessionConfig {
+        let mut cfg = SessionConfig::bgp(Asn(local), Asn(remote), RouterId::from_v4(id))
+            .with_mrai_ms(0)
+            .with_graceful_restart(0);
+        cfg.default_ipv4_unicast = false;
+        cfg.mp_families = vec![NlriFamily::IPV6_UNICAST];
+        cfg
+    }
+    let mut a = DefaultRouter::new();
+    let mut b = DefaultRouter::new();
+    let a_session = a
+        .add_session(v6_only_config(64512, 64513, [10, 0, 0, 1]))
+        .unwrap();
+    let b_session = b
+        .add_session(v6_only_config(64513, 64512, [10, 0, 0, 2]))
+        .unwrap();
+
+    let nh6 = Some(IpAddr::V6([
+        0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+    ]));
+    let v6 = a.originate_family(
+        "2001:db8:10::/48".parse().unwrap(),
+        NlriFamily::IPV6_UNICAST,
+        nh6,
+    );
+    let v4 = a.originate(
+        Prefix::new_v4([198, 51, 100, 0], 24),
+        Some(IpAddr::V4([192, 0, 2, 1])),
+    );
+    assert_eq!(a.rib_len(), 2, "both families sit in the Loc-RIB");
+
+    establish(&mut a, a_session, &mut b, b_session);
+    let dump = a.drain_output(a_session);
+    let (announced, _) = decode_update_prefixes(&dump);
+    assert!(
+        announced.contains(&v6.prefix),
+        "the dump advertises the v6 route: {announced:?}"
+    );
+    assert!(
+        !announced.contains(&v4.prefix),
+        "a session without IPv4 unicast must not receive the v4 route: {announced:?}"
+    );
+    // The v6 advertisement rides MP_REACH_NLRI; no UPDATE may carry
+    // legacy NLRI (the only form an IPv4 route could take here).
+    let mut codec = lr_bgp::codec::BgpCodec::new();
+    let mut reader = lr_core::buf::ReadBuf::new(&dump);
+    while let Some(msg) = codec.decode(&mut reader).unwrap() {
+        if let lr_bgp::message::BgpMessage::Update(update) = msg {
+            assert!(
+                update.nlri.is_empty(),
+                "no legacy NLRI on a v6-only session: {:?}",
+                update.nlri
+            );
+        }
+    }
+
+    b.feed_input(b_session, &dump).unwrap();
+    let b_rib = b.rib_snapshot();
+    assert!(b_rib.iter().any(|r| r.key.prefix == v6.prefix));
+    assert!(!b_rib.iter().any(|r| r.key.prefix == v4.prefix));
+}
+
 /// A Loc-RIB entry that is not a BGP route (a static route here) must
 /// not re-enter advertisements on a ROUTE-REFRESH: the refresh path
 /// rebuilds its snapshot from the whole Loc-RIB, and a protocol-direct
@@ -5040,6 +5111,16 @@ fn remove_session_cleans_up_bookkeeping() {
             ..Default::default()
         },
     );
+    // The bookkeeping the teardown path keeps on purpose (a
+    // re-establishment of the same handle would still need it) but a
+    // removed session has no re-establishment: ORF in both
+    // directions, the administrative-close latch and a §6.8 collision
+    // loss must leave with the session, not stay keyed to a handle
+    // nothing will ever use again.
+    a.orf_rx.insert(a_session.0, OrfSessionState::default());
+    a.orf_tx.insert(a_session.0, Vec::new());
+    a.administrative_close.insert(a_session.0);
+    a.collision_lost.insert(a_session.0);
 
     a.remove_session(a_session).unwrap();
     assert!(a.adj_rib_in.is_empty(), "Adj-RIB-In purged");
@@ -5051,6 +5132,22 @@ fn remove_session_cleans_up_bookkeeping() {
     assert!(!a.llgr_caps.contains_key(&a_session.0));
     assert!(!a.max_prefix_state.contains_key(&a_session.0));
     assert!(!a.mrai.contains_key(&a_session.0));
+    assert!(
+        !a.orf_rx.contains_key(&a_session.0),
+        "received ORF entries die with the session"
+    );
+    assert!(
+        !a.orf_tx.contains_key(&a_session.0),
+        "the configured ORF the session would resend dies with it"
+    );
+    assert!(
+        !a.administrative_close.contains(&a_session.0),
+        "the administrative-close latch dies with the session"
+    );
+    assert!(
+        !a.collision_lost.contains(&a_session.0),
+        "the collision-loss latch dies with the session"
+    );
 }
 
 // ----- Exchange plane (feature `exchange-plane`): router-level
