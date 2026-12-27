@@ -815,6 +815,18 @@ pub struct DefaultRouter {
     /// decision process. When the source route disappears, the copy is
     /// dropped via `unredistribute_route`.
     redistributed_bgp: BTreeMap<RouteKey, Route>,
+    /// Destinations a redistribution pipe has fed into the OSPF
+    /// external plane, keyed by the Loc-RIB key of the source route.
+    /// The value carries the prefix to withdraw
+    /// ([`Self::ospf_unredistribute`] / [`Self::ospf_unredistribute_v3`])
+    /// and the protocol whose route fed the pipe — the OSPF arm's
+    /// counterpart of [`Self::redistributed_bgp`]: it names what the
+    /// withdrawal paths must undo when the source route leaves the
+    /// Loc-RIB or a best-path change replaces it with a route from a
+    /// protocol the pipe does not match. Entries created by an
+    /// embedder's direct `ospf_redistribute` call are NOT held here,
+    /// so a Loc-RIB eviction never flushes them.
+    redistributed_ospf: BTreeMap<RouteKey, (lr_core::addr::Prefix, Protocol)>,
     /// Protocol-direct Loc-RIB contributions (OSPF/Babel runtimes, rc.3):
     /// routes installed through `apply_runtime_delta` without passing
     /// through the Adj-RIB-In pipeline. Keyed like
@@ -1036,6 +1048,7 @@ impl Default for DefaultRouter {
             administrative_close: BTreeSet::new(),
             pipes: Vec::new(),
             redistributed_bgp: BTreeMap::new(),
+            redistributed_ospf: BTreeMap::new(),
             direct_rib: BTreeMap::new(),
             bmp_sink: None,
             aggregates: BTreeMap::new(),
@@ -2190,6 +2203,16 @@ impl DefaultRouter {
         self.loc_rib.install_set(&key, vec![route.clone()]);
         self.pending_events
             .push(RouterEvent::RouteInstalled(route.clone()));
+        // Push the originated route through any matching redistribution
+        // pipe and the BMP route monitor — the same post-install steps
+        // the static/connected fast paths and `apply_selection` run.
+        // Without this, a route originated while no peer path competes
+        // for the key (the daemon's `--network` on a fresh daemon)
+        // never reached a pipe or the monitor: the fast path skipped
+        // both, and neither re-ran until an unrelated event re-ranked
+        // the key.
+        self.redistribute_route(&route);
+        self.bmp_route_monitor(&route);
         self.export_selection(&key, &[route]);
         key
     }
@@ -3977,6 +4000,7 @@ impl DefaultRouter {
                 .push(RouterEvent::RouteWithdrawn(key.clone()));
             self.propagate_withdrawal(key);
             self.unredistribute_route(key);
+            self.unredistribute_ospf_route(key, None);
             self.recompute_aggregates_for(key);
             return;
         }
@@ -3994,6 +4018,14 @@ impl DefaultRouter {
         {
             self.pending_events
                 .push(RouterEvent::RouteInstalled(new_best.clone()));
+            // A pipe-fed OSPF external survives only while the feeding
+            // protocol still holds the key: a best-path change to a
+            // route from a protocol the pipe does not match must flush
+            // it (FRR's `ospf_external_info_delete` on the source
+            // change) before the new best runs through the pipes — a
+            // matching protocol keeps it and `redistribute_route`
+            // refreshes it.
+            self.unredistribute_ospf_route(key, Some(&new_best));
             self.redistribute_route(&new_best);
             self.bmp_route_monitor(&new_best);
         }
@@ -7817,11 +7849,17 @@ impl DefaultRouter {
     }
 
     /// Remove all redistribution pipes matching `(source, target)`.
-    /// Returns the number of pipes removed. When a pipe targeting BGP is
-    /// removed, the re-originated copies it produced are flushed and the
-    /// affected prefixes re-selected, so the Loc-RIB falls back to the
-    /// remaining candidates (a copy produced by another still-configured
-    /// BGP-target pipe is re-created on the next source change).
+    /// Returns the number of pipes removed. When a pipe targeting BGP
+    /// is removed, the re-originated copies it produced are flushed and
+    /// the affected prefixes re-selected, so the Loc-RIB falls back to
+    /// the remaining candidates (a copy produced by another still-configured
+    /// BGP-target pipe is re-created on the next source change). When a
+    /// pipe targeting OSPF (v2 or v3) is removed, the pipe-fed externals
+    /// whose feeding pipe is gone are MaxAge-flushed the same way — an
+    /// entry survives only while some remaining pipe with the same
+    /// target still matches its recorded source protocol, and each
+    /// flushed key is re-selected so a surviving pipe re-originates
+    /// from the still-present best.
     pub fn remove_redistribution_pipe(&mut self, source: Protocol, target: Protocol) -> usize {
         let before = self.pipes.len();
         self.pipes
@@ -7831,6 +7869,40 @@ impl DefaultRouter {
             let keys: Vec<RouteKey> = self.redistributed_bgp.keys().cloned().collect();
             for key in keys {
                 self.unredistribute_route(&key);
+                self.reselect(&key);
+            }
+        }
+        if removed > 0 && matches!(target, Protocol::Ospfv2 | Protocol::Ospfv3) {
+            // The source protocols a remaining pipe still feeds into
+            // this OSPF plane — entries fed by those survive the
+            // removal, everything else is stale. The entry's plane is
+            // its prefix family (a v4 prefix rides the v2 external
+            // plane, a v6 one the v3 plane — the same pairing
+            // `redistribute_route` applies), so removing a v2 pipe
+            // never touches entries a v3 pipe fed.
+            let still_fed: Vec<Protocol> = self
+                .pipes
+                .iter()
+                .filter(|p| p.target == target)
+                .map(|p| p.source)
+                .collect();
+            let stale: Vec<RouteKey> = self
+                .redistributed_ospf
+                .iter()
+                .filter(|(key, (_, src))| {
+                    let entry_plane = match key.prefix.addr {
+                        IpAddr::V4(_) => Protocol::Ospfv2,
+                        IpAddr::V6(_) => Protocol::Ospfv3,
+                    };
+                    entry_plane == target && !still_fed.contains(src)
+                })
+                .map(|(key, _)| key.clone())
+                .collect();
+            for key in stale {
+                self.unredistribute_ospf_route(&key, None);
+                // A remaining pipe matching the surviving best
+                // re-originates from the reselect; without one the key
+                // converges to its remaining candidates.
                 self.reselect(&key);
             }
         }
@@ -7989,11 +8061,18 @@ impl DefaultRouter {
                                 route_tag: pipe.tag,
                                 p_bit: true,
                             };
-                            self.ospf_redistribute(dest);
-                            self.pending_events.push(RouterEvent::Log(format!(
-                                "redistribute: {} -> OSPF (metric={})",
-                                route.key.prefix, metric
-                            )));
+                            if self.ospf_redistribute(dest) {
+                                // The pipe fed this key: the withdrawal
+                                // paths need the (prefix, source)
+                                // pairing to undo it — see
+                                // `unredistribute_ospf_route`.
+                                self.redistributed_ospf
+                                    .insert(route.key.clone(), (route.key.prefix, route.protocol));
+                                self.pending_events.push(RouterEvent::Log(format!(
+                                    "redistribute: {} -> OSPF (metric={})",
+                                    route.key.prefix, metric
+                                )));
+                            }
                         }
                         IpAddr::V6(_) if pipe.target == Protocol::Ospfv3 => {
                             let dest = V3ExternalDestination {
@@ -8004,11 +8083,14 @@ impl DefaultRouter {
                                 // 0 means "no tag" — the T bit stays clear.
                                 route_tag: (pipe.tag != 0).then_some(pipe.tag),
                             };
-                            self.ospf_redistribute_v3(dest);
-                            self.pending_events.push(RouterEvent::Log(format!(
-                                "redistribute: {} -> OSPFv3 (metric={})",
-                                route.key.prefix, metric
-                            )));
+                            if self.ospf_redistribute_v3(dest) {
+                                self.redistributed_ospf
+                                    .insert(route.key.clone(), (route.key.prefix, route.protocol));
+                                self.pending_events.push(RouterEvent::Log(format!(
+                                    "redistribute: {} -> OSPFv3 (metric={})",
+                                    route.key.prefix, metric
+                                )));
+                            }
                         }
                         // A v6 prefix cannot ride the v2 external plane
                         // and a v4 prefix cannot ride the v3 one.
@@ -8051,6 +8133,35 @@ impl DefaultRouter {
             .is_some_and(|copy| copy.origin.peer == source_peer);
         if sourced {
             self.unredistribute_route(key);
+        }
+    }
+
+    /// Withdraw the pipe-fed OSPF external for `key` when the route
+    /// the pipe fed is leaving the Loc-RIB (`replaced_by` is `None` —
+    /// the key has no candidates left) or is being replaced by a
+    /// route from a protocol the feeding pipe does not match. FRR's
+    /// source vanishing runs `ospf_external_info_delete` and flushes
+    /// the type-5; without this the LSA kept flooding forever, the
+    /// redistribution pipe's claim that withdrawals propagate not
+    /// holding for OSPF targets.
+    ///
+    /// An entry whose `replaced_by` route still carries the recorded
+    /// source protocol survives: the feeding protocol still holds the
+    /// key (another peer path of the same protocol won selection) and
+    /// the `redistribute_route` pass that follows refreshes it.
+    fn unredistribute_ospf_route(&mut self, key: &RouteKey, replaced_by: Option<&Route>) {
+        let Some((prefix, source)) = self.redistributed_ospf.get(key).cloned() else {
+            return;
+        };
+        if replaced_by.is_some_and(|route| route.protocol == source) {
+            return;
+        }
+        self.redistributed_ospf.remove(key);
+        if self.ospf_unredistribute(prefix) {
+            self.pending_events.push(RouterEvent::Log(format!(
+                "redistribute: withdraw {} from OSPF",
+                key.prefix
+            )));
         }
     }
 

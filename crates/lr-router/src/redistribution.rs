@@ -18,7 +18,16 @@
 //!
 //! OSPF → OSPF and Babel → OSPF pipes are also supported via
 //! `ospf_redistribute`. The router tracks which pipes contributed each
-//! redistributed route so withdrawals propagate correctly.
+//! redistributed route so withdrawals propagate correctly: the BGP
+//! target's copies live in the router's `redistributed_bgp` table and
+//! drop when their source route leaves the Loc-RIB, and the OSPF
+//! targets' pipe-fed externals live in `redistributed_ospf` and
+//! MaxAge-flush their type-5 / type-7 / 0x4005 LSAs on the same event
+//! — a best-path change to a protocol the pipe does not match, or
+//! [`RouterInstance::remove_redistribution_pipe`] taking the feeding
+//! pipe away, flushes them too. Externals an embedder originated
+//! directly through `ospf_redistribute` are not pipe-fed and are not
+//! flushed by Loc-RIB events.
 //!
 //! # Metric policy
 //!

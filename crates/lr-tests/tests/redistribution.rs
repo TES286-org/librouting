@@ -467,3 +467,286 @@ fn bgp_to_bgp_redistribution_zero_tag_collapses_to_none() {
         "pipe.tag == 0 must collapse to None on the redistributed route",
     );
 }
+
+// ===========================================================================
+// BGP → OSPF withdrawal propagation
+// ===========================================================================
+
+/// A BGP → OSPFv2 pipe originates a type-5 LSA for a learned prefix,
+/// and the source route's withdrawal MaxAge-flushes it: without the
+/// pipe-fed tracking the type-5 kept flooding forever after its source
+/// left the Loc-RIB (FRR runs `ospf_external_info_delete` on the same
+/// event).
+#[test]
+fn bgp_to_ospf_redistribution_withdraw_propagates() {
+    let mut a = DefaultRouter::new();
+    let mut b = DefaultRouter::new();
+    let ha = a
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64513), V4_A)
+                .with_local_address(IpAddr::V4([192, 0, 2, 1])),
+        )
+        .unwrap();
+    let hb = b
+        .add_session(
+            SessionConfig::bgp(Asn(64513), Asn(64512), V4_B)
+                .with_local_address(IpAddr::V4([192, 0, 2, 2])),
+        )
+        .unwrap();
+    // The OSPF session sets the router id and attaches area 0 — the
+    // plane the type-5 originates into.
+    let _hospf = a
+        .add_session(SessionConfig::ospfv2(V4_A, 0).with_ospf_mtu(1500))
+        .unwrap();
+    a.start_session(ha).unwrap();
+    b.start_session(hb).unwrap();
+    pump(&mut a, ha, &mut b, hb);
+
+    a.add_redistribution_pipe(RedistributionPipe::new(Protocol::Bgp, Protocol::Ospfv2));
+
+    let key = b.originate(
+        Prefix::new_v4([203, 0, 113, 0], 24),
+        Some(IpAddr::V4([192, 0, 2, 2])),
+    );
+    pump(&mut a, ha, &mut b, hb);
+
+    // The type-5's link-state ID is the masked network.
+    let network = u32::from_be_bytes([203, 0, 113, 0]);
+    let router_id = u32::from_be_bytes([10, 0, 0, 1]);
+    let ls_type = lr_ospf::lsa::LsaTypeV2::AsExternalLsa as u16;
+    assert!(
+        a.ospf_area_lsa(0, ls_type, network, router_id).is_some(),
+        "the pipe must originate a type-5 for the learned prefix"
+    );
+
+    // B withdraws the route; the type-5 must leave the LSDB.
+    b.unoriginate(&key);
+    pump(&mut a, ha, &mut b, hb);
+    assert!(
+        a.ospf_area_lsa(0, ls_type, network, router_id).is_none(),
+        "the type-5 must be MaxAge-flushed when its source disappears"
+    );
+
+    let events = a.poll_events();
+    assert!(
+        events.iter().any(|e| matches!(
+            e,
+            RouterEvent::Log(msg) if msg.contains("redistribute: withdraw 203.0.113.0/24 from OSPF")
+        )),
+        "the OSPF withdrawal must log, got: {events:?}"
+    );
+}
+
+/// The same pipe shape on the OSPFv3 plane: a learned v6 prefix
+/// originates a 0x4005 and its withdrawal flushes it.
+#[test]
+fn bgp_to_ospfv3_redistribution_withdraw_propagates() {
+    let mut a = DefaultRouter::new();
+    let mut b = DefaultRouter::new();
+    let ha = a
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64513), V4_A)
+                .with_local_address(IpAddr::V6([
+                    0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+                ]))
+                .with_mp_families(vec![NlriFamily::IPV4_UNICAST, NlriFamily::IPV6_UNICAST]),
+        )
+        .unwrap();
+    let hb = b
+        .add_session(
+            SessionConfig::bgp(Asn(64513), Asn(64512), V4_B)
+                .with_local_address(IpAddr::V6([
+                    0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2,
+                ]))
+                .with_mp_families(vec![NlriFamily::IPV4_UNICAST, NlriFamily::IPV6_UNICAST]),
+        )
+        .unwrap();
+    let _hospf = a
+        .add_session(SessionConfig::ospfv3(V4_A, 0).with_ospf_mtu(1500))
+        .unwrap();
+    a.start_session(ha).unwrap();
+    b.start_session(hb).unwrap();
+    pump(&mut a, ha, &mut b, hb);
+
+    a.add_redistribution_pipe(RedistributionPipe::new(Protocol::Bgp, Protocol::Ospfv3));
+
+    let p = Prefix::new_v6(
+        [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+        64,
+    );
+    let key = b.originate_family(
+        p,
+        NlriFamily::IPV6_UNICAST,
+        Some(IpAddr::V6([
+            0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2,
+        ])),
+    );
+    pump(&mut a, ha, &mut b, hb);
+
+    let router_id = u32::from_be_bytes([10, 0, 0, 1]);
+    let ls_type = lr_ospf::lsa::v3::LS_TYPE_AS_EXTERNAL;
+    // The 0x4005's LS ID is stable per prefix; find it by scanning the
+    // area's self-originated externals rather than predicting it.
+    let found = (1..=8).find_map(|ls_id| a.ospf_area_lsa(0, ls_type, ls_id, router_id));
+    assert!(found.is_some(), "the pipe must originate a 0x4005");
+
+    b.unoriginate(&key);
+    pump(&mut a, ha, &mut b, hb);
+    let still = (1..=8).any(|ls_id| a.ospf_area_lsa(0, ls_type, ls_id, router_id).is_some());
+    assert!(
+        !still,
+        "the 0x4005 must be MaxAge-flushed when its source disappears"
+    );
+}
+
+/// Removing an OSPF-target pipe flushes the externals it fed; a pipe
+/// with another source into the same plane keeps its own entries.
+#[test]
+fn ospf_pipe_removal_flushes_fed_externals() {
+    let mut a = DefaultRouter::new();
+    let mut b = DefaultRouter::new();
+    let ha = a
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64513), V4_A)
+                .with_local_address(IpAddr::V4([192, 0, 2, 1])),
+        )
+        .unwrap();
+    let hb = b
+        .add_session(
+            SessionConfig::bgp(Asn(64513), Asn(64512), V4_B)
+                .with_local_address(IpAddr::V4([192, 0, 2, 2])),
+        )
+        .unwrap();
+    let _hospf = a
+        .add_session(SessionConfig::ospfv2(V4_A, 0).with_ospf_mtu(1500))
+        .unwrap();
+    a.start_session(ha).unwrap();
+    b.start_session(hb).unwrap();
+    pump(&mut a, ha, &mut b, hb);
+
+    a.add_redistribution_pipe(RedistributionPipe::new(Protocol::Bgp, Protocol::Ospfv2));
+    // A second pipe with a different source into the same plane: its
+    // entries must survive the first pipe's removal.
+    a.add_redistribution_pipe(RedistributionPipe::new(Protocol::Static, Protocol::Ospfv2));
+
+    b.originate(
+        Prefix::new_v4([203, 0, 113, 0], 24),
+        Some(IpAddr::V4([192, 0, 2, 2])),
+    );
+    pump(&mut a, ha, &mut b, hb);
+
+    let network = u32::from_be_bytes([203, 0, 113, 0]);
+    let router_id = u32::from_be_bytes([10, 0, 0, 1]);
+    let ls_type = lr_ospf::lsa::LsaTypeV2::AsExternalLsa as u16;
+    assert!(a.ospf_area_lsa(0, ls_type, network, router_id).is_some());
+
+    // Removing the BGP → OSPFv2 pipe flushes the BGP-fed external.
+    let removed = a.remove_redistribution_pipe(Protocol::Bgp, Protocol::Ospfv2);
+    assert_eq!(removed, 1);
+    assert!(
+        a.ospf_area_lsa(0, ls_type, network, router_id).is_none(),
+        "the BGP-fed type-5 must flush with its pipe"
+    );
+}
+
+/// A route originated after a pipe was configured — with no peer path
+/// competing for the key — still reaches the pipe: the origination
+/// fast path runs the same redistribution pass the decision process
+/// runs (the daemon's `--network` on a fresh daemon).
+#[test]
+fn originate_after_pipe_reaches_the_pipe() {
+    let mut a = DefaultRouter::new();
+    // No sessions at all: the origination takes the no-competitor fast
+    // path, the shape that skipped the pipe before the fix.
+    a.add_redistribution_pipe(RedistributionPipe::new(Protocol::Bgp, Protocol::Bgp));
+    let _ = a.originate(
+        Prefix::new_v4([203, 0, 113, 0], 24),
+        Some(IpAddr::V4([192, 0, 2, 1])),
+    );
+    let events = a.poll_events();
+    assert!(
+        events.iter().any(|e| matches!(
+            e,
+            RouterEvent::Log(msg) if msg.contains("redistribute: 203.0.113.0/24 -> BGP")
+        )),
+        "the originated route must flow through the pipe, got: {events:?}"
+    );
+}
+
+/// Removing an OSPFv2 pipe flushes only the v2 plane's pipe-fed
+/// externals: a v6 entry the still-configured OSPFv3 pipe fed survives
+/// — the stale scan reads the entry's plane (a v4 prefix rides v2, a
+/// v6 one v3) and not just its source protocol.
+#[test]
+fn ospf_pipe_removal_is_per_plane() {
+    let mut a = DefaultRouter::new();
+    let mut b = DefaultRouter::new();
+    let ha = a
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64513), V4_A)
+                .with_local_address(IpAddr::V6([
+                    0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+                ]))
+                .with_mp_families(vec![NlriFamily::IPV4_UNICAST, NlriFamily::IPV6_UNICAST]),
+        )
+        .unwrap();
+    let hb = b
+        .add_session(
+            SessionConfig::bgp(Asn(64513), Asn(64512), V4_B)
+                .with_local_address(IpAddr::V6([
+                    0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2,
+                ]))
+                .with_mp_families(vec![NlriFamily::IPV4_UNICAST, NlriFamily::IPV6_UNICAST]),
+        )
+        .unwrap();
+    let _h2 = a
+        .add_session(SessionConfig::ospfv2(V4_A, 0).with_ospf_mtu(1500))
+        .unwrap();
+    let _h3 = a
+        .add_session(SessionConfig::ospfv3(V4_A, 1).with_ospf_mtu(1500))
+        .unwrap();
+    a.start_session(ha).unwrap();
+    b.start_session(hb).unwrap();
+    pump(&mut a, ha, &mut b, hb);
+
+    a.add_redistribution_pipe(RedistributionPipe::new(Protocol::Bgp, Protocol::Ospfv2));
+    a.add_redistribution_pipe(RedistributionPipe::new(Protocol::Bgp, Protocol::Ospfv3));
+
+    b.originate(
+        Prefix::new_v4([203, 0, 113, 0], 24),
+        Some(IpAddr::V4([192, 0, 2, 2])),
+    );
+    b.originate_family(
+        Prefix::new_v6(
+            [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+            64,
+        ),
+        NlriFamily::IPV6_UNICAST,
+        Some(IpAddr::V6([
+            0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2,
+        ])),
+    );
+    pump(&mut a, ha, &mut b, hb);
+
+    let network = u32::from_be_bytes([203, 0, 113, 0]);
+    let router_id = u32::from_be_bytes([10, 0, 0, 1]);
+    let ls5 = lr_ospf::lsa::LsaTypeV2::AsExternalLsa as u16;
+    let ls4005 = lr_ospf::lsa::v3::LS_TYPE_AS_EXTERNAL;
+    assert!(a.ospf_area_lsa(0, ls5, network, router_id).is_some());
+    assert!(
+        (1..=8).any(|ls_id| a.ospf_area_lsa(1, ls4005, ls_id, router_id).is_some()),
+        "the v3 pipe must originate a 0x4005"
+    );
+
+    // Removing the v2 pipe flushes the type-5 and leaves the 0x4005.
+    let removed = a.remove_redistribution_pipe(Protocol::Bgp, Protocol::Ospfv2);
+    assert_eq!(removed, 1);
+    assert!(
+        a.ospf_area_lsa(0, ls5, network, router_id).is_none(),
+        "the v2-fed type-5 must flush with its pipe"
+    );
+    assert!(
+        (1..=8).any(|ls_id| a.ospf_area_lsa(1, ls4005, ls_id, router_id).is_some()),
+        "the v3-fed 0x4005 must survive the v2 pipe's removal"
+    );
+}

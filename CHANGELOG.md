@@ -49,6 +49,25 @@ datagram, so a kernel dump datagram larger than the buffer lost
 routes without any error surfacing. The pattern is the one libnl's
 `nl_recv` runs.
 
+### Fixed — OSPF-target redistribution propagates withdrawals
+
+A redistribution pipe into OSPF (v2 or v3) now MaxAge-flushes its
+type-5 / type-7 / 0x4005 LSAs when the source route leaves the
+Loc-RIB, when a best-path change replaces it with a route from a
+protocol the pipe does not match, and when the feeding pipe itself
+is removed (`remove_redistribution_pipe` flushes the pipe-fed
+externals whose feeding pipe is gone; an entry survives only while
+a remaining pipe with the same target still matches its source
+protocol). Before, the source route's disappearance only dropped the
+BGP-target copies — the OSPF external kept flooding forever, and
+`remove_redistribution_pipe` only flushed BGP targets. Locally
+originated routes also reach a configured pipe now: the origination
+fast path (no peer path competing for the key — the daemon's
+`--network` on a fresh daemon) skipped the redistribution pass and
+the BMP route monitor that every other install surface runs.
+Externals an embedder originated directly through `ospf_redistribute`
+are not pipe-fed and are not flushed by Loc-RIB events.
+
 ### Changed — the per-session table dumps walk one family shard, not
 the whole RIB
 
