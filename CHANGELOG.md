@@ -17,6 +17,42 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Changed — the per-session table dumps walk one family shard, not
+the whole RIB
+
+The initial table dump and the ROUTE-REFRESH re-advertisement read
+the family shard the session speaks (`LocRib::iter_sets_by_family`)
+instead of walking every family's table and dropping the keys whose
+family differs. The old walk cloned the whole Loc-RIB — every
+family — into the snapshot pass once per spoken family, so a peer's
+ROUTE-REFRESH of one family paid a transient clone of the entire
+table, and the initial dump paid it once per family. Legacy IPv4
+unicast also joined a dump's family list only when the session
+activates it (`default_ipv4_unicast` or an explicit `mp_families`
+entry): a v6-only session walked the whole IPv4 table first, kept
+its routes in the snapshot, and let the egress gate refuse each of
+them one by one. Measured on a 400,000-route Loc-RIB (300,000 IPv4
++ 100,000 IPv6, release build): a v6-only session's initial dump
+peaked 315 MB above the table's steady state before and 100 MB
+after, and ran 466 ms before, 129 ms after — identical bytes on the
+wire in both shapes. A v6 ROUTE-REFRESH over the same dual-stack
+table ran about 30% faster (347 ms before, 250 ms after), again
+with identical wire output. No public signature moved: the
+per-family walks the dump now uses were already the RIB's public
+API.
+
+### Fixed — session removal leaves no bookkeeping behind
+
+`remove_session` now purges the per-session state the teardown path
+keeps on purpose for a re-establishment: the ORF entries of both
+directions, the administrative-close latch, the collision-loss
+latch, and the exchange-plane records (feature `exchange-plane`).
+A removed session has no re-establishment — its handle is never
+reused — so the entries could only accumulate. Session flaps that
+allocate a fresh handle each time (an OSPF virtual link bouncing,
+a config reload that deletes and re-adds a peer) grew the maps
+without bound over a long-running daemon's lifetime.
+
 ### Changed — the default log level carries session events, not
 per-route records
 
