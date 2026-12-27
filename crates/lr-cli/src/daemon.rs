@@ -1978,6 +1978,27 @@ fn reload_config(
             .iter()
             .map(|w| format!("reload: config warning: {}", w)),
     );
+    // The MRT feed is a startup-only install: the daemon installs the
+    // dump's routes once at boot and tracks no origin to withdraw them
+    // with, so a changed pair cannot be applied live. The fresh parse
+    // was seeded with the running pair, so this fires only when the
+    // file itself spells a different value — the receipt the reload
+    // contract owes every key it cannot apply, instead of a silent
+    // no-op the operator cannot distinguish from an applied change.
+    if fresh.mrt_feed != identity.mrt_feed || fresh.mrt_feed_cap != identity.mrt_feed_cap {
+        let running = match &identity.mrt_feed {
+            Some(path) => format!("{path} (cap {})", identity.mrt_feed_cap),
+            None => "(none)".to_string(),
+        };
+        let requested = match &fresh.mrt_feed {
+            Some(path) => format!("{path} (cap {})", fresh.mrt_feed_cap),
+            None => "(none)".to_string(),
+        };
+        lines.push(format!(
+            "reload: mrt-feed {running} -> {requested} is a startup-only install; \
+             restart required to apply"
+        ));
+    }
     // SIGHUP-driven log rotation and `[logging]` replay: the shared
     // helper re-finalises the fresh block, re-opens a named file (or
     // falls back to re-opening the live path when the block names no

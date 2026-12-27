@@ -65,6 +65,16 @@ pub(crate) fn to_dsl(cfg: &DaemonConfig) -> Result<String, String> {
     if let Some(v) = &cfg.metrics_addr {
         e.kv(0, "metrics_addr", &fmt_string(v));
     }
+    // The startup MRT feed: emitted when set, so a `.lr`-driven
+    // deployment round-trips the same feed the flags carry. The cap
+    // only rides along when it is non-zero (zero is the no-cap
+    // default on both sides of the round-trip).
+    if let Some(v) = &cfg.mrt_feed {
+        e.kv(0, "mrt_feed", &fmt_string(v));
+    }
+    if cfg.mrt_feed_cap != 0 {
+        e.kv(0, "mrt_feed_cap", &cfg.mrt_feed_cap.to_string());
+    }
     if !cfg.networks.is_empty() {
         e.kv(0, "networks", &list_value(&cfg.networks)?);
     }

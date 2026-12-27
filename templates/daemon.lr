@@ -279,6 +279,19 @@ bgp {
 # the address reports as requiring a restart.
 # metrics_addr "127.0.0.1:9119";
 
+# Startup MRT feed: a TABLE_DUMP_V2 RIB dump (e.g. a RIPE RIS
+# bview) installed into the Loc-RIB at boot; the daemon advertises
+# the routes to peers as if learned from a session. The feed loads
+# once at startup — a SIGHUP that changes the pair reports as
+# requiring a restart (the daemon cannot withdraw a feed it already
+# installed).
+# mrt_feed "rib.mrt";
+
+# Cap on the prefixes installed from the feed, counted per address
+# family (the first N IPv4 and the first N IPv6 prefixes); 0 (the
+# default) installs the whole dump. Only meaningful with mrt_feed.
+# mrt_feed_cap 200000;
+
 # ---------------------------------------------------------------------
 # Multi-peer configuration
 # ---------------------------------------------------------------------

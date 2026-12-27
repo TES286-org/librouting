@@ -2036,6 +2036,14 @@ pub(crate) struct ReloadIdentity {
     pub(crate) local_as: u32,
     pub(crate) ospf_version: String,
     pub(crate) labeled_networks: Vec<String>,
+    /// The startup MRT feed and its cap — a startup-only pair. Seeded
+    /// like the identity keys so a file that omits the pair reloads
+    /// as "unchanged"; a file that spells a different pair gets the
+    /// restart-required receipt in `reload_config` (the daemon has
+    /// no removal path for the routes an earlier feed installed, so
+    /// the change cannot be applied live).
+    pub(crate) mrt_feed: Option<String>,
+    pub(crate) mrt_feed_cap: usize,
 }
 
 impl ReloadIdentity {
@@ -2050,6 +2058,8 @@ impl ReloadIdentity {
             local_as: cfg.local_as,
             ospf_version: cfg.ospf_version.clone(),
             labeled_networks: cfg.labeled_networks.clone(),
+            mrt_feed: cfg.mrt_feed.clone(),
+            mrt_feed_cap: cfg.mrt_feed_cap,
         }
     }
 
@@ -2065,6 +2075,8 @@ impl ReloadIdentity {
         cfg.local_as = self.local_as;
         cfg.ospf_version = self.ospf_version.clone();
         cfg.labeled_networks = self.labeled_networks.clone();
+        cfg.mrt_feed = self.mrt_feed.clone();
+        cfg.mrt_feed_cap = self.mrt_feed_cap;
     }
 }
 
@@ -2313,6 +2325,21 @@ impl DaemonConfig {
         self.finalize_hold_time()?;
         self.finalize_next_hop_policy()?;
         self.finalize_speaker_identity()?;
+        self.finalize_mrt_feed()?;
+        Ok(())
+    }
+
+    /// The MRT feed pair must arrive whole: a cap without a dump to
+    /// bound does nothing. The CLI frontend refuses the orphan at
+    /// flag-parse time (`--mrt-feed-cap needs --mrt-feed`); the file
+    /// frontends cannot — the path may ride a flag parsed after the
+    /// key's own line — so the shared refusal lands here, where every
+    /// frontend (startup, reload, `config check`) converges on one
+    /// message.
+    fn finalize_mrt_feed(&mut self) -> Result<(), String> {
+        if self.mrt_feed.is_none() && self.mrt_feed_cap != 0 {
+            return Err("mrt_feed_cap needs mrt_feed (the cap bounds the dump it installs)".into());
+        }
         Ok(())
     }
 
@@ -5329,6 +5356,18 @@ pub(crate) fn apply_config_key(
         "group" => cfg.group = Some(value.to_string()),
         "api_socket" => cfg.api_socket = Some(value.to_string()),
         "metrics_addr" => cfg.metrics_addr = Some(value.to_string()),
+        // The startup MRT feed (issue #101's real-data bench path) —
+        // the same two keys the `--mrt-feed` / `--mrt-feed-cap` flags
+        // carry, so a file-driven deployment can express the feed
+        // without the CLI. Like every overlapping key, a file that
+        // spells them overrides the flags. The pair is startup-only:
+        // `reload_config` reports a restart-required receipt when a
+        // reload changes it (the daemon has no removal path for the
+        // routes an earlier feed installed).
+        "mrt_feed" => cfg.mrt_feed = Some(value.to_string()),
+        "mrt_feed_cap" => {
+            cfg.mrt_feed_cap = parse_num_line("mrt_feed_cap", value, lineno)?;
+        }
         "networks" | "bgp.networks" => cfg.networks = parse_str_array(value),
         "labeled_networks" | "bgp.labeled_networks" => {
             cfg.labeled_networks = parse_str_array(value)
@@ -8541,10 +8580,6 @@ fn parse_args_from(args: &[String]) -> Result<DaemonConfig, ExitCode> {
         // config file's engine content no longer infers anything.
         cfg.protocol_explicit = true;
     }
-    if mrt_feed_cap_flag && cfg.mrt_feed.is_none() {
-        eprintln!("--mrt-feed-cap needs --mrt-feed (the cap bounds the dump it installs)");
-        return Err(ExitCode::from(2));
-    }
     if let Some(path) = config_path {
         // Dialect resolution: `--config-dialect` forces an
         // interpretation, otherwise the content is recognised (lr
@@ -8569,6 +8604,15 @@ fn parse_args_from(args: &[String]) -> Result<DaemonConfig, ExitCode> {
         for w in &cfg.warnings {
             eprintln!("config warning: {}", w);
         }
+    }
+    // The orphan-cap refusal runs after the file load, not beside
+    // the flag arms: a config file may carry the `mrt_feed` path the
+    // cap bounds, and the eager pre-load check refused exactly that
+    // combination (`--mrt-feed-cap N --config feed.lr`). A file-only
+    // orphan cap is refused later, by `finalize_mrt_feed`.
+    if mrt_feed_cap_flag && cfg.mrt_feed.is_none() {
+        eprintln!("--mrt-feed-cap needs --mrt-feed (the cap bounds the dump it installs)");
+        return Err(ExitCode::from(2));
     }
     Ok(cfg)
 }

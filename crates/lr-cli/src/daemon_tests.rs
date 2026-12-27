@@ -4435,6 +4435,8 @@ mod reload_identity_seed_tests {
             local_as: 64512,
             ospf_version: "v2".into(),
             labeled_networks: Vec::new(),
+            mrt_feed: None,
+            mrt_feed_cap: 0,
         };
         // Without the seed the file fails the speaker-identity gate.
         let mut bare = DaemonConfig::with_defaults();
@@ -4471,5 +4473,132 @@ mod reload_identity_seed_tests {
             "the seeded reload succeeds: {lines:?}"
         );
         let _ = std::fs::remove_file(&path);
+    }
+}
+
+/// The MRT feed is a startup-only install: a reload that changes the
+/// pair must say so (the receipt names the restart) instead of
+/// silently keeping the running feed, and a reload whose file leaves
+/// the pair alone must stay quiet.
+#[cfg(test)]
+mod mrt_feed_reload_receipt_tests {
+    use super::*;
+
+    fn temp_config_path(tag: &str) -> std::path::PathBuf {
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        std::env::temp_dir().join(format!(
+            "lr-daemon-mrt-reload-{tag}-{}-{n}.lr",
+            std::process::id()
+        ))
+    }
+
+    fn write_config(path: &std::path::Path, mrt_feed: Option<&str>) {
+        let feed_line = match mrt_feed {
+            Some(path) => format!("mrt_feed \"{path}\";\n"),
+            None => String::new(),
+        };
+        let contents = format!(
+            "bgp {{\n    local_as 64512;\n    peer_as 64513;\n    router_id \"10.0.0.1\";\n}}\n\
+             {feed_line}"
+        );
+        std::fs::write(path, contents).expect("write temp config");
+    }
+
+    fn reload(path: &std::path::Path, startup: &DaemonConfig) -> Vec<String> {
+        let identity = crate::daemon_config::ReloadIdentity::from_config(startup);
+        let router = Arc::new(RwLock::new(DefaultRouter::new()));
+        let current_networks = Arc::new(Mutex::new(network_reload_state(startup)));
+        reload_config(
+            Some(path.to_str().unwrap()),
+            None,
+            &identity,
+            &router,
+            &current_networks,
+            None,
+            None,
+            None,
+            &[],
+            None,
+            PeerHealthReload::Table(None),
+            &[],
+        )
+    }
+
+    #[test]
+    fn changed_feed_reports_the_restart() {
+        let cfg_path = temp_config_path("changed");
+        write_config(&cfg_path, Some("new-table.mrt"));
+        let mut startup = DaemonConfig::with_defaults();
+        startup.mrt_feed = Some("old-table.mrt".into());
+        let lines = reload(&cfg_path, &startup);
+        assert!(
+            lines.iter().any(|l| {
+                l.contains("mrt-feed old-table.mrt (cap 0) -> new-table.mrt (cap 0)")
+                    && l.contains("restart required")
+            }),
+            "a changed feed names the restart: {lines:?}"
+        );
+        let _ = std::fs::remove_file(&cfg_path);
+    }
+
+    #[test]
+    fn unchanged_feed_stays_quiet() {
+        // The file carries the same feed the daemon started with:
+        // no receipt (nothing changed, nothing to report).
+        let cfg_path = temp_config_path("same");
+        write_config(&cfg_path, Some("table.mrt"));
+        let mut startup = DaemonConfig::with_defaults();
+        startup.mrt_feed = Some("table.mrt".into());
+        let lines = reload(&cfg_path, &startup);
+        assert!(
+            !lines.iter().any(|l| l.contains("mrt-feed")),
+            "an unchanged feed reports nothing: {lines:?}"
+        );
+        let _ = std::fs::remove_file(&cfg_path);
+    }
+
+    #[test]
+    fn omitted_keys_keep_the_running_feed_quiet() {
+        // The daemon started with a feed; the reloaded file drops
+        // the keys. The seed carries the running pair into the fresh
+        // parse, so the omission reads as "unchanged" — by design: a
+        // flag-started daemon must not report a feed change on every
+        // SIGHUP of a file that never mentioned the feed. The
+        // changed-feed test covers the spelled difference; here the
+        // omission is not a removal.
+        let cfg_path = temp_config_path("omitted");
+        write_config(&cfg_path, None);
+        let mut startup = DaemonConfig::with_defaults();
+        startup.mrt_feed = Some("table.mrt".into());
+        let lines = reload(&cfg_path, &startup);
+        assert!(
+            !lines.iter().any(|l| l.contains("mrt-feed")),
+            "omitting the keys keeps the running feed (the seed): {lines:?}"
+        );
+        let _ = std::fs::remove_file(&cfg_path);
+    }
+
+    #[test]
+    fn cap_only_change_reports_the_restart() {
+        // The path stays; the cap moves. The pair compare catches it.
+        let cfg_path = temp_config_path("cap");
+        std::fs::write(
+            &cfg_path,
+            "bgp {\n    local_as 64512;\n    peer_as 64513;\n    router_id \"10.0.0.1\";\n}\n\
+             mrt_feed \"table.mrt\";\nmrt_feed_cap 500;\n",
+        )
+        .expect("write temp config");
+        let mut startup = DaemonConfig::with_defaults();
+        startup.mrt_feed = Some("table.mrt".into());
+        let lines = reload(&cfg_path, &startup);
+        assert!(
+            lines.iter().any(|l| {
+                l.contains("mrt-feed table.mrt (cap 0) -> table.mrt (cap 500)")
+                    && l.contains("restart required")
+            }),
+            "a cap-only change still names the restart: {lines:?}"
+        );
+        let _ = std::fs::remove_file(&cfg_path);
     }
 }
