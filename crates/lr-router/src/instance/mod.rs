@@ -7840,7 +7840,10 @@ impl DefaultRouter {
     /// originated are MaxAge-flushed — the LSAs are not Loc-RIB
     /// candidates, so no re-select is owed — while a still-configured
     /// pipe from another source protocol to OSPF re-feeds the same
-    /// key on the next source change.
+    /// key on the next source change. The flush is per plane: an
+    /// entry's plane is its prefix family (a v4 prefix rides the v2
+    /// external plane, a v6 one the v3 plane), so removing a v2 pipe
+    /// leaves the entries a still-configured v3 pipe fed alone.
     pub fn remove_redistribution_pipe(&mut self, source: Protocol, target: Protocol) -> usize {
         let before = self.pipes.len();
         self.pipes
@@ -7865,10 +7868,23 @@ impl DefaultRouter {
                 }
             }
             Protocol::Ospfv2 | Protocol::Ospfv3 => {
+                // The stale scan reads the entry's plane, not just its
+                // source protocol: a v4 prefix rides the v2 external
+                // plane and a v6 one the v3 plane (the same pairing
+                // `redistribute_route` applies), so removing a v2 pipe
+                // never flushes an entry a still-configured v3 pipe
+                // fed — the source-only filter did exactly that when
+                // both planes carried pipes from the same source.
                 let keys: Vec<RouteKey> = self
                     .redistributed_ospf
                     .iter()
-                    .filter(|(_, &(proto, _))| proto == source)
+                    .filter(|(key, &(proto, _))| {
+                        let entry_plane = match key.prefix.addr {
+                            IpAddr::V4(_) => Protocol::Ospfv2,
+                            IpAddr::V6(_) => Protocol::Ospfv3,
+                        };
+                        entry_plane == target && proto == source
+                    })
                     .map(|(key, _)| key.clone())
                     .collect();
                 for key in keys {

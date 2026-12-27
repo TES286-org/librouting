@@ -621,3 +621,87 @@ fn a_static_fed_type5_survives_a_bgp_withdrawal() {
         "the static-fed type-5 must survive the BGP source's withdrawal"
     );
 }
+
+/// Removing an OSPFv2 pipe flushes only the v2 plane's pipe-fed
+/// externals: a v6 entry the still-configured OSPFv3 pipe fed survives,
+/// because the stale scan reads the entry's plane (a v4 prefix rides
+/// the v2 external plane, a v6 one the v3 plane) and not just its
+/// source protocol. The source-only filter flushed both planes'
+/// entries whenever the removed pipe's source matched — the v6
+/// external went with it even though its own pipe stayed configured.
+#[test]
+fn removing_a_v2_pipe_spares_the_v3_fed_externals() {
+    let mut a = DefaultRouter::new();
+    let mut b = DefaultRouter::new();
+    let ha = a
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64513), V4_A)
+                .with_local_address(IpAddr::V6([
+                    0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+                ]))
+                .with_mp_families(vec![NlriFamily::IPV4_UNICAST, NlriFamily::IPV6_UNICAST]),
+        )
+        .unwrap();
+    let hb = b
+        .add_session(
+            SessionConfig::bgp(Asn(64513), Asn(64512), V4_B)
+                .with_local_address(IpAddr::V6([
+                    0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2,
+                ]))
+                .with_mp_families(vec![NlriFamily::IPV4_UNICAST, NlriFamily::IPV6_UNICAST]),
+        )
+        .unwrap();
+    // One area per OSPF version: an area id runs exactly one of them.
+    const RID: u32 = 0x0404_0404;
+    let _h2 = a
+        .add_session(SessionConfig::ospfv2(RouterId::from_u32(RID), 0))
+        .unwrap();
+    let _h3 = a
+        .add_session(SessionConfig::ospfv3(RouterId::from_u32(RID), 1))
+        .unwrap();
+    a.start_session(ha).unwrap();
+    b.start_session(hb).unwrap();
+    pump(&mut a, ha, &mut b, hb);
+
+    a.add_redistribution_pipe(RedistributionPipe::new(Protocol::Bgp, Protocol::Ospfv2));
+    a.add_redistribution_pipe(RedistributionPipe::new(Protocol::Bgp, Protocol::Ospfv3));
+
+    b.originate(
+        Prefix::new_v4([203, 0, 113, 0], 24),
+        Some(IpAddr::V4([192, 0, 2, 2])),
+    );
+    b.originate_family(
+        Prefix::new_v6(
+            [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+            64,
+        ),
+        NlriFamily::IPV6_UNICAST,
+        Some(IpAddr::V6([
+            0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2,
+        ])),
+    );
+    pump(&mut a, ha, &mut b, hb);
+
+    let ls4005 = lr_ospf::lsa::v3::LS_TYPE_AS_EXTERNAL;
+    assert!(
+        type5_lsa(&a, RID).is_some(),
+        "the v2 pipe originates the type-5"
+    );
+    assert!(
+        (1..=8).any(|ls_id| a.ospf_area_lsa(1, ls4005, ls_id, RID).is_some()),
+        "the v3 pipe originates the 0x4005"
+    );
+
+    // Removing the v2 pipe flushes the type-5 and leaves the 0x4005.
+    let removed = a.remove_redistribution_pipe(Protocol::Bgp, Protocol::Ospfv2);
+    assert_eq!(removed, 1);
+    assert!(
+        type5_lsa(&a, RID).is_none(),
+        "the v2-fed type-5 must flush with its pipe"
+    );
+    assert!(
+        (1..=8).any(|ls_id| a.ospf_area_lsa(1, ls4005, ls_id, RID).is_some()),
+        "the v3-fed 0x4005 must survive the v2 pipe's removal"
+    );
+}
+

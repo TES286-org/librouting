@@ -28,6 +28,17 @@ datagram longer than the 8 KiB floor truncated on those three paths
 exactly the way the backend's own reads did before, discarding the
 tail and feeding the correlation check a partial message.
 
+### Fixed — removing an OSPF-plane pipe spares the other plane's entries
+
+`remove_redistribution_pipe` reads the plane of every OSPF attribution
+before flushing it — a v4 prefix rides the v2 external plane and a v6
+one the v3 plane, the same pairing the redistribute path applies. The
+source-protocol-only filter flushed both planes' entries whenever the
+removed pipe's source matched, so removing a `bgp -> ospf` pipe took
+the 0x4005 LSAs a still-configured `bgp -> ospf3` pipe had originated
+with it — the v6 externals vanished until their source flapped, even
+though their own pipe never left.
+
 ### Fixed — the Windows runtime-API pipe is scoped to its owner
 
 The Windows named pipe of the runtime API was created with a null
