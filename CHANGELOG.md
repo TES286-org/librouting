@@ -17,6 +17,32 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the interop labs probe for a free listener port
+
+Every interop lab pinned its listeners to fixed port defaults; a
+leftover daemon, BIRD or bgpd from a crashed run held the port past
+its cleanup, and every later lab on the same host failed at its first
+bind with `EADDRINUSE`. The labs now ask
+`tests/interop/_pick_port.sh`: a randomised walk over 16384..32767
+that only accepts a port nothing answers on the listen address, so
+the port the lab binds is free the moment it is chosen. One picker
+call serves every port a lab needs (the picks stay pairwise distinct
+while nothing has bound); each `PORT`-style variable keeps its env
+override for debugging. Labs that run inside a fresh `unshare -Urn`
+namespace keep their internal fixed ports — the namespace's port
+space is private and dies with it.
+
+### Fixed — the grace flags range-check and the feed cap refuses to run orphaned
+
+The DSL rejects an `ospf.grace_period` / `ospf.helper_grace_cap`
+outside RFC 3623 §2.1's 1..=1800 s range, while
+`--ospf-grace-period` and `--ospf-helper-grace-cap` accepted any
+value and the engine start silently clamped it into the range — the
+same directive behaved differently per frontend. Both flags now reject
+out-of-range values at the parse. `--mrt-feed-cap` without
+`--mrt-feed` used to be parsed and then silently ignored; the parse
+now refuses the orphan flag.
+
 ### Added — the `--mrai-ms` startup flag
 
 The RFC 4271 §9.2.1.1 Minimum Route Advertisement Interval is now
