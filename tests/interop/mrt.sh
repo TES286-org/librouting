@@ -118,7 +118,7 @@ else
 fi
 
 echo "== phase 2: lr-daemon Loc-RIB MRT export round-trip =="
-PORT=${PORT:-11831}
+PORT=${PORT:-$(bash tests/interop/_pick_port.sh 127.0.0.1)}
 "$DAEMON" --log-target rib=debug --log-target osroute=debug --local-as 64512 --peer-as 64513 --router-id 10.0.0.1 --ebgp-policy accept-all \
     --listen 127.0.0.1:$PORT --local-address 192.0.2.1 \
     --network 203.0.113.0/24 \

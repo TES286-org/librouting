@@ -7665,6 +7665,12 @@ fn parse_args_from(args: &[String]) -> Result<DaemonConfig, ExitCode> {
     // so a TOML `protocol`/`protocols` key still overrides the CLI,
     // exactly like every other overlapping key.
     let mut protocol_flags: Vec<String> = Vec::new();
+    // Whether --mrt-feed-cap appeared on the command line. The cap is
+    // only meaningful with --mrt-feed; the post-parse check below
+    // refuses the orphan flag instead of letting the daemon start and
+    // silently ignore it (the config never loads an MRT feed without
+    // the flag — no DSL key exists for it).
+    let mut mrt_feed_cap_flag = false;
     let mut i = 1;
     while i < args.len() {
         let a = args[i].as_str();
@@ -7727,6 +7733,7 @@ fn parse_args_from(args: &[String]) -> Result<DaemonConfig, ExitCode> {
             }
             "--mrt-feed-cap" if i + 1 < args.len() => {
                 cfg.mrt_feed_cap = cli_num("--mrt-feed-cap", &args[i + 1])?;
+                mrt_feed_cap_flag = true;
                 i += 2;
             }
             "--labeled-network" if i + 1 < args.len() => {
@@ -8143,7 +8150,20 @@ fn parse_args_from(args: &[String]) -> Result<DaemonConfig, ExitCode> {
                 i += 1;
             }
             "--ospf-grace-period" if i + 1 < args.len() => {
-                cfg.ospf_grace_period = cli_num("--ospf-grace-period", &args[i + 1])?;
+                // The DSL rejects a grace period outside RFC 3623
+                // §2.1's 1..=1800 s range; the CLI refuses the same
+                // values instead of accepting them and silently
+                // clamping at engine start — the same directive must
+                // behave the same in every frontend.
+                let secs = cli_num::<u32>("--ospf-grace-period", &args[i + 1])?;
+                if !(1..=lr_ospf::gr::MAX_GRACE_PERIOD_SECS).contains(&secs) {
+                    eprintln!(
+                        "--ospf-grace-period {secs} outside RFC 3623 §2.1 range 1..={}",
+                        lr_ospf::gr::MAX_GRACE_PERIOD_SECS
+                    );
+                    return Err(ExitCode::from(2));
+                }
+                cfg.ospf_grace_period = secs;
                 i += 2;
             }
             "--ospf-no-gr-helper" => {
@@ -8151,7 +8171,18 @@ fn parse_args_from(args: &[String]) -> Result<DaemonConfig, ExitCode> {
                 i += 1;
             }
             "--ospf-helper-grace-cap" if i + 1 < args.len() => {
-                cfg.ospf_helper_grace_cap = cli_num("--ospf-helper-grace-cap", &args[i + 1])?;
+                // Same frontend-parity rule as --ospf-grace-period:
+                // the DSL range-checks the helper cap (RFC 3623 §2.1),
+                // so the CLI rejects instead of silently clamping.
+                let secs = cli_num::<u32>("--ospf-helper-grace-cap", &args[i + 1])?;
+                if !(1..=lr_ospf::gr::MAX_GRACE_PERIOD_SECS).contains(&secs) {
+                    eprintln!(
+                        "--ospf-helper-grace-cap {secs} outside RFC 3623 §2.1 range 1..={}",
+                        lr_ospf::gr::MAX_GRACE_PERIOD_SECS
+                    );
+                    return Err(ExitCode::from(2));
+                }
+                cfg.ospf_helper_grace_cap = secs;
                 i += 2;
             }
             "--ospf-gr-state-file" if i + 1 < args.len() => {
@@ -8509,6 +8540,10 @@ fn parse_args_from(args: &[String]) -> Result<DaemonConfig, ExitCode> {
         // The operator spelled the set on the command line: the
         // config file's engine content no longer infers anything.
         cfg.protocol_explicit = true;
+    }
+    if mrt_feed_cap_flag && cfg.mrt_feed.is_none() {
+        eprintln!("--mrt-feed-cap needs --mrt-feed (the cap bounds the dump it installs)");
+        return Err(ExitCode::from(2));
     }
     if let Some(path) = config_path {
         // Dialect resolution: `--config-dialect` forces an

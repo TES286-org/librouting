@@ -113,7 +113,7 @@ portable ones.
 | `bird_gtsm.sh` | lr-daemon and BIRD with `ttl security` | RFC 5082 GTSM: TTL 255 in both directions |
 | `otc_bird.sh` | lr-daemon (role provider) and BIRD 2 (role customer) | RFC 9234 §5 both directions: the role pair establishes, egress rule 1 stamps `otc 64512` on the customer-visible route, and the customer's own export installs clean (no rule-1 leak) |
 | `bird_llgr.sh` | lr-daemon and BIRD 2 | RFC 9494 in both helper roles: negotiation, retention, `LLGR_STALE` marking, stale-time purge |
-| `bird_wsl.sh` | lr-daemon on Windows and BIRD inside WSL2 | cross-OS BGP: the Windows TCP stack reaches BIRD's Linux stack through WSL2 localhost forwarding |
+| `bird_wsl.sh` | lr-daemon on Windows and BIRD inside WSL2 | cross-OS BGP: the Windows TCP stack reaches BIRD's Linux stack through the WSL2 vEthernet gateway, on a listener port the lab probes free and opens in the Windows firewall for its own run |
 | `aggregate_bird.sh` | lr-daemon `[[aggregate]]` and BIRD | RFC 4271 §9.2.2.2: BIRD ships the specifics, lr originates the aggregate with zeroed AS_PATH and ATOMIC_AGGREGATE, and withdraws it when the specifics vanish |
 | `redistribute_bird.sh` | multi-protocol lr-daemon and BIRD on both sides | `[[redistribute]]` pipes: BGP routes re-originate as OSPF AS-externals and back |
 | `mrt.sh` | BIRD `protocol mrt` to `lr mrt rib`, and lr-daemon to `lr mrt rib` | RFC 6396: BIRD's dump decodes (peer table plus prefixes), and the daemon's Loc-RIB export round-trips AS path and next hop |
@@ -214,16 +214,19 @@ portable ones.
 
 ## Shared helpers
 
-`_lib.sh` (rootless namespace and veth topology harness),
-`_lr_daemon.sh` (daemon build, spawn and log capture) and
-`_unconfine_frr.sh` (unloads the Ubuntu 26.04 AppArmor profiles for the
-FRR daemons) are infrastructure the labs source or the CI jobs run; they
-are not labs and have no row. The Python helpers
-(`babel_decode.py`, `babel_send.py`, `pcap_icmp_check.py`,
-`pcap_sniff.py`) build and inspect packets for the labs that use them.
-A new shared helper must be added to this note, because the guard checks
-that every `.sh` file in `tests/interop/` is mentioned somewhere on this
-page.
+`_lib.sh` (rootless namespace and veth topology harness, plus
+`lr_pick_port` — the listener-port picker the labs call before their
+first daemon binds), `_pick_port.sh` (the probe behind it: a
+randomised walk over 16384..32767 that only accepts a port nothing
+answers on the listen address), `_lr_daemon.sh` (daemon build, spawn
+and log capture) and `_unconfine_frr.sh` (unloads the Ubuntu 26.04
+AppArmor profiles for the FRR daemons) are infrastructure the labs
+source or the CI jobs run; they are not labs and have no row. The
+Python helpers (`babel_decode.py`, `babel_send.py`,
+`pcap_icmp_check.py`, `pcap_sniff.py`) build and inspect packets for
+the labs that use them. A new shared helper must be added to this
+note, because the guard checks that every `.sh` file in
+`tests/interop/` is mentioned somewhere on this page.
 
 ## Extension notes from running the labs
 

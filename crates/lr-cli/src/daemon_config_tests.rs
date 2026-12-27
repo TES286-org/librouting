@@ -4929,3 +4929,71 @@ fn mrai_ms_key_parses_suffixes_and_fails_closed() {
         "the range error names the key and the ceiling: {err}"
     );
 }
+
+/// The `--ospf-grace-period` flag carries the same RFC 3623 §2.1 range
+/// check the `ospf.grace_period` DSL key applies: the frontend must
+/// not accept a value the engine then silently clamps, because the
+/// same directive has to behave the same in every frontend.
+#[test]
+fn ospf_grace_period_flag_range_matches_the_dsl() {
+    let args = argv(&["--ospf-grace-period", "1801"]);
+    assert!(
+        parse_args_from(&args).is_err(),
+        "a period past the 1800 s ceiling must fail the parse"
+    );
+
+    let args = argv(&["--ospf-grace-period", "0"]);
+    assert!(
+        parse_args_from(&args).is_err(),
+        "a zero period must fail the parse"
+    );
+
+    let args = argv(&["--ospf-grace-period", "120"]);
+    let cfg = parse_args_from(&args).expect("120 s is inside the range");
+    assert_eq!(cfg.ospf_grace_period, 120);
+}
+
+/// The `--ospf-helper-grace-cap` flag carries the same RFC 3623 §2.1
+/// range check the `ospf.helper_grace_cap` DSL key applies — same
+/// directive, same behaviour in every frontend.
+#[test]
+fn ospf_helper_grace_cap_flag_range_matches_the_dsl() {
+    let args = argv(&["--ospf-helper-grace-cap", "1801"]);
+    assert!(
+        parse_args_from(&args).is_err(),
+        "a cap past the 1800 s ceiling must fail the parse"
+    );
+
+    let args = argv(&["--ospf-helper-grace-cap", "0"]);
+    assert!(
+        parse_args_from(&args).is_err(),
+        "a zero cap must fail the parse"
+    );
+
+    let args = argv(&["--ospf-helper-grace-cap", "45"]);
+    let cfg = parse_args_from(&args).expect("45 s is inside the range");
+    assert_eq!(cfg.ospf_helper_grace_cap, 45);
+}
+
+/// `--mrt-feed-cap` is only meaningful with `--mrt-feed` — the cap
+/// bounds the dump the feed flag names. An orphan cap used to be
+/// parsed and then silently ignored; the parse now refuses it, and
+/// the pair parses in either order.
+#[test]
+fn mrt_feed_cap_flag_requires_mrt_feed() {
+    let args = argv(&["--mrt-feed-cap", "1000"]);
+    assert!(
+        parse_args_from(&args).is_err(),
+        "a cap without a feed must fail the parse"
+    );
+
+    let args = argv(&["--mrt-feed", "dump.mrt", "--mrt-feed-cap", "1000"]);
+    let cfg = parse_args_from(&args).expect("feed then cap parses");
+    assert_eq!(cfg.mrt_feed.as_deref(), Some("dump.mrt"));
+    assert_eq!(cfg.mrt_feed_cap, 1_000);
+
+    let args = argv(&["--mrt-feed-cap", "1000", "--mrt-feed", "dump.mrt"]);
+    let cfg = parse_args_from(&args).expect("cap before the feed parses too");
+    assert_eq!(cfg.mrt_feed.as_deref(), Some("dump.mrt"));
+    assert_eq!(cfg.mrt_feed_cap, 1_000);
+}

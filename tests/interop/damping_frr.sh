@@ -68,8 +68,14 @@ $HOME/opt/*) FRRROOT=${BGPD%/usr/lib/frr/bgpd}
     ;;
 esac
 
-PORT=${PORT:-17997}
-VTY_PORT=${VTY_PORT:-26997}
+# Three probed ports in one picker call — the lr-daemon's listener,
+# bgpd's own BGP listen port and bgpd's vty port stay pairwise
+# distinct while nothing has bound yet (the probed window sits
+# outside FRR's well-known vty range 2600-2620).
+picked=($(bash tests/interop/_pick_port.sh 127.0.0.1 3))
+PORT=${PORT:-${picked[0]}}
+BGPDPORT=${BGPDPORT:-${picked[1]}}
+VTY_PORT=${VTY_PORT:-${picked[2]}}
 OUT=/tmp/lr_damping_frr
 rm -rf "$OUT"; mkdir -p "$OUT" "$OUT/vty"
 
@@ -130,7 +136,7 @@ trap 'kill ${BGPD_PID:-} ${LR_PID:-} 2>/dev/null || true' EXIT
 echo "== starting FRR bgpd (AS64513, flap generator) =="
 "$BGPD" -f "$OUT/bgpd.conf" -i "$OUT/bgpd.pid" \
     -Z -n -S \
-    -p 17996 -A 127.0.0.1 -P $VTY_PORT --vty_socket "$OUT/vty" \
+    -p $BGPDPORT -A 127.0.0.1 -P $VTY_PORT --vty_socket "$OUT/vty" \
     --log "file:$OUT/bgpd.log" \
     >"$OUT/bgpd.stdout" 2>&1 &
 BGPD_PID=$!

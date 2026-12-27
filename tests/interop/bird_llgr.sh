@@ -15,7 +15,8 @@
 #
 # Env overrides:
 #   BIRD / BIRDC   paths to the bird / birdc binaries (default: from $PATH)
-#   PORT           lr-daemon listen port (default 17995)
+#   PORT           lr-daemon listen port (probed free when unset)
+#   BIRDPORT       BIRD's own BGP local port (probed free when unset)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -36,7 +37,11 @@ if ! command -v "$BIRD" >/dev/null 2>&1; then
 fi
 command -v "$BIRD" >/dev/null 2>&1 || { echo "SKIP: bird not found"; exit 0; }
 
-PORT=${PORT:-17995}
+# Two probed ports in one picker call: the lr-daemon's listener and
+# BIRD's own local port stay distinct while neither has bound yet.
+picked=($(bash tests/interop/_pick_port.sh 127.0.0.1 2))
+PORT=${PORT:-${picked[0]}}
+BIRDPORT=${BIRDPORT:-${picked[1]}}
 RESTART_TIME=3    # RFC 4724 restart time advertised by both sides
 LLST=10           # RFC 9494 long-lived stale time advertised by both sides
 OUT=/tmp/lr_bird_llgr_interop
@@ -60,7 +65,7 @@ filter export_to_lr {
 }
 
 protocol bgp lr {
-    local port 17992 as 64513;
+    local port $BIRDPORT as 64513;
     neighbor 127.0.0.1 port $PORT as 64512;
     multihop 2;
     graceful restart time $RESTART_TIME;

@@ -46,7 +46,7 @@ cd "$(dirname "$0")/../.."
 source tests/interop/_lib.sh
 
 BIN=$(lr_resolve_daemon) || exit 0
-PORT=${PORT:-11798}
+PORT=${PORT:-$(lr_pick_port)}
 OS=$(lr_os)
 export PORT
 

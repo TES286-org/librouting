@@ -31,14 +31,10 @@ if [ ! -x "$DAEMON" ] || [ ! -x "$MOCK" ]; then
     exit 0
 fi
 
-PORT=$(python3 - <<'EOF'
-import socket
-s = socket.socket()
-s.bind(("127.0.0.1", 0))
-print(s.getsockname()[1])
-s.close()
-EOF
-)
+# The mock cache's listener port: probed free on 127.0.0.1 (the shared
+# picker — a bind-0-then-close pick could hand out a port the kernel's
+# ephemeral allocator then reuses before the mock binds it).
+PORT=${PORT:-$(bash tests/interop/_pick_port.sh 127.0.0.1)}
 API=/tmp/lr_rtr_lr_api_$$.sock
 CFG=/tmp/lr_rtr_lr_$$.lr
 LOG=/tmp/lr_rtr_lr_$$.log

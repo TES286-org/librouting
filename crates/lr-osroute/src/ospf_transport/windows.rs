@@ -226,7 +226,7 @@ unsafe fn read_v6(u: &IP_ADAPTER_UNICAST_ADDRESS_LH) -> Option<(Ipv6Addr, u8)> {
 }
 
 /// Enumerate every adapter on the system with its IPv4 and IPv6
-/// addresses — same contract as `imp_linux::list_interfaces`.
+/// addresses — same contract as `linux::list_interfaces`.
 pub fn list_interfaces() -> Result<Vec<InterfaceEntry>, OspfTransportError> {
     let list = get_adapters_addresses()?;
     let mut out = Vec::new();

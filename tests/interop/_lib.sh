@@ -18,6 +18,10 @@
 #   lr_start_daemon <pid> <args...>  Start lr-daemon inside a
 #                         namespace. Sets LR_DAEMON_PIDS (space-
 #                         separated PIDs for cleanup).
+#   lr_pick_port [addr] [count]
+#                         Print one (or count) TCP port(s) probed free
+#                         on <addr> (default 127.0.0.1) — the labs'
+#                         listener-port picker. See _pick_port.sh.
 #   lr_wait_log <file> <pattern> [timeout-s]  Poll a log file for a
 #                         pattern (default 20 s timeout).
 #   lr_wait_kernel_route <pid> <prefix> <present|absent> [timeout-s]
@@ -87,6 +91,18 @@ lr_resolve_daemon() {
     done
     echo "lr-daemon binary not found (run cargo build -p lr-cli)" >&2
     return 1
+}
+
+# --- listener port selection ---
+lr_pick_port() { # [address] [count] — print one (or count) probed free ports
+    # The labs' PORT defaults used to be fixed numbers; a leftover
+    # daemon from a crashed run held the port and every later lab
+    # failed at its bind. The helper prints ports probed free on the
+    # address the lab's listener binds (default 127.0.0.1) instead —
+    # `_pick_port.sh` carries the probe. Call it once per lab, before
+    # the first daemon starts; an operator debugging a single lab can
+    # still pin a port through the lab's own `PORT`-style override.
+    bash "$_lr_lib_root/_pick_port.sh" "${1:-127.0.0.1}" "${2:-1}"
 }
 
 # --- namespace lab ---

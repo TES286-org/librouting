@@ -11,7 +11,9 @@
 # Env overrides:
 #   BIRD / BIRDC   paths to the bird / birdc binaries
 #   BGPD           path to the FRR bgpd binary
-#   PORT1..PORT4   TCP ports for the four phases (default 11811-11814)
+#   PORT1..PORT4   TCP ports for the four phases (probed free when unset)
+#   BGPDPORT       bgpd's own BGP listen port (probed free when unset)
+#   VTY_PORT       bgpd vty port (probed free when unset)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -19,16 +21,22 @@ BIN=target/debug/lr-daemon
 if [ ! -x "$BIN" ]; then
     BIN=target/release/lr-daemon
 fi
-PORT1=${PORT1:-11811}
-PORT2=${PORT2:-11812}
-PORT3=${PORT3:-11813}
-PORT4=${PORT4:-11814}
+# Six probed ports in one picker call — the four phase listeners,
+# bgpd's own BGP listen port and bgpd's vty port stay pairwise
+# distinct while nothing has bound yet.
+picked=($(bash tests/interop/_pick_port.sh 127.0.0.1 6))
+PORT1=${PORT1:-${picked[0]}}
+PORT2=${PORT2:-${picked[1]}}
+PORT3=${PORT3:-${picked[2]}}
+PORT4=${PORT4:-${picked[3]}}
+BGPDPORT=${BGPDPORT:-${picked[4]}}
 # Never default the vty port into FRR's well-known range (2600-2620):
 # every FRR daemon owns one (zebra 2600, bgpd 2605, staticd 2616, ...) and
 # `apt-get install frr` starts a system zebra+staticd pair. A squatted
 # port makes bgpd silently skip its own vty listener, and the test would
-# interrogate whichever daemon owns the port instead of bgpd.
-VTY_PORT=${VTY_PORT:-26998}
+# interrogate whichever daemon owns the port instead of bgpd. The probed
+# window (16384..32767) sits outside that range.
+VTY_PORT=${VTY_PORT:-${picked[5]}}
 OUT=/tmp/lr_md5_interop
 rm -rf "$OUT"; mkdir -p "$OUT"
 
@@ -259,7 +267,7 @@ line vty
 EOF
     "$BGPD" -f "$OUT/p4/bgpd.conf" -i "$OUT/p4/bgpd.pid" \
         -Z -n -S \
-        -p 17998 -A 127.0.0.1 -P $VTY_PORT --vty_socket "$OUT/p4/vty" \
+        -p $BGPDPORT -A 127.0.0.1 -P $VTY_PORT --vty_socket "$OUT/p4/vty" \
         --log "file:$OUT/p4/bgpd.log" \
         >"$OUT/p4/bgpd.stdout" 2>&1 &
     BGPD_PID=$!

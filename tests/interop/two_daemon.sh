@@ -3,7 +3,7 @@
 # real TCP socket on localhost, exchange BGP OPEN/KEEPALIVE/UPDATE, and
 # verify the route propagates from A to B.
 #
-#   A (AS64512, listens :11791, originates 203.0.113.0/24)
+#   A (AS64512, listens on a probed port, originates 203.0.113.0/24)
 #        ↑↓ TCP
 #   B (AS64513, connects, receives the route)
 #
@@ -20,7 +20,7 @@ cd "$(dirname "$0")/../.."
 source tests/interop/_lib.sh
 
 BIN=$(lr_resolve_daemon) || exit 0
-PORT=${PORT:-11791}
+PORT=${PORT:-$(lr_pick_port)}
 OUT=/tmp/lr_interop
 rm -rf "$OUT"; mkdir -p "$OUT"
 

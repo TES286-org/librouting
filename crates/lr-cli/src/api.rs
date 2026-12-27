@@ -2146,7 +2146,7 @@ pub(crate) fn parse_nlri_family(name: &str) -> Option<lr_core::nlri::NlriFamily>
 }
 
 #[cfg(not(unix))]
-#[path = "api_imp_windows.rs"]
+#[path = "api_windows.rs"]
 mod imp;
 
 #[cfg(unix)]

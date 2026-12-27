@@ -48,7 +48,7 @@ if ! command -v "$BIRD" >/dev/null 2>&1; then
     fi
 fi
 
-PORT=${PORT:-11800}
+PORT=${PORT:-$(lr_pick_port)}
 export BIRD BIRDC
 OS=$(lr_os)
 export PORT

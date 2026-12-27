@@ -8,18 +8,18 @@
 //! `interface_v4_addrs`, `interface_v6_addrs` and `ifindex_of` work, so
 //! Babel's `[[babel.interface]]` glob matcher is fully operational.
 //!
-//! ## Why a separate file from `imp_linux.rs`
+//! ## Why a separate file from `linux.rs`
 //!
 //! The Linux `struct sockaddr` lays out `sa_family: u16` at offset 0
 //! (no `sa_len` field). BSD-derived kernels add an `sa_len: u8` byte
 //! at offset 0, so `sa_family` shifts to offset 1 and is itself a
 //! single byte. `AF_INET6` also differs per platform (macOS 30,
 //! FreeBSD 28, NetBSD 24, OpenBSD 24, Linux 10) — see
-//! `imp_bsd::AF_INET6`.
+//! `bsd::AF_INET6`.
 //!
 //! Everything else (`getifaddrs`/`freeifaddrs` FFI, `Ifaddrs` struct,
 //! `IFF_UP`/`IFF_RUNNING` flag bits, `if_nametoindex`) is byte-identical
-//! to the Linux impl, so this file mirrors `imp_linux.rs` closely and
+//! to the Linux impl, so this file mirrors `linux.rs` closely and
 //! only diverges where the sockaddr layout actually differs.
 
 use std::ffi::c_char;
@@ -204,7 +204,7 @@ fn v6_mask_to_prefix_len(mask: [u8; 16]) -> u8 {
 }
 
 /// Enumerate the IPv4 addresses and prefix lengths of `interface`
-/// (mirrors `imp_linux::interface_v4_addrs`).
+/// (mirrors `linux::interface_v4_addrs`).
 pub fn interface_v4_addrs(interface: &str) -> Result<Vec<InterfaceV4Addr>, OspfTransportError> {
     let mut head: *mut Ifaddrs = std::ptr::null_mut();
     // SAFETY: getifaddrs writes one fresh, self-linked list into head.
@@ -248,7 +248,7 @@ pub fn interface_v4_addrs(interface: &str) -> Result<Vec<InterfaceV4Addr>, OspfT
 }
 
 /// Enumerate the IPv6 addresses and prefix lengths of `interface`
-/// (mirrors `imp_linux::interface_v6_addrs`).
+/// (mirrors `linux::interface_v6_addrs`).
 pub fn interface_v6_addrs(interface: &str) -> Result<Vec<InterfaceV6Addr>, OspfTransportError> {
     let mut head: *mut Ifaddrs = std::ptr::null_mut();
     let rc = unsafe { getifaddrs(&mut head) };
@@ -311,7 +311,7 @@ fn mask_to_prefix_len(mask: [u8; 4]) -> Option<u8> {
 }
 
 /// Enumerate every interface on the system with its IPv4 and IPv6
-/// addresses — same contract as `imp_linux::list_interfaces`.
+/// addresses — same contract as `linux::list_interfaces`.
 pub fn list_interfaces() -> Result<Vec<InterfaceEntry>, OspfTransportError> {
     let mut head: *mut Ifaddrs = std::ptr::null_mut();
     let rc = unsafe { getifaddrs(&mut head) };

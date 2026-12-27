@@ -1,6 +1,6 @@
 //! Shared named-pipe path normalization.
 //!
-//! Used by the Windows runtime-API server (`api_imp_windows.rs`) and
+//! Used by the Windows runtime-API server (`api_windows.rs`) and
 //! the `lrctl` Windows client transport so the two ends always agree on
 //! the pipe name. Lives in its own module (rather than `api.rs`) so the
 //! `lrctl` binary — a separate crate root with no `mod api;` — can pull
