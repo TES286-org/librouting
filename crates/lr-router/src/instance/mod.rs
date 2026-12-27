@@ -2204,6 +2204,16 @@ impl DefaultRouter {
         self.loc_rib.install_set(&key, vec![route.clone()]);
         self.pending_events
             .push(RouterEvent::RouteInstalled(route.clone()));
+        // Push the originated route through any matching redistribution
+        // pipe and the BMP route monitor — the post-install steps the
+        // static/connected fast paths and `apply_selection` both run.
+        // Without this, a route originated while no peer path competes
+        // for the key (the daemon's `--network` on a fresh daemon)
+        // never reached a pipe or the monitor: the fast path skipped
+        // both, and neither re-ran until an unrelated event re-ranked
+        // the key.
+        self.redistribute_route(&route);
+        self.bmp_route_monitor(&route);
         self.export_selection(&key, &[route]);
         key
     }

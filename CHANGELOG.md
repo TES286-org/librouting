@@ -39,6 +39,18 @@ the 0x4005 LSAs a still-configured `bgp -> ospf3` pipe had originated
 with it — the v6 externals vanished until their source flapped, even
 though their own pipe never left.
 
+### Fixed — an origination without competitors reaches a configured pipe
+
+The origination fast path — a locally originated route with no peer
+path competing for its key, the shape the daemon's `--network` takes
+on a fresh daemon — now runs the redistribution pass and the BMP
+route monitor over the installed route, the post-install steps every
+other install surface (the static and connected fast paths, the
+decision process) already ran. Before, the route sat in the Loc-RIB
+without ever being re-originated into a configured pipe's target
+protocol, and never reached the BMP route monitor, until an unrelated
+event re-ranked the key.
+
 ### Fixed — the Windows runtime-API pipe is scoped to its owner
 
 The Windows named pipe of the runtime API was created with a null

@@ -705,3 +705,28 @@ fn removing_a_v2_pipe_spares_the_v3_fed_externals() {
     );
 }
 
+/// A route originated after a pipe was configured — with no peer path
+/// competing for the key — still reaches the pipe: the origination
+/// fast path runs the same redistribution pass the decision process
+/// runs (the daemon's `--network` on a fresh daemon takes exactly this
+/// path, and before the fix the route sat in the Loc-RIB without ever
+/// being re-originated into the target protocol).
+#[test]
+fn an_origination_without_competitors_reaches_a_configured_pipe() {
+    let mut a = DefaultRouter::new();
+    // No sessions at all: the origination takes the no-competitor fast
+    // path, the shape that skipped the pipe before the fix.
+    a.add_redistribution_pipe(RedistributionPipe::new(Protocol::Bgp, Protocol::Bgp));
+    let _ = a.originate(
+        Prefix::new_v4([203, 0, 113, 0], 24),
+        Some(IpAddr::V4([192, 0, 2, 1])),
+    );
+    let events = a.poll_events();
+    assert!(
+        events.iter().any(|e| matches!(
+            e,
+            RouterEvent::Log(msg) if msg.contains("redistribute: 203.0.113.0/24 -> BGP")
+        )),
+        "the originated route must flow through the pipe, got: {events:?}"
+    );
+}
