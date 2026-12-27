@@ -4636,11 +4636,13 @@ impl DefaultRouter {
             proto: 0,
             peer: session,
         };
+        // `advertised_keys` is family-scoped (the range walk filters
+        // by the family argument), so `prior` holds only this
+        // family's keys.
         let prior: Vec<(RouteKey, Vec<u32>)> = self
             .adj_rib_out
             .advertised_keys(origin, family)
             .into_iter()
-            .filter(|(key, _)| key.family == family)
             .collect();
         // Single-path peers refresh the best path per prefix; Add-Path
         // peers (RFC 7911) refresh the whole ranked set.
@@ -4655,11 +4657,16 @@ impl DefaultRouter {
                 _ => (false, None),
             })
             .unwrap_or((false, None));
+        // One shard: the refresh walk reads the family's own RIB shard
+        // (`iter_sets_by_family`), not the whole Loc-RIB — a
+        // cross-family `iter_sets` walk cloned every family's table
+        // into this pass only to drop the keys whose family differs,
+        // so a peer's ROUTE-REFRESH of one family paid a transient
+        // clone of the whole table (every family) on every refresh.
         let mut snapshot: Vec<Vec<Route>> = self
             .loc_rib
-            .iter_sets()
-            .into_iter()
-            .filter(|(key, _)| key.family == family && !self.summary_only_suppresses(key))
+            .iter_sets_by_family(family)
+            .filter(|(key, _)| !self.summary_only_suppresses(key))
             .map(|(_key, set)| {
                 if add_path_tx {
                     let limit = paths_limit.map(usize::from).unwrap_or(usize::MAX);
@@ -4983,10 +4990,18 @@ impl DefaultRouter {
         // RFC 5291 §6's initial suppression: when the peer advertised
         // that it will send ORF entries for the family, the sender waits
         // for them (or a plain ROUTE-REFRESH) before advertising that
-        // family.
+        // family. Legacy IPv4 unicast joins the list only when the
+        // session activates it (`default_ipv4_unicast` or an explicit
+        // `mp_families` entry) — the per-family walk below reads one
+        // RIB shard, so an inactive family must not appear here or a
+        // v6-only session pays a full IPv4 table walk whose every
+        // route the egress gate then refuses one by one.
         let families: Vec<(NlriFamily, bool, bool, Option<u16>)> = match self.sessions.get(&h) {
             Some(SessionState::Bgp { peer, .. }) => {
-                let mut fams = vec![NlriFamily::IPV4_UNICAST];
+                let mut fams = Vec::new();
+                if peer.config().ipv4_unicast_active() {
+                    fams.push(NlriFamily::IPV4_UNICAST);
+                }
                 for f in &peer.config().mp_families {
                     if !fams.contains(f) {
                         fams.push(*f);
@@ -5021,10 +5036,13 @@ impl DefaultRouter {
                 // dump exceeds the limit, the session resets, the
                 // reconnect dumps the same table again.
                 let limit = paths_limit.map(usize::from).unwrap_or(usize::MAX);
-                for (key, set) in self.loc_rib.iter_sets() {
-                    if key.family != *family {
-                        continue;
-                    }
+                // One shard: the walk reads the family's own RIB shard
+                // (`iter_sets_by_family`), not the whole Loc-RIB. A
+                // cross-family `iter_sets` walk clones every family's
+                // table into the snapshot pass only to drop the keys
+                // whose family differs — with one dump per family, the
+                // whole-table clone repeats once per spoken family.
+                for (key, set) in self.loc_rib.iter_sets_by_family(*family) {
                     // RFC 4271 §9.2.2.2 c (`summary-only`): a
                     // more-specific route inside a registered
                     // `summary_only` aggregate stays out of the dump
@@ -5071,12 +5089,14 @@ impl DefaultRouter {
                     }
                 }
             } else {
-                for route in self.loc_rib.iter_best() {
-                    // Same gates as the Add-Path branch: family + split
-                    // horizon, the protocol-direct exclusion, summary-only
-                    // suppression, and the peer's ORF.
-                    if route.key.family != *family
-                        || route.origin.peer == h
+                // One shard, the single-path view of it — the same
+                // per-family walk the Add-Path branch takes, so the
+                // dump reads no other family's table.
+                for route in self.loc_rib.iter_best_by_family(*family) {
+                    // Same gates as the Add-Path branch: split
+                    // horizon, the protocol-direct exclusion,
+                    // summary-only suppression, and the peer's ORF.
+                    if route.origin.peer == h
                         || route.protocol != Protocol::Bgp
                         || self.summary_only_suppresses(&route.key)
                         || !self.orf_permits(h, *family, &route.key.prefix)
