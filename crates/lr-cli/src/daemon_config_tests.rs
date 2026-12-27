@@ -4698,6 +4698,40 @@ fn value_flag_as_last_argument_fails_the_parse() {
     }
 }
 
+/// `--mrai-ms` sets the RFC 4271 §9.2.1.1 pacing every peer inherits,
+/// with the same value grammar the DSL `bgp.mrai_ms` key applies
+/// (`parse_mrai_ms`: `0` disables, the ceiling rejects unit-confused
+/// values). The flag is the CLI form of a key every other frontend
+/// already carried — the reload path supports hot-updating the
+/// interval, so the startup surface must too.
+#[test]
+fn mrai_ms_flag_parses_and_rejects_the_same_range_as_the_dsl() {
+    let args = argv(&["--mrai-ms", "5000"]);
+    let cfg = parse_args_from(&args).expect("5000 ms parses");
+    assert_eq!(cfg.mrai_ms, Some(5_000));
+
+    // 0 disables the pacing — a legal value, not an error.
+    let args = argv(&["--mrai-ms", "0"]);
+    let cfg = parse_args_from(&args).expect("0 disables the pacing");
+    assert_eq!(cfg.mrai_ms, Some(0));
+
+    // The FRR-matched ceiling rejects a unit-confused value
+    // (`--mrai-ms 300` read as seconds is 300000 — legal; a value
+    // past 600000 milliseconds refuses the parse).
+    let args = argv(&["--mrai-ms", "600001"]);
+    assert!(
+        parse_args_from(&args).is_err(),
+        "a value past the 600 s ceiling must fail the parse"
+    );
+
+    // A non-numeric value fails closed.
+    let args = argv(&["--mrai-ms", "5s"]);
+    assert!(
+        parse_args_from(&args).is_err(),
+        "a non-numeric value must fail the parse"
+    );
+}
+
 /// A typo'd boolean in an OSPF SR table names the key by the table it
 /// sits in. The labels once read `srv6.sid.node` / `srv6.no_php` /
 /// `srv6.locator.anycast` — paths that exist in no documented schema,
