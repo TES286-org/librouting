@@ -17,6 +17,17 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the remaining rtnetlink reads size their buffer too
+
+The sized receive the rtnetlink backend reads through now covers the
+sibling netlink sockets as well — the source-resolution probe
+(`source_check`), the SRv6 segment-routing socket (`seg6_route`) and
+the MPLS route socket (`mpls_route`) each read their one-shot replies
+through the same `MSG_PEEK | MSG_TRUNC` peek-grow helper: a reply
+datagram longer than the 8 KiB floor truncated on those three paths
+exactly the way the backend's own reads did before, discarding the
+tail and feeding the correlation check a partial message.
+
 ### Fixed — the Windows runtime-API pipe is scoped to its owner
 
 The Windows named pipe of the runtime API was created with a null
