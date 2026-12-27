@@ -3022,21 +3022,30 @@ fn translate_frr(text: &str) -> ConfigOut {
     if iface_ctx.is_some() {
         finish_frr_ospf_iface(&mut out, &iface_ctx);
     }
-    // Peers whose `remote-as` never appeared: lr would refuse to
-    // start them (no usable AS), so drop with a note instead of
-    // emitting a broken `[[peer]]`.
-    let mut dropped: Vec<String> = Vec::new();
-    out.peers.retain(|p| {
-        if p.peer_as.is_some() {
-            true
-        } else {
-            dropped.push(format!(
-                "neighbor {}: no `remote-as` line found, peer dropped",
+    // Peer-group resolution: membership edges are complete only now
+    // (a member line may precede the group's declaration, and a
+    // group may join a group). Dangling edges and cycles drop with
+    // a note — the rendered DSL must stay loadable.
+    resolve_frr_peer_groups(&mut out);
+    // Peers whose `remote-as` never arrived on their own line nor
+    // through their peer-group chain: lr would refuse to start them
+    // (no usable AS), so drop with a note instead of emitting a
+    // broken `[[peer]]`. The keep decision is computed in a first
+    // pass because the chain walk reads the template table the
+    // `retain` below cannot alias.
+    let dropped: Vec<String> = out
+        .peers
+        .iter()
+        .filter(|p| chain_peer_as(&out.peer_templates, p).is_none())
+        .map(|p| {
+            format!(
+                "neighbor {}: no `remote-as` line found (own or peer-group), peer dropped",
                 p.remote.as_deref().unwrap_or("<unknown>")
-            ));
-            false
-        }
-    });
+            )
+        })
+        .collect();
+    out.peers
+        .retain(|p| chain_peer_as(&out.peer_templates, p).is_some());
     out.unmapped_global.extend(dropped);
     // Every policy reference must resolve — the daemon's policy
     // compiler treats unknown names as startup errors (fail closed),
@@ -3085,8 +3094,19 @@ fn translate_frr(text: &str) -> ConfigOut {
     // neighbor lines) cannot matter — FRR applies it per peer at
     // commit time the same way.
     if out.default_ipv4_unicast == Some(false) {
+        // The group decision is read through an owned snapshot (the
+        // pass mutates peers while the templates are only read).
+        let templates: Vec<(String, PeerOut)> = out.peer_templates.clone();
         for peer in &mut out.peers {
-            peer.default_ipv4_unicast.get_or_insert(false);
+            // A member whose group already decided the family (an
+            // explicit `neighbor PG activate` or its `no` form inside
+            // the address-family block) inherits that value through
+            // `extends` — inserting the implicit off here would shadow
+            // it, because the per-peer key always wins over the
+            // template's.
+            if peer.default_ipv4_unicast.is_none() && !chain_sets_ipv4(&templates, peer) {
+                peer.default_ipv4_unicast = Some(false);
+            }
         }
         if out.peers.is_empty() {
             out.unmapped_global.push(
@@ -3609,20 +3629,31 @@ fn apply_frr_neighbor(
     // with the other attributes (`neighbor A port P remote-as N`).
     // Extract it first so the per-attribute dispatch below only owns
     // the rest; the leading-token arm stays for the common shape.
+    // The target is the group's template when the line scopes to a
+    // declared peer-group (see `neighbor_target`).
     for (i, t) in rest.iter().enumerate().skip(1) {
         if *t == "remote-as" {
-            if let Some(peer) = peer_for_or_create(out, &addr) {
+            if let Some(peer) = neighbor_target(out, &addr) {
                 peer.peer_as = rest.get(i + 1).and_then(|s| s.parse().ok());
             }
         }
     }
     if negated {
         match rest[0] {
+            // `no neighbor X peer-group [PG]` — membership removal:
+            // the peer (or nested group) stops inheriting. FRR's own
+            // refusal of an unattached member is matched by keeping
+            // the (never-set) extends clear.
+            "peer-group" => {
+                if let Some(target) = neighbor_target(out, &addr) {
+                    target.extends = None;
+                }
+            }
             // `no neighbor ADDR activate` inside `address-family ipv4
             // unicast` is the FRR way of turning implicit IPv4
             // unicast off — lr has the same knob per peer.
             "activate" if af != Some("ipv6-unicast") => {
-                if let Some(peer) = peer_for_or_create(out, &addr) {
+                if let Some(peer) = neighbor_target(out, &addr) {
                     peer.default_ipv4_unicast = Some(false);
                 }
             }
@@ -3630,7 +3661,7 @@ fn apply_frr_neighbor(
             // families off `mp_families`, which only adds) — visible
             // note instead of a silent no-op.
             "activate" => {
-                if let Some(peer) = peer_for_or_create(out, &addr) {
+                if let Some(peer) = neighbor_target(out, &addr) {
                     peer.unmapped
                         .push(format!("no neighbor {addr} activate (ipv6-unicast)"));
                 }
@@ -3643,7 +3674,7 @@ fn apply_frr_neighbor(
             // that flips the source to `shutdown` (without the `no`)
             // lands as `true` rather than `None`.
             "shutdown" => {
-                if let Some(peer) = peer_for_or_create(out, &addr) {
+                if let Some(peer) = neighbor_target(out, &addr) {
                     peer.shutdown = Some(false);
                 }
             }
@@ -3651,13 +3682,13 @@ fn apply_frr_neighbor(
             // un-set of the NEXT_HOP policy. `next_hop_self = false`
             // turns an inherited (translated) value back off.
             "next-hop-self" => {
-                if let Some(peer) = peer_for_or_create(out, &addr) {
+                if let Some(peer) = neighbor_target(out, &addr) {
                     peer.next_hop_self = Some(false);
                     peer.next_hop_self_force = Some(false);
                 }
             }
             _ => {
-                if let Some(peer) = peer_for_or_create(out, &addr) {
+                if let Some(peer) = neighbor_target(out, &addr) {
                     peer.unmapped
                         .push(format!("no neighbor {addr} {}", rest.join(" ")));
                 }
@@ -3666,13 +3697,49 @@ fn apply_frr_neighbor(
         return;
     }
     match rest[0] {
+        // `neighbor X peer-group PG` — membership: X inherits PG's
+        // settings. lr's `extends` is the same inheritance (the
+        // daemon's finalize resolves it most-specific-wins), and a
+        // group may join another group (FRR nested peer-groups) the
+        // same way. The declaration form — `neighbor PG peer-group`
+        // with no trailing word — is the next arm.
+        "peer-group" if rest.len() >= 2 => {
+            if let Some(target) = neighbor_target(out, &addr) {
+                target.extends = Some(rest[1].trim_end_matches(';').to_string());
+            }
+        }
+        // `neighbor PG peer-group` — the declaration. The group's
+        // settings live in a `peer-template` block; members reference
+        // it through `extends`. A name that earlier lines already
+        // materialised as a peer (settings written before the
+        // declaration) converts: every key the operator wrote rides
+        // along, nothing is lost to the ordering.
+        "peer-group" => {
+            if let Some(pos) = out
+                .peers
+                .iter()
+                .position(|p| p.remote.as_deref() == Some(addr.as_str()))
+            {
+                let mut p = out.peers.remove(pos);
+                p.name = Some(format!("peer-group-{addr}"));
+                out.peer_templates.push((addr.clone(), p));
+            } else if !out.peer_templates.iter().any(|(n, _)| *n == addr) {
+                out.peer_templates.push((
+                    addr.clone(),
+                    PeerOut {
+                        name: Some(format!("peer-group-{addr}")),
+                        ..PeerOut::default()
+                    },
+                ));
+            }
+        }
         "remote-as" => {
-            if let Some(peer) = peer_for_or_create(out, &addr) {
+            if let Some(peer) = neighbor_target(out, &addr) {
                 peer.peer_as = rest.get(1).and_then(|s| s.parse().ok());
             }
         }
         "password" => {
-            if let Some(peer) = peer_for_or_create(out, &addr) {
+            if let Some(peer) = neighbor_target(out, &addr) {
                 // `password 0 SECRET` (cleartext) maps; type 7 is
                 // encrypted and cannot be converted.
                 match rest.get(1) {
@@ -3688,7 +3755,7 @@ fn apply_frr_neighbor(
             }
         }
         "update-source" => {
-            if let Some(peer) = peer_for_or_create(out, &addr) {
+            if let Some(peer) = neighbor_target(out, &addr) {
                 peer.local_address = rest.get(1).map(|s| s.to_string());
             }
         }
@@ -3697,7 +3764,7 @@ fn apply_frr_neighbor(
         // non-numeric port would produce an unloadable `remote`, so
         // it is noted instead of emitted.
         "port" => {
-            if let Some(peer) = peer_for_or_create(out, &addr) {
+            if let Some(peer) = neighbor_target(out, &addr) {
                 match rest.get(1) {
                     Some(p) if p.parse::<u16>().is_ok() => {
                         peer.remote_port = Some(p.to_string());
@@ -3710,7 +3777,7 @@ fn apply_frr_neighbor(
             }
         }
         "ebgp-multihop" => {
-            if let Some(peer) = peer_for_or_create(out, &addr) {
+            if let Some(peer) = neighbor_target(out, &addr) {
                 peer.unmapped
                     .push(format!("neighbor {addr} {}", rest.join(" ")));
             }
@@ -3726,12 +3793,12 @@ fn apply_frr_neighbor(
             // `neighbor ADDR shutdown message MSG...` (RFC 8203) and
             // the `rtt`/`count` qualifiers are accepted but not
             // modelled — the converter strips them.
-            if let Some(peer) = peer_for_or_create(out, &addr) {
+            if let Some(peer) = neighbor_target(out, &addr) {
                 peer.shutdown = Some(true);
             }
         }
         "bfd" => {
-            if let Some(peer) = peer_for_or_create(out, &addr) {
+            if let Some(peer) = neighbor_target(out, &addr) {
                 peer.bfd = Some(true);
             }
         }
@@ -3743,7 +3810,7 @@ fn apply_frr_neighbor(
         // off. Both flags are set for `force` — the daemon's finalize
         // fails closed on force without self.
         "next-hop-self" => {
-            if let Some(peer) = peer_for_or_create(out, &addr) {
+            if let Some(peer) = neighbor_target(out, &addr) {
                 let force = rest
                     .get(1)
                     .map(|t| t.trim_end_matches(';') == "force")
@@ -3770,7 +3837,7 @@ fn apply_frr_neighbor(
                 .collect();
             let next_hop_only =
                 quals.len() == 1 && (quals[0] == "next-hop" || quals[0] == "nexthop");
-            if let Some(peer) = peer_for_or_create(out, &addr) {
+            if let Some(peer) = neighbor_target(out, &addr) {
                 if next_hop_only {
                     peer.next_hop_preserve = Some(true);
                 } else {
@@ -3783,7 +3850,7 @@ fn apply_frr_neighbor(
             }
         }
         "route-map" => {
-            if let Some(peer) = peer_for_or_create(out, &addr) {
+            if let Some(peer) = neighbor_target(out, &addr) {
                 let (name, dir) = (rest.get(1).copied(), rest.get(2).copied());
                 match (name, dir) {
                     (Some(n), Some("in")) => peer.import = Some(n.to_string()),
@@ -3801,13 +3868,13 @@ fn apply_frr_neighbor(
             // `default_ipv4_unicast` knob); a bare activate (router
             // context) changes nothing.
             if af == Some("ipv6-unicast") {
-                if let Some(peer) = peer_for_or_create(out, &addr) {
+                if let Some(peer) = neighbor_target(out, &addr) {
                     if !peer.families.iter().any(|f| f == "ipv6-unicast") {
                         peer.families.push("ipv6-unicast".to_string());
                     }
                 }
             } else if af == Some("ipv4-unicast") {
-                if let Some(peer) = peer_for_or_create(out, &addr) {
+                if let Some(peer) = neighbor_target(out, &addr) {
                     peer.default_ipv4_unicast = Some(true);
                 }
             }
@@ -3821,12 +3888,12 @@ fn apply_frr_neighbor(
         // enablement comes from `bgp cluster-id` (mapped above) or
         // falls back to the local BGP identifier (RFC 4456 §10).
         "route-reflector-client" => {
-            if let Some(peer) = peer_for_or_create(out, &addr) {
+            if let Some(peer) = neighbor_target(out, &addr) {
                 peer.route_reflector_client = Some(true);
             }
         }
         _ => {
-            if let Some(peer) = peer_for_or_create(out, &addr) {
+            if let Some(peer) = neighbor_target(out, &addr) {
                 peer.unmapped
                     .push(format!("neighbor {addr} {}", rest.join(" ")));
             }
@@ -3848,6 +3915,127 @@ fn peer_for_or_create<'a>(out: &'a mut ConfigOut, addr: &str) -> Option<&'a mut 
     out.peers
         .iter_mut()
         .find(|p| p.remote.as_deref() == Some(addr))
+}
+
+/// The target a `neighbor <word> …` line writes to: the declared
+/// peer-group's template when `<word>` names one (FRR: a group-scoped
+/// setting applies to every member — the members pull it in through
+/// `extends`, which the daemon's finalize resolves with the same
+/// most-specific-wins merge BIRD's `from` inheritance performs), the
+/// peer itself otherwise. A name that no `neighbor WORD peer-group`
+/// line declared is a plain peer, exactly FRR's own split.
+fn neighbor_target<'a>(out: &'a mut ConfigOut, addr: &str) -> Option<&'a mut PeerOut> {
+    if out.peer_templates.iter().any(|(n, _)| n == addr) {
+        return out
+            .peer_templates
+            .iter_mut()
+            .find(|(n, _)| n == addr)
+            .map(|(_, p)| p);
+    }
+    peer_for_or_create(out, addr)
+}
+
+/// Resolve the peer-group `extends` edges after the whole file is
+/// scanned (a membership line may name a group declared later, and a
+/// group may join a group — FRR nested peer-groups). Two edges cannot
+/// be rendered: a membership naming a group the file never declared
+/// (the daemon's finalize fails closed on unknown peer-templates), and
+/// a chain that reaches itself (finalize rejects extends cycles). Each
+/// drops its edge with a note — the converter's never-silent contract,
+/// the same resolution the BIRD side runs over `from TEMPLATE`.
+fn resolve_frr_peer_groups(out: &mut ConfigOut) {
+    let names: Vec<String> = out.peer_templates.iter().map(|(n, _)| n.clone()).collect();
+    for peer in out
+        .peers
+        .iter_mut()
+        .chain(out.peer_templates.iter_mut().map(|(_, p)| p))
+    {
+        if let Some(target) = peer.extends.clone() {
+            if !names.iter().any(|n| n == &target) {
+                peer.unmapped.push(format!(
+                    "peer-group {target} (referenced but never declared; membership dropped)"
+                ));
+                peer.extends = None;
+            }
+        }
+    }
+    // Cycle break: walk each template's chain; the template whose own
+    // chain revisits a name drops the edge that closes the loop. One
+    // dropped edge breaks every walk through it (peers walk into the
+    // templates only after this pass, so their chains cannot cycle).
+    for idx in 0..out.peer_templates.len() {
+        let mut visited: Vec<String> = Vec::new();
+        let mut name = out.peer_templates[idx].1.extends.clone();
+        let mut cycle = false;
+        while let Some(current) = name {
+            if visited.iter().any(|v| v == &current) {
+                cycle = true;
+                break;
+            }
+            visited.push(current.clone());
+            name = match out.peer_templates.iter().find(|(n, _)| *n == current) {
+                Some((_, t)) => t.extends.clone(),
+                None => break,
+            };
+        }
+        if cycle {
+            if let Some(dropped) = out.peer_templates[idx].1.extends.take() {
+                out.peer_templates[idx].1.unmapped.push(format!(
+                    "peer-group {dropped} (the extends chain reaches itself; membership dropped)"
+                ));
+            }
+        }
+    }
+}
+
+/// The remote-as a peer starts sessions with: its own `remote-as`
+/// line, or the first one its peer-group chain carries (FRR: members
+/// inherit the group's AS; a member with its own line keeps it — the
+/// per-peer key wins over the template, exactly what the daemon's
+/// merge does at load time).
+fn chain_peer_as(templates: &[(String, PeerOut)], peer: &PeerOut) -> Option<u32> {
+    if let Some(asn) = peer.peer_as {
+        return Some(asn);
+    }
+    let mut name = peer.extends.as_deref();
+    let mut hops = 0;
+    while let Some(current) = name {
+        let (_, template) = templates.iter().find(|(n, _)| n == current)?;
+        if let Some(asn) = template.peer_as {
+            return Some(asn);
+        }
+        name = template.extends.as_deref();
+        hops += 1;
+        if hops > templates.len() {
+            return None;
+        }
+    }
+    None
+}
+
+/// True when the peer's peer-group chain already decided the IPv4
+/// unicast family (`neighbor PG activate` / `no neighbor PG activate`
+/// inside the address-family block): the per-peer implicit-off the
+/// `no bgp default ipv4-unicast` post-pass inserts would shadow the
+/// group's explicit value, because a per-peer key always wins over the
+/// template's.
+fn chain_sets_ipv4(templates: &[(String, PeerOut)], peer: &PeerOut) -> bool {
+    let mut name = peer.extends.as_deref();
+    let mut hops = 0;
+    while let Some(current) = name {
+        let Some((_, template)) = templates.iter().find(|(n, _)| n == current) else {
+            return false;
+        };
+        if template.default_ipv4_unicast.is_some() {
+            return true;
+        }
+        name = template.extends.as_deref();
+        hops += 1;
+        if hops > templates.len() {
+            return false;
+        }
+    }
+    false
 }
 
 /// `redistribute <proto> [metric M] [route-map NAME]` — FRR's

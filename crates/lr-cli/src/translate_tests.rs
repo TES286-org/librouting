@@ -505,9 +505,246 @@ fn frr_stub_without_remote_as_is_dropped_with_note() {
     // stays at lr's `rfc8212` default: FRR's traditional profile
     // (what a config without `frr defaults` runs) keeps the
     // requires-policy gate on.
-    assert!(dsl.contains("# UNMAPPED: neighbor 10.0.0.2: no `remote-as` line found, peer dropped"));
+    assert!(dsl.contains(
+        "# UNMAPPED: neighbor 10.0.0.2: no `remote-as` line found (own or peer-group), peer dropped"
+    ));
     assert!(!dsl.contains("\npeer "));
     assert!(!dsl.contains("ebgp_policy accept-all;"));
+}
+
+// ---- FRR peer-groups: `neighbor WORD peer-group` ----
+
+/// The mainstream FRR deployment shape: a group carries the shared
+/// settings (remote-as, password, update-source), members join with
+/// `neighbor ADDR peer-group WORD`. Before the mapping the group
+/// lines materialised a stub peer named after the group (dropped at
+/// the remote-as pass with a note) and every group-level setting was
+/// lost — members ran bare. The group is now a `peer-template`
+/// block, members reference it through `extends`, and the daemon's
+/// finalize merge resolves the inheritance: every member starts with
+/// the group's AS and keys.
+#[test]
+fn frr_peer_group_members_inherit_the_group_settings() {
+    let dsl = render(translate_frr(
+        "router bgp 64512\n\
+             neighbor INTERNAL peer-group\n\
+             neighbor INTERNAL remote-as 64512\n\
+             neighbor INTERNAL password 0 s3cret\n\
+             neighbor INTERNAL update-source 10.99.1.1\n\
+             neighbor 192.0.2.10 peer-group INTERNAL\n\
+             neighbor 192.0.2.10 remote-as 64512\n\
+             neighbor 192.0.2.11 peer-group INTERNAL\n",
+    ));
+    // The rendered DSL must load, and the members must carry the
+    // group's settings after the daemon's extends merge.
+    let cfg = roundtrip(&dsl);
+    assert_eq!(cfg.peers.len(), 2, "both members survive: {dsl}");
+    for peer in &cfg.peers {
+        assert_eq!(peer.peer_as, 64512);
+        assert_eq!(peer.md5_key.as_deref(), Some("s3cret"));
+        assert_eq!(peer.local_address.as_deref(), Some("10.99.1.1"));
+    }
+    // The group itself is a template, not a peer.
+    assert!(dsl.contains("peer-template INTERNAL"), "{dsl}");
+    assert!(!dsl.contains("peer \"INTERNAL\""), "{dsl}");
+}
+
+/// A member's own line wins over the group's (the most-specific-wins
+/// merge FRR itself applies): the member with its own `remote-as`
+/// keeps it, the one without inherits the group's.
+#[test]
+fn frr_peer_group_member_key_beats_the_group_key() {
+    let dsl = render(translate_frr(
+        "router bgp 64512\n\
+             neighbor MIXED peer-group\n\
+             neighbor MIXED remote-as 64512\n\
+             neighbor 192.0.2.10 peer-group MIXED\n\
+             neighbor 192.0.2.10 remote-as 64520\n\
+             neighbor 192.0.2.11 peer-group MIXED\n",
+    ));
+    let cfg = roundtrip(&dsl);
+    assert_eq!(cfg.peers.len(), 2);
+    let by_as: Vec<u32> = {
+        let mut v: Vec<u32> = cfg.peers.iter().map(|p| p.peer_as).collect();
+        v.sort_unstable();
+        v
+    };
+    assert_eq!(
+        by_as,
+        vec![64512, 64520],
+        "own line wins, the other inherits"
+    );
+}
+
+/// A group may join another group (FRR nested peer-groups); the
+/// inheritance chains through both levels.
+#[test]
+fn frr_nested_peer_groups_chain() {
+    let dsl = render(translate_frr(
+        "router bgp 64512\n\
+             neighbor OUTER peer-group\n\
+             neighbor OUTER remote-as 64512\n\
+             neighbor INNER peer-group\n\
+             neighbor INNER peer-group OUTER\n\
+             neighbor INNER password 0 inner-key\n\
+             neighbor 192.0.2.10 peer-group INNER\n",
+    ));
+    let cfg = roundtrip(&dsl);
+    assert_eq!(cfg.peers.len(), 1);
+    // The AS chains from OUTER through INNER; the password comes from
+    // INNER (the closer level).
+    assert_eq!(cfg.peers[0].peer_as, 64512);
+    assert_eq!(cfg.peers[0].md5_key.as_deref(), Some("inner-key"));
+}
+
+/// Group-scoped `address-family` settings (the FRR way to enable v6
+/// for a whole group) reach the members through the same merge.
+#[test]
+fn frr_peer_group_activate_reaches_the_members() {
+    let dsl = render(translate_frr(
+        "router bgp 64512\n\
+             neighbor V6 peer-group\n\
+             neighbor V6 remote-as 64520\n\
+             neighbor 192.0.2.10 peer-group V6\n\
+             address-family ipv6 unicast\n\
+              neighbor V6 activate\n\
+             exit-address-family\n",
+    ));
+    let cfg = roundtrip(&dsl);
+    assert_eq!(cfg.peers.len(), 1);
+    assert_eq!(
+        cfg.peers[0].mp_families.as_deref(),
+        Some(["ipv6-unicast".to_string()].as_slice()),
+        "the group's activate inherits to the member: {dsl}"
+    );
+}
+
+/// `no neighbor X peer-group` removes the membership: the peer stops
+/// inheriting (FRR semantics), and — with no `remote-as` of its own —
+/// it is dropped with the note instead of silently running on the
+/// group's AS.
+#[test]
+fn frr_no_peer_group_removes_the_membership() {
+    let dsl = render(translate_frr(
+        "router bgp 64512\n\
+             neighbor INTERNAL peer-group\n\
+             neighbor INTERNAL remote-as 64512\n\
+             neighbor 192.0.2.10 peer-group INTERNAL\n\
+             no neighbor 192.0.2.10 peer-group\n",
+    ));
+    let cfg = roundtrip(&dsl);
+    assert!(
+        cfg.peers.is_empty(),
+        "the membership is gone and the peer has no AS of its own: {dsl}"
+    );
+    assert!(
+        dsl.contains(
+            "# UNMAPPED: neighbor 192.0.2.10: no `remote-as` line found (own or peer-group), peer dropped"
+        ),
+        "the drop names the reason: {dsl}"
+    );
+}
+
+/// A membership naming a group the file never declared, and a pair of
+/// groups extending each other: both edges cannot be rendered (the
+/// daemon's finalize fails closed on unknown peer-templates and
+/// extends cycles), so each drops with a note and the DSL still loads.
+#[test]
+fn frr_dangling_membership_and_group_cycle_stay_loadable() {
+    let dsl = render(translate_frr(
+        "router bgp 64512\n\
+             neighbor 192.0.2.10 peer-group NEVER-DECLARED\n\
+             neighbor 192.0.2.10 remote-as 64520\n\
+             neighbor A peer-group\n\
+             neighbor A remote-as 64512\n\
+             neighbor B peer-group\n\
+             neighbor B remote-as 64512\n\
+             neighbor A peer-group B\n\
+             neighbor B peer-group A\n",
+    ));
+    assert!(
+        dsl.contains(
+            "peer-group NEVER-DECLARED (referenced but never declared; membership dropped)"
+        ),
+        "the dangling membership is visible: {dsl}"
+    );
+    assert!(
+        dsl.contains("the extends chain reaches itself; membership dropped"),
+        "the cycle is visible: {dsl}"
+    );
+    let cfg = roundtrip(&dsl);
+    // The dangling member keeps its own AS; the cycle's groups carry
+    // their own ASes — everything loads.
+    assert_eq!(cfg.peers.len(), 1);
+    assert_eq!(cfg.peers[0].peer_as, 64520);
+}
+
+/// `no bgp default ipv4-unicast` turns the implicit IPv4 activation
+/// off — but a member whose group carries an explicit
+/// `neighbor PG activate` inherits the group's decision; the per-peer
+/// implicit-off the post-pass inserts would shadow it.
+#[test]
+fn frr_no_default_ipv4_respects_a_group_activate() {
+    let dsl = render(translate_frr(
+        "router bgp 64512\n\
+             no bgp default ipv4-unicast\n\
+             neighbor ACTIVATED peer-group\n\
+             neighbor ACTIVATED remote-as 64520\n\
+             neighbor 192.0.2.10 peer-group ACTIVATED\n\
+             address-family ipv4 unicast\n\
+              neighbor ACTIVATED activate\n\
+             exit-address-family\n\
+             neighbor 192.0.2.11 remote-as 64521\n",
+    ));
+    let cfg = roundtrip(&dsl);
+    assert_eq!(cfg.peers.len(), 2);
+    let activated = cfg
+        .peers
+        .iter()
+        .find(|p| {
+            p.remote
+                .as_deref()
+                .is_some_and(|r| r.starts_with("192.0.2.10"))
+        })
+        .expect("the group member survived");
+    let plain = cfg
+        .peers
+        .iter()
+        .find(|p| {
+            p.remote
+                .as_deref()
+                .is_some_and(|r| r.starts_with("192.0.2.11"))
+        })
+        .expect("the standalone peer survived");
+    assert_eq!(
+        activated.default_ipv4_unicast,
+        Some(true),
+        "the group's explicit activate inherits: {dsl}"
+    );
+    assert_eq!(
+        plain.default_ipv4_unicast,
+        Some(false),
+        "the standalone peer takes the implicit off"
+    );
+}
+
+/// A group whose declaration arrives after its settings (hand-written
+/// order, not vtysh's): the already-materialised peer converts into
+/// the group's template with every key it carried.
+#[test]
+fn frr_late_peer_group_declaration_converts_the_stub() {
+    let dsl = render(translate_frr(
+        "router bgp 64512\n\
+             neighbor INTERNAL remote-as 64512\n\
+             neighbor INTERNAL password 0 s3cret\n\
+             neighbor INTERNAL peer-group\n\
+             neighbor 192.0.2.10 peer-group INTERNAL\n",
+    ));
+    let cfg = roundtrip(&dsl);
+    assert_eq!(cfg.peers.len(), 1);
+    assert_eq!(cfg.peers[0].peer_as, 64512);
+    assert_eq!(cfg.peers[0].md5_key.as_deref(), Some("s3cret"));
+    assert!(dsl.contains("peer-template INTERNAL"), "{dsl}");
 }
 
 // ---- D14.1: BIRD filter translation through the public path ----

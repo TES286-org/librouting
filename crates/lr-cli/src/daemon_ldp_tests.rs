@@ -258,6 +258,8 @@ fn ldp_identity() -> LdpReloadIdentity {
         local_as: 65001,
         ospf_version: "v2".to_string(),
         labeled_networks: Vec::new(),
+        mrt_feed: None,
+        mrt_feed_cap: 0,
     }
 }
 

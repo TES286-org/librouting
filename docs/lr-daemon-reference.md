@@ -131,6 +131,8 @@ whatever the table size.
 | `--local-address-v6 ADDR` | `[bgp] local_address_v6` | — | IPv6 source for v6/ENH egress |
 | `--network PREFIX` | `[bgp] networks` | — | Repeatable |
 | `--labeled-network SPEC` | `[bgp] labeled_networks` | — | `"prefix label[,label]"` |
+| `--mrt-feed PATH` | `mrt_feed` | — | Startup MRT feed (see Top level) |
+| `--mrt-feed-cap N` | `mrt_feed_cap` | `0` | Per-family prefix cap for the feed |
 | `--mp-family NAME` | `[bgp] mp_families` | — | Repeatable; four family names |
 
 The recognised `--mp-family` names are `ipv4-unicast`, `ipv6-unicast`,
@@ -466,6 +468,8 @@ and `filter name { … }`. See
 | `group` | string | — | Name or gid |
 | `api_socket` | string | — | Unix socket path |
 | `metrics_addr` | string | — | Prometheus TCP address |
+| `mrt_feed` | string | — | Startup MRT feed: a TABLE_DUMP_V2 RIB dump installed into the Loc-RIB at boot. Startup-only — a reload that changes the pair reports a restart-required receipt |
+| `mrt_feed_cap` | number | `0` | Prefix cap per address family for the feed (`0` = no cap); requires `mrt_feed` |
 | `networks` | array | — | Also accepted as `bgp.networks` |
 | `labeled_networks` | array | — | Also `bgp.labeled_networks` |
 | `roa_validate` | bool | false | Also `bgp.roa_validate` |

@@ -686,12 +686,26 @@ fn parse_route_dump(buf: &[u8]) -> Result<Vec<KernelRoute>, OsRouteError> {
                 }
                 (RTA_GATEWAY, AF_LINK) => { /* interface route: no gateway IP */ }
                 (RTA_NETMASK, 2) => {
+                    // The mask bytes the sockaddr claims must fit in
+                    // the message: DST and GATEWAY guard their slices
+                    // in the arm pattern, and the netmask arms compute
+                    // their length from `sa_len` — a forged or
+                    // truncated `sa_len` larger than what remains
+                    // would panic the slice. Out-of-range leaves the
+                    // mask unset (the entry decodes as /0), the same
+                    // fall-through the sibling arms take.
                     let n = sa_len.saturating_sub(4).min(4);
-                    mask = Some(msg[start + 4..start + 4 + n].to_vec());
+                    if start + 4 + n <= msg.len() {
+                        mask = Some(msg[start + 4..start + 4 + n].to_vec());
+                    }
                 }
                 (RTA_NETMASK, f) if f == layout::AF_INET6 => {
+                    // Same bound as the v4 arm above, at the v6
+                    // sockaddr's 8-byte head.
                     let n = sa_len.saturating_sub(8).min(16);
-                    mask = Some(msg[start + 8..start + 8 + n].to_vec());
+                    if start + 8 + n <= msg.len() {
+                        mask = Some(msg[start + 8..start + 8 + n].to_vec());
+                    }
                 }
                 (RTA_NETMASK, 0) => {
                     // AF_UNSPEC netmask (default route): zero-length mask.
@@ -980,6 +994,85 @@ mod tests {
             routes[2].prefix.to_string(),
             "192.0.2.0/24",
             "a netmask-derived prefix length is unchanged"
+        );
+    }
+
+    /// A netmask sockaddr whose `sa_len` claims more mask bytes than
+    /// the message carries must not panic the parse: the arm skips the
+    /// mask and the entry decodes as /0 — the same fall-through a DST
+    /// or GATEWAY sockaddr past the message end takes (those arms guard
+    /// their slice in the pattern; the netmask arms derive their
+    /// length from `sa_len`, so the bound check lives in the body). A
+    /// healthy kernel never emits the shape; a truncated or forged
+    /// sysctl dump did panic the slice before the guard.
+    #[test]
+    fn dump_parser_tolerates_a_netmask_sockaddr_past_the_message_end() {
+        // One v4 entry: header + dst + gw + a netmask sockaddr cut to
+        // its first 2 mask bytes by the entry's `rtm_msglen` while its
+        // `sa_len` claims the full 8-byte sockaddr_in.
+        let mut buf = vec![0u8; layout::HDR];
+        let sockaddr = |a: [u8; 4]| {
+            let mut s = vec![0u8; roundup(8)];
+            s[0] = 8;
+            s[1] = AF_INET;
+            s[4..8].copy_from_slice(&a);
+            s
+        };
+        let dst = sockaddr([10, 2, 0, 0]);
+        let gw = sockaddr([192, 0, 2, 1]);
+        let mut mask = vec![0u8; 6];
+        mask[0] = 8; // claims 4 mask bytes
+        mask[1] = AF_INET;
+        mask[4..6].copy_from_slice(&[255, 255]); // carries 2
+        let total = layout::HDR + dst.len() + gw.len() + mask.len();
+        buf[0..2].copy_from_slice(&(total as u16).to_ne_bytes());
+        buf[2] = layout::RTM_VERSION;
+        buf[3] = RTM_GET;
+        let addrs = RTA_DST | RTA_GATEWAY | RTA_NETMASK;
+        buf[layout::OFF_ADDRS..layout::OFF_ADDRS + 4].copy_from_slice(&addrs.to_ne_bytes());
+        buf.extend_from_slice(&dst);
+        buf.extend_from_slice(&gw);
+        buf.extend_from_slice(&mask);
+
+        let routes = parse_route_dump(&buf).unwrap();
+        assert_eq!(routes.len(), 1);
+        assert_eq!(
+            routes[0].prefix.to_string(),
+            "10.2.0.0/0",
+            "the truncated netmask is skipped, not fatal — a network route \
+             without a mask decodes at /0"
+        );
+
+        // The v6 twin: a netmask sockaddr whose `sa_len` claims the
+        // full 24-byte sockaddr_in6 while the message ends inside its
+        // head.
+        let mut buf = vec![0u8; layout::HDR];
+        let sockaddr6 = |bytes: [u8; 16]| {
+            let mut s = vec![0u8; roundup(28)];
+            s[0] = 28;
+            s[1] = layout::AF_INET6;
+            s[8..24].copy_from_slice(&bytes);
+            s
+        };
+        let dst6 = sockaddr6([0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+        let mut mask6 = vec![0u8; 10];
+        mask6[0] = 24; // claims 16 mask bytes
+        mask6[1] = layout::AF_INET6;
+        let total6 = layout::HDR + dst6.len() + mask6.len();
+        buf[0..2].copy_from_slice(&(total6 as u16).to_ne_bytes());
+        buf[2] = layout::RTM_VERSION;
+        buf[3] = RTM_GET;
+        let addrs6 = RTA_DST | RTA_NETMASK;
+        buf[layout::OFF_ADDRS..layout::OFF_ADDRS + 4].copy_from_slice(&addrs6.to_ne_bytes());
+        buf.extend_from_slice(&dst6);
+        buf.extend_from_slice(&mask6);
+
+        let routes = parse_route_dump(&buf).unwrap();
+        assert_eq!(routes.len(), 1);
+        assert_eq!(
+            routes[0].prefix.to_string(),
+            "2001:db8::1/0",
+            "the truncated v6 netmask is skipped the same way"
         );
     }
 

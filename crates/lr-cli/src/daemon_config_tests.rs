@@ -4997,3 +4997,88 @@ fn mrt_feed_cap_flag_requires_mrt_feed() {
     assert_eq!(cfg.mrt_feed.as_deref(), Some("dump.mrt"));
     assert_eq!(cfg.mrt_feed_cap, 1_000);
 }
+
+/// The `--mrt-feed-cap` orphan refusal runs after the config file
+/// loads: a cap flag paired with a file that carries the feed's path
+/// parses (the eager pre-load check refused exactly that
+/// combination), and a file that spells an orphan cap of its own is
+/// refused by `finalize` — the one place every frontend converges.
+#[test]
+fn mrt_feed_cap_flag_pairs_with_a_config_file_feed() {
+    let dir = std::env::temp_dir().join(format!("lr_mrt_feed_file_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let feed_path = dir.join("feed.lr");
+    std::fs::write(
+        &feed_path,
+        "bgp {\n    local_as 64512;\n    peer_as 64513;\n    router_id \"10.0.0.1\";\n}\n\
+         mrt_feed \"dump.mrt\";\n",
+    )
+    .expect("write feed config");
+
+    let args = argv(&[
+        "--mrt-feed-cap",
+        "1000",
+        "--config",
+        feed_path.to_str().unwrap(),
+    ]);
+    let cfg = match parse_args_from(&args) {
+        Ok(cfg) => cfg,
+        Err(code) => panic!("the file's mrt_feed satisfies the cap flag: {code:?}"),
+    };
+    assert_eq!(cfg.mrt_feed.as_deref(), Some("dump.mrt"));
+    // The file did not spell the cap, so the flag's value stands.
+    assert_eq!(cfg.mrt_feed_cap, 1_000);
+
+    // A file-only orphan cap: the path never arrives on any frontend.
+    let orphan_path = dir.join("orphan.lr");
+    std::fs::write(
+        &orphan_path,
+        "bgp {\n    local_as 64512;\n    peer_as 64513;\n    router_id \"10.0.0.1\";\n}\n\
+         mrt_feed_cap 500;\n",
+    )
+    .expect("write orphan config");
+    let args = argv(&["--config", orphan_path.to_str().unwrap()]);
+    let mut cfg = parse_args_from(&args).expect("the parse tolerates the pair");
+    let err = cfg.finalize().expect_err("an orphan cap cannot finalize");
+    assert!(
+        err.contains("mrt_feed_cap needs mrt_feed"),
+        "the refusal names the fix: {err}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `mrt_feed` / `mrt_feed_cap` in the `.lr` DSL — the file-driven
+/// spelling of the `--mrt-feed` / `--mrt-feed-cap` flags. The keys
+/// parse, override a flag-supplied value (the shared
+/// file-over-flags contract), and survive the `config to-dsl`
+/// round-trip.
+#[test]
+fn mrt_feed_dsl_keys_parse_and_round_trip() {
+    let mut cfg = DaemonConfig::with_defaults();
+    crate::config_dsl::parse_dsl_text(
+        "bgp {\n    local_as 64512;\n    peer_as 64513;\n    router_id \"10.0.0.1\";\n}\n\
+         mrt_feed \"table.mrt\";\nmrt_feed_cap 25000;\n",
+        None,
+        &mut cfg,
+    )
+    .expect("the feed keys parse");
+    cfg.finalize().expect("the pair is whole");
+    assert_eq!(cfg.mrt_feed.as_deref(), Some("table.mrt"));
+    assert_eq!(cfg.mrt_feed_cap, 25_000);
+
+    // The emitter renders the pair back; a re-parse reads the same IR.
+    // The path may render unquoted (`fmt_string` omits the quotes for
+    // bare-safe words — `table.mrt` is one), so the assertion matches
+    // the key, and the round-trip below carries the equality proof.
+    let dsl = crate::config_dsl::to_dsl(&cfg).expect("emit the feed pair");
+    assert!(dsl.contains("mrt_feed "), "the path is rendered: {dsl}");
+    assert!(
+        dsl.contains("mrt_feed_cap 25000;"),
+        "the cap is rendered: {dsl}"
+    );
+    let mut round = DaemonConfig::with_defaults();
+    crate::config_dsl::parse_dsl_text(&dsl, None, &mut round).expect("re-parse the emit");
+    round.finalize().expect("the round-trip pair is whole");
+    assert_eq!(round.mrt_feed, cfg.mrt_feed);
+    assert_eq!(round.mrt_feed_cap, cfg.mrt_feed_cap);
+}

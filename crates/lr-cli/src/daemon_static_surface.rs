@@ -470,6 +470,8 @@ mod tests {
             local_as: 64512,
             ospf_version: "v2".into(),
             labeled_networks: Vec::new(),
+            mrt_feed: None,
+            mrt_feed_cap: 0,
         };
         let engines = SurfaceEngines::from_protocols(&["bgp"]);
         let base = DaemonStaticSurface::of_file(path.to_str().unwrap(), None, &identity, engines)
@@ -503,6 +505,8 @@ mod tests {
             local_as: 64512,
             ospf_version: "v2".into(),
             labeled_networks: Vec::new(),
+            mrt_feed: None,
+            mrt_feed_cap: 0,
         };
         let engines = SurfaceEngines::from_protocols(&["bgp", "ospf"]);
         std::fs::write(
