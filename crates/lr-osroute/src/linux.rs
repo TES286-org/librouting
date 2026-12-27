@@ -287,21 +287,26 @@ impl RtNetlink {
                 }
             }
             let mut out = vec![0u8; 8192];
-            let n = unsafe {
-                libc_recv(
-                    self.fd,
-                    out.as_mut_ptr() as *mut core::ffi::c_void,
-                    out.len(),
-                    0,
-                )
-            };
-            if n < 0 {
-                return Err(OsRouteError(format!(
-                    "recv: {}",
-                    std::io::Error::last_os_error()
-                )));
+            match recv_datagram(self.fd, &mut out) {
+                Ok(Some(n)) => {
+                    out.truncate(n);
+                }
+                // An oversized datagram beyond the receive cap: drained,
+                // unparseable, not the kernel's reply — the same skip
+                // as an uncorrelated one.
+                Ok(None) => {
+                    skipped += 1;
+                    if skipped >= CORRELATION_SKIP_LIMIT {
+                        return Err(OsRouteError(
+                            "rtnetlink: no reply carried the request's sequence \
+                             number and port ID"
+                                .to_string(),
+                        ));
+                    }
+                    continue;
+                }
+                Err(e) => return Err(OsRouteError(e)),
             }
-            out.truncate(n as usize);
             if reply_is_correlated(&out, self.pid, seq) {
                 return Ok(out);
             }
@@ -320,7 +325,10 @@ impl RtNetlink {
     /// response, looping until `NLMSG_DONE` arrives (or a timeout expires)
     /// and accumulating the datagrams into one buffer. A kernel dump is
     /// delivered as several datagrams; reading only the first truncates the
-    /// FIB for any table larger than one datagram (~8 KB).
+    /// FIB for any table larger than one datagram. Each datagram itself
+    /// is received whole through [`recv_datagram`] — a dump datagram
+    /// larger than the initial buffer grows it instead of being
+    /// silently truncated mid-route.
     fn sendmsg_and_recv_dump(&self, buf: &[u8]) -> Result<Vec<u8>, OsRouteError> {
         let seq = request_seq(buf).ok_or_else(|| {
             OsRouteError("rtnetlink: request shorter than an nlmsghdr".to_string())
@@ -360,28 +368,34 @@ impl RtNetlink {
                 ));
             }
             let mut chunk = vec![0u8; 8192];
-            let n = unsafe {
-                libc_recv(
-                    self.fd,
-                    chunk.as_mut_ptr() as *mut core::ffi::c_void,
-                    chunk.len(),
-                    0,
-                )
-            };
-            if n < 0 {
-                return Err(OsRouteError(format!(
-                    "recv: {}",
-                    std::io::Error::last_os_error()
-                )));
+            match recv_datagram(self.fd, &mut chunk) {
+                Ok(Some(n)) => {
+                    chunk.truncate(n);
+                }
+                // A datagram past the receive cap is not a kernel dump
+                // entry: drained, unparseable, treated as an
+                // uncorrelated skip.
+                Ok(None) => {
+                    skipped += 1;
+                    if skipped >= CORRELATION_SKIP_LIMIT {
+                        return Err(OsRouteError(
+                            "rtnetlink dump: repeated datagrams carried \
+                             neither the request's sequence number nor this \
+                             socket's port ID"
+                                .to_string(),
+                        ));
+                    }
+                    continue;
+                }
+                Err(e) => return Err(OsRouteError(e)),
             }
-            if n == 0 {
+            if chunk.is_empty() {
                 // Netlink has no EOF semantics; a zero-length datagram is
                 // malformed — bail rather than spin.
                 return Err(OsRouteError(
                     "recv: zero-length netlink datagram".to_string(),
                 ));
             }
-            chunk.truncate(n as usize);
             if !reply_is_correlated(&chunk, self.pid, seq) {
                 skipped += 1;
                 if skipped >= CORRELATION_SKIP_LIMIT {
@@ -809,6 +823,78 @@ pub(crate) fn reply_is_correlated(resp: &[u8], pid: u32, seq: u32) -> bool {
     let m_seq = u32::from_ne_bytes([resp[8], resp[9], resp[10], resp[11]]);
     let m_pid = u32::from_ne_bytes([resp[12], resp[13], resp[14], resp[15]]);
     m_seq == seq && m_pid == pid
+}
+
+/// `recv(2)` flag constants (`linux/socket.h`): `MSG_PEEK` (2) leaves
+/// the datagram queued, `MSG_TRUNC` (0x20) as an *input* flag makes
+/// the return value the datagram's true length even when the buffer
+/// is smaller than it.
+const MSG_PEEK: i32 = 0x2;
+const MSG_TRUNC: i32 = 0x20;
+
+/// Upper bound on the receive buffer [`recv_datagram`] will grow to.
+/// A kernel dump datagram is built at `NLMSG_GOODSIZE` chunks (a few
+/// pages); anything larger than this cap is not a kernel dump — a
+/// local process that sent a giant datagram to this socket's port ID
+/// (it fails the seq/pid correlation afterwards, but it is received
+/// first). The cap bounds the allocation such a datagram can force.
+pub(crate) const NETLINK_RECV_CAP: usize = 1 << 20;
+
+/// Receive one netlink datagram into `buf`, growing the buffer when
+/// the queued datagram is longer than it, and return the number of
+/// bytes received.
+///
+/// A plain `recv` with flags 0 silently truncates a datagram longer
+/// than the buffer: the remaining bytes are gone, the next `recv`
+/// returns the *next* datagram, and the caller parses a stream that
+/// ends mid-message — a dump larger than the buffer loses routes
+/// without any error surfacing. The Linux-specific `MSG_PEEK |
+/// MSG_TRUNC` probe returns the datagram's true length without
+/// consuming it; the buffer grows to that length (capped at
+/// [`NETLINK_RECV_CAP`], past which the oversized datagram is drained
+/// and reported as `None` for the caller to drop) and the plain
+/// `recv` consumes it whole. libnl's `nl_recv` runs the same
+/// peek-grow-consume pattern.
+///
+/// The datagram between the peek and the consume is the same one:
+/// netlink queues datagrams in order and each backend socket has one
+/// reader, so no other consumer can drain the head in between.
+pub(crate) fn recv_datagram(fd: i32, buf: &mut Vec<u8>) -> Result<Option<usize>, String> {
+    loop {
+        // SAFETY: `buf` is a valid buffer of `buf.len()` bytes; the
+        // peek leaves the datagram queued.
+        let real = unsafe {
+            libc_recv(
+                fd,
+                buf.as_mut_ptr() as *mut core::ffi::c_void,
+                buf.len(),
+                MSG_PEEK | MSG_TRUNC,
+            )
+        };
+        if real < 0 {
+            return Err(format!("recv: {}", std::io::Error::last_os_error()));
+        }
+        if real as usize > buf.len() {
+            if real as usize > NETLINK_RECV_CAP {
+                // Drain the oversized datagram with the current
+                // (smaller) buffer — `recv` discards the rest — and
+                // let the caller drop it as an uncorrelated skip.
+                // SAFETY: consuming `recv` on a readable socket.
+                let _ = unsafe {
+                    libc_recv(fd, buf.as_mut_ptr() as *mut core::ffi::c_void, buf.len(), 0)
+                };
+                return Ok(None);
+            }
+            buf.resize(real as usize, 0);
+            continue;
+        }
+        // SAFETY: consuming `recv` of a datagram known to fit.
+        let n = unsafe { libc_recv(fd, buf.as_mut_ptr() as *mut core::ffi::c_void, buf.len(), 0) };
+        if n < 0 {
+            return Err(format!("recv: {}", std::io::Error::last_os_error()));
+        }
+        return Ok(Some(n as usize));
+    }
 }
 
 /// True when `buf` contains a complete `NLMSG_DONE` message. Walks the
@@ -1713,5 +1799,106 @@ mod tests {
             "the wait must consume its budget, not return immediately"
         );
         drop(rt);
+    }
+
+    /// `recv_datagram` receives a datagram larger than the initial
+    /// buffer whole. Two `NETLINK_USERSOCK` sockets exchange a 16 KiB
+    /// datagram user-to-user — that protocol allows non-root sends
+    /// (`NL_CFG_F_NONROOT_SEND`, the reason a local forger can reach
+    /// a `NETLINK_ROUTE` socket on a host where it holds a
+    /// capability), and the receive path under test is the same
+    /// peek-grow-consume for every netlink protocol. The pre-fix bare
+    /// `recv` returned 8192 bytes of the datagram and discarded the
+    /// rest: a dump datagram larger than the buffer lost routes
+    /// silently.
+    #[test]
+    fn recv_datagram_grows_past_the_initial_buffer() {
+        const NETLINK_USERSOCK: i32 = 2;
+        // SAFETY: plain socket(2) creation and bind to the
+        // kernel-assigned port ID; the fds are checked and closed.
+        unsafe fn user_sock() -> (i32, u32) {
+            let fd = libc_socket(AF_NETLINK, SOCK_RAW, NETLINK_USERSOCK);
+            assert!(fd >= 0, "socket(AF_NETLINK, USERSOCK): io error");
+            let addr = libc_sockaddr_nl {
+                nl_family: AF_NETLINK as u16,
+                nl_pad: 0,
+                nl_pid: 0,
+                nl_groups: 0,
+            };
+            assert_eq!(
+                libc_bind(
+                    fd,
+                    (&raw const addr) as *const core::ffi::c_void,
+                    core::mem::size_of::<libc_sockaddr_nl>() as u32,
+                ),
+                0,
+                "bind(AF_NETLINK)"
+            );
+            let mut local = libc_sockaddr_nl {
+                nl_family: 0,
+                nl_pad: 0,
+                nl_pid: 0,
+                nl_groups: 0,
+            };
+            let mut len = core::mem::size_of::<libc_sockaddr_nl>() as u32;
+            assert_eq!(
+                libc_getsockname(fd, (&raw mut local) as *mut core::ffi::c_void, &mut len,),
+                0,
+                "getsockname(AF_NETLINK)"
+            );
+            (fd, local.nl_pid)
+        }
+        let (rxfd, rxpid) = unsafe { user_sock() };
+        let (txfd, _txpid) = unsafe { user_sock() };
+        // Twice the standard initial buffer, addressed to the receiver.
+        let big = nlmsg(NLMSG_NOOP, &vec![0u8; 16 * 1024]);
+        let dest = libc_sockaddr_nl {
+            nl_family: AF_NETLINK as u16,
+            nl_pad: 0,
+            nl_pid: rxpid,
+            nl_groups: 0,
+        };
+        let iov = libc_iovec {
+            iov_base: big.as_ptr() as *mut core::ffi::c_void,
+            iov_len: big.len(),
+        };
+        let msg = libc_msghdr {
+            msg_name: (&raw const dest) as *mut core::ffi::c_void,
+            msg_namelen: core::mem::size_of::<libc_sockaddr_nl>() as u32,
+            msg_iov: (&raw const iov) as *mut core::ffi::c_void,
+            msg_iovlen: 1,
+            msg_control: std::ptr::null_mut(),
+            msg_controllen: 0,
+            msg_flags: 0,
+        };
+        // SAFETY: `msg` names `dest` and points at one valid iovec.
+        let sent = unsafe { libc_sendmsg(txfd, &msg, 0) };
+        assert_eq!(
+            sent as usize,
+            big.len(),
+            "the oversized datagram must be sent whole"
+        );
+        unsafe {
+            assert_eq!(libc_close(txfd), 0);
+        }
+        match poll_readable(rxfd, ACK_TIMEOUT_MS) {
+            Readable::Yes => {}
+            other => panic!("expected the datagram to be queued, got {other:?}"),
+        }
+        let mut buf = vec![0u8; 8192];
+        match recv_datagram(rxfd, &mut buf) {
+            Ok(Some(n)) => {
+                assert_eq!(n, big.len(), "the full datagram must be received");
+                assert_eq!(
+                    &buf[..n],
+                    &big,
+                    "the payload must be intact to the last byte"
+                );
+            }
+            other => panic!("expected a whole datagram, got {other:?}"),
+        }
+        unsafe {
+            assert_eq!(libc_close(rxfd), 0);
+        }
     }
 }

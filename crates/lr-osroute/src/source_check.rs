@@ -541,12 +541,14 @@ mod imp {
                 crate::linux::Readable::Timeout | crate::linux::Readable::Failed(_) => return None,
             }
             let mut out = vec![0u8; 8192];
-            let n =
-                unsafe { libc_recv(fd, out.as_mut_ptr() as *mut core::ffi::c_void, out.len(), 0) };
-            if n <= 0 {
-                return None;
+            // The whole datagram, growing past the initial buffer when
+            // the queued datagram is larger (the shared peek-grow
+            // receive); an oversized or failed read reads as "no
+            // reply", the documented fallback.
+            match crate::linux::recv_datagram(fd, &mut out) {
+                Ok(Some(n)) => out.truncate(n),
+                Ok(None) | Err(_) => return None,
             }
-            out.truncate(n as usize);
             if crate::linux::reply_is_correlated(&out, pid, seq) {
                 return Some(out);
             }
@@ -742,7 +744,6 @@ mod imp {
         fn socket(domain: i32, ty: i32, protocol: i32) -> i32;
         fn bind(fd: i32, addr: *const core::ffi::c_void, len: u32) -> i32;
         fn sendmsg(fd: i32, msg: *const libc_msghdr, flags: i32) -> isize;
-        fn recv(fd: i32, buf: *mut core::ffi::c_void, len: usize, flags: i32) -> isize;
         fn close(fd: i32) -> i32;
         fn getsockname(fd: i32, addr: *mut core::ffi::c_void, len: *mut u32) -> i32;
     }
@@ -755,9 +756,6 @@ mod imp {
     }
     unsafe fn libc_sendmsg(fd: i32, msg: *const libc_msghdr, flags: i32) -> isize {
         sendmsg(fd, msg, flags)
-    }
-    unsafe fn libc_recv(fd: i32, buf: *mut core::ffi::c_void, len: usize, flags: i32) -> isize {
-        recv(fd, buf, len, flags)
     }
     unsafe fn libc_close(fd: i32) -> i32 {
         close(fd)

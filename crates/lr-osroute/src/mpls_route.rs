@@ -536,21 +536,24 @@ impl MplsNetlink {
                 }
             }
             let mut out = vec![0u8; 8192];
-            let n = unsafe {
-                libc_recv(
-                    self.fd,
-                    out.as_mut_ptr() as *mut core::ffi::c_void,
-                    out.len(),
-                    0,
-                )
-            };
-            if n < 0 {
-                return Err(MplsRouteError::Syscall(format!(
-                    "recv: {}",
-                    std::io::Error::last_os_error()
-                )));
+            // The whole datagram (the shared peek-grow receive); a
+            // datagram past the receive cap is drained and dropped as
+            // an uncorrelated skip.
+            match crate::linux::recv_datagram(self.fd, &mut out) {
+                Ok(Some(n)) => out.truncate(n),
+                Ok(None) => {
+                    skipped += 1;
+                    if skipped >= crate::linux::CORRELATION_SKIP_LIMIT {
+                        return Err(MplsRouteError::Syscall(
+                            "netlink: no reply carried the request's sequence \
+                             number and port ID"
+                                .to_string(),
+                        ));
+                    }
+                    continue;
+                }
+                Err(e) => return Err(MplsRouteError::Syscall(e)),
             }
-            out.truncate(n as usize);
             if crate::linux::reply_is_correlated(&out, self.pid, seq) {
                 return Ok(out);
             }
@@ -956,7 +959,6 @@ extern "C" {
     fn bind(fd: i32, addr: *const core::ffi::c_void, len: u32) -> i32;
     fn getsockname(fd: i32, addr: *mut core::ffi::c_void, len: *mut u32) -> i32;
     fn sendmsg(fd: i32, msg: *const libc_msghdr, flags: i32) -> isize;
-    fn recv(fd: i32, buf: *mut core::ffi::c_void, len: usize, flags: i32) -> isize;
     fn close(fd: i32) -> i32;
 }
 
@@ -971,9 +973,6 @@ unsafe fn libc_getsockname(fd: i32, addr: *mut core::ffi::c_void, len: *mut u32)
 }
 unsafe fn libc_sendmsg(fd: i32, msg: *const libc_msghdr, flags: i32) -> isize {
     sendmsg(fd, msg, flags)
-}
-unsafe fn libc_recv(fd: i32, buf: *mut core::ffi::c_void, len: usize, flags: i32) -> isize {
-    recv(fd, buf, len, flags)
 }
 unsafe fn libc_close(fd: i32) -> i32 {
     close(fd)

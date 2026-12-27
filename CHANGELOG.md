@@ -34,6 +34,21 @@ user), which is why the default DACL was not an option. A failure to
 build the descriptor is a bind error at startup, never a silent
 fall-back to the permissive form.
 
+### Fixed — netlink receives no longer truncate oversized datagrams
+
+Every rtnetlink receive path (the FIB dump, the add/delete ACKs, the
+MPLS and SRv6 one-shot replies, the source-resolution probe) reads
+through a shared peek-grow-consume helper: a `MSG_PEEK | MSG_TRUNC`
+probe returns the queued datagram's true length without consuming
+it, the buffer grows to that length (capped at 1 MiB, past which the
+oversized datagram is drained and dropped like an uncorrelated one),
+and the plain `recv` consumes it whole. A bare `recv` with flags 0
+silently truncated any datagram longer than the 8 KiB buffer — the
+remaining bytes were gone and the next `recv` returned the *next*
+datagram, so a kernel dump datagram larger than the buffer lost
+routes without any error surfacing. The pattern is the one libnl's
+`nl_recv` runs.
+
 ### Changed — the per-session table dumps walk one family shard, not
 the whole RIB
 
