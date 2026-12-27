@@ -74,13 +74,15 @@ mio = { workspace = true }
 
 # Windows named-pipe transport for the runtime API
 # (`CreateNamedPipeW`, `ConnectNamedPipe`, `ReadFile`, `WriteFile`,
-# `DuplicateHandle`). The `windows-sys` crate provides correct,
+# `DuplicateHandle`, the token and SDDL calls that scope the pipe's
+# DACL). The `windows-sys` crate provides correct,
 # auto-generated struct layouts — the same rationale as lr-osroute's
 # Windows migration.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Security",
+    "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
     "Win32_System_IO",
     "Win32_System_JobObjects",

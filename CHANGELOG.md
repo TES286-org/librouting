@@ -17,6 +17,25 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the Windows runtime-API pipe is scoped to its owner
+
+The Windows named pipe of the runtime API was created with a null
+security descriptor, which selects the Windows *default* pipe ACL —
+and that ACL grants read access to Everyone and the anonymous logon,
+while the pipe is duplex (the read grant reaches the write side) and
+the API's command set includes `shutdown`, `reload` and `mrt <path>`
+(a file write as the daemon's account): every local principal could
+drive the management surface. The Unix side's gate is the 0600 socket
+mode plus the `SO_PEERCRED` owner check. The pipe is now created with
+a DACL that grants full pipe access to the daemon's own account,
+`SYSTEM` and the local Administrators group, and nothing else — built
+once per daemon from the running account's token (`OpenProcessToken`
+→ `TokenUser` → SDDL), reused by every instance the accept loop
+creates, and a build failure is a startup error rather than a silent
+fall-back to the permissive default ACL. The kernel refuses a foreign
+account's `CreateFileW` before any command is read, so no
+per-connection credential check is owed.
+
 ### Fixed — OSPF-target redistribution withdraws with its source
 
 A pipe targeting OSPF (`redistribute <src> -> ospf`) originated its

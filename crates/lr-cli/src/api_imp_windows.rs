@@ -13,9 +13,10 @@
 //! sockets: they live in their own kernel namespace
 //! (`\\.\pipe\<name>`), support in-process and cross-process
 //! communication without a network stack, and carry a Windows
-//! security descriptor the operator can scope to specific accounts
-//! (the Unix `chmod 0600` parity). TCP would require port
-//! allocation, expose the management surface to the network stack,
+//! security descriptor that scopes the pipe to the daemon's own
+//! account, `SYSTEM` and the local Administrators group (the Unix
+//! `chmod 0600` parity — see [`PipeSecurity`]). TCP would require
+//! port allocation, expose the management surface to the network stack,
 //! and add an authentication requirement that does not exist on the
 //! Unix side — named pipes are the right primitive for the
 //! management channel on Windows.
@@ -29,8 +30,15 @@ use std::time::Duration;
 use lr_router::{DefaultRouter, RouterInstance};
 
 use windows_sys::Win32::Foundation::{
-    CloseHandle, DuplicateHandle, GetLastError, DUPLICATE_SAME_ACCESS, ERROR_BROKEN_PIPE,
-    ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE,
+    CloseHandle, DuplicateHandle, GetLastError, LocalFree, DUPLICATE_SAME_ACCESS,
+    ERROR_BROKEN_PIPE, ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE,
+};
+use windows_sys::Win32::Security::Authorization::{
+    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+};
+use windows_sys::Win32::Security::{
+    GetTokenInformation, TokenUser, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY,
+    TOKEN_USER,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     FlushFileBuffers, ReadFile, WriteFile, PIPE_ACCESS_DUPLEX,
@@ -39,7 +47,7 @@ use windows_sys::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PeekNamedPipe, PIPE_TYPE_BYTE,
     PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
 };
-use windows_sys::Win32::System::Threading::GetCurrentProcess;
+use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
 use super::{ApiContext, DaemonInfo};
 
@@ -228,8 +236,12 @@ pub fn spawn(path: &str, ctx: ApiContext) -> Result<String, String> {
     // Pre-create the first pipe instance so a bind failure shows up
     // at startup, not on the first client connect. No retry here by
     // design: a name that cannot be created at all is a bind error
-    // the operator must see immediately.
-    let probe = create_pipe_instance(&name_wide);
+    // the operator must see immediately. The instance carries the
+    // DACL-scoped security attributes every later instance reuses —
+    // a descriptor that cannot build fails the spawn rather than
+    // falling back to the permissive default pipe ACL.
+    let security = PipeSecurity::build()?;
+    let probe = create_pipe_instance(&name_wide, &security);
     if probe == INVALID_HANDLE_VALUE as isize {
         let err = unsafe { GetLastError() };
         return Err(format!(
@@ -240,7 +252,7 @@ pub fn spawn(path: &str, ctx: ApiContext) -> Result<String, String> {
     thread::Builder::new()
         .name("lr-api".into())
         .spawn(move || {
-            accept_loop(probe, &name_wide, &running, |stream| {
+            accept_loop(probe, &name_wide, &running, &security, |stream| {
                 let info = Arc::clone(&info);
                 let identity = identity.clone();
                 let router = Arc::clone(&router);
@@ -293,7 +305,7 @@ pub fn spawn(path: &str, ctx: ApiContext) -> Result<String, String> {
 /// Create one listening pipe instance (same arguments at every
 /// call site). Plain creation — the retry policy lives in
 /// [`create_listening_instance`].
-fn create_pipe_instance(name_wide: &[u16]) -> isize {
+fn create_pipe_instance(name_wide: &[u16], security: &PipeSecurity) -> isize {
     unsafe {
         CreateNamedPipeW(
             name_wide.as_ptr(),
@@ -303,8 +315,175 @@ fn create_pipe_instance(name_wide: &[u16]) -> isize {
             65536,
             65536,
             0,
-            std::ptr::null(),
+            security.attributes_ptr(),
         ) as isize
+    }
+}
+
+/// The security attributes every listening instance of the runtime
+/// API's named pipe is created with: a DACL that grants full pipe
+/// access to the daemon's own account, `SYSTEM` and the local
+/// Administrators group — and, deliberately, to nobody else.
+///
+/// A pipe created with a null `lpSecurityAttributes` carries the
+/// Windows *default* pipe ACL, which grants read access to Everyone
+/// and to the anonymous logon — on a duplex pipe that read grant
+/// reaches the write side too, and the runtime API's command set
+/// (`shutdown`, `reload`, `mrt <path>` — a file write as the daemon's
+/// account) must not be reachable by every local principal. The Unix
+/// side's parity is the 0600 socket mode plus the `SO_PEERCRED`
+/// owner gate; the DACL is the Windows form of the same 0600 wall —
+/// the kernel refuses a foreign account's `CreateFileW` before any
+/// command is read, so no per-connection credential check is owed.
+///
+/// Built once per [`spawn`]; every instance the accept loop creates
+/// reuses the same descriptor, so the gate cannot drift between
+/// instances. A build failure is a startup error, never a silent
+/// fall-back to the permissive default ACL.
+struct PipeSecurity {
+    /// The descriptor `ConvertStringSecurityDescriptorToSecurityDescriptorW`
+    /// allocated; freed with `LocalFree` on drop.
+    sd: PSECURITY_DESCRIPTOR,
+    /// The attribute blob `CreateNamedPipeW` reads — `nLength`, a
+    /// pointer at `sd`, and no handle inheritance.
+    sa: SECURITY_ATTRIBUTES,
+}
+
+// SAFETY: the descriptor is allocated by the advapi conversion,
+// owned solely by this value, and never touched by another thread
+// while this value is alive; `LocalFree` is thread-safe. The struct
+// moves from `spawn` into the accept-loop thread once.
+unsafe impl Send for PipeSecurity {}
+
+impl Drop for PipeSecurity {
+    fn drop(&mut self) {
+        if !self.sd.is_null() {
+            unsafe { LocalFree(self.sd as _) };
+        }
+    }
+}
+
+impl PipeSecurity {
+    /// Build the DACL-scoped attributes from the running account's
+    /// SID: `D:P` (the descriptor carries a DACL, protected), then
+    /// `GA` (full pipe access) grants for `SY` (the operating
+    /// system), `BA` (the local Administrators group) and the account
+    /// the daemon runs under. `OICI` makes the grants object-inherit
+    /// only where the kernel applies inheritance (container objects
+    /// like pipes resolve it to the object grant itself).
+    fn build() -> Result<Self, String> {
+        let user = user_sid_sddl()?;
+        let sddl = format!("D:P(A;OICI;GA;;;SY)(A;OICI;GA;;;BA)(A;OICI;GA;;;{user})");
+        let mut wide: Vec<u16> = sddl.encode_utf16().collect();
+        wide.push(0);
+        let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+        if unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                wide.as_ptr(),
+                SDDL_REVISION_1,
+                &mut sd,
+                std::ptr::null_mut(),
+            )
+        } == 0
+        {
+            return Err(format!(
+                "runtime API: the pipe security descriptor did not build: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        Ok(Self {
+            sd,
+            sa: SECURITY_ATTRIBUTES {
+                nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+                lpSecurityDescriptor: sd,
+                bInheritHandle: 0,
+            },
+        })
+    }
+
+    fn attributes_ptr(&self) -> *const SECURITY_ATTRIBUTES {
+        &self.sa as *const _
+    }
+}
+
+/// The running account's SID as an SDDL string, read from this
+/// process's own token — the same account `CreateNamedPipeW` names as
+/// the pipe's owner, so the owner grant in [`PipeSecurity::build`]'s
+/// SDDL always names exactly the account the daemon runs under.
+fn user_sid_sddl() -> Result<String, String> {
+    let mut token: HANDLE = std::ptr::null_mut();
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+        return Err(format!(
+            "runtime API: OpenProcessToken: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    let token = OwnedHandle(token);
+    // Size the TokenUser buffer first, then fill it.
+    let mut needed = 0u32;
+    if unsafe { GetTokenInformation(token.0, TokenUser, std::ptr::null_mut(), 0, &mut needed) } == 0
+        && needed == 0
+    {
+        return Err(format!(
+            "runtime API: GetTokenInformation: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    let mut buf = vec![0u8; needed as usize];
+    let mut returned = 0u32;
+    if unsafe {
+        GetTokenInformation(
+            token.0,
+            TokenUser,
+            buf.as_mut_ptr().cast(),
+            buf.len() as u32,
+            &mut returned,
+        )
+    } == 0
+    {
+        return Err(format!(
+            "runtime API: GetTokenInformation: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    // SAFETY: `buf` holds `returned` bytes the call filled; the
+    // TOKEN_USER layout is `{ User: SID_AND_ATTRIBUTES { Sid, .. } }`.
+    let sid = unsafe { (*(buf.as_ptr() as *const TOKEN_USER)).User.Sid };
+    let mut sid_wide = std::ptr::null_mut();
+    if unsafe { ConvertSidToStringSidW(sid, &mut sid_wide) } == 0 {
+        return Err(format!(
+            "runtime API: ConvertSidToStringSidW: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    let owned = OwnedLocal(sid_wide);
+    // SAFETY: `ConvertSidToStringSidW` produced a null-terminated
+    // wide string the LocalFree owns.
+    let mut len = 0usize;
+    while unsafe { *sid_wide.add(len) } != 0 {
+        len += 1;
+    }
+    let text = String::from_utf16(unsafe { std::slice::from_raw_parts(sid_wide, len) })
+        .map_err(|e| format!("runtime API: the SID string is not UTF-16: {e}"));
+    drop(owned);
+    text
+}
+
+/// A token handle closed on drop.
+struct OwnedHandle(HANDLE);
+impl Drop for OwnedHandle {
+    fn drop(&mut self) {
+        unsafe { CloseHandle(self.0) };
+    }
+}
+
+/// A `LocalFree`-owned string pointer.
+struct OwnedLocal(windows_sys::core::PWSTR);
+impl Drop for OwnedLocal {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { LocalFree(self.0 as _) };
+        }
     }
 }
 
@@ -319,10 +498,14 @@ fn create_pipe_instance(name_wide: &[u16]) -> isize {
 /// 200 ms with a one-time log naming the error; it exits (returning
 /// `INVALID_HANDLE_VALUE`) as soon as `running` goes false so
 /// daemon shutdown is never blocked.
-fn create_listening_instance(name_wide: &[u16], running: &AtomicBool) -> isize {
+fn create_listening_instance(
+    name_wide: &[u16],
+    running: &AtomicBool,
+    security: &PipeSecurity,
+) -> isize {
     let mut logged = false;
     loop {
-        let handle = create_pipe_instance(name_wide);
+        let handle = create_pipe_instance(name_wide, security);
         if handle != INVALID_HANDLE_VALUE as isize {
             return handle;
         }
@@ -381,6 +564,7 @@ fn accept_loop(
     mut first_handle: isize,
     name_wide: &[u16],
     running: &AtomicBool,
+    security: &PipeSecurity,
     mut on_conn: impl FnMut(NamedPipeStream),
 ) {
     while running.load(Ordering::Relaxed) {
@@ -405,7 +589,7 @@ fn accept_loop(
                 // and the next ConnectNamedPipe reports
                 // ERROR_PIPE_CONNECTED, which the accept path above
                 // handles.
-                let replacement = create_listening_instance(name_wide, running);
+                let replacement = create_listening_instance(name_wide, running, security);
                 if handle != INVALID_HANDLE_VALUE as isize {
                     unsafe { CloseHandle(handle as HANDLE) };
                 }
@@ -429,7 +613,7 @@ fn accept_loop(
         // connected instance's name and is served by the handler.
         let stream = NamedPipeStream::new(handle);
         on_conn(stream);
-        first_handle = create_listening_instance(name_wide, running);
+        first_handle = create_listening_instance(name_wide, running, security);
     }
 }
 
