@@ -390,8 +390,11 @@ their files belong to the reduced user.
 that is a stream socket at `PATH`; the daemon logs `daemon: runtime API
 on <path>` and the file is chmod 0600, so access is limited to the
 owning user and to whoever can reach the directory. On Windows `PATH` is
-the full pipe name (`\\.\pipe\<name>`) and the pipe's security
-descriptor scopes access instead. Creation failure is fatal either way:
+the full pipe name (`\\.\pipe\<name>`) and every pipe instance carries a
+DACL that grants connect rights to `NT AUTHORITY\SYSTEM`, the local
+`Administrators` group and the daemon's own user only — every other
+local account, including `Everyone` and `ANONYMOUS LOGON`, is refused at
+`CreateFileW`. Creation failure is fatal either way:
 an operator who asked for a management socket must not get a daemon
 running silently without one.
 

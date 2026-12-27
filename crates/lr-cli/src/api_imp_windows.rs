@@ -13,12 +13,12 @@
 //! sockets: they live in their own kernel namespace
 //! (`\\.\pipe\<name>`), support in-process and cross-process
 //! communication without a network stack, and carry a Windows
-//! security descriptor the operator can scope to specific accounts
-//! (the Unix `chmod 0600` parity). TCP would require port
-//! allocation, expose the management surface to the network stack,
-//! and add an authentication requirement that does not exist on the
-//! Unix side — named pipes are the right primitive for the
-//! management channel on Windows.
+//! security descriptor the kernel enforces at every client connect
+//! (the Unix `chmod 0600` parity — see [`PipeSecurity`]). TCP would
+//! require port allocation, expose the management surface to the
+//! network stack, and add an authentication requirement that does
+//! not exist on the Unix side — named pipes are the right primitive
+//! for the management channel on Windows.
 
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -29,8 +29,15 @@ use std::time::Duration;
 use lr_router::{DefaultRouter, RouterInstance};
 
 use windows_sys::Win32::Foundation::{
-    CloseHandle, DuplicateHandle, GetLastError, DUPLICATE_SAME_ACCESS, ERROR_BROKEN_PIPE,
-    ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE,
+    CloseHandle, DuplicateHandle, GetLastError, LocalFree, DUPLICATE_SAME_ACCESS,
+    ERROR_BROKEN_PIPE, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL, INVALID_HANDLE_VALUE,
+};
+use windows_sys::Win32::Security::Authorization::{
+    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+};
+use windows_sys::Win32::Security::{
+    GetTokenInformation, TokenUser, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY,
+    TOKEN_USER,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     FlushFileBuffers, ReadFile, WriteFile, PIPE_ACCESS_DUPLEX,
@@ -39,7 +46,7 @@ use windows_sys::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PeekNamedPipe, PIPE_TYPE_BYTE,
     PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
 };
-use windows_sys::Win32::System::Threading::GetCurrentProcess;
+use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
 use super::{ApiContext, DaemonInfo};
 
@@ -199,6 +206,153 @@ impl Drop for NamedPipeStream {
 }
 
 // ---------------------------------------------------------------------------
+// Pipe DACL — the 0600 parity
+// ---------------------------------------------------------------------------
+
+/// The security attributes every listening instance of the API pipe
+/// is created with, and the descriptor buffer they point into.
+///
+/// The DACL allows generic read/write (a client's `CreateFileW` with
+/// `GENERIC_READ | GENERIC_WRITE`; no `FILE_CREATE_PIPE_INSTANCE`, so
+/// a connected client cannot mint further instances) for exactly
+/// three principals:
+///
+/// - `SY` — `NT AUTHORITY\SYSTEM`, so a daemon running as a service
+///   answers `lrctl` from a SYSTEM shell;
+/// - `BA` — the local `Administrators` group, the elevated-operator
+///   path;
+/// - the daemon process's own user SID — the operator that started
+///   the daemon runs `lrctl` under the same account.
+///
+/// That set is the Windows analogue of the Unix side's owner-only
+/// `0600` socket mode plus its `SO_PEERCRED` gate: the kernel walks
+/// this descriptor at the client's `CreateFileW`, so every other
+/// local account — including `Everyone` and `ANONYMOUS LOGON`, which
+/// a `NULL` security-attributes creation grants through the default
+/// DACL — fails the open with `ERROR_ACCESS_DENIED`. The commands the
+/// pipe serves include `shutdown`, `reload` and `mrt <path>` (a file
+/// write as the daemon user), which is why the default DACL is not an
+/// option. `D:P` protects the descriptor from inheriting ACEs from
+/// the object directory.
+struct PipeSecurity {
+    attrs: SECURITY_ATTRIBUTES,
+    /// The buffer `attrs.lpSecurityDescriptor` points into. Kept (and
+    /// freed) here so the pointer stays valid for the lifetime of
+    /// every `CreateNamedPipeW` call the accept loop makes.
+    sd: PSECURITY_DESCRIPTOR,
+}
+
+/// The descriptor and its buffer are plain kernel-owned memory touched
+/// only by `CreateNamedPipeW` (which copies what it needs) and the
+/// `Drop` on the thread that owns the guard — no aliased access, the
+/// same reasoning as `Send for NamedPipeStream` above.
+unsafe impl Send for PipeSecurity {}
+
+impl PipeSecurity {
+    /// Resolve the daemon's own user SID through the process token
+    /// and build the descriptor from an SDDL string that names it.
+    fn build() -> Result<Self, String> {
+        let sid = current_user_sid_string()?;
+        let sddl: Vec<u16> = format!("D:P(A;;GRGW;;;SY)(A;;GRGW;;;BA)(A;;GRGW;;;{sid})")
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+        let rc = unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                sddl.as_ptr(),
+                SDDL_REVISION_1,
+                &mut sd,
+                std::ptr::null_mut(),
+            )
+        };
+        if rc == 0 {
+            return Err(format!("SDDL conversion failed (error {})", unsafe {
+                GetLastError()
+            }));
+        }
+        Ok(Self {
+            attrs: SECURITY_ATTRIBUTES {
+                nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+                lpSecurityDescriptor: sd,
+                bInheritHandle: 0,
+            },
+            sd,
+        })
+    }
+}
+
+impl Drop for PipeSecurity {
+    fn drop(&mut self) {
+        unsafe {
+            if !self.sd.is_null() {
+                LocalFree(self.sd);
+            }
+        }
+    }
+}
+
+/// The `S-1-5-21-…` string spelling of the daemon process's own user
+/// SID, read from the process token (the account `lrctl` must run as
+/// to connect).
+fn current_user_sid_string() -> Result<String, String> {
+    unsafe {
+        let process = GetCurrentProcess();
+        let mut token: HANDLE = std::ptr::null_mut();
+        if OpenProcessToken(process, TOKEN_QUERY, &mut token) == 0 {
+            return Err(format!(
+                "OpenProcessToken failed (error {})",
+                GetLastError()
+            ));
+        }
+        // Two calls: the first sizes the buffer, the second fills it.
+        let mut needed: u32 = 0;
+        GetTokenInformation(token, TokenUser, std::ptr::null_mut(), 0, &mut needed);
+        let mut buf = vec![0u8; needed as usize];
+        let rc = GetTokenInformation(
+            token,
+            TokenUser,
+            buf.as_mut_ptr() as *mut core::ffi::c_void,
+            needed,
+            &mut needed,
+        );
+        let user = if rc == 0 {
+            CloseHandle(token);
+            return Err(format!(
+                "GetTokenInformation(TokenUser) failed (error {})",
+                GetLastError()
+            ));
+        } else {
+            // TOKEN_USER is a PSID at offset 0; the alignment of the
+            // buffer matches the struct GetTokenInformation fills.
+            let user = buf.as_ptr() as *const TOKEN_USER;
+            (*user).User.Sid
+        };
+        let mut sid_wide: windows_sys::core::PWSTR = std::ptr::null_mut();
+        let rc = ConvertSidToStringSidW(user, &mut sid_wide);
+        let sid = if rc == 0 {
+            CloseHandle(token);
+            return Err(format!(
+                "ConvertSidToStringSidW failed (error {})",
+                GetLastError()
+            ));
+        } else {
+            // A NUL-terminated wide string owned by the allocator;
+            // copy it out and free the original before returning.
+            let mut len = 0usize;
+            while *sid_wide.add(len) != 0 {
+                len += 1;
+            }
+            let text = String::from_utf16_lossy(std::slice::from_raw_parts(sid_wide, len));
+            LocalFree(sid_wide as HLOCAL);
+            text
+        };
+        CloseHandle(token);
+        Ok(sid)
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Spawn + accept loop + per-connection serve (mirrors the Unix side)
 // ---------------------------------------------------------------------------
 
@@ -210,6 +364,12 @@ impl Drop for NamedPipeStream {
 pub fn spawn(path: &str, ctx: ApiContext) -> Result<String, String> {
     let pipe_name = crate::pipe_name::normalize_pipe_name(path);
     let name_wide: Vec<u16> = pipe_name.encode_utf16().chain(std::iter::once(0)).collect();
+
+    // The DACL every instance carries. Built once here so a failure
+    // is a bind error the operator sees at startup, then moved into
+    // the accept thread (the descriptor buffer lives as long as the
+    // last `CreateNamedPipeW` call that references it).
+    let security = PipeSecurity::build().map_err(|e| format!("bind {pipe_name}: {e}"))?;
 
     let info = Arc::new(ctx.info);
     let identity = ctx.identity;
@@ -229,7 +389,7 @@ pub fn spawn(path: &str, ctx: ApiContext) -> Result<String, String> {
     // at startup, not on the first client connect. No retry here by
     // design: a name that cannot be created at all is a bind error
     // the operator must see immediately.
-    let probe = create_pipe_instance(&name_wide);
+    let probe = create_pipe_instance(&name_wide, &security.attrs);
     if probe == INVALID_HANDLE_VALUE as isize {
         let err = unsafe { GetLastError() };
         return Err(format!(
@@ -240,7 +400,7 @@ pub fn spawn(path: &str, ctx: ApiContext) -> Result<String, String> {
     thread::Builder::new()
         .name("lr-api".into())
         .spawn(move || {
-            accept_loop(probe, &name_wide, &running, |stream| {
+            accept_loop(probe, &name_wide, &security, &running, |stream| {
                 let info = Arc::clone(&info);
                 let identity = identity.clone();
                 let router = Arc::clone(&router);
@@ -293,7 +453,7 @@ pub fn spawn(path: &str, ctx: ApiContext) -> Result<String, String> {
 /// Create one listening pipe instance (same arguments at every
 /// call site). Plain creation — the retry policy lives in
 /// [`create_listening_instance`].
-fn create_pipe_instance(name_wide: &[u16]) -> isize {
+fn create_pipe_instance(name_wide: &[u16], security: &SECURITY_ATTRIBUTES) -> isize {
     unsafe {
         CreateNamedPipeW(
             name_wide.as_ptr(),
@@ -303,7 +463,7 @@ fn create_pipe_instance(name_wide: &[u16]) -> isize {
             65536,
             65536,
             0,
-            std::ptr::null(),
+            security,
         ) as isize
     }
 }
@@ -319,10 +479,14 @@ fn create_pipe_instance(name_wide: &[u16]) -> isize {
 /// 200 ms with a one-time log naming the error; it exits (returning
 /// `INVALID_HANDLE_VALUE`) as soon as `running` goes false so
 /// daemon shutdown is never blocked.
-fn create_listening_instance(name_wide: &[u16], running: &AtomicBool) -> isize {
+fn create_listening_instance(
+    name_wide: &[u16],
+    security: &SECURITY_ATTRIBUTES,
+    running: &AtomicBool,
+) -> isize {
     let mut logged = false;
     loop {
-        let handle = create_pipe_instance(name_wide);
+        let handle = create_pipe_instance(name_wide, security);
         if handle != INVALID_HANDLE_VALUE as isize {
             return handle;
         }
@@ -380,6 +544,7 @@ fn create_listening_instance(name_wide: &[u16], running: &AtomicBool) -> isize {
 fn accept_loop(
     mut first_handle: isize,
     name_wide: &[u16],
+    security: &PipeSecurity,
     running: &AtomicBool,
     mut on_conn: impl FnMut(NamedPipeStream),
 ) {
@@ -405,7 +570,7 @@ fn accept_loop(
                 // and the next ConnectNamedPipe reports
                 // ERROR_PIPE_CONNECTED, which the accept path above
                 // handles.
-                let replacement = create_listening_instance(name_wide, running);
+                let replacement = create_listening_instance(name_wide, &security.attrs, running);
                 if handle != INVALID_HANDLE_VALUE as isize {
                     unsafe { CloseHandle(handle as HANDLE) };
                 }
@@ -429,7 +594,7 @@ fn accept_loop(
         // connected instance's name and is served by the handler.
         let stream = NamedPipeStream::new(handle);
         on_conn(stream);
-        first_handle = create_listening_instance(name_wide, running);
+        first_handle = create_listening_instance(name_wide, &security.attrs, running);
     }
 }
 

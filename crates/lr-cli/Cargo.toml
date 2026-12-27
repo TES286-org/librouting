@@ -81,6 +81,9 @@ mio = { workspace = true }
 windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Security",
+    # `ConvertStringSecurityDescriptorToSecurityDescriptorW` and
+    # `ConvertSidToStringSidW` — the named pipe's DACL.
+    "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
     "Win32_System_IO",
     "Win32_System_JobObjects",

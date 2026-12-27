@@ -17,6 +17,23 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the Windows runtime API pipe carries a restrictive DACL
+
+Every listening instance of the named pipe the Windows runtime API
+serves is created with a security descriptor that grants connect
+rights (generic read/write, no instance creation) to exactly
+`NT AUTHORITY\SYSTEM`, the local `Administrators` group and the
+daemon process's own user — the Windows analogue of the Unix side's
+owner-only 0600 socket mode plus its `SO_PEERCRED` gate. The kernel
+walks the descriptor at the client's `CreateFileW`, so every other
+local account — including `Everyone` and `ANONYMOUS LOGON`, which a
+NULL security-attributes creation admits through the default DACL —
+is refused with `ERROR_ACCESS_DENIED`. The pipe's commands include
+`shutdown`, `reload` and `mrt <path>` (a file write as the daemon
+user), which is why the default DACL was not an option. A failure to
+build the descriptor is a bind error at startup, never a silent
+fall-back to the permissive form.
+
 ### Changed — the per-session table dumps walk one family shard, not
 the whole RIB
 
