@@ -17,6 +17,25 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Added — the FRR converter maps peer-groups, not just their members
+
+FRR `neighbor <pg> peer-group` had no translation arm: the group's
+declaration line fell to the per-peer dispatch, materialised a stub
+peer named after the group, and the stub dropped at the remote-as
+pass — every group-level setting (remote-as, password, update-source,
+address-family activate, route-maps) was lost and each member
+degraded to whatever its own lines carried. Peer-groups are FRR's
+mainstream deployment shape. The group now renders as a
+`peer-template` block and the member line (`neighbor <addr>
+peer-group <pg>`) becomes the member's `extends` key — the daemon's
+finalize performs the same most-specific-wins merge FRR itself applies
+(a member's own line wins, unset keys fill from the group, groups may
+join other groups). A membership naming a group the file never
+declared and a group chain that reaches itself each drop their edge
+with a note; the rendered DSL stays loadable. The
+`no bgp default ipv4-unicast` post-pass no longer shadows a group's
+explicit `activate` with the per-peer implicit-off.
+
 ### Added — the MRT feed is a config key, not a flag-only knob
 
 `mrt_feed` / `mrt_feed_cap` are top-level `.lr` DSL keys (and the
