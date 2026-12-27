@@ -17,6 +17,62 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Added — the `--mrai-ms` startup flag
+
+The RFC 4271 §9.2.1.1 Minimum Route Advertisement Interval is now
+settable on the command line (`--mrai-ms MS`, the CLI form of the DSL
+`[bgp] mrai_ms` key), applying the same value grammar `parse_mrai_ms`
+enforces on the other frontends: `0` disables the pacing, and the
+600-second ceiling rejects unit-confused values. The flag fills the
+last gap in the pacing's configuration surface — the reload path
+already hot-updates the interval, and the DSL carried the key; the
+startup command line was the only frontend without it.
+
+### Fixed — the pipe DACL grants connect rights, not instance creation
+
+The runtime API's named-pipe DACL grants generic read/write — the
+exact access a client's `CreateFileW(GENERIC_READ | GENERIC_WRITE)`
+asks for — and nothing more. The full pipe access the first cut of
+the descriptor carried also includes `FILE_CREATE_PIPE_INSTANCE`,
+which would let a compromised client process running as one of the
+three granted principals (the daemon's own account, `SYSTEM`, the
+local Administrators group) mint further listening instances of the
+daemon's pipe and answer other clients' connections as the server.
+
+### Fixed — the remaining rtnetlink reads size their buffer too
+
+The sized receive the rtnetlink backend reads through now covers the
+sibling netlink sockets as well — the source-resolution probe
+(`source_check`), the SRv6 segment-routing socket (`seg6_route`) and
+the MPLS route socket (`mpls_route`) each read their one-shot replies
+through the same `MSG_PEEK | MSG_TRUNC` peek-grow helper: a reply
+datagram longer than the 8 KiB floor truncated on those three paths
+exactly the way the backend's own reads did before, discarding the
+tail and feeding the correlation check a partial message.
+
+### Fixed — removing an OSPF-plane pipe spares the other plane's entries
+
+`remove_redistribution_pipe` reads the plane of every OSPF attribution
+before flushing it — a v4 prefix rides the v2 external plane and a v6
+one the v3 plane, the same pairing the redistribute path applies. The
+source-protocol-only filter flushed both planes' entries whenever the
+removed pipe's source matched, so removing a `bgp -> ospf` pipe took
+the 0x4005 LSAs a still-configured `bgp -> ospf3` pipe had originated
+with it — the v6 externals vanished until their source flapped, even
+though their own pipe never left.
+
+### Fixed — an origination without competitors reaches a configured pipe
+
+The origination fast path — a locally originated route with no peer
+path competing for its key, the shape the daemon's `--network` takes
+on a fresh daemon — now runs the redistribution pass and the BMP
+route monitor over the installed route, the post-install steps every
+other install surface (the static and connected fast paths, the
+decision process) already ran. Before, the route sat in the Loc-RIB
+without ever being re-originated into a configured pipe's target
+protocol, and never reached the BMP route monitor, until an unrelated
+event re-ranked the key.
+
 ### Fixed — the Windows runtime-API pipe is scoped to its owner
 
 The Windows named pipe of the runtime API was created with a null

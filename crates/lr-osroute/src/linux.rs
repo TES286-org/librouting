@@ -798,7 +798,13 @@ unsafe fn recv_retrying_eintr(
 /// (the read that follows then takes the whole datagram), and a length
 /// beyond the [`RECV_CEILING`] cap is refused as a protocol error
 /// rather than an allocation.
-unsafe fn recv_datagram(fd: i32) -> Result<Vec<u8>, String> {
+///
+/// Every netlink receive in the crate reads through here — the
+/// rtnetlink backend's ACK and dump paths in this file, and the
+/// sibling sockets' one-shot replies (`source_check`, `seg6_route`,
+/// `mpls_route`): a datagram longer than the floor truncates on every
+/// one of them, whatever the socket.
+pub(crate) unsafe fn recv_datagram(fd: i32) -> Result<Vec<u8>, String> {
     let mut buf = vec![0u8; RECV_FLOOR];
     loop {
         // SAFETY: `buf` holds `buf.len()` writable bytes; PEEK leaves

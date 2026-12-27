@@ -535,22 +535,10 @@ impl MplsNetlink {
                     return Err(MplsRouteError::Syscall(format!("poll: {e}")));
                 }
             }
-            let mut out = vec![0u8; 8192];
-            let n = unsafe {
-                libc_recv(
-                    self.fd,
-                    out.as_mut_ptr() as *mut core::ffi::c_void,
-                    out.len(),
-                    0,
-                )
-            };
-            if n < 0 {
-                return Err(MplsRouteError::Syscall(format!(
-                    "recv: {}",
-                    std::io::Error::last_os_error()
-                )));
-            }
-            out.truncate(n as usize);
+            // The whole datagram, sized to it (the shared
+            // peek-grow receive).
+            let out =
+                unsafe { crate::linux::recv_datagram(self.fd) }.map_err(MplsRouteError::Syscall)?;
             if crate::linux::reply_is_correlated(&out, self.pid, seq) {
                 return Ok(out);
             }
@@ -956,7 +944,6 @@ extern "C" {
     fn bind(fd: i32, addr: *const core::ffi::c_void, len: u32) -> i32;
     fn getsockname(fd: i32, addr: *mut core::ffi::c_void, len: *mut u32) -> i32;
     fn sendmsg(fd: i32, msg: *const libc_msghdr, flags: i32) -> isize;
-    fn recv(fd: i32, buf: *mut core::ffi::c_void, len: usize, flags: i32) -> isize;
     fn close(fd: i32) -> i32;
 }
 
@@ -971,9 +958,6 @@ unsafe fn libc_getsockname(fd: i32, addr: *mut core::ffi::c_void, len: *mut u32)
 }
 unsafe fn libc_sendmsg(fd: i32, msg: *const libc_msghdr, flags: i32) -> isize {
     sendmsg(fd, msg, flags)
-}
-unsafe fn libc_recv(fd: i32, buf: *mut core::ffi::c_void, len: usize, flags: i32) -> isize {
-    recv(fd, buf, len, flags)
 }
 unsafe fn libc_close(fd: i32) -> i32 {
     close(fd)

@@ -7603,6 +7603,7 @@ const VALUE_FLAGS: &[&str] = &[
     "--md5-key",
     "--metrics-addr",
     "--mp-family",
+    "--mrai-ms",
     "--mrt-feed",
     "--mrt-feed-cap",
     "--network",
@@ -7734,6 +7735,17 @@ fn parse_args_from(args: &[String]) -> Result<DaemonConfig, ExitCode> {
             }
             "--hold-time" if i + 1 < args.len() => {
                 cfg.hold_time = cli_num("--hold-time", &args[i + 1])?;
+                i += 2;
+            }
+            "--mrai-ms" if i + 1 < args.len() => {
+                // The RFC 4271 §9.2.1.1 pacing the DSL `bgp.mrai_ms` key
+                // and the per-peer `mrai_ms` carry — the same value and
+                // range check both frontends apply, so the flag shares
+                // `parse_mrai_ms` instead of a bare `cli_num`.
+                cfg.mrai_ms = Some(parse_mrai_ms("--mrai-ms", &args[i + 1]).map_err(|e| {
+                    eprintln!("{e}");
+                    ExitCode::from(2)
+                })?);
                 i += 2;
             }
             "--graceful-restart" if i + 1 < args.len() => {
