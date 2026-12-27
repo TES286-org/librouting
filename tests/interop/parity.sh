@@ -39,8 +39,13 @@ if ! command -v "$BIRD" >/dev/null 2>&1; then
 fi
 command -v "$BIRD" >/dev/null 2>&1 || { echo "SKIP: bird not found"; exit 0; }
 
-LPORT=${LPORT:-17997}
-PROXY=${PROXY:-17996}
+# Three probed ports in one picker call: the lr-daemon's listener,
+# the recording proxy's listener and BIRD's own local port stay
+# pairwise distinct while nothing has bound yet.
+picked=($(bash tests/interop/_pick_port.sh 127.0.0.1 3))
+LPORT=${LPORT:-${picked[0]}}
+PROXY=${PROXY:-${picked[1]}}
+BIRDPORT=${BIRDPORT:-${picked[2]}}
 OUT=/tmp/lr_parity_interop
 rm -rf "$OUT"; mkdir -p "$OUT"
 
@@ -67,7 +72,7 @@ protocol static static_routes {
 }
 
 protocol bgp lr {
-    local port 17995 as 64513;
+    local port $BIRDPORT as 64513;
     neighbor 127.0.0.1 port $PROXY as 64512;
     multihop 2;       # eBGP over loopback
     ipv4 {

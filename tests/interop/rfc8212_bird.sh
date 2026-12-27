@@ -38,7 +38,7 @@
 #
 # Env overrides:
 #   BIRD / BIRDC   paths to the bird / birdc binaries (default: from $PATH)
-#   PORT           BIRD listen port (default 18012)
+#   PORT           BIRD listen port (probed free when unset)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -59,7 +59,7 @@ if ! command -v "$BIRD" >/dev/null 2>&1; then
 fi
 command -v "$BIRD" >/dev/null 2>&1 || { echo "SKIP: bird not found"; exit 0; }
 
-PORT=${PORT:-18012}
+PORT=${PORT:-$(bash tests/interop/_pick_port.sh)}
 OUT=/tmp/lr_rfc8212_bird
 rm -rf "$OUT"; mkdir -p "$OUT"
 

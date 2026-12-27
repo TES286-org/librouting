@@ -17,7 +17,8 @@
 #
 # Env overrides:
 #   BIRD / BIRDC   paths to the bird / birdc binaries (default: from $PATH)
-#   PORT           BIRD listen port (default 17994)
+#   PORT           the port BIRD dials lr-daemon on (probed free when unset)
+#   BIRDPORT       BIRD's own BGP local port (probed free when unset)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -38,7 +39,11 @@ if ! command -v "$BIRD" >/dev/null 2>&1; then
 fi
 command -v "$BIRD" >/dev/null 2>&1 || { echo "SKIP: bird not found"; exit 0; }
 
-PORT=${PORT:-17994}
+# Two probed ports in one picker call: the port BIRD dials lr on and
+# BIRD's own local port stay distinct while neither has bound yet.
+picked=($(bash tests/interop/_pick_port.sh 127.0.0.1 2))
+PORT=${PORT:-${picked[0]}}
+BIRDPORT=${BIRDPORT:-${picked[1]}}
 OUT=/tmp/lr_compat_bird_interop
 rm -rf "$OUT"; mkdir -p "$OUT"
 
@@ -62,7 +67,7 @@ filter export_to_lr {
 }
 
 protocol bgp lr {
-    local port 17992 as 64513;
+    local port $BIRDPORT as 64513;
     neighbor 127.0.0.1 port $PORT as 64512;
     multihop 2;       # eBGP over loopback
     ipv4 {
@@ -90,7 +95,7 @@ protocol static seed {
 protocol bgp bird {
     local as 64512;
     local address 192.0.2.1;
-    neighbor 127.0.0.1 port 17992 as 64513;
+    neighbor 127.0.0.1 port $BIRDPORT as 64513;
     hold time 30;
     ipv4 {
         import all;
@@ -101,7 +106,7 @@ protocol bgp bird {
 # lr: api-socket $OUT/api.sock
 EOF
 
-echo "== starting BIRD (AS64513, listener :17992) =="
+echo "== starting BIRD (AS64513, listener :$BIRDPORT) =="
 "$BIRD" -c "$OUT/bird.conf" -s "$OUT/bird.ctl" -P "$OUT/bird.pid"
 BIRD_PID=$(cat "$OUT/bird.pid" 2>/dev/null || echo "")
 trap 'kill $BIRD_PID 2>/dev/null || true' EXIT

@@ -36,8 +36,12 @@ command -v python3 >/dev/null 2>&1 || {
     exit 0
 }
 
-PORT=${PORT:-11851}
-BGPPORT=${BGPPORT:-11852}
+# Two probed ports in one picker call: the BMP collector's listener
+# and the BGP session's listener stay distinct while neither has
+# bound yet.
+picked=($(bash tests/interop/_pick_port.sh 127.0.0.1 2))
+PORT=${PORT:-${picked[0]}}
+BGPPORT=${BGPPORT:-${picked[1]}}
 OUT=/tmp/lr_bmp_interop
 rm -rf "$OUT"; mkdir -p "$OUT"
 

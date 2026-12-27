@@ -4,7 +4,7 @@
 # labelled BGP UPDATE (AFI=1, SAFI=4), and verify the label stack
 # propagates from A to B.
 #
-#   A (AS64512, listens :11794, originates 198.51.100.0/24 label 100)
+#   A (AS64512, listens on a probed port, originates 198.51.100.0/24 label 100)
 #        ↑↓ TCP
 #   B (AS64513, connects, receives the labelled route)
 #
@@ -21,7 +21,7 @@ cd "$(dirname "$0")/../.."
 source tests/interop/_lib.sh
 
 BIN=$(lr_resolve_daemon) || exit 0
-PORT=${PORT:-11794}
+PORT=${PORT:-$(lr_pick_port)}
 OUT=/tmp/lr_interop_labeled
 rm -rf "$OUT"; mkdir -p "$OUT"
 

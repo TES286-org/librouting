@@ -64,7 +64,7 @@ BIN=$(./tests/interop/_lr_daemon.sh 2>/dev/null) || {
     exit 0
 }
 
-LR_PORT=${LR_PORT:-17997}
+LR_PORT=${LR_PORT:-$(bash tests/interop/_pick_port.sh 127.0.0.1)}
 OUT=/tmp/lr_bird_wsl
 rm -rf "$OUT"; mkdir -p "$OUT"
 

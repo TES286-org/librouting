@@ -26,7 +26,8 @@
 #
 # Env overrides:
 #   BGPD      path to the bgpd binary (default: from $PATH or extracted tree)
-#   PORT      bgpd listen port (default 17997)
+#   PORT      bgpd listen port (probed free when unset)
+#   VTY_PORT  bgpd vty port (probed free when unset)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -49,9 +50,13 @@ case "$BGPD" in
         ;;
 esac
 
-PORT=${PORT:-17997}
-# Never default the vty port into FRR's well-known range (2600-2620).
-VTY_PORT=${VTY_PORT:-26996}
+# Two probed ports in one picker call: bgpd's BGP listen port and its
+# vty port stay distinct while neither has bound yet.
+picked=($(bash tests/interop/_pick_port.sh 127.0.0.1 2))
+PORT=${PORT:-${picked[0]}}
+# Never default the vty port into FRR's well-known range (2600-2620);
+# the probed window (16384..32767) sits outside it.
+VTY_PORT=${VTY_PORT:-${picked[1]}}
 OUT=/tmp/lr_compat_frr_interop
 rm -rf "$OUT"; mkdir -p "$OUT" "$OUT/vty"
 

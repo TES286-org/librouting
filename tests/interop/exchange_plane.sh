@@ -16,7 +16,8 @@
 #
 # Requires a daemon built with `--features exchange-plane` (the script
 # SKIPs on a feature-less binary so plain checkouts are unaffected).
-# Env overrides: BIRD / BIRDC / PORT (default 17995).
+# Env overrides: BIRD / BIRDC / PORT (probed free when unset) /
+# BIRDPORT (BIRD's own local port, probed free when unset).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -40,7 +41,11 @@ if ! command -v "$BIRD" >/dev/null 2>&1; then
     fi
 fi
 
-PORT=${PORT:-17995}
+# Two probed ports in one picker call: the lr-daemon's listener and
+# BIRD's own local port stay distinct while neither has bound yet.
+picked=($(bash tests/interop/_pick_port.sh 127.0.0.1 2))
+PORT=${PORT:-${picked[0]}}
+BIRDPORT=${BIRDPORT:-${picked[1]}}
 OUT=/tmp/lr_xp_interop
 rm -rf "$OUT"; mkdir -p "$OUT"
 
@@ -62,7 +67,7 @@ filter export_to_lr {
 }
 
 protocol bgp lr {
-    local port 17994 as 64513;
+    local port $BIRDPORT as 64513;
     neighbor 127.0.0.1 port $PORT as 64512;
     multihop 2;       # eBGP over loopback
     ipv4 {

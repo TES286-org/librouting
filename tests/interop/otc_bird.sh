@@ -18,7 +18,8 @@
 #
 # Env overrides:
 #   BIRD / BIRDC   paths to the bird / birdc binaries (default: from $PATH)
-#   PORT           BIRD listen port (default 17997)
+#   PORT           BIRD listen port (probed free when unset)
+#   LRPORT         lr-daemon listen port (probed free when unset)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -39,7 +40,11 @@ if ! command -v "$BIRD" >/dev/null 2>&1; then
 fi
 command -v "$BIRD" >/dev/null 2>&1 || { echo "SKIP: bird not found"; exit 0; }
 
-PORT=${PORT:-17997}
+# Two probed ports in one picker call: BIRD's listener and the
+# lr-daemon's stay distinct while neither has bound yet.
+picked=($(bash tests/interop/_pick_port.sh 127.0.0.1 2))
+PORT=${PORT:-${picked[0]}}
+LRPORT=${LRPORT:-${picked[1]}}
 OUT=/tmp/lr_otc_bird_interop
 rm -rf "$OUT"; mkdir -p "$OUT"
 
@@ -63,7 +68,7 @@ filter export_to_lr {
 protocol bgp lr {
     local port $PORT as 64513;
     local role customer;
-    neighbor 127.0.0.1 port 17994 as 64512;
+    neighbor 127.0.0.1 port $LRPORT as 64512;
     multihop 2;
     ipv4 {
         import all;
@@ -85,7 +90,7 @@ cat >"$OUT/lr.conf" <<LR_EOF
 bgp {
 local_as 64512;
 router_id "10.0.0.1";
-listen_addr "127.0.0.1:17994";
+listen_addr "127.0.0.1:$LRPORT";
 local_address "127.0.0.1";
 networks ["203.0.113.0/24"];
 ebgp_policy "accept-all";

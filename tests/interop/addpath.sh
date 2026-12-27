@@ -27,8 +27,11 @@ command -v python3 >/dev/null 2>&1 || {
     echo "SKIP: python3 not installed (Add-Path path-id needs API socket)"
     exit 0
 }
-PORT1=${PORT1:-11821}
-PORT2=${PORT2:-11822}
+# Two probed ports in one picker call: the two phase listeners stay
+# distinct while neither has bound yet.
+picked=($(bash tests/interop/_pick_port.sh 127.0.0.1 2))
+PORT1=${PORT1:-${picked[0]}}
+PORT2=${PORT2:-${picked[1]}}
 OUT=/tmp/lr_addpath_interop
 rm -rf "$OUT"; mkdir -p "$OUT"
 

@@ -86,7 +86,10 @@ fi
 
 REPO=$(pwd)
 export REPO BIN PORT OUT MPLS
-PORT=${PORT:-11796}
+# The listener port is probed on the host before the namespace exists;
+# inside the fresh namespace any port is free, but the probed one
+# keeps every lab's default shape the same.
+PORT=${PORT:-$(bash tests/interop/_pick_port.sh)}
 OUT=/tmp/lr_interop_mpls_lsp
 rm -rf "$OUT"; mkdir -p "$OUT"
 

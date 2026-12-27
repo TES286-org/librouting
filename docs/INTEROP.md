@@ -214,16 +214,19 @@ portable ones.
 
 ## Shared helpers
 
-`_lib.sh` (rootless namespace and veth topology harness),
-`_lr_daemon.sh` (daemon build, spawn and log capture) and
-`_unconfine_frr.sh` (unloads the Ubuntu 26.04 AppArmor profiles for the
-FRR daemons) are infrastructure the labs source or the CI jobs run; they
-are not labs and have no row. The Python helpers
-(`babel_decode.py`, `babel_send.py`, `pcap_icmp_check.py`,
-`pcap_sniff.py`) build and inspect packets for the labs that use them.
-A new shared helper must be added to this note, because the guard checks
-that every `.sh` file in `tests/interop/` is mentioned somewhere on this
-page.
+`_lib.sh` (rootless namespace and veth topology harness, plus
+`lr_pick_port` — the listener-port picker the labs call before their
+first daemon binds), `_pick_port.sh` (the probe behind it: a
+randomised walk over 16384..32767 that only accepts a port nothing
+answers on the listen address), `_lr_daemon.sh` (daemon build, spawn
+and log capture) and `_unconfine_frr.sh` (unloads the Ubuntu 26.04
+AppArmor profiles for the FRR daemons) are infrastructure the labs
+source or the CI jobs run; they are not labs and have no row. The
+Python helpers (`babel_decode.py`, `babel_send.py`,
+`pcap_icmp_check.py`, `pcap_sniff.py`) build and inspect packets for
+the labs that use them. A new shared helper must be added to this
+note, because the guard checks that every `.sh` file in
+`tests/interop/` is mentioned somewhere on this page.
 
 ## Extension notes from running the labs
 

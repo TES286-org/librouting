@@ -10,7 +10,7 @@
 # stays green.
 #
 # Env overrides:
-#   PORT1 / PORT2   TCP ports for the phases (default 11821/11822)
+#   PORT1 / PORT2   TCP ports for the phases (probed free when unset)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -18,8 +18,11 @@ BIN=target/debug/lr-daemon
 if [ ! -x "$BIN" ]; then
     BIN=target/release/lr-daemon
 fi
-PORT1=${PORT1:-11821}
-PORT2=${PORT2:-11822}
+# Two probed ports in one picker call: the two phase listeners stay
+# distinct while neither has bound yet.
+picked=($(bash tests/interop/_pick_port.sh 127.0.0.1 2))
+PORT1=${PORT1:-${picked[0]}}
+PORT2=${PORT2:-${picked[1]}}
 OUT=/tmp/lr_ao_interop
 rm -rf "$OUT"; mkdir -p "$OUT"
 

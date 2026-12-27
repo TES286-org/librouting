@@ -38,7 +38,9 @@
 #
 # Env overrides:
 #   BGPD     path to the bgpd binary (default: from $PATH or extracted tree)
-#   PORT     lr-daemon listen port (default 18013)
+#   PORT     lr-daemon listen port (probed free when unset)
+#   BGPDPORT bgpd's own BGP listen port (probed free when unset)
+#   VTY_PORT bgpd vty port (probed free when unset)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -61,12 +63,18 @@ case "$BGPD" in
         ;;
 esac
 
-PORT=${PORT:-18013}
+# Three probed ports in one picker call — the lr-daemon's listener,
+# bgpd's own BGP listen port and bgpd's vty port stay pairwise
+# distinct while nothing has bound yet.
+picked=($(bash tests/interop/_pick_port.sh 127.0.0.1 3))
+PORT=${PORT:-${picked[0]}}
+BGPDPORT=${BGPDPORT:-${picked[1]}}
 # Never default the vty port into FRR's well-known range (2600-2620):
 # every FRR daemon owns one (zebra 2600, bgpd 2605, staticd 2616, ...)
 # and `apt-get install frr` starts a system zebra+staticd pair. A
-# squatted port makes bgpd silently skip its own vty listener.
-VTY_PORT=${VTY_PORT:-26996}
+# squatted port makes bgpd silently skip its own vty listener. The probed
+# window (16384..32767) sits outside that range.
+VTY_PORT=${VTY_PORT:-${picked[2]}}
 OUT=/tmp/lr_rfc8212_frr
 rm -rf "$OUT"; mkdir -p "$OUT" "$OUT/vty"
 
@@ -133,7 +141,7 @@ done
 echo "== starting FRR bgpd (AS64514, connects to lr-daemon :$PORT) =="
 "$BGPD" -f "$OUT/bgpd.conf" -i "$OUT/bgpd.pid" \
     -Z -n -S \
-    -p 18014 -A 127.0.0.1 -P $VTY_PORT --vty_socket "$OUT/vty" \
+    -p $BGPDPORT -A 127.0.0.1 -P $VTY_PORT --vty_socket "$OUT/vty" \
     --log "file:$OUT/bgpd.log" \
     >"$OUT/bgpd.stdout" 2>&1 &
 BGPD_PID=$!

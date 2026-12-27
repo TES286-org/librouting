@@ -21,7 +21,7 @@ cd "$(dirname "$0")/../.."
 source tests/interop/_lib.sh
 
 BIN=$(lr_resolve_daemon) || exit 0
-PORT=${PORT:-11801}
+PORT=${PORT:-$(lr_pick_port)}
 OUT=/tmp/lr_bgp_collision_backoff
 rm -rf "$OUT"; mkdir -p "$OUT"
 

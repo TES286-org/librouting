@@ -38,7 +38,7 @@ cd "$(dirname "$0")/../.."
 source tests/interop/_lib.sh
 
 BIN=$(lr_resolve_daemon) || exit 0
-PORT=${PORT:-11797}
+PORT=${PORT:-$(lr_pick_port)}
 
 command -v ip >/dev/null 2>&1 || { echo "SKIP: iproute2 not installed"; exit 0; }
 command -v nsenter >/dev/null 2>&1 || { echo "SKIP: nsenter not installed"; exit 0; }
@@ -57,7 +57,7 @@ fi
 export LR_NS_FLAGS
 
 REPO=$(pwd)
-export REPO
+export REPO PORT
 exec unshare $LR_NS_FLAGS bash -euo pipefail <<'INNER'
 cd "$REPO"
 source tests/interop/_lib.sh
@@ -73,12 +73,12 @@ lr_set_addr "$R2" veth1a 10.97.2.1/24
 lr_set_addr "$R3" veth1b 10.97.2.2/24
 
 echo "== starting r2 (AS64520 transit, two inbound peers) =="
-cat >"$OUT/r2.lr" <<'EOF'
+cat >"$OUT/r2.lr" <<EOF
 bgp {
     local_as 64520;
     router_id "2.2.2.2";
     ebgp_policy accept-all;
-    listen_addr "0.0.0.0:11797";
+    listen_addr "0.0.0.0:$PORT";
 }
 
 peer r1 {
@@ -100,14 +100,14 @@ echo "== starting r1 (AS64510, originates 203.0.113.0/24) =="
 DAEMON_R1=$(lr_start_daemon "$R1" "$OUT/r1.log" \
     --local-as 64510 --peer-as 64520 --router-id 1.1.1.1 \
     --ebgp-policy accept-all \
-    --peer 10.97.1.2:11797 --local-address 10.97.1.1 \
+    --peer 10.97.1.2:$PORT --local-address 10.97.1.1 \
     --network 203.0.113.0/24)
 
 echo "== starting r3 (AS64530, far edge) =="
 DAEMON_R3=$(lr_start_daemon "$R3" "$OUT/r3.log" \
     --local-as 64530 --peer-as 64520 --router-id 3.3.3.3 \
     --ebgp-policy accept-all \
-    --peer 10.97.2.1:11797 --local-address 10.97.2.2 \
+    --peer 10.97.2.1:$PORT --local-address 10.97.2.2 \
     --install-kernel-routes)
 
 # --- 1. LEARNED: transit re-advertisement ---
