@@ -32,6 +32,15 @@ override for debugging. Labs that run inside a fresh `unshare -Urn`
 namespace keep their internal fixed ports — the namespace's port
 space is private and dies with it.
 
+The WSL2 lab's port pick is a bind probe on `0.0.0.0` rather than
+the connect probe: binding is the operation its daemon performs, and
+a bind failure also rejects the ports Windows reserves for the
+Hyper-V NAT — nothing answers on those, but no process can bind them
+either. The Windows firewall drops the inbound SYN from WSL2 by
+default, and the port moves every run, so the lab opens (and closes,
+on every exit path) its own inbound allow rule scoped to the port it
+picked; the CI job's fixed-port rule could not cover a probed port.
+
 ### Fixed — the grace flags range-check and the feed cap refuses to run orphaned
 
 The DSL rejects an `ospf.grace_period` / `ospf.helper_grace_cap`

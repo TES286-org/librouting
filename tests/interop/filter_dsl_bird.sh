@@ -26,6 +26,7 @@
 # Env overrides:
 #   BIRD / BIRDC   paths to the bird / birdc binaries
 #   PORT           BIRD listen port (probed free when unset)
+#   LRPORT         lr-daemon listen port (probed free when unset)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -50,11 +51,12 @@ if ! command -v "$BIRD" >/dev/null 2>&1; then
 fi
 command -v "$BIRD" >/dev/null 2>&1 || { echo "SKIP: bird not found"; exit 0; }
 
-PORT=${PORT:-$(bash tests/interop/_pick_port.sh)}
-# lr-daemon's own listen port: probed with the same call so the two
-# listeners stay distinct while neither has bound (the PORT above is
-# BIRD's; this one is where BIRD dials lr).
-LRPORT=${LRPORT:-$(bash tests/interop/_pick_port.sh)}
+# Two probed ports in one picker call: BIRD's own local port and
+# the lr-daemon's listener (the port BIRD dials) stay distinct
+# while neither has bound yet.
+picked=($(bash tests/interop/_pick_port.sh 127.0.0.1 2))
+PORT=${PORT:-${picked[0]}}
+LRPORT=${LRPORT:-${picked[1]}}
 OUT=/tmp/lr_bird_filter_interop
 rm -rf "$OUT"; mkdir -p "$OUT"
 

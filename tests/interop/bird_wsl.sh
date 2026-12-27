@@ -35,6 +35,12 @@
 # cloud-images rootfs tarball — the canonical Windows Server 2022
 # WSL2 distro install path.
 #
+# Env override:
+#   LR_PORT         pin the listener port (default: probed free on
+#                   the runtime the lab settles on — bind-verified
+#                   on 0.0.0.0 for the WSL2 path, the shared
+#                   connect probe for the host path)
+#
 # SKIP gracefully when neither WSL2 nor a host BIRD is available.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -64,7 +70,6 @@ BIN=$(./tests/interop/_lr_daemon.sh 2>/dev/null) || {
     exit 0
 }
 
-LR_PORT=${LR_PORT:-$(bash tests/interop/_pick_port.sh 127.0.0.1)}
 OUT=/tmp/lr_bird_wsl
 rm -rf "$OUT"; mkdir -p "$OUT"
 
@@ -143,6 +148,85 @@ fi
 if [ -z "$BIRD_RUNTIME" ]; then
     echo "SKIP: no BIRD runtime available (WSL2+Ubuntu import failed, no host bird)"
     exit 0
+fi
+
+# --- listener port, per runtime ---
+# The port is picked here (after the runtime is known, not at the
+# top) because the two runtimes prove it free differently:
+#
+#   * wsl (Windows): a bind probe — open a listener on 0.0.0.0:candidate,
+#     close it, take the port only when the bind succeeded. Binding
+#     0.0.0.0 is the daemon's own bind (`--listen 0.0.0.0:$LR_PORT`),
+#     so the probe proves exactly the operation the lab performs —
+#     and a bind failure also rejects the ports Windows reserves for
+#     the Hyper-V NAT ("excluded port ranges"; a connect probe
+#     cannot see those — nothing answers on them, but no process can
+#     bind them either). The candidates sit in the picker's
+#     16384..32767 window for parity with every other lab.
+#   * host (Linux): the shared connect probe (`_pick_port.sh`).
+#
+# `LR_PORT` in the environment pins the port for debugging, on
+# either runtime.
+wsl_pick_port() { # print one bind-verified free port in 16384..32767
+    powershell.exe -NoProfile -Command '
+        foreach ($i in 1..1024) {
+            $c = Get-Random -Minimum 16384 -Maximum 32768
+            try {
+                $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Any, $c)
+                $l.Start()
+                $l.Stop()
+                Write-Output $c
+                exit 0
+            } catch { continue }
+        }
+        exit 1
+    ' | tr -d "\r\n"
+}
+if [ -z "${LR_PORT:-}" ]; then
+    if [ "$BIRD_RUNTIME" = wsl ]; then
+        LR_PORT=$(wsl_pick_port) || {
+            echo "FATAL: no bindable listener port in 16384..32767 on 0.0.0.0"
+            exit 1
+        }
+    else
+        LR_PORT=$(bash tests/interop/_pick_port.sh 127.0.0.1)
+    fi
+fi
+
+# --- Windows firewall: the WSL2 inbound SYN needs the port open ---
+# Windows Defender Firewall classifies the WSL vEthernet adapter as
+# the "Public" profile and drops the inbound SYN to the daemon's
+# listener by default — BIRD then sits in `Connect` for the whole
+# script deadline and the daemon observes no connection attempt at
+# all. The listener port moves every run, so the allow rule must
+# follow it: the lab opens (and closes, on every exit path) its own
+# rule scoped to the one port it is using. `netsh` needs an
+# elevated shell — the CI runner shell is elevated; a developer
+# shell without elevation prints the warning and keeps whatever
+# firewall state the machine already has.
+WSL_FW_PORT=""
+wsl_firewall_open() { # <port> — inbound TCP allow rule for the port
+    netsh advfirewall firewall delete rule \
+        name="lr-bird-interop-$1" >/dev/null 2>&1 || true
+    netsh advfirewall firewall add rule \
+        name="lr-bird-interop-$1" dir=in action=allow \
+        protocol=TCP localport="$1" profile=any >/dev/null
+}
+wsl_firewall_close() { # remove the rule this run opened, if any
+    [ -n "$WSL_FW_PORT" ] || return 0
+    command -v netsh >/dev/null 2>&1 || return 0
+    netsh advfirewall firewall delete rule \
+        name="lr-bird-interop-$WSL_FW_PORT" >/dev/null 2>&1 || true
+}
+if [ "$BIRD_RUNTIME" = wsl ]; then
+    WSL_FW_PORT=$LR_PORT
+    wsl_firewall_open "$LR_PORT" || echo \
+        "WARN: could not open inbound TCP $LR_PORT in the Windows firewall " \
+        "(needs an elevated shell) — BIRD inside WSL2 may not reach the daemon"
+    # The trap covers the window before the main cleanup trap below
+    # is installed; that trap replaces this one and closes the rule
+    # too.
+    trap wsl_firewall_close EXIT
 fi
 
 # BIRD needs to connect to lr-daemon. The destination IP and the
@@ -306,7 +390,10 @@ bird_shutdown() {
 
 echo "== starting BIRD ($BIRD_RUNTIME) → connects to lr-daemon at $LR_NEIGHBOR_IP:$LR_PORT =="
 bird_run "$OUT/bird.conf"
-trap 'bird_shutdown; kill $LR_PID 2>/dev/null || true' EXIT
+# The main cleanup trap: the BIRD shutdown, the daemon kill and —
+# when the wsl runtime opened one — the firewall rule removal. It
+# replaces the early wsl_firewall_close-only trap set above.
+trap 'bird_shutdown; kill ${LR_PID:-} 2>/dev/null || true; wsl_firewall_close' EXIT
 sleep 1
 
 echo "== starting lr-daemon (host, AS64512, listener $LR_LISTEN_ADDR:$LR_PORT) =="
@@ -352,6 +439,7 @@ tail -25 "$OUT/bird.stderr" 2>/dev/null || true
 
 kill $LR_PID 2>/dev/null || true
 bird_shutdown
+wsl_firewall_close
 trap - EXIT
 
 fail=0
