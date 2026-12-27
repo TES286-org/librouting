@@ -17,6 +17,22 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — OSPF-target redistribution withdraws with its source
+
+A pipe targeting OSPF (`redistribute <src> -> ospf`) originated its
+type-5/0x4005 AS-external LSAs but never withdrew them: the source
+route's disappearance cleared the BGP-side bookkeeping only, so the
+LSA flooded for the life of the OSPF process with the externals map
+pinning the prefix forever — `ospf_unredistribute` existed but no
+receive-side path called it. The router now keeps the source
+attribution of every OSPF-target pipe feed (`(source protocol, origin
+peer)`, the same discipline the BGP copies follow) and MaxAge-flushes
+the externals when the source contribution disappears (a peer path
+withdrawal, an unoriginated network, a removed static, an empty
+ranking), when the pipe itself is removed, and never when a different
+source still feeds the same key. FRR's `ospf_external_info_delete`
+follows the same trigger.
+
 ### Fixed — the netlink reads size their buffer to the datagram
 
 The rtnetlink backend's reads (the FIB dump the kernel mirror

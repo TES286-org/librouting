@@ -467,3 +467,157 @@ fn bgp_to_bgp_redistribution_zero_tag_collapses_to_none() {
         "pipe.tag == 0 must collapse to None on the redistributed route",
     );
 }
+
+// ===========================================================================
+// BGP → OSPF withdrawal propagation (RFC 2328 §12.4.3)
+// ===========================================================================
+
+/// One BGP feed peer plus one OSPF area on the redistributing router
+/// (`rid`, area 0) — the minimum a `bgp -> ospf` pipe needs to originate
+/// a type-5 into an LSDB. Returns `(feed router, feed session handle,
+/// redistributing session handle)`; the caller drives both routers.
+fn ospf_redistribution_topology(
+    r: &mut DefaultRouter,
+    rid: u32,
+) -> (DefaultRouter, SessionHandle, SessionHandle) {
+    let mut peer = DefaultRouter::new();
+    let ha = r
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64513), V4_A)
+                .with_local_address(IpAddr::V4([192, 0, 2, 1])),
+        )
+        .unwrap();
+    let hb = peer
+        .add_session(
+            SessionConfig::bgp(Asn(64513), Asn(64512), V4_B)
+                .with_local_address(IpAddr::V4([192, 0, 2, 2])),
+        )
+        .unwrap();
+    r.add_session(SessionConfig::ospfv2(RouterId::from_u32(rid), 0))
+        .unwrap();
+    r.start_session(ha).unwrap();
+    peer.start_session(hb).unwrap();
+    pump(r, ha, &mut peer, hb);
+    (peer, hb, ha)
+}
+
+/// The type-5 AS-external LSA one of these tests' routers originates
+/// for `203.0.113.0/24` — present while the pipe's source route holds,
+/// absent once the withdrawal flushes it.
+fn type5_lsa(r: &DefaultRouter, rid: u32) -> Option<lr_ospf::lsa::Lsa> {
+    let net = u32::from_be_bytes([203, 0, 113, 0]);
+    r.ospf_area_lsa(0, lr_ospf::lsa::LsaTypeV2::AsExternalLsa as u16, net, rid)
+}
+
+/// When the BGP route a `bgp -> ospf` pipe redistributed disappears,
+/// the type-5 AS-external LSA the pipe originated is withdrawn from
+/// the OSPF LSDB — the LSA must not outlive the route that fed the
+/// pipe (RFC 2328 §12.4.3: the externals a router advertises are the
+/// externals its redistribution sources hold).
+#[test]
+fn bgp_to_ospf_withdrawal_flushes_the_type5() {
+    const RID: u32 = 0x0101_0101;
+    let mut a = DefaultRouter::new();
+    let (mut b, hb, ha) = ospf_redistribution_topology(&mut a, RID);
+
+    a.add_redistribution_pipe(RedistributionPipe::new(Protocol::Bgp, Protocol::Ospfv2));
+
+    let key = b.originate(
+        Prefix::new_v4([203, 0, 113, 0], 24),
+        Some(IpAddr::V4([192, 0, 2, 2])),
+    );
+    pump(&mut a, ha, &mut b, hb);
+    assert!(
+        type5_lsa(&a, RID).is_some(),
+        "the pipe originates the type-5 for the BGP route"
+    );
+
+    // B withdraws the route; the type-5 must leave the LSDB.
+    b.unoriginate(&key);
+    pump(&mut a, ha, &mut b, hb);
+    assert!(
+        type5_lsa(&a, RID).is_none(),
+        "the type-5 must be flushed when its source route disappears"
+    );
+
+    let events = a.poll_events();
+    assert!(
+        events.iter().any(|e| matches!(
+            e,
+            RouterEvent::Log(msg) if msg.contains("withdraw 203.0.113.0/24 from OSPF")
+        )),
+        "the OSPF withdrawal must be logged"
+    );
+}
+
+/// Removing an OSPF-target pipe flushes the type-5s it produced: the
+/// LSAs are the pipe's own output, not Loc-RIB candidates, so they go
+/// with the pipe (a still-configured pipe from another source protocol
+/// re-feeds the key on its next source change).
+#[test]
+fn removing_an_ospf_target_pipe_flushes_the_type5() {
+    const RID: u32 = 0x0202_0202;
+    let mut a = DefaultRouter::new();
+    let (mut b, hb, ha) = ospf_redistribution_topology(&mut a, RID);
+
+    a.add_redistribution_pipe(RedistributionPipe::new(Protocol::Bgp, Protocol::Ospfv2));
+    b.originate(
+        Prefix::new_v4([203, 0, 113, 0], 24),
+        Some(IpAddr::V4([192, 0, 2, 2])),
+    );
+    pump(&mut a, ha, &mut b, hb);
+    assert!(type5_lsa(&a, RID).is_some());
+
+    let removed = a.remove_redistribution_pipe(Protocol::Bgp, Protocol::Ospfv2);
+    assert_eq!(removed, 1);
+    assert!(
+        type5_lsa(&a, RID).is_none(),
+        "removing the pipe must flush the type-5 it originated"
+    );
+    // A second removal finds nothing to flush.
+    assert_eq!(
+        a.remove_redistribution_pipe(Protocol::Bgp, Protocol::Ospfv2),
+        0
+    );
+}
+
+/// A type-5 fed by a *different* source protocol outlives one source's
+/// disappearance: with `bgp -> ospf` and `static -> ospf` pipes on the
+/// same prefix, the BGP route's withdrawal re-ranks the static and the
+/// reselect re-feeds it through its own pipe — the LSA stays (with the
+/// static's metric), the same attribution discipline the BGP copies
+/// follow.
+#[test]
+fn a_static_fed_type5_survives_a_bgp_withdrawal() {
+    const RID: u32 = 0x0303_0303;
+    let mut a = DefaultRouter::new();
+    let (mut b, hb, ha) = ospf_redistribution_topology(&mut a, RID);
+
+    a.add_redistribution_pipe(RedistributionPipe::new(Protocol::Bgp, Protocol::Ospfv2));
+    a.add_redistribution_pipe(RedistributionPipe::new(Protocol::Static, Protocol::Ospfv2));
+
+    // The static contribution for the same prefix (metric 5).
+    a.install_static(
+        Prefix::new_v4([203, 0, 113, 0], 24),
+        NlriFamily::IPV4_UNICAST,
+        Some(IpAddr::V4([192, 0, 2, 1])),
+        5,
+        None,
+    );
+
+    let key = b.originate(
+        Prefix::new_v4([203, 0, 113, 0], 24),
+        Some(IpAddr::V4([192, 0, 2, 2])),
+    );
+    pump(&mut a, ha, &mut b, hb);
+    assert!(type5_lsa(&a, RID).is_some());
+
+    // B withdraws the BGP route: the static survives, re-ranks and
+    // re-feeds its own pipe — the type-5 must still stand.
+    b.unoriginate(&key);
+    pump(&mut a, ha, &mut b, hb);
+    assert!(
+        type5_lsa(&a, RID).is_some(),
+        "the static-fed type-5 must survive the BGP source's withdrawal"
+    );
+}
