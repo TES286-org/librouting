@@ -107,10 +107,25 @@ fn wait_log_all(path: &std::path::Path, needles: &[&str]) -> String {
 /// exactly the shape the guard used to refuse.
 #[test]
 fn loopback_alias_peer_session_establishes() {
-    // 127.0.0.2 is inside 127/8, which the kernel treats as local:
-    // binding it needs no privileges and no address assignment on
-    // Linux, macOS and the BSDs.
+    // Linux treats the whole 127/8 as local: a bind inside it needs
+    // no privileges and no address assignment. macOS and the BSDs
+    // only bind addresses assigned to the loopback interface — a
+    // 127.0.0.2 bind fails with EADDRNOTAVAIL until an operator adds
+    // the alias (`ifconfig lo0 alias 127.0.0.2`). The lab topology
+    // this test pins is exactly the aliased shape, so the test runs
+    // wherever the kernel allows the alias bind and reports the
+    // platform posture where it does not.
     const LISTENER_ADDR: &str = "127.0.0.2";
+    let probe = match std::net::TcpListener::bind(format!("{LISTENER_ADDR}:0")) {
+        Ok(listener) => listener,
+        Err(e) if e.kind() == std::io::ErrorKind::AddrNotAvailable => {
+            eprintln!("skipped (kernel): no loopback alias assigned ({e}); \
+                       this platform binds only loopback addresses it holds");
+            return;
+        }
+        Err(e) => panic!("probing the loopback-alias bind failed: {e}"),
+    };
+    drop(probe);
     let listener = std::net::TcpListener::bind(format!("{LISTENER_ADDR}:0"))
         .expect("the kernel accepts a bind inside 127/8");
     let port = listener.local_addr().unwrap().port();
