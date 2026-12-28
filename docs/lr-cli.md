@@ -286,7 +286,7 @@ Each format treats the spellings its own way:
 | `lrctl show peer-health` | `show peer-health` | Per-session peer-health state |
 | `lrctl roa list` / `lrctl roa count` | `show roa [count]` | Alias of `show roa` |
 | `lrctl memory` | `show memory` | Alias of `show memory` |
-| `lrctl ping` | `ping` | Round-trip the API socket |
+| `lrctl ping` | `help` | Round-trip the API socket (`help` is the cheapest always-succeeding reply) |
 | `lrctl shutdown` | `shutdown` | Graceful shutdown |
 | `lrctl shutdown drain` | `shutdown drain` | Drain mode (stop accepting new routes, withdraw what we originated) |
 | `lrctl shutdown status` | `shutdown status` | Drain status |
