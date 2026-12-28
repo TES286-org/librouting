@@ -17,6 +17,20 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — a filter's address scrutinee matches the prefixes that contain it
+
+`bgp.next_hop ~ 10.0.0.0/8` and the set form `bgp.next_hop ~
+[ 10.0.0.0/8, 192.0.2.0/24 ]` evaluated to `false` on every route:
+the interpreter's match arms accepted only a prefix scrutinee, and
+the compiled VM's trie walk ran only for prefix scrutinees. A policy
+that filtered on an address attribute silently rejected everything it
+named. An address now matches a prefix pattern when the address falls
+inside the pattern's prefix — bare, in a set and through the trie
+fast path alike, the containment BIRD's `~` gives an address against
+a network (`val_in_range` runs `ipa_in_netX`). The `{ge,le}` range
+qualifies a prefix scrutinee (it bounds the matched prefix's length)
+and does not apply to an address, which carries no length.
+
 ### Fixed — the NetBSD route socket sets the kernel's current receive-timeout constant
 
 `SO_RCVTIMEO` was spelled `0x1006` for every BSD: the value FreeBSD,

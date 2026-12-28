@@ -336,6 +336,56 @@ impl PrefixSetTrie {
         }
         false
     }
+
+    /// Walk the covering path for `ip` — an address scrutinee, the
+    /// `bgp.next_hop ~ [ 10.0.0.0/8 ]` shape. The query is the
+    /// address read as a full-length prefix, and a pattern matches
+    /// when its prefix covers the address; the `{ge,le}` range
+    /// qualifies a *prefix* scrutinee (it bounds the matched
+    /// prefix's length) and does not apply to an address, which
+    /// carries no length — the same containment `ipa_in_netX`
+    /// computes in BIRD's `val_in_range` for a `T_IP` scrutinee
+    /// against a `T_NET` pattern.
+    pub fn matches_ip(&self, ip: &lr_core::addr::IpAddr) -> bool {
+        let (key, len, family) = match ip {
+            lr_core::addr::IpAddr::V4(b) => ((u32::from_be_bytes(*b) as u128) << 96, 32, 0),
+            lr_core::addr::IpAddr::V6(b) => (u128::from_be_bytes(*b), 128, 1),
+        };
+        let Some(mut cur) = self.roots[family] else {
+            return false;
+        };
+        let mut pos: u8 = 0;
+        loop {
+            let (seg, skip, patterns) = {
+                let node = &self.nodes[cur as usize];
+                (node.segment, node.skip, &node.patterns)
+            };
+            let remaining = len - pos;
+            let cmp = skip.min(remaining);
+            let xor = (seg ^ (key << pos)) & high_bits_mask(cmp);
+            if xor != 0 || remaining < skip {
+                break;
+            }
+            // This node's prefix covers the address. Any pattern
+            // terminating here matches — the range never gates an
+            // address scrutinee (see the doc comment).
+            if !patterns.is_empty() {
+                return true;
+            }
+            if remaining == skip {
+                break;
+            }
+            let slot = bit_at(key, pos + skip);
+            match self.nodes[cur as usize].children[slot] {
+                Some(child) => {
+                    pos += skip;
+                    cur = child;
+                }
+                None => break,
+            }
+        }
+        false
+    }
 }
 
 /// `defined()` targets. `defined()` must observe *presence*, not the
