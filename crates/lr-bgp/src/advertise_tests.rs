@@ -1670,6 +1670,126 @@ fn otc_route_withheld_on_a_configured_peer_role_counts_on_the_peer() {
     );
 }
 
+/// RFC 9234 §5's final paragraph scopes the OTC procedures to the
+/// unicast IPv4/IPv6 families ("MUST NOT be applied to other address
+/// families by default"); BIRD gates with `bgp_channel_is_role_applicable`
+/// and FRR with `bgp_check_role_applicability`. A labelled-unicast
+/// route is out of their scope twice over: it neither trips the
+/// egress withhold when it carries OTC toward a Peer-role session,
+/// nor picks up the marking toward a Provider-role one. The unicast
+/// arms three tests above stay the behavioural contrast.
+#[cfg(feature = "labeled_unicast")]
+#[test]
+fn otc_procedures_do_not_apply_to_labelled_unicast_egress() {
+    let family = NlriFamily::IPV4_LABELED_UNICAST;
+
+    // A Peer-role session: an OTC-carrying labelled-unicast route is
+    // advertised (unicast would withhold it — see
+    // `otc_route_withheld_on_a_configured_peer_role_counts_on_the_peer`).
+    let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_u32(1));
+    cfg.mp_families = vec![NlriFamily::IPV4_UNICAST, family];
+    cfg.otc_role = crate::role::OtcRole::Peer;
+    let mut dummy = PeerConfig::new(Asn(64513), Asn(64512), RouterId::from_v4([10, 9, 9, 9]));
+    dummy.mp_families = cfg.mp_families.clone();
+    let mut peer = established_peer_with_dummy(cfg, dummy);
+    let mut route = bgp_route(&[64500], [192, 0, 2, 1], [203, 0, 113, 0], 24, 0);
+    route.key = RouteKey::new(Prefix::new_v4([203, 0, 113, 0], 24), family);
+    let mut attrs: PathAttributes = route.attributes.clone().into();
+    attrs.set_label_stack(&lr_mpls::LabelStack::from_values([100]));
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_optional(true).set_transitive(true),
+        AttrType::Otc,
+        crate::role::otc::Otc::new(64599).encode().to_vec(),
+    ));
+    route.attributes = attrs.into();
+
+    assert!(
+        peer.advertise(&route),
+        "labelled unicast is out of the OTC procedures' scope: no withhold"
+    );
+    assert_eq!(
+        peer.otc_withheld(),
+        0,
+        "the counter never moves for the family"
+    );
+    let wire = peer.drain_outgoing();
+    let update = decode_first_update(&wire);
+    assert_eq!(
+        update.attributes.otc(),
+        Some(crate::role::otc::Otc(64599)),
+        "the attribute passes through untouched"
+    );
+
+    // A Provider-role session: a bare labelled-unicast route is not
+    // marked (unicast would stamp the local AS — see
+    // `otc_is_stamped_on_egress_toward_customer_peer_and_rs_client`).
+    let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_u32(1));
+    cfg.mp_families = vec![NlriFamily::IPV4_UNICAST, family];
+    cfg.otc_role = crate::role::OtcRole::Provider;
+    let mut dummy = PeerConfig::new(Asn(64513), Asn(64512), RouterId::from_v4([10, 9, 9, 9]));
+    dummy.mp_families = cfg.mp_families.clone();
+    let mut peer = established_peer_with_dummy(cfg, dummy);
+    let mut route = bgp_route(&[64500], [192, 0, 2, 1], [203, 0, 113, 0], 24, 0);
+    route.key = RouteKey::new(Prefix::new_v4([203, 0, 113, 0], 24), family);
+    let mut attrs: PathAttributes = route.attributes.clone().into();
+    attrs.set_label_stack(&lr_mpls::LabelStack::from_values([100]));
+    route.attributes = attrs.into();
+
+    assert!(peer.advertise(&route), "the route itself is advertised");
+    let wire = peer.drain_outgoing();
+    let update = decode_first_update(&wire);
+    assert!(
+        update.attributes.otc().is_none(),
+        "no OTC marking outside the unicast families"
+    );
+}
+
+/// RFC 9234 §5's confederation clause: an OTC added on egress from
+/// the AS Confederation carries the Confederation Identifier — never
+/// a Member-AS number. The marking point at that boundary is a plain
+/// eBGP session, so a confederation member advertising beyond the
+/// confederation stamps the identifier; the member-to-member
+/// sessions keep the local Member-AS when a marking runs there (the
+/// procedures are not recommended between confederation members, but
+/// a configured role still marks, and the value stays the local AS —
+/// BIRD computes the same split as `public_as`).
+#[test]
+fn otc_marks_with_the_confederation_identifier_on_egress_from_the_confederation() {
+    let confed = ConfederationConfig::with_id(vec![64512, 64513], 200);
+
+    // Beyond the confederation: a plain eBGP session with 65500. The
+    // marking carries the identifier (200), not the Member-AS (64512).
+    let mut cfg = PeerConfig::new(Asn(64512), Asn(65500), RouterId::from_u32(1));
+    cfg.confederation = Some(confed.clone());
+    cfg.otc_role = crate::role::OtcRole::Provider;
+    let mut peer = established_peer(cfg);
+    let route = bgp_route(&[64500], [192, 0, 2, 1], [203, 0, 113, 0], 24, 0);
+    assert!(peer.advertise(&route));
+    let wire = peer.drain_outgoing();
+    let update = decode_first_update(&wire);
+    assert_eq!(
+        update.attributes.otc(),
+        Some(crate::role::otc::Otc(200)),
+        "egress from the confederation marks the Confederation Identifier"
+    );
+
+    // Inside the confederation: a ConfederationExternal session with
+    // 64513. The marking stays the local Member-AS.
+    let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_u32(1));
+    cfg.confederation = Some(confed);
+    cfg.otc_role = crate::role::OtcRole::Provider;
+    let mut peer = established_peer(cfg);
+    let route = bgp_route(&[64500], [192, 0, 2, 1], [203, 0, 113, 0], 24, 0);
+    assert!(peer.advertise(&route));
+    let wire = peer.drain_outgoing();
+    let update = decode_first_update(&wire);
+    assert_eq!(
+        update.attributes.otc(),
+        Some(crate::role::otc::Otc(64512)),
+        "the member-to-member marking keeps the local Member-AS"
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Egress non-transitive attributes (RFC 4271 §5, RFC 4456 §5) and
 // well-known communities (RFC 1997 §2).

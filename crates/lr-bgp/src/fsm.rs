@@ -2651,25 +2651,47 @@ impl BgpPeer {
         // is tagged with the remote AS, so downstream speakers see the
         // marking point. A session without a configured role (Unset)
         // passes every route unchanged.
+        //
+        // §5's final paragraph scopes the procedures to the unicast
+        // IPv4/IPv6 families — the family this UPDATE advertises in:
+        // the MP_REACH family when it carries one, the legacy NLRI
+        // field's IPv4 unicast otherwise. A labelled-unicast or
+        // unsupported-family message never trips the rules. BIRD gates
+        // the same way (`bgp_channel_is_role_applicable`) and so does
+        // FRR (`bgp_check_role_applicability`).
+        let otc_applies = match &mp_reach {
+            MpReachDecoded::Plain(mp) => matches!(
+                mp.family,
+                NlriFamily::IPV4_UNICAST | NlriFamily::IPV6_UNICAST
+            ),
+            MpReachDecoded::Absent => true,
+            MpReachDecoded::Unsupported => false,
+            #[cfg(feature = "labeled_unicast")]
+            MpReachDecoded::Labeled(..) => false,
+        };
         let inbound_otc = normalized
             .get(AttrType::Otc)
             .and_then(|a| Otc::decode(&a.value));
-        match crate::role::otc::otc_on_receive(inbound_otc, self.cfg.otc_role, self.cfg.peer_as) {
-            Err(crate::role::otc::OtcLeak) => {
-                actions.extend(self.treat_as_withdraw_actions(
-                    u,
-                    &mp_reach,
-                    "OTC route leak on receipt (RFC 9234 §5 ingress rules)",
-                ));
-                return (actions, None);
-            }
-            Ok(otc) => {
-                if otc.is_set() {
-                    normalized.insert(PathAttribute::new(
-                        PathAttrFlags::new().set_optional(true).set_transitive(true),
-                        AttrType::Otc,
-                        otc.encode().to_vec(),
+        let otc_verdict =
+            crate::role::otc::otc_on_receive(inbound_otc, self.cfg.otc_role, self.cfg.peer_as);
+        if otc_applies {
+            match otc_verdict {
+                Err(crate::role::otc::OtcLeak) => {
+                    actions.extend(self.treat_as_withdraw_actions(
+                        u,
+                        &mp_reach,
+                        "OTC route leak on receipt (RFC 9234 §5 ingress rules)",
                     ));
+                    return (actions, None);
+                }
+                Ok(otc) => {
+                    if otc.is_set() {
+                        normalized.insert(PathAttribute::new(
+                            PathAttrFlags::new().set_optional(true).set_transitive(true),
+                            AttrType::Otc,
+                            otc.encode().to_vec(),
+                        ));
+                    }
                 }
             }
         }

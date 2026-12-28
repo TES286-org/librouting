@@ -17,6 +17,43 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the OTC procedures follow their address-family scope and
+the confederation identifier
+
+RFC 9234 §5's final paragraph scopes the OTC procedures to the
+unicast IPv4/IPv6 families ("MUST NOT be applied to other address
+families by default"); BIRD gates with `bgp_channel_is_role_applicable`
+and FRR with `bgp_check_role_applicability`. Both the ingress rules
+and both egress rules now take that scope: a labelled-unicast (or
+any non-unicast) UPDATE is no route leak on receipt and a
+labelled-unicast route is neither withheld nor marked on egress,
+whatever role the session carries — previously a BGP-LS or
+labelled-unicast route on a role-configured session was wrongly
+withdrawn as a leak or tagged with the local AS.
+
+The egress marking's value follows §5's confederation clause: an OTC
+added on egress from the AS Confederation carries the Confederation
+Identifier, never a Member-AS number — the marking at the confederation
+boundary (a plain eBGP session) stamps the identifier, matching the
+AS_PATH egress rule's `external_as` and BIRD's `public_as`; the
+member-to-member sessions keep the local Member-AS.
+
+### Fixed — the event-bus ring never refuses a push the queue has room for
+
+The per-subscriber MPMC ring's fullness test computed
+`pos - head` on the producer's snapshot of `tail`. A producer that
+other publishers and the consumer raced past while it sat between
+its snapshot and the test held a `pos` the consumer had already
+passed; the wrapping subtraction underflowed to a huge value, the
+test refused the push, and `EventBus::publish` (which does not
+retry) dropped the event — a route update the kernel mirror then
+never applied. The fullness test now reads `head + capacity <= pos`,
+which a stale-low `pos` fails and a genuinely full queue alone
+satisfies, so the refusal fires only on the real boundary. The
+intermittent CI failure of `concurrent_publish_and_drain` (one
+subscriber one event short, once every few thousand runs) was this
+drop, not a drain-side memory-ordering gap.
+
 ### Fixed — an LDP targeted Hello lr initiates carries the request bit
 
 RFC 5036 §3.5.2: "An LSR initiating Extended Discovery sets R to 1" —
