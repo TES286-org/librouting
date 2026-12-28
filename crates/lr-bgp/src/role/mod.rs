@@ -128,15 +128,30 @@ pub struct PeerTopology {
 }
 
 impl PeerTopology {
-    /// Determine if a route learned from `from` may be advertised to `to`.
-    /// This implements the high-level reachability rules (iBGP full-mesh or
-    /// RR, route-server transit, OTC valley-free, confederation).
-    pub fn can_advertise(&self, from: &PeerTopology, route_otc: Option<Otc>) -> bool {
-        // iBGP rule: routes learned from iBGP are only re-advertised to other
-        // iBGP peers when this speaker is a route reflector (RFC 4271 §10).
-        if from.role.is_internal() && self.role.is_internal() && !self.rr_client && !from.rr_client
+    /// Determine if a route learned from `from` may be advertised to
+    /// `to` on a speaker whose own route-reflector status is
+    /// `local_is_reflector`. This implements the high-level
+    /// reachability rules (iBGP full-mesh or RR, route-server
+    /// transit, OTC valley-free, confederation) — the same gate the
+    /// daemon's egress applies.
+    pub fn can_advertise(
+        &self,
+        from: &PeerTopology,
+        route_otc: Option<Otc>,
+        local_is_reflector: bool,
+    ) -> bool {
+        // iBGP rule (RFC 4456 §6): a route learned from an iBGP peer
+        // reaches another iBGP peer only on a reflector — because the
+        // target is a client (§6 rule 1) or because the route came
+        // from a client (§6 rule 2). A non-reflector never reflects,
+        // however the peers are labelled; the egress gate in
+        // `advertise` applies the same condition with
+        // `route_reflector.enabled`, and a target merely labelled
+        // `rr_client` must not change this answer.
+        if from.role.is_internal()
+            && self.role.is_internal()
+            && !(local_is_reflector && (self.rr_client || from.rr_client))
         {
-            // Unless we are an RR, we don't reflect iBGP-learned routes.
             return false;
         }
 
@@ -223,11 +238,17 @@ mod tests {
             rs_client: false,
             otc: OtcRole::Unset,
         };
-        assert!(!to.can_advertise(&from, None));
+        // Neither a non-reflector nor a reflector without a client
+        // in the picture re-advertises iBGP-learned routes (§6: rule
+        // 1 needs a client target, rule 2 a client origin).
+        assert!(!to.can_advertise(&from, None, false));
+        assert!(!to.can_advertise(&from, None, true));
     }
 
     #[test]
-    fn ibgp_rr_client_can_receive() {
+    fn ibgp_reflector_sends_to_its_client() {
+        // §6 rule 1: a reflector reflects a non-client's route to
+        // its clients.
         let from = PeerTopology {
             role: PeerRole::Ibgp,
             rr_client: false,
@@ -240,6 +261,47 @@ mod tests {
             rs_client: false,
             otc: OtcRole::Unset,
         };
-        assert!(to.can_advertise(&from, None));
+        assert!(to.can_advertise(&from, None, true));
+    }
+
+    #[test]
+    fn ibgp_non_reflector_never_reflects_to_a_client() {
+        // The label alone must not open the gate: only a reflector
+        // reflects (the egress gate in `advertise` requires
+        // `route_reflector.enabled`; this answer must agree).
+        let from = PeerTopology {
+            role: PeerRole::Ibgp,
+            rr_client: false,
+            rs_client: false,
+            otc: OtcRole::Unset,
+        };
+        let to = PeerTopology {
+            role: PeerRole::Ibgp,
+            rr_client: true,
+            rs_client: false,
+            otc: OtcRole::Unset,
+        };
+        assert!(!to.can_advertise(&from, None, false));
+    }
+
+    #[test]
+    fn ibgp_reflector_sends_a_clients_route_to_a_non_client() {
+        // §6 rule 2: a client's route reaches every iBGP peer,
+        // clients and non-clients alike.
+        let from = PeerTopology {
+            role: PeerRole::Ibgp,
+            rr_client: true,
+            rs_client: false,
+            otc: OtcRole::Unset,
+        };
+        let to = PeerTopology {
+            role: PeerRole::Ibgp,
+            rr_client: false,
+            rs_client: false,
+            otc: OtcRole::Unset,
+        };
+        assert!(to.can_advertise(&from, None, true));
+        // A non-reflector still does not, even from a client.
+        assert!(!to.can_advertise(&from, None, false));
     }
 }

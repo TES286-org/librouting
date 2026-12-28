@@ -2591,9 +2591,9 @@ class BgpPeerTopology:
         """Low-level wrapper for ``lr_bgp_peer_topology_otc_role``. See ``include/lr_ffi.h``."""
         return _lib.lr_bgp_peer_topology_otc_role(self._ptr)
 
-    def can_advertise(self, from_, route_otc):
+    def can_advertise(self, from_, route_otc, local_is_reflector):
         """Low-level wrapper for ``lr_bgp_peer_topology_can_advertise``. See ``include/lr_ffi.h``."""
-        return _lib.lr_bgp_peer_topology_can_advertise(self._ptr, from_, route_otc)
+        return _lib.lr_bgp_peer_topology_can_advertise(self._ptr, from_, route_otc, local_is_reflector)
 
 
 class BgpRrConfig:

@@ -4172,8 +4172,8 @@ func (x *BgpPeerTopology) OtcRole() (uint8, error) {
 	return uint8(res), nil
 }
 
-func (x *BgpPeerTopology) CanAdvertise(from *BgpPeerTopology, route_otc *BgpOtc) (uint8, error) {
-	res := C.lr_bgp_peer_topology_can_advertise(x.ptr, from.ptr, route_otc.ptr)
+func (x *BgpPeerTopology) CanAdvertise(from *BgpPeerTopology, route_otc *BgpOtc, localIsReflector uint8) (uint8, error) {
+	res := C.lr_bgp_peer_topology_can_advertise(x.ptr, from.ptr, route_otc.ptr, C.uint8_t(localIsReflector))
 	return uint8(res), nil
 }
 
