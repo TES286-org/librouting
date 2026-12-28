@@ -74,10 +74,12 @@ so the `setsockopt` in `RouteSocket::connect` failed `ENOPROTOOPT`
 and the whole `route(4)` backend refused to open on NetBSD. The
 constant now carries NetBSD's value behind `cfg(target_os =
 "netbsd")`. The cross-build matrix gains a check-only
-`x86_64-unknown-netbsd` leg — the Ubuntu archive carries no NetBSD
-cross-linker, but `cargo check` type-checks every
-`cfg(target_os = "netbsd")` arm without linking, which is what let
-per-OS constant drift land silently until now.
+`x86_64-unknown-netbsd` leg over `lr-osroute` — the one crate that
+selects NetBSD cfg arms: the Ubuntu archive carries no NetBSD
+cross-toolchain, and a workspace-wide check would die in `ring`'s C
+build script, but `cargo check` type-checks the arms without
+linking, which is what let per-OS constant drift land silently until
+now.
 
 ### Added — the FRR converter maps peer-groups, not just their members
 
