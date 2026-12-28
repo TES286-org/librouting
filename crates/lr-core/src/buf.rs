@@ -158,11 +158,17 @@ impl<'a> WriteBuf<'a> {
     }
 
     /// Backpatch `b.len()` bytes at the given offset.
+    ///
+    /// The end offset is computed with [`usize::checked_add`]: an
+    /// `at` near `usize::MAX` would wrap the plain sum past the
+    /// length check and panic on the slice index instead of answering
+    /// `None` like every other out-of-range call.
     pub fn patch(&mut self, at: usize, b: &[u8]) -> Option<()> {
-        if at + b.len() > self.inner.len() {
+        let end = at.checked_add(b.len())?;
+        if end > self.inner.len() {
             return None;
         }
-        self.inner[at..at + b.len()].copy_from_slice(b);
+        self.inner[at..end].copy_from_slice(b);
         Some(())
     }
 
@@ -205,5 +211,16 @@ mod tests {
         w.put_u16_be(0xabcd).unwrap();
         w.patch(at, &[0xff, 0xff]).unwrap();
         assert_eq!(&b, &[0xff, 0xff, 0xab, 0xcd, 0, 0]);
+    }
+
+    #[test]
+    fn backpatch_out_of_range_answers_none() {
+        let mut b = [0u8; 4];
+        let mut w = WriteBuf::new(&mut b);
+        assert!(w.patch(3, &[0x01, 0x02]).is_none());
+        // An offset whose end would wrap `usize` must answer `None`,
+        // not panic on the slice index.
+        assert!(w.patch(usize::MAX, &[0x01]).is_none());
+        assert!(w.patch(usize::MAX - 1, &[0x01, 0x02]).is_none());
     }
 }
