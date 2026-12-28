@@ -3686,7 +3686,8 @@ typedef struct lr_ldp_engine_event_t {
   /**
    * Connection id (SessionUp / SessionDown / CloseConnection); the
    * §2.5.3 establishment-backoff retry window in milliseconds
-   * (EstablishmentBackoff).
+   * (EstablishmentBackoff); the connection a MessageDiscarded
+   * message was bound for.
    */
   uint64_t conn;
   /**
@@ -3694,7 +3695,8 @@ typedef struct lr_ldp_engine_event_t {
    */
   uint16_t negotiated_keepalive_time;
   /**
-   * Negotiated max PDU length (SessionUp).
+   * Negotiated max PDU length (SessionUp); the cap that decided a
+   * MessageDiscarded drop.
    */
   uint16_t negotiated_max_pdu_len;
   /**
@@ -3772,7 +3774,8 @@ typedef struct lr_ldp_engine_event_t {
   uint32_t address_count;
   /**
    * Free-form text (HelloDiscarded reason / UnknownMessage type /
-   * LoopDetected reason). NUL-terminated.
+   * LoopDetected reason / MessageDiscarded message type and
+   * length). NUL-terminated.
    */
   uint8_t text[LR_LDP_ENGINE_EVENT_TEXT_MAX];
 } lr_ldp_engine_event_t;
