@@ -17,6 +17,26 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Changed — the peer-health aggregates come from a per-tier census,
+not a table walk
+
+The flap-suppression table answered "how many sessions are
+degraded" by walking the whole session table — twice on every
+`account_update`/`account_withdraw` (once for the budget gates'
+internal count, once for the aggregate refresh) and once per session
+inside every tick, quadratic in the session count per tick. With a
+full-table feed behind each session that is one O(n) walk per UPDATE
+on the import hot path. A four-bin per-tier census now moves exactly
+one count on every insert, tier transition and removal, and every
+counter derives from it in constant time; the budget gates read
+their internal count straight from the census, live at every gate
+evaluation. Measured with the new `account_event` criterion bench:
+a steady-state `account_update` at 1 000 sessions runs 3.47 µs to
+150 ns (23×), a full tick at 1 000 sessions 1.78 ms to 235 µs (7.6×,
+and the growth with the session count drops from quadratic to
+linear). The aggregate semantics are unchanged; a census regression
+pins the counts across escalation, forget, re-insertion and reset.
+
 ### Fixed — the authenticators compare in constant time
 
 The OSPFv2 crypto trailer (RFC 2328 §D.3 / RFC 5709 §3.3), the

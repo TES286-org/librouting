@@ -811,6 +811,7 @@ dependencies = [
 name = "lr-peer-health"
 version = "1.8.0"
 dependencies = [
+ "criterion",
  "lr-core",
  "proptest",
 ]
