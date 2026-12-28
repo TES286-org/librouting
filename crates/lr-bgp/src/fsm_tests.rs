@@ -5089,6 +5089,84 @@ fn otc_without_a_role_passes_through() {
     assert_eq!(pa.otc(), Some(crate::role::otc::Otc(64513)));
 }
 
+/// RFC 9234 §5's final paragraph scopes the OTC ingress procedures to
+/// the unicast IPv4/IPv6 families ("MUST NOT be applied to other
+/// address families by default"); BIRD gates with
+/// `bgp_channel_is_role_applicable` and FRR with
+/// `bgp_check_role_applicability`. A labelled-unicast UPDATE received
+/// from a Customer-role peer with OTC on it is therefore no route
+/// leak: the announcement installs with the attribute untouched — the
+/// same UPDATE in the legacy IPv4 NLRI form is withdrawn
+/// (`otc_from_a_customer_is_withdrawn` above).
+#[cfg(feature = "labeled_unicast")]
+#[test]
+fn otc_ingress_does_not_apply_to_labelled_unicast() {
+    let mut cfg_b = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 2]));
+    cfg_b.otc_role = crate::role::OtcRole::Provider;
+    cfg_b.mp_families = vec![NlriFamily::IPV4_LABELED_UNICAST];
+    let mut a = BgpPeer::new(PeerConfig::new(
+        Asn(64513),
+        Asn(64512),
+        RouterId::from_v4([10, 0, 0, 1]),
+    ));
+    a.cfg.mp_families = vec![NlriFamily::IPV4_LABELED_UNICAST];
+    let mut b = BgpPeer::new(cfg_b);
+    establish(&mut a, &mut b);
+
+    let mut u = Update::new();
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::Origin,
+        vec![0],
+    ));
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::AsPath,
+        AsPath::from_sequence([Asn(64500)]).encode_4(),
+    ));
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags::new().set_optional(true).set_transitive(true),
+        AttrType::Otc,
+        64513u32.to_be_bytes().to_vec(),
+    ));
+    let entry = crate::path::LabeledNlri::with_path_id(
+        0,
+        lr_mpls::LabelStack::from_values([100]),
+        lr_core::addr::Prefix::new_v4([203, 0, 113, 0], 24),
+    );
+    u.attributes.insert(PathAttribute::new(
+        PathAttrFlags::new().set_optional(true),
+        AttrType::MpReachNlri,
+        crate::path::encode_labeled_mp_reach(
+            NlriFamily::IPV4_LABELED_UNICAST,
+            &crate::path::MpNextHop::V4([192, 0, 2, 1]),
+            &[entry],
+            false,
+        ),
+    ));
+
+    let actions = b.step(BgpEvent::Message(BgpMessage::Update(u)));
+    assert!(
+        !actions
+            .iter()
+            .any(|x| matches!(x, BgpAction::WithdrawRoute { .. })),
+        "labelled unicast is out of the OTC procedures' scope: no leak verdict"
+    );
+    let installed = actions
+        .iter()
+        .find_map(|x| match x {
+            BgpAction::InstallRoute(r) => Some(r.clone()),
+            _ => None,
+        })
+        .expect("the announcement installs");
+    let pa = crate::path::PathAttributes::from(installed.attributes.clone());
+    assert_eq!(
+        pa.otc(),
+        Some(crate::role::otc::Otc(64513)),
+        "the attribute rides along untouched — no leak tagging either"
+    );
+}
+
 /// RFC 5492 §3 bounds every capability's value at what its one-octet
 /// length field can name. The OPEN builder encodes the advertised set
 /// through `try_encode_set` and refuses the session when a capability

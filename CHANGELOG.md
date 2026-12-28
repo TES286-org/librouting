@@ -17,6 +17,27 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the OTC procedures follow their address-family scope and
+the confederation identifier
+
+RFC 9234 §5's final paragraph scopes the OTC procedures to the
+unicast IPv4/IPv6 families ("MUST NOT be applied to other address
+families by default"); BIRD gates with `bgp_channel_is_role_applicable`
+and FRR with `bgp_check_role_applicability`. Both the ingress rules
+and both egress rules now take that scope: a labelled-unicast (or
+any non-unicast) UPDATE is no route leak on receipt and a
+labelled-unicast route is neither withheld nor marked on egress,
+whatever role the session carries — previously a BGP-LS or
+labelled-unicast route on a role-configured session was wrongly
+withdrawn as a leak or tagged with the local AS.
+
+The egress marking's value follows §5's confederation clause: an OTC
+added on egress from the AS Confederation carries the Confederation
+Identifier, never a Member-AS number — the marking at the confederation
+boundary (a plain eBGP session) stamps the identifier, matching the
+AS_PATH egress rule's `external_as` and BIRD's `public_as`; the
+member-to-member sessions keep the local Member-AS.
+
 ### Fixed — the event-bus ring never refuses a push the queue has room for
 
 The per-subscriber MPMC ring's fullness test computed

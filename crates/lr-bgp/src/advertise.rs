@@ -431,9 +431,22 @@ impl BgpPeer {
         // only fires when `topo.otc` names one of the upstream roles.
         // Each withhold is counted on the peer for the once-per-session
         // notice the router surfaces.
+        //
+        // §5's final paragraph scopes both egress rules to the
+        // unicast IPv4/IPv6 families — BIRD gates the same way
+        // (`bgp_channel_is_role_applicable`) and so does FRR
+        // (`bgp_check_role_applicability`). A labelled-unicast or
+        // multicast route never trips the withhold, whatever its
+        // attributes carry.
+        let otc_applies = matches!(
+            route.key.family,
+            NlriFamily::IPV4_UNICAST | NlriFamily::IPV6_UNICAST
+        );
         let mut attrs: PathAttributes = route.attributes.clone().into();
         let route_otc = attrs.get(AttrType::Otc).and_then(|a| Otc::decode(&a.value));
-        if !crate::role::otc::otc_can_advertise(route_otc.unwrap_or(Otc(0)), topo.otc) {
+        if otc_applies
+            && !crate::role::otc::otc_can_advertise(route_otc.unwrap_or(Otc(0)), topo.otc)
+        {
             self.otc_withheld += 1;
             return None;
         }
@@ -444,7 +457,18 @@ impl BgpPeer {
         // customer cone. `topo.otc` is the local role relative to this
         // peer: Provider = the peer is our customer, Peer = a peer,
         // RouteServer = the peer is our RS client.
-        if !attrs.has_otc()
+        //
+        // The value follows §5's confederation clause: an OTC added on
+        // egress from the AS Confederation carries the Confederation
+        // Identifier, never a Member-AS number. The marking point at
+        // that boundary is a plain eBGP session, so a confederation
+        // member advertising beyond the confederation stamps the
+        // identifier; every other session type (iBGP and the member-to-
+        // member sessions, where the procedures are not recommended)
+        // stamps the configured local AS. BIRD computes the same value
+        // as `public_as`.
+        if otc_applies
+            && !attrs.has_otc()
             && matches!(
                 topo.otc,
                 crate::role::OtcRole::Provider
@@ -452,10 +476,19 @@ impl BgpPeer {
                     | crate::role::OtcRole::RouteServer
             )
         {
+            let marked_as = if topo.role == PeerRole::Ebgp {
+                self.cfg
+                    .confederation
+                    .as_ref()
+                    .and_then(|c| c.external_as())
+                    .unwrap_or(self.cfg.local_as.0)
+            } else {
+                self.cfg.local_as.0
+            };
             attrs.insert(PathAttribute::new(
                 PathAttrFlags::new().set_optional(true).set_transitive(true),
                 AttrType::Otc,
-                Otc::new(self.cfg.local_as.0).encode().to_vec(),
+                Otc::new(marked_as).encode().to_vec(),
             ));
         }
 
