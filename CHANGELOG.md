@@ -17,6 +17,19 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — an LDP targeted Hello lr initiates carries the request bit
+
+RFC 5036 §3.5.2: "An LSR initiating Extended Discovery sets R to 1" —
+the request bit is how an initiating speaker tells the targeted peer
+to send periodic Targeted Hellos back without that peer holding a
+configuration of its own. Every Hello lr originated carried R=0, so
+an asymmetric extended-discovery deployment (one side configured,
+the other willing to answer requests) never received the answering
+Hellos and the adjacency came up on the answering side only.
+Initiated targets — the configured `targeted_peers` — now carry
+R=1, the same subset FRR flags; a Hello answered toward a received
+request keeps R=0.
+
 ### Fixed — a Babel Router-Id or Next Hop TLV advances the parser state before its tail is judged
 
 RFC 8966 §4.4.2 tells the unknown-mandatory-sub-TLV rule to ignore
