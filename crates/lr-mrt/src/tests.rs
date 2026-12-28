@@ -1115,3 +1115,41 @@ fn rib_entry_attribute_set_over_u16_errors() {
     };
     assert!(encode_rib_table(1, &table).is_err());
 }
+
+#[test]
+fn rib_table_prefix_longer_than_the_family_errors() {
+    // The prefix-length octet names a bit count within the address
+    // family; the reader rejects a v4 length above 32 (RFC 6396
+    // §4.3.2 carries no wider form). The writer must not emit a
+    // record its own parser — and no reference reader — accepts:
+    // a /33 would previously encode as length 33 plus the four
+    // address octets, with put_prefix clamping the octet count
+    // but still writing the impossible length.
+    let table = RibTable {
+        sequence: 0,
+        prefix: Prefix::new_v4([198, 51, 100, 0], 33),
+        add_path: false,
+        entries: vec![],
+    };
+    assert_eq!(
+        encode_rib_table(1, &table),
+        Err(EncodeError::InvalidValue(
+            "prefix length exceeds the address family"
+        ))
+    );
+    let table = RibTable {
+        sequence: 0,
+        prefix: Prefix::new_v6(
+            [0x20, 0x01, 0xd, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            129,
+        ),
+        add_path: false,
+        entries: vec![],
+    };
+    assert_eq!(
+        encode_rib_table(1, &table),
+        Err(EncodeError::InvalidValue(
+            "prefix length exceeds the address family"
+        ))
+    );
+}

@@ -1067,8 +1067,14 @@ impl Default for DefaultRouter {
 
 /// Timer IDs are encoded as `(session_handle << 8) | timer_code` so expiry
 /// can be routed back to the owning session. Protocol timer codes live in
-/// the low byte (BGP uses 1..=4, see [`lr_bgp::fsm::timer_ids`]).
+/// the low byte (BGP uses 1..=4, see [`lr_bgp::fsm::timer_ids`]); the
+/// u32 TimerId leaves the handle 24 bits, the budget `alloc_handle`
+/// allocates inside.
 fn encode_timer(session: u64, timer: TimerId) -> TimerId {
+    debug_assert!(
+        session <= 0x00ff_ffff,
+        "session handle {session} exceeds the timer encoding's 24 bits"
+    );
     TimerId((((session & 0x00ff_ffff) << 8) | u64::from(timer.0 & 0xff)) as u32)
 }
 
@@ -3159,8 +3165,12 @@ impl DefaultRouter {
         // gates tell "learned from this session" apart from a synthetic
         // origin (the MRT feed's, which the base reserves its own range
         // for) by whether `origin.peer` equals a handle, so the two
-        // identifier spaces must never overlap.
+        // identifier spaces must never overlap. They also stay below
+        // 2^24: `encode_timer` packs the handle into the high 24 bits
+        // of a u32 TimerId, and a wider handle would route timer
+        // expiries to a foreign session.
         debug_assert!(self.next_handle < lr_core::rib::SYNTHETIC_ORIGIN_BASE);
+        debug_assert!(self.next_handle <= 0x00ff_ffff);
         let h = SessionHandle(self.next_handle);
         self.next_handle += 1;
         h
@@ -9857,9 +9867,10 @@ impl DefaultRouter {
                 (true, None) => {
                     // Materialize the backbone adjacency. The session is
                     // registered before any re-entrant evaluation so the
-                    // link cannot be brought up twice.
-                    let handle = SessionHandle(self.next_handle);
-                    self.next_handle += 1;
+                    // link cannot be brought up twice. The handle comes
+                    // from the one allocator that carries the identifier
+                    // budgets.
+                    let handle = self.alloc_handle();
                     self.ospf_areas.entry(0).or_insert(OspfAreaState {
                         lsdb: Lsdb::new(),
                         protocol: Protocol::Ospfv2,

@@ -37,6 +37,81 @@ and the growth with the session count drops from quadratic to
 linear). The aggregate semantics are unchanged; a census regression
 pins the counts across escalation, forget, re-insertion and reset.
 
+### Fixed — the authenticators compare in constant time
+
+The OSPFv2 crypto trailer (RFC 2328 §D.3 / RFC 5709 §3.3), the
+OSPFv3 authentication trailer (RFC 7166) and the OSPFv2 simple
+password check (RFC 2328 §D.2) compared their MACs and passwords
+with plain slice equality, which short-circuits at the first
+mismatching octet — the comparison time told an observer how many
+leading octets matched. Every other protocol crate already compared
+that way in constant time, each with its own private helper; the
+one canonical `lr_core::util::ct::constant_time_eq` now serves all
+four (lr-bgp's exchange-plane tag, lr-babel's RFC 8967 MACs,
+lr-bfd's auth sections, lr-ospf). `WriteBuf::patch` also stopped
+computing its end offset with a plain `at + len`, which wraps near
+`usize::MAX` and would panic on the slice index instead of
+answering `None` like every other out-of-range call.
+
+### Fixed — a Babel wildcard with a finite metric no longer decodes
+
+RFC 8966 §4.6.9: "If the metric is finite, AE MUST NOT be 0; Update
+TLVs with finite metric and AE equal to 0 MUST be ignored." The
+decoder enforced the wildcard's Plen/Omitted shape but not its
+metric, so a finite-metric AE 0 Update decoded and would have
+surfaced as a route with no address family; the codec now refuses
+it and `METRIC_INFINITY` names the 0xFFFF the rule keys on. The
+stateless `verify_packet` (RFC 8967 §4.3 convenience variant)
+answered a different body than the stateful path on two counts: a
+MAC TLV sitting in the packet body stayed in the plain output
+(§6.1: "a MAC TLV in the packet body MUST be ignored"), and the PC
+TLV's Index accepted any length (§6.2 caps it at 32 octets) —
+unbounded, it also keyed the replay map with attacker-chosen bytes
+of any length. Both bounds now match the stateful path.
+
+### Fixed — the BFD AdminDown discard follows the section 6.8.6 order
+
+RFC 5880 §6.8.6: "the following procedure MUST be followed, in the
+order specified" — the authentication check, the remote-state
+variable update and the outstanding-poll termination all precede
+the "If bfd.SessionState is AdminDown: Discard the packet" step.
+The discard sat at the top of the receive path instead, so a packet
+arriving while administratively down skipped auth entirely, left
+the remote variables at their pre-shutdown values, and could not
+terminate a poll sequence with its Final bit. The state machine,
+detection timer and transmit cadence still never run in AdminDown.
+
+### Fixed — the MRT RIB writer refuses a prefix longer than its family
+
+A TABLE_DUMP_V2 RIB record opens with the prefix length in bits
+(RFC 6396 §4.3.2), bounded by the family the subtype names. The
+writer took the length from the caller's `Prefix` unchecked: a /33
+for IPv4 or a /129 for IPv6 encoded with the impossible length in
+the length octet — a record the reader side of this very codec
+rejects. `encode_rib_table` now refuses the shape with
+`InvalidValue`, the same verdict the 65 535-octet attribute ceiling
+returns.
+
+### Fixed — comments and one lrctl table row describe the real
+behaviour
+
+`lrctl ping` round-trips the daemon's `help` command (the cheapest
+always-succeeding reply), not a `ping` command — the command table
+now names the wire command. The `--mrt-feed-cap` flag comment
+claimed no DSL key exists for the feed; `mrt_feed` has been a
+config key for a while, and the real reason the orphan check waits
+for the post-parse point is that a config file may carry the
+`mrt_feed` the cap bounds. The `--protocol` flag comment still
+called the overlapping file key a TOML key; the DSL is the only
+loadable authoring surface. `MemoryConn::pair` claimed bytes drained
+from one are pushed into the other; the constructor returns two
+fresh unconnected endpoints and the loopback wiring is the
+embedder's job. `encode_timer` packs a session handle into the high
+24 bits of a u32 `TimerId`; the budget is now written on the
+function, asserted where handles are born, and the OSPF
+virtual-link materialization allocates through the one allocator
+that carries the identifier budgets instead of inline.
+
 ### Fixed — a legacy LDP session resets when the other family arrives
 
 RFC 7552 §6.1.1 rules 3a/3b: a peer whose Hellos carry no
