@@ -7701,14 +7701,14 @@ fn parse_args_from(args: &[String]) -> Result<DaemonConfig, ExitCode> {
     // may carry a comma-separated list (`--protocol bgp --protocol
     // ospf` ≡ `--protocol bgp,ospf`). The flags accumulate here and
     // merge into `cfg.protocol` below, before the config file load —
-    // so a TOML `protocol`/`protocols` key still overrides the CLI,
-    // exactly like every other overlapping key.
+    // so a `protocol`/`protocols` key in the file still overrides the
+    // CLI, exactly like every other overlapping key.
     let mut protocol_flags: Vec<String> = Vec::new();
     // Whether --mrt-feed-cap appeared on the command line. The cap is
     // only meaningful with --mrt-feed; the post-parse check below
     // refuses the orphan flag instead of letting the daemon start and
-    // silently ignore it (the config never loads an MRT feed without
-    // the flag — no DSL key exists for it).
+    // silently ignore it. The check cannot run at flag-parse time: a
+    // config file may carry the `mrt_feed` key the cap bounds.
     let mut mrt_feed_cap_flag = false;
     let mut i = 1;
     while i < args.len() {

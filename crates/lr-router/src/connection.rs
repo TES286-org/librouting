@@ -19,8 +19,11 @@ impl MemoryConn {
         Self::default()
     }
 
-    /// Make a paired pair of MemoryConns. Bytes drained from one are pushed
-    /// into the other.
+    /// Make a pair of fresh, unconnected MemoryConns. The loopback
+    /// wiring — bytes drained from one pushed into the other — is the
+    /// embedder's job ([`Connection::push_input`] on one fed from
+    /// [`Connection::drain_output`] on the other); the constructor
+    /// only provides the two endpoints.
     pub fn pair() -> (Self, Self) {
         (Self::new(), Self::new())
     }

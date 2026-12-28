@@ -690,6 +690,14 @@ fn parse_update_head(v: &[u8]) -> Option<UpdateHead> {
     if ae == 0 && (prefix_len != 0 || omitted != 0) {
         return None;
     }
+    // RFC 8966 §4.6.9: "If the metric is finite, AE MUST NOT be 0;
+    // Update TLVs with finite metric and AE equal to 0 MUST be
+    // ignored." The wildcard shape only retracts — a finite metric on
+    // it has no legal meaning, and left undecoded it would surface as
+    // a route with no address family but a finite metric.
+    if ae == 0 && metric != crate::metric::METRIC_INFINITY {
+        return None;
+    }
     // Prefix size is ceil(Plen/8) - Omitted octets.
     let full_octets = (prefix_len as usize).div_ceil(8);
     let pfx_octets = full_octets.checked_sub(omitted as usize)?;

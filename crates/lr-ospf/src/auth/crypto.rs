@@ -340,7 +340,10 @@ impl CryptoAuth {
         let mut mac_input = packet.to_vec();
         mac_input.extend_from_slice(&apad(l));
         let expected_mac = self.compute_mac(&mac_input);
-        if trailer != expected_mac.as_slice() {
+        // The digest compares in constant time (lr_core::util::ct): a
+        // plain slice equality short-circuits at the first mismatching
+        // octet, leaking how many leading octets matched.
+        if !lr_core::util::ct::constant_time_eq(trailer, &expected_mac) {
             return false;
         }
         self.peer_seqs.insert(src, peer_seq);

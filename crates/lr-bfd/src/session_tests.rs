@@ -687,12 +687,23 @@ fn simple_password_auth() {
 
 #[test]
 fn admin_down_discards_packets() {
+    // RFC 5880 §6.8.6 orders the receive procedure MUST-be-followed:
+    // the authentication check, the remote-state update and the poll
+    // bookkeeping run before the local-AdminDown discard. The packet
+    // still dies there — no state transition, no timer bookkeeping —
+    // but the remote variables it carried are recorded on the way.
     let mut s = make_session();
     let _ = s.admin_down(Instant(10));
     assert_eq!(s.state(), State::AdminDown);
     let p = make_packet(State::Down, 0x22222222, 0);
-    assert!(s.feed_bytes(Instant(11), &encode_packet(&p)).is_empty());
-    assert_eq!(s.remote_discriminator(), 0);
+    let evs = s.feed_bytes(Instant(11), &encode_packet(&p));
+    assert!(evs.is_empty(), "no event leaves the discard");
+    assert_eq!(
+        s.state(),
+        State::AdminDown,
+        "the session stays administratively down"
+    );
+    assert_eq!(s.remote_discriminator(), 0x22222222);
 }
 
 /// RFC 5880 §6.8.16: "BFD Control packets SHOULD be transmitted for

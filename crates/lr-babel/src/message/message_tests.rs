@@ -294,6 +294,24 @@ fn update_wildcard_retraction_with_zero_plen_and_omitted_decodes() {
 }
 
 #[test]
+fn update_wildcard_with_finite_metric_is_rejected() {
+    // RFC 8966 §4.6.9: "If the metric is finite, AE MUST NOT be 0;
+    // Update TLVs with finite metric and AE equal to 0 MUST be
+    // ignored." A wildcard advertises nothing — it only retracts —
+    // so a finite metric on AE 0 has no legal meaning. Left
+    // undecoded it would surface as a route with no address family
+    // but a finite metric.
+    let mut v = vec![0u8; 10];
+    v[0] = 0; // AE = wildcard
+    v[8] = 0x00;
+    v[9] = 0x64; // metric = 100, finite
+    assert!(
+        Update::decode(&v).is_none(),
+        "AE=0 with a finite metric must be rejected"
+    );
+}
+
+#[test]
 fn seqno_request_roundtrip() {
     let r = SeqnoRequest {
         ae: 1,

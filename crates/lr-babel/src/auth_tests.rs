@@ -268,6 +268,72 @@ fn legacy_rejects_tampering_and_replay() {
     );
 }
 
+#[test]
+fn legacy_strips_a_mac_tlv_from_the_body() {
+    // RFC 8967 §6.1: "a MAC TLV in the packet body MUST be ignored".
+    // The stateful path drops it from the plain output; the stateless
+    // path must answer the same body, not hand the caller a MAC TLV
+    // the protocol says to ignore.
+    let key = BabelMacKey::new(b"correct horse battery staple");
+    let mut counter = BabelPacketCounter::new(b"fresh-index".to_vec(), 7).unwrap();
+    let mut body = hello_body();
+    body.extend_from_slice(&[MAC_TLV, 4, 0xde, 0xad, 0xbe, 0xef]);
+    let packet = raw_packet(&body);
+    let signed = authenticate_packet(
+        &packet,
+        pseudo(v4([192, 0, 2, 1]), v4(MC_V4)),
+        &key,
+        &mut counter,
+    )
+    .unwrap();
+    let mut replay = BabelReplayProtection::default();
+    assert_eq!(
+        verify_packet(
+            &signed,
+            pseudo(v4([192, 0, 2, 1]), v4(MC_V4)),
+            &[key],
+            &mut replay
+        )
+        .unwrap(),
+        raw_packet(&hello_body()),
+        "the plain body must carry only the TLVs normal processing sees"
+    );
+}
+
+#[test]
+fn legacy_rejects_an_oversized_index() {
+    // RFC 8967 §6.2 caps the Index at 32 octets; the stateful path
+    // refuses a longer one with InvalidIndex. The wire framing allows
+    // more, so the stateless path must refuse it too — unbounded, it
+    // would key the replay map with attacker-chosen bytes of any
+    // length. The sender-side constructor refuses to build this
+    // shape, so the packet is hand-rolled the way
+    // `authenticate_packet` would lay it out.
+    let key = BabelMacKey::new(b"a key");
+    let index = vec![0x41u8; MAX_INDEX_LEN + 1];
+    let mut packet = raw_packet(&hello_body());
+    packet.push(PC_TLV);
+    packet.push((4 + index.len()) as u8);
+    packet.extend_from_slice(&7u32.to_be_bytes());
+    packet.extend_from_slice(&index);
+    let body_len = (packet.len() - BODY_OFFSET) as u16;
+    packet[2..4].copy_from_slice(&body_len.to_be_bytes());
+    let mac = compute_mac(pseudo(v4([192, 0, 2, 1]), v4(MC_V4)), &packet, &key).unwrap();
+    packet.push(MAC_TLV);
+    packet.push(mac.len() as u8);
+    packet.extend_from_slice(&mac);
+    let mut replay = BabelReplayProtection::default();
+    assert_eq!(
+        verify_packet(
+            &packet,
+            pseudo(v4([192, 0, 2, 1]), v4(MC_V4)),
+            std::slice::from_ref(&key),
+            &mut replay
+        ),
+        Err(BabelAuthError::InvalidIndex)
+    );
+}
+
 // ---- the RFC 8967 §4.3 challenge handshake ----
 
 #[test]

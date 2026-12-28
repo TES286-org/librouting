@@ -731,10 +731,6 @@ impl BfdSession {
         {
             return Vec::new();
         }
-        if self.state == State::AdminDown {
-            // §6.8.6: discard while administratively down.
-            return Vec::new();
-        }
         // Authentication (§6.7): the A bit must match our config and,
         // when set, the section must validate. The keyed-hash types
         // (RFC 5880 §4.3 / §4.4) need the raw packet bytes to
@@ -771,6 +767,16 @@ impl BfdSession {
             if let Some(rx) = self.pending_rx.take() {
                 self.required_min_rx = rx;
             }
+        }
+
+        // §6.8.6: the local-AdminDown discard sits here, after the
+        // authentication check, the remote-state update and the poll
+        // bookkeeping — the procedure MUST be followed "in the order
+        // specified", and all three precede it. What must not run
+        // while administratively down stays below: the state machine,
+        // the detection timer, the transmit cadence.
+        if self.state == State::AdminDown {
+            return core::mem::take(&mut self.pending_events);
         }
 
         // --- State machine (§6.8.6). ---
@@ -933,7 +939,7 @@ impl BfdSession {
                 // mismatch timing never narrows the candidate prefix.
                 if section.auth_type != AuthType::SimplePassword
                     || section.key_id != key.key_id
-                    || !crate::auth::constant_time_eq(&section.data, &key.data)
+                    || !lr_core::util::ct::constant_time_eq(&section.data, &key.data)
                 {
                     mismatch(&mut self.pending_events);
                     false

@@ -85,7 +85,11 @@ impl Auth for SimplePassword {
         if header.len() < 24 {
             return false;
         }
-        header[16..24] == self.password
+        // The password travels in cleartext (RFC 2328 §D.2 spells no
+        // timing requirement), but it still compares in constant time
+        // like every other auth secret: the local secret is no more
+        // public for being sent in clear than a digest is.
+        lr_core::util::ct::constant_time_eq(&header[16..24], &self.password)
     }
     fn au_type(&self) -> AuType {
         AuType::SimplePassword

@@ -32,6 +32,7 @@ use blake2::digest::typenum::U16;
 use blake2::Blake2sMac;
 use hmac::{Hmac, KeyInit, Mac};
 use lr_core::addr::IpAddr;
+use lr_core::util::ct::constant_time_eq;
 use sha2::Sha256;
 
 use crate::{BODY_OFFSET, MAGIC, VERSION};
@@ -356,19 +357,6 @@ impl BabelReplayProtection {
     }
 }
 
-/// Constant-time equality for MAC digests: the comparison time must not
-/// depend on the number of matching leading bytes.
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (x, y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
-}
-
 fn validate_packet(packet: &[u8]) -> Result<usize, BabelAuthError> {
     if packet.len() < BODY_OFFSET || packet[0] != MAGIC || packet[1] != VERSION {
         return Err(BabelAuthError::InvalidHeader);
@@ -474,7 +462,9 @@ pub fn authenticate_packet(
 }
 
 /// Verify an RFC 8967 datagram against one or more active keys and then apply
-/// replay protection. The returned body excludes PC and trailer MAC TLVs.
+/// replay protection. The returned body excludes the PC, Challenge and MAC
+/// TLVs (RFC 8967 §4.3, §6.1) and refuses an Index longer than 32 octets
+/// (§6.2) — the same bounds [`BabelAuthInterface::verify`] enforces.
 ///
 /// This is the stateless convenience variant: replay is tracked as a flat
 /// (Index, PC) map with no challenge mechanism, so a peer that restarts with
@@ -555,14 +545,24 @@ fn parse_packet_counter(body: &[u8]) -> Result<(u32, &[u8], Vec<u8>), BabelAuthE
         } else if kind == CHALLENGE_REQUEST_TLV || kind == CHALLENGE_REPLY_TLV {
             // RFC 8967 §4.3: Challenge Request/Reply TLVs are silently
             // ignored by normal processing.
+        } else if kind == MAC_TLV {
+            // RFC 8967 §6.1: "a MAC TLV in the packet body MUST be
+            // ignored" — the stateful path strips it from the plain
+            // output, and this path answers the same body.
         } else {
             plain.extend_from_slice(&body[offset..end]);
         }
         offset = end;
     }
-    found
-        .map(|(counter, index)| (counter, index, plain))
-        .ok_or(BabelAuthError::MissingPacketCounter)
+    let (counter, index) = found.ok_or(BabelAuthError::MissingPacketCounter)?;
+    // RFC 8967 §6.2: the Index is an opaque string of 0 to 32 octets;
+    // a longer one is refused, the same bound the stateful path and
+    // the sender-side constructors enforce. Unbounded, it would also
+    // key the replay map with attacker-chosen bytes of any length.
+    if index.len() > MAX_INDEX_LEN {
+        return Err(BabelAuthError::InvalidIndex);
+    }
+    Ok((counter, index, plain))
 }
 
 /// Receiver-side packet-counter state for one traffic class (RFC 9467 §3.1:
