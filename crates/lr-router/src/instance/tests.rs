@@ -4664,6 +4664,82 @@ fn established_dump_does_not_readvertise_retained_route_to_origin() {
     );
 }
 
+/// A Loc-RIB route with a synthetic origin — the shape the MRT feed
+/// loader installs (see `lr_core::rib::SYNTHETIC_ORIGIN_BASE`) — rides
+/// a session's initial dump even when the origin's low bits equal that
+/// session's handle. The split horizon (RFC 4271 §9.1.3) compares
+/// `origin.peer` against session handles, and handles count from 1:
+/// a feed that stamped the dump's raw peer index onto its routes
+/// withheld every prefix whose best path came from dump peer #1 from
+/// the first session the daemon established, silently.
+#[test]
+fn established_dump_advertises_synthetic_origin_routes() {
+    use lr_bgp::path::{
+        AsPath, AsPathSegment, AsPathType, AttrType, NextHop, PathAttrFlags, PathAttribute,
+        PathAttributes,
+    };
+    use lr_core::rib::SYNTHETIC_ORIGIN_BASE;
+
+    let (mut a, a_session, mut b, b_session) = llgr_pair();
+    // The feed installs at startup, ahead of any dial, straight into
+    // the Loc-RIB — the daemon's `--mrt-feed` path.
+    let key = RouteKey::new(
+        Prefix::new_v4([198, 51, 100, 0], 24),
+        NlriFamily::IPV4_UNICAST,
+    );
+    let mut attrs = PathAttributes::new();
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::Origin,
+        vec![0],
+    ));
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::AsPath,
+        AsPath {
+            segments: vec![AsPathSegment {
+                kind: AsPathType::Sequence,
+                ases: vec![Asn(64500)],
+            }],
+        }
+        .encode_4(),
+    ));
+    attrs.insert(PathAttribute::new(
+        PathAttrFlags::new().set_transitive(true),
+        AttrType::NextHop,
+        NextHop::from_v4([192, 0, 2, 10]).encode().to_vec(),
+    ));
+    a.rib_handle().install_set(
+        &key,
+        vec![Route {
+            key: key.clone(),
+            // The synthetic base plus a peer index that EQUALS the
+            // session's handle — the collision shape, made harmless
+            // by the base.
+            origin: RouteOrigin {
+                proto: 0,
+                peer: SYNTHETIC_ORIGIN_BASE + u64::from(a_session.0),
+            },
+            protocol: Protocol::Bgp,
+            preference: lr_core::rib::Preference::new(lr_core::rib::BGP_ADMIN_DISTANCE_EBGP, 100),
+            next_hop: Some(IpAddr::V4([192, 0, 2, 10])),
+            attributes: attrs.into(),
+            age_ms: 0,
+            path_id: 0,
+            tag: None,
+        }],
+    );
+    establish(&mut a, a_session, &mut b, b_session);
+    let a_dump = a.drain_output(a_session);
+    assert!(!a_dump.is_empty(), "A establishes with an initial dump");
+    b.feed_input(b_session, &a_dump).unwrap();
+    assert_eq!(b.rib_len(), 1, "the synthetic-origin route crosses");
+    assert!(
+        b.adj_rib_in.iter_all().any(|r| r.key.prefix == key.prefix),
+        "the route lands in B's Adj-RIB-In"
+    );
+}
+
 /// RFC 4486 §3: the max-prefix CEASE NOTIFICATION must use subcode 1
 /// ("Maximum Number of Prefixes Reached"), not 8 ("Out of Resources").
 #[test]

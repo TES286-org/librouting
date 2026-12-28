@@ -20,6 +20,20 @@ pub struct RouteOrigin {
     pub peer: u64,
 }
 
+/// The `RouteOrigin::peer` values that are not BGP session handles.
+///
+/// A router allocates session handles from a counter starting at 1, and
+/// its egress gates compare a route's `origin.peer` against those handles
+/// (the RFC 4271 §9.1.3 split horizon: a route a session supplied is not
+/// advertised back to it). A fabricator of synthetic routes — the MRT
+/// feed loader, which stamps the dump's peer-index number onto each route
+/// it builds — must therefore keep its identifiers out of that counter's
+/// range: an index that happens to equal a live session's handle makes
+/// the split horizon withhold the route from that session, silently. Any
+/// peer value at or above this base is a synthetic origin; a daemon would
+/// have to allocate 2^62 sessions before the two ranges could meet.
+pub const SYNTHETIC_ORIGIN_BASE: u64 = 1 << 62;
+
 /// Stable identifier for a route. Used as the RIB key.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct RouteKey {
