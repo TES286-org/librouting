@@ -17,6 +17,25 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — a Babel Router-Id or Next Hop TLV advances the parser state before its tail is judged
+
+RFC 8966 §4.4.2 tells the unknown-mandatory-sub-TLV rule to ignore
+"the whole enclosing TLV … except for updating the parser state by a
+Router-Id, Next Hop, or Update TLV", and §4.5 orders that state
+update first. The Update arm already advanced its state; the
+Router-Id and Next Hop decoders returned `None` on a tail with an
+unknown mandatory sub-TLV, and the packet walk skipped the router-id
+and the per-family next-hop update entirely — so a speaker that grew
+a mandatory sub-TLV on these TLVs lost its next router-id (a
+finite-metric Update then had no source and was dropped) and its
+advertised next hop (the Update fell back to the neighbour's own
+address). Both decoders now stand on their fixed part alone, the way
+both references walk these TLVs — BIRD's readers set the parse state
+and return `PARSE_IGNORE` before any sub-TLV pass, and babeld copies
+the router-id and resolves the address before its tail walk. No
+sub-TLV is defined for either TLV, so the tail is uninterpreted
+bytes.
+
 ### Fixed — a filter's address scrutinee matches the prefixes that contain it
 
 `bgp.next_hop ~ 10.0.0.0/8` and the set form `bgp.next_hop ~
