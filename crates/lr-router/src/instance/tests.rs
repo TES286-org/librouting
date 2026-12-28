@@ -4718,7 +4718,7 @@ fn established_dump_advertises_synthetic_origin_routes() {
             // by the base.
             origin: RouteOrigin {
                 proto: 0,
-                peer: SYNTHETIC_ORIGIN_BASE + u64::from(a_session.0),
+                peer: SYNTHETIC_ORIGIN_BASE + a_session.0,
             },
             protocol: Protocol::Bgp,
             preference: lr_core::rib::Preference::new(lr_core::rib::BGP_ADMIN_DISTANCE_EBGP, 100),
