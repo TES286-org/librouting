@@ -17,6 +17,21 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the NetBSD route socket sets the kernel's current receive-timeout constant
+
+`SO_RCVTIMEO` was spelled `0x1006` for every BSD: the value FreeBSD,
+OpenBSD and XNU define, but NetBSD's `sys/sys/socket.h` defines
+`SO_RCVTIMEO` as `0x100c` — `0x1006` there is the commented-out
+legacy `SO_ORCVTIMEO` alias, and no kernel option handler reads it,
+so the `setsockopt` in `RouteSocket::connect` failed `ENOPROTOOPT`
+and the whole `route(4)` backend refused to open on NetBSD. The
+constant now carries NetBSD's value behind `cfg(target_os =
+"netbsd")`. The cross-build matrix gains a check-only
+`x86_64-unknown-netbsd` leg — the Ubuntu archive carries no NetBSD
+cross-linker, but `cargo check` type-checks every
+`cfg(target_os = "netbsd")` arm without linking, which is what let
+per-OS constant drift land silently until now.
+
 ### Added — the FRR converter maps peer-groups, not just their members
 
 FRR `neighbor <pg> peer-group` had no translation arm: the group's

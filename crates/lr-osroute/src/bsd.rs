@@ -131,8 +131,16 @@ mod layout {
 const AF_ROUTE: i32 = 17;
 const SOCK_RAW: i32 = 3;
 
-// setsockopt(2) constants (BSD values).
+// setsockopt(2) constants (BSD values). SO_RCVTIMEO drifted on
+// NetBSD: sys/sys/socket.h defines it as 0x100c, while 0x1006 is the
+// commented-out legacy SO_ORCVTIMEO alias whose value no kernel
+// option handler reads — setsockopt(2) with it fails ENOPROTOOPT and
+// the route(4) backend never opens. FreeBSD, OpenBSD and XNU all
+// define SO_RCVTIMEO as 0x1006.
 const SOL_SOCKET: i32 = 0xffff;
+#[cfg(target_os = "netbsd")]
+const SO_RCVTIMEO: i32 = 0x100c;
+#[cfg(not(target_os = "netbsd"))]
 const SO_RCVTIMEO: i32 = 0x1006;
 
 #[repr(C)]
