@@ -83,6 +83,15 @@ blake2 = "0.11"
 sha2 = "0.11"
 siphasher = "1"
 
+# The flat hash table `lr-core`'s attribute intern table keys on the
+# bag content (`hashbrown::HashTable`: the caller passes each
+# element's hash by hand, no `Hash` bound on the stored type). The
+# same crate std's own `HashMap` is built on. No features — the
+# HashTable needs none, and the feature set matches the build
+# `indexmap` already compiles, so `lr-core` adds no new code to the
+# graph.
+hashbrown = { version = "0.17", default-features = false }
+
 # Test / dev-only workspace deps (ROADMAP-v3 D6). Per-crate opt-in
 # via `[dev-dependencies]` — these are *not* pulled into release
 # builds and never reach downstream consumers.

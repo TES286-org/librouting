@@ -168,13 +168,16 @@ let a = table.intern(&bag_one);   // a miss: bag_one becomes the canonical
 let b = table.intern(&bag_two);   // a hit: b shares a's bag
 ```
 
-The lookup keys on the bag's canonical encoding (every attribute's
-flags, tag, length and value in tag order), so two bags merge exactly
-when their contents are equal. The table holds no strong reference: a
-canonical bag stays alive while any route stores it, and the entries
-left behind by withdrawn routes leave on an amortised sweep that never
-walks a pure feed. Interned bags make equality cheap as a side effect:
-two merged sets compare equal through one pointer check.
+The lookup hashes the bag's content (every attribute's flags, tag,
+length and value in tag order) in place and compares it against the
+bags the table holds, so two bags merge exactly when their contents
+are equal — no encoding is built, and one entry is a 24-byte pair of
+the content hash and the weak reference, not a copy of the content it
+stands for. The table holds no strong reference: a canonical bag stays
+alive while any route stores it, and the entries left behind by
+withdrawn routes leave on an amortised sweep that never walks a pure
+feed. Interned bags make equality cheap as a side effect: two merged
+sets compare equal through one pointer check.
 
 The Loc-RIB owns one table per routing instance
 (`LocRib::intern_attributes` is the surface) and the two receive

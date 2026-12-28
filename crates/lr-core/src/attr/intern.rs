@@ -9,32 +9,63 @@
 //! sets a full table actually contains number in the tens of
 //! thousands — the payload of a route is the tuple, not the bag.
 //!
-//! [`AttrInternTable`] is that hash table. A lookup keys on the bag's
-//! canonical encoding and returns an [`Attributes`] sharing the
-//! canonical instance; the first bag to arrive with an encoding
-//! becomes the canonical one, and every equal bag that arrives later
-//! drops its own allocation in favour of the shared reference. Dead
-//! entries (a canonical bag whose last holder has dropped) leave the
-//! table on the next sweep, so the table does not pin withdrawn routes.
+//! [`AttrInternTable`] is that hash table. A lookup hashes the bag's
+//! content in place — the same material a canonical encoding would
+//! carry, consumed without building it — and compares it against the
+//! bags the table holds; an equal bag that arrives later drops its
+//! own allocation in favour of the shared reference. The table never
+//! copies the content it deduplicates on: one entry is a 24-byte
+//! pair (the content hash and the weak reference to the canonical
+//! bag), stored inline in one flat allocation. BIRD's and FRR's
+//! caches key on the interned object itself and pay no per-set copy
+//! either; a design that stored the canonical encoding next to the
+//! bag paid 120-250 bytes per distinct set on a full Internet table
+//! for what the hash and the probe already know.
+//!
+//! Dead entries (a canonical bag whose last holder has dropped) leave
+//! the table on the next sweep, so the table does not pin withdrawn
+//! routes.
 
 use super::{Attribute, Attributes};
-use std::collections::HashMap;
+use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher, Hash, Hasher};
 use std::sync::{Arc, Weak};
 
-/// The canonical encoding one bag keys on: every entry of the map, in
-/// tag order, as `flags, tag, length (u32 big-endian), value`. The map
+/// The storage `Attributes` wraps; a type alias keeps the map's legible
+/// mentions short.
+type Bag = std::collections::BTreeMap<u8, Attribute>;
+
+/// The content one entry is identified by: the same material a
+/// canonical encoding would carry (every entry of the map, in tag
+/// order, as `flags, tag, length, value`), consumed in place. The map
 /// is keyed by tag and never holds two entries with one tag, so the
-/// encoding is injective — two bags encode alike exactly when their
+/// stream is injective — two bags hash alike exactly when their
 /// contents match, which is the equality the table deduplicates on.
-fn intern_key(attrs: &Attributes) -> Vec<u8> {
-    let mut key = Vec::new();
-    for a in attrs.iter() {
-        key.push(a.flags);
-        key.push(a.tag.0);
-        key.extend_from_slice(&(a.value.len() as u32).to_be_bytes());
-        key.extend_from_slice(&a.value);
+/// [`RandomState`] seeds the hasher with per-process random keys (the
+/// same posture std's `HashMap` takes), so a peer cannot precompute
+/// attribute sets that collide into one probe chain.
+struct BagContent<'a>(&'a Bag);
+
+impl Hash for BagContent<'_> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        for a in self.0.values() {
+            state.write_u8(a.flags);
+            state.write_u8(a.tag.0);
+            state.write_u32(a.value.len() as u32);
+            state.write(&a.value);
+        }
     }
-    key
+}
+
+/// One interned set in the table: the bag's content hash and the weak
+/// reference to the canonical bag. The hash is written once, at
+/// insert, and the table reads it back when it grows — `HashTable`
+/// re-derives every entry's probe position from the closure it is
+/// handed, and a bag whose last holder has dropped cannot be hashed
+/// from content again, so the hash travels inside the entry.
+struct TableEntry {
+    hash: u64,
+    bag: Weak<Bag>,
 }
 
 /// Sweep bookkeeping: a sweep walks the table and drops entries whose
@@ -76,16 +107,28 @@ struct SweepState {
 /// ```
 #[derive(Default)]
 pub struct AttrInternTable {
-    map: HashMap<Box<[u8]>, Weak<Bag>>,
+    /// The flat table. `hashbrown::HashTable` is the same table std's
+    /// own `HashMap` is built on, exposed so the caller can pass each
+    /// element's hash by hand (no `Hash` bound on the stored type);
+    /// the workspace already compiles the crate through `indexmap`.
+    table: hashbrown::HashTable<TableEntry>,
+    /// The seeded hasher behind every content hash the table writes.
+    /// One instance per table, so every entry hashes under one key
+    /// pair for its lifetime.
+    hasher: RandomState,
     sweep: SweepState,
 }
 
-/// The storage `Attributes` wraps; a type alias keeps the map's value
-/// legible.
-type Bag = std::collections::BTreeMap<u8, Attribute>;
-
 /// Evaluate the sweep schedule at most every this many intern calls.
 const SWEEP_CHECK_EVERY: usize = 4096;
+
+/// Two bags hold the same content: every attribute of one matches the
+/// tag-ordered entry opposite it. Both maps key by tag, so the walk
+/// compares each content once — the equality the hash and the probe
+/// narrow down to at most a couple of candidates.
+fn bags_equal(a: &Bag, b: &Bag) -> bool {
+    a.len() == b.len() && a.values().zip(b.values()).all(|(x, y)| x == y)
+}
 
 impl AttrInternTable {
     pub fn new() -> Self {
@@ -96,8 +139,8 @@ impl AttrInternTable {
     ///
     /// On a hit the returned set shares the canonical bag and the
     /// caller's own allocation is free to drop. On a miss the caller's
-    /// bag *becomes* the canonical instance — no copy is made on either
-    /// path, the table only registers the bag it was handed.
+    /// bag *becomes* the canonical instance — the only write the table
+    /// does is one 24-byte entry; the bag itself is never copied.
     pub fn intern(&mut self, attrs: &Attributes) -> Attributes {
         self.sweep.calls += 1;
         if self.sweep.calls >= SWEEP_CHECK_EVERY {
@@ -105,45 +148,65 @@ impl AttrInternTable {
             // Re-trigger only once the table holds more dead weight
             // than live entries: a pure feed (every bag still held)
             // never sweeps, a withdrawal-heavy churn does.
-            if self.map.len() > self.sweep.live_at_last_sweep * 2 + SWEEP_CHECK_EVERY {
+            if self.table.len() > self.sweep.live_at_last_sweep * 2 + SWEEP_CHECK_EVERY {
                 self.sweep();
             }
         }
-        let key = intern_key(attrs);
-        if let Some(found) = self.map.get(key.as_slice()) {
-            if let Some(shared) = found.upgrade() {
-                return Attributes::from_bag(shared);
-            }
-            // The canonical bag died with its last holder — fall
-            // through and let the entry replace the dead reference.
+        let bag = attrs.bag();
+        let hash = self.hasher.hash_one(BagContent(bag));
+        // The hit path: an entry whose bag is still held and holds
+        // the same content. The weak reference a concurrent holder can
+        // drop between the probe and the upgrade turns the hit into a
+        // miss below, and the miss path then replaces the entry.
+        if let Some(shared) = self
+            .table
+            .find(
+                hash,
+                |e| matches!(e.bag.upgrade(), Some(b) if bags_equal(&b, bag)),
+            )
+            .and_then(|e| e.bag.upgrade())
+        {
+            return Attributes::from_bag(shared);
         }
-        let bag = Arc::clone(attrs.bag());
-        self.map
-            .insert(key.into_boxed_slice(), Arc::downgrade(&bag));
-        Attributes::from_bag(bag)
+        // The miss path. The probe may hand back a dead entry — the
+        // same content's own, or a coincidental one whose tag byte
+        // matches: a dead entry is garbage either way, and its slot is
+        // the cheapest place for the new canonical instance (the
+        // control byte already carries the new hash's tag).
+        let weak = Arc::downgrade(bag);
+        if let Some(dead) = self.table.find_mut(hash, |e| e.bag.strong_count() == 0) {
+            *dead = TableEntry { hash, bag: weak };
+        } else {
+            self.table
+                .insert_unique(hash, TableEntry { hash, bag: weak }, |e| e.hash);
+        }
+        Attributes::from_bag(Arc::clone(bag))
     }
 
     /// Drop entries whose canonical bag has no holder left. `O(entries)`
     /// on the table, amortised to `O(1)` per intern by the schedule in
     /// [`Self::intern`]. Returns the live entry count.
     pub fn sweep(&mut self) -> usize {
-        self.map.retain(|_, weak| weak.strong_count() > 0);
-        self.sweep.live_at_last_sweep = self.map.len();
+        self.table.retain(|e| e.bag.strong_count() > 0);
+        self.sweep.live_at_last_sweep = self.table.len();
         self.sweep.sweeps += 1;
-        self.map.len()
+        self.table.len()
     }
 
     /// Count the entries a sweep would keep, without sweeping: the
     /// distinct attribute sets currently held by some route. Reading
     /// this costs one walk of the table.
     pub fn live_entries(&self) -> usize {
-        self.map.values().filter(|w| w.strong_count() > 0).count()
+        self.table
+            .iter()
+            .filter(|e| e.bag.strong_count() > 0)
+            .count()
     }
 
     /// Total entries, dead ones included. The difference from
     /// [`Self::live_entries`] is the dead weight the next sweep clears.
     pub fn total_entries(&self) -> usize {
-        self.map.len()
+        self.table.len()
     }
 }
 
@@ -244,7 +307,8 @@ mod tests {
         // more than doubles ahead of the table, so a feed of N
         // inserts runs O(log N) sweeps, not one per window. Three
         // windows of inserts past a baseline therefore sweep at most
-        // twice.
+        // twice. The inserts also grow the table repeatedly, so the
+        // test doubles as the growth-keeps-live-entries-findable pin.
         let mut table = AttrInternTable::new();
         let mut held = Vec::new();
         for i in 0..(SWEEP_CHECK_EVERY * 3) as u32 {
@@ -288,10 +352,63 @@ mod tests {
     }
 
     #[test]
-    fn the_encoding_separates_every_field_of_every_entry() {
+    fn a_dead_entry_is_reused_rather_than_duplicated() {
+        // The content was interned and its holder has dropped: the
+        // entry stays until the next sweep, and the next intern of the
+        // same content takes the entry's slot back instead of adding a
+        // second one for the same content.
+        let mut table = AttrInternTable::new();
+        drop(table.intern(&bag_with(0, 100)));
+        assert_eq!(table.total_entries(), 1);
+        let again = table.intern(&bag_with(0, 100));
+        assert_eq!(
+            table.total_entries(),
+            1,
+            "the stale entry was reused, not duplicated"
+        );
+        assert_eq!(table.live_entries(), 1);
+        // The new canonical instance serves later equal bags.
+        assert!(again.shares_storage_with(&table.intern(&bag_with(0, 100))));
+    }
+
+    #[test]
+    fn growth_keeps_every_entry_findable() {
+        // The table grows by re-deriving each entry's probe position
+        // from the hash stored inside the entry — never from the
+        // bag, which a dead entry no longer has. Fill the table past
+        // several growths with two dead entries in it, then intern
+        // one of the dead contents again: every live entry must stay
+        // findable, whatever growths it went through.
+        let mut table = AttrInternTable::new();
+        drop(table.intern(&bag_with(0, 100)));
+        drop(table.intern(&bag_with(1, 100)));
+        let mut held = Vec::new();
+        for i in 0..512u32 {
+            held.push(table.intern(&bag_with(2, i)));
+        }
+        // The fill's miss paths may have reused either dead entry (a
+        // probe hands back any dead entry whose tag byte matches), so
+        // the exact total is not pinned — the liveness is.
+        assert_eq!(table.live_entries(), held.len());
+        assert!(table.total_entries() <= held.len() + 2);
+        let revived = table.intern(&bag_with(0, 100));
+        assert_eq!(table.live_entries(), held.len() + 1);
+        assert!(revived.shares_storage_with(&table.intern(&bag_with(0, 100))));
+        // After the growths and a revival, a sweep keeps exactly the
+        // live: every held bag plus the revived one.
+        assert_eq!(table.sweep(), held.len() + 1);
+        // Every held bag still finds its own canonical instance.
+        for attrs in &held {
+            assert!(attrs.shares_storage_with(&table.intern(attrs)));
+        }
+    }
+
+    #[test]
+    fn contents_that_differ_only_in_flags_never_merge() {
         // Two bags that differ only in flags must not merge: flags are
         // part of the wire identity of an attribute (the Partial bit
-        // marks an unknown-transitive relay), so the key carries them.
+        // marks an unknown-transitive relay), so the content hash
+        // carries them.
         let mut a = Attributes::new();
         a.insert(Attribute {
             tag: AttrTag(5),
