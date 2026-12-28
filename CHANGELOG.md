@@ -86,6 +86,43 @@ helper a lab grows cannot be forgotten only to be discovered inside
 the guest. `lr mrt --help` and the other no-operand spellings also
 answer with the usage line now instead of indexing past the argument
 list and panicking.
+### Changed — `diff_since` says when the history ring no longer
+covers the request
+
+`LocRib::diff_since` / `diff_since_by_family` answered every
+generation with a diff — including one the 16-entry history ring no
+longer retained, where the returned diff silently missed every
+generation that had fallen off the front. A consumer polling slower
+than sixteen changes read a partial diff as a complete one (an empty
+one as "no changes"): stale-as-consistent. Both methods now return
+`None` for a generation outside the retained window — the caller
+resynchronizes with a full snapshot and takes a fresh generation.
+The C ABI's `lr_loc_rib_diff_since` returns `1` with zeroed counts
+for the same case (resynchronize with `lr_loc_rib_iter_best`), and
+the C++ `RibDiff`, the Python `RibDiff` and the Go `RibDiff` carry a
+`history_lost` / `HistoryLost` flag for it. The FFI doc comment
+previously claimed the stale-generation case returned 0/0/0; the
+code never did, and both now say the same thing. The return-type
+move is a 2.0-window break, recorded in the semver gate's debt list
+alongside the four C ABI symbol breaks the ABI freeze gate had been
+carrying unrecorded (`lr_ext_comm_t`'s packed layout,
+`lr_route_add_ext_community`, the C++ `add_ext_community`, and
+`lr_router_add_ospf_session_ext`'s trailing `instance_id`).
+
+### Fixed — the Windows runtime API serves the documented session
+commands
+
+`lrctl` speaks one line protocol over the Unix socket and the
+Windows named pipe, and the docs promise the same commands drive a
+daemon on either platform — but the Windows arm rendered `sessions`
+in its own raw per-session shape (undocumented), had no `sessions
+directions`, and its `session <handle> <op>` refused the configured
+peer name (`lrctl session <peer-name>` answered `invalid session
+handle`). The `sessions` / `sessions directions` renderer and the
+`session <target>` write-side body are now the one shared
+implementation both transports call, so a named-pipe client and a
+socket client read byte-identical rows and resolve peer names the
+same way; the Windows `help` text lists the same command surface.
 
 ### Changed — the intern table keys on the bag content, not on a
 stored encoding copy
