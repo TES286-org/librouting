@@ -617,7 +617,9 @@ impl ExchangeRecord {
             return false;
         };
         let expected = compute_tag(key, &self.signed_bytes());
-        constant_time_eq(tag, &expected)
+        // Constant-time comparison, as every MAC check in the tree:
+        // the answer must not leak how many leading octets matched.
+        lr_core::util::ct::constant_time_eq(tag, &expected)
     }
 }
 
@@ -632,14 +634,6 @@ fn compute_tag(key: &ExchangeKey, data: &[u8]) -> [u8; TAG_LEN] {
     let mut tag = [0u8; TAG_LEN];
     tag.copy_from_slice(&out[..TAG_LEN]);
     tag
-}
-
-fn constant_time_eq(a: &[u8; TAG_LEN], b: &[u8; TAG_LEN]) -> bool {
-    let mut diff = 0u8;
-    for i in 0..TAG_LEN {
-        diff |= a[i] ^ b[i];
-    }
-    diff == 0
 }
 
 // ---------------------------------------------------------------------------

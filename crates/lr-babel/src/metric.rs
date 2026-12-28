@@ -4,6 +4,11 @@
 //! derived from rxcost (RFC 8966 §3.4.3). Realisability is the feasibility
 //! condition from §3.2.2.
 
+/// The 16-bit metric value that means INFINITY (RFC 8966 §3.1: "the
+/// value FFFF hexadecimal (infinity)"). A finite metric is anything
+/// below it; a retraction carries it.
+pub const METRIC_INFINITY: u16 = 0xffff;
+
 /// Widen a receive cost to the 32-bit metric algebra (RFC 8966 §3.1):
 /// rxcosts are 16-bit "small" metrics where 0xFFFF is INFINITY.
 ///

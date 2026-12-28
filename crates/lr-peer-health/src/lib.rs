@@ -13,11 +13,15 @@
 extern crate alloc;
 
 #[cfg(not(feature = "std"))]
+use alloc::collections::btree_map::Entry;
+#[cfg(not(feature = "std"))]
 use alloc::collections::{BTreeMap, BTreeSet};
 #[cfg(not(feature = "std"))]
 use alloc::sync::Arc;
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
+#[cfg(feature = "std")]
+use std::collections::btree_map::Entry;
 #[cfg(feature = "std")]
 use std::collections::{BTreeMap, BTreeSet};
 #[cfg(feature = "std")]
@@ -256,13 +260,28 @@ pub struct PeerHealthTable {
     /// Latest event or tick time used to age the windows in snapshots.
     observed_ms: u64,
     degraded_session_count: u32,
-    /// Degraded-session count by the state machine's OWN tiers,
-    /// independent of the rollout mask. The budget gates read this so
-    /// shadow-mode runs simulate the same global-budget behavior Full
-    /// mode would produce (the public `degraded_session_count` stays
-    /// masked to L0 in shadow modes for operator-facing output).
-    internal_degraded_count: u32,
     peak_tier: PeerHealthTier,
+    /// Per-tier session census, indexed by `PeerHealthTier::as_u8` —
+    /// every insert, tier transition and removal moves exactly one
+    /// count between bins, so the aggregate counters (and the
+    /// budget gates' internal degraded count, see
+    /// [`degraded_from_census`]) derive from the census in constant
+    /// time. The per-event and per-tick paths no longer walk the
+    /// whole session table to answer "how many sessions are
+    /// degraded": with a full-table feed behind each session that
+    /// walk ran once per UPDATE, and once per session per tick.
+    tier_histogram: [u32; 4],
+}
+
+/// The budget gates' internal degraded-session count straight from
+/// the census: sessions whose tier the state machine itself (not the
+/// rollout mask) places above L0. A free function, not a method, so
+/// the gate read borrows only the census array while the session
+/// entry stays mutably borrowed.
+fn degraded_from_census(census: &[u32; 4]) -> u32 {
+    census[PeerHealthTier::L1.as_u8() as usize]
+        .saturating_add(census[PeerHealthTier::L2.as_u8() as usize])
+        .saturating_add(census[PeerHealthTier::L3.as_u8() as usize])
 }
 
 impl PeerHealthTable {
@@ -272,8 +291,8 @@ impl PeerHealthTable {
             sessions: BTreeMap::new(),
             observed_ms: 0,
             degraded_session_count: 0,
-            internal_degraded_count: 0,
             peak_tier: PeerHealthTier::L0,
+            tier_histogram: [0; 4],
         }
     }
 
@@ -350,10 +369,17 @@ impl PeerHealthTable {
             return PeerHealthTier::L0;
         }
         self.observed_ms = self.observed_ms.max(now_ms);
-        let entry = self
-            .sessions
-            .entry((peer_id, family))
-            .or_insert_with(|| SessionState::new(now_ms));
+        // A direct field-path entry (not a helper method): the
+        // `&mut SessionState` it yields must borrow only
+        // `self.sessions`, leaving the `self.cfg` and census reads
+        // below disjoint.
+        let entry = match self.sessions.entry((peer_id, family)) {
+            Entry::Occupied(o) => o.into_mut(),
+            Entry::Vacant(v) => {
+                self.tier_histogram[PeerHealthTier::L0.as_u8() as usize] += 1;
+                v.insert(SessionState::new(now_ms))
+            }
+        };
         if is_update {
             entry.counters.updates = entry.counters.updates.saturating_add(1);
         } else {
@@ -372,12 +398,9 @@ impl PeerHealthTable {
         // a fresh one means the soft-budget rate limit applies per
         // event rather than per tick — acceptable because event-driven
         // recoveries also require the session's full dwell+cooldown.
+        // The census keeps the gates' degraded count live, so no
+        // table walk is needed before the state machine runs.
         let mut budget = TickBudget::default();
-        self.internal_degraded_count = self
-            .sessions
-            .values()
-            .filter(|s| s.tier > PeerHealthTier::L0)
-            .count() as u32;
         self.run_state_machine((peer_id, family), now_ms, &mut budget);
         self.recompute_aggregates();
         let session = self
@@ -398,10 +421,13 @@ impl PeerHealthTable {
         if end_ms <= start_ms {
             return;
         }
-        let entry = self
-            .sessions
-            .entry((peer_id, family))
-            .or_insert_with(|| SessionState::new(start_ms));
+        let entry = match self.sessions.entry((peer_id, family)) {
+            Entry::Occupied(o) => o.into_mut(),
+            Entry::Vacant(v) => {
+                self.tier_histogram[PeerHealthTier::L0.as_u8() as usize] += 1;
+                v.insert(SessionState::new(start_ms))
+            }
+        };
         entry
             .exclusions
             .retain(|w| w.kind != kind || w.end_ms <= start_ms);
@@ -579,14 +605,10 @@ impl PeerHealthTable {
                 s.prune_events(cutoff);
                 s.exclusions.retain(|w| now_ms < w.end_ms);
             }
-            // Refresh the internal count from the completed
-            // transitions of the sessions already processed this
-            // tick, so the budget gates see a monotone view.
-            self.internal_degraded_count = self
-                .sessions
-                .values()
-                .filter(|s| s.tier > PeerHealthTier::L0)
-                .count() as u32;
+            // The census keeps the budget gates' degraded count
+            // live: every transition already processed this tick
+            // moved its bin, so the gates see a monotone view with
+            // no per-session table walk.
             self.run_state_machine(key, now_ms, &mut budget);
             let after = self
                 .sessions
@@ -614,6 +636,7 @@ impl PeerHealthTable {
         if session.is_excluded(now_ms).is_some() {
             return;
         }
+        let tier_before = session.tier;
         // The snapshot the state machine transitions: every scalar
         // field copied, the two prefix sets shared through their
         // `Arc`s (a clone is O(1) in the table size). The event
@@ -628,8 +651,10 @@ impl PeerHealthTable {
             // count — the state machine's own tiers, not the
             // rollout-masked public view — so a shadow-mode run
             // computes the same tiers Full mode would (the shadow
-            // phases exist to predict Full-mode behavior).
-            let degraded_count = self.internal_degraded_count;
+            // phases exist to predict Full-mode behavior). The
+            // census derives it live, including every transition
+            // earlier in this tick or event.
+            let degraded_count = degraded_from_census(&self.tier_histogram);
 
             let short = s.count_in_window(cfg.short_window.window_s, now_ms);
             let mid = s.count_in_window(cfg.mid_window.window_s, now_ms);
@@ -736,7 +761,16 @@ impl PeerHealthTable {
             s.backoff = 1;
         }
 
+        let tier_after = s.tier;
         *session = s;
+        if tier_after != tier_before {
+            // The census moves one count between bins on every
+            // transition; the aggregate counters derive from it.
+            self.tier_histogram[tier_before.as_u8() as usize] =
+                self.tier_histogram[tier_before.as_u8() as usize].saturating_sub(1);
+            self.tier_histogram[tier_after.as_u8() as usize] =
+                self.tier_histogram[tier_after.as_u8() as usize].saturating_add(1);
+        }
     }
 
     fn recompute_aggregates(&mut self) {
@@ -747,34 +781,36 @@ impl PeerHealthTable {
         // and `degraded_session_count()` report 0 degraded sessions
         // when the mechanism is not publicly active — otherwise a
         // flip to Off would leave stale counts that confuse operators
-        // and the global-budget logic.
+        // and the global-budget logic. Every counter derives from
+        // the per-tier census, so this runs in constant time however
+        // many sessions stand.
         let publicly_active = matches!(self.cfg.rollout, RolloutMode::Limited | RolloutMode::Full);
         let mut count = 0u32;
-        let mut internal = 0u32;
         let mut peak = PeerHealthTier::L0;
-        for s in self.sessions.values() {
-            if s.tier > PeerHealthTier::L0 {
-                internal = internal.saturating_add(1);
-            }
+        for (tier, sessions) in self.tier_histogram.iter().enumerate() {
             let t = if publicly_active {
-                self.cfg.effective_tier(s.tier)
+                self.cfg.effective_tier(
+                    PeerHealthTier::from_u8(tier as u8).unwrap_or(PeerHealthTier::L0),
+                )
             } else {
                 PeerHealthTier::L0
             };
             if t > PeerHealthTier::L0 {
-                count = count.saturating_add(1);
+                count = count.saturating_add(*sessions);
             }
-            if t > peak {
+            if t > peak && *sessions > 0 {
                 peak = t;
             }
         }
         self.degraded_session_count = count;
-        self.internal_degraded_count = internal;
         self.peak_tier = peak;
     }
 
     pub fn forget(&mut self, peer_id: u64, family: NlriFamily) {
-        self.sessions.remove(&(peer_id, family));
+        if let Some(s) = self.sessions.remove(&(peer_id, family)) {
+            self.tier_histogram[s.tier.as_u8() as usize] =
+                self.tier_histogram[s.tier.as_u8() as usize].saturating_sub(1);
+        }
         self.recompute_aggregates();
     }
 
@@ -786,7 +822,7 @@ impl PeerHealthTable {
         self.sessions.clear();
         self.observed_ms = 0;
         self.degraded_session_count = 0;
-        self.internal_degraded_count = 0;
+        self.tier_histogram = [0; 4];
         self.peak_tier = PeerHealthTier::L0;
     }
 }
@@ -1077,6 +1113,46 @@ mod tests {
         t.account_update(1, NlriFamily::IPV4_UNICAST, 0);
         assert_eq!(t.len(), 1);
         t.forget(1, NlriFamily::IPV4_UNICAST);
+        assert!(t.is_empty());
+    }
+
+    #[test]
+    fn census_tracks_transitions_forgets_and_reinserts() {
+        // The per-tier census answers "how many sessions are
+        // degraded" without walking the session table (the walk ran
+        // once per UPDATE and once per session per tick). This pins
+        // the census to the observable aggregates across the
+        // lifecycle: burst into a degraded tier, forget one degraded
+        // session, re-insert a fresh one for the same key, reset —
+        // every step must land where a full table walk would.
+        let mut t = PeerHealthTable::new(cfg_test());
+        let fam = NlriFamily::IPV4_UNICAST;
+        for peer in 1..=2u64 {
+            train_then_burst(&mut t, peer, fam, 10_000, 200, 10);
+        }
+        assert_eq!(t.degraded_session_count(), 2);
+        assert!(t.peak_tier() > PeerHealthTier::L0);
+        // Forgetting a degraded session lowers the count; forgetting
+        // an absent key changes nothing.
+        t.forget(1, fam);
+        assert_eq!(t.degraded_session_count(), 1);
+        t.forget(99, fam);
+        assert_eq!(t.degraded_session_count(), 1);
+        // A fresh session for the forgotten key starts at L0: the
+        // count does not move until evidence arrives.
+        let _ = t.account_update(1, fam, 10_000);
+        assert_eq!(t.degraded_session_count(), 1);
+        assert_eq!(t.tier(1, fam), PeerHealthTier::L0);
+        // A session excluded then forgotten leaves the census exact
+        // too (mark_exclusion inserts at L0 when the key is absent).
+        t.mark_exclusion(7, fam, ExclusionKind::Maintenance, 0, 60_000);
+        assert_eq!(t.degraded_session_count(), 1);
+        t.forget(7, fam);
+        assert_eq!(t.degraded_session_count(), 1);
+        // Reset empties the census with the table.
+        t.reset();
+        assert_eq!(t.degraded_session_count(), 0);
+        assert_eq!(t.peak_tier(), PeerHealthTier::L0);
         assert!(t.is_empty());
     }
 

@@ -358,7 +358,9 @@ impl V3Auth {
         trailer_with_apad.extend_from_slice(&apad(source_v6, l));
         let expected_mac = self.compute_mac(packet, lls, &trailer_with_apad);
         let received_mac = &trailer[V3_TRAILER_HEADER..];
-        if received_mac != expected_mac.as_slice() {
+        // Constant-time digest comparison, same rationale as the v2
+        // path: the answer must not leak how many octets matched.
+        if !lr_core::util::ct::constant_time_eq(received_mac, &expected_mac) {
             return false;
         }
         self.peer_seqs.insert(key, peer_seq);

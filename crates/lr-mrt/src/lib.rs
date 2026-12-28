@@ -738,6 +738,8 @@ pub fn encode_peer_index_table(
 /// §4.3.4) and the record length is a 32-bit field, so a table with
 /// many entries or a large aggregate attribute total is legal; only
 /// a single entry whose attribute set exceeds 65 535 octets is not.
+/// A prefix longer than its family's bit width is refused the same
+/// way — the reader side rejects it, so the writer must not emit it.
 pub fn encode_rib_table(timestamp: u32, table: &RibTable) -> Result<Vec<u8>, EncodeError> {
     let subtype = match (table.prefix.is_ipv4(), table.add_path) {
         (true, false) => tdv2_subtype::RIB_IPV4_UNICAST,
@@ -745,6 +747,12 @@ pub fn encode_rib_table(timestamp: u32, table: &RibTable) -> Result<Vec<u8>, Enc
         (false, false) => tdv2_subtype::RIB_IPV6_UNICAST,
         (false, true) => tdv2_subtype::RIB_IPV6_UNICAST_ADDPATH,
     };
+    let plen_max: u8 = if table.prefix.is_ipv4() { 32 } else { 128 };
+    if table.prefix.prefix_len > plen_max {
+        return Err(EncodeError::InvalidValue(
+            "prefix length exceeds the address family",
+        ));
+    }
     if table.entries.len() > u16::MAX as usize {
         return Err(EncodeError::InvalidValue("RIB table exceeds 65535 entries"));
     }
