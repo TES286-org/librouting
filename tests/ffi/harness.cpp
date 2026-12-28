@@ -2009,6 +2009,24 @@ int main() {
         auto diff = rib.diff_since(0);
         check(diff.added >= 1, "LocRib diff_since added >= 1");
 
+        // diff_since outside the 16-entry history ring: history_lost
+        // with zeroed counts (resynchronize; do not read
+        // "no changes"); the window's edge still answers.
+        std::uint64_t gen_before = rib.generation();
+        for (int i = 1; i <= 20; i++) {
+            auto rt = make_route_v4({10, 0, 1, static_cast<std::uint8_t>(i)}, 24,
+                                     Protocol::Bgp);
+            rib.install(std::move(rt));
+        }
+        check(gen_before + 20 == rib.generation(), "generation advanced by 20 installs");
+        auto lost = rib.diff_since(0);
+        check(lost.history_lost, "LocRib diff_since history_lost outside the window");
+        check(lost.added == 0 && lost.modified == 0 && lost.removed == 0,
+              "LocRib diff_since zeroes the counts outside the window");
+        auto edge = rib.diff_since(rib.generation() - 16);
+        check(!edge.history_lost, "LocRib diff_since answers at the window's edge");
+        check(edge.added == 16, "LocRib diff_since edge reports 16 adds");
+
         // IPv6 install + best.
         LocRib v6rib;
         RouteKey k6;

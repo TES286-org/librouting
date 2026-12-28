@@ -171,6 +171,11 @@ impl RibShard {
     }
 }
 
+/// How many recent generations the history ring retains. A caller
+/// asking about anything older gets [`None`] from the `diff_since`
+/// family, not a partial answer that reads as "nothing changed".
+pub(crate) const HISTORY_DEPTH: usize = 16;
+
 /// The generation counter plus the 16-entry history ring, under the
 /// one lock that keeps them a consistent pair: every writer bumps
 /// `gen` and pushes its diff in the same critical section, so
@@ -180,6 +185,28 @@ impl RibShard {
 struct RibHistory {
     gen: u64,
     ring: VecDeque<(u64, RibDiff)>,
+}
+
+impl RibHistory {
+    /// Whether a `diff_since(gen)` can be answered in full: the ring
+    /// retains every generation after `gen`, and `gen` is one the
+    /// counter has already reached. A `gen` below the ring's oldest
+    /// entry minus one has lost generations in between; a `gen` above
+    /// the counter is a question about the future. Both are
+    /// unanswerable, and both must say so rather than return a
+    /// plausible partial reply.
+    fn covers(&self, gen: u64) -> bool {
+        if gen > self.gen {
+            return false;
+        }
+        match self.ring.front() {
+            // The ring is empty only before the first push, when the
+            // counter is at 0: the only answerable `gen` is 0 itself
+            // (an empty diff — nothing has changed since the start).
+            None => gen >= self.gen,
+            Some((oldest, _)) => gen + 1 >= *oldest,
+        }
+    }
 }
 
 /// Local RIB after policy. Stores the best path per key, plus — when
@@ -482,12 +509,12 @@ impl LocRib {
 
     /// Bump the generation and push the diff onto the history ring, in
     /// the one critical section that keeps the pair consistent. The
-    /// ring keeps the last 16 diffs.
+    /// ring keeps the last [`HISTORY_DEPTH`] diffs.
     fn push_history(&self, diff: RibDiff) {
         let mut history = self.history.lock().unwrap();
         history.gen += 1;
         let gen = history.gen;
-        if history.ring.len() >= 16 {
+        if history.ring.len() >= HISTORY_DEPTH {
             history.ring.pop_front();
         }
         history.ring.push_back((gen, diff));
@@ -647,10 +674,23 @@ impl LocRib {
         self.history.lock().unwrap().gen
     }
 
-    /// All changes since `gen`.
-    pub fn diff_since(&self, gen: u64) -> RibDiff {
+    /// All changes since `gen`, or `None` when the history ring no
+    /// longer retains that window.
+    ///
+    /// The ring keeps the last [`HISTORY_DEPTH`] generations. A
+    /// `gen` older than that has lost the diffs between itself and
+    /// the ring's oldest entry, and a `gen` above the counter is a
+    /// question about the future — neither can be answered from the
+    /// ring, and a partial answer would present a stale table as a
+    /// current one (an empty diff reads as "nothing changed"), so
+    /// the method says `None`: the caller resynchronizes with a full
+    /// snapshot ([`Self::iter_best`]) and takes a fresh generation.
+    pub fn diff_since(&self, gen: u64) -> Option<RibDiff> {
         let mut out = RibDiff::default();
         let history = self.history.lock().unwrap();
+        if !history.covers(gen) {
+            return None;
+        }
         for (g, d) in history.ring.iter().rev() {
             if *g <= gen {
                 break;
@@ -659,7 +699,7 @@ impl LocRib {
             out.removed.extend(d.removed.iter().cloned());
             out.modified.extend(d.modified.iter().cloned());
         }
-        out
+        Some(out)
     }
 
     // ---- Family-aware accessors ----
@@ -868,14 +908,19 @@ impl LocRib {
             .unwrap_or(0)
     }
 
-    /// All changes since `gen`, filtered to one family. The history
-    /// ring is cross-family (the decision process walks the whole
-    /// Loc-RIB today); this method filters the diff entries by the
-    /// family carried on every [`RouteKey`]. A per-family history
-    /// lands alongside the multi-threaded RIB follow-up.
-    pub fn diff_since_by_family(&self, gen: u64, family: NlriFamily) -> RibDiff {
+    /// All changes since `gen`, filtered to one family — or `None`
+    /// under the same window rule as [`Self::diff_since`] (see that
+    /// method's doc for the resynchronize contract). The history ring
+    /// is cross-family (the decision process walks the whole Loc-RIB
+    /// today); this method filters the diff entries by the family
+    /// carried on every [`RouteKey`]. A per-family history lands
+    /// alongside the multi-threaded RIB follow-up.
+    pub fn diff_since_by_family(&self, gen: u64, family: NlriFamily) -> Option<RibDiff> {
         let mut out = RibDiff::default();
         let history = self.history.lock().unwrap();
+        if !history.covers(gen) {
+            return None;
+        }
         for (g, d) in history.ring.iter().rev() {
             if *g <= gen {
                 break;
@@ -891,7 +936,7 @@ impl LocRib {
                     .cloned(),
             );
         }
-        out
+        Some(out)
     }
 
     fn snapshot_best_by_family(&self, family: NlriFamily) -> Vec<Route> {
@@ -1012,11 +1057,58 @@ mod tests {
         let before = rib.generation();
         rib.install(route([10, 0, 0, 0], 8));
         rib.install(route([192, 168, 0, 0], 24));
-        let diff = rib.diff_since(before);
+        let diff = rib.diff_since(before).expect("the window holds");
         assert_eq!(diff.added.len(), 2);
         rib.uninstall(&route([10, 0, 0, 0], 8).key);
-        let diff2 = rib.diff_since(rib.generation() - 1);
+        let diff2 = rib
+            .diff_since(rib.generation() - 1)
+            .expect("the window holds");
         assert_eq!(diff2.removed.len(), 1);
+    }
+
+    /// A `diff_since` outside the history window says so instead of
+    /// returning a partial answer: a generation older than the ring
+    /// retains has lost diffs in between, and a generation above the
+    /// counter is a question about the future — both return `None`
+    /// while a generation at the window's exact edge still answers.
+    #[test]
+    fn diff_since_rejects_generations_the_ring_does_not_cover() {
+        let rib = LocRib::new();
+        // A fresh RIB answers "nothing changed since the start".
+        assert_eq!(
+            rib.diff_since(0)
+                .expect("the empty ring covers 0")
+                .added
+                .len(),
+            0
+        );
+        // Overflow the ring: more installs than the ring retains.
+        for i in 0..(HISTORY_DEPTH + 4) {
+            rib.install(route([10, i as u8, 0, 0], 24));
+        }
+        let gen = rib.generation();
+        assert_eq!(gen, (HISTORY_DEPTH + 4) as u64);
+        // The window's edge is the oldest retained generation minus
+        // one: the needed range is exactly the ring's contents.
+        let edge = gen - HISTORY_DEPTH as u64;
+        let diff = rib.diff_since(edge).expect("the edge is retained");
+        assert_eq!(diff.added.len(), HISTORY_DEPTH);
+        // One further back, and the pre-overflow start: both lost.
+        assert!(rib.diff_since(edge - 1).is_none());
+        assert!(rib.diff_since(0).is_none());
+        // A generation above the counter is the future.
+        assert!(rib.diff_since(gen + 1).is_none());
+        // The family-filtered form follows the same window rule.
+        assert!(rib
+            .diff_since_by_family(edge - 1, NlriFamily::IPV4_UNICAST)
+            .is_none());
+        assert!(
+            rib.diff_since_by_family(edge, NlriFamily::IPV4_UNICAST)
+                .expect("the edge is retained")
+                .added
+                .len()
+                == HISTORY_DEPTH
+        );
     }
 
     /// The running counts match a walk of the table after every
@@ -1168,9 +1260,9 @@ mod tests {
         let r = route([192, 0, 2, 0], 24);
         rib.install(r.clone());
         let gen = rib.generation();
-        let diff_len_before = rib.diff_since(gen).added.len()
-            + rib.diff_since(gen).modified.len()
-            + rib.diff_since(gen).removed.len();
+        let diff_len_before = rib.diff_since(gen).expect("current").added.len()
+            + rib.diff_since(gen).expect("current").modified.len()
+            + rib.diff_since(gen).expect("current").removed.len();
         // Re-install the byte-identical route.
         rib.install(r);
         assert_eq!(
@@ -1178,7 +1270,7 @@ mod tests {
             gen,
             "identical re-install does not bump the generation"
         );
-        let diff = rib.diff_since(gen);
+        let diff = rib.diff_since(gen).expect("current");
         let diff_len_after = diff.added.len() + diff.modified.len() + diff.removed.len();
         assert_eq!(diff_len_before, 0);
         assert_eq!(diff_len_after, 0, "no diff entries pushed");
@@ -1358,14 +1450,18 @@ mod tests {
             [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
             64,
         ));
-        let v4_diff = rib.diff_since_by_family(before, NlriFamily::IPV4_UNICAST);
-        let v6_diff = rib.diff_since_by_family(before, NlriFamily::IPV6_UNICAST);
+        let v4_diff = rib
+            .diff_since_by_family(before, NlriFamily::IPV4_UNICAST)
+            .expect("the window holds");
+        let v6_diff = rib
+            .diff_since_by_family(before, NlriFamily::IPV6_UNICAST)
+            .expect("the window holds");
         assert_eq!(v4_diff.added.len(), 1, "one v4 add");
         assert_eq!(v4_diff.added[0].key.family, NlriFamily::IPV4_UNICAST);
         assert_eq!(v6_diff.added.len(), 1, "one v6 add");
         assert_eq!(v6_diff.added[0].key.family, NlriFamily::IPV6_UNICAST);
         // The cross-family diff carries both.
-        let all_diff = rib.diff_since(before);
+        let all_diff = rib.diff_since(before).expect("the window holds");
         assert_eq!(all_diff.added.len(), 2);
     }
 
@@ -1556,12 +1652,20 @@ mod tests {
         u.join().unwrap();
         w.join().unwrap();
         assert_eq!(rib.generation(), 256, "every install counted once");
-        // The history ring holds the last 16 diffs — a full-range
-        // diff reports at most that many entries.
-        let from_zero = rib.diff_since(0);
+        // The history ring holds the last 16 diffs: the start
+        // generation left the window (resynchronize instead), and a
+        // full-range answer from the window's edge reports at most
+        // that many entries.
         assert!(
-            from_zero.added.len() <= 16,
-            "the history ring is capped at 16 diffs"
+            rib.diff_since(0).is_none(),
+            "gen 0 left the window after 256 installs"
+        );
+        let from_edge = rib
+            .diff_since(256 - HISTORY_DEPTH as u64)
+            .expect("the window's edge is retained");
+        assert!(
+            from_edge.added.len() <= HISTORY_DEPTH,
+            "the history ring is capped at its depth"
         );
     }
 

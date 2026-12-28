@@ -143,12 +143,17 @@ class RibDiff:
 
     Counts of routes added / modified / removed since the requested
     generation. The full per-route delta is not currently surfaced
-    through the C ABI — only the three counts.
+    through the C ABI — only the three counts. ``history_lost`` marks
+    a ``since_gen`` older than the 16-generation history ring
+    retains: the counts are zero and describe nothing — resynchronize
+    with a full walk (:meth:`LocRib.iter_best`) and take a fresh
+    generation instead of reading "no changes".
     """
 
     added: int = 0
     modified: int = 0
     removed: int = 0
+    history_lost: bool = False
 
 
 def _route_from_borrowed(ptr):
@@ -359,8 +364,11 @@ class LocRib:
     def diff_since(self, since_gen: int) -> RibDiff:
         """Compute the diff between the Loc-RIB's current state and
         its state at generation ``since_gen``. The diff is computed
-        against the Loc-RIB's history ring (16 entries deep); for
-        older diffs the function returns 0 in all three counts.
+        against the Loc-RIB's history ring (16 entries deep); a
+        ``since_gen`` older than the ring retains sets
+        ``history_lost`` on the reply with all three counts 0 —
+        resynchronize with a full walk instead of reading
+        "no changes".
         """
         added = ffi.new("uintptr_t*")
         modified = ffi.new("uintptr_t*")
@@ -370,7 +378,10 @@ class LocRib:
         )
         _check_rc(rc, "lr_loc_rib_diff_since")
         return RibDiff(
-            added=int(added[0]), modified=int(modified[0]), removed=int(removed[0])
+            added=int(added[0]),
+            modified=int(modified[0]),
+            removed=int(removed[0]),
+            history_lost=(rc == 1),
         )
 
 

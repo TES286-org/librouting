@@ -2478,6 +2478,28 @@ int main(void) {
         rc = lr_loc_rib_diff_since(rib, 0, &added, &modified, &removed);
         check(rc == 0 && added >= 1, "lr_loc_rib_diff_since added >= 1");
 
+        /* diff_since outside the 16-entry history ring: rc == 1 with
+         * zeroed counts (resynchronize; do not read "no changes"). */
+        uint64_t gen_before = lr_loc_rib_generation(rib);
+        for (int i = 1; i <= 20; i++) {
+            uint8_t addr[4] = {10, 0, 1, (uint8_t)i};
+            lr_route_t ri = lr_route_new_v4((const uint8_t *)addr, 24, LR_PROTO_BGP);
+            check(ri != NULL, "lr_route_new_v4 for the window test");
+            rc = lr_loc_rib_install(rib, ri);
+            check(rc == 0 || rc == 1, "lr_loc_rib_install for the window test");
+        }
+        uint64_t gen_after = lr_loc_rib_generation(rib);
+        check(gen_after == gen_before + 20,
+              "generation advanced by the 20 installs");
+        added = modified = removed = 0;
+        rc = lr_loc_rib_diff_since(rib, 0, &added, &modified, &removed);
+        check(rc == 1, "lr_loc_rib_diff_since rc == 1 outside the window");
+        check(added == 0 && modified == 0 && removed == 0,
+              "lr_loc_rib_diff_since zeroes the counts outside the window");
+        added = modified = removed = 0;
+        rc = lr_loc_rib_diff_since(rib, gen_after - 16, &added, &modified, &removed);
+        check(rc == 0 && added == 16, "lr_loc_rib_diff_since edge answers 16 adds");
+
         lr_loc_rib_free(rib);
 
         /* AdjRibIn lifecycle + feed / withdraw / get / origins_for. */
