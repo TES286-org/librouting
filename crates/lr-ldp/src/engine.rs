@@ -315,6 +315,24 @@ pub enum EngineEvent {
         peer_id: LdpId,
         message: RawMessage,
     },
+    /// A queued outbound message was dropped because its encoded form
+    /// cannot fit any conforming PDU: it is longer than the session's
+    /// negotiated Max PDU Length allows a PDU to be, and LDP defines
+    /// no message fragmentation (RFC 5036 §3.5.3 — a PDU longer than
+    /// the negotiated maximum is a fatal error at the receiver, so
+    /// emitting one would trade a single undeliverable message for
+    /// the whole session). `conn` names the connection the message
+    /// was bound for, the same key [`EngineEvent::CloseConnection`]
+    /// carries; the embedder logs the drop and investigates the
+    /// producer that built an oversized message (an Address list or
+    /// a Label Mapping with a long Path Vector against a small
+    /// negotiated cap).
+    MessageDiscarded {
+        conn: u64,
+        message_type: u16,
+        len: usize,
+        max_pdu_len: u16,
+    },
     /// RFC 5036 §3.5.6: the peer withdrew previously advertised
     /// interface addresses. The engine keeps no per-peer address
     /// database (the §3.5.6 receiver-side state is the embedder's
@@ -2777,6 +2795,23 @@ impl LdpEngine {
             if n == 0 {
                 continue;
             }
+            if n > max_body {
+                // §3.5.3: a PDU longer than the negotiated Max PDU
+                // Length is a fatal error at the receiver, and LDP
+                // has no message fragmentation — a message that
+                // cannot fit a whole PDU never goes out. The packing
+                // below would otherwise have sent it as a single
+                // over-limit PDU (the `!cur.is_empty()` close guard
+                // lets an empty PDU grow past the cap), and the peer
+                // would have torn the session down for it.
+                self.events.push_back(EngineEvent::MessageDiscarded {
+                    conn,
+                    message_type: msg.message_type(),
+                    len: n,
+                    max_pdu_len,
+                });
+                continue;
+            }
             if body + n > max_body && !cur.is_empty() {
                 close_pdu(&mut cur, body);
                 pdus.push(core::mem::take(&mut cur));
@@ -2951,6 +2986,80 @@ mod tests {
             GenericLabel(17),
             "label 16 was reserved for the binding"
         );
+    }
+
+    #[test]
+    fn a_message_that_cannot_fit_a_pdu_is_dropped_not_sent() {
+        // RFC 5036 §3.5.3: a PDU longer than the negotiated Max PDU
+        // Length is a fatal error at the receiver, and LDP defines no
+        // message fragmentation — a single message whose encoded form
+        // exceeds the PDU body budget must never go out. The old
+        // packing only closed a PDU on overflow when one was already
+        // open (the `!cur.is_empty()` guard), so an oversized first
+        // message rode out as a single over-limit PDU and the peer
+        // tore the session down. Red on main: the message went on the
+        // wire and no event fired.
+        let local = LdpId::new([1, 1, 1, 1], 0);
+        let mut engine = LdpEngine::new(LdpEngineConfig::new(local, IpAddr::V4([10, 0, 0, 1])));
+        // 300 IPv4 addresses ≈ 1.2 kB of Address List TLV — far past
+        // the 250-octet body a 256-octet negotiated cap allows.
+        let addresses = (1..=300u32)
+            .map(|i| IpAddr::V4([10, 0, (i >> 8) as u8, (i & 0xff) as u8]))
+            .collect();
+        let msg = LdpMessage::Address(crate::message::AddressMsg {
+            message_id: 1,
+            addresses: AddressList { addresses },
+            unknown_tlvs: Vec::new(),
+        });
+        engine.encode_outgoing(7, vec![msg], 256);
+        let events = engine.take_events();
+        assert!(
+            matches!(
+                events.as_slice(),
+                [EngineEvent::MessageDiscarded {
+                    conn: 7,
+                    message_type,
+                    len: 1200..,
+                    max_pdu_len: 256,
+                }] if *message_type == MessageType::Address as u16
+            ),
+            "the drop is reported with the shape that decided it, got {events:?}"
+        );
+        // Nothing went on the wire: no PDU the peer would reject.
+        assert!(
+            engine.out_bufs.get(&7).is_none_or(|v| v.is_empty()),
+            "an over-limit PDU must not reach the connection buffer"
+        );
+    }
+
+    #[test]
+    fn a_fitting_message_still_reaches_the_wire_under_a_small_cap() {
+        // The guard against over-dropping: a message that fits the
+        // negotiated cap packs normally, PDU header and all.
+        let local = LdpId::new([1, 1, 1, 1], 0);
+        let mut engine = LdpEngine::new(LdpEngineConfig::new(local, IpAddr::V4([10, 0, 0, 1])));
+        let addresses = vec![IpAddr::V4([10, 0, 0, 1]), IpAddr::V4([10, 0, 0, 2])];
+        let msg = LdpMessage::Address(crate::message::AddressMsg {
+            message_id: 1,
+            addresses: AddressList { addresses },
+            unknown_tlvs: Vec::new(),
+        });
+        engine.encode_outgoing(7, vec![msg], 256);
+        assert!(
+            engine
+                .take_events()
+                .iter()
+                .all(|e| !matches!(e, EngineEvent::MessageDiscarded { .. })),
+            "a fitting message reports no discard"
+        );
+        let wire = engine.out_bufs.get(&7).expect("the PDU was queued");
+        // PDU header: version(2) | length(2) | LDP Id(6). The length
+        // field counts everything after itself (§3.2), so the buffer
+        // is four octets longer; it must stay inside the cap.
+        let len = u16::from_be_bytes([wire[2], wire[3]]);
+        assert_eq!(wire[..2], LDP_VERSION.to_be_bytes());
+        assert!(len <= 256, "PDU length {len} must respect the cap");
+        assert_eq!(wire.len(), usize::from(len) + 4);
     }
 
     #[test]

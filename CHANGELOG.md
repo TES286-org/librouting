@@ -17,6 +17,23 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — an LDP message that cannot fit a PDU is dropped, not sent
+as an over-limit PDU
+
+The session PDU packer split outgoing messages into PDUs no longer
+than the negotiated Max PDU Length, but only closed a PDU on
+overflow when one was already open — a single message whose encoded
+form exceeded the whole PDU body budget rode out as one over-limit
+PDU, and the receiver tore the session down for it (RFC 5036 §3.5.3
+makes a longer PDU a fatal error, and LDP defines no message
+fragmentation). The packer now drops such a message and reports it
+as a new `EngineEvent::MessageDiscarded` (connection, message type,
+encoded length, the cap that decided) — the same for-logging shape
+`HelloDiscarded` and `UnknownMessage` carry. The C ABI mirrors the
+kind as `lr_ldp_engine_event_kind_t::MessageDiscarded` (22), reusing
+the event struct's `conn`, `negotiated_max_pdu_len` and `text`
+fields, so no struct layout moves.
+
 ### Changed — `can_advertise` answers for the speaker, not the labels
 
 `PeerTopology::can_advertise` gated iBGP re-advertisement on the

@@ -1402,6 +1402,12 @@ pub enum lr_ldp_engine_event_kind_t {
     /// engine re-runs the establishment decision itself once the
     /// window expires.
     EstablishmentBackoff = 21,
+    /// A queued outbound message was dropped: its encoded form cannot
+    /// fit any conforming PDU under the session's negotiated Max PDU
+    /// Length, and LDP defines no message fragmentation (RFC 5036
+    /// §3.5.3). Use `conn`, `negotiated_max_pdu_len` (the cap that
+    /// decided), `text` (the message type and encoded length).
+    MessageDiscarded = 22,
 }
 
 /// One serialized engine event. Only the fields meaningful for
@@ -1426,11 +1432,13 @@ pub struct lr_ldp_engine_event_t {
     pub transport_addr: [u8; 16],
     /// Connection id (SessionUp / SessionDown / CloseConnection); the
     /// §2.5.3 establishment-backoff retry window in milliseconds
-    /// (EstablishmentBackoff).
+    /// (EstablishmentBackoff); the connection a MessageDiscarded
+    /// message was bound for.
     pub conn: u64,
     /// Negotiated keepalive time (SessionUp).
     pub negotiated_keepalive_time: u16,
-    /// Negotiated max PDU length (SessionUp).
+    /// Negotiated max PDU length (SessionUp); the cap that decided a
+    /// MessageDiscarded drop.
     pub negotiated_max_pdu_len: u16,
     /// Session-down reason (SessionDown):
     /// 0 = PeerNotification, 1 = KeepAliveExpired, 2 = TransportClosed,
@@ -1476,7 +1484,8 @@ pub struct lr_ldp_engine_event_t {
     /// Number of entries in `addresses`.
     pub address_count: u32,
     /// Free-form text (HelloDiscarded reason / UnknownMessage type /
-    /// LoopDetected reason). NUL-terminated.
+    /// LoopDetected reason / MessageDiscarded message type and
+    /// length). NUL-terminated.
     pub text: [u8; LR_LDP_ENGINE_EVENT_TEXT_MAX],
 }
 
@@ -1762,6 +1771,20 @@ fn engine_event_to_c(ev: EngineEvent) -> lr_ldp_engine_event_t {
             write_text(
                 &mut out.text,
                 &format!("unknown message type {}", message.msg_type),
+            );
+        }
+        EngineEvent::MessageDiscarded {
+            conn,
+            message_type,
+            len,
+            max_pdu_len,
+        } => {
+            out.kind = lr_ldp_engine_event_kind_t::MessageDiscarded as i32;
+            out.conn = conn;
+            out.negotiated_max_pdu_len = max_pdu_len;
+            write_text(
+                &mut out.text,
+                &format!("message type {message_type:#06x}, {len} octets"),
             );
         }
         EngineEvent::TransitSwapChanged {
