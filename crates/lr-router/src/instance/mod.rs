@@ -3155,6 +3155,12 @@ impl DefaultRouter {
     }
 
     fn alloc_handle(&mut self) -> SessionHandle {
+        // Session handles stay below `SYNTHETIC_ORIGIN_BASE`: the egress
+        // gates tell "learned from this session" apart from a synthetic
+        // origin (the MRT feed's, which the base reserves its own range
+        // for) by whether `origin.peer` equals a handle, so the two
+        // identifier spaces must never overlap.
+        debug_assert!(self.next_handle < lr_core::rib::SYNTHETIC_ORIGIN_BASE);
         let h = SessionHandle(self.next_handle);
         self.next_handle += 1;
         h

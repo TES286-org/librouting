@@ -305,7 +305,19 @@ fn mrt(args: &[String]) -> ExitCode {
         }
         return parity::cmd_frr_diff(&args[1], &args[2..]);
     }
-    let path = args[1].as_str();
+    // `parse` and `rib` take exactly one file; anything else — an
+    // unknown subcommand, `--help`, a missing operand — answers with
+    // the usage line instead of indexing past the argument list.
+    if sub != "parse" && sub != "rib" {
+        eprintln!("error: unknown mrt subcommand '{}'", sub);
+        eprintln!("usage: lr mrt <parse|rib|diff|diff --prefixes|diff-frr|to-bird> <files...>");
+        return ExitCode::from(2);
+    }
+    let Some(path) = args.get(1) else {
+        eprintln!("usage: lr mrt {sub} <file.mrt>");
+        return ExitCode::from(2);
+    };
+    let path = path.as_str();
     let records = match lr_mrt::parse_file(path) {
         Ok(r) => r,
         Err(e) => {
@@ -321,11 +333,7 @@ fn mrt(args: &[String]) -> ExitCode {
             println!("{} record(s)", records.len());
             ExitCode::SUCCESS
         }
-        "rib" => print_rib(&records),
-        _ => {
-            eprintln!("error: unknown mrt subcommand '{}'", sub);
-            ExitCode::from(2)
-        }
+        _ => print_rib(&records),
     }
 }
 

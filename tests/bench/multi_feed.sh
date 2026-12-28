@@ -173,6 +173,15 @@ TARGET_API="$OUT/target.api"
     echo '    entry 10;'
     echo '    permit true;'
     echo '}'
+    echo 'safety {'
+    # The reference admission posture: BIRD and FRR apply no
+    # AS-path length ceiling and no martian-prefix import
+    # rejection by default, so a target that drops the few
+    # prefixes a public dump carries those shapes in never
+    # settles on the feeds' count.
+    echo '    reject_oversized_as_path false;'
+    echo '    reject_martian_prefix false;'
+    echo '}'
     echo 'bgp {'
     echo "    local_as $TARGET_AS;"
     echo '    router_id "10.0.0.2";'

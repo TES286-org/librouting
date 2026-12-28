@@ -724,12 +724,19 @@ pub fn cmd_mrt_to_bird(args: &[String]) -> ExitCode {
 /// The dump's unique prefixes per family, capped per family the way
 /// `mrt_feed::load` caps a feed: the cap counts each family's kept
 /// prefixes independently, so a capped dual-stack dump still carries
-/// both stacks.
+/// both stacks. A prefix no reference implementation accepts as
+/// unicast NLRI is not counted (`crate::mrt_feed::unicast_nlri` — the
+/// same predicate the feed loader drops those prefixes with, so the
+/// count the harness settles on is the count every fed target ends
+/// with).
 fn feed_prefixes(records: &[MrtRecord], cap: usize) -> (Vec<String>, Vec<String>) {
     let mut v4: std::collections::BTreeSet<String> = Default::default();
     let mut v6: std::collections::BTreeSet<String> = Default::default();
     for record in records {
         if let MrtRecord::Rib(table) = record {
+            if !crate::mrt_feed::unicast_nlri(table.prefix) {
+                continue;
+            }
             let bucket = if table.prefix.is_ipv4() {
                 &mut v4
             } else {

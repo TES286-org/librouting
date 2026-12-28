@@ -16,7 +16,7 @@ cargo build --release -p lr-cli
 ## `lr` — the inspection CLI
 
 The subcommands are `version`, `decode <kind> <hex>`, `routes
-<list|add|del>`, `mrt <parse|rib|diff|diff-frr>`, `parity-replay`,
+<list|add|del>`, `mrt <parse|rib|diff|diff-frr|to-bird>`, `parity-replay`,
 and `bench <replay|diff|fetch>`. Run `lr help` to print the banner.
 
 The command uses these exit codes.
@@ -83,7 +83,7 @@ privilege — `CAP_NET_ADMIN` on Linux, Administrator on Windows — and
 where only the `stub` backend exists the connect fails and the command
 exits 1.
 
-### `lr mrt parse|rib|diff|diff-frr`
+### `lr mrt parse|rib|diff|diff-frr|to-bird`
 
 MRT (RFC 6396) tooling on top of `lr-mrt`.
 
