@@ -224,14 +224,8 @@ fn concurrent_publish_and_drain() {
     // publishers' ring pushes happen-before the orchestrator's
     // store (the join synchronizes), and the store happens-before
     // the subscriber's post-load ring reads (Release/Acquire
-    // synchronizes). With Relaxed on either side the second edge
-    // disappears, and on a weakly ordered machine (the riscv64 CI
-    // runner, RVWMO) the drain's try_pop can read a stale slot
-    // sequence AND a stale tail — the queue looks empty with one
-    // published event still invisible — and the single-pass drain
-    // exits a subscriber one event short. x86_64's TSO hides the
-    // window in practice; the orderings make it correct by
-    // construction, not by hardware.
+    // synchronizes), so the single-pass drain observes every
+    // completed push.
     let shutdown = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let bus_arc = Arc::new(bus);
     let mut sub_threads = Vec::new();
@@ -293,6 +287,101 @@ fn concurrent_publish_and_drain() {
             "subscriber {i} got {n} events, expected {total_expected}"
         );
     }
+    // The capacity exceeds the total, so a legitimate full is
+    // impossible: any drop the walk ever took would be a false
+    // full (the ring's fullness predicate firing on a stale
+    // producer position), and the count assertion above would then
+    // fail with one event short — the exact CI flake signature this
+    // assertion exists to pin down diagnostically.
+    assert_eq!(
+        bus_arc.dropped_total(),
+        0,
+        "no event was dropped (capacity exceeded the total)"
+    );
+}
+
+/// A full-queue refusal never fires while the queue has room: the
+/// regression guard for the ring's fullness predicate. The buggy
+/// form computed `pos - head` on the producer's snapshot of `tail`
+/// and a snapshot the consumer had already passed — the wrapping
+/// subtraction underflowed to a huge value, `try_push` refused the
+/// push, and `EventBus::publish` (which does not retry) dropped the
+/// event. The window needs nothing exotic: several publishers
+/// contending, a subscriber draining, and one producer preempted
+/// between its `tail` snapshot and the fullness check while the
+/// rest push and the consumer drains past that snapshot — an OS
+/// scheduler quantum landing anywhere in those two instructions.
+/// The flake it produced (`subscriber N got 399 events, expected
+/// 400`) surfaced on the riscv64 native runner and reproduced on
+/// x86_64 under repetition.
+///
+/// The shape is `concurrent_publish_and_drain`'s — several
+/// publishers, several subscribers — with the volume raised so each
+/// round walks through many producer snapshots. With the capacity
+/// comfortably above the total, a legitimate full is impossible, so
+/// any nonzero `dropped_total` (or a short count) is a false full.
+#[test]
+fn false_full_never_fires_when_the_consumer_passes_a_stalled_producer() {
+    const PUBLISHERS: usize = 4;
+    const EVENTS_PER_PUBLISHER: usize = 300;
+    const SUBSCRIBERS: usize = 3;
+    const TOTAL: usize = PUBLISHERS * EVENTS_PER_PUBLISHER;
+    const CAPACITY: usize = TOTAL + 64;
+
+    let bus = EventBus::with_capacity(CAPACITY);
+    let rxs: Vec<_> = (0..SUBSCRIBERS).map(|_| bus.subscribe()).collect();
+    let received: Vec<_> = (0..SUBSCRIBERS)
+        .map(|_| Arc::new(AtomicUsize::new(0)))
+        .collect();
+    let shutdown = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let bus_arc = Arc::new(bus);
+
+    let mut sub_threads = Vec::new();
+    for (rx, count) in rxs.into_iter().zip(received.iter().cloned()) {
+        let shutdown = Arc::clone(&shutdown);
+        sub_threads.push(thread::spawn(move || loop {
+            match recv_or_none(&rx, Duration::from_millis(10)) {
+                Some(_ev) => {
+                    count.fetch_add(1, Ordering::Relaxed);
+                }
+                None => {
+                    if shutdown.load(Ordering::Acquire) {
+                        while let Ok(_ev) = rx.try_recv() {
+                            count.fetch_add(1, Ordering::Relaxed);
+                        }
+                        break;
+                    }
+                }
+            }
+        }));
+    }
+
+    let mut pub_threads = Vec::new();
+    for i in 0..PUBLISHERS {
+        let bus = Arc::clone(&bus_arc);
+        pub_threads.push(thread::spawn(move || {
+            for j in 0..EVENTS_PER_PUBLISHER {
+                bus.publish(ev([10, i as u8, j as u8, 1], 32));
+            }
+        }));
+    }
+    for t in pub_threads {
+        t.join().unwrap();
+    }
+    shutdown.store(true, Ordering::Release);
+    for t in sub_threads {
+        t.join().unwrap();
+    }
+
+    for (i, count) in received.iter().enumerate() {
+        let n = count.load(Ordering::Relaxed);
+        assert_eq!(n, TOTAL, "subscriber {i} got {n} events, expected {TOTAL}");
+    }
+    assert_eq!(
+        bus_arc.dropped_total(),
+        0,
+        "capacity exceeded the total, so any drop is a false full"
+    );
 }
 
 /// SPSC stress with in-order verification — a regression guard for
@@ -322,9 +411,11 @@ fn concurrent_publish_and_drain() {
 /// slow CI runners where the subscriber might briefly fall behind:
 /// the queue absorbs the burst without overflowing, and the
 /// subscriber catches up. The false-full bug does not depend on the
-/// queue being near-full — it depends on a stale `head` read, which
-/// can happen at any queue depth — so the test still exercises the
-/// ordering contract the fix establishes.
+/// queue being near-full — it depends on the producer's `pos`
+/// snapshot of `tail` going stale while the consumer passes it
+/// (see `try_push`'s fullness note), which can happen at any queue
+/// depth — so the test still exercises the predicate the fix
+/// establishes regardless.
 #[test]
 fn spsc_stress_no_drops_and_in_order_delivery() {
     const EVENTS: usize = 4_000;

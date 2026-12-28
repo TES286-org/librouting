@@ -137,29 +137,30 @@ impl<T> MpmcRing<T> {
     /// `Err(v)` (the value back) when the queue is full — the
     /// non-blocking contract the bus's publish hot path requires.
     ///
-    /// The fullness check (`pos - head >= capacity`) runs before the
+    /// The fullness test (`head + capacity <= pos`) runs before the
     /// slot-sequence match so a queue with `capacity == 1` (the
     /// clamped minimum) correctly refuses a second push: after one
     /// push at `pos = 0` the slot's sequence becomes `1`, which
     /// equals the next producer's `pos = 1` — the sequence match
-    /// alone would let the producer overwrite an occupied slot.
+    /// alone would let the producer overwrite an occupied slot. The
+    /// same form keeps a stale `pos` harmless: `pos` is a snapshot
+    /// of `tail`, and the consumer can pass it while this producer
+    /// sits between the snapshot and the check (other producers
+    /// claimed the position, published, and the consumer drained
+    /// past it). `pos - head` computed on that stale snapshot
+    /// underflows the wrapping subtraction to a huge value and
+    /// refuses the push — a false full that drops the event even
+    /// though the queue has room. `head + capacity <= pos` cannot
+    /// take that path: a head that trails the producer's position
+    /// by a whole capacity means the queue genuinely holds
+    /// `capacity` unpopped values, and a stale-low `pos` fails the
+    /// test and falls through to the slot-sequence check, which
+    /// rejects it (`seq != pos`) and reloads a fresh `tail`.
     pub(crate) fn try_push(&self, v: T) -> Result<(), T> {
         let mut pos = self.tail.load(Ordering::Relaxed);
         loop {
-            // Fullness check first: a producer must not advance `tail`
-            // past `head + capacity`. Reading `head` with `Acquire`
-            // pairs with the consumer's `head` CAS (the Release half
-            // of its `AcqRel` success ordering) so a pop that frees a
-            // slot is visible before we declare full. An
-            // `Acquire`-only success on the consumer's CAS would leave
-            // the write half `Relaxed`, and on weakly ordered memory
-            // (RISC-V RVWMO, ARM64) this load could observe a stale
-            // `head` and falsely declare full — `try_push` returns
-            // `Err(v)` and the publisher drops the event even though a
-            // slot was free. x86_64's TSO hides the window in
-            // practice.
             let head = self.head.load(Ordering::Acquire);
-            if pos.wrapping_sub(head) >= self.capacity {
+            if head.wrapping_add(self.capacity) <= pos {
                 return Err(v);
             }
             let slot = &self.buffer[pos & self.mask];
@@ -362,6 +363,57 @@ mod tests {
         assert_eq!(MpmcRing::<u32>::new(1).capacity(), 1);
         assert_eq!(MpmcRing::<u32>::new(5).capacity(), 8);
         assert_eq!(MpmcRing::<u32>::new(1023).capacity(), 1024);
+    }
+
+    /// The capacity-1 ring (the clamped minimum) refuses a second
+    /// push while the first is unpopped and accepts again after the
+    /// pop. At this size the slot-sequence match alone cannot
+    /// distinguish "pushed, unpopped" from "popped, re-armed" (both
+    /// leave the slot's sequence at `pos`), so the refusal has to
+    /// come from the fullness test — and the test has to keep
+    /// refusing on the real boundary only, never before it.
+    #[test]
+    fn capacity_one_refuses_a_second_push_until_the_pop() {
+        let ring = MpmcRing::<u32>::new(1);
+        assert!(ring.try_push(7).is_ok(), "the first push fits");
+        assert!(
+            ring.try_push(8).is_err(),
+            "the single slot still holds 7 — a second push is a real full"
+        );
+        assert_eq!(ring.try_pop(), Some(7));
+        assert!(ring.try_push(8).is_ok(), "the pop freed the single slot");
+        assert_eq!(ring.try_pop(), Some(8));
+        assert_eq!(ring.try_pop(), None, "empty after the drain");
+    }
+
+    /// Fullness is exact at the boundary: full at exactly
+    /// `capacity` unpopped values, free again after one pop. The
+    /// `head + capacity <= pos` form must express precisely that
+    /// margin — never firing earlier (a false full would drop the
+    /// event) and never later (an under-full ring would let a push
+    /// overwrite an occupied slot).
+    #[test]
+    fn fullness_is_exact_at_the_capacity_boundary() {
+        let ring = MpmcRing::<u32>::new(8);
+        for i in 0..7u32 {
+            assert!(ring.try_push(i).is_ok(), "seven of eight slots used");
+        }
+        // Seven unpopped values: one slot of margin — not full.
+        assert!(ring.try_push(70).is_ok(), "the eighth slot is still free");
+        // Eight unpopped values: exactly at capacity — full.
+        assert!(
+            ring.try_push(90).is_err(),
+            "eight of eight slots hold values — a real full"
+        );
+        assert_eq!(ring.try_pop(), Some(0));
+        // One pop frees exactly one slot of margin.
+        assert!(ring.try_push(90).is_ok(), "the pop freed one slot");
+        // FIFO order through the drain: the seven values pushed
+        // before the full refusal, then the one pushed after the pop.
+        for expected in [1u32, 2, 3, 4, 5, 6, 70, 90] {
+            assert_eq!(ring.try_pop(), Some(expected));
+        }
+        assert_eq!(ring.try_pop(), None, "empty after the drain");
     }
 
     /// Wrap-around: pushing and popping past `capacity` cycles the

@@ -17,6 +17,22 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — the event-bus ring never refuses a push the queue has room for
+
+The per-subscriber MPMC ring's fullness test computed
+`pos - head` on the producer's snapshot of `tail`. A producer that
+other publishers and the consumer raced past while it sat between
+its snapshot and the test held a `pos` the consumer had already
+passed; the wrapping subtraction underflowed to a huge value, the
+test refused the push, and `EventBus::publish` (which does not
+retry) dropped the event — a route update the kernel mirror then
+never applied. The fullness test now reads `head + capacity <= pos`,
+which a stale-low `pos` fails and a genuinely full queue alone
+satisfies, so the refusal fires only on the real boundary. The
+intermittent CI failure of `concurrent_publish_and_drain` (one
+subscriber one event short, once every few thousand runs) was this
+drop, not a drain-side memory-ordering gap.
+
 ### Fixed — an LDP targeted Hello lr initiates carries the request bit
 
 RFC 5036 §3.5.2: "An LSR initiating Extended Discovery sets R to 1" —
