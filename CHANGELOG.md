@@ -17,6 +17,76 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — a fed MRT dump's routes leave the session-handle
+namespace and carry no origination markers
+
+The `--mrt-feed` loader stamped each route with the dump's raw
+peer-index number as its `RouteOrigin::peer`. The egress gates apply
+the RFC 4271 §9.1.3 split horizon by comparing that field against
+session handles, and handles count from 1 — so every prefix whose
+best path came from dump peer #1 was silently withheld from the first
+BGP session the daemon established. `lr-core` now reserves the range
+at and above `SYNTHETIC_ORIGIN_BASE` (2^62) for origins that are not
+session handles, the feed stamps its routes there, and the handle
+allocator debug-asserts the two ranges never meet.
+
+The loader also treats the feed as what it is — a table the router
+originates, not routes it re-advertises. The RFC 1997 re-advertisement
+markers (`NO_EXPORT`, `NO_ADVERTISE`, `NO_EXPORT_SUBCONFED`) are
+stripped at decode, because the egress gates honor them and a marker
+kept from the dump withheld exactly the prefixes an operator asked
+the feed to place on the wire; an emptied COMMUNITIES attribute is
+removed whole (RFC 1997 §2 lengths it as one or more four-octet
+values). Prefixes no reference implementation accepts as unicast
+NLRI — the IPv4 Class-D form (RFC 4271 §6.3) and the IPv6 multicast
+and link-local forms FRR's `bgp_nlri_parse_ip` drops — never enter
+the feed, and `lr mrt to-bird` counts with the same predicate, so
+the number the benchmark settles every target on is the number every
+target can hold.
+
+### Fixed — the real-data comparison runs every target at one
+admission posture
+
+The nightly sampler settles only on the feed's exact prefix count,
+which exposed every silent disagreement between the targets'
+admission gates. BIRD and FRR apply no AS-path length ceiling and no
+martian-prefix import rejection by default, so the lr targets in
+`real_data.sh`, `reverse_feed.sh` and `multi_feed.sh` run a `safety`
+block with exactly those two gates off — a public dump carries a
+handful of 250-AS path-prepping experiments, and a target that
+silently drops them never reaches the count. The daemon's defaults
+are unchanged. The reference targets get the matching knobs for the
+same reason: BIRD refuses AS_SET paths by default (`allow as sets
+on`) and FRR rejects them per RFC 9226 (`no bgp reject-as-sets`); a
+public table carries a few aggregated best paths, and without the
+knobs the two references disagree with each other on the same feed.
+
+### Fixed — the soft-reload measurement snapshots a stable counter
+
+The FRR leg of the real-data benchmark timed out on a healthy
+target. The sampler settles on the summary's `pfxRcd`, a different
+counter from the accepted-prefix counter the reload measurement
+polls, and that second counter can still be climbing when the
+sampler has settled (bgpd throttles input while its route-install
+queue drains into zebra). A before-snapshot taken mid-climb can never
+equal the post-refresh count. The measurement now waits for its own
+counter to hold still for the settle window before requesting the
+refresh.
+
+### Fixed — the VM initramfs carries the labs' port picker
+
+The interop labs pick their listener ports through `_pick_port.sh`
+(`lr_pick_port` in `_lib.sh`); the QEMU initramfs packed neither the
+picker nor a copy of it, so four kernel-gated labs answered
+`No such file or directory` and the nightly VM leg went red on rc=127
+markers. The build script packs the picker beside `_lib.sh`, and a
+new wiring test reads the copy list out of `build_initramfs.sh` and
+walks every packed lab for the helpers it references, so the next
+helper a lab grows cannot be forgotten only to be discovered inside
+the guest. `lr mrt --help` and the other no-operand spellings also
+answer with the usage line now instead of indexing past the argument
+list and panicking.
+
 ### Changed — the intern table keys on the bag content, not on a
 stored encoding copy
 
