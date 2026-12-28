@@ -155,11 +155,23 @@ TARGET_API="$OUT/target.api"
 echo "== starting the lr target =="
 # --mp-family ipv6-unicast puts both stacks in the session's OPEN
 # (IPv4 rides the RFC 4271 default), so the target receives the
-# dual-stack table the source exports.
+# dual-stack table the source exports. The safety block runs the
+# target at the reference admission posture — BIRD applies no
+# AS-path length ceiling and no martian-prefix import rejection by
+# default, and a target that silently drops the few prefixes a
+# public dump carries those shapes in never settles on the source's
+# count.
+cat >"$OUT/target-safety.lr" <<'EOF'
+safety {
+    reject_oversized_as_path false;
+    reject_martian_prefix false;
+}
+EOF
 "$DAEMON" --local-as "$TARGET_AS" --peer-as "$SOURCE_AS" --router-id 10.0.0.8 \
     --ebgp-policy accept-all \
     --listen "127.0.0.1:$TARGET_PORT" --peer "127.0.0.1:$BIRD_PORT" \
     --local-address 127.0.0.1 --mp-family ipv6-unicast \
+    --config "$OUT/target-safety.lr" --config-dialect lr \
     --api-socket "$TARGET_API" >"$OUT/target.log" 2>&1 &
 target_pid=$!
 target_ready_by=$((SECONDS + 60))

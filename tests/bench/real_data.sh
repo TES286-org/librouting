@@ -182,8 +182,23 @@ if [ -z "${LR_BENCH_NO_FRR:-}" ] && command -v "$FRR_BGPD" >/dev/null; then
 fi
 
 LR_API="$OUT/lr_target.api"
+# The lr target runs at the reference admission posture. BIRD and
+# FRR apply no AS-path length ceiling and no martian-prefix import
+# rejection by default, so the lr target must not either — a
+# collector dump carries the occasional 250-AS path-prepending
+# experiment, and a target that silently drops those prefixes never
+# settles on the feed's count while the reference targets do. The
+# harness comparison is route-for-route; the gates stay on for any
+# real deployment (the daemon's defaults are unchanged).
+cat >"$OUT/lr_target.lr" <<'EOF'
+safety {
+    reject_oversized_as_path false;
+    reject_martian_prefix false;
+}
+EOF
 "$DAEMON" --local-as "$TARGET_AS" --peer-as "$SOURCE_AS" --router-id 10.0.0.2 \
     --ebgp-policy accept-all --peer "127.0.0.1:$SOURCE_PORT" --local-address 192.0.2.2 \
+    --config "$OUT/lr_target.lr" --config-dialect lr \
     --api-socket "$LR_API" >"$OUT/lr_target.log" 2>&1 &
 target_pid=$!
 sample_target lr "$LR_API"
@@ -210,6 +225,13 @@ protocol bgp lrfeed {
     neighbor 127.0.0.1 port $SOURCE_PORT as $SOURCE_AS;
     local port $BIRD_PORT;
     multihop 1;
+    # A public table carries aggregated paths (AS_SET segments —
+    # RFC 4271 §5.1.2 aggregates still announce them). BIRD refuses
+    # them by default ("Malformed AS_PATH attribute - AS_SET
+    # segment"), while FRR and lr accept them; the comparison needs
+    # every target holding the same table, so the BIRD target opts
+    # in with the protocol's own knob.
+    allow as sets on;
     ipv4 { import all; export none; };
 }
 EOF
@@ -239,6 +261,7 @@ route-map export-none deny 10
 router bgp $TARGET_AS
  bgp router-id 10.0.0.4
  no bgp ebgp-requires-policy
+ no bgp reject-as-sets
  neighbor 127.0.0.1 remote-as $SOURCE_AS
  neighbor 127.0.0.1 port $SOURCE_PORT
  neighbor 127.0.0.1 ebgp-multihop 2

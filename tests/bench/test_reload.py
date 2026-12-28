@@ -4,6 +4,7 @@ import unittest
 
 from measure_reload import (
     LrSession, Target, bird_target, memory_kb, parse_lr_session, replay_delivered,
+    stable_target,
 )
 
 
@@ -87,6 +88,56 @@ class ReloadTests(unittest.TestCase):
             status.write_text("VmRSS:\t 408 kB\n", encoding="ascii")
             with self.assertRaisesRegex(ValueError, "must contain valid"):
                 memory_kb(proc)
+
+    def test_stable_target_waits_out_a_climbing_counter(self):
+        # The FRR shape: the accepted-prefix counter climbs after the
+        # sampler has settled on the summary counter. The snapshot
+        # must come from after the climb, or the post-refresh count
+        # can never equal it.
+        observations = iter([
+            Target(1097838, 161502),
+            Target(1097838, 161502),
+            Target(1110764, 1447652),
+            Target(1110764, 1447652),
+            Target(1110764, 1447652),
+            Target(1110764, 1447652),
+            Target(1110764, 1447652),
+            Target(1110764, 1447652),
+        ])
+        clock = iter(range(0, 32))  # one tick per poll/sleep step
+        self.assertEqual(
+            stable_target(
+                lambda: next(observations),
+                deadline=30,
+                sleep=lambda _: next(clock),
+                now=lambda: next(clock),
+                settle=5,
+            ),
+            Target(1110764, 1447652),
+        )
+
+    def test_stable_target_rejects_a_counter_that_never_stops_moving(self):
+        observations = (Target(n, n) for n in range(1000))
+        clock = iter(range(0, 2000))
+        with self.assertRaisesRegex(ValueError, "did not stabilize"):
+            stable_target(
+                lambda: next(observations),
+                deadline=30,
+                sleep=lambda _: next(clock),
+                now=lambda: next(clock),
+                settle=5,
+            )
+
+    def test_stable_target_rejects_a_zero_route_target(self):
+        clock = iter(range(0, 2000))
+        with self.assertRaisesRegex(ValueError, "did not stabilize"):
+            stable_target(
+                lambda: Target(0, 0),
+                deadline=30,
+                sleep=lambda _: next(clock),
+                now=lambda: next(clock),
+                settle=5,
+            )
 
 
 if __name__ == "__main__":

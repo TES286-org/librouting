@@ -162,6 +162,40 @@ def replay_delivered(
     )
 
 
+def stable_target(
+    status: "callable[[], Target]",
+    deadline: float,
+    sleep: "callable[[float], None]",
+    now: "callable[[], float]",
+    settle: float = SETTLE_SECONDS,
+) -> Target:
+    """The first target status that held unchanged for `settle` seconds.
+
+    `status()` yields one observation per call; `now()` is the clock and
+    `sleep(seconds)` waits between polls (the measurement loop below
+    injects `time.monotonic` and `time.sleep`; the tests inject fakes).
+    Raises ValueError past `deadline`, or when a `status()` call raises
+    past its own per-call timeout.
+    """
+    stable_since = None
+    previous = None
+    while (poll := now()) < deadline:
+        current = status()
+        observed = now()
+        if current.routes > 0 and current == previous:
+            if stable_since is not None and observed - stable_since >= settle:
+                return current
+        else:
+            stable_since = observed  # the value moved (or the first look)
+        previous = current
+        delay = max(0, min(poll + 1, deadline) - now())
+        if delay > 0:
+            sleep(delay)
+    raise ValueError(
+        f"target counters did not stabilize before the refresh; last seen {previous}"
+    )
+
+
 def measure(kind: str, pid: int, endpoint: str, source_api: str, deadline: float) -> dict:
     proc = Path(f"/proc/{pid}")
     end = time.monotonic() + deadline
@@ -174,9 +208,20 @@ def measure(kind: str, pid: int, endpoint: str, source_api: str, deadline: float
 
     source_handle = lr_handle(source_api, timeout())
     handle = lr_handle(endpoint, timeout()) if kind == "lr" else ""
-    before = target_status(kind, endpoint, handle, timeout())
-    if not before.routes:
-        raise ValueError("target has no accepted IPv4 routes before refresh")
+    # The before-snapshot waits for the target's own counters to stop
+    # moving: the sampler's settle criterion for FRR is the summary's
+    # pfxRcd, a different counter from the accepted-prefix counter
+    # this measurement polls, and that second counter can still be
+    # climbing when the sampler has settled (bgpd throttles input
+    # while its route-install queue drains into zebra). A snapshot
+    # taken mid-climb can never equal the post-refresh count, so the
+    # measurement would time out on a healthy target.
+    before = stable_target(
+        lambda: target_status(kind, endpoint, handle, timeout()),
+        end,
+        time.sleep,
+        time.monotonic,
+    )
     source_before = lr_session(source_api, source_handle, timeout())
     rss_before, _ = memory_kb(proc)
     # Linux procfs resets the process's RSS high-water mark to its current RSS.
