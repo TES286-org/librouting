@@ -4684,7 +4684,7 @@ fn value_flag_list_matches_the_guarded_arms() {
 /// A bare value flag as the last argument fails the parse: the value
 /// is missing, and the fallthrough (one shared code path for every
 /// flag in [`VALUE_FLAGS`]) answers "needs a value". The exact
-/// messages are pinned end-to-end in `tests/daemon_cli_typo.rs`,
+/// messages are pinned end-to-end in `tests/daemon_flag_validation.rs`,
 /// which runs the real binary and reads its stderr; here the contract
 /// is that no bare spelling of a listed flag parses cleanly.
 #[test]
