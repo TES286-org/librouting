@@ -933,7 +933,7 @@ impl BfdSession {
                 // mismatch timing never narrows the candidate prefix.
                 if section.auth_type != AuthType::SimplePassword
                     || section.key_id != key.key_id
-                    || !crate::auth::constant_time_eq(&section.data, &key.data)
+                    || !lr_core::util::ct::constant_time_eq(&section.data, &key.data)
                 {
                     mismatch(&mut self.pending_events);
                     false

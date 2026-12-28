@@ -434,9 +434,9 @@ fn in_circular_range(seq: u32, lo: u32, hi: u32) -> bool {
 }
 
 /// Constant-time equality for MAC digests: the shared helper in
-/// [`crate::auth`] (one implementation, both authentication classes).
+/// `lr_core::util::ct` (one implementation, every protocol crate).
 #[cfg(feature = "keyed-auth")]
-use crate::auth::constant_time_eq;
+use lr_core::util::ct::constant_time_eq;
 
 #[cfg(all(test, feature = "keyed-auth"))]
 mod tests {
@@ -693,22 +693,5 @@ mod tests {
         let decoded = codec.decode(&mut r).unwrap().unwrap();
         let section = decoded.auth.as_ref().unwrap().clone();
         assert!(ka_v.verify_inbound(&wire, &section, 3));
-    }
-}
-
-#[cfg(all(test, feature = "keyed-auth"))]
-mod constant_time_tests {
-    use crate::auth::constant_time_eq;
-
-    #[test]
-    fn constant_time_eq_matches_slice_equality() {
-        // The helper must agree with `==` on every input shape: equal,
-        // differing first byte, differing last byte, differing
-        // lengths, empty.
-        assert!(constant_time_eq(b"abcdef", b"abcdef"));
-        assert!(!constant_time_eq(b"xbcdef", b"abcdef"));
-        assert!(!constant_time_eq(b"abcdex", b"abcdef"));
-        assert!(!constant_time_eq(b"abc", b"abcdef"));
-        assert!(constant_time_eq(b"", b""));
     }
 }

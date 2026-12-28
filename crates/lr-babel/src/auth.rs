@@ -32,6 +32,7 @@ use blake2::digest::typenum::U16;
 use blake2::Blake2sMac;
 use hmac::{Hmac, KeyInit, Mac};
 use lr_core::addr::IpAddr;
+use lr_core::util::ct::constant_time_eq;
 use sha2::Sha256;
 
 use crate::{BODY_OFFSET, MAGIC, VERSION};
@@ -354,19 +355,6 @@ impl BabelReplayProtection {
             }
         }
     }
-}
-
-/// Constant-time equality for MAC digests: the comparison time must not
-/// depend on the number of matching leading bytes.
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (x, y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
 }
 
 fn validate_packet(packet: &[u8]) -> Result<usize, BabelAuthError> {
