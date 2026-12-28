@@ -19308,7 +19308,8 @@ uint8_t lr_bgp_peer_topology_otc_role(lr_bgp_peer_topology_t t);
 
 uint8_t lr_bgp_peer_topology_can_advertise(lr_bgp_peer_topology_t to,
                                            lr_bgp_peer_topology_t from,
-                                           lr_bgp_otc_t route_otc);
+                                           lr_bgp_otc_t route_otc,
+                                           uint8_t local_is_reflector);
 
 uint32_t lr_bgp_cluster_id_from_u32(uint32_t v);
 

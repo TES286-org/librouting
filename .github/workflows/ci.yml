@@ -374,7 +374,10 @@ jobs:
         # addition not in the v1.8.0 baseline, the
         # `LocRib::diff_since` return-type move to `Option` (the
         # silent partial diff the old shape returned on a lost
-        # history window), etc. The job's
+        # history window), `PeerTopology::can_advertise` gaining
+        # its `local_is_reflector` parameter (the answer agreed
+        # with the peer labels alone and said a non-reflector may
+        # reflect to a client-labelled peer), etc. The job's
         # conclusion stays `success` so a PR that lands more 2.0
         # prep is not blocked by the debt it is intentionally
         # accumulating; the per-crate `Added/Changed/Removed` report

@@ -12811,8 +12811,8 @@ inline std::uint8_t otc_role(BgpPeerTopologyHandle const& h) {
     return lr_bgp_peer_topology_otc_role(h.get());
 }
 
-inline std::uint8_t can_advertise(BgpPeerTopologyHandle const& h, lr_bgp_peer_topology_t from, lr_bgp_otc_t route_otc) {
-    return lr_bgp_peer_topology_can_advertise(h.get(), from, route_otc);
+inline std::uint8_t can_advertise(BgpPeerTopologyHandle const& h, lr_bgp_peer_topology_t from, lr_bgp_otc_t route_otc, std::uint8_t local_is_reflector = 0) {
+    return lr_bgp_peer_topology_can_advertise(h.get(), from, route_otc, local_is_reflector);
 }
 
 inline std::uint32_t cluster_id(BgpRrConfigHandle const& h) {

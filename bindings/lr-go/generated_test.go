@@ -276,19 +276,41 @@ func TestGeneratedBgpPeerTopologyCanAdvertiseUsesBothPeers(t *testing.T) {
 	}
 	defer otc.Free()
 
-	got, err := to.CanAdvertise(fromEbgp, otc)
+	got, err := to.CanAdvertise(fromEbgp, otc, 0)
 	if err != nil {
 		t.Fatalf("CanAdvertise(eBGP source): %v", err)
 	}
 	if got != 1 {
 		t.Fatalf("an iBGP target accepts an eBGP-learned route; got %d, want 1", got)
 	}
-	got, err = to.CanAdvertise(fromIbgp, otc)
+	got, err = to.CanAdvertise(fromIbgp, otc, 0)
 	if err != nil {
 		t.Fatalf("CanAdvertise(iBGP source): %v", err)
 	}
 	if got != 0 {
 		t.Fatalf("without an RR client on either side, an iBGP-learned route is not re-advertised (RFC 4456 §3); got %d, want 0", got)
+	}
+	// RFC 4456 §6: only a reflector reflects — the client label on
+	// the target opens the gate when the local speaker reflects
+	// (localIsReflector 1) and must stay shut otherwise.
+	toClient, err := NewBgpPeerTopology(PeerRoleIbgp, 1, 0, OtcRoleUnset)
+	if err != nil {
+		t.Fatalf("NewBgpPeerTopology(iBGP client target): %v", err)
+	}
+	defer toClient.Free()
+	got, err = toClient.CanAdvertise(fromIbgp, otc, 1)
+	if err != nil {
+		t.Fatalf("CanAdvertise(client target, reflector): %v", err)
+	}
+	if got != 1 {
+		t.Fatalf("a reflector re-advertises an iBGP-learned route to its client; got %d, want 1", got)
+	}
+	got, err = toClient.CanAdvertise(fromIbgp, otc, 0)
+	if err != nil {
+		t.Fatalf("CanAdvertise(client target, non-reflector): %v", err)
+	}
+	if got != 0 {
+		t.Fatalf("a non-reflector never reflects, however the target is labelled (RFC 4456 §6); got %d, want 0", got)
 	}
 }
 

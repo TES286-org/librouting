@@ -17,6 +17,31 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Changed — `can_advertise` answers for the speaker, not the labels
+
+`PeerTopology::can_advertise` gated iBGP re-advertisement on the
+peer labels alone: a route learned from an iBGP peer passed the
+check when either the target or the source was labelled
+`rr_client`, with no condition on the local speaker. RFC 4456 §6
+makes reflection a per-speaker behaviour — only a route reflector
+reflects — and the daemon's egress gate applies exactly that
+(`route_reflector.enabled && (client target || client origin)`), so
+the library answer and the egress disagreed on every non-reflector
+speaker with a client-labelled peer, and the FFI surface exported
+the disagreeing answer. `can_advertise` takes the speaker's own
+reflector status as a new `local_is_reflector` parameter and
+applies the §6 condition; the tests that pinned the old answer are
+inverted, and the §6 rule-2 arm (a client's route to a non-client
+on a reflector) is covered beside rule 1.
+
+BREAKING CHANGE (Rust + C ABI, 2.0-window debt): the
+`local_is_reflector` parameter is added at the tail of
+`PeerTopology::can_advertise` and
+`lr_bgp_peer_topology_can_advertise`; the C++ inline wrapper keeps
+source compatibility through a defaulted trailing argument and the
+Go / Python wrappers gain the parameter. The semver gate's
+2.0-window debt comment records the move.
+
 ### Changed — the peer-health aggregates come from a per-tier census,
 not a table walk
 

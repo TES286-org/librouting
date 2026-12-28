@@ -373,6 +373,7 @@ pub unsafe extern "C" fn lr_bgp_peer_topology_can_advertise(
     to: lr_bgp_peer_topology_t,
     from: lr_bgp_peer_topology_t,
     route_otc: lr_bgp_otc_t,
+    local_is_reflector: u8,
 ) -> u8 {
     guarded(
         || unsafe {
@@ -382,7 +383,7 @@ pub unsafe extern "C" fn lr_bgp_peer_topology_can_advertise(
             let from_t_owned: Option<PeerTopology> = borrow_topology(from).cloned();
             let route_otc_v: Option<Otc> = borrow_otc(route_otc).copied();
             let from_t = from_t_owned.unwrap_or_default();
-            to_t.can_advertise(&from_t, route_otc_v) as u8
+            to_t.can_advertise(&from_t, route_otc_v, local_is_reflector != 0) as u8
         },
         0,
     )
