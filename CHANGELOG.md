@@ -30,7 +30,8 @@ Initiated targets — the configured `targeted_peers` — now carry
 R=1, the same subset FRR flags; a Hello answered toward a received
 request keeps R=0.
 
-### Fixed — a Babel Router-Id or Next Hop TLV advances the parser state before its tail is judged
+### Fixed — a Babel Router-Id or Next Hop TLV advances the parser
+state before its tail is judged
 
 RFC 8966 §4.4.2 tells the unknown-mandatory-sub-TLV rule to ignore
 "the whole enclosing TLV … except for updating the parser state by a
