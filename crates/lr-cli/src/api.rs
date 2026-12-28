@@ -36,7 +36,7 @@
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, RwLock};
 
-use lr_router::DefaultRouter;
+use lr_router::{DefaultRouter, RouterInstance};
 
 /// The top MPLS label of a route's private label stack (the
 /// `LrMplsLabelStack` attribute BGP-LU and OSPF SR reception use),
@@ -93,6 +93,215 @@ pub(crate) fn write_routes(
             },
             crate::show::route_attr_tail(&route)
         );
+    }
+}
+
+/// The `sessions` / `sessions directions` reply body — the one
+/// renderer both transports serve, so the Unix socket and the
+/// Windows named pipe print byte-identical rows (the documented
+/// platform promise). `directions` splits each bidirectional peer's
+/// two sessions into one row per direction; `false` merges them into
+/// the live one's row.
+pub(crate) fn sessions_body(
+    router: &Arc<RwLock<DefaultRouter>>,
+    session_idents: &crate::show::SessionIdents,
+    directions: bool,
+) -> String {
+    // The neighbour view: a bidirectional peer's two directions
+    // merge into the live one's row (the collision loser's permanent
+    // Idle/Active line was operational noise — one peer, two rows,
+    // one always red). `sessions directions` splits every pair apart
+    // again for the deep-dive case.
+    let (summaries, idents) = {
+        let idents = session_idents.lock().unwrap();
+        let router = router.read().unwrap();
+        (router.session_summaries(), idents.clone())
+    };
+    let rows = crate::show::session_rows(&summaries, &idents, directions);
+    let mut body = String::with_capacity(rows.len() * 160);
+    for row in &rows {
+        crate::show::write_session_summary_line(&mut body, row, false);
+        // Only the `exchange-plane` feature's annotation reads the
+        // summary here.
+        #[cfg(feature = "exchange-plane")]
+        let s = &row.summary;
+        // Exchange plane (feature `exchange-plane`): per-session
+        // record stats — how many prefixes carry a verified record
+        // set from this peer and how many partial-transit sets
+        // arrived (design §7). Printed only when non-zero so the
+        // default output stays unchanged.
+        #[cfg(feature = "exchange-plane")]
+        {
+            use std::fmt::Write as _;
+            let r = router.read().unwrap();
+            let h = s.handle;
+            let records = r.exchange_plane_records(h).len();
+            let partial = r.exchange_plane_partial_transit(h);
+            if records > 0 || partial > 0 {
+                let _ = writeln!(
+                    body,
+                    "  exchange-plane: records={} partial-transit={}",
+                    records, partial
+                );
+            }
+        }
+    }
+    body
+}
+
+/// The `session <target> <op>` write-side reply body — the one
+/// implementation both transports serve. `<target>` is the configured
+/// peer name or the numeric session handle (the resolved handle the
+/// reply names), so an operator can say either on either platform.
+pub(crate) fn handle_session_op(
+    rest: &str,
+    router: &Arc<RwLock<DefaultRouter>>,
+    session_idents: &crate::show::SessionIdents,
+) -> String {
+    // Parse `<name | handle> <op> [args...]`. The target is the
+    // configured peer name (resolved to the pair's live direction,
+    // BIRD `clear protocols <name>` style) or the numeric handle.
+    // The op is the next token; the rest is op-specific.
+    let mut tokens = rest.split_whitespace();
+    let Some(target) = tokens.next() else {
+        return "error: session requires <name | handle> <op>\n".to_string();
+    };
+    let handle = {
+        let (summaries, idents) = {
+            let idents = session_idents.lock().unwrap();
+            let router = router.read().unwrap();
+            (router.session_summaries(), idents.clone())
+        };
+        match crate::show::resolve_session_target(&summaries, &idents, target) {
+            Ok(h) => h,
+            Err(msg) => return format!("error: {msg}\n"),
+        }
+    };
+    let Some(op) = tokens.next() else {
+        return format!(
+            "error: session {handle} requires an op (try 'soft-in' or 'refresh-in [family]')\n"
+        );
+    };
+    match op {
+        "soft-in" => {
+            // FRR `clear ip bgp * soft in`: re-evaluate the
+            // import policy against the pre-policy Adj-RIB-In.
+            // The router core returns Ok(count) on success,
+            // Err(msg) when the session is not BGP or the
+            // pre-policy RIB was not retained.
+            let result = {
+                let mut w = router.write().unwrap();
+                w.soft_reconfig_inbound(lr_router::SessionHandle(handle))
+            };
+            match result {
+                Ok(count) => format!(
+                    "session {handle} soft-in ok re-evaluated={count}\n"
+                ),
+                Err(msg) => format!("error: session {handle} soft-in failed: {msg}\n"),
+            }
+        }
+        "refresh-in" => {
+            // RFC 2918 route-refresh request. Parse the optional
+            // family argument (default ipv4-unicast).
+            let family_str = tokens.next().unwrap_or("ipv4-unicast");
+            let Some(family) = parse_nlri_family(family_str) else {
+                return format!(
+                    "error: session {handle} refresh-in: unknown family '{family_str}'\n"
+                );
+            };
+            let requested = {
+                let mut w = router.write().unwrap();
+                w.request_route_refresh(lr_router::SessionHandle(handle), family)
+            };
+            if requested {
+                format!(
+                    "session {handle} refresh-in ok family={}\n",
+                    family_str
+                )
+            } else {
+                format!(
+                    "error: session {handle} refresh-in failed: not established, RFC 2918 not negotiated, or session not BGP\n"
+                )
+            }
+        }
+        other => format!(
+            "error: session {handle}: unknown op '{other}' (try 'soft-in' or 'refresh-in [family]')\n"
+        ),
+    }
+}
+
+#[cfg(test)]
+mod session_cmd_tests {
+    use super::*;
+    use crate::show::{SessionDirection, SessionIdent};
+
+    /// A router with one BGP session plus a registry entry that names
+    /// it — the shape the daemon's session views resolve through.
+    fn named_session(name: &str) -> (Arc<RwLock<DefaultRouter>>, crate::show::SessionIdents) {
+        let router = Arc::new(RwLock::new(DefaultRouter::new()));
+        router
+            .write()
+            .unwrap()
+            .add_session(lr_router::SessionConfig::bgp(
+                lr_core::addr::Asn(64512),
+                lr_core::addr::Asn(64513),
+                lr_core::addr::RouterId::from_v4([10, 0, 0, 1]),
+            ))
+            .unwrap();
+        let idents: crate::show::SessionIdents = Default::default();
+        idents.lock().unwrap().insert(
+            1,
+            SessionIdent {
+                name: name.into(),
+                direction: SessionDirection::Outbound,
+                pair: 1,
+            },
+        );
+        (router, idents)
+    }
+
+    /// The renderer both transports serve prints the documented row
+    /// shape — named, directioned — and `directions` splits the pair
+    /// while the merged view reports the live row.
+    #[test]
+    fn sessions_body_renders_the_shared_row_shape() {
+        let (router, idents) = named_session("transit-a");
+        let merged = sessions_body(&router, &idents, false);
+        assert!(
+            merged.contains("name=transit-a") && merged.contains("direction=out"),
+            "merged row: {merged}"
+        );
+        let split = sessions_body(&router, &idents, true);
+        assert!(
+            split.contains("name=transit-a") && split.contains("direction=out"),
+            "split row: {split}"
+        );
+    }
+
+    /// The write-side body resolves the configured peer name — the
+    /// Unix surface's own behaviour, now the one implementation both
+    /// transports call — and refuses an unknown target by name.
+    #[test]
+    fn handle_session_op_resolves_the_peer_name() {
+        let (router, idents) = named_session("transit-a");
+        // A named target resolves to the live handle: the reply names
+        // the handle the op acted on (a session that never started
+        // re-evaluates nothing — the no-op shape, but with the
+        // resolved handle inside).
+        let reply = handle_session_op("transit-a soft-in", &router, &idents);
+        assert!(
+            reply.contains("session 1 soft-in ok re-evaluated=0"),
+            "named target resolves to handle 1: {reply}"
+        );
+        // A numeric target keeps working.
+        let reply = handle_session_op("1 soft-in", &router, &idents);
+        assert!(
+            reply.contains("session 1 soft-in ok re-evaluated=0"),
+            "numeric target: {reply}"
+        );
+        // An unknown name is refused by name, not "invalid handle".
+        let reply = handle_session_op("nosuch soft-in", &router, &idents);
+        assert_eq!(reply, "error: no session with handle or name 'nosuch'\n");
     }
 }
 
@@ -177,10 +386,9 @@ pub struct ApiContext {
 #[cfg(unix)]
 mod imp {
     // Only the `exchange-plane` feature's annotation writes to the
-    // accumulated `String` body — a plain build would reject the
-    // import as unused under `-D warnings`.
-    #[cfg(feature = "exchange-plane")]
-    use std::fmt::Write as _;
+    // The `sessions` renderer's `String` body lives in the shared
+    // `sessions_body` above, so `mod imp` writes only through the
+    // connection's `dyn io::Write` from here.
     use std::io::{BufRead, BufReader, BufWriter, Read, Write};
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -188,7 +396,7 @@ mod imp {
     use std::thread;
     use std::time::Duration;
 
-    use lr_router::{DefaultRouter, RouterInstance};
+    use lr_router::DefaultRouter;
 
     use super::{ApiContext, DaemonInfo};
 
@@ -925,7 +1133,7 @@ mod imp {
             // (RFC 2918); this command exposes them through the
             // runtime API.
             if let Some(rest) = cmd.strip_prefix("session ") {
-                let reply = handle_session_op(rest, deps);
+                let reply = super::handle_session_op(rest, deps.router, deps.session_idents);
                 let _ = out.write_all(reply.as_bytes());
                 if out.flush().is_err() {
                     return;
@@ -995,47 +1203,10 @@ mod imp {
                     }
                 }
                 "sessions" | "sessions directions" => {
-                    // The neighbour view: a bidirectional peer's two
-                    // directions merge into the live one's row (the
-                    // collision loser's permanent Idle/Active line was
-                    // operational noise — one peer, two rows, one
-                    // always red). `sessions directions` splits every
-                    // pair apart again for the deep-dive case.
+                    // One renderer on both transports (see
+                    // `sessions_body`).
                     let directions = cmd == "sessions directions";
-                    let (summaries, idents) = {
-                        let idents = deps.session_idents.lock().unwrap();
-                        let router = deps.router.read().unwrap();
-                        (router.session_summaries(), idents.clone())
-                    };
-                    let rows = crate::show::session_rows(&summaries, &idents, directions);
-                    let mut body = String::with_capacity(rows.len() * 160);
-                    for row in &rows {
-                        crate::show::write_session_summary_line(&mut body, row, false);
-                        // Only the `exchange-plane` feature's annotation
-                        // reads the summary here.
-                        #[cfg(feature = "exchange-plane")]
-                        let s = &row.summary;
-                        // Exchange plane (feature `exchange-plane`):
-                        // per-session record stats — how many prefixes
-                        // carry a verified record set from this peer and
-                        // how many partial-transit sets arrived (design
-                        // §7). Printed only when non-zero so the default
-                        // output stays unchanged.
-                        #[cfg(feature = "exchange-plane")]
-                        {
-                            let r = deps.router.read().unwrap();
-                            let h = s.handle;
-                            let records = r.exchange_plane_records(h).len();
-                            let partial = r.exchange_plane_partial_transit(h);
-                            if records > 0 || partial > 0 {
-                                let _ = writeln!(
-                                    body,
-                                    "  exchange-plane: records={} partial-transit={}",
-                                    records, partial
-                                );
-                            }
-                        }
-                    }
+                    let body = super::sessions_body(deps.router, deps.session_idents, directions);
                     let _ = out.write_all(body.as_bytes());
                 }
                 "routes" => super::write_routes(deps.rib, &mut out, None),
@@ -1210,97 +1381,10 @@ mod imp {
         }
     }
 
-    /// Dispatch `session <handle> <op>` — write-side fine-grained
-    /// operations on one session.
-    ///
-    /// Supported ops:
-    /// - `soft-in` — re-evaluate the import policy against the
-    ///   pre-policy Adj-RIB-In for this session (FRR `clear ip bgp *
-    ///   soft in`). Requires `soft_reconfig_inbound` to have been
-    ///   enabled on the session before it started.
-    /// - `refresh-in [family]` — send an RFC 2918 ROUTE-REFRESH
-    ///   request to the peer for the given family (default
-    ///   `ipv4-unicast`). Requires the session to be established and
-    ///   the route-refresh capability to have been negotiated.
-    ///
-    /// Returns the reply string (already newline-terminated). The
-    /// caller writes it verbatim and flushes.
-    fn handle_session_op(rest: &str, deps: &ConnDeps<'_>) -> String {
-        // Parse `<name | handle> <op> [args...]`. The target is the
-        // configured peer name (resolved to the pair's live direction,
-        // BIRD `clear protocols <name>` style) or the numeric handle.
-        // The op is the next token; the rest is op-specific.
-        let mut tokens = rest.split_whitespace();
-        let Some(target) = tokens.next() else {
-            return "error: session requires <name | handle> <op>\n".to_string();
-        };
-        let handle = {
-            let (summaries, idents) = {
-                let idents = deps.session_idents.lock().unwrap();
-                let router = deps.router.read().unwrap();
-                (router.session_summaries(), idents.clone())
-            };
-            match crate::show::resolve_session_target(&summaries, &idents, target) {
-                Ok(h) => h,
-                Err(msg) => return format!("error: {msg}\n"),
-            }
-        };
-        let Some(op) = tokens.next() else {
-            return format!(
-                "error: session {handle} requires an op (try 'soft-in' or 'refresh-in [family]')\n"
-            );
-        };
-        match op {
-            "soft-in" => {
-                // FRR `clear ip bgp * soft in`: re-evaluate the
-                // import policy against the pre-policy Adj-RIB-In.
-                // The router core returns Ok(count) on success,
-                // Err(msg) when the session is not BGP or the
-                // pre-policy RIB was not retained.
-                let result = {
-                    let mut w = deps.router.write().unwrap();
-                    w.soft_reconfig_inbound(lr_router::SessionHandle(handle))
-                };
-                match result {
-                    Ok(count) => format!(
-                        "session {handle} soft-in ok re-evaluated={count}\n"
-                    ),
-                    Err(msg) => format!("error: session {handle} soft-in failed: {msg}\n"),
-                }
-            }
-            "refresh-in" => {
-                // RFC 2918 route-refresh request. Parse the optional
-                // family argument (default ipv4-unicast).
-                let family_str = tokens.next().unwrap_or("ipv4-unicast");
-                let Some(family) = super::parse_nlri_family(family_str) else {
-                    return format!(
-                        "error: session {handle} refresh-in: unknown family '{family_str}'\n"
-                    );
-                };
-                let requested = {
-                    let mut w = deps.router.write().unwrap();
-                    w.request_route_refresh(lr_router::SessionHandle(handle), family)
-                };
-                if requested {
-                    format!(
-                        "session {handle} refresh-in ok family={}\n",
-                        family_str
-                    )
-                } else {
-                    format!(
-                        "error: session {handle} refresh-in failed: not established, RFC 2918 not negotiated, or session not BGP\n"
-                    )
-                }
-            }
-            other => format!(
-                "error: session {handle}: unknown op '{other}' (try 'soft-in' or 'refresh-in [family]')\n"
-            ),
-        }
-    }
-
     #[cfg(test)]
     mod tests {
         use super::*;
+        use lr_router::RouterInstance as _;
 
         fn test_ctx(router: Arc<RwLock<DefaultRouter>>, running: Arc<AtomicBool>) -> ApiContext {
             let rib = router.read().unwrap().rib_handle();

@@ -78,10 +78,15 @@ type RouteOrigin struct {
 
 // RibDiff is the generation-based delta returned from LocRib.DiffSince.
 // Only the three counts are surfaced through the C ABI today.
+// HistoryLost marks a sinceGen older than the 16-generation history
+// ring retains: the counts are zero and describe nothing —
+// resynchronize with a full walk (IterBest) and take a fresh
+// generation instead of reading "no changes".
 type RibDiff struct {
-	Added    uint
-	Modified uint
-	Removed  uint
+	Added       uint
+	Modified    uint
+	Removed     uint
+	HistoryLost bool
 }
 
 // ---- Callback registry ----
@@ -477,8 +482,9 @@ func (r *LocRib) IterPaths(cb func(rt BorrowedRoute)) (uint, error) {
 
 // DiffSince computes the diff between the Loc-RIB's current state and
 // its state at generation `sinceGen`. The diff is computed against
-// the Loc-RIB's history ring (16 entries deep); for older diffs
-// all three counts are 0.
+// the Loc-RIB's history ring (16 entries deep); a sinceGen older than
+// the ring retains sets HistoryLost with all three counts 0 —
+// resynchronize with a full walk instead of reading "no changes".
 func (r *LocRib) DiffSince(sinceGen uint64) (RibDiff, error) {
 	var added, modified, removed C.uintptr_t
 	rc := C.lr_loc_rib_diff_since(r.ptr, C.uint64_t(sinceGen), &added, &modified, &removed)
@@ -486,9 +492,10 @@ func (r *LocRib) DiffSince(sinceGen uint64) (RibDiff, error) {
 		return RibDiff{}, fmt.Errorf("lr_loc_rib_diff_since: %s (rc=%d)", LastError(), int(rc))
 	}
 	return RibDiff{
-		Added:    uint(added),
-		Modified: uint(modified),
-		Removed:  uint(removed),
+		Added:       uint(added),
+		Modified:    uint(modified),
+		Removed:     uint(removed),
+		HistoryLost: rc == 1,
 	}, nil
 }
 

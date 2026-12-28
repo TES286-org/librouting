@@ -240,18 +240,20 @@ babel [name]` prints interface/neighbour/route counts, and its
 the Babel tables. `lrctl` proxies each sub-command verbatim —
 `lrctl show` (no sub) maps to `show status`, matching BIRD's shortcut.
 
-The `session <handle> <op>` family is the
-write-side complement to `show session <handle>`:
+The `session <target> <op>` family is the write-side complement to
+`show session <target>` — `<target>` is the configured peer name or
+the numeric handle, on either platform:
 
-- `session <handle> soft-in` — re-run the inbound import pipeline
+- `session <target> soft-in` — re-run the inbound import pipeline
   against the pre-policy Adj-RIB-In for this session (FRR `clear ip bgp
   * soft in`): the RFC 8212 check, the safety net, then the import
-  policy. Returns `session <handle> soft-in ok re-evaluated=<n>` where
-  `<n>` is the number of routes re-evaluated. Requires
-  `soft_reconfig_inbound` to have been enabled on the session before it
-  started; otherwise returns `re-evaluated=0` (a no-op rather than an
-  error, matching FRR's behaviour).
-- `session <handle> refresh-in [family]` — send an RFC 2918
+  policy. Returns `session <handle> soft-in ok re-evaluated=<n>` — the
+  reply names the resolved handle — where `<n>` is the number of routes
+  re-evaluated. Requires `soft_reconfig_inbound` to have been enabled
+  on the session before it started; otherwise returns
+  `re-evaluated=0` (a no-op rather than an error, matching FRR's
+  behaviour).
+- `session <target> refresh-in [family]` — send an RFC 2918
   ROUTE-REFRESH request to the peer for the given family (default
   `ipv4-unicast`). Returns
   `session <handle> refresh-in ok family=<f>` on success, or an error

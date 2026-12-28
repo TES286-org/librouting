@@ -237,6 +237,41 @@ func TestLocRibDiffSince(t *testing.T) {
 	if diff.Added != 0 || diff.Modified != 0 || diff.Removed != 0 {
 		t.Errorf("DiffSince (current): %+v want zero", diff)
 	}
+	if diff.HistoryLost {
+		t.Errorf("DiffSince (current): HistoryLost set for the current generation")
+	}
+
+	// A generation older than the 16-entry history ring retains
+	// reports HistoryLost with zeroed counts — the caller
+	// resynchronizes instead of reading "no changes".
+	for i := 3; i < 25; i++ {
+		rt := v4Route(t, [4]byte{10, 0, byte(i), 0}, 24, ProtoBgp)
+		rt.SetNextHop([]byte{10, 0, 0, 254})
+		r.Install(rt)
+	}
+	lost, err := r.DiffSince(0)
+	if err != nil {
+		t.Fatalf("DiffSince (lost): %v", err)
+	}
+	if !lost.HistoryLost {
+		t.Errorf("DiffSince (lost): HistoryLost not set for generation 0")
+	}
+	if lost.Added != 0 || lost.Modified != 0 || lost.Removed != 0 {
+		t.Errorf("DiffSince (lost): %+v want zero counts", lost)
+	}
+
+	// The window's edge still answers with real counts.
+	edge := r.Generation() - 16
+	kept, err := r.DiffSince(edge)
+	if err != nil {
+		t.Fatalf("DiffSince (edge): %v", err)
+	}
+	if kept.HistoryLost {
+		t.Errorf("DiffSince (edge): HistoryLost set for the window's edge")
+	}
+	if kept.Added != 16 {
+		t.Errorf("DiffSince (edge): added %d want 16", kept.Added)
+	}
 }
 
 // ---- AdjRibIn ----

@@ -191,6 +191,24 @@ def test_loc_rib_diff_since():
         assert diff.added == 0
         assert diff.modified == 0
         assert diff.removed == 0
+        assert diff.history_lost is False
+
+        # A generation older than the 16-entry history ring retains
+        # reports history_lost with zeroed counts — the caller
+        # resynchronizes instead of reading "no changes".
+        for i in range(20):
+            rib.install(_v4_route([10, i + 1, 0, 0], 24))
+        lost = rib.diff_since(0)
+        assert lost.history_lost is True
+        assert lost.added == 0
+        assert lost.modified == 0
+        assert lost.removed == 0
+
+        # The window's edge still answers with real counts.
+        edge = rib.generation() - 16
+        kept = rib.diff_since(edge)
+        assert kept.history_lost is False
+        assert kept.added == 16
     finally:
         rib.close()
 

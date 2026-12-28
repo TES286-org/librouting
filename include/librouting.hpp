@@ -5510,11 +5510,15 @@ struct RouteOrigin {
 };
 
 /// Generation-based delta returned from LocRib::diff_since. Only the
-/// three counts are surfaced through the C ABI today.
+/// three counts are surfaced through the C ABI today. `history_lost`
+/// marks a `since_gen` older than the 16-generation history ring
+/// retains: the counts describe nothing — resynchronize with a full
+/// walk (`iter_best`) and take a fresh generation.
 struct RibDiff {
     std::size_t added = 0;
     std::size_t modified = 0;
     std::size_t removed = 0;
+    bool history_lost = false;
 };
 
 namespace detail {
@@ -5748,12 +5752,15 @@ public:
         return static_cast<std::size_t>(n);
     }
     /// Compute the diff between the Loc-RIB's current state and its
-    /// state at generation `since_gen`.
+    /// state at generation `since_gen`. `history_lost` on the reply
+    /// means `since_gen` fell outside the 16-generation history ring:
+    /// the counts are zero, and the caller resynchronizes with a
+    /// full walk (`iter_best`) instead of reading "no changes".
     RibDiff diff_since(std::uint64_t since_gen) const {
         std::uintptr_t added = 0, modified = 0, removed = 0;
         int rc = lr_loc_rib_diff_since(ptr_.get(), since_gen, &added, &modified, &removed);
         if (rc < 0) throw Error(std::string("lr_loc_rib_diff_since: ") + lr_last_error());
-        return RibDiff{added, modified, removed};
+        return RibDiff{added, modified, removed, rc == 1};
     }
 
 private:

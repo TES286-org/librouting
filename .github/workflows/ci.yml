@@ -140,9 +140,14 @@ jobs:
         # unusable — 40-byte struct passed by value where the Rust
         # side takes an 8-byte pointer), the ten LDP engine entry
         # points whose by-value `[u8; 4]` parameters made cbindgen
-        # drop them from the header entirely, and the LDP status /
+        # drop them from the header entirely, the LDP status /
         # discovery-kind constants whose advertised values never
-        # matched what the engine writes into its events. These are
+        # matched what the engine writes into its events, the
+        # `lr_ext_comm_t` layout moving to the RFC 4360 packed
+        # `value[6]` form with `lr_route_add_ext_community` and the
+        # C++ `Route::add_ext_community` taking the struct by
+        # reference, and `lr_router_add_ospf_session_ext` gaining
+        # its trailing `instance_id`. These are
         # removals/modifications of symbols that were broken, not
         # additive growth, so the gate flags them mechanically; the
         # 2.0.0 release cut re-baselines the tag and the gate becomes
@@ -366,7 +371,10 @@ jobs:
         # variants, the `BabelNeighbor` hello-history split, the
         # `EventBus::subscribe` receiver-type move, the `lr-core`
         # optional-feature removal, the `lr-peer-health` crate
-        # addition not in the v1.8.0 baseline, etc. The job's
+        # addition not in the v1.8.0 baseline, the
+        # `LocRib::diff_since` return-type move to `Option` (the
+        # silent partial diff the old shape returned on a lost
+        # history window), etc. The job's
         # conclusion stays `success` so a PR that lands more 2.0
         # prep is not blocked by the debt it is intentionally
         # accumulating; the per-crate `Added/Changed/Removed` report

@@ -1237,8 +1237,12 @@ pub unsafe extern "C" fn lr_loc_rib_iter_best(
 /// `LR_ERR_NULL` on a NULL handle / NULL out-pointer.
 ///
 /// The diff is computed against the LocRib's history ring (16
-/// entries deep); for older diffs the function returns 0 in all
-/// three out-fields (no changes since the requested generation).
+/// entries deep). When `since_gen` is older than the ring retains,
+/// the generations in between are gone and their counts cannot be
+/// reconstructed: the function returns 1 with all three out-fields
+/// set to 0 — the caller resynchronizes with a full walk
+/// (`lr_loc_rib_iter_best`) and takes a fresh generation, instead of
+/// reading the stale one as "no changes".
 ///
 /// # Safety
 /// `r` must be a valid LocRib handle. All three out-pointers must
@@ -1259,7 +1263,18 @@ pub unsafe extern "C" fn lr_loc_rib_diff_since(
             if out_added.is_null() || out_modified.is_null() || out_removed.is_null() {
                 return -1;
             }
-            let diff = rib.diff_since(since_gen);
+            let Some(diff) = rib.diff_since(since_gen) else {
+                // The window is lost: zero the fields so a caller that
+                // reads only the counts sees "nothing", while the
+                // return code carries the actual verdict —
+                // resynchronize, the history is gone.
+                unsafe {
+                    *out_added = 0;
+                    *out_modified = 0;
+                    *out_removed = 0;
+                }
+                return 1;
+            };
             unsafe {
                 *out_added = diff.added.len();
                 *out_modified = diff.modified.len();
@@ -2458,6 +2473,45 @@ mod tests {
             )
         };
         assert_eq!(rc, -1);
+        unsafe { lr_loc_rib_free(rib) };
+    }
+
+    #[test]
+    fn ffi_loc_rib_diff_since_reports_a_lost_history_window() {
+        let rib = lr_loc_rib_new();
+        // More installs than the 16-entry history ring retains.
+        for i in 0..20u8 {
+            let r = build_route([10, i, 0, 0], 24, 100);
+            unsafe { lr_loc_rib_install(rib, r) };
+        }
+        let gen = unsafe { lr_loc_rib_generation(rib) };
+        assert_eq!(gen, 20);
+        // A generation the ring no longer covers answers rc=1 with
+        // zeroed counts — the caller resynchronizes with a full walk,
+        // it does not read "no changes".
+        let mut added = 0usize;
+        let mut modified = 0usize;
+        let mut removed = 0usize;
+        let rc = unsafe {
+            lr_loc_rib_diff_since(rib, 0, &raw mut added, &raw mut modified, &raw mut removed)
+        };
+        assert_eq!(rc, 1, "generation 0 left the 16-entry window");
+        assert_eq!(added, 0);
+        assert_eq!(modified, 0);
+        assert_eq!(removed, 0);
+        // The window's edge still answers with rc=0 and the full
+        // ring's worth of entries.
+        let rc = unsafe {
+            lr_loc_rib_diff_since(
+                rib,
+                gen - 16,
+                &raw mut added,
+                &raw mut modified,
+                &raw mut removed,
+            )
+        };
+        assert_eq!(rc, 0);
+        assert_eq!(added, 16);
         unsafe { lr_loc_rib_free(rib) };
     }
 

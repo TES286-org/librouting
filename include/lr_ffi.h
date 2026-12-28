@@ -18686,8 +18686,12 @@ int64_t lr_loc_rib_iter_best(lr_loc_rib_t r, void (*cb)(lr_route_t route, void *
  * `LR_ERR_NULL` on a NULL handle / NULL out-pointer.
  *
  * The diff is computed against the LocRib's history ring (16
- * entries deep); for older diffs the function returns 0 in all
- * three out-fields (no changes since the requested generation).
+ * entries deep). When `since_gen` is older than the ring retains,
+ * the generations in between are gone and their counts cannot be
+ * reconstructed: the function returns 1 with all three out-fields
+ * set to 0 — the caller resynchronizes with a full walk
+ * (`lr_loc_rib_iter_best`) and takes a fresh generation, instead of
+ * reading the stale one as "no changes".
  *
  * # Safety
  * `r` must be a valid LocRib handle. All three out-pointers must
