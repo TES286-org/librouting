@@ -826,6 +826,123 @@ fn dual_stack_noncompliance_blocks_session() {
     );
 }
 
+/// RFC 7552 §6.1.1 rules 3a/3b: a legacy peer — one whose Hellos carry
+/// no Dual-Stack capability — holds an established single-family
+/// session; a Hello from the other family arriving "at any time during
+/// the life of the session" marks the peer a noncompliant dual-stack
+/// LSR: the session is reset with the fatal Dual-Stack Noncompliance
+/// notification (0x00000033), and the peer lands where rule 3c leaves
+/// it — no session while Hellos keep coming from both families.
+#[test]
+fn legacy_session_resets_when_the_other_family_arrives() {
+    use lr_ldp::engine::LdpEngineConfig as Cfg;
+    // A is dual-stack (v4 transport at the high address so the
+    // §2.5.2 role decision makes A active, plus a v6 transport
+    // address); B is a legacy v4-only speaker — the rule-3a session
+    // rides IPv4.
+    const A_HI: IpAddr = IpAddr::V4([127, 0, 0, 9]);
+    let mut cfg = Cfg::new(LdpId::new(A_ID, 0), A_HI);
+    cfg.transport_addr_v6 = Some(A_TRANSPORT_V6);
+    cfg.accept_targeted = true;
+    let mut a = LdpEngine::new(cfg);
+    let peer_b = LdpId::new(B_ID, 0);
+    let now = Instant::from_millis(1_000);
+
+    // B's legacy v4-only Hello: an adjacency, a dial, a session.
+    let v4_hello = hello_pdu_from(B_ID, Some(B_TRANSPORT), None, None);
+    a.feed_udp(now, B_TRANSPORT, &v4_hello);
+    a.tick(now);
+    let _ = a.take_events();
+    a.on_connected(now, 7, peer_b);
+    let init = LdpMessage::Initialization(InitMsg {
+        message_id: 1,
+        params: SessionParams {
+            protocol_version: LDP_VERSION,
+            keepalive_time: 15,
+            advertisement: AdvertisementMode::DownstreamUnsolicited,
+            loop_detection: false,
+            path_vector_limit: 32,
+            max_pdu_len: DEFAULT_MAX_PDU_LEN,
+            receiver: LdpId::new(A_ID, 0),
+        },
+        ft_session: None,
+        unknown_tlvs: Vec::new(),
+    });
+    let mut handshake = craft_pdu(B_ID, init);
+    handshake.extend_from_slice(&craft_pdu(
+        B_ID,
+        LdpMessage::KeepAlive(KeepAliveMsg { message_id: 2 }),
+    ));
+    a.feed_tcp(now, 7, &handshake);
+    let events = a.take_events();
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, EngineEvent::SessionUp { peer_id, .. } if *peer_id == peer_b)),
+        "the legacy session establishes first; events: {events:?}"
+    );
+    assert_eq!(a.session_state(peer_b), Some(SessionState::Operational));
+
+    // The violation: B's second family shows up mid-session, still
+    // without the capability — rule 3a's "if IPv6 Hellos are also
+    // received at any time during the life of the session".
+    let v6_hello = hello_pdu_from(B_ID, None, Some(B_TRANSPORT_V6), None);
+    a.feed_udp(now, B_TRANSPORT_V6, &v6_hello);
+    a.tick(now);
+    let events = a.take_events();
+    assert!(
+        events.iter().any(|e| matches!(
+            e,
+            EngineEvent::SessionDown { peer_id, .. } if *peer_id == peer_b
+        )),
+        "the legacy session is reset by the other family's Hello; events: {events:?}"
+    );
+    // The reset's notification is on the wire for the connection:
+    // fatal 0x00000033, Dual-Stack Noncompliance.
+    let out = a.drain_tcp_all();
+    let bytes = out
+        .iter()
+        .find(|(conn, _)| *conn == 7)
+        .map(|(_, bytes)| bytes)
+        .expect("the reset's notification rides the session's connection");
+    let mut read = ReadBuf::new(bytes);
+    let mut notification = None;
+    while let Ok(Some(pdu)) = LdpCodec.decode(&mut read) {
+        if let Some(n) = pdu.messages.iter().find_map(|m| match m {
+            LdpMessage::Notification(n) => Some(n.clone()),
+            _ => None,
+        }) {
+            if n.status.code == StatusCode::DUAL_STACK_NONCOMPLIANCE {
+                notification = Some(n);
+                break;
+            }
+            // The session's SHUTDOWN notification may precede it;
+            // keep scanning.
+            notification = Some(n);
+        }
+    }
+    assert_eq!(
+        notification
+            .expect("a Notification message on the wire")
+            .status
+            .code,
+        StatusCode::DUAL_STACK_NONCOMPLIANCE,
+        "the fatal status code is Dual-Stack Noncompliance (§6.1.1)"
+    );
+    // Rule 3c's verdict holds from here: neither family's Hello
+    // re-establishes a session with the now-noncompliant peer.
+    a.feed_udp(now, B_TRANSPORT, &v4_hello);
+    a.feed_udp(now, B_TRANSPORT_V6, &v6_hello);
+    a.tick(now);
+    let events = a.take_events();
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, EngineEvent::EstablishTransport { .. })),
+        "no transport connection may be attempted for the noncompliant peer"
+    );
+}
+
 /// Encode a targeted Hello carrying the Dual-Stack capability, as a
 /// noncompliant speaker would put on the wire.
 fn build_dual_stack_hello(from: [u8; 4], _to: LdpId, preference: TransportPreference) -> Vec<u8> {

@@ -645,6 +645,47 @@ impl LdpEngine {
         for ev in events {
             match ev {
                 DiscoveryEvent::AdjacencyUp(a) => {
+                    // RFC 7552 §6.1.1 rules 3a/3b: a legacy peer —
+                    // one whose Hellos carry no Dual-Stack capability —
+                    // whose session rides one family and then shows a
+                    // Hello from the other family "at any time during
+                    // the life of the session" is a noncompliant
+                    // dual-stack LSR: the established session is reset
+                    // with a fatal Dual-Stack Noncompliance notification
+                    // (0x00000033), and the peer lands where rule 3c
+                    // leaves it — both families of Hellos, no session.
+                    // The arriving Hello is a valid Hello (the
+                    // adjacency stands); the violation is the family
+                    // mix under an established session.
+                    let violation = a.dual_stack.is_none()
+                        && matches!(
+                            self.sessions.get(&a.peer_id),
+                            Some(st) if !st.peer_dual_stack
+                                && st.af_v6 != matches!(a.source, IpAddr::V6(_))
+                        );
+                    if violation {
+                        if let Some(mut st) = self.sessions.remove(&a.peer_id) {
+                            let conn = st.conn;
+                            let max_pdu_len = Self::effective_max_pdu(&st.session);
+                            st.session.enqueue_notification(Status {
+                                code: StatusCode::DUAL_STACK_NONCOMPLIANCE,
+                                message_id: 0,
+                                message_type: 0,
+                            });
+                            let down_events = st.session.shutdown(now);
+                            let outgoing = st.session.drain_outgoing();
+                            self.absorb_session_events(now, a.peer_id, conn, down_events);
+                            self.encode_outgoing(conn, outgoing, max_pdu_len);
+                            // The absorb above already ran the full
+                            // purge (bindings + transit FECs).
+                            self.events.push_back(EngineEvent::CloseConnection(conn));
+                        }
+                        // Rule 3c's verdict: no session is established
+                        // with this peer until its Hellos drop back to
+                        // one family.
+                        self.noncompliant_peers.push(a.peer_id);
+                        self.pending_connect.retain(|p| *p != a.peer_id);
+                    }
                     self.events.push_back(EngineEvent::AdjacencyUp(a));
                 }
                 DiscoveryEvent::AdjacencyDown {

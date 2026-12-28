@@ -17,6 +17,37 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — a legacy LDP session resets when the other family arrives
+
+RFC 7552 §6.1.1 rules 3a/3b: a peer whose Hellos carry no
+Dual-Stack capability is a legacy single-stack LSR, and its session
+rides that one family — but "if [the other family's] Hellos are also
+received at any time during the life of the session, then the
+neighbor is deemed as a noncompliant Dual-stack LSR, resulting in
+any established session being reset and a fatal Notification message
+being sent (with status code of 'Dual-Stack Noncompliance',
+0x00000033)". The engine never re-evaluated the family mix once a
+session stood: the second family's Hello created its adjacency, the
+session ran on undisturbed, and the `Dual-Stack Noncompliance`
+status code defined for exactly this reset had no sender. An
+adjacency for the other family under an established legacy session
+now resets it — the fatal 0x33 notification rides the connection,
+the peer lands where rule 3c leaves it (no session while Hellos
+come from both families), and the rule-1 mid-session reset
+(Transport Connection Mismatch) keeps its shape beside it.
+
+### Fixed — the BGP-LS v2 point-to-point note quotes the RFC it cites
+
+The OSPFv2 projection's module note justified omitting TLV 260 with
+an RFC 7752 sentence that does not exist in the document ("The IPv4
+Neighbor Address is optional when the link is point-to-point"). The
+note now quotes the rule the projection actually follows — §3.2.2's
+"the information about a link present in the LSA/LSP originated by
+the local node determines the set of TLVs" — and records why the
+unnumbered-ifIndex shape of RFC 2328 §A.4.2 link data never appears
+in this stack's LSDBs: every modeled interface is numbered, and a
+remote LSA's link data cannot be told apart from the outside.
+
 ### Fixed — a fed MRT dump's routes leave the session-handle
 namespace and carry no origination markers
 

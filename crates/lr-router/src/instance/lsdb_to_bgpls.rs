@@ -28,10 +28,18 @@
 //!   Neighbor Address (TLV 260, the DR's interface IP = link-id).
 //! - **Link NLRI** per Router-LSA point-to-point link — local
 //!   router → peer router. The Link Descriptor carries the IPv4
-//!   Interface Address (TLV 259). The remote IPv4 address is not
-//!   carried by the Router-LSA, so TLV 260 is omitted (RFC 7752
-//!   §3.2.2: "The IPv4 Neighbor Address is optional when the link
-//!   is point-to-point").
+//!   Interface Address (TLV 259) — the one address the Router-LSA
+//!   carries for the link. The remote address is absent from the
+//!   LSA, so TLV 260 is omitted: RFC 7752 §3.2.2 keys the Link
+//!   Descriptor set on "the information about a link present in
+//!   the LSA/LSP originated by the local node", and a v2 Router-LSA
+//!   p2p link carries its own interface address and nothing else.
+//!   (An unnumbered v2 p2p link would carry an ifIndex in the link
+//!   data per RFC 2328 §A.4.2 — a shape this stack never
+//!   originates: every interface the daemon models is numbered,
+//!   and a remote LSA's link data cannot be told apart from the
+//!   outside, so the projection reads it as the address the
+//!   standard's numbering expects.)
 //! - **IPv4 Topology Prefix NLRI** per Router-LSA stub link — the
 //!   router's directly connected network. OSPF Route Type TLV (264)
 //!   is `IntraArea`, prefix = link-id masked by link-data.
