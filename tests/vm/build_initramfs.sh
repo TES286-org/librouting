@@ -167,7 +167,11 @@ done
 # forwarding phases (lr_enable_forwarding + lr_verify_ping, the
 # ip_forward-gated transit hop in bgp_transit.sh) actually execute —
 # unlike the rootless unshare -Urn path where they SKIP.
+# `_pick_port.sh` rides along: the labs pick their listener ports
+# through it (`lr_pick_port` in `_lib.sh`), and a guest without it
+# answers every lab with "No such file or directory".
 cp "$REPO/tests/interop/_lib.sh" "$RFS/work/librouting/tests/interop/"
+cp "$REPO/tests/interop/_pick_port.sh" "$RFS/work/librouting/tests/interop/"
 for s in tcp_ao.sh mpls_lsp.sh ldp.sh ospf.sh \
          bgp_kernel_install.sh bgp_transit.sh; do
     cp "$REPO/tests/interop/$s" "$RFS/work/librouting/tests/interop/"
