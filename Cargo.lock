@@ -730,6 +730,9 @@ dependencies = [
 [[package]]
 name = "lr-core"
 version = "1.8.0"
+dependencies = [
+ "hashbrown",
+]
 
 [[package]]
 name = "lr-damping"

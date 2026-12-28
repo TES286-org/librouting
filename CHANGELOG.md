@@ -17,6 +17,42 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Changed — the intern table keys on the bag content, not on a
+stored encoding copy
+
+The intern table's entry carried, per distinct attribute set, a boxed
+copy of the set's canonical encoding — the key the lookup hashed — so
+the table paid one content-sized allocation per distinct set, plus a
+second allocation on every intern call while the key was built.
+BIRD's `ea_cache` and FRR's `bgp_attr_intern` key on the interned
+object itself and pay no copy. The entry is now a flat pair: the
+bag's content hash (written once, at insert — the table re-derives
+its probe positions from the stored value when it grows, and a bag
+whose last holder has dropped cannot be hashed from content again)
+plus the weak reference, inline in one `hashbrown::HashTable`
+allocation. The lookup hashes the bag in place — the same
+flags/tag/length/value stream, never built into a `Vec` — and
+compares it against the bags the table holds; a miss may reuse any
+dead entry the probe reaches (a dead entry is garbage; its control
+byte already carries the new hash's tag), and the sweep, the
+amortisation schedule and the weak-reference lifetime are unchanged.
+The public surface of `AttrInternTable` is unchanged.
+
+Measured with a counting allocator on one table of realistic
+six-attribute bags, release builds, the same machine, medians of
+three runs: at the full Internet table's distinct-set count (662,844
+sets) the table's resting footprint drops 129.6 MB to 17.8 MB (196 to
+27 bytes per set); at 200,000 sets 37.8 MB to 4.5 MB (189 to 22 bytes
+per set). The intern hot path itself: the fill path 701 ns to 314 ns
+per intern and the hit path 542 ns to 296 ns (at 662,844 sets; the
+200,000 runs move 598 to 287 ns and 384 to 287 ns). Through the
+daemon's own funnel (`bench replay` on a synthetic 65,000-prefix
+dump whose 65,000 paths carry 65,000 distinct sets, every route a
+miss) the parse phase — which interns every route once — runs
+130 ms to 100 ms, the install phase holds steady (35-38 ms), the
+peak resident set drops 81.8 MB to 74.2 MB, and the correctness diff
+stays clean on both sides.
+
 ### Fixed — the OTC procedures follow their address-family scope and
 the confederation identifier
 

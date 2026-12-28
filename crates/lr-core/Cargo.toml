@@ -18,16 +18,25 @@ bench = false
 
 [features]
 default = ["std"]
-std = []
+std = ["dep:hashbrown"]
 no_std = []
 
 [dependencies]
+# `hashbrown::HashTable` is the flat table `attr::intern` keys on the
+# bag content (the same crate std's own `HashMap` is built on,
+# exposed so the caller passes each element's hash by hand). It rides
+# the `std` feature — the intern table is `std`-only, and the
+# `no_std` surface below keeps its zero-third-party-deps property.
+# The workspace already compiles the crate through `indexmap`, so
+# this adds no new code to the build.
+hashbrown = { workspace = true, optional = true }
+
 # lr-core is the protocol-independent foundation: addresses, codec
-# traits, the generic FSM, RIB traits and wire utilities (CRC, Fletcher).
-# It deliberately carries no third-party dependencies on the default
-# feature set — the crate stays `no_std`-friendly and compiles in
-# seconds. The previously-listed `bytes`, `thiserror`, `tracing`,
-# `bitflags`, `serde` and `once_cell` dependencies were never imported
-# by any module in `src/`; removing them shrinks the dependency graph
-# and silences the `cargo::unused_dependencies` warnings a clean
+# traits, the generic FSM, RIB traits and wire utilities (CRC,
+# Fletcher). Apart from `hashbrown` above it carries no third-party
+# dependencies — the `no_std` surface compiles in seconds, and the
+# previously-listed `bytes`, `thiserror`, `tracing`, `bitflags`,
+# `serde` and `once_cell` dependencies were never imported by any
+# module in `src/`; removing them shrinks the dependency graph and
+# silences the `cargo::unused_dependencies` warnings a clean
 # `cargo build --workspace` emitted.
