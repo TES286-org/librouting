@@ -2,10 +2,10 @@
 //! (`\\.\pipe\<name>`), the Windows analogue of a Unix domain socket.
 //!
 //! The same line-oriented command protocol runs over the pipe:
-//! `status` / `sessions` / `routes` / `reload` / `shutdown` / `help`.
-//! One server thread creates pipe instances and hands live client
-//! connections off to per-connection worker threads, mirroring the
-//! Unix `UnixListener::accept` loop.
+//! `status` / `sessions` / `sessions directions` / `routes` / `reload`
+//! / `shutdown` / `help`. One server thread creates pipe instances
+//! and hands live client connections off to per-connection worker
+//! threads, mirroring the Unix `UnixListener::accept` loop.
 //!
 //! ## Why named pipes (not TCP)
 //!
@@ -27,7 +27,7 @@ use std::sync::{Arc, RwLock};
 use std::thread;
 use std::time::Duration;
 
-use lr_router::{DefaultRouter, RouterInstance};
+use lr_router::DefaultRouter;
 
 use windows_sys::Win32::Foundation::{
     CloseHandle, DuplicateHandle, GetLastError, LocalFree, DUPLICATE_SAME_ACCESS,
@@ -653,7 +653,9 @@ struct ConnDeps<'a> {
     /// Peer-health table for `show peer-health`.
     /// `None` when peer-health flap suppression is off.
     peer_health_table: Option<&'a Arc<std::sync::Mutex<lr_peer_health::PeerHealthTable>>>,
-    /// Session handle → configured peer label (`show protocols`).
+    /// Session handle → configured peer identity (the session views,
+    /// `show protocols`, name-based session targets — the same map
+    /// the Unix side's shared command bodies resolve through).
     session_idents: &'a crate::show::SessionIdents,
     /// Daemon-published OSPF/Babel snapshots.
     protocol_views: &'a Arc<crate::proto_views::ProtoViews>,
@@ -849,12 +851,13 @@ fn serve_connection(stream: NamedPipeStream, deps: &ConnDeps<'_>) {
                 continue;
             }
         }
-        // `session <handle> <op>` — write-side fine-grained
-        // operations on one session. Mirrors
-        // the Unix `handle_session_op` verbatim so the two
+        // `session <name | handle> <op>` — write-side fine-grained
+        // operations on one session. The shared `handle_session_op`
+        // (the module is `super::` from this `imp` child) resolves
+        // the peer name or the numeric handle, so the two
         // transports stay byte-identical.
         if let Some(rest) = cmd.strip_prefix("session ") {
-            let reply = handle_session_op(rest, deps);
+            let reply = super::handle_session_op(rest, deps.router, deps.session_idents);
             let _ = out.write_all(reply.as_bytes());
             if out.flush().is_err() {
                 return;
@@ -883,22 +886,25 @@ fn serve_connection(stream: NamedPipeStream, deps: &ConnDeps<'_>) {
                     out,
                     "commands:\n  \
                      status    daemon summary (version, identity, uptime, counters)\n  \
-                     sessions  one line per configured session\n  \
+                     sessions  one line per neighbour (bidirectional peers merge)\n  \
+                     sessions directions  one line per session direction\n  \
                      routes    Loc-RIB dump (one route per line)\n  \
                      routes <prefix>  Loc-RIB paths of one prefix (point read)\n  \
                      mrt PATH  write the Loc-RIB as an MRT dump (RFC 6396)\n  \
                      show status            extended summary (per-protocol counts, memory)\n  \
-                     show sessions [detail] per-session stats (transitions, uptime, last error)\n  \
-                     show session <handle>  deep dive for one session\n  \
+                     show sessions [directions] [detail] per-neighbour stats (name, direction, transitions, uptime, last error)\n  \
+                     show session <name>    deep dive for one session (name or numeric handle)\n  \
                      show routes count     Loc-RIB grouped by protocol\n  \
                      show route [prefix] [all] [protocol <name>]  BIRD-style Loc-RIB view\n  \
                      show protocols [name]  BGP sessions and OSPF/Babel engines\n  \
                      show ospf [name|neighbors|interface|topology|state|lsadb]  OSPF view\n  \
                      show babel [name|interfaces|neighbors|entries|routes]  Babel view\n  \
                      show memory           process RSS and virtual size\n  \
-                     show roa  ROA table dump (BIRD `show roa` parity)\n  \
-                     session <handle> soft-in     re-evaluate import policy (FRR `clear ip bgp * soft in`)\n  \
-                     session <handle> refresh-in [family]  RFC 2918 route-refresh request\n  \
+                     show roa              ROA table dump (BIRD `show roa` parity)\n  \
+                     show roa count        ROA table summary line only\n  \
+                     show peer-health      per-session peer-health state (rollout tier, flap counters)\n  \
+                     session <name> soft-in     re-evaluate import policy (FRR `clear ip bgp * soft in`)\n  \
+                     session <name> refresh-in [family]  RFC 2918 route-refresh request\n  \
                      reload    re-apply configuration (SIGHUP equivalent)\n  \
                      shutdown           graceful shutdown (immediate)\n  \
                      shutdown drain     issue #53 graceful drain (rate-limited)\n  \
@@ -932,31 +938,14 @@ fn serve_connection(stream: NamedPipeStream, deps: &ConnDeps<'_>) {
                     let _ = writeln!(out, "{line}");
                 }
             }
-            "sessions" => {
-                let summaries = deps.router.read().unwrap().session_summaries();
-                for s in summaries {
-                    let _ = writeln!(
-                        out,
-                        "#{handle} kind={kind} local-as={la} peer-as={pa} \
-                         state={state} established={est} peer-id={id} \
-                         hold-time={hold} adj-rib-in={ar} \
-                         updates-rx={urx} updates-tx={utx}",
-                        handle = s.handle.0,
-                        kind = s.kind,
-                        la = s.local_as.0,
-                        pa = s.peer_as.0,
-                        state = s.state,
-                        est = s.established,
-                        id = s
-                            .peer_bgp_id
-                            .map(|i| i.to_string())
-                            .unwrap_or_else(|| "-".into()),
-                        hold = s.negotiated_hold_time,
-                        ar = s.adj_rib_in_len,
-                        urx = s.updates_received,
-                        utx = s.updates_sent,
-                    );
-                }
+            "sessions" | "sessions directions" => {
+                // One renderer on both transports: the Unix socket's
+                // `sessions_body` (the module is `super::` from this
+                // `imp` child), so a named-pipe client and a
+                // socket client read byte-identical rows.
+                let directions = cmd == "sessions directions";
+                let body = super::sessions_body(deps.router, deps.session_idents, directions);
+                let _ = out.write_all(body.as_bytes());
             }
             "routes" => {
                 // The dump reads through the shared Loc-RIB handle
@@ -1090,80 +1079,5 @@ fn serve_connection(stream: NamedPipeStream, deps: &ConnDeps<'_>) {
         if out.flush().is_err() {
             return;
         }
-    }
-}
-
-/// Dispatch `session <handle> <op>` — write-side fine-grained
-/// operations on one session. Mirrors the Unix
-/// `handle_session_op` verbatim so the two transports stay
-/// byte-identical.
-///
-/// Supported ops:
-/// - `soft-in` — re-evaluate the import policy against the
-///   pre-policy Adj-RIB-In for this session (FRR `clear ip bgp *
-///   soft in`). Requires `soft_reconfig_inbound` to have been
-///   enabled on the session before it started.
-/// - `refresh-in [family]` — send an RFC 2918 ROUTE-REFRESH
-///   request to the peer for the given family (default
-///   `ipv4-unicast`). Requires the session to be established and
-///   the route-refresh capability to have been negotiated.
-///
-/// Returns the reply string (already newline-terminated). The
-/// caller writes it verbatim and flushes.
-fn handle_session_op(rest: &str, deps: &ConnDeps<'_>) -> String {
-    // Parse `<handle> <op> [args...]`. The handle is a u64; the
-    // op is the next token; the rest is op-specific.
-    let mut tokens = rest.split_whitespace();
-    let Some(handle_str) = tokens.next() else {
-        return "error: session requires <handle> <op>\n".to_string();
-    };
-    let Ok(handle) = handle_str.parse::<u64>() else {
-        return format!("error: invalid session handle '{handle_str}'\n");
-    };
-    let Some(op) = tokens.next() else {
-        return format!(
-            "error: session {handle} requires an op (try 'soft-in' or 'refresh-in [family]')\n"
-        );
-    };
-    match op {
-        "soft-in" => {
-            // FRR `clear ip bgp * soft in`: re-evaluate the
-            // import policy against the pre-policy Adj-RIB-In.
-            // The router core returns Ok(count) on success,
-            // Err(msg) when the session is not BGP or the
-            // pre-policy RIB was not retained.
-            let result = {
-                let mut w = deps.router.write().unwrap();
-                w.soft_reconfig_inbound(lr_router::SessionHandle(handle))
-            };
-            match result {
-                Ok(count) => format!("session {handle} soft-in ok re-evaluated={count}\n"),
-                Err(msg) => format!("error: session {handle} soft-in failed: {msg}\n"),
-            }
-        }
-        "refresh-in" => {
-            // RFC 2918 route-refresh request. Parse the optional
-            // family argument (default ipv4-unicast).
-            let family_str = tokens.next().unwrap_or("ipv4-unicast");
-            let Some(family) = super::parse_nlri_family(family_str) else {
-                return format!(
-                    "error: session {handle} refresh-in: unknown family '{family_str}'\n"
-                );
-            };
-            let requested = {
-                let mut w = deps.router.write().unwrap();
-                w.request_route_refresh(lr_router::SessionHandle(handle), family)
-            };
-            if requested {
-                format!("session {handle} refresh-in ok family={family_str}\n")
-            } else {
-                format!(
-                    "error: session {handle} refresh-in failed: not established, RFC 2918 not negotiated, or session not BGP\n"
-                )
-            }
-        }
-        other => format!(
-            "error: session {handle}: unknown op '{other}' (try 'soft-in' or 'refresh-in [family]')\n"
-        ),
     }
 }
