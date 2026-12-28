@@ -234,10 +234,12 @@ still need a restart, exactly as with the native configuration. The
 - BGP, OSPFv2, OSPFv3, Babel and BFD stanzas translate to lr's own
   stanzas; other protocols (RIP, IS-IS, PIM, etc.) are
   reported as `ignored`. BFD *settings on a BGP peer* also map.
-- A BIRD or FRR `include` is not expanded: the compat loader takes the
-  file it was given, so an include-heavy configuration needs its pieces
-  inlined first. The native `.lr` dialect is different — it resolves
-  `include "path";`, including globs, with cycle and depth guards.
+- A BIRD `include` expands in the compat loader the same way the
+  native `.lr` dialect resolves its own — spliced at the directive's
+  line, globs in alphabetic order, depth capped at 8 — so the
+  table's row above is the whole story. FRR carries no include
+  directive in the dialects this loader reads, so nothing needs
+  expanding there.
 - FRR type-7 encrypted passwords and VRFs have no lr equivalent and are
   noted rather than mapped.
 - One dialect per file. An FRR file containing BIRD stanzas, or the
