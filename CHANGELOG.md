@@ -17,6 +17,70 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark
 
+### Fixed — an LDP targeted Hello lr initiates carries the request bit
+
+RFC 5036 §3.5.2: "An LSR initiating Extended Discovery sets R to 1" —
+the request bit is how an initiating speaker tells the targeted peer
+to send periodic Targeted Hellos back without that peer holding a
+configuration of its own. Every Hello lr originated carried R=0, so
+an asymmetric extended-discovery deployment (one side configured,
+the other willing to answer requests) never received the answering
+Hellos and the adjacency came up on the answering side only.
+Initiated targets — the configured `targeted_peers` — now carry
+R=1, the same subset FRR flags; a Hello answered toward a received
+request keeps R=0.
+
+### Fixed — a Babel Router-Id or Next Hop TLV advances the parser
+state before its tail is judged
+
+RFC 8966 §4.4.2 tells the unknown-mandatory-sub-TLV rule to ignore
+"the whole enclosing TLV … except for updating the parser state by a
+Router-Id, Next Hop, or Update TLV", and §4.5 orders that state
+update first. The Update arm already advanced its state; the
+Router-Id and Next Hop decoders returned `None` on a tail with an
+unknown mandatory sub-TLV, and the packet walk skipped the router-id
+and the per-family next-hop update entirely — so a speaker that grew
+a mandatory sub-TLV on these TLVs lost its next router-id (a
+finite-metric Update then had no source and was dropped) and its
+advertised next hop (the Update fell back to the neighbour's own
+address). Both decoders now stand on their fixed part alone, the way
+both references walk these TLVs — BIRD's readers set the parse state
+and return `PARSE_IGNORE` before any sub-TLV pass, and babeld copies
+the router-id and resolves the address before its tail walk. No
+sub-TLV is defined for either TLV, so the tail is uninterpreted
+bytes.
+
+### Fixed — a filter's address scrutinee matches the prefixes that contain it
+
+`bgp.next_hop ~ 10.0.0.0/8` and the set form `bgp.next_hop ~
+[ 10.0.0.0/8, 192.0.2.0/24 ]` evaluated to `false` on every route:
+the interpreter's match arms accepted only a prefix scrutinee, and
+the compiled VM's trie walk ran only for prefix scrutinees. A policy
+that filtered on an address attribute silently rejected everything it
+named. An address now matches a prefix pattern when the address falls
+inside the pattern's prefix — bare, in a set and through the trie
+fast path alike, the containment BIRD's `~` gives an address against
+a network (`val_in_range` runs `ipa_in_netX`). The `{ge,le}` range
+qualifies a prefix scrutinee (it bounds the matched prefix's length)
+and does not apply to an address, which carries no length.
+
+### Fixed — the NetBSD route socket sets the kernel's current receive-timeout constant
+
+`SO_RCVTIMEO` was spelled `0x1006` for every BSD: the value FreeBSD,
+OpenBSD and XNU define, but NetBSD's `sys/sys/socket.h` defines
+`SO_RCVTIMEO` as `0x100c` — `0x1006` there is the commented-out
+legacy `SO_ORCVTIMEO` alias, and no kernel option handler reads it,
+so the `setsockopt` in `RouteSocket::connect` failed `ENOPROTOOPT`
+and the whole `route(4)` backend refused to open on NetBSD. The
+constant now carries NetBSD's value behind `cfg(target_os =
+"netbsd")`. The cross-build matrix gains a check-only
+`x86_64-unknown-netbsd` leg over `lr-osroute` — the one crate that
+selects NetBSD cfg arms: the Ubuntu archive carries no NetBSD
+cross-toolchain, and a workspace-wide check would die in `ring`'s C
+build script, but `cargo check` type-checks the arms without
+linking, which is what let per-OS constant drift land silently until
+now.
+
 ### Added — the FRR converter maps peer-groups, not just their members
 
 FRR `neighbor <pg> peer-group` had no translation arm: the group's

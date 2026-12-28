@@ -604,30 +604,64 @@ fn ack_accepts_legal_optional_subtlvs() {
 }
 
 #[test]
-fn router_id_unknown_mandatory_subtlv_invalidates_the_tlv() {
+fn router_id_advances_the_parser_state_despite_its_tail() {
+    // RFC 8966 §4.4.2: "the whole enclosing TLV MUST be silently
+    // ignored (except for updating the parser state by a Router-Id,
+    // Next Hop, or Update TLV)" and §4.5: "parsing a TLV MUST update
+    // the parser state even if the TLV is otherwise ignored due to
+    // an unknown mandatory sub-TLV". The Router-Id TLV's only effect
+    // is the parser state, so a tail — mandatory sub-TLV, truncated
+    // framing or plain padding — never stops the decode. BIRD's
+    // `babel_read_router_id` sets the state and returns PARSE_IGNORE
+    // before any sub-TLV pass; babeld copies the id before
+    // `parse_other_subtlv` runs.
     let enc = RouterId {
         id: [1, 2, 3, 4, 5, 6, 7, 8],
     }
     .encode();
-    let mut with_subtlv = enc.to_vec();
-    with_subtlv.extend_from_slice(&[0xc0, 0, 0x01]);
-    assert!(RouterId::decode(&with_subtlv).is_none());
+    let mut with_mandatory = enc.to_vec();
+    with_mandatory.extend_from_slice(&[0xc0, 0, 0x01]);
+    assert_eq!(
+        RouterId::decode(&with_mandatory).unwrap().id,
+        [1, 2, 3, 4, 5, 6, 7, 8]
+    );
     // An unknown optional sub-TLV stays ignorable.
     let mut with_optional = enc.to_vec();
     with_optional.extend_from_slice(&[9, 1, 0x01]);
     assert!(RouterId::decode(&with_optional).is_some());
+    // A truncated sub-TLV tail is framing damage in the tail only —
+    // the fixed part still establishes the router-id.
+    let mut with_truncated = enc.to_vec();
+    with_truncated.extend_from_slice(&[0xc0]);
+    assert!(RouterId::decode(&with_truncated).is_some());
+    // A body shorter than the fixed part is a framing fault.
+    assert!(RouterId::decode(&enc[..9]).is_none());
 }
 
 #[test]
-fn next_hop_unknown_mandatory_subtlv_invalidates_the_tlv() {
+fn next_hop_advances_the_parser_state_despite_its_tail() {
+    // Same §4.4.2/§4.5 ordering for the per-family next hop: the
+    // address resolves first; the tail is uninterpreted bytes for a
+    // TLV that defines no sub-TLV of its own (§4.6.8).
     let enc = NextHop {
         ae: 2,
         address: IpAddr::V6([0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2]),
     }
     .encode();
-    let mut with_subtlv = enc.to_vec();
-    with_subtlv.extend_from_slice(&[0x84, 2, 0, 0]);
-    assert!(NextHop::decode(&with_subtlv).is_none());
+    let mut with_mandatory = enc.to_vec();
+    with_mandatory.extend_from_slice(&[0x84, 2, 0, 0]);
+    let decoded = NextHop::decode(&with_mandatory).unwrap();
+    assert_eq!(decoded.ae, 2);
+    assert_eq!(
+        decoded.address,
+        IpAddr::V6([0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2])
+    );
+    // The fixed part still must parse: a truncated address is a
+    // framing fault regardless of the tail.
+    let truncated = vec![2u8, 0, 0xfe, 0x80, 0];
+    assert!(NextHop::decode(&truncated).is_none());
+    // AE 0 is forbidden.
+    assert!(NextHop::decode(&[0, 0]).is_none());
 }
 
 #[test]

@@ -1986,3 +1986,88 @@ fn request_plen_beyond_the_family_never_resolves() {
     assert!(!r.babel_take_route_request(h));
     assert!(r.babel_take_seqno_forwards(h, usize::MAX).is_empty());
 }
+
+/// RFC 8966 §4.4.2/§4.5: a Router-Id or Next Hop TLV whose tail
+/// carries an unknown mandatory sub-TLV is ignored as a TLV — but its
+/// parser state still advances, before the tail is judged. The packet
+/// walk therefore establishes the router-id and the per-family next
+/// hop from the fixed parts, and the following Update applies with
+/// them; a decoder that refused the whole TLV lost the router-id (the
+/// Update then had no source and was dropped) and the next hop (the
+/// Update fell back to the neighbour's own address) the moment a peer
+/// grew a mandatory sub-TLV on these TLVs.
+#[test]
+fn router_id_with_mandatory_tail_still_seeds_updates() {
+    let (mut r, h) = babel_session();
+    // The Router-Id TLV with an unknown mandatory sub-TLV tail (the
+    // 0xc0 type byte carries the mandatory bit).
+    let mut rid = RouterIdTlv { id: PEER_ID }.encode().to_vec();
+    rid.extend_from_slice(&[0xc0, 0, 0x01]);
+    let v6_nh = Tlv::new(
+        TlvType::NextHop,
+        NextHop {
+            ae: 2,
+            address: IpAddr::V6([0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2]),
+        }
+        .encode(),
+    );
+    let bytes = frame(vec![
+        Tlv::new(TlvType::RouterId, rid),
+        v6_nh,
+        update_tlv(
+            2,
+            64,
+            Update::FLAG_PREFIX,
+            0,
+            &[0xfd, 0x00, 0x02, 0x86, 0x01, 0x1e, 0x00, 0x06],
+            3,
+            100,
+        ),
+    ]);
+    r.feed_input(h, &bytes).unwrap();
+    assert!(
+        snapshot_has(r.as_ref(), fd00_6(), Protocol::Babel),
+        "the Update must install with the router-id the mandatory-sub-TLV \
+         tail ignored: without it a finite-metric Update has no source \
+         and is dropped"
+    );
+}
+
+/// The Next Hop half of the same rule: the per-family next hop is
+/// parser state, so a mandatory tail cannot cost the Update its
+/// advertised next hop — without it the Update falls back to the
+/// neighbour's own address.
+#[test]
+fn next_hop_with_mandatory_tail_still_seeds_updates() {
+    let (mut r, h) = babel_session();
+    let mut nh = NextHop {
+        ae: 2,
+        address: IpAddr::V6([0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2]),
+    }
+    .encode();
+    nh.extend_from_slice(&[0x84, 2, 0, 0]);
+    let bytes = frame(vec![
+        router_id_tlv(PEER_ID),
+        Tlv::new(TlvType::NextHop, nh),
+        update_tlv(
+            2,
+            64,
+            Update::FLAG_PREFIX,
+            0,
+            &[0xfd, 0x00, 0x02, 0x86, 0x01, 0x1e, 0x00, 0x06],
+            3,
+            100,
+        ),
+    ]);
+    r.feed_input(h, &bytes).unwrap();
+    let route = rib_route(r.as_ref(), fd00_6());
+    assert_eq!(
+        route.next_hop,
+        Some(IpAddr::V6([
+            0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2
+        ])),
+        "the Update must take its next hop from the Next Hop TLV the \
+         mandatory sub-TLV tail ignored, not fall back to the peer's \
+         own address"
+    );
+}

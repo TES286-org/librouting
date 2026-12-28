@@ -38,8 +38,12 @@ impl FilterContext for StubCtx {
     fn bgp_origin(&self, route: &Route) -> Option<u8> {
         route.attributes.get_u8(AttrTag::raw(TAG_ORIGIN))
     }
-    fn bgp_next_hop(&self, _route: &Route) -> Option<IpAddr> {
-        None
+    fn bgp_next_hop(&self, route: &Route) -> Option<IpAddr> {
+        // The daemon's context reads `route.next_hop`
+        // (`daemon_policy.rs`); the stub mirrors it so a filter
+        // compiled in tests sees the same value the daemon would
+        // surface.
+        route.next_hop
     }
     fn bgp_as_path(&self, route: &Route) -> Vec<Asn> {
         let Some(b) = attr(route, TAG_AS_PATH) else {
@@ -348,6 +352,102 @@ fn prefix_set_matches_ipv6_with_letter_first_hextet() {
     let src = "if net ~ [ fd00:1234:56ab::/48 ] then accept; reject;";
     assert_eq!(run(src, &mut inside), EvalResult::Accept);
     assert_eq!(run(src, &mut outside), EvalResult::Reject(None));
+}
+
+/// A route whose next hop sits inside the pattern prefixes — the
+/// shape the `~` address row must accept.
+fn route_with_next_hop(next_hop: &str) -> Route {
+    let mut r = route_with("203.0.113.0/24", 100, 0);
+    r.next_hop = Some(next_hop.parse().unwrap());
+    r
+}
+
+#[test]
+fn address_scrutinee_matches_containing_prefix_patterns() {
+    // Regression: an IP scrutinee against a prefix pattern always
+    // evaluated to false — `eval_match`'s pattern arms accepted only
+    // a `Value::Prefix` scrutinee and `value_match` carried no
+    // `(Ip, Prefix)` arm, so a policy filtering on `bgp.next_hop`
+    // silently rejected everything it named. BIRD's `~` gives the
+    // containment reading (`val_in_range`: a `T_IP` scrutinee
+    // against a `T_NET` pattern runs `ipa_in_netX`).
+    let mut inside = route_with_next_hop("10.1.2.3");
+    let src = "if bgp.next_hop ~ [ 10.0.0.0/8 ] then accept; reject;";
+    assert_eq!(run(src, &mut inside), EvalResult::Accept);
+    // The bare form — BIRD's `bgp_next_hop ~ 10.0.0.0/8` port.
+    let mut inside = route_with_next_hop("10.1.2.3");
+    let src = "if bgp.next_hop ~ 10.0.0.0/8 then accept; reject;";
+    assert_eq!(run(src, &mut inside), EvalResult::Accept);
+    // An address outside every pattern stays out.
+    let mut outside = route_with_next_hop("192.0.2.1");
+    let src = "if bgp.next_hop ~ [ 10.0.0.0/8, 198.51.100.0/24 ] then accept; reject;";
+    assert_eq!(run(src, &mut outside), EvalResult::Reject(None));
+    // A second pattern in the set covers it — each element decides.
+    let mut inside = route_with_next_hop("198.51.100.7");
+    let src = "if bgp.next_hop ~ [ 10.0.0.0/8, 198.51.100.0/24 ] then accept; reject;";
+    assert_eq!(run(src, &mut inside), EvalResult::Accept);
+}
+
+#[test]
+fn address_scrutinee_prefix_containment_runs_through_the_vm() {
+    // The compiled VM's own arms: the trie fast path
+    // (`MatchRhs::PrefixSet`) took only prefix scrutinees, and the
+    // linear `MatchRhs::Set` scan skipped prefix items for an
+    // address. The engine behind `run_vm` is the daemon's.
+    let mut inside = route_with_next_hop("10.1.2.3");
+    let src = "if bgp.next_hop ~ [ 10.0.0.0/8 ] then accept; reject;";
+    assert_eq!(run_vm(src, &mut inside), EvalResult::Accept);
+    let mut outside = route_with_next_hop("192.0.2.1");
+    assert_eq!(run_vm(src, &mut outside), EvalResult::Reject(None));
+    // A bare prefix builds a one-entry trie.
+    let mut inside = route_with_next_hop("10.1.2.3");
+    let src = "if bgp.next_hop ~ 10.0.0.0/8 then accept; reject;";
+    assert_eq!(run_vm(src, &mut inside), EvalResult::Accept);
+}
+
+#[test]
+fn address_scrutinee_matches_mixed_set_elements() {
+    // A set holding both an address element (equality, the
+    // pre-existing row) and a prefix element (containment): the
+    // walk applies each element's own row. On the VM the addresses
+    // sit in the `others` linear scan while the prefixes live in
+    // the trie.
+    let src = "if bgp.next_hop ~ [ 192.0.2.1, 10.0.0.0/8 ] then accept; reject;";
+    let mut by_equality = route_with_next_hop("192.0.2.1");
+    assert_eq!(run(src, &mut by_equality), EvalResult::Accept);
+    let mut by_equality = route_with_next_hop("192.0.2.1");
+    assert_eq!(run_vm(src, &mut by_equality), EvalResult::Accept);
+    let mut by_containment = route_with_next_hop("10.9.9.9");
+    assert_eq!(run(src, &mut by_containment), EvalResult::Accept);
+    let mut by_containment = route_with_next_hop("10.9.9.9");
+    assert_eq!(run_vm(src, &mut by_containment), EvalResult::Accept);
+    let mut neither = route_with_next_hop("198.51.100.7");
+    assert_eq!(run(src, &mut neither), EvalResult::Reject(None));
+}
+
+#[test]
+fn address_scrutinee_prefix_containment_ipv6() {
+    let mut inside = route_with_next_hop("2001:db8:1::1");
+    let src = "if bgp.next_hop ~ [ 2001:db8::/32 ] then accept; reject;";
+    assert_eq!(run(src, &mut inside), EvalResult::Accept);
+    let mut inside = route_with_next_hop("2001:db8:1::1");
+    assert_eq!(run_vm(src, &mut inside), EvalResult::Accept);
+    let mut outside = route_with_next_hop("2001:db9::1");
+    assert_eq!(run(src, &mut outside), EvalResult::Reject(None));
+}
+
+#[test]
+fn address_scrutinee_ignores_the_ge_le_range() {
+    // The `{ge,le}` range bounds the matched *prefix's* length — a
+    // qualifier of the `prefix` row. An address carries no length,
+    // so the containment holds on the pattern's own prefix no
+    // matter the range, the same reading BIRD's bare `ip ~ net`
+    // gives.
+    let mut inside = route_with_next_hop("10.1.2.3");
+    let src = "if bgp.next_hop ~ [ 10.0.0.0/8{16,24} ] then accept; reject;";
+    assert_eq!(run(src, &mut inside), EvalResult::Accept);
+    let mut inside = route_with_next_hop("10.1.2.3");
+    assert_eq!(run_vm(src, &mut inside), EvalResult::Accept);
 }
 
 /// Robustness: the parser, both engines (the tree-walking

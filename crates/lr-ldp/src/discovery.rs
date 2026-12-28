@@ -436,6 +436,15 @@ impl LdpDiscovery {
     /// Build one Hello message for `dest`, with the family-correct
     /// transport address TLV and — on dual-stack speakers — the RFC
     /// 7552 §6.1.1 Dual-Stack capability.
+    ///
+    /// The R bit (§3.5.2, "Request Send Targeted Hellos") is set on
+    /// the Hellos of *initiated* extended discovery — the configured
+    /// `targeted_peers` — because "an LSR initiating Extended
+    /// Discovery sets R to 1"; a Hello answered toward a received
+    /// request carries R=0 (the requester already sends its own).
+    /// FRR flags the same subset (`send_hello`:
+    /// `F_HELLO_REQ_TARG` for a configured tnbr, or one its
+    /// pseudowires/RLFA created). R is meaningless on a Link Hello.
     pub(crate) fn build_hello(&mut self, dest: &IpAddr, targeted: bool) -> Option<HelloMsg> {
         let transport_addr = self.transport_for_af(dest)?;
         let message_id = self.alloc_message_id();
@@ -455,7 +464,7 @@ impl LdpDiscovery {
                     self.cfg.link_hello_hold
                 },
                 targeted,
-                request_targeted: false,
+                request_targeted: targeted && self.cfg.targeted_peers.contains(dest),
             },
             transport_addr: match transport_addr {
                 TransportAddress(IpAddr::V4(_)) => Some(transport_addr),

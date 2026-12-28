@@ -480,3 +480,155 @@ fn rfc7552_targeted_hello_per_family_transport() {
     let _ = d.tick(now);
     assert!(d.drain_outgoing().is_empty());
 }
+
+/// RFC 5036 §3.5.2: "An LSR initiating Extended Discovery sets R to
+/// 1" — the request bit is how an initiating speaker tells the
+/// targeted peer to send periodic Targeted Hellos back without the
+/// peer holding a configuration of its own. Pre-fix, every Hello
+/// lr originated carried R=0, so an asymmetric deployment (one side
+/// configured, the other willing to answer requests) never received
+/// the answering Hellos.
+#[test]
+fn initiated_targeted_hellos_carry_the_request_bit() {
+    let cfg = LdpDiscoveryConfig {
+        targeted_peers: Vec::from([IpAddr::V4([192, 0, 2, 9])]),
+        ..cfg()
+    };
+    let mut d = LdpDiscovery::new(cfg);
+    let _ = d.tick(Instant::from_secs(0));
+    let out = d.drain_outgoing();
+    assert_eq!(out.len(), 1);
+    match &out[0].message {
+        LdpMessage::Hello(h) => {
+            assert!(h.params.targeted);
+            assert!(
+                h.params.request_targeted,
+                "a Hello toward a configured targeted peer must carry R=1"
+            );
+        }
+        other => panic!("wrong message {other:?}"),
+    }
+}
+
+/// The answering side of the same rule: a Hello sent toward a peer
+/// that requested it (R=1 received, target learned) carries R=0 —
+/// the requester already sends its own Hellos. FRR flags exactly
+/// this subset (`send_hello`: `F_HELLO_REQ_TARG` only for a
+/// configured tnbr or one its pseudowires/RLFA created).
+#[test]
+fn responsive_targeted_hellos_do_not_carry_the_request_bit() {
+    let now = Instant::from_secs(0);
+    let mut d = LdpDiscovery::new(cfg());
+    let msg = HelloMsg {
+        message_id: 1,
+        params: HelloParams {
+            hold_time: 45,
+            targeted: true,
+            request_targeted: true,
+        },
+        transport_addr: None,
+        transport_addr_v6: None,
+        config_seq: None,
+        dual_stack: None,
+        unknown_tlvs: Vec::new(),
+    };
+    let pdu = LdpPdu {
+        version: 1,
+        sender: id(2),
+        messages: vec![LdpMessage::Hello(msg.clone())],
+    };
+    let _ = d.feed_hello(now, &pdu, &msg, IpAddr::V4([192, 0, 2, 7]));
+    let _ = d.tick(Instant::from_secs(1));
+    let out = d.drain_outgoing();
+    assert_eq!(out.len(), 1);
+    match &out[0].message {
+        LdpMessage::Hello(h) => {
+            assert!(h.params.targeted);
+            assert!(
+                !h.params.request_targeted,
+                "a Hello answered toward a request carries R=0"
+            );
+        }
+        other => panic!("wrong message {other:?}"),
+    }
+}
+
+/// The asymmetric extended-discovery shape end to end at the library
+/// level: A is configured to target B; B holds no configuration but
+/// accepts targeted Hellos. A's R=1 is what makes B answer, and the
+/// answer is what makes A's adjacency come up — without the request
+/// bit the session exists only on B's side.
+#[test]
+fn asymmetric_extended_discovery_comes_up_on_both_sides() {
+    let a_cfg = LdpDiscoveryConfig {
+        local_id: id(1),
+        transport_addr: IpAddr::V4([192, 0, 2, 1]),
+        targeted_peers: Vec::from([IpAddr::V4([192, 0, 2, 2])]),
+        ..LdpDiscoveryConfig::default()
+    };
+    let b_cfg = LdpDiscoveryConfig {
+        local_id: id(2),
+        transport_addr: IpAddr::V4([192, 0, 2, 2]),
+        ..LdpDiscoveryConfig::default()
+    };
+    let mut a = LdpDiscovery::new(a_cfg);
+    let mut b = LdpDiscovery::new(b_cfg);
+
+    // A initiates: its first Hello toward B carries R=1.
+    let _ = a.tick(Instant::from_secs(0));
+    let out = a.drain_outgoing();
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].dest, IpAddr::V4([192, 0, 2, 2]));
+    let LdpMessage::Hello(a_hello) = out[0].message.clone() else {
+        panic!("expected a Hello");
+    };
+    assert!(a_hello.params.request_targeted);
+
+    // B receives it: adjacency up on B's side, and the request
+    // makes B answer with periodic Targeted Hellos.
+    let pdu = LdpPdu {
+        version: 1,
+        sender: id(1),
+        messages: vec![LdpMessage::Hello(a_hello.clone())],
+    };
+    let events = b.feed_hello(
+        Instant::from_secs(0),
+        &pdu,
+        &a_hello,
+        IpAddr::V4([192, 0, 2, 1]),
+    );
+    assert!(events.iter().any(|e| matches!(
+        e,
+        DiscoveryEvent::AdjacencyUp(a) if a.peer_id == id(1)
+    )));
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, DiscoveryEvent::TargetedHelloRequested { .. })));
+    let _ = b.tick(Instant::from_secs(1));
+    let out = b.drain_outgoing();
+    assert_eq!(out.len(), 1, "B must answer the request");
+    assert_eq!(out[0].dest, IpAddr::V4([192, 0, 2, 1]));
+    let LdpMessage::Hello(b_hello) = out[0].message.clone() else {
+        panic!("expected a Hello");
+    };
+
+    // A receives the answer: adjacency up on A's side too.
+    let pdu = LdpPdu {
+        version: 1,
+        sender: id(2),
+        messages: vec![LdpMessage::Hello(b_hello.clone())],
+    };
+    let events = a.feed_hello(
+        Instant::from_secs(1),
+        &pdu,
+        &b_hello,
+        IpAddr::V4([192, 0, 2, 2]),
+    );
+    assert!(
+        events.iter().any(|e| matches!(
+            e,
+            DiscoveryEvent::AdjacencyUp(a) if a.peer_id == id(2)
+        )),
+        "A's adjacency must come up from B's answering Hellos"
+    );
+}

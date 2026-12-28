@@ -137,10 +137,12 @@ fn parse_source_subtlv(tail: &[u8]) -> Option<Option<(u8, Vec<u8>)>> {
 }
 
 /// Validate a sub-TLV tail for a TLV that interprets no sub-TLVs
-/// (AckReq, Ack, Router-Id, Next Hop — RFC 8966 §4.6.3/§4.6.4/§4.6.7/
-/// §4.6.8). The framing must be intact and no unknown sub-TLV with the
-/// mandatory bit (§4.4.2) may appear; unknown optional sub-TLVs are
-/// silently ignored.
+/// (AckReq, Ack — RFC 8966 §4.6.3/§4.6.4). The framing must be
+/// intact and no unknown sub-TLV with the mandatory bit (§4.4.2) may
+/// appear; unknown optional sub-TLVs are silently ignored. The
+/// Router-Id and Next Hop TLVs do not go through here: their only
+/// effect is the parser state, which §4.5 orders before any tail
+/// walk (see [`RouterId::decode`] and [`NextHop::decode`]).
 fn plain_subtlv_tail_valid(tail: &[u8]) -> bool {
     let mut i = 0;
     while i < tail.len() {
@@ -387,12 +389,19 @@ impl RouterId {
         }
         let mut id = [0u8; 8];
         id.copy_from_slice(&v[2..10]);
-        // Trailing bytes are sub-TLVs (RFC 8966 §4.6.7 allows them);
-        // none is defined, so only the framing and the mandatory rule
-        // (§4.4.2) apply.
-        if !plain_subtlv_tail_valid(&v[10..]) {
-            return None; // corrupt tail or unknown mandatory sub-TLV
-        }
+        // The tail never invalidates this TLV. RFC 8966 §4.4.2 sends
+        // the unknown-mandatory-sub-TLV rule to "the whole enclosing
+        // TLV MUST be silently ignored (except for updating the
+        // parser state by a Router-Id, Next Hop, or Update TLV)" and
+        // §4.5 orders the state update first: "parsing a TLV MUST
+        // update the parser state even if the TLV is otherwise
+        // ignored". This TLV's only effect IS the parser state, so
+        // the decode stands on its fixed part alone. Both references
+        // walk it that way: BIRD's `babel_read_router_id` sets the
+        // state and returns PARSE_IGNORE before any sub-TLV pass,
+        // and babeld copies the id before `parse_other_subtlv` runs.
+        // No sub-TLV is defined for this TLV (§4.6.7), so the tail is
+        // uninterpreted bytes.
         Some(Self { id })
     }
 
@@ -416,16 +425,13 @@ impl NextHop {
             return None;
         }
         let ae = v[0];
-        let addr_len = match ae {
-            1 => 4,
-            2 => 16,
-            // RFC 8966 §4.1.4: AE 3 is 8 octets with fe80::/64
-            // implied — the octets are the interface identifier
-            // (bytes 8..16), the same reconstruction babeld's
-            // network_prefix and BIRD's babel_read_next_hop apply.
-            3 => 8,
-            _ => return None, // AE 0 is forbidden; unknown AEs ignored
-        };
+        // AE 0 is forbidden and an unknown AE names no family
+        // (§4.6.8); AE 1/2/3 are the four-, sixteen- and
+        // eight-octet forms (§4.1.4 — AE 3 carries the interface
+        // identifier with fe80::/64 implied).
+        if !matches!(ae, 1..=3) {
+            return None;
+        }
         let address = match ae {
             1 => IpAddr::from_bytes(v.get(2..6)?)?,
             2 => IpAddr::from_bytes(v.get(2..18)?)?,
@@ -438,12 +444,16 @@ impl NextHop {
                 IpAddr::V6(a)
             }
         };
-        // Trailing bytes after the address are sub-TLVs; none is
-        // defined for the Next Hop TLV, so only the framing and the
-        // mandatory rule (RFC 8966 §4.4.2) apply.
-        if !plain_subtlv_tail_valid(&v[2 + addr_len..]) {
-            return None; // corrupt tail or unknown mandatory sub-TLV
-        }
+        // The tail never invalidates this TLV, for the §4.5 reason
+        // `RouterId::decode` records: the per-family next hop is
+        // parser state, ordered before any sub-TLV rule. BIRD's
+        // `babel_read_next_hop` sets the state and returns
+        // PARSE_IGNORE before any sub-TLV pass; babeld resolves the
+        // address before `parse_other_subtlv` runs. No sub-TLV is
+        // defined for this TLV (§4.6.8), so the tail is uninterpreted
+        // bytes. The fixed part still must parse: AE 0 is forbidden,
+        // an unknown AE names no family, and a truncated address is
+        // a framing fault.
         Some(Self { ae, address })
     }
 

@@ -608,6 +608,12 @@ jobs:
           - riscv64gc-unknown-linux-gnu
           - powerpc64le-unknown-linux-gnu
           - s390x-unknown-linux-gnu
+          # check-only: no Ubuntu cross-toolchain exists for this
+          # target, but `cargo check -p lr-osroute` compiles every
+          # cfg(target_os = "netbsd") arm lr has, without linking —
+          # the leg that keeps per-OS constant drift in the BSD
+          # backend (the SO_RCVTIMEO class) from landing silently.
+          - x86_64-unknown-netbsd
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -642,10 +648,27 @@ jobs:
             s390x-unknown-linux-gnu)
               sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
                 gcc-s390x-linux-gnu libc6-dev-s390x-cross ;;
+            # The NetBSD leg runs cargo check on lr-osroute only; it
+            # compiles C for no target (no linker, no cross-compiler).
+            x86_64-unknown-netbsd)
+              : ;;
           esac
       - name: cargo build (${{ matrix.target }})
         timeout-minutes: 20
-        run: cargo build --workspace --target ${{ matrix.target }} --all-features
+        run: |
+          # The NetBSD leg checks lr-osroute instead of building the
+          # workspace: lr-osroute is the one crate that selects
+          # cfg(target_os = "netbsd") arms, and cargo check type-checks
+          # them without linking. A workspace-wide check cannot run —
+          # lr-cli's dependency tree pulls `ring`, whose build script
+          # compiles C for the target, and the Ubuntu archive carries
+          # no NetBSD cross-compiler — so the leg scopes to the crate
+          # whose per-OS code it exists to cover.
+          if [ "${{ matrix.target }}" = "x86_64-unknown-netbsd" ]; then
+            cargo check -p lr-osroute --target x86_64-unknown-netbsd --all-features
+          else
+            cargo build --workspace --target ${{ matrix.target }} --all-features
+          fi
         env:
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
           CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: x86_64-w64-mingw32-gcc

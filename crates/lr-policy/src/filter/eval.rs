@@ -983,10 +983,20 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
             Expr::Set(items, _) => {
                 for it in items {
                     if let Expr::PrefixSet { prefix, ge, le, .. } = it {
-                        if let Value::Prefix(p) = lhs {
-                            if prefix_set_matches(prefix, *ge, *le, p) {
+                        // A prefix pattern matches a prefix scrutinee
+                        // (sub-prefix, `{ge,le}` range) and an address
+                        // scrutinee (containment — the range qualifies
+                        // prefix lengths and an address carries none,
+                        // the containment BIRD's `ipa_in_netX` gives
+                        // `ip ~ prefix` in `val_in_range`).
+                        match lhs {
+                            Value::Prefix(p) if prefix_set_matches(prefix, *ge, *le, p) => {
                                 return Ok(true);
                             }
+                            Value::Ip(a) if prefix.contains(a) => {
+                                return Ok(true);
+                            }
+                            _ => {}
                         }
                         continue;
                     }
@@ -998,10 +1008,12 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
                 Ok(false)
             }
             Expr::PrefixSet { prefix, ge, le, .. } => {
-                if let Value::Prefix(p) = lhs {
-                    Ok(prefix_set_matches(prefix, *ge, *le, p))
-                } else {
-                    Ok(false)
+                match lhs {
+                    Value::Prefix(p) => Ok(prefix_set_matches(prefix, *ge, *le, p)),
+                    // The address form of the containment above —
+                    // `bgp.next_hop ~ 10.0.0.0/8`.
+                    Value::Ip(a) => Ok(prefix.contains(a)),
+                    _ => Ok(false),
                 }
             }
             _ => {
@@ -2729,12 +2741,18 @@ fn value_eq(a: &Value, b: &Value) -> bool {
 
 /// Membership test — `~` operator. Supports:
 /// - prefix `~` prefix-set (covers route's `net`)
+/// - ip `~` prefix-set (containment — BIRD's `ipa_in_netX` reading)
 /// - as-path `~` asn literal (any AS in path)
 /// - community-set `~` community literal (any community in route)
 /// - string `~` string (equality)
 fn value_match(l: &Value, r: &Value) -> bool {
     match (l, r) {
         (Value::Prefix(p), Value::Prefix(set)) => set.contains_prefix(p),
+        // An address against a prefix pattern: contained or not —
+        // the `bgp.next_hop ~ 10.0.0.0/8` containment. Reached when
+        // the RHS evaluates to a `Value::Prefix` (a set literal's
+        // element, or a dynamic expression).
+        (Value::Ip(a), Value::Prefix(set)) => set.contains(a),
         (Value::AsPath(path), Value::Int(n)) => path.iter().any(|a| a.0 as i64 == *n),
         (Value::AsPath(path), Value::Asn(a)) => path.iter().any(|x| x == a),
         (Value::AsPath(path), Value::Communities(cs)) => {
@@ -3385,10 +3403,17 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
                             }
                         }
                         MatchItem::PrefixSet { prefix, ge, le } => {
-                            if let Value::Prefix(p) = lhs {
-                                if prefix_set_matches(prefix, *ge, *le, p) {
+                            match lhs {
+                                Value::Prefix(p) if prefix_set_matches(prefix, *ge, *le, p) => {
                                     return Ok(true);
                                 }
+                                // Address containment, the same reading
+                                // `eval_match` gives a set literal's
+                                // prefix items.
+                                Value::Ip(a) if prefix.contains(a) => {
+                                    return Ok(true);
+                                }
+                                _ => {}
                             }
                         }
                         MatchItem::Expr(e) => {
@@ -3405,10 +3430,17 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
                 // #19 P4: prefix patterns are indexed in the trie;
                 // one O(prefix_len) walk replaces the O(n) linear
                 // scan over every `MatchItem::PrefixSet` entry.
-                if let Value::Prefix(p) = lhs {
-                    if trie.matches(p) {
+                match lhs {
+                    Value::Prefix(p) if trie.matches(p) => {
                         return Ok(true);
                     }
+                    // An address scrutinee takes the same trie through
+                    // the containment walk — the range never gates an
+                    // address.
+                    Value::Ip(a) if trie.matches_ip(a) => {
+                        return Ok(true);
+                    }
+                    _ => {}
                 }
                 // Non-prefix items (values, dynamic exprs) stay in
                 // a linear scan — the trie cannot index them.
