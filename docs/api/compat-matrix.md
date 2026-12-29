@@ -19,6 +19,12 @@ The Rust API is the column of record — each row names the method on
 | soft reconfiguration inbound | `set_session_soft_reconfig_inbound`, `soft_reconfig_inbound` | `soft_reconfig_inbound` | `bgp.soft_reconfig_inbound`, peer override | `--soft-reconfig-inbound`, `--no-soft-reconfig-inbound` | `lr_router_set_soft_reconfig_inbound`, `lr_router_soft_reconfig_inbound` | `SetSoftReconfigInbound`, `SoftReconfigInbound` / `set_soft_reconfig_inbound`, `soft_reconfig_inbound` |
 | enforce first AS | `set_enforce_first_as` | `enforce_first_as` | `bgp.enforce_first_as` | `--enforce-first-as`, `--no-enforce-first-as` | `lr_router_set_enforce_first_as` | `SetEnforceFirstAs` / `set_enforce_first_as` |
 | bestpath compare router-id | `best_path_config_mut().deterministic_router_id` | `bestpath_compare_routerid` | `bgp.bestpath_compare_routerid` | `--bestpath-compare-routerid`, `--no-bestpath-compare-routerid` | — | — |
+| always compare MED | `best_path_config_mut().always_compare_med` | `always_compare_med` | `bgp.always_compare_med` | `--always-compare-med`, `--no-always-compare-med` | — | — |
+| missing MED as worst | `best_path_config_mut().missing_med_as_infinity` | `missing_med_as_infinity` | `bgp.missing_med_as_infinity` | `--missing-med-as-infinity`, `--no-missing-med-as-infinity` | — | — |
+| confederation members in AS_PATH length | `best_path_config_mut().count_confed_in_path_len` | `count_confed_in_path_len` | `bgp.count_confed_in_path_len` | `--count-confed-in-path-len`, `--no-count-confed-in-path-len` | — | — |
+| eBGP over iBGP | `best_path_config_mut().prefer_externals` | `prefer_externals` | `bgp.prefer_externals` | `--prefer-externals`, `--no-prefer-externals` | — | — |
+| IGP metric to NEXT_HOP | `best_path_config_mut().compare_igp_metric` | `compare_igp_metric` | `bgp.compare_igp_metric` | `--compare-igp-metric`, `--no-compare-igp-metric` | — | — |
+| NEXT_HOP equals peer source | `best_path_config_mut().prefer_next_hop_self` | `prefer_next_hop_self` | `bgp.prefer_next_hop_self` | `--prefer-next-hop-self`, `--no-prefer-next-hop-self` | — | — |
 | GTSM | `lr_osroute::gtsm::Gtsm` | `gtsm` | `bgp.gtsm` | `--gtsm [N]` | — | — |
 | labelled unicast origination | `originate_labeled` | `labeled_networks` | `bgp.labeled_networks` | `--labeled-network "PREFIX LABEL"` | — | — |
 | exchange plane | `set_session_exchange_plane` | `exchange_plane`, `exchange_plane_keys` | `bgp.exchange_plane`, `bgp.exchange_plane_keys`, peer override | `--exchange-plane`, `--no-exchange-plane`, `--exchange-plane-key` | — | — |
