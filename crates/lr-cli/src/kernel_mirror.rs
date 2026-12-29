@@ -449,7 +449,7 @@ pub(crate) fn lsp_decision(route: &lr_core::rib::Route) -> LspDecision {
     else {
         return LspDecision::Plain;
     };
-    let Ok(stack) = lr_mpls::LabelStack::decode_4octet(&attr.value) else {
+    let Ok(stack) = lr_mpls::LabelStack::decode_4octet(attr.value) else {
         return LspDecision::Plain;
     };
     let Some(top) = stack.labels().first() else {

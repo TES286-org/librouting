@@ -1082,7 +1082,11 @@ impl BgpPeer {
                 .attributes
                 .remove(lr_core::attr::AttrTag(AttrType::ClusterList.to_u8()));
             let tag = lr_core::attr::AttrTag(AttrType::ExtendedCommunities.to_u8());
-            if let Some(attr) = route.attributes.get(tag).cloned() {
+            if let Some(attr) = route
+                .attributes
+                .get(tag)
+                .map(lr_core::attr::Attribute::from)
+            {
                 let kept: Vec<ExtendedCommunity> = ExtendedCommunity::decode_set(&attr.value)
                     .into_iter()
                     .filter(|c| c.is_transitive())

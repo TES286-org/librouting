@@ -372,8 +372,8 @@ impl SafetyNet {
         // AS4_PATH (tag 17) is always 4-byte; AS_PATH (tag 2) is 4-byte
         // after FSM normalization, 2-byte in the legacy form. Try 4-byte
         // first (the production path), fall back to 2-byte.
-        let path = lr_bgp::path::AsPath::decode_4(&attr.value)
-            .or_else(|| lr_bgp::path::AsPath::decode(&attr.value))?;
+        let path = lr_bgp::path::AsPath::decode_4(attr.value)
+            .or_else(|| lr_bgp::path::AsPath::decode(attr.value))?;
         // RFC 4271 §9.1.2.2(a): AS_SET counts as 1 regardless of size.
         Some(path.length())
     }
@@ -409,8 +409,8 @@ impl SafetyNet {
         // 4-byte after FSM normalization, 2-byte in the legacy form.
         // Try 4-byte first (the production path), fall back to 2-byte
         // (the raw/test path).
-        let path = lr_bgp::path::AsPath::decode_4(&attr.value)
-            .or_else(|| lr_bgp::path::AsPath::decode(&attr.value));
+        let path = lr_bgp::path::AsPath::decode_4(attr.value)
+            .or_else(|| lr_bgp::path::AsPath::decode(attr.value));
         let Some(path) = path else {
             return 0;
         };

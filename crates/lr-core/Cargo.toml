@@ -40,3 +40,12 @@ hashbrown = { workspace = true, optional = true }
 # module in `src/`; removing them shrinks the dependency graph and
 # silences the `cargo::unused_dependencies` warnings a clean
 # `cargo build --workspace` emitted.
+
+[dev-dependencies]
+# Criterion drives the `attr_bag` bench — the build, intern and read
+# costs the attribute bag's contiguous encoding exists to keep low.
+criterion = { workspace = true }
+
+[[bench]]
+name = "attr_bag"
+harness = false

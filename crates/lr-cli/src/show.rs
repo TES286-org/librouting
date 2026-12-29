@@ -1371,7 +1371,7 @@ fn route_label(route: &Route) -> Option<u32> {
     let attr = route.attributes.get(lr_core::attr::AttrTag(
         lr_bgp::path::AttrType::LrMplsLabelStack.to_u8(),
     ))?;
-    let stack = lr_mpls::LabelStack::decode_4octet(&attr.value).ok()?;
+    let stack = lr_mpls::LabelStack::decode_4octet(attr.value).ok()?;
     stack.labels().first().map(|l| l.value)
 }
 
@@ -1398,7 +1398,7 @@ pub(crate) fn route_attr_tail(route: &Route) -> String {
     let tag = |t: AttrType| lr_core::attr::AttrTag(t.to_u8());
     let mut out = String::new();
     if let Some(a) = bag.get(tag(AttrType::AsPath)) {
-        if let Some(path) = AsPath::decode_4(&a.value) {
+        if let Some(path) = AsPath::decode_4(a.value) {
             let rendered = path
                 .segments
                 .iter()
@@ -1430,7 +1430,7 @@ pub(crate) fn route_attr_tail(route: &Route) -> String {
         }
     }
     if let Some(a) = bag.get(tag(AttrType::Origin)) {
-        if let Some(origin) = Origin::decode(&a.value) {
+        if let Some(origin) = Origin::decode(a.value) {
             let name = match origin.0 {
                 OriginKind::Igp => "igp",
                 OriginKind::Egp => "egp",
@@ -1446,7 +1446,7 @@ pub(crate) fn route_attr_tail(route: &Route) -> String {
         let _ = write!(out, " med={med}");
     }
     if let Some(a) = bag.get(tag(AttrType::Communities)) {
-        let set = Community::decode_set(&a.value);
+        let set = Community::decode_set(a.value);
         if !set.is_empty() {
             let rendered = set
                 .iter()
@@ -1457,7 +1457,7 @@ pub(crate) fn route_attr_tail(route: &Route) -> String {
         }
     }
     if let Some(a) = bag.get(tag(AttrType::LargeCommunities)) {
-        let set = LargeCommunity::decode_set(&a.value);
+        let set = LargeCommunity::decode_set(a.value);
         if !set.is_empty() {
             let rendered = set
                 .iter()

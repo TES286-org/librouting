@@ -490,9 +490,10 @@ impl LocRib {
     /// Loc-RIB's own [`Self::install_set`] path share one bag per
     /// distinct attribute set instead of one per route. An `Attributes`
     /// value equal to a stored one is returned sharing that bag; the
-    /// caller's own allocation is free to drop. See
-    /// `lr_core::attr::intern` for the table's semantics.
-    pub fn intern_attributes(&self, attrs: &Attributes) -> Attributes {
+    /// passed-in set drops its spare buffer capacity when it becomes
+    /// the canonical instance. See `lr_core::attr::intern` for the
+    /// table's semantics.
+    pub fn intern_attributes(&self, attrs: &mut Attributes) -> Attributes {
         self.attr_intern.lock().unwrap().intern(attrs)
     }
 

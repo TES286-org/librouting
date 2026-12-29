@@ -1271,7 +1271,7 @@ fn r_flag_update_establishes_router_id_from_prefix() {
         })
         .unwrap();
     let mut rid = [0u8; 8];
-    rid.copy_from_slice(&rid_attr.value);
+    rid.copy_from_slice(rid_attr.value);
     assert_eq!(
         rid,
         [0x00, 0x10, 0x20, 0x30, 0x40, 0, 0, 0],

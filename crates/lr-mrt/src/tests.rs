@@ -979,7 +979,7 @@ fn encode_attributes_keeps_a_reduced_mp_reach_value_intact() {
         let wire = encode_attributes(&attrs);
         // Byte-identical value: the reduced form passes through, the
         // next hop intact.
-        assert_eq!(&wire[3..], attrs.get(AttrTag(14)).unwrap().value.as_slice());
+        assert_eq!(&wire[3..], attrs.get(AttrTag(14)).unwrap().value);
         let entry = RibEntry {
             peer_index: 0,
             originated_time: 0,

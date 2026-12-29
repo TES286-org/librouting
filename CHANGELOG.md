@@ -16,7 +16,35 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 ## [Unreleased] — minor: PMSI Tunnel, OSPF + Babel filter DSL, ROA,
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark, OSPF SPF-run pacing, daemon best-path
-selection knobs
+selection knobs, contiguous attribute bag
+
+### Changed — the attribute bag is one contiguous buffer
+
+An `Attributes` set stored a `BTreeMap` of owned `Attribute` structs
+behind the shared `Arc` — one tree node plus one heap `Vec` per
+attribute value, roughly 660 bytes of resting footprint for the
+seven attributes a typical Internet route carries. The bag is now a
+single tag-sorted buffer (six octets of entry header — flags, tag,
+length — per attribute, entries sorted by their unique tag): 181
+bytes for the same set, 3.6x less, and one allocation per distinct
+set after interning instead of six to eight. The intern content
+hash is one pass over the buffer (56 ns -> 21 ns per set for the
+seven-attribute shape, 2.7x), and an equality between separately
+built sets is one slice compare. The set-build path (one splice
+per inserted attribute) costs ~10% more than the map inserts, which
+the hash and the resting footprint repay on every route a full
+table carries.
+
+Reading a stored attribute no longer allocates: `get` and `iter`
+return an `AttributeView` borrowing the bag (the value arrives as
+`&[u8]`), with `AttributeView::to_owned_attribute` rebuilding the
+by-value form where a caller keeps or reinserts the content. The
+intern table's miss path now takes `&mut Attributes` and drops the
+builder's spare buffer capacity before the bag becomes the
+canonical instance, so a full feed's canonical sets hold their
+content and nothing more. `crates/lr-core/benches/attr_bag.rs`
+carries the build, intern and read benches that keep the shape
+contiguous in cost as well.
 
 ### Added — OSPF SPF-run pacing (RFC 2328 Appendix B, FRR `timers
 throttle spf`)

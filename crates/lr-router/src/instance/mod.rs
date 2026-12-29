@@ -3617,7 +3617,7 @@ impl DefaultRouter {
                 lr_bgp::path::AttrType::LrExchangePlaneRecords.to_u8(),
             ))
             .and_then(|a| {
-                lr_bgp::extensions::exchange_plane::load_store(&a.value)
+                lr_bgp::extensions::exchange_plane::load_store(a.value)
                     .map(|(k, payload)| (k, payload.to_vec()))
             });
         // W2.4 — FRR soft-reconfiguration inbound: retain the raw
@@ -3645,7 +3645,7 @@ impl DefaultRouter {
             // post-hook store holds — the raw and the filtered view of
             // one route share one bag wherever the hooks changed
             // nothing.
-            route.attributes = self.loc_rib.intern_attributes(&route.attributes);
+            route.attributes = self.loc_rib.intern_attributes(&mut route.attributes);
             self.pre_policy_adj_rib_in
                 .feed_pre_policy(route.origin, route.clone());
         }
@@ -3666,7 +3666,7 @@ impl DefaultRouter {
         // private bag per route. A hook that rewrote the bag interned
         // here still deduplicates — equal rewrites of equal inputs
         // produce equal bags.
-        route.attributes = self.loc_rib.intern_attributes(&route.attributes);
+        route.attributes = self.loc_rib.intern_attributes(&mut route.attributes);
         let key = route.key.clone();
         let origin = route.origin;
         let session = origin.peer;

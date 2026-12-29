@@ -47,7 +47,7 @@ pub(crate) fn route_label(route: &lr_core::rib::Route) -> Option<u32> {
     let attr = route.attributes.get(lr_core::attr::AttrTag(
         lr_bgp::path::AttrType::LrMplsLabelStack.to_u8(),
     ))?;
-    let stack = lr_mpls::LabelStack::decode_4octet(&attr.value).ok()?;
+    let stack = lr_mpls::LabelStack::decode_4octet(attr.value).ok()?;
     stack.labels().first().map(|l| l.value)
 }
 

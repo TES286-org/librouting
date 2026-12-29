@@ -5698,7 +5698,7 @@ fn ospf_sr_labels_follow_the_prefix_sid_when_enabled() {
             lr_bgp::path::AttrType::LrMplsLabelStack.to_u8(),
         ))
         .expect("label attribute present");
-    let stack = lr_mpls::LabelStack::decode_4octet(&attr.value).expect("label stack");
+    let stack = lr_mpls::LabelStack::decode_4octet(attr.value).expect("label stack");
     assert_eq!(stack.labels()[0].value, 16_100); // 16000 + 100
 }
 
@@ -5817,7 +5817,7 @@ fn ospf_sr_mapping_server_range_labels_covered_prefixes() {
                 lr_bgp::path::AttrType::LrMplsLabelStack.to_u8(),
             ))
             .unwrap_or_else(|| panic!("label attribute for {expect_prefix:?}"));
-        let stack = lr_mpls::LabelStack::decode_4octet(&attr.value).expect("label stack");
+        let stack = lr_mpls::LabelStack::decode_4octet(attr.value).expect("label stack");
         assert_eq!(stack.labels()[0].value, expect_label);
     }
 
