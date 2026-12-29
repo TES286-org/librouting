@@ -17,7 +17,7 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark, OSPF SPF-run pacing, daemon best-path
 selection knobs, contiguous attribute bag, honest reload receipts, LDP
-collision role guard
+collision role guard, off-thread LDP final flush
 
 ### Fixed — the LDP accepting side refuses a dial the §2.5.2 role
 decision assigns to this LSR
@@ -36,6 +36,20 @@ while the next establishment pass dials as the comparison assigns.
 FRR's `session_accept` applies the same guard. The RFC_MAP row for
 RFC 5036 cited a "§2.5.4.2" that does not exist in the RFC; the
 comparison lives in §2.5.2 and the row now says so.
+
+### Changed — the LDP final flush leaves the event loop
+
+A `CloseConnection` owed its peer the queued Notification (RFC 5036
+§3.5.1.2.7) and drained it blocking with a 500 ms write timeout —
+on the LDP loop thread, which serves every session and both discovery
+sockets. One peer that stopped reading parked all of them for the
+timeout. The flush now runs on a short-lived `lr-ldp-final-flush`
+drainer thread that owns the deregistered socket (the
+`lr-bgp-final-flush` pattern), the loop moves on, and a thread that
+cannot be spawned falls back to the inline bounded flush, logged.
+Shutdown joins the drainers, so exit still waits for the last
+Notification — and the drains run in parallel instead of one timeout
+each in series.
 
 ### Changed — the attribute bag is one contiguous buffer
 
