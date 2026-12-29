@@ -1463,6 +1463,14 @@ struct Runtime {
     /// reload's plan to a registry the other had already reordered.
     /// [`Self::run_reload`] holds this gate for the whole execution.
     reload_gate: Arc<Mutex<()>>,
+    /// Single-flight flag for the off-thread SIGHUP reload (see
+    /// [`dispatch_pending_signals`]): the first SIGHUP swaps it on
+    /// and owns the helper thread; a SIGHUP arriving while a reload
+    /// still runs is coalesced into it instead of queueing a second
+    /// thread behind the gate. The API `reload` command's synchronous
+    /// execution does not set it — it serializes on
+    /// [`Self::reload_gate`] with whatever the helper holds.
+    reload_in_flight: Arc<AtomicBool>,
     /// Protocol-specific extra `status` lines for the runtime API
     /// (e.g. LDP counters). Empty for the BGP/Babel/OSPF/BMP modes.
     status_lines: Arc<dyn Fn() -> Vec<String> + Send + Sync>,
@@ -1607,11 +1615,70 @@ fn dispatch_pending_signals(rt: &Runtime) {
                     Component::Daemon,
                     "SIGHUP received — reloading configuration"
                 );
-                for line in rt.run_reload() {
-                    log_info!(Component::Daemon, "{}", line);
-                }
+                run_reload_off_thread(rt);
             }
             _ => {}
+        }
+    }
+}
+
+/// Run the SIGHUP reload on a short-lived `lr-reload` thread, not on
+/// the dispatching thread.
+///
+/// The dispatch sites are the protocol engine loops (the OSPF/OSPFv3
+/// pump, the Babel loop, the LDP loop), the BGP connector and
+/// main-wait threads, the BMP accept loop and the multi-protocol
+/// supervisor — and the reload begins with a blocking configuration
+/// file read. A stalled read (an unresponsive NFS mount, a network
+/// file system) parked the whole engine on those threads: Hellos
+/// stopped, adjacencies died, a pending SIGTERM waited out the read.
+/// The closure itself is safe to run off the engine thread by design
+/// — the runtime API's `reload` command already runs it on a
+/// per-connection thread; the engines hand their apply-side plans to
+/// their loops through coordinators and queues.
+///
+/// The helper holds [`Runtime::reload_gate`] for the whole execution,
+/// so it serializes with the API `reload` command. A SIGHUP arriving
+/// while a reload still runs is coalesced into it — the running
+/// reload reads the file when it reads it, and a second thread queued
+/// behind the gate would add nothing but a stale reread. A thread that
+/// cannot be spawned (RLIMIT_NPROC, memory pressure) degrades to the
+/// inline reload the daemon always ran, logged so the degradation is
+/// observable. A shutdown that races the helper does not wait for it:
+/// the daemon exits and the thread dies with the process, mid-reload
+/// state being no worse than the mid-reload teardown the exit already
+/// performs — the file read may still be hung, and shutdown must not
+/// hang with it.
+fn run_reload_off_thread(rt: &Runtime) {
+    if rt.reload_in_flight.swap(true, Ordering::AcqRel) {
+        log_info!(
+            Component::Daemon,
+            "a reload is already running — SIGHUP coalesced into it"
+        );
+        return;
+    }
+    let reload = Arc::clone(&rt.reload);
+    let gate = Arc::clone(&rt.reload_gate);
+    let in_flight = Arc::clone(&rt.reload_in_flight);
+    let spawned = thread::Builder::new()
+        .name("lr-reload".to_string())
+        .spawn(move || {
+            let _guard = gate
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            for line in reload() {
+                log_info!(Component::Daemon, "{}", line);
+            }
+            in_flight.store(false, Ordering::Release);
+        });
+    if spawned.is_err() {
+        rt.reload_in_flight.store(false, Ordering::Release);
+        log_warn!(
+            Component::Daemon,
+            "reload thread could not be spawned — running the reload inline"
+        );
+        for line in rt.run_reload() {
+            log_info!(Component::Daemon, "{}", line);
         }
     }
 }

@@ -1411,6 +1411,7 @@ pub(crate) fn run_bgp_daemon(
                 event_bus: lr_router::event_bus::EventBus::new(),
                 kernel_mirror: std::sync::OnceLock::new(),
                 reload_gate: Arc::new(Mutex::new(())),
+                reload_in_flight: Arc::new(AtomicBool::new(false)),
                 reload: Arc::new({
                     let router = Arc::clone(&router);
                     let current_networks = Arc::clone(&current_networks);

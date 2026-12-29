@@ -47,8 +47,12 @@ is the signal), gives session threads a bounded window to flush their
 close NOTIFICATIONs, and ends with `daemon: shutdown complete`.
 
 `SIGHUP` prints `daemon: SIGHUP received — reloading configuration`
-followed by every reload line prefixed with `daemon: `. Reload re-applies
-more than the network list:
+followed by every reload line prefixed with `daemon: `. The reload runs
+on its own short-lived thread, so the protocol engines keep their
+cadence while the configuration file is read and re-applied; a second
+`SIGHUP` that arrives before the running one finishes is coalesced into
+it (logged as `daemon: a reload is already running — SIGHUP coalesced
+into it`). Reload re-applies more than the network list:
 
 ```text
 reload: originating 203.0.113.0/24

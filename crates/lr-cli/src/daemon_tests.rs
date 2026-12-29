@@ -2899,6 +2899,7 @@ mod event_bus_wiring_tests {
     fn wiring_runtime() -> Arc<Runtime> {
         Arc::new(Runtime {
             reload_gate: Arc::new(Mutex::new(())),
+            reload_in_flight: Arc::new(AtomicBool::new(false)),
             reload: Arc::new(Vec::new),
             router: Arc::new(RwLock::new(DefaultRouter::new())),
             event_bus: lr_router::event_bus::EventBus::new(),
@@ -3049,6 +3050,7 @@ mod reload_gate_tests {
     ) -> Arc<Runtime> {
         Arc::new(Runtime {
             reload_gate: gate,
+            reload_in_flight: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             reload,
             router: Arc::new(RwLock::new(DefaultRouter::new())),
             event_bus: lr_router::event_bus::EventBus::new(),
@@ -4744,5 +4746,135 @@ mod shutdown_reload_receipt_tests {
             "omitting the block keeps the running posture (the seed): {lines:?}"
         );
         let _ = std::fs::remove_file(&cfg_path);
+    }
+}
+
+/// The off-thread SIGHUP dispatch: the reload closure runs on the
+/// `lr-reload` helper (never the dispatching thread), a SIGHUP that
+/// arrives while one still runs is coalesced into it, and the
+/// single-flight flag retires when the reload finishes so the next
+/// SIGHUP runs again. The helper holds the same gate
+/// [`Runtime::run_reload`] holds, so a synchronous reload and a
+/// dispatched one serialize rather than interleave.
+mod off_thread_reload_tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    fn gated_runtime(reload: Arc<dyn Fn() -> Vec<String> + Send + Sync>) -> Arc<Runtime> {
+        Arc::new(Runtime {
+            reload_gate: Arc::new(Mutex::new(())),
+            reload_in_flight: Arc::new(AtomicBool::new(false)),
+            reload,
+            router: Arc::new(RwLock::new(DefaultRouter::new())),
+            event_bus: lr_router::event_bus::EventBus::new(),
+            kernel_mirror: std::sync::OnceLock::new(),
+            running: Arc::new(AtomicBool::new(true)),
+            status_lines: Arc::new(Vec::new),
+            roa_len: None,
+            roa_store: None,
+            peer_health_table: None,
+            filter_metrics: Mutex::new(None),
+            session_idents: Arc::new(Mutex::new(std::collections::HashMap::new())),
+            engine_reloads: Arc::new(Mutex::new(Vec::new())),
+            protocol_views: Arc::new(crate::proto_views::ProtoViews::new()),
+            shutdown: None,
+            speaker_identity: RwLock::new((0, String::new())),
+        })
+    }
+
+    /// Bounded wait for `flag` to reach `want`.
+    fn wait_for(flag: &Arc<AtomicUsize>, want: usize) {
+        for _ in 0..200 {
+            if flag.load(Ordering::SeqCst) == want {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!(
+            "flag never reached {want} (now {})",
+            flag.load(Ordering::SeqCst)
+        );
+    }
+
+    /// Two SIGHUP dispatches with the first reload still running: the
+    /// closure runs once (the second is coalesced into the first), the
+    /// receipt lines come back through the helper, and the flag
+    /// retires so a third SIGHUP after completion runs the closure
+    /// again.
+    #[test]
+    fn a_sighup_while_one_runs_coalesces_into_it() {
+        let started = Arc::new(AtomicUsize::new(0));
+        let done = Arc::new(AtomicUsize::new(0));
+        let rt = gated_runtime({
+            let started = Arc::clone(&started);
+            let done = Arc::clone(&done);
+            Arc::new(move || {
+                started.fetch_add(1, Ordering::SeqCst);
+                // Hold the reload open until the test has fired its
+                // second SIGHUP.
+                while done.load(Ordering::SeqCst) == 0 {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                vec!["reload receipt line".to_string()]
+            })
+        });
+
+        run_reload_off_thread(&rt);
+        wait_for(&started, 1);
+        // The first reload holds the gate open; the second SIGHUP
+        // coalesces instead of queueing a second closure run.
+        run_reload_off_thread(&rt);
+        assert_eq!(
+            started.load(Ordering::SeqCst),
+            1,
+            "the second SIGHUP must not start a second reload"
+        );
+        done.store(1, Ordering::SeqCst);
+        // The flag retires when the reload finishes; a third SIGHUP
+        // runs the closure again.
+        while rt.reload_in_flight.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        run_reload_off_thread(&rt);
+        wait_for(&started, 2);
+        done.store(2, Ordering::SeqCst);
+    }
+
+    /// The dispatched reload and a synchronous
+    /// ([`Runtime::run_reload`]) one serialize on the gate: the
+    /// helper holds the gate for its whole execution, so the closure
+    /// bodies never interleave.
+    #[test]
+    fn a_dispatched_reload_serializes_with_a_synchronous_one() {
+        let active = Arc::new(AtomicUsize::new(0));
+        let overlaps = Arc::new(AtomicUsize::new(0));
+        let run = |active: &Arc<AtomicUsize>, overlaps: &Arc<AtomicUsize>| {
+            let active = Arc::clone(active);
+            let overlaps = Arc::clone(overlaps);
+            Arc::new(move || {
+                if active.fetch_add(1, Ordering::SeqCst) != 0 {
+                    overlaps.fetch_add(1, Ordering::SeqCst);
+                }
+                std::thread::sleep(Duration::from_millis(50));
+                active.fetch_sub(1, Ordering::SeqCst);
+                Vec::new() as Vec<String>
+            })
+        };
+        let rt = gated_runtime(run(&active, &overlaps));
+
+        // The helper runs one reload; two synchronous reloads race
+        // it for the gate.
+        run_reload_off_thread(&rt);
+        let a = {
+            let rt = Arc::clone(&rt);
+            std::thread::spawn(move || rt.run_reload())
+        };
+        let _ = rt.run_reload();
+        let _ = a.join();
+        assert_eq!(
+            overlaps.load(Ordering::SeqCst),
+            0,
+            "the dispatched and synchronous reloads must serialize"
+        );
     }
 }

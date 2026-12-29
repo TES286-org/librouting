@@ -18,7 +18,7 @@ event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark, OSPF SPF-run pacing, daemon best-path
 selection knobs, contiguous attribute bag, honest reload receipts, LDP
 collision role guard, off-thread LDP final flush, origination-family
-warnings
+warnings, off-thread SIGHUP reload
 
 ### Added — the origination lists warn when their family is carried
 by no session
@@ -34,6 +34,22 @@ while `default_ipv4_unicast` holds (the FRR default). A warning, not
 an error: a labelled entry also programs its kernel LSP tail, so a
 deliberately local-only list stays legitimate — the operator just
 learns what its advertisement side will do.
+
+### Changed — the SIGHUP reload leaves the engine loops
+
+Every daemon mode dispatched SIGHUP by running the reload closure
+inline on the dispatching thread — the OSPF/OSPFv3 pump, the Babel
+loop, the LDP loop, the BGP connector and main-wait threads, the BMP
+accept loop and the multi-protocol supervisor — and the reload
+begins with a blocking configuration file read. A stalled read (an
+unresponsive NFS mount) parked the whole engine on those threads:
+Hellos stopped, adjacencies died, a pending SIGTERM waited out the
+read. The reload now runs on a short-lived `lr-reload` thread that
+holds the same gate the API `reload` command holds (the two paths
+serialize), a SIGHUP arriving while one still runs is coalesced into
+it, and a thread that cannot be spawned degrades to the inline
+reload the daemon always ran, logged. The API `reload` command stays
+synchronous — it answers `lrctl` with the receipt lines.
 
 ### Fixed — the LDP accepting side refuses a dial the §2.5.2 role
 decision assigns to this LSR
