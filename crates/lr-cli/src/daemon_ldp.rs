@@ -738,6 +738,48 @@ impl<S: Write> Conn<S> {
     }
 }
 
+/// The blocking final flush one closing connection owes its peer:
+/// switch the stream back to blocking (a non-blocking write returns
+/// `WouldBlock` the moment the send buffer is full and drops the
+/// bytes the queue was carrying), give the write a
+/// [`FINAL_FLUSH_WRITE_TIMEOUT`] cap so a peer that is not reading
+/// cannot hold the socket past it, then drain and drop. Runs on the
+/// drainer thread [`LdpDaemon::flush_conn_blocking`] hands it to.
+fn final_flush_blocking(c: Conn<MioTcpStream>) {
+    let Conn {
+        stream,
+        pending,
+        off,
+    } = c;
+    let stream = std::net::TcpStream::from(stream);
+    if let Err(e) = stream.set_nonblocking(false) {
+        log_warn!(
+            Component::Ldp,
+            "ldp final flush: non-blocking switch: {}",
+            e
+        );
+        return;
+    }
+    if let Err(e) = stream.set_write_timeout(Some(FINAL_FLUSH_WRITE_TIMEOUT)) {
+        log_warn!(Component::Ldp, "ldp final flush: write timeout: {}", e);
+    }
+    // The blocking twin of the queued flush, on the std socket the
+    // timeout arms — the same `Conn` code path the unit tests pin.
+    let mut blocking = Conn {
+        stream,
+        pending,
+        off,
+    };
+    if let Err(e) = blocking.flush_blocking() {
+        log_warn!(
+            Component::Ldp,
+            "ldp final flush left {} byte(s) queued: {}",
+            blocking.queued(),
+            e
+        );
+    }
+}
+
 /// Daemon-wide transport state (the engine drives everything else).
 struct LdpDaemon {
     engine: LdpEngine,
@@ -2290,6 +2332,19 @@ impl LdpDaemon {
                         reason
                     );
                 }
+                EngineEvent::ConnectionRejected {
+                    peer_id,
+                    conn,
+                    reason,
+                } => {
+                    log_warn!(
+                        Component::Ldp,
+                        "refused connection {} from peer {}: {}",
+                        conn,
+                        peer_id,
+                        reason
+                    );
+                }
                 EngineEvent::EstablishTransport {
                     peer_id,
                     transport_addr,
@@ -2762,38 +2817,7 @@ impl LdpDaemon {
             }
         }
         let _ = registry.deregister(&mut c.stream);
-        let Conn {
-            stream,
-            pending,
-            off,
-        } = c;
-        let stream = std::net::TcpStream::from(stream);
-        if let Err(e) = stream.set_nonblocking(false) {
-            log_warn!(
-                Component::Ldp,
-                "ldp final flush: non-blocking switch: {}",
-                e
-            );
-            return;
-        }
-        if let Err(e) = stream.set_write_timeout(Some(FINAL_FLUSH_WRITE_TIMEOUT)) {
-            log_warn!(Component::Ldp, "ldp final flush: write timeout: {}", e);
-        }
-        // The blocking twin of the queued flush, on the std socket the
-        // timeout arms — the same `Conn` code path the unit tests pin.
-        let mut blocking = Conn {
-            stream,
-            pending,
-            off,
-        };
-        if let Err(e) = blocking.flush_blocking() {
-            log_warn!(
-                Component::Ldp,
-                "ldp final flush left {} byte(s) queued: {}",
-                blocking.queued(),
-                e
-            );
-        }
+        final_flush_blocking(c);
     }
 
     /// Transmit anything still queued (targeted Hellos from tick()).

@@ -415,8 +415,12 @@ impl LdpDiscovery {
             .map(TransportAddress)
     }
 
-    /// The local transport address of one address family.
-    fn local_transport(&self, af_v6: bool) -> Option<IpAddr> {
+    /// The local transport address of one address family — the value
+    /// every §2.5.2 role decision compares against the peer's
+    /// advertised transport address, on both the dialling side
+    /// (`LdpEngine::establish_sessions`) and the accepting side
+    /// (`LdpEngine::handle_session_pdu`).
+    pub fn local_transport(&self, af_v6: bool) -> Option<IpAddr> {
         if af_v6 {
             match self.cfg.transport_addr_v6 {
                 Some(v6) => Some(v6),

@@ -108,7 +108,7 @@ scope.
 | RFC | crate::module | what it implements |
 | --- | --- | --- |
 | 3032 | `lr-mpls` | label and label-stack codec |
-| 5036 | `lr-ldp` | LDP codec, session FSM (the §2.5.3 establishment backoff, §3.5.1.1/§3.5.1.2 error Notifications), Loop Detection with the §3.5.3 PVLim verdict, label bookkeeping and the §3.5.7.1.3 advertisement disciplines; session collision handling keeps the established session (§2.5.4.2’s transport-address comparison is approximated by the dial-role pre-assignment) |
+| 5036 | `lr-ldp` | LDP codec, session FSM (the §2.5.2 role decision enforced on the dial and on the accepted connection, the §2.5.3 establishment backoff, §3.5.1.1/§3.5.1.2 error Notifications), Loop Detection with the §3.5.3 PVLim verdict, label bookkeeping and the §3.5.7.1.3 advertisement disciplines; session collision handling keeps the established session |
 | 5462 | `lr-mpls` | traffic-class field on a label |
 | 5586 | `lr-mpls` | generic associated channel label |
 | 6790 | `lr-mpls` | entropy label indicator |

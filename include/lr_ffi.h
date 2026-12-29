@@ -3775,7 +3775,7 @@ typedef struct lr_ldp_engine_event_t {
   /**
    * Free-form text (HelloDiscarded reason / UnknownMessage type /
    * LoopDetected reason / MessageDiscarded message type and
-   * length). NUL-terminated.
+   * length / ConnectionRejected reason). NUL-terminated.
    */
   uint8_t text[LR_LDP_ENGINE_EVENT_TEXT_MAX];
 } lr_ldp_engine_event_t;

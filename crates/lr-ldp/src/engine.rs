@@ -268,6 +268,19 @@ pub enum EngineEvent {
         peer_id: LdpId,
         retry_ms: u64,
     },
+    /// An accepted connection was refused before session
+    /// establishment: its Initialization came from a peer whose
+    /// §2.5.2 transport-address comparison assigns the active role
+    /// to this LSR, so the peer dialled out of turn. The connection
+    /// closes via the accompanying [`EngineEvent::CloseConnection`];
+    /// the next establishment pass dials the peer as the address
+    /// comparison assigns. For logging — the embedder otherwise sees
+    /// a connection accepted and then closed with no diagnosis.
+    ConnectionRejected {
+        peer_id: LdpId,
+        conn: u64,
+        reason: &'static str,
+    },
     SessionUp {
         peer_id: LdpId,
         conn: u64,
@@ -880,21 +893,9 @@ impl LdpEngine {
             // advertised one (RFC 7552 §6.1.1 rule 2a/2b). A
             // single-stack IPv6 speaker keeps its address in the
             // primary field.
-            let local = if use_v6 {
-                match self.cfg.transport_addr_v6 {
-                    Some(v6) => Some(v6),
-                    None => match self.cfg.transport_addr {
-                        IpAddr::V6(_) => Some(self.cfg.transport_addr),
-                        IpAddr::V4(_) => None,
-                    },
-                }
-            } else {
-                match self.cfg.transport_addr {
-                    IpAddr::V4(_) => Some(self.cfg.transport_addr),
-                    IpAddr::V6(_) => None,
-                }
+            let Some(local) = self.discovery.local_transport(use_v6) else {
+                continue;
             };
-            let Some(local) = local else { continue };
             match role_for(&local, &adj.transport_addr) {
                 Some(SessionRole::Active) => {
                     self.pending_connect.push(peer_id);
@@ -1128,6 +1129,44 @@ impl LdpEngine {
             let peer = pdu.sender;
             if self.sessions.contains_key(&peer) {
                 // Session collision: refuse the duplicate connection.
+                self.events.push_back(EngineEvent::CloseConnection(conn));
+                return;
+            }
+            // RFC 5036 §2.5.2: the transport-address comparison assigns
+            // the dial role deterministically — the LSR with the
+            // higher transport address dials. An incoming connection
+            // whose family-matching adjacency makes this LSR the
+            // active role was dialled out of turn: refusing it keeps
+            // the session on the connection the address comparison
+            // picks. Without the check, a peer that dials despite its
+            // passive assignment could land its connection while this
+            // LSR's own dial-out is still pending — and `on_connected`
+            // would then close ours, leaving the session on the
+            // connection the role assignment did not pick. FRR's
+            // `session_accept` applies the same guard ("protection
+            // against buggy implementations": it closes an accepted
+            // connection whenever the role decision says this LSR
+            // dials). A peer heard in one family connecting from the
+            // other, or an address pair the comparison cannot order,
+            // leaves the check silent — the adjacency-match and
+            // duplicate guards above remain the verdict.
+            let dialled_out_of_turn = self
+                .discovery
+                .adjacencies()
+                .iter()
+                .find(|a| a.peer_id == peer && matches!(a.source, IpAddr::V6(_)) == af_v6)
+                .and_then(|adj| {
+                    let local = self.discovery.local_transport(af_v6)?;
+                    role_for(&local, &adj.transport_addr)
+                })
+                .is_some_and(|role| role == SessionRole::Active);
+            if dialled_out_of_turn {
+                self.events.push_back(EngineEvent::ConnectionRejected {
+                    peer_id: peer,
+                    conn,
+                    reason: "the RFC 5036 §2.5.2 transport-address comparison \
+                             assigns this LSR the active role",
+                });
                 self.events.push_back(EngineEvent::CloseConnection(conn));
                 return;
             }
@@ -3732,6 +3771,196 @@ mod tests {
             engine.establish_backoff.is_empty(),
             "a transport close arms no backoff"
         );
+    }
+
+    /// RFC 5036 §2.5.2: the transport-address comparison assigns the
+    /// dial role, and the accepting side enforces it. A speaker whose
+    /// address is the higher one (it dials) refuses an incoming
+    /// connection from the peer with `ConnectionRejected` — before
+    /// the fix the out-of-turn connection was accepted as the first
+    /// session, and a mid-flight dial of ours would then be closed by
+    /// `on_connected`, leaving the session on the connection the
+    /// address comparison did not pick.
+    #[test]
+    fn passive_accept_refuses_a_dial_the_role_comparison_assigns_to_us() {
+        use crate::message::{HelloMsg, InitMsg, KeepAliveMsg};
+        use crate::tlv::{HelloParams, SessionParams};
+
+        // The speaker under test owns the higher transport address, so
+        // the §2.5.2 role decision makes it the active (dialing) side.
+        let local = LdpId::new([9, 9, 9, 9], 0);
+        let peer = LdpId::new([1, 1, 1, 1], 0);
+        let local_addr = IpAddr::V4([10, 0, 0, 9]);
+        let peer_addr = IpAddr::V4([10, 0, 0, 2]);
+        let mut cfg = LdpEngineConfig::new(local, local_addr);
+        cfg.accept_targeted = true;
+        cfg.targeted_hello_hold = 9;
+        let mut engine = LdpEngine::new(cfg);
+
+        // The peer's Hello establishes the adjacency; the engine dials
+        // (§2.5.2: the higher address is ours) — the role the refused
+        // connection must not displace.
+        let hello = LdpMessage::Hello(HelloMsg {
+            message_id: 1,
+            params: HelloParams {
+                targeted: true,
+                request_targeted: false,
+                hold_time: 9,
+            },
+            transport_addr: Some(TransportAddress(peer_addr)),
+            transport_addr_v6: None,
+            config_seq: None,
+            dual_stack: None,
+            unknown_tlvs: alloc::vec::Vec::new(),
+        });
+        let hello_bytes = encode_pdu_bytes(LdpPdu {
+            version: 1,
+            sender: peer,
+            messages: alloc::vec::Vec::from([hello]),
+        });
+        engine.feed_udp(Instant::from_millis(0), peer_addr, &hello_bytes);
+        let events = engine.take_events();
+        assert!(
+            events.iter().any(
+                |e| matches!(e, EngineEvent::EstablishTransport { peer_id, .. } if *peer_id == peer)
+            ),
+            "the adjacency arms our dial - the comparison makes us active"
+        );
+
+        // The peer dials anyway: a connection is accepted on our
+        // listener and its Initialization arrives. The engine must
+        // refuse it before a session exists.
+        engine.on_accepted(1, local_addr);
+        let init = LdpMessage::Initialization(InitMsg {
+            message_id: 2,
+            params: SessionParams {
+                protocol_version: 1,
+                keepalive_time: 2,
+                advertisement: crate::pdu::AdvertisementMode::DownstreamUnsolicited,
+                loop_detection: false,
+                path_vector_limit: 0,
+                max_pdu_len: crate::pdu::DEFAULT_MAX_PDU_LEN,
+                receiver: local,
+            },
+            ft_session: None,
+            unknown_tlvs: alloc::vec::Vec::new(),
+        });
+        let ka = LdpMessage::KeepAlive(KeepAliveMsg { message_id: 3 });
+        engine.feed_tcp(
+            Instant::from_millis(1_000),
+            1,
+            &encode_pdu_bytes(LdpPdu {
+                version: 1,
+                sender: peer,
+                messages: alloc::vec::Vec::from([init, ka]),
+            }),
+        );
+        let events = engine.take_events();
+        assert!(
+            events.iter().any(
+                |e| matches!(e, EngineEvent::ConnectionRejected { peer_id, .. } if *peer_id == peer)
+            ),
+            "the out-of-turn dial is diagnosed"
+        );
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, EngineEvent::CloseConnection(1))),
+            "the refused connection closes"
+        );
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, EngineEvent::SessionUp { .. })),
+            "no session rides the out-of-turn connection"
+        );
+        assert_eq!(
+            engine.session_state(peer),
+            None,
+            "the peer stays session-less until our own dial completes"
+        );
+    }
+
+    /// The twin of the refusal test: a speaker whose transport
+    /// address is the lower one (the peer dials) accepts the peer's
+    /// connection — the §2.5.2 guard must not refuse an in-turn dial.
+    #[test]
+    fn passive_accept_takes_the_in_turn_dial() {
+        use crate::message::{HelloMsg, InitMsg, KeepAliveMsg};
+        use crate::tlv::{HelloParams, SessionParams};
+
+        let local = LdpId::new([1, 1, 1, 1], 0);
+        let peer = LdpId::new([9, 9, 9, 9], 0);
+        let local_addr = IpAddr::V4([10, 0, 0, 2]);
+        let peer_addr = IpAddr::V4([10, 0, 0, 9]);
+        let mut cfg = LdpEngineConfig::new(local, local_addr);
+        cfg.accept_targeted = true;
+        cfg.targeted_hello_hold = 9;
+        let mut engine = LdpEngine::new(cfg);
+
+        let hello = LdpMessage::Hello(HelloMsg {
+            message_id: 1,
+            params: HelloParams {
+                targeted: true,
+                request_targeted: false,
+                hold_time: 9,
+            },
+            transport_addr: Some(TransportAddress(peer_addr)),
+            transport_addr_v6: None,
+            config_seq: None,
+            dual_stack: None,
+            unknown_tlvs: alloc::vec::Vec::new(),
+        });
+        let hello_bytes = encode_pdu_bytes(LdpPdu {
+            version: 1,
+            sender: peer,
+            messages: alloc::vec::Vec::from([hello]),
+        });
+        engine.feed_udp(Instant::from_millis(0), peer_addr, &hello_bytes);
+        let events = engine.take_events();
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, EngineEvent::EstablishTransport { .. })),
+            "the lower address waits - the peer dials"
+        );
+
+        engine.on_accepted(1, local_addr);
+        let init = LdpMessage::Initialization(InitMsg {
+            message_id: 2,
+            params: SessionParams {
+                protocol_version: 1,
+                keepalive_time: 2,
+                advertisement: crate::pdu::AdvertisementMode::DownstreamUnsolicited,
+                loop_detection: false,
+                path_vector_limit: 0,
+                max_pdu_len: crate::pdu::DEFAULT_MAX_PDU_LEN,
+                receiver: local,
+            },
+            ft_session: None,
+            unknown_tlvs: alloc::vec::Vec::new(),
+        });
+        let ka = LdpMessage::KeepAlive(KeepAliveMsg { message_id: 3 });
+        engine.feed_tcp(
+            Instant::from_millis(1_000),
+            1,
+            &encode_pdu_bytes(LdpPdu {
+                version: 1,
+                sender: peer,
+                messages: alloc::vec::Vec::from([init, ka]),
+            }),
+        );
+        let events = engine.take_events();
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, EngineEvent::ConnectionRejected { .. })),
+            "an in-turn dial is never refused"
+        );
+        assert!(events.iter().any(|e| matches!(
+            e,
+            EngineEvent::SessionUp { peer_id, .. } if *peer_id == peer
+        )));
     }
 
     /// Encode one PDU into fresh bytes (test helper).

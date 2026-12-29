@@ -16,7 +16,26 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 ## [Unreleased] — minor: PMSI Tunnel, OSPF + Babel filter DSL, ROA,
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark, OSPF SPF-run pacing, daemon best-path
-selection knobs, contiguous attribute bag, honest reload receipts
+selection knobs, contiguous attribute bag, honest reload receipts, LDP
+collision role guard
+
+### Fixed — the LDP accepting side refuses a dial the §2.5.2 role
+decision assigns to this LSR
+
+The transport-address comparison of RFC 5036 §2.5.2 picks which LSR
+dials; only the dial side obeyed it. An accepted connection whose
+Initialization bound a peer whose address makes this LSR the active
+role was taken as the first session — and a mid-flight dial of ours
+would then be closed by `on_connected`, leaving the session on the
+connection the address comparison did not pick. `handle_session_pdu`
+now runs the same `role_for` comparison on the family-matching
+adjacency before registering the session: an out-of-turn dial answers
+`EngineEvent::ConnectionRejected` (new event, mirrored in the FFI
+surface as kind 23 with the reason text) and the connection closes,
+while the next establishment pass dials as the comparison assigns.
+FRR's `session_accept` applies the same guard. The RFC_MAP row for
+RFC 5036 cited a "§2.5.4.2" that does not exist in the RFC; the
+comparison lives in §2.5.2 and the row now says so.
 
 ### Changed — the attribute bag is one contiguous buffer
 
