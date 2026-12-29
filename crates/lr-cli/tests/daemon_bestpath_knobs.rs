@@ -179,10 +179,7 @@ fn dsl_keys_move_the_posture() {
          }\n",
     )
     .expect("write config");
-    let _a = Daemon::spawn(
-        &["--config", config.to_str().expect("utf-8 path")],
-        "dsl",
-    );
+    let _a = Daemon::spawn(&["--config", config.to_str().expect("utf-8 path")], "dsl");
     wait_log_all(
         &_a.log,
         &[
