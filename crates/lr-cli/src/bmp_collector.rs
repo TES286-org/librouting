@@ -628,7 +628,6 @@ mod route_monitoring_tests {
     use lr_bgp::message::BgpMessage;
     use lr_bgp::path::mp_nlri::{MpNextHop, MpReach, MpUnreach};
     use lr_bgp::path::{AttrType, PathAttrFlags, PathAttribute, PathAttributes};
-    use lr_core::codec::Encoder;
     use lr_core::nlri::NlriFamily;
 
     fn sample_router() -> Arc<RwLock<DefaultRouter>> {
