@@ -561,11 +561,11 @@ fn reload_ldp_binds(
     // Diff against the live `current_binds` set, push the ops to the
     // queue, and update `current_binds` to the new target. Both
     // mutations happen under one combined lock window so a second
-    // SIGHUP that arrives between the diff computation and the
-    // `current_binds` update (an impossibility — the closure runs
-    // synchronously inside `dispatch_signals`, and signals are
-    // queued, not preemptive — but the explicit lock pairing makes
-    // the invariant self-documenting) sees a consistent view.
+    // reload that arrives between the diff computation and the
+    // `current_binds` update (the SIGHUP path coalesces into a
+    // running reload, but the runtime API `reload` command runs the
+    // same closure concurrently — the explicit lock pairing makes the
+    // invariant self-documenting) sees a consistent view.
     let ops = {
         let mut live = current_binds.lock().expect("current_binds poisoned");
         let ops = compute_rebind_diff(&live, &target);
@@ -824,10 +824,11 @@ struct LdpDaemon {
     /// between two iterations applies atomically on the next.
     ///
     /// Shared with the closure via `Arc<Mutex<...>` because the
-    /// closure runs inside `dispatch_signals` (synchronously, on the
-    /// same thread as the pump) but the engine is exclusively
-    /// borrowed by `pump` for the iteration's duration — the closure
-    /// cannot call `engine.advertise_mapping` directly.
+    /// closure runs on the `lr-reload` helper thread (SIGHUP) or an
+    /// API connection thread (`reload` command) — never the engine
+    /// loop — and the engine is exclusively borrowed by `pump` for
+    /// the iteration's duration — the closure cannot call
+    /// `engine.advertise_mapping` directly.
     pending_rebinds: Arc<Mutex<Vec<RebindOp>>>,
     /// Peers that reached Operational — iterated on graceful shutdown.
     peers_up: BTreeSet<LdpId>,
@@ -1260,6 +1261,7 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
         event_bus: lr_router::event_bus::EventBus::new(),
         kernel_mirror: std::sync::OnceLock::new(),
         reload_gate: Arc::new(Mutex::new(())),
+        reload_in_flight: Arc::new(AtomicBool::new(false)),
         reload: Arc::new({
             let pending_rebinds = Arc::clone(&pending_rebinds);
             let current_binds = Arc::clone(&current_binds);

@@ -1578,6 +1578,7 @@ pub(super) fn run_ospf_daemon(
                 event_bus: event_bus.clone(),
                 kernel_mirror: std::sync::OnceLock::new(),
                 reload_gate: Arc::new(Mutex::new(())),
+                reload_in_flight: Arc::new(AtomicBool::new(false)),
                 reload: Arc::new({
                     let engine_reload = Arc::clone(&engine_reload);
                     let config_path = cfg.config_path.clone();
