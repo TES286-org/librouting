@@ -74,17 +74,85 @@ impl DefaultRouter {
         self.ospf_is_abr_for(Protocol::Ospfv2)
     }
 
-    /// Recompute the OSPF route table after any area LSDB changed:
-    /// first re-evaluate the virtual links (RFC 2328 §15 — a link coming
-    /// up attaches the backbone and changes border-router status), then
-    /// re-run ABR summary origination (§12.4.3) so inter-area knowledge
-    /// propagates, refresh the NSSA type-7 → type-5 translations
-    /// (RFC 3101 §3.2) and finally rebuild the merged view.
-    pub(super) fn ospf_on_lsdb_change(&mut self) -> RuntimeDelta {
+    /// Arm SPF-run pacing (RFC 2328 Appendix B's hold timer, in FRR's
+    /// `timers throttle spf` adaptive shape). `delay_ms` is the delay
+    /// from a quiet-window LSDB change to the run, `hold_ms` the
+    /// interval that doubles per consecutive deferred run, and
+    /// `max_hold_ms` its cap — all in milliseconds. A zero `hold_ms`
+    /// disables pacing: every LSDB change recomputes inline, the
+    /// default a fresh router ships with. The daemon arms
+    /// `0 / 50 / 5000` (FRR's shipped defaults) at startup.
+    ///
+    /// Takes effect for every schedule decision after the call; a
+    /// request already pending keeps its due time. Mid-run
+    /// re-arming is the daemon's reload path.
+    pub fn set_ospf_spf_throttle_ms(&mut self, delay_ms: u32, hold_ms: u32, max_hold_ms: u32) {
+        self.ospf_spf_throttle
+            .reconfigure(delay_ms, hold_ms, max_hold_ms);
+    }
+
+    /// The armed SPF-run pacing — `(delay, hold, max-hold)` in ms,
+    /// the triple [`Self::set_ospf_spf_throttle_ms`] last installed.
+    /// `(0, 0, 0)` is the fresh-router default: pacing off.
+    pub fn ospf_spf_throttle_ms(&self) -> (u32, u32, u32) {
+        (
+            self.ospf_spf_throttle.delay_ms,
+            self.ospf_spf_throttle.hold_ms,
+            self.ospf_spf_throttle.max_hold_ms,
+        )
+    }
+
+    /// The recompute chain every LSDB change eventually runs:
+    /// re-evaluate the virtual links (RFC 2328 §15 — a link coming
+    /// up attaches the backbone and changes border-router status),
+    /// re-run ABR summary origination (§12.4.3) so inter-area
+    /// knowledge propagates, refresh the NSSA type-7 → type-5
+    /// translations (RFC 3101 §3.2) and finally rebuild the merged
+    /// view.
+    fn ospf_recompute_chain(&mut self) -> RuntimeDelta {
         self.ospf_eval_virtual_links();
         self.ospf_summarize_areas();
         self.ospf_translate_nssa();
         self.ospf_recompute()
+    }
+
+    /// Recompute the OSPF route table after any area LSDB changed.
+    ///
+    /// With pacing off (the library default) the chain runs inline
+    /// and the delta is the caller's to apply — the historical
+    /// contract every embedder and in-process test drives. With
+    /// pacing armed, the chain runs when the throttle's decision
+    /// says: a change outside every hold window still runs inline
+    /// (an idle router converges immediately), a change inside one
+    /// returns an empty delta and the pending run fires from
+    /// [`super::DefaultRouter::tick`] at the due time — one merged
+    /// chain per hold interval under an LSU burst, where the inline
+    /// contract paid one per LSU packet. A pending request absorbs
+    /// every change that arrives before it fires.
+    pub(super) fn ospf_on_lsdb_change(&mut self) -> RuntimeDelta {
+        match self.ospf_spf_throttle.request(self.now_ms) {
+            Some(run_ms) => {
+                self.ospf_spf_throttle.note_run(run_ms);
+                self.ospf_recompute_chain()
+            }
+            None => RuntimeDelta::default(),
+        }
+    }
+
+    /// Drain a pending SPF run whose due time [`Self::tick`]'s clock
+    /// has reached, applying the delta the inline path would have
+    /// applied. A no-op when nothing is pending or the due time is
+    /// still ahead — `tick` calls this every pass.
+    pub(super) fn ospf_spf_drain_due(&mut self) {
+        let Some(due) = self.ospf_spf_throttle.pending_due_ms() else {
+            return;
+        };
+        if self.now_ms < due {
+            return;
+        }
+        self.ospf_spf_throttle.note_run(self.now_ms);
+        let delta = self.ospf_recompute_chain();
+        self.apply_runtime_delta(delta);
     }
 
     /// One area's computed route table: intra-area routes from SPF

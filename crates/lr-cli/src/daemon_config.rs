@@ -1661,6 +1661,22 @@ pub(crate) struct DaemonConfig {
     /// in seconds; the underlying `DbExchange::poll` clock is
     /// millisecond-grained).
     pub ospf_rxmt_interval: u32,
+    /// FRR `timers throttle spf`, first leg: the delay in ms from an
+    /// LSDB change that lands outside every hold window to the SPF
+    /// run. Default 0 (run inline, FRR's shipped default).
+    pub ospf_spf_delay_ms: u32,
+    /// FRR `timers throttle spf`, second leg: the initial hold
+    /// interval in ms between consecutive SPF runs. A change that
+    /// lands inside the window defers; the interval doubles per
+    /// consecutive deferred run, capped at
+    /// [`DaemonConfig::ospf_spf_max_hold_ms`]. Default 50 (FRR's
+    /// shipped default). `0` disables pacing — every change runs
+    /// the recompute chain inline.
+    pub ospf_spf_hold_ms: u32,
+    /// FRR `timers throttle spf`, third leg: the cap in ms the
+    /// doubled hold interval stops at. Default 5000 (FRR's shipped
+    /// default).
+    pub ospf_spf_max_hold_ms: u32,
     /// Default area for interfaces without one. Set by `--ospf-area` or the
     /// `[ospf] area = N` config key (the file-side counterpart of the flag);
     /// defaults to 0 (the backbone).
@@ -2188,6 +2204,9 @@ impl DaemonConfig {
             ospf_hello_interval: 10,
             ospf_dead_interval: 40,
             ospf_rxmt_interval: 5,
+            ospf_spf_delay_ms: 0,
+            ospf_spf_hold_ms: 50,
+            ospf_spf_max_hold_ms: 5000,
             ospf_area: 0,
             ospf_sr_receive: false,
             ospf_srv6_receive: false,
@@ -6526,6 +6545,44 @@ fn apply_ospf_key(
             "gr_state_file" => {
                 cfg.ospf_gr_state_file = Some(value.to_string());
             }
+            // FRR `timers throttle spf D H M`: SPF-run pacing. Delay
+            // (ms) from a quiet-window LSDB change to the run, hold
+            // interval (ms) that doubles per consecutive deferred run,
+            // cap (ms) it stops at. `spf_hold_ms 0` disables pacing.
+            // Same clamps as FRR's `(0-600000)` command ranges.
+            "spf_delay_ms" => {
+                let v: u32 = value.parse().map_err(|_| {
+                    format!("bad spf_delay_ms '{value}' (expected milliseconds 0..=600000)")
+                })?;
+                if v > 600_000 {
+                    return Err(format!(
+                        "spf_delay_ms {v} outside the 0..=600000 range FRR allows"
+                    ));
+                }
+                cfg.ospf_spf_delay_ms = v;
+            }
+            "spf_hold_ms" => {
+                let v: u32 = value.parse().map_err(|_| {
+                    format!("bad spf_hold_ms '{value}' (expected milliseconds 0..=600000)")
+                })?;
+                if v > 600_000 {
+                    return Err(format!(
+                        "spf_hold_ms {v} outside the 0..=600000 range FRR allows"
+                    ));
+                }
+                cfg.ospf_spf_hold_ms = v;
+            }
+            "spf_max_hold_ms" => {
+                let v: u32 = value.parse().map_err(|_| {
+                    format!("bad spf_max_hold_ms '{value}' (expected milliseconds 0..=600000)")
+                })?;
+                if v > 600_000 {
+                    return Err(format!(
+                        "spf_max_hold_ms {v} outside the 0..=600000 range FRR allows"
+                    ));
+                }
+                cfg.ospf_spf_max_hold_ms = v;
+            }
             // RFC 8665 §3.2: the Segment Routing Global Base this
             // router advertises in its Router Information LSA. A
             // base without a range (or vice versa) is a config bug —
@@ -7733,6 +7790,9 @@ const VALUE_FLAGS: &[&str] = &[
     "--ospf-interface",
     "--ospf-rxmt-interval",
     "--ospf-retransmit-interval",
+    "--ospf-spf-delay-ms",
+    "--ospf-spf-hold-ms",
+    "--ospf-spf-max-hold-ms",
     "--ospf-srv6-locator",
     "--ospf-version",
     "--peer",
@@ -8293,6 +8353,37 @@ fn parse_args_from(args: &[String]) -> Result<DaemonConfig, ExitCode> {
                     return Err(ExitCode::from(2));
                 }
                 cfg.ospf_rxmt_interval = secs;
+                i += 2;
+            }
+            // FRR `timers throttle spf D H M`: SPF-run pacing. Same
+            // three legs as the `[ospf] spf_*_ms` keys, ms-grained and
+            // clamped to FRR's `(0-600000)` command ranges; the shared
+            // validation keeps the two frontends from drifting.
+            "--ospf-spf-delay-ms" if i + 1 < args.len() => {
+                let v = cli_num::<u32>("--ospf-spf-delay-ms", &args[i + 1])?;
+                if v > 600_000 {
+                    eprintln!("--ospf-spf-delay-ms {v} outside the 0..=600000 range FRR allows");
+                    return Err(ExitCode::from(2));
+                }
+                cfg.ospf_spf_delay_ms = v;
+                i += 2;
+            }
+            "--ospf-spf-hold-ms" if i + 1 < args.len() => {
+                let v = cli_num::<u32>("--ospf-spf-hold-ms", &args[i + 1])?;
+                if v > 600_000 {
+                    eprintln!("--ospf-spf-hold-ms {v} outside the 0..=600000 range FRR allows");
+                    return Err(ExitCode::from(2));
+                }
+                cfg.ospf_spf_hold_ms = v;
+                i += 2;
+            }
+            "--ospf-spf-max-hold-ms" if i + 1 < args.len() => {
+                let v = cli_num::<u32>("--ospf-spf-max-hold-ms", &args[i + 1])?;
+                if v > 600_000 {
+                    eprintln!("--ospf-spf-max-hold-ms {v} outside the 0..=600000 range FRR allows");
+                    return Err(ExitCode::from(2));
+                }
+                cfg.ospf_spf_max_hold_ms = v;
                 i += 2;
             }
             // RFC 3623 graceful restart (restarting + helper sides).

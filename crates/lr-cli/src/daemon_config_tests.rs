@@ -804,6 +804,52 @@ fn ospf_graceful_restart_keys_parse() {
 }
 
 #[test]
+fn ospf_spf_throttle_keys_default_to_frr_and_parse() {
+    // FRR ships `timers throttle spf` as 0 / 50 / 5000 ms; the daemon
+    // arms the same defaults so a migrated configuration converges
+    // identically, and the three keys spell every leg.
+    let d = DaemonConfig::with_defaults();
+    assert_eq!(d.ospf_spf_delay_ms, 0);
+    assert_eq!(d.ospf_spf_hold_ms, 50);
+    assert_eq!(d.ospf_spf_max_hold_ms, 5000);
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.protocol = "ospf".to_string();
+    parse_toml_subset(
+        "[ospf]\nspf_delay_ms = 200\nspf_hold_ms = 1000\nspf_max_hold_ms = 5000\n",
+        &mut cfg,
+    )
+    .unwrap();
+    assert_eq!(cfg.ospf_spf_delay_ms, 200);
+    assert_eq!(cfg.ospf_spf_hold_ms, 1000);
+    assert_eq!(cfg.ospf_spf_max_hold_ms, 5000);
+    // Disabling pacing is an explicit `spf_hold_ms 0` (the library
+    // default): every LSDB change recomputes inline again.
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.protocol = "ospf".to_string();
+    parse_toml_subset("[ospf]\nspf_hold_ms = 0\n", &mut cfg).unwrap();
+    assert_eq!(cfg.ospf_spf_hold_ms, 0);
+}
+
+#[test]
+fn ospf_spf_throttle_rejects_values_outside_frrs_ranges() {
+    // FRR's command grammar clamps each leg to `(0-600000)`; the
+    // config fails closed on the same values instead of silently
+    // clamping.
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.protocol = "ospf".to_string();
+    let err = parse_toml_subset("[ospf]\nspf_delay_ms = 600001\n", &mut cfg).unwrap_err();
+    assert!(err.contains("spf_delay_ms"), "fail-closed error: {err}");
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.protocol = "ospf".to_string();
+    let err = parse_toml_subset("[ospf]\nspf_hold_ms = x\n", &mut cfg).unwrap_err();
+    assert!(err.contains("spf_hold_ms"), "fail-closed error: {err}");
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.protocol = "ospf".to_string();
+    let err = parse_toml_subset("[ospf]\nspf_max_hold_ms = -1\n", &mut cfg).unwrap_err();
+    assert!(err.contains("spf_max_hold_ms"), "fail-closed error: {err}");
+}
+
+#[test]
 fn ospf_grace_period_out_of_range_is_rejected() {
     let mut cfg = DaemonConfig::with_defaults();
     cfg.protocol = "ospf".to_string();

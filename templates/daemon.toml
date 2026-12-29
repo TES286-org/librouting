@@ -437,6 +437,12 @@ permit = false
 # gr_state_file = "/run/lr/ospf.gr"  # where the grace deadline survives
                              # the restart (defaults to <api-socket>.gr
                              # when the runtime API socket is set)
+# SPF-run pacing (FRR `timers throttle spf D H M`; the native-DSL
+# reference block documents the semantics in full): defaults are
+# FRR's shipped 0/50/5000 ms; spf_hold_ms = 0 disables pacing.
+# spf_delay_ms = 0
+# spf_hold_ms = 50
+# spf_max_hold_ms = 5000
 # srgb_base = 16000           # RFC 8665 3.2: the Segment Routing Global
                              # Block this router advertises in its
                              # Router Information LSA (base label of

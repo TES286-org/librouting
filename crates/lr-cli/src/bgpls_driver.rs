@@ -72,6 +72,11 @@ pub(crate) struct BgplsDriver {
     /// established session receives the full topology instead of
     /// only the future deltas.
     bgpls_session_hash: u64,
+    /// Whether the one-time PeerNode-SID placeholder caveat has been
+    /// logged: the first EPE projection that emits sessions tells the
+    /// operator the projected index is a per-session placeholder, not
+    /// an allocated SRGB index — once per daemon lifetime.
+    epe_placeholder_warned: bool,
 }
 
 /// Per-area BGP-LS driver cache. `version` is the last seen
@@ -106,6 +111,7 @@ impl BgplsDriver {
             epe_pairs: Vec::new(),
             epe_session_hash: 0,
             bgpls_session_hash: 0,
+            epe_placeholder_warned: false,
         }
     }
 
@@ -234,6 +240,24 @@ impl BgplsDriver {
                 epe_diff.removed.len(),
                 epe_diff.updated.len(),
                 epe_diff.unchanged,
+            );
+        }
+        // The first projection that emits EPE sessions says, once,
+        // what those NLRIs carry: the PeerNode-SID is the session
+        // handle reinterpreted as an SRGB index — a stable
+        // placeholder no operator key replaces yet, so a controller
+        // resolving it against the local SRGB gets a label that was
+        // never allocated (docs/ROADMAP.md tracks the configuration
+        // surface). One line, not one per republish.
+        if !epe_diff.added.is_empty() && !self.epe_placeholder_warned {
+            self.epe_placeholder_warned = true;
+            log_warn!(
+                Component::Bgp,
+                "bgp-ls epe: PeerNode-SID is a per-session placeholder \
+                 (SRGB index = the session handle; no configuration key \
+                 allocates a real index yet) — do not steer onto it \
+                 until the SID configuration surface lands \
+                 (docs/ROADMAP.md)"
             );
         }
     }

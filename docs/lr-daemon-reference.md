@@ -235,6 +235,9 @@ behaves as an alias for `teardown`.
 | `--ospf-hello-interval S` | `[ospf] hello_interval` | 10 | |
 | `--ospf-dead-interval S` | `[ospf] dead_interval` | 40 | |
 | `--ospf-rxmt-interval S` | `[ospf] rxmt_interval` (alias `retransmit_interval`) | 5 | RFC 2328 Appendix B `RxmtInterval`; BIRD `rxmtint`, FRR `retransmit-interval` |
+| `--ospf-spf-delay-ms N` | `[ospf] spf_delay_ms` | 0 | SPF-run pacing, delay leg (FRR `timers throttle spf`); 0..=600000 |
+| `--ospf-spf-hold-ms N` | `[ospf] spf_hold_ms` | 50 | Hold leg; doubles per consecutive deferred run; `0` disables pacing |
+| `--ospf-spf-max-hold-ms N` | `[ospf] spf_max_hold_ms` | 5000 | Cap on the doubled hold leg; 0..=600000 |
 | `--ospf-auth-type T` | `[ospf.auth] type` | `null` | `null` / `simple` / `crypto` (alias `md5`, `message-digest`) |
 | `--ospf-auth-password P` | `[ospf.auth] password` | — | Required for `simple`; RFC 2328 §D.2 truncates to 8 bytes. Ignored for `crypto` (use `key` instead). |
 | `--ospf-auth-key K` | `[ospf.auth] key` | — | Required for `crypto`; the HMAC secret (RFC 2328 §D.3 / RFC 5709 §3.3). |
@@ -703,6 +706,9 @@ applies neither a session restart nor a listener replacement for it.
 | `grace_period` | int | 120 | 1..=1800 |
 | `graceful_restart_helper` | bool | true | |
 | `helper_grace_cap` | int | 120 | 1..=1800 |
+| `spf_delay_ms` | int | 0 | SPF-run pacing, delay leg: the gap from an LSDB change outside every hold window to the SPF run (FRR `timers throttle spf`, RFC 2328 Appendix B's hold timer). 0..=600000 |
+| `spf_hold_ms` | int | 50 | Hold leg: the interval that doubles per consecutive deferred run, capped at `spf_max_hold_ms`. `0` disables pacing — every LSDB change recomputes inline (the library default) |
+| `spf_max_hold_ms` | int | 5000 | Cap on the doubled hold interval. 0..=600000 |
 | `gr_state_file` | string | — | Grace deadline file |
 | `srgb_base` | int | 16000 | 16..=1048575 with `srgb_range` |
 | `srgb_range` | int | 8000 | Non-zero; paired with `srgb_base` |

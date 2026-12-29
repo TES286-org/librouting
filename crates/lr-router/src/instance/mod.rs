@@ -685,6 +685,17 @@ pub struct DefaultRouter {
     /// consumption to a mirror/ticker thread still sees every grace
     /// instance.
     ospf_grace_events: Vec<OspfGraceEvent>,
+    /// OSPF: SPF-run pacing (RFC 2328 Appendix B's hold-time
+    /// recommendation, FRR `timers throttle spf`'s adaptive shape).
+    /// Coalesces the O(LSDB) recompute chain
+    /// ([`Self::ospf_on_lsdb_change`]) when LSDB changes arrive in a
+    /// burst — adjacency sync and LSA storms — so the router pays the
+    /// chain once per interval instead of once per LSU packet. The
+    /// default disables pacing (every change recomputes inline), the
+    /// semantics every library embedder and every in-process test
+    /// drives; the daemon arms FRR's shipped defaults
+    /// (0 / 50 / 5000 ms) at startup.
+    ospf_spf_throttle: OspfSpfThrottle,
     /// OSPF router ID (all OSPF sessions must agree on it).
     ospf_router_id: Option<u32>,
     /// BGP speaker identity `(local_as, local_bgp_id)` learned from the
@@ -917,6 +928,137 @@ struct ExchangePlaneState {
     partial_transit: u64,
 }
 
+/// SPF-run pacing state (RFC 2328 Appendix B's hold timer, in the
+/// adaptive shape FRR's `timers throttle spf` implements).
+///
+/// A change that arrives while the LSDB is quiet recomputes after
+/// `delay_ms` — zero by configuration, so an idle router converces
+/// immediately. A change that arrives within the current hold
+/// window defers: the hold interval doubles (up to `max_hold_ms`)
+/// per consecutive deferred run and only decays back to
+/// `hold_ms` once a run completes outside the window, so a burst of
+/// LSDB changes — adjacency sync flooding hundreds of LSU packets,
+/// an LSA storm — pays the O(LSDB) recompute chain once per growing
+/// interval instead of once per packet. This is FRR's exact
+/// algorithm (`ospf_spf_calculate_schedule` in `ospfd/ospf_spf.c`),
+/// where the defaults are `0 / 50 / 5000` ms; the zero default
+/// below *disables* pacing (every change recomputes inline), the
+/// semantics library embedders drive through
+/// [`super::DefaultRouter::feed_input`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct OspfSpfThrottle {
+    /// Delay from a quiet-window change to the run, in ms
+    /// (FRR `spf_delay`).
+    delay_ms: u32,
+    /// Hold interval between consecutive runs, in ms (FRR
+    /// `spf_holdtime`); doubled per deferred run, capped at
+    /// `max_hold_ms`. Zero disables pacing.
+    hold_ms: u32,
+    /// Cap on the grown hold interval, in ms (FRR `spf_max_holdtime`).
+    max_hold_ms: u32,
+    /// Hold multiplier: 1 after a run that started outside the
+    /// previous window, doubled per run that started inside one
+    /// (FRR `spf_hold_multiplier`).
+    multiplier: u32,
+    /// The logical clock of the last run (FRR `ts_spf`).
+    last_run_ms: u64,
+    /// A change is pending and runs at `due_ms`.
+    pending: bool,
+    /// The logical clock at which the pending run starts.
+    due_ms: u64,
+}
+
+impl Default for OspfSpfThrottle {
+    fn default() -> Self {
+        Self {
+            delay_ms: 0,
+            hold_ms: 0,
+            max_hold_ms: 0,
+            multiplier: 1,
+            last_run_ms: 0,
+            pending: false,
+            due_ms: 0,
+        }
+    }
+}
+
+impl OspfSpfThrottle {
+    /// Reconfigure the intervals (the daemon arms FRR's shipped
+    /// `0 / 50 / 5000`; a zero `hold_ms` restores the inline
+    /// default). Values already clamped by the caller; a pending
+    /// request keeps its due time — the fresh intervals govern the
+    /// next schedule decision.
+    fn reconfigure(&mut self, delay_ms: u32, hold_ms: u32, max_hold_ms: u32) {
+        self.delay_ms = delay_ms;
+        self.hold_ms = hold_ms;
+        self.max_hold_ms = max_hold_ms;
+    }
+
+    /// Record one LSDB change at `now_ms` and decide when its
+    /// recompute runs. Returns `Some(run_ms)` when the router
+    /// should run the chain inline at `now_ms` (the change landed
+    /// outside every hold window, or pacing is off), `None` when a
+    /// run is pending for later — a request that arrives while one
+    /// is pending merges into it (the coalescing: the pending run
+    /// will see the LSDB as it stands when it fires).
+    fn request(&mut self, now_ms: u64) -> Option<u64> {
+        if self.pending {
+            return None;
+        }
+        // The grown hold interval that governs this decision, capped
+        // at the configured maximum.
+        let mut ht = u64::from(self.hold_ms) * u64::from(self.multiplier);
+        if self.max_hold_ms > 0 {
+            ht = ht.min(u64::from(self.max_hold_ms));
+        }
+        let elapsed = now_ms.saturating_sub(self.last_run_ms);
+        if elapsed < ht {
+            // Inside the hold window: the next run backs off. The
+            // multiplier only grows while the cap has room (FRR
+            // stops doubling at the cap so the interval stays
+            // constant once it maxes out).
+            if ht < u64::from(self.max_hold_ms) {
+                self.multiplier = self.multiplier.saturating_mul(2);
+            }
+            // Always honour the initial delay: a configured delay
+            // shorter than the remaining window still applies.
+            let delay = (ht - elapsed).max(u64::from(self.delay_ms));
+            self.pending = true;
+            self.due_ms = now_ms + delay;
+            None
+        } else {
+            // Quiet window: run now (after the initial delay, which
+            // the caller applies by treating 0 as inline — FRR
+            // schedules even a 0 ms delay through its event loop;
+            // the inline run is this router's equivalent, and a
+            // nonzero delay takes the pending path below).
+            self.multiplier = 1;
+            if self.delay_ms > 0 {
+                self.pending = true;
+                self.due_ms = now_ms + u64::from(self.delay_ms);
+                return None;
+            }
+            Some(now_ms)
+        }
+    }
+
+    /// The due time of the pending run, when one is pending.
+    fn pending_due_ms(&self) -> Option<u64> {
+        self.pending.then_some(self.due_ms)
+    }
+
+    /// Record that a run executes at `now_ms` — both the inline path
+    /// (a change outside every hold window) and the pending drain
+    /// call this, so the next schedule decision measures its elapsed
+    /// window from the actual run time and the run's own LSDB-change
+    /// side effects (ABR summary origination, NSSA translation)
+    /// schedule against the run time, not the request time.
+    fn note_run(&mut self, now_ms: u64) {
+        self.pending = false;
+        self.last_run_ms = now_ms;
+    }
+}
+
 /// RFC 8212 bookkeeping for one BGP session.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct SessionPolicy {
@@ -1024,6 +1166,7 @@ impl Default for DefaultRouter {
             ospf_areas: BTreeMap::new(),
             ospf_grace_seen: BTreeMap::new(),
             ospf_grace_events: Vec::new(),
+            ospf_spf_throttle: OspfSpfThrottle::default(),
             ospf_router_id: None,
             bgp_speaker_identity: None,
             ospf_sr_receive: false,
@@ -7286,6 +7429,12 @@ impl RouterInstance for DefaultRouter {
                 self.apply_runtime_delta(delta);
             }
         }
+        // A pending, due SPF run (SPF-run pacing armed by
+        // `set_ospf_spf_throttle_ms`): the last pass of the tick so a
+        // request the earlier passes raised — the aging pass above,
+        // a timer-driven exchange step — can fire in the same tick
+        // when its due time is now.
+        self.ospf_spf_drain_due();
         self.flush_mrai();
         self.process_graceful_restart();
     }

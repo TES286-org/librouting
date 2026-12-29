@@ -407,6 +407,14 @@ const USAGE_TEXT: &str = "lr-daemon — reference librouting BGP daemon\n\n\
          --ospf-rxmt-interval S   OSPF retransmit interval (default 5,\n  \
                                   RFC 2328 App. B RxmtInterval;\n  \
                                   alias --ospf-retransmit-interval)\n  \
+         --ospf-spf-delay-ms N    SPF-run pacing: delay from a quiet-\n  \
+                                  window LSDB change to the run\n  \
+                                  (FRR `timers throttle spf`, default 0)\n  \
+         --ospf-spf-hold-ms N     SPF-run pacing: hold interval that\n  \
+                                  doubles per deferred run (default 50;\n  \
+                                  0 disables pacing — inline recompute)\n  \
+         --ospf-spf-max-hold-ms N SPF-run pacing: cap on the doubled\n  \
+                                  hold interval (default 5000)\n  \
          --ospf-auth-type T       OSPFv2 authentication strategy (RFC 2328\n  \
                                   §D): null (default) | simple | crypto\n  \
                                   (alias --ospf-authentication-type; crypto\n  \
