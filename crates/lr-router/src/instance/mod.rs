@@ -517,7 +517,23 @@ struct MraiState {
     interval_ms: u64,
     last_sent: BTreeMap<RouteKey, u64>,
     pending: BTreeMap<RouteKey, PendingMraiUpdate>,
+    /// Withdrawals since the last anchor sweep. Anchors for keys the
+    /// session no longer advertises serve no future pacing — but
+    /// dropping one at the moment of its withdrawal would let a
+    /// withdraw/re-announce cycle inside the interval bypass MRAI
+    /// entirely. Instead the sweep runs only after
+    /// [`MRAI_ANCHOR_GC_WITHDRAWALS`] further withdrawals, so the
+    /// pacing anchor of a recently withdrawn destination survives a
+    /// flap, and the retained set stays bounded by the advertised
+    /// table plus one sweep's worth of churn.
+    withdrawals_since_gc: u32,
 }
+
+/// How many withdrawals on one session trip its `last_sent` sweep.
+/// At most this many stale anchors accumulate between sweeps; at
+/// ~40 bytes a key that is a few hundred KB of slack on a full-table
+/// session, against an anchor set otherwise bounded by Adj-RIB-Out.
+const MRAI_ANCHOR_GC_WITHDRAWALS: u32 = 4096;
 
 /// Retention for one peer and address family (RFC 4724 §4.2 and
 /// RFC 9494 §4.2). A family stops retaining routes independently when
@@ -5098,6 +5114,9 @@ impl DefaultRouter {
             for id in ids {
                 self.adj_rib_out.suppress(dest, key, *id);
             }
+            if let Some(state) = self.mrai.get_mut(&session) {
+                state.withdrawals_since_gc = state.withdrawals_since_gc.saturating_add(1);
+            }
             self.pending_events
                 .push(RouterEvent::PrefixRetracted(key.prefix));
         }
@@ -5124,6 +5143,27 @@ impl DefaultRouter {
             .collect();
         for (session, _key, routes) in due {
             self.send_advertisement_set(session, &routes);
+        }
+        // Sweep the pacing anchors of sessions whose withdrawals
+        // accumulated since the last pass: an anchor whose key holds
+        // no path in Adj-RIB-Out paces nothing the peer can receive,
+        // and without the sweep one anchor per ever-advertised prefix
+        // stays resident until the session itself comes down. The
+        // counter gates the cost — the pass walks a session's whole
+        // anchor set, so it runs only after real churn, not on every
+        // idle tick.
+        for (session, state) in self.mrai.iter_mut() {
+            if state.withdrawals_since_gc < MRAI_ANCHOR_GC_WITHDRAWALS {
+                continue;
+            }
+            state.withdrawals_since_gc = 0;
+            let dest = RouteOrigin {
+                proto: 0,
+                peer: *session,
+            };
+            state
+                .last_sent
+                .retain(|key, _| !self.adj_rib_out.tx_path_ids(dest, key).is_empty());
         }
     }
 
