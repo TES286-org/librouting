@@ -775,6 +775,42 @@ fn bgp_block(cfg: &DaemonConfig, base: &DaemonConfig) -> Result<Vec<(String, Str
             cfg.bestpath_compare_routerid.to_string(),
         ));
     }
+    // The best-path selection knobs follow the same non-default rule
+    // as the pairs above: a value equal to the default re-parses
+    // identically because the key is absent.
+    if cfg.always_compare_med != base.always_compare_med {
+        v.push((
+            "always_compare_med".into(),
+            cfg.always_compare_med.to_string(),
+        ));
+    }
+    if cfg.missing_med_as_infinity != base.missing_med_as_infinity {
+        v.push((
+            "missing_med_as_infinity".into(),
+            cfg.missing_med_as_infinity.to_string(),
+        ));
+    }
+    if cfg.count_confed_in_path_len != base.count_confed_in_path_len {
+        v.push((
+            "count_confed_in_path_len".into(),
+            cfg.count_confed_in_path_len.to_string(),
+        ));
+    }
+    if cfg.prefer_externals != base.prefer_externals {
+        v.push(("prefer_externals".into(), cfg.prefer_externals.to_string()));
+    }
+    if cfg.compare_igp_metric != base.compare_igp_metric {
+        v.push((
+            "compare_igp_metric".into(),
+            cfg.compare_igp_metric.to_string(),
+        ));
+    }
+    if cfg.prefer_next_hop_self != base.prefer_next_hop_self {
+        v.push((
+            "prefer_next_hop_self".into(),
+            cfg.prefer_next_hop_self.to_string(),
+        ));
+    }
     if cfg.default_ipv4_unicast != base.default_ipv4_unicast {
         v.push((
             "default_ipv4_unicast".into(),

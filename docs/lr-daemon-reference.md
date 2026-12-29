@@ -172,6 +172,18 @@ argument exits with status 2; there is no fallback value.
 | `--no-enforce-first-as` | `[bgp] enforce_first_as` | off | |
 | `--bestpath-compare-routerid` | `[bgp] bestpath_compare_routerid` | on | RFC 5004 |
 | `--no-bestpath-compare-routerid` | `[bgp] bestpath_compare_routerid` | | Oldest-route-wins |
+| `--always-compare-med` | `[bgp] always_compare_med` | off | FRR `bgp always-compare-med` |
+| `--no-always-compare-med` | `[bgp] always_compare_med` | off | |
+| `--missing-med-as-infinity` | `[bgp] missing_med_as_infinity` | off | FRR `bgp bestpath med missing-as-worst` |
+| `--no-missing-med-as-infinity` | `[bgp] missing_med_as_infinity` | off | |
+| `--count-confed-in-path-len` | `[bgp] count_confed_in_path_len` | off | FRR `bgp bestpath as-path confed` |
+| `--no-count-confed-in-path-len` | `[bgp] count_confed_in_path_len` | off | RFC 5065 §5.3(3) |
+| `--prefer-externals` | `[bgp] prefer_externals` | on | RFC 4271 §9.1.2.2 (e) |
+| `--no-prefer-externals` | `[bgp] prefer_externals` | on | No FRR/BIRD switch |
+| `--compare-igp-metric` | `[bgp] compare_igp_metric` | on | RFC 4271 §9.1.2.2 (f) |
+| `--no-compare-igp-metric` | `[bgp] compare_igp_metric` | on | For IGP-less setups |
+| `--prefer-next-hop-self` | `[bgp] prefer_next_hop_self` | on | lr tiebreak; see `PARITY.md` |
+| `--no-prefer-next-hop-self` | `[bgp] prefer_next_hop_self` | on | Reproduces an FRR tie |
 | `--default-ipv4-unicast` | `[bgp] default_ipv4_unicast` | on | FRR parity |
 | `--no-default-ipv4-unicast` | `[bgp] default_ipv4_unicast` | | Explicit activation |
 | `--allow-local-as [N]` | `[bgp] allow_local_as` | 0 | Bare = N=1 |
@@ -506,6 +518,12 @@ warning, not a value.
 | `ebgp_policy` | enum | `rfc8212` | Or `accept-all` |
 | `enforce_first_as` | bool | false | |
 | `bestpath_compare_routerid` | bool | true | |
+| `always_compare_med` | bool | false | FRR `bgp always-compare-med` |
+| `missing_med_as_infinity` | bool | false | FRR `bgp bestpath med missing-as-worst` |
+| `count_confed_in_path_len` | bool | false | FRR `bgp bestpath as-path confed` |
+| `prefer_externals` | bool | true | RFC 4271 §9.1.2.2 (e) |
+| `compare_igp_metric` | bool | true | RFC 4271 §9.1.2.2 (f) |
+| `prefer_next_hop_self` | bool | true | lr tiebreak; see `PARITY.md` |
 | `graceful_shutdown` | bool | true | RFC 8326 |
 | `default_ipv4_unicast` | bool | true | |
 | `allow_local_as` | int/word | 0 | `N`, `any`, `true`, `false` |

@@ -284,9 +284,12 @@ impl LocRib {
     /// same RFC 7911 identifier. Callers that only ever install the
     /// single best path get exactly the pre-Add-Path behaviour.
     ///
-    /// A re-install of a byte-identical route (same key, same path_id,
-    /// same content) is a no-op: the generation counter is not bumped
-    /// and no `RibDiff` is pushed. OSPF / Babel runtimes call this
+    /// A re-install of an unchanged route (same key, same path_id,
+    /// same content per [`Route::same_path`]) is a no-op: the
+    /// generation counter is not bumped and no `RibDiff` is pushed.
+    /// `age_ms` does not count as content — every re-import refreshes
+    /// it, so a live re-announcement of an unchanged path reaches
+    /// this no-op, not a replacement. OSPF / Babel runtimes call this
     /// after every SPF recompute, and a recompute that yields the same
     /// routes must not produce a storm of spurious "modified" events
     /// downstream (the API socket thread, the BMP mirror, the
@@ -294,7 +297,7 @@ impl LocRib {
     ///
     /// Returns `true` when the install actually changed the Loc-RIB
     /// (a new path was added, or an existing path was replaced with a
-    /// non-identical one). Returns `false` for the byte-identical
+    /// changed one). Returns `false` for the unchanged
     /// no-op so callers can skip the downstream `RouteInstalled`
     /// event — without this signal, OSPF/Babel runtimes that recompute
     /// the same best path on every tick (or every Babel UPDATE
@@ -328,9 +331,16 @@ impl LocRib {
                 let set = s.inner.entry(key.clone()).or_default();
                 match set.iter_mut().find(|r| r.path_id == route.path_id) {
                     Some(existing) => {
-                        if *existing == route {
-                            // Byte-identical re-install: silent no-op. Matches
-                            // `install_set`'s identical-set early-return.
+                        // `same_path`, never the derived `==`: `age_ms`
+                        // is the one field every re-import refreshes, so
+                        // an unchanged re-arrival (a live re-announcement
+                        // of the same path) must reach this no-op — the
+                        // derived equality would turn every one of them
+                        // into a replacement with a spurious diff and a
+                        // generation bump. The stored entry keeps its
+                        // original arrival age; matches
+                        // `install_set`'s unchanged-set early-return.
+                        if existing.same_path(&route) {
                             return false;
                         }
                         bucket_old = Some(existing.protocol);
@@ -391,6 +401,12 @@ impl LocRib {
     /// [`Self::install`] entry exists for callers that only ever manage
     /// one path per key (OSPF/Babel runtimes).
     ///
+    /// A set that is unchanged per [`Route::same_path`] elementwise
+    /// (`age_ms` excepted) is a silent no-op: no replacement, no
+    /// `RibDiff`, no generation bump — the same contract
+    /// [`Self::install`]'s unchanged no-op holds for the single-path
+    /// entry.
+    ///
     /// Diff semantics follow the best path: unchanged best → no event,
     /// same-identifier new best → modified, different best → remove + add.
     ///
@@ -413,8 +429,21 @@ impl LocRib {
             let mut s = shard.write().unwrap();
             prev_best = s.inner.get(key).and_then(|s| s.first()).cloned();
             new_best = ranked.first().expect("ranked non-empty").clone();
-            if s.inner.get(key).map(|s| s.as_slice()) == Some(ranked.as_slice()) {
-                // Identical set: nothing to record.
+            // `same_path` elementwise, never the derived slice `==`:
+            // `age_ms` is the one field every re-import refreshes, so
+            // the decision process hands this method a ranked set that
+            // differs from the stored one *only* by arrival timestamps
+            // whenever nothing about the paths moved (a live
+            // re-announcement, a soft-reconfiguration pass). The
+            // derived equality turned each of those into a whole-set
+            // replacement with a spurious `modified` diff and a
+            // generation bump; the stored set keeps its original ages.
+            let unchanged = s.inner.get(key).is_some_and(|old| {
+                old.len() == ranked.len()
+                    && old.iter().zip(ranked.iter()).all(|(a, b)| a.same_path(b))
+            });
+            if unchanged {
+                // Unchanged set: nothing to record.
                 return;
             }
             // Count the incoming paths before the set moves into the
@@ -1111,6 +1140,73 @@ mod tests {
         );
     }
 
+    /// An unchanged re-arrival — the same path re-imported with only
+    /// `age_ms` refreshed, the shape every live re-announcement and
+    /// every soft-reconfiguration pass produces — is a silent no-op in
+    /// both write entries: no `RibDiff`, no generation bump, and the
+    /// stored entry keeps its original arrival age.
+    ///
+    /// The comparison is `Route::same_path`, never the derived `==`:
+    /// the derived equality folds in `age_ms`, which every re-import
+    /// refreshes, so an `==`-based no-op check never fired — each
+    /// unchanged re-arrival replaced the whole set, pushed a spurious
+    /// `modified` diff and bumped the generation. The event layer
+    /// already guarded on `same_path` (`Route::same_path`'s contract:
+    /// an unchanged route re-enters neither the decision-process
+    /// events nor Adj-RIB-Out); the RIB write path now answers the
+    /// same, which is what the FFI polling surface
+    /// (`lr_loc_rib_diff_since`) hands its embedders and what keeps
+    /// the 16-deep history ring from washing out under a
+    /// re-announcement storm.
+    #[test]
+    fn unchanged_rearrival_is_a_silent_noop() {
+        let rib = LocRib::new();
+        let mut first = route([203, 0, 113, 0], 24);
+        first.age_ms = 1_000;
+        assert!(rib.install(first.clone()));
+        let settled = rib.generation();
+
+        // The re-arrival: only the arrival timestamp moved.
+        let mut again = first.clone();
+        again.age_ms = 60_000;
+        assert!(!rib.install(again.clone()));
+        assert_eq!(rib.generation(), settled);
+        let diff = rib.diff_since(settled).expect("the window holds");
+        assert_eq!(
+            diff.added.len() + diff.removed.len() + diff.modified.len(),
+            0
+        );
+        // The stored entry keeps its original age: a no-op, not a
+        // refresh — the arrival age is the time the path was first
+        // installed, the same reading FRR's `bgp show` gives for an
+        // unchanged re-announced path.
+        let stored = rib.best(&first.key).expect("the path is still there");
+        assert_eq!(stored.age_ms, 1_000);
+
+        // The whole-set entry answers the same way: the decision
+        // process re-ranks a prefix on every re-import and hands the
+        // ranked set to `install_set`.
+        rib.install_set(&first.key, vec![again]);
+        assert_eq!(rib.generation(), settled);
+        let diff = rib.diff_since(settled).expect("the window holds");
+        assert_eq!(
+            diff.added.len() + diff.removed.len() + diff.modified.len(),
+            0
+        );
+        let stored = rib.best(&first.key).expect("the path is still there");
+        assert_eq!(stored.age_ms, 1_000);
+
+        // A real change — attributes moved, not just the clock —
+        // still replaces, still diffs, still bumps the generation.
+        let mut changed = first.clone();
+        changed.age_ms = 90_000;
+        changed.preference = Preference::new(10, 0);
+        assert!(rib.install(changed.clone()));
+        assert!(rib.generation() > settled);
+        let diff = rib.diff_since(settled).expect("the window holds");
+        assert_eq!(diff.modified.len(), 1);
+    }
+
     /// The running counts match a walk of the table after every
     /// mutation shape: pushes, in-place replacements (same and
     /// different protocol), whole-set replacement (same and different
@@ -1194,7 +1290,7 @@ mod tests {
             "an emptied RIB carries no protocol buckets"
         );
 
-        // A byte-identical re-install is a no-op for the counters.
+        // An unchanged re-install is a no-op for the counters.
         let r = route([198, 51, 100, 0], 24);
         rib.install(r.clone());
         assert!(!rib.install(r));
@@ -1248,9 +1344,9 @@ mod tests {
         assert_eq!(rib.generation(), gen, "no change → no generation bump");
     }
 
-    /// Single-path `install` of a byte-identical route is a no-op —
+    /// Single-path `install` of an unchanged route is a no-op —
     /// no generation bump, no diff entry. Mirrors `install_set`'s
-    /// identical-set early-return. OSPF / Babel runtimes call `install`
+    /// unchanged-set early-return. OSPF / Babel runtimes call `install`
     /// after every SPF recompute, and a recompute that yields the
     /// same routes must not produce a storm of spurious "modified"
     /// diffs downstream.
@@ -1263,7 +1359,7 @@ mod tests {
         let diff_len_before = rib.diff_since(gen).expect("current").added.len()
             + rib.diff_since(gen).expect("current").modified.len()
             + rib.diff_since(gen).expect("current").removed.len();
-        // Re-install the byte-identical route.
+        // Re-install the unchanged route.
         rib.install(r);
         assert_eq!(
             rib.generation(),
@@ -1304,8 +1400,8 @@ mod tests {
 
     /// The `bool` return value is the signal `apply_runtime_delta`
     /// uses to skip the downstream `RouteInstalled` event for
-    /// byte-identical re-installs. A fresh install returns `true`;
-    /// a byte-identical re-install returns `false`; a content change
+    /// unchanged re-installs. A fresh install returns `true`;
+    /// an unchanged re-install returns `false`; a content change
     /// returns `true` again.
     #[test]
     fn install_returns_changed_signal() {
@@ -1314,7 +1410,7 @@ mod tests {
         assert!(rib.install(r.clone()), "fresh install must signal changed");
         assert!(
             !rib.install(r.clone()),
-            "byte-identical re-install must signal unchanged"
+            "unchanged re-install must signal unchanged"
         );
         let mut changed = route([198, 51, 100, 0], 24);
         changed.preference.metric = 7;

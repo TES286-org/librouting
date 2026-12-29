@@ -419,6 +419,45 @@ FRR peer's, or when a convergence-time comparison is being made.
   a withdraw→re-announce flap is paced against the last UPDATE that
   carried an advertisement, not against the withdrawal.
 
+## 19. Best-path selection steps the daemon can switch
+
+The daemon exposes six steps of the RFC 4271 §9.1.2.2 decision process
+beyond the router-ID tie-break of §3. Three follow FRR commands; three
+have no FRR or BIRD counterpart because the references offer no way to
+turn the step off.
+
+| Step | lr | FRR | BIRD |
+| --- | --- | --- | --- |
+| MED across AS boundaries | `[bgp] always_compare_med`, default off | `bgp always-compare-med`, default off | `med metric`, default off |
+| Missing MED | `[bgp] missing_med_as_infinity`, default off | `bgp bestpath med missing-as-worst`, default off | `default bgp_med <number>`, default 0 |
+| Confederation members in AS_PATH length | `[bgp] count_confed_in_path_len`, default off | `bgp bestpath as-path confed`, default off | no knob: confederation segments count as zero length |
+| eBGP over iBGP, §9.1.2.2 (e) | `[bgp] prefer_externals`, default on | no switch: the external check always runs | no switch: the step always runs |
+| Interior cost to NEXT_HOP, §9.1.2.2 (f) | `[bgp] compare_igp_metric`, default on | no switch: the IGP cost check always runs | `igp metric`, default on |
+| NEXT_HOP equals the peer's own source | `[bgp] prefer_next_hop_self`, default on | no such step | no such step |
+
+The three FRR-spelled knobs carry FRR's own defaults, so a migrated
+configuration behaves identically. The BIRD shapes differ in kind:
+`med metric` is the same always-compare switch, `default bgp_med` sets
+the value a missing MED reads as (any number stands where lr and FRR
+offer a single worst switch), and BIRD's `igp metric` is the same
+off switch lr offers. The eBGP-over-iBGP step runs unconditionally on
+both references, so the lr off switch moves off both at once — it
+exists for IGP-less test topologies where every candidate ties
+through to the wire-shape tiebreakers.
+
+`prefer_next_hop_self` is lr's own tiebreak, past the RFC 4271
+§9.1.2.2 (a)-(g) list: among paths whose equal-cost interior metrics
+still tie, the path whose NEXT_HOP equals the peer's own transport
+source wins — that path is the route the peer originated (interior
+cost zero by construction) against one the peer re-advertises. FRR
+and BIRD have no such step, so a tie that reaches it can resolve
+differently on lr; `prefer_next_hop_self = false` reproduces the
+references' result. The daemon injects the peer's transport source
+under the private `LrPeerSourceAddress` tag at route learn time, so
+the step is inert on library-embedded sessions that do not supply the
+tag — a two-way tie among untagged candidates falls through to the
+next tiebreak.
+
 ## Deliberate non-parities
 
 Recorded so that nobody "fixes" them by accident:
