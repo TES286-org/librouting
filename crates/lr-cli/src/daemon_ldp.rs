@@ -738,6 +738,48 @@ impl<S: Write> Conn<S> {
     }
 }
 
+/// The blocking final flush one closing connection owes its peer:
+/// switch the stream back to blocking (a non-blocking write returns
+/// `WouldBlock` the moment the send buffer is full and drops the
+/// bytes the queue was carrying), give the write a
+/// [`FINAL_FLUSH_WRITE_TIMEOUT`] cap so a peer that is not reading
+/// cannot hold the socket past it, then drain and drop. Runs on the
+/// drainer thread [`LdpDaemon::flush_conn_blocking`] hands it to.
+fn final_flush_blocking(c: Conn<MioTcpStream>) {
+    let Conn {
+        stream,
+        pending,
+        off,
+    } = c;
+    let stream = std::net::TcpStream::from(stream);
+    if let Err(e) = stream.set_nonblocking(false) {
+        log_warn!(
+            Component::Ldp,
+            "ldp final flush: non-blocking switch: {}",
+            e
+        );
+        return;
+    }
+    if let Err(e) = stream.set_write_timeout(Some(FINAL_FLUSH_WRITE_TIMEOUT)) {
+        log_warn!(Component::Ldp, "ldp final flush: write timeout: {}", e);
+    }
+    // The blocking twin of the queued flush, on the std socket the
+    // timeout arms — the same `Conn` code path the unit tests pin.
+    let mut blocking = Conn {
+        stream,
+        pending,
+        off,
+    };
+    if let Err(e) = blocking.flush_blocking() {
+        log_warn!(
+            Component::Ldp,
+            "ldp final flush left {} byte(s) queued: {}",
+            blocking.queued(),
+            e
+        );
+    }
+}
+
 /// Daemon-wide transport state (the engine drives everything else).
 struct LdpDaemon {
     engine: LdpEngine,
@@ -2290,6 +2332,19 @@ impl LdpDaemon {
                         reason
                     );
                 }
+                EngineEvent::ConnectionRejected {
+                    peer_id,
+                    conn,
+                    reason,
+                } => {
+                    log_warn!(
+                        Component::Ldp,
+                        "refused connection {} from peer {}: {}",
+                        conn,
+                        peer_id,
+                        reason
+                    );
+                }
                 EngineEvent::EstablishTransport {
                     peer_id,
                     transport_addr,
@@ -2380,9 +2435,11 @@ impl LdpDaemon {
                     // Deliver any queued bytes (a fatal Notification,
                     // RFC 5036 §3.5.1.2.7) before the FIN. The queue may
                     // be parked behind a full send buffer, so the final
-                    // step drains it blocking with a bounded timeout.
+                    // step drains it blocking with a bounded timeout —
+                    // on the drainer thread, detached: the loop moves on
+                    // and the write timeout bounds the drain.
                     self.flush_tcp(now, registry);
-                    self.flush_conn_blocking(conn, registry);
+                    let _ = self.flush_conn_blocking(conn, registry);
                     self.drop_conn_socket(conn, registry);
                 }
                 EngineEvent::MappingLearned {
@@ -2734,65 +2791,87 @@ impl LdpDaemon {
     /// peer that stopped reading cannot stall exit past that bound.
     fn flush_tcp_blocking(&mut self, registry: &Registry) {
         let conns: Vec<u64> = self.conns.keys().copied().collect();
-        for conn in conns {
-            self.flush_conn_blocking(conn, registry);
+        let drainers: Vec<std::thread::JoinHandle<()>> = conns
+            .into_iter()
+            .filter_map(|conn| self.flush_conn_blocking(conn, registry))
+            .collect();
+        // Shutdown joins the drainers: exit waits for the last
+        // Notification, bounded per connection by the write timeout —
+        // and the drains run in parallel, not one timeout each in
+        // series.
+        for drainer in drainers {
+            let _ = drainer.join();
         }
     }
 
     /// Blocking drain of one connection's queue, bounded by
-    /// [`FINAL_FLUSH_WRITE_TIMEOUT`]. A connection with nothing parked
-    /// keeps its registration (the caller decides its fate); one with
-    /// bytes to deliver is taken out whole — the std socket the
-    /// blocking flush needs and the mio registration are the same fd,
-    /// and only one side may own it.
-    fn flush_conn_blocking(&mut self, conn: u64, registry: &Registry) {
-        let queued = match self.conns.get(&conn) {
-            Some(c) => c.queued(),
-            None => return,
-        };
+    /// [`FINAL_FLUSH_WRITE_TIMEOUT`], off the event loop. A connection
+    /// with nothing parked keeps its registration (the caller decides
+    /// its fate); one with bytes to deliver is taken out whole — the
+    /// std socket the blocking flush needs and the mio registration
+    /// are the same fd, and only one side may own it.
+    ///
+    /// The flush runs on a short-lived drainer thread, not the loop
+    /// thread: the loop serves every session and both discovery
+    /// sockets, and a peer that stopped reading would otherwise park
+    /// all of them for the whole write timeout (the
+    /// `lr-bgp-final-flush` pattern). The drainer receives the
+    /// connection over a channel because `Builder::spawn` consumes
+    /// its closure: a failed spawn would otherwise drop the
+    /// connection — and the queued Notification with it — before the
+    /// loop could fall back to the inline flush.
+    ///
+    /// Returns the drainer's join handle when the flush was
+    /// offloaded: the loop drops the handle (the thread runs
+    /// detached — the write timeout bounds its life), while the
+    /// shutdown path joins every handle before exit.
+    fn flush_conn_blocking(
+        &mut self,
+        conn: u64,
+        registry: &Registry,
+    ) -> Option<std::thread::JoinHandle<()>> {
+        let queued = self.conns.get(&conn)?.queued();
         if queued == 0 {
-            return;
+            return None;
         }
-        let Some(mut c) = self.conns.remove(&conn) else {
-            return;
-        };
+        let mut c = self.conns.remove(&conn)?;
         if let Some(idx) = self.conn_tokens.remove(&conn) {
             if let Some(slot) = self.conn_slots.get_mut(idx) {
                 *slot = None;
             }
         }
         let _ = registry.deregister(&mut c.stream);
-        let Conn {
-            stream,
-            pending,
-            off,
-        } = c;
-        let stream = std::net::TcpStream::from(stream);
-        if let Err(e) = stream.set_nonblocking(false) {
-            log_warn!(
-                Component::Ldp,
-                "ldp final flush: non-blocking switch: {}",
-                e
-            );
-            return;
-        }
-        if let Err(e) = stream.set_write_timeout(Some(FINAL_FLUSH_WRITE_TIMEOUT)) {
-            log_warn!(Component::Ldp, "ldp final flush: write timeout: {}", e);
-        }
-        // The blocking twin of the queued flush, on the std socket the
-        // timeout arms — the same `Conn` code path the unit tests pin.
-        let mut blocking = Conn {
-            stream,
-            pending,
-            off,
-        };
-        if let Err(e) = blocking.flush_blocking() {
-            log_warn!(
-                Component::Ldp,
-                "ldp final flush left {} byte(s) queued: {}",
-                blocking.queued(),
-                e
-            );
+        let (drain_tx, drain_rx) = mpsc::channel::<Conn<MioTcpStream>>();
+        let drainer = std::thread::Builder::new()
+            .name("lr-ldp-final-flush".to_string())
+            .spawn(move || {
+                let Ok(c) = drain_rx.recv() else {
+                    return;
+                };
+                final_flush_blocking(c);
+            });
+        match drainer {
+            Ok(handle) => {
+                // The send cannot fail — the receiver lives inside
+                // the thread.
+                let _ = drain_tx.send(c);
+                Some(handle)
+            }
+            Err(e) => {
+                // No thread could be created: degrade to the inline
+                // bounded flush rather than dropping the queue — the
+                // same single-session stall the write timeout has
+                // always bounded, just paid inline, and logged so the
+                // degradation is observable.
+                log_warn!(
+                    Component::Ldp,
+                    "ldp final flush: drainer could not spawn ({}): draining \
+                     {queued} queued byte(s) inline",
+                    e
+                );
+                final_flush_blocking(c);
+                None
+            }
         }
     }
 

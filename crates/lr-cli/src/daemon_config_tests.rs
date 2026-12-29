@@ -5251,3 +5251,116 @@ fn mrt_feed_dsl_keys_parse_and_round_trip() {
     assert_eq!(round.mrt_feed, cfg.mrt_feed);
     assert_eq!(round.mrt_feed_cap, cfg.mrt_feed_cap);
 }
+
+/// `finalize_networks` warns when an origination list needs a family
+/// no advertisement surface carries: the family is negotiated per
+/// session, so a route whose family nobody lists is originated into
+/// the Loc-RIB and never leaves it. A labelled entry still programs
+/// its kernel LSP tail, so the check is a warning, not an error.
+#[test]
+fn finalize_warns_when_origination_families_are_not_carried() {
+    // A labelled v4 entry with no labelled family anywhere.
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.local_as = 64512;
+    cfg.peer_as = 64513;
+    cfg.router_id = "10.0.0.1".to_string();
+    cfg.labeled_networks = vec!["198.51.100.0/24 100".into()];
+    cfg.finalize().expect("a local-only list is legitimate");
+    assert!(
+        cfg.warnings
+            .iter()
+            .any(|w| w
+                .contains("labeled_networks: a v4 entry needs the ipv4-labeled-unicast family")),
+        "the warning names the missing family: {:?}",
+        cfg.warnings
+    );
+
+    // A v6 prefix in `networks` with no ipv6-unicast surface.
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.local_as = 64512;
+    cfg.peer_as = 64513;
+    cfg.router_id = "10.0.0.1".to_string();
+    cfg.networks = vec!["2001:db8::/32".into()];
+    cfg.finalize().expect("a local-only route is legitimate");
+    assert!(
+        cfg.warnings
+            .iter()
+            .any(|w| w.contains("networks: a v6 prefix needs the ipv6-unicast family")),
+        "the warning names the missing family: {:?}",
+        cfg.warnings
+    );
+
+    // The same lists with the families carried — by the router-wide
+    // list or by one peer's override — stay quiet.
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.local_as = 64512;
+    cfg.peer_as = 64513;
+    cfg.router_id = "10.0.0.1".to_string();
+    cfg.networks = vec!["203.0.113.0/24".into(), "2001:db8::/32".into()];
+    cfg.labeled_networks = vec!["198.51.100.0/24 100".into()];
+    cfg.mp_families = vec![
+        "ipv4-unicast".into(),
+        "ipv6-unicast".into(),
+        "ipv4-labeled-unicast".into(),
+    ];
+    cfg.finalize().expect("the families are carried");
+    assert!(
+        !cfg.warnings.iter().any(|w| w.contains("needs the")),
+        "carried families warn nothing: {:?}",
+        cfg.warnings
+    );
+
+    // A peer-level override carries the family the router-wide list
+    // lacks — the surface is per-peer, so this also stays quiet.
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.local_as = 64512;
+    cfg.peer_as = 64513;
+    cfg.router_id = "10.0.0.1".to_string();
+    cfg.labeled_networks = vec!["198.51.100.0/24 100".into()];
+    cfg.peers.push(crate::daemon_config::PeerSpec {
+        remote: Some("192.0.2.2:179".into()),
+        mp_families: Some(vec!["ipv4-labeled-unicast".into()]),
+        ..Default::default()
+    });
+    cfg.finalize().expect("the peer carries the family");
+    assert!(
+        !cfg.warnings.iter().any(|w| w.contains("needs the")),
+        "a per-peer surface is a surface: {:?}",
+        cfg.warnings
+    );
+}
+
+/// The v4 twin of the same check: with `default_ipv4_unicast` off (the
+/// FRR `no bgp default ipv4-unicast` posture), a v4 `networks` entry
+/// needs the family listed explicitly.
+#[test]
+fn finalize_warns_when_default_ipv4_is_off_and_no_surface_lists_it() {
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.local_as = 64512;
+    cfg.peer_as = 64513;
+    cfg.router_id = "10.0.0.1".to_string();
+    cfg.default_ipv4_unicast = false;
+    cfg.networks = vec!["203.0.113.0/24".into()];
+    cfg.finalize().expect("a local-only route is legitimate");
+    assert!(
+        cfg.warnings
+            .iter()
+            .any(|w| w.contains("networks: a v4 prefix needs the ipv4-unicast family")),
+        "the warning names the missing family: {:?}",
+        cfg.warnings
+    );
+
+    // The default posture (default_ipv4_unicast on) stays quiet for
+    // v4 networks — the implicit family carries them.
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.local_as = 64512;
+    cfg.peer_as = 64513;
+    cfg.router_id = "10.0.0.1".to_string();
+    cfg.networks = vec!["203.0.113.0/24".into()];
+    cfg.finalize().expect("the default posture carries v4");
+    assert!(
+        !cfg.warnings.iter().any(|w| w.contains("needs the")),
+        "default_ipv4_unicast carries the v4 family: {:?}",
+        cfg.warnings
+    );
+}

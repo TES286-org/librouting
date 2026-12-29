@@ -245,7 +245,8 @@ bgp {
     # RFC 8277 labelled networks — each entry is "<prefix> <labels>"
     # where <labels> is a comma-separated list of 20-bit MPLS label
     # values (top of stack first). Requires the matching family in
-    # mp_families above.
+    # mp_families above; a load where no surface carries the family
+    # warns that no session will advertise the entry.
     # labeled_networks ["198.51.100.0/24 100", "10.0.0.0/8 100,200,3"];
 
     # --- BFD fast-fail (RFC 5880/5881; applies to every peer that
@@ -394,7 +395,9 @@ bgp {
 # Lists are first-match / implicit-deny, FRR-style. Route-map entries
 # apply in ascending `entry` order (ties keep file order); `permit`
 # sets the verdict of that entry, omit it to fall through to the next
-# entry after applying the sets.
+# entry after applying the sets. Equal numbers are legal — file order
+# decides between them, so inserting a rule never forces renumbering
+# the map.
 #
 #   prefix-list NAME    — prefix, ge (default: prefix len),
 #                         le (default: prefix len — exact match;

@@ -16,7 +16,56 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 ## [Unreleased] — minor: PMSI Tunnel, OSPF + Babel filter DSL, ROA,
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark, OSPF SPF-run pacing, daemon best-path
-selection knobs, contiguous attribute bag, honest reload receipts
+selection knobs, contiguous attribute bag, honest reload receipts, LDP
+collision role guard, off-thread LDP final flush, origination-family
+warnings
+
+### Added — the origination lists warn when their family is carried
+by no session
+
+`networks` and `labeled_networks` originate a route into the family its
+prefix implies — IPv6 prefixes into ipv6-unicast, labelled entries into
+the matching labeled-unicast family — and the family is negotiated per
+session, so a route whose family no `mp_families` surface (router-wide
+or per-peer) lists is originated into the Loc-RIB and never leaves it.
+`finalize` now warns at load time (startup, reload and `config check`)
+when that happens, naming the missing family. IPv4 unicast is exempt
+while `default_ipv4_unicast` holds (the FRR default). A warning, not
+an error: a labelled entry also programs its kernel LSP tail, so a
+deliberately local-only list stays legitimate — the operator just
+learns what its advertisement side will do.
+
+### Fixed — the LDP accepting side refuses a dial the §2.5.2 role
+decision assigns to this LSR
+
+The transport-address comparison of RFC 5036 §2.5.2 picks which LSR
+dials; only the dial side obeyed it. An accepted connection whose
+Initialization bound a peer whose address makes this LSR the active
+role was taken as the first session — and a mid-flight dial of ours
+would then be closed by `on_connected`, leaving the session on the
+connection the address comparison did not pick. `handle_session_pdu`
+now runs the same `role_for` comparison on the family-matching
+adjacency before registering the session: an out-of-turn dial answers
+`EngineEvent::ConnectionRejected` (new event, mirrored in the FFI
+surface as kind 23 with the reason text) and the connection closes,
+while the next establishment pass dials as the comparison assigns.
+FRR's `session_accept` applies the same guard. The RFC_MAP row for
+RFC 5036 cited a "§2.5.4.2" that does not exist in the RFC; the
+comparison lives in §2.5.2 and the row now says so.
+
+### Changed — the LDP final flush leaves the event loop
+
+A `CloseConnection` owed its peer the queued Notification (RFC 5036
+§3.5.1.2.7) and drained it blocking with a 500 ms write timeout —
+on the LDP loop thread, which serves every session and both discovery
+sockets. One peer that stopped reading parked all of them for the
+timeout. The flush now runs on a short-lived `lr-ldp-final-flush`
+drainer thread that owns the deregistered socket (the
+`lr-bgp-final-flush` pattern), the loop moves on, and a thread that
+cannot be spawned falls back to the inline bounded flush, logged.
+Shutdown joins the drainers, so exit still waits for the last
+Notification — and the drains run in parallel instead of one timeout
+each in series.
 
 ### Changed — the attribute bag is one contiguous buffer
 

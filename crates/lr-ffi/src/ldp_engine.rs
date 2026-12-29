@@ -1408,6 +1408,13 @@ pub enum lr_ldp_engine_event_kind_t {
     /// §3.5.3). Use `conn`, `negotiated_max_pdu_len` (the cap that
     /// decided), `text` (the message type and encoded length).
     MessageDiscarded = 22,
+    /// An accepted connection was refused before session
+    /// establishment: its Initialization came from a peer whose
+    /// RFC 5036 §2.5.2 transport-address comparison assigns the
+    /// active role to this LSR, so the peer dialled out of turn. Use
+    /// `peer_lsr`, `peer_label_space`, `conn`, `text` (the reason).
+    /// The connection closes via the accompanying CloseConnection.
+    ConnectionRejected = 23,
 }
 
 /// One serialized engine event. Only the fields meaningful for
@@ -1485,7 +1492,7 @@ pub struct lr_ldp_engine_event_t {
     pub address_count: u32,
     /// Free-form text (HelloDiscarded reason / UnknownMessage type /
     /// LoopDetected reason / MessageDiscarded message type and
-    /// length). NUL-terminated.
+    /// length / ConnectionRejected reason). NUL-terminated.
     pub text: [u8; LR_LDP_ENGINE_EVENT_TEXT_MAX],
 }
 
@@ -1786,6 +1793,16 @@ fn engine_event_to_c(ev: EngineEvent) -> lr_ldp_engine_event_t {
                 &mut out.text,
                 &format!("message type {message_type:#06x}, {len} octets"),
             );
+        }
+        EngineEvent::ConnectionRejected {
+            peer_id,
+            conn,
+            reason,
+        } => {
+            out.kind = lr_ldp_engine_event_kind_t::ConnectionRejected as i32;
+            write_peer(&mut out, peer_id);
+            out.conn = conn;
+            write_text(&mut out.text, reason);
         }
         EngineEvent::TransitSwapChanged {
             prefix,

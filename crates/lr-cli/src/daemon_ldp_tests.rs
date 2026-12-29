@@ -866,6 +866,31 @@ fn flush_blocking_delivers_the_parked_queue() {
     assert_eq!(reader.join().expect("reader thread"), payload);
 }
 
+/// The drainer's final flush: a poll-registered `Conn<MioTcpStream>`
+/// with parked bytes, handed to [`final_flush_blocking`] (the free
+/// function the drainer thread runs), delivers every queued byte to a
+/// reading peer — the same delivery contract the inline flush kept,
+/// on the thread the event loop no longer waits on.
+#[test]
+fn final_flush_blocking_delivers_the_parked_queue() {
+    let (peer, conn) = loopback_pair();
+    let Conn {
+        stream,
+        pending,
+        off,
+    } = conn;
+    let mut conn = Conn {
+        stream: MioTcpStream::from_std(stream),
+        pending,
+        off,
+    };
+    let payload = stream_bytes(256 * 1024);
+    conn.enqueue(&payload);
+    let reader = read_exactly(peer, payload.len());
+    final_flush_blocking(conn);
+    assert_eq!(reader.join().expect("reader thread"), payload);
+}
+
 /// A hard write error is observable rather than folded into a silent
 /// `let _`, so the pump can drop the connection and tell the engine.
 #[test]

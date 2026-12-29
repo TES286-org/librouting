@@ -161,7 +161,11 @@ The session's error and discipline surfaces follow RFC 5036: a peer
 that NAKs the Initialization (a fatal Notification while the session
 was OPENSENT) throttles the next dial for 15 s, doubling to the
 2-minute maximum (`EngineEvent::EstablishmentBackoff` carries the
-retry window; an operational session clears it); framing failures on a
+retry window; an operational session clears it); the accepting side
+runs the §2.5.2 transport-address comparison on the first PDU — a
+peer whose address assigns it the passive role that dials anyway
+gets `EngineEvent::ConnectionRejected` with the close, so the session
+rides the connection the comparison picks; framing failures on a
 session connection are answered with their §3.5.1.2 status code (Bad
 Protocol Version, Bad PDU Length, Bad Message Length, Bad TLV Length,
 Malformed TLV Value) before the connection closes; and a session that
