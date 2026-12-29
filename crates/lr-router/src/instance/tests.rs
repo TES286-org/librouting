@@ -10791,7 +10791,7 @@ fn unchanged_rearrival_skips_the_export_walk() {
         }
     }
     let count = std::sync::Arc::new(AtomicUsize::new(0));
-    let (mut a, a_b, a_c, mut b, b_a, mut c, c_a) = ebgp_chain();
+    let (mut a, a_b, a_c, mut b, b_a, _c, _c_a) = ebgp_chain();
     a.hooks_mut()
         .export
         .push(Box::new(CountExportHook(std::sync::Arc::clone(&count))));
