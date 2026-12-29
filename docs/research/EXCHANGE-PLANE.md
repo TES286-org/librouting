@@ -352,6 +352,12 @@ the session's when provenance propagates.
   4. provenance: three-speaker loopback chain, middle-hop re-sign, partial-chain
      detection after a non-lr hop (a speaker with the plane off);
   5. scope: scope-1 records never leak past the first non-lr hop.
+- **Not yet wired**: the feasibility hint's `damp FoM` field. The
+  per-session FSM has no access to the daemon's damping table, so
+  every record carries 0 — the documented "damping off" value (§5.1).
+  Wiring the FoM through a private attribute tag (the `LrIgpMetric`
+  pattern: stamped by the damping import hook, read at egress) is the
+  follow-up the code comments track.
 - **Acceptance**: with the flag off the interop suite stays green and the parity
   harness sees byte-identical UPDATE streams; with the flag on, the loopback
   end-to-end test demonstrates all three record classes.

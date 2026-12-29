@@ -24,6 +24,15 @@ encap routes through the kernel mirror
 nothing. Done when a controller's policy steers traffic through an lr
 daemon, and withdrawal removes both the route and the kernel entry.
 
+**OSPF flexible algorithms (RFC 9350).** Not started. The SRv6
+locator intake installs algorithm-0 locators only
+(`DefaultRouter::ospf_srv6_algorithm_supported`; RFC 9513 §5 says a
+receiver skips a locator whose algorithm it does not support, so the
+behaviour is correct). The work is the Flexible Algorithm Definition
+LSA, the per-algorithm SPF and algorithm-scoped prefix SIDs. Done
+when a router in a Flex-Algo topology computes and installs
+algorithm-scoped routes and advertises its participation.
+
 **Egress Peer Engineering (RFC 9086), controller mode.** The codec and
 the daemon-side projection (`lr-router::instance::epe`,
 `DefaultRouter::bgpls_republish_epe`) are implemented. What remains is
@@ -49,6 +58,23 @@ SID round-trips into the BGP-LS NLRI a controller receives and
 resolves to a label the SRGB actually holds.
 
 ## Daemon and kernel
+
+**Per-peer listener authentication.** Every inbound peer on a shared
+`:179` listener carries the same MD5/TCP-AO key set and the same GTSM
+hop count: the listener socket is armed once, and the configuration
+table fails closed when two peers disagree (`listener_auth`). FRR
+arms each accepted socket per neighbour, so a mixed-key listener
+table is expressible there but refused here. The work is per-session
+keying on the accepted socket, or one listener per key set. Done when
+two inbound peers on one listener authenticate with different keys.
+
+**LDP and BMP in the shared-router supervisor.** `--protocol`
+combinations accept bgp, ospf and babel; bmp and ldp fail closed
+outside a single-protocol process, so a classic MPLS edge (BGP and
+LDP in one process) needs two daemons. The work is moving
+`daemon_ldp` and `bmp_collector` onto the `daemon_multi` supervisor's
+shared `DefaultRouter`. Done when `--protocol bgp,ldp` runs both
+engines against one RIB in one process.
 
 **Kernel-protocol route filtering.** The export half exists: the
 `kernel` block's `export_filter` names a `[[filter]]` that

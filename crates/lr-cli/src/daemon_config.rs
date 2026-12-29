@@ -21,6 +21,7 @@ use std::str::FromStr;
 
 use lr_babel::BabelMacAlgorithm;
 
+use super::parse_labeled_network;
 use crate::daemon_policy::{AsPathListSpec, CommunityListSpec, PrefixListSpec, RouteMapSpec};
 
 /// Per-peer settings — one `peer "…" { … }` DSL block (or one
@@ -2385,6 +2386,8 @@ impl DaemonConfig {
         self.finalize_redistribution()?;
         self.finalize_aggregates()?;
         self.finalize_network_route_maps()?;
+        self.finalize_mp_families()?;
+        self.finalize_networks()?;
         self.finalize_policy_references()?;
         self.finalize_shutdown()?;
         self.finalize_paths_limit()?;
@@ -2954,6 +2957,73 @@ impl DaemonConfig {
                      '{route_map_name}' declared twice (duplicate)"
                 ));
             }
+        }
+        Ok(())
+    }
+
+    /// Validate the `mp_families` name lists: the router-wide list and
+    /// every peer's. An unknown family name used to reach the session
+    /// builder, which logged a warning per session and advertised the
+    /// families that did parse — a typo'd `ipv4-unicst` silently
+    /// narrowed the advertisement set (and the import side) with the
+    /// evidence buried in the startup log. The check names the
+    /// recognised values and runs on every load path (startup,
+    /// reload, `config check`), so the typo surfaces at the source.
+    /// Only the BGP engine reads the lists; the other engines ignore
+    /// the BGP keys, so a single-protocol config carrying leftover
+    /// BGP keys is not refused here.
+    fn finalize_mp_families(&mut self) -> Result<(), String> {
+        const RECOGNISED: &str = "ipv4-unicast | ipv6-unicast | \
+                                  ipv4-labeled-unicast | ipv6-labeled-unicast | bgp-ls";
+        if !self.runs_protocol("bgp") {
+            return Ok(());
+        }
+        for name in &self.mp_families {
+            if mp_family_from_name(name).is_none() {
+                return Err(format!(
+                    "mp_families: unknown family '{name}' \
+                     (recognised: {RECOGNISED})"
+                ));
+            }
+        }
+        for peer in &self.peers {
+            let Some(families) = &peer.mp_families else {
+                continue;
+            };
+            for name in families {
+                if mp_family_from_name(name).is_none() {
+                    return Err(format!(
+                        "peer {}: mp_families: unknown family '{name}' \
+                         (recognised: {RECOGNISED})",
+                        peer.label()
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Validate the locally originated network lists: every `networks`
+    /// entry must parse as a prefix and every `labeled_networks` entry
+    /// as a `<prefix> <labels>` pair. The origination loop used to
+    /// answer a bad entry with one `log_error!` line and run on
+    /// without the route — a typo'd prefix silently shaped the
+    /// daemon's advertisement set (and, for a labelled entry, its LSP
+    /// tail). The parse here is the same one the origination loop
+    /// runs, so the two surfaces cannot disagree on what a valid
+    /// entry is. Skipped for the engines that ignore the BGP keys
+    /// (see [`Self::finalize_mp_families`]).
+    fn finalize_networks(&mut self) -> Result<(), String> {
+        if !self.runs_protocol("bgp") {
+            return Ok(());
+        }
+        for net in &self.networks {
+            lr_core::addr::Prefix::from_str(net)
+                .map_err(|_| format!("networks: bad prefix '{net}'"))?;
+        }
+        for entry in &self.labeled_networks {
+            parse_labeled_network(entry)
+                .map_err(|msg| format!("labeled_networks: bad entry '{entry}' ({msg})"))?;
         }
         Ok(())
     }
@@ -4035,6 +4105,26 @@ impl DaemonConfig {
 /// habit); plain small integers stay integers.
 pub(crate) fn area_label(id: u32) -> String {
     std::net::Ipv4Addr::from(id).to_string()
+}
+
+/// The `mp_families` name table — the single source of truth the
+/// session-family builder (`peer_effective_families`) and the
+/// config-time validation ([`DaemonConfig::finalize_mp_families`])
+/// both read. Recognised names: `ipv4-unicast`, `ipv6-unicast`,
+/// `ipv4-labeled-unicast` and `ipv6-labeled-unicast` (RFC 8277), and
+/// `bgp-ls` (RFC 7752, AFI 16388 / SAFI 71). A name that is not in
+/// the table is a configuration error, not a silently skipped
+/// family.
+pub(crate) fn mp_family_from_name(name: &str) -> Option<lr_core::nlri::NlriFamily> {
+    use lr_core::nlri::NlriFamily;
+    match name {
+        "ipv4-unicast" => Some(NlriFamily::IPV4_UNICAST),
+        "ipv6-unicast" => Some(NlriFamily::IPV6_UNICAST),
+        "ipv4-labeled-unicast" => Some(NlriFamily::IPV4_LABELED_UNICAST),
+        "ipv6-labeled-unicast" => Some(NlriFamily::IPV6_LABELED_UNICAST),
+        "bgp-ls" => Some(NlriFamily::BGP_LS),
+        _ => None,
+    }
 }
 
 /// Fill unset fields of `over` from `base` (per-peer key wins).

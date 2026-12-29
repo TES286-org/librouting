@@ -133,11 +133,13 @@ whatever the table size.
 | `--labeled-network SPEC` | `[bgp] labeled_networks` | — | `"prefix label[,label]"` |
 | `--mrt-feed PATH` | `mrt_feed` | — | Startup MRT feed (see Top level) |
 | `--mrt-feed-cap N` | `mrt_feed_cap` | `0` | Per-family prefix cap for the feed |
-| `--mp-family NAME` | `[bgp] mp_families` | — | Repeatable; four family names |
+| `--mp-family NAME` | `[bgp] mp_families` | — | Repeatable; five family names |
 
 The recognised `--mp-family` names are `ipv4-unicast`, `ipv6-unicast`,
-`ipv4-labeled-unicast` and `ipv6-labeled-unicast`; an unknown name is
-logged as `daemon: peer <name>: unknown mp_family '<x>' (skipped)`.
+`ipv4-labeled-unicast`, `ipv6-labeled-unicast` and `bgp-ls` (RFC 7752,
+AFI 16388 / SAFI 71). An unknown name fails the load: startup, reload
+and `config check` answer `mp_families: unknown family '<x>'
+(recognised: …)` naming the five values.
 
 ### BGP timers, auth and hardening
 
@@ -536,7 +538,7 @@ warning, not a value.
 | `exchange_plane_policy_role` | enum | `unset` | RFC 9234 §3.1: `provider` \| `customer` \| `rs` \| `rs-client` \| `peer` \| `unset` |
 | `add_path` | bool | false | |
 | `add_path_max_paths` | int | 6 | |
-| `mp_families` | array | — | Four family names |
+| `mp_families` | array | — | Five family names |
 | `extended_next_hop` | bool | false | |
 | `gtsm` | int/bool | off | `true`/`1`/`yes` = one hop |
 | `max_prefixes` | int | none | 0 rejected: ≥ 1; omit for no limit |

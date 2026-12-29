@@ -223,7 +223,10 @@ bgp {
 
     # RFC 4760 MP-BGP address families advertised in OPEN. Defaults to
     # IPv4 unicast only. Recognised values: "ipv4-unicast" (default),
-    # "ipv6-unicast", "ipv4-labeled-unicast", "ipv6-labeled-unicast".
+    # "ipv6-unicast", "ipv4-labeled-unicast", "ipv6-labeled-unicast"
+    # and "bgp-ls" (RFC 7752; pairs with the bgp-ls block below). An
+    # unknown name fails the load (startup, reload, config check
+    # alike) with the recognised list; per-peer mp_families override.
     # mp_families ["ipv4-unicast", "ipv6-unicast", "ipv4-labeled-unicast"];
 
     # RFC 5549 Extended Next-Hop: advertise the (1,1,2) tuple so IPv4
