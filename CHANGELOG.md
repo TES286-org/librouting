@@ -18,7 +18,45 @@ event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark, OSPF SPF-run pacing, daemon best-path
 selection knobs, contiguous attribute bag, honest reload receipts, LDP
 collision role guard, off-thread LDP final flush, origination-family
-warnings, off-thread SIGHUP reload, damped FoM wiring
+warnings, off-thread SIGHUP reload, damped FoM wiring, clone-free
+reselect ranking, inline Loc-RIB path sets
+
+### Changed — the decision process installs the ranked set it already
+built
+
+The reselect ranking operated on a `Vec<&Route>` borrowed from the
+owned candidate set and then cloned each surviving path out of it, and
+`apply_selection` handed `install_set` a clone of the whole ranked
+set while the egress enumeration between the two only read the
+ranking. A re-announcement reselects every prefix it touches, so both
+clones sat on the path a route refresh, a soft reconfiguration or an
+End-of-RIB re-feed pays per prefix. The tier restriction, the ranking
+and the stale filter now run in place over the owned candidates, and
+the egress pass reads the same `Vec` the ranking built before
+`install_set` consumes it by value. A re-announcement pass over a
+converged table clones one route per prefix instead of three, plus
+two fewer `Vec` allocations; the `reselect_reannounce_plain` criterion
+scenario pins that steady state (1k prefixes 2.58 → 2.47 ms, 10k
+prefixes 72.3 → 67.4 ms on the bench machine; the initial-transfer
+scenarios measure no change — their costs sit in decode, the
+Adj-RIB-In insert and the intern table).
+
+### Changed — a one-path Loc-RIB key stores its route inline
+
+A shard's inner map held a `Vec<Route>` per key, so every key paid one
+side allocation even where the set held exactly one path — the
+overwhelming majority on any table: single-path operation stores the
+best path alone, and Add-Path with `max-paths 1` never grows the set.
+The map value is now `PathSet`: the `One` arm holds the single route
+inline in the map node, the `Many` arm keeps the `Vec` for the
+multi-path sets. The `Many` payload fits under the `One` payload and
+the discriminant lands in the padding `Route` already carries, so the
+enum is exactly one `Route` wide — a map node entry grows by nothing
+while the side allocation and one indirection per best-path read
+disappear. A complete Internet table (1.4M keys) drops 1.4M
+allocations and their allocator metadata. The public API is
+untouched: `paths`, the `iter_sets` family and `sets_for_prefix`
+keep handing out `Vec<Route>`.
 
 ### Changed — the exchange-plane hint carries the real damping FoM
 (feature `exchange-plane`)
