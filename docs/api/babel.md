@@ -146,7 +146,17 @@ neighbour's routes, and a retraction removes only that neighbour's copy.
 `BabelRouteTable` stays available for single-neighbour embedders and the
 C ABI, and keys its feasibility distance per source — destination,
 source prefix, router-id (RFC 8966 §3.5.2) — so two origins announcing
-one destination never price each other's updates infeasible.
+one destination never price each other's updates infeasible. A
+retraction (metric `0xffff`) fed to it always takes effect: the
+feasibility gate prices finite claims only — babeld's
+`update_feasible` reads "retractions are always feasible" — so a
+retraction with a stale seqno still displaces the selected route. The
+retracted entry stays in the table, `best_routes` skips it, and it
+expires on the deadline its last finite announcement set (the
+retraction moves neither the feasibility distance nor the expiry
+deadline, matching babeld's `update_source` and its `route->time`
+refresh). A retraction for a key the table never held is ignored —
+babeld: "somebody's retracting a route that we've never seen".
 
 ### Link cost
 

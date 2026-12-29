@@ -20,7 +20,80 @@ selection knobs, contiguous attribute bag, honest reload receipts, LDP
 collision role guard, off-thread LDP final flush, origination-family
 warnings, off-thread SIGHUP reload, damped FoM wiring, clone-free
 reselect ranking, inline Loc-RIB path sets, standalone daemon reload
-receipts
+receipts, Babel retraction semantics for the route table, UPDATE Bad
+Message Length, hold-time-0 KEEPALIVE guard, MRAI anchor sweep,
+constant-time exchange-plane hop digest
+
+### Fixed — a Babel retraction always displaces the selected route
+
+The single-neighbour `BabelRouteTable` — the surface the C ABI drives
+through `lr_babel_route_table_insert_timed` — applied its feasibility
+gate to every claim, retractions (metric 0xffff, RFC 8966 §3.5.5)
+included. A retraction whose seqno the source's feasibility distance
+priced infeasible was silently dropped, so the stale route stayed
+selected: no `best_routes` displacement, no expiry acceleration, the
+destination advertised forever. babeld prices this the other way
+("retractions are always feasible" in `update_feasible`), and its
+`update_source` returns early on an INFINITY metric — the feasibility
+distance does not move, and `route->time` refreshes only for a finite
+refmetric. `insert_timed` mirrors that now: a retraction bypasses the
+gate and displaces the stored entry, the feasibility distance and the
+expiry deadline stay where the last finite announcement put them, and
+`best_routes` skips the retracted entry while it waits out that
+deadline. A retraction for a key the table never held is ignored,
+matching babeld's "somebody's retracting a route that we've never
+seen". The router runtime was unaffected — it intercepts retractions
+before its cache — so the defect surfaced for embedders driving the
+C ABI.
+
+### Fixed — a short UPDATE reports Bad Message Length, not Malformed
+Attribute List
+
+RFC 4271 §6.1 requires a message whose Length sits below its type's
+minimum to be rejected as a Message Header Error / Bad Message Length
+with the erroneous Length in the Data field. OPEN, KEEPALIVE and
+NOTIFICATION classified their short forms that way; the UPDATE decoder
+answered Update Error / Malformed Attribute List with an empty Data
+field, so an UPDATE shorter than the 23-octet minimum mislabelled the
+session-reset cause in the peer's logs. All four message types now
+send the same shape.
+
+### Fixed — a stale KEEPALIVE timer can no longer self-perpetuate on a
+hold-time-0 session
+
+RFC 4271 §4.4: "If the negotiated hold time interval is zero, then
+periodic KEEPALIVE messages MUST NOT be sent." The Established arm of
+`(TimerKeepalive)` sent a KEEPALIVE and re-armed the timer
+unconditionally — the OpenConfirm arm already guarded on the
+negotiated hold time. A stale timer entry (the timer queue is a
+pure-push heap, and the teardown paths cancel only the HoldTimer)
+therefore self-perpetuated on a hold-time-0 session: every firing sent
+a KEEPALIVE and re-armed at the 1 s floor a hold-0 negotiation
+computes, forever. The arm matches OpenConfirm now — a hold-time-0
+session cancels the stale entry instead of sending.
+
+### Fixed — the exchange-plane hop digest is compared in constant time
+
+`ExchangeRecord::verify` compares the record tag with
+`constant_time_eq`, but the provenance walk (`verify_provenance_chain`)
+used a short-circuit `!=` on the wire-supplied HMAC-SHA256 hop digest
+— the one authentication-material comparison left in the tree that
+leaked how many leading octets matched through timing. The walk folds
+the comparison the same way every other MAC check does.
+
+### Changed — the MRAI pacing anchors are swept after churn
+
+One `last_sent` anchor per destination a session ever advertised —
+by design a withdrawal does not drop its anchor, so a
+withdraw/re-announce flap inside the interval stays paced — survived
+until the session itself came down. On a full-table feed that is one
+map entry per prefix for the daemon's lifetime: resident state that
+paces nothing, because the destinations it names hold no path in
+Adj-RIB-Out. A sweep now runs per session after 4096 withdrawals and
+releases the anchors of destinations the session no longer
+advertises. The threshold keeps a recent flap's pacing anchor alive
+across the sweep window, and the retained set stays bounded by the
+advertised table plus one sweep's worth of churn.
 
 ### Changed — the decision process installs the ranked set it already
 built

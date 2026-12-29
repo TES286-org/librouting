@@ -417,7 +417,13 @@ FRR peer's, or when a convergence-time comparison is being made.
 - lr's withdrawals stay outside the interval: a withdrawal transmits
   immediately and does not consume the next advertisement's slot, so
   a withdraw→re-announce flap is paced against the last UPDATE that
-  carried an advertisement, not against the withdrawal.
+  carried an advertisement, not against the withdrawal. The pacing
+  anchors are released by a sweep that runs after 4096 withdrawals on
+  a session and drops the anchors of destinations the session no
+  longer advertises — without it, one anchor per ever-advertised
+  prefix stays resident for the session's lifetime, where BIRD and
+  FRR keep no per-destination state at all. A single withdrawal
+  keeps its anchor, so flap pacing within the interval is unchanged.
 
 ## 19. Best-path selection steps the daemon can switch
 
