@@ -272,7 +272,16 @@ fn ldp_identity() -> LdpReloadIdentity {
 fn reload_ldp_binds_no_path_no_op() {
     let pending = Arc::new(Mutex::new(Vec::<RebindOp>::new()));
     let current = Arc::new(Mutex::new(BTreeMap::new()));
-    let lines = reload_ldp_binds(None, None, ldp_identity(), None, &pending, &current);
+    let lines = reload_ldp_binds(
+        None,
+        None,
+        ldp_identity(),
+        None,
+        &pending,
+        &current,
+        None,
+        None,
+    );
     // The log file reopen line is always present (best-effort).
     assert!(
         lines
@@ -310,6 +319,8 @@ fn reload_ldp_binds_missing_file_keeps_state() {
         None,
         &pending,
         &current,
+        None,
+        None,
     );
     assert!(
         lines.iter().any(|l| l.contains("keeping current config")),
@@ -347,6 +358,8 @@ fn reload_ldp_binds_same_config_zero_ops() {
         None,
         &pending,
         &current,
+        None,
+        None,
     );
     let _ = std::fs::remove_file(&tmp);
     assert!(
@@ -385,7 +398,16 @@ fn reload_ldp_binds_unstamped_dialect_detects() {
     let current = Arc::new(Mutex::new(current));
     // `None`: no `--config-dialect` flag, no stamp from a detected
     // startup — the reload must detect the `.lr` DSL itself.
-    let lines = reload_ldp_binds(tmp.to_str(), None, ldp_identity(), None, &pending, &current);
+    let lines = reload_ldp_binds(
+        tmp.to_str(),
+        None,
+        ldp_identity(),
+        None,
+        &pending,
+        &current,
+        None,
+        None,
+    );
     let _ = std::fs::remove_file(&tmp);
     assert!(
         lines
@@ -400,6 +422,89 @@ fn reload_ldp_binds_unstamped_dialect_detects() {
         "an unstamped .lr reload must not hit the TOML migration error: {lines:?}"
     );
     assert!(pending.lock().unwrap().is_empty(), "no ops queued");
+}
+
+/// A SIGHUP re-applies the `[[static.route]]` table the daemon
+/// installed at startup — added routes install, removed ones
+/// withdraw — and reports the `[shutdown]` block it cannot apply,
+/// the same receipts the shared reload path gives the BGP and Babel
+/// daemons.
+#[test]
+fn reload_ldp_binds_reapplies_statics_and_reports_shutdown() {
+    let tmp = std::env::temp_dir().join(format!("lr-ldp-reload-statics-{}.lr", std::process::id()));
+    std::fs::write(
+        &tmp,
+        "ldp {\n    interface lo {\n    }\n    bind \"10.0.0.0/24\" {\n        label 100;\n    }\n}\n\
+         static {\n    route \"10.9.0.0/24\" {\n        next_hop \"192.0.2.9\";\n    }\n}\n\
+         shutdown {\n    mode \"drain\";\n    drain_rate_per_sec 75;\n}\n",
+    )
+    .expect("write tmp config");
+    let pending = Arc::new(Mutex::new(Vec::<RebindOp>::new()));
+    let current = Arc::new(Mutex::new(BTreeMap::new()));
+    // The startup state: one static route the fresh table drops, an
+    // empty bind set matching the file, and the default shutdown
+    // posture (immediate, 50/s).
+    let router = Arc::new(RwLock::new(lr_router::DefaultRouter::new()));
+    router.write().unwrap().install_static(
+        p([10, 8, 0, 0], 24),
+        lr_core::nlri::NlriFamily::IPV4_UNICAST,
+        None,
+        0,
+        None,
+    );
+    let shutdown_base = crate::daemon_static_surface::ShutdownSurface {
+        mode: "immediate".into(),
+        drain_rate: 50,
+        max_wait: 600,
+    };
+    let lines = reload_ldp_binds(
+        tmp.to_str(),
+        Some("lr"),
+        ldp_identity(),
+        None,
+        &pending,
+        &current,
+        Some(&router),
+        Some(&shutdown_base),
+    );
+    let _ = std::fs::remove_file(&tmp);
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("static 10.8.0.0/24 withdrawn")),
+        "the dropped static is withdrawn: {lines:?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("static 10.9.0.0/24 installed")),
+        "the added static is installed: {lines:?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("shutdown mode immediate -> drain")
+                && l.contains("drain-rate 50/s -> 75/s")
+                && l.contains("restart required to apply")),
+        "the moved shutdown keys carry the receipt: {lines:?}"
+    );
+    let r = router.read().unwrap();
+    let kept = lr_core::rib::RouteKey::new(
+        p([10, 9, 0, 0], 24),
+        lr_core::nlri::NlriFamily::IPV4_UNICAST,
+    );
+    let gone = lr_core::rib::RouteKey::new(
+        p([10, 8, 0, 0], 24),
+        lr_core::nlri::NlriFamily::IPV4_UNICAST,
+    );
+    assert!(
+        r.static_routes().contains_key(&kept),
+        "the new static lives in the Loc-RIB"
+    );
+    assert!(
+        !r.static_routes().contains_key(&gone),
+        "the dropped static left the Loc-RIB"
+    );
 }
 
 /// A SIGHUP that adds a new `ldp.bind` entry to the running
@@ -425,6 +530,8 @@ fn reload_ldp_binds_adds_new_bind() {
         None,
         &pending,
         &current,
+        None,
+        None,
     );
     let _ = std::fs::remove_file(&tmp);
     assert!(
@@ -472,6 +579,8 @@ fn reload_ldp_binds_label_change_and_remove() {
         None,
         &pending,
         &current,
+        None,
+        None,
     );
     let _ = std::fs::remove_file(&tmp);
     assert!(
@@ -550,6 +659,8 @@ fn reload_ldp_binds_unchanged_file_has_no_restart_lines() {
         surface.as_ref(),
         &pending,
         &current,
+        None,
+        None,
     );
     let _ = std::fs::remove_file(&tmp);
     assert!(
@@ -601,6 +712,8 @@ fn reload_ldp_binds_reports_restart_required_groups() {
         surface.as_ref(),
         &pending,
         &current,
+        None,
+        None,
     );
     let _ = std::fs::remove_file(&tmp);
     for needle in [
@@ -673,6 +786,8 @@ fn reload_ldp_binds_router_id_change_requires_restart() {
         surface.as_ref(),
         &pending,
         &current,
+        None,
+        None,
     );
     let _ = std::fs::remove_file(&tmp);
     assert!(

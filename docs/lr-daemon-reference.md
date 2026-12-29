@@ -426,7 +426,9 @@ never reaches the wire. See
 The block is a startup-only install: the drain controller and its
 import gate are built once at boot, so a SIGHUP that spells a
 different block reports a restart-required receipt naming each moved
-key instead of applying nothing in silence.
+key instead of applying nothing in silence. Every daemon mode that
+installs the controller (BGP, Babel, OSPF, OSPFv3, LDP and the
+multi-protocol supervisor) reports the same receipt.
 
 The `drain` mode minimises the network-wide update rate during a
 maintenance exit: stop accepting new routes (a `DrainModeImportHook`
@@ -583,7 +585,10 @@ the route stays in the Loc-RIB for BGP/Babel export either way.
 
 The `.lr` form is `kernel { export_filter "name"; }`. Connected
 prefixes are never offered to the filter — the kernel owns those rows
-and the mirror skips them before evaluation.
+and the mirror skips them before evaluation. The mirror compiles the
+referenced filter once, at spawn: a reload that changes the name *or
+the referenced body* reports a restart-required receipt — the
+running mirror keeps the definition it compiled.
 
 The mirror also stamps the preferred source of every installed FIB row
 it creates: the configured `[bgp] local_address` (IPv4 rows, including
@@ -724,12 +729,15 @@ the full LSDB: a SIGHUP that flips it reports a restart-required
 receipt |
 | `srv6_receive` | bool | false | RFC 9513 §5, v3 only. Same
 startup-armed receipt as `sr_receive` |
-| `srv6_o_flag` | bool | false | v3 only |
+| `srv6_o_flag` | bool | false | v3 only. Folded into the RFC 9513
+origination at startup: a SIGHUP that flips it reports a
+restart-required receipt |
 | `extended_lsas` | bool | false | RFC 8362, v3 only |
-| `srv6_max_sl` | int | — | Node MSD, v3 only |
-| `srv6_max_end_pop` | int | — | MSD type 42 |
-| `srv6_max_h_encaps` | int | — | MSD type 44 |
-| `srv6_max_end_d` | int | — | MSD type 45 |
+| `srv6_max_sl` | int | — | Node MSD, v3 only. Same startup-only
+receipt as `srv6_o_flag` |
+| `srv6_max_end_pop` | int | — | MSD type 42. Same receipt |
+| `srv6_max_h_encaps` | int | — | MSD type 44. Same receipt |
+| `srv6_max_end_d` | int | — | MSD type 45. Same receipt |
 
 The SRGB defaults (16000/8000, FRR's) are applied at `finalize` when a
 `[[ospf.prefix_sid]]` or `[[ospf.mapping_server]]` exists without an

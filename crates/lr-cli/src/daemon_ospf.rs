@@ -1588,6 +1588,12 @@ pub(super) fn run_ospf_daemon(
                         crate::daemon_static_surface::SurfaceEngines::from_protocols(
                             &cfg.protocol_set(),
                         );
+                    let reload_router = Arc::clone(&daemon.router);
+                    // The `[shutdown]` block the daemon booted with —
+                    // the drain controller the standalone path builds
+                    // above is a startup-only install, and the receipt
+                    // the reload contract owes the block.
+                    let shutdown_surface = crate::daemon_static_surface::ShutdownSurface::of(cfg);
                     // The daemon-owned surfaces no reload re-applies
                     // (the API socket, the metrics endpoint, the
                     // kernel mirror, the privilege drop, startup-only
@@ -1666,6 +1672,17 @@ pub(super) fn run_ospf_daemon(
                             }
                             Err(e) => lines.push(format!("ospf: {e} (keeping current config)")),
                         }
+                        // The `[[static.route]]` tables the standalone
+                        // daemon applied at startup re-apply on reload
+                        // — the same diff the shared reload path runs
+                        // for the BGP and Babel daemons and the
+                        // supervisor, so a `--protocol ospf` daemon's
+                        // static table is not a startup-only install
+                        // the reload silently ignores.
+                        lines.extend(crate::apply_static_routes_reload(&reload_router, &fresh));
+                        lines.extend(shutdown_surface.moved_lines(
+                            &crate::daemon_static_surface::ShutdownSurface::of(&fresh),
+                        ));
                         lines.extend(crate::replay_logging("ospf", &fresh));
                         // The daemon-owned surfaces the reload does not
                         // re-apply (the API socket, the metrics
