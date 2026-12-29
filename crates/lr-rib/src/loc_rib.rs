@@ -78,6 +78,100 @@ pub struct OriginSummary {
     pub incomplete: bool,
 }
 
+/// One key's ranked path set — the value side of a shard's inner map.
+/// The overwhelming majority of keys store exactly one path (the best
+/// path; Add-Path with one path per prefix is the default shape), so
+/// the single-path case holds the route inline in the map node: one
+/// side allocation fewer per key on a full table, and one indirection
+/// fewer on every best-path read. Sets that keep more than one path
+/// (RFC 7911 Add-Path, ECMP) spill to the `Vec`.
+///
+/// The first path of either arm is always the best path — the same
+/// ranked-set contract the `Vec<Route>` shape held.
+enum PathSet {
+    /// Exactly one stored path — the best path, inline.
+    One(Route),
+    /// Two or more ranked paths, best first.
+    Many(Vec<Route>),
+}
+
+impl PathSet {
+    /// Build a set from a ranked `Vec` (best first, non-empty): a
+    /// one-path set takes the inline arm and drops the `Vec`, a
+    /// multi-path set keeps the allocation.
+    fn from_vec(mut ranked: Vec<Route>) -> Self {
+        debug_assert!(!ranked.is_empty(), "a path set stores at least one path");
+        if ranked.len() == 1 {
+            Self::One(ranked.pop().expect("len checked above"))
+        } else {
+            Self::Many(ranked)
+        }
+    }
+
+    /// The best path — the set's first element.
+    fn first(&self) -> Option<&Route> {
+        match self {
+            Self::One(r) => Some(r),
+            Self::Many(v) => v.first(),
+        }
+    }
+
+    /// The stored path count.
+    fn len(&self) -> usize {
+        match self {
+            Self::One(_) => 1,
+            Self::Many(v) => v.len(),
+        }
+    }
+
+    /// The stored paths, best first — one slice-backed iterator shape
+    /// for both arms.
+    fn iter(&self) -> std::slice::Iter<'_, Route> {
+        match self {
+            Self::One(r) => std::slice::from_ref(r).iter(),
+            Self::Many(v) => v.iter(),
+        }
+    }
+
+    /// The stored path with `path_id`, mutably — the single-path
+    /// install entry's replacement slot.
+    fn find_mut(&mut self, path_id: u32) -> Option<&mut Route> {
+        match self {
+            Self::One(r) => (r.path_id == path_id).then_some(r),
+            Self::Many(v) => v.iter_mut().find(|r| r.path_id == path_id),
+        }
+    }
+
+    /// Add one more stored path. The inline arm spills to the `Vec`
+    /// arm on its first addition; the placeholder the swap starts
+    /// from is filled before the method returns, so a stored set is
+    /// never empty.
+    fn push(&mut self, route: Route) {
+        match std::mem::replace(self, Self::Many(Vec::new())) {
+            Self::Many(mut v) => {
+                v.push(route);
+                *self = Self::Many(v);
+            }
+            Self::One(current) => {
+                if let Self::Many(v) = self {
+                    v.push(current);
+                    v.push(route);
+                }
+            }
+        }
+    }
+
+    /// The stored paths as an owned `Vec`, best first — the shape the
+    /// borrowed readers (`paths`, the `iter_sets` family,
+    /// `sets_for_prefix`) hand out.
+    fn to_vec(&self) -> Vec<Route> {
+        match self {
+            Self::One(r) => vec![r.clone()],
+            Self::Many(v) => v.clone(),
+        }
+    }
+}
+
 /// One per-family shard of the Loc-RIB. The shard owns the
 /// `RouteKey → ranked path set` map for one [`NlriFamily`]; the
 /// family is the shard's identity, so a `RouteKey`'s family field
@@ -95,9 +189,9 @@ pub struct OriginSummary {
 /// clone of every route.
 #[derive(Default)]
 struct RibShard {
-    inner: BTreeMap<RouteKey, Vec<Route>>,
+    inner: BTreeMap<RouteKey, PathSet>,
     /// Total stored paths across every key (the Add-Path view). The
-    /// invariant `paths == inner.values().map(Vec::len).sum()` is
+    /// invariant `paths == inner.values().map(PathSet::len).sum()` is
     /// pinned by tests.
     paths: usize,
     /// Stored paths grouped by `Route::protocol` — the counting
@@ -319,7 +413,6 @@ impl LocRib {
                 s.inner.keys().all(|k| k.family == family),
                 "install: shard family mismatch"
             );
-            was_present = s.inner.contains_key(&key);
             let prev_best_protocol = s.best_protocol(&key);
             // The count deltas this mutation causes, applied inside
             // the same critical section: `bucket_old` is the replaced
@@ -327,31 +420,40 @@ impl LocRib {
             // the protocol that entered the shard.
             let bucket_old;
             let bucket_new;
-            {
-                let set = s.inner.entry(key.clone()).or_default();
-                match set.iter_mut().find(|r| r.path_id == route.path_id) {
-                    Some(existing) => {
-                        // `same_path`, never the derived `==`: `age_ms`
-                        // is the one field every re-import refreshes, so
-                        // an unchanged re-arrival (a live re-announcement
-                        // of the same path) must reach this no-op — the
-                        // derived equality would turn every one of them
-                        // into a replacement with a spurious diff and a
-                        // generation bump. The stored entry keeps its
-                        // original arrival age; matches
-                        // `install_set`'s unchanged-set early-return.
-                        if existing.same_path(&route) {
-                            return false;
+            match s.inner.entry(key.clone()) {
+                std::collections::btree_map::Entry::Occupied(mut entry) => {
+                    was_present = true;
+                    match entry.get_mut().find_mut(route.path_id) {
+                        Some(existing) => {
+                            // `same_path`, never the derived `==`:
+                            // `age_ms` is the one field every re-import
+                            // refreshes, so an unchanged re-arrival (a
+                            // live re-announcement of the same path) must
+                            // reach this no-op — the derived equality
+                            // would turn every one of them into a
+                            // replacement with a spurious diff and a
+                            // generation bump. The stored entry keeps its
+                            // original arrival age; matches
+                            // `install_set`'s unchanged-set early-return.
+                            if existing.same_path(&route) {
+                                return false;
+                            }
+                            bucket_old = Some(existing.protocol);
+                            *existing = route;
+                            bucket_new = Some(existing.protocol);
                         }
-                        bucket_old = Some(existing.protocol);
-                        *existing = route;
-                        bucket_new = Some(existing.protocol);
+                        None => {
+                            bucket_old = None;
+                            bucket_new = Some(route.protocol);
+                            entry.get_mut().push(route);
+                        }
                     }
-                    None => {
-                        bucket_old = None;
-                        bucket_new = Some(route.protocol);
-                        set.push(route);
-                    }
+                }
+                std::collections::btree_map::Entry::Vacant(entry) => {
+                    was_present = false;
+                    bucket_old = None;
+                    bucket_new = Some(route.protocol);
+                    entry.insert(PathSet::One(route));
                 }
             }
             match (bucket_old, bucket_new) {
@@ -453,9 +555,9 @@ impl LocRib {
             for r in &ranked {
                 s.note_path_added(r.protocol);
             }
-            let old_set = s.inner.insert(key.clone(), ranked);
+            let old_set = s.inner.insert(key.clone(), PathSet::from_vec(ranked));
             if let Some(old) = &old_set {
-                for r in old {
+                for r in old.iter() {
                     s.note_path_removed(r.protocol);
                 }
             }
@@ -521,7 +623,7 @@ impl LocRib {
             removed_set = s.inner.remove(key);
             best = removed_set.as_ref().and_then(|s| s.first()).cloned();
             if let Some(set) = &removed_set {
-                for r in set {
+                for r in set.iter() {
                     s.note_path_removed(r.protocol);
                 }
             }
@@ -568,7 +670,7 @@ impl LocRib {
     pub fn paths(&self, key: &RouteKey) -> Vec<Route> {
         match self.shard(key.family) {
             Some(shard) => match shard.read().unwrap().inner.get(key) {
-                Some(set) => set.clone(),
+                Some(set) => set.to_vec(),
                 None => Vec::new(),
             },
             None => Vec::new(),
@@ -604,7 +706,7 @@ impl LocRib {
                     .unwrap()
                     .inner
                     .iter()
-                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .map(|(k, v)| (k.clone(), v.to_vec()))
                     .collect::<Vec<_>>()
             })
             .collect()
@@ -634,7 +736,7 @@ impl LocRib {
                     .unwrap()
                     .inner
                     .values()
-                    .flatten()
+                    .flat_map(|set| set.iter())
                     .cloned()
                     .collect::<Vec<_>>()
             })
@@ -807,7 +909,7 @@ impl LocRib {
                 if key.prefix != *prefix {
                     break;
                 }
-                out.push((key.clone(), set.clone()));
+                out.push((key.clone(), set.to_vec()));
             }
         }
         out
@@ -989,7 +1091,7 @@ impl LocRib {
                 .unwrap()
                 .inner
                 .values()
-                .flatten()
+                .flat_map(|set| set.iter())
                 .cloned()
                 .collect(),
             None => Vec::new(),
@@ -1003,7 +1105,7 @@ impl LocRib {
                 .unwrap()
                 .inner
                 .iter()
-                .map(|(k, v)| (k.clone(), v.clone()))
+                .map(|(k, v)| (k.clone(), v.to_vec()))
                 .collect(),
             None => Vec::new(),
         }
@@ -1052,6 +1154,36 @@ mod tests {
     use lr_core::addr::Prefix;
     use lr_core::nlri::NlriFamily;
     use lr_core::rib::{Preference, Protocol, Route, RouteOrigin};
+
+    #[test]
+    fn path_set_holds_the_single_path_inline() {
+        // The inline arm is the point of `PathSet`: a one-path key
+        // stores its route in the map node instead of a side
+        // allocation. The `Many` arm (24 B) fits under the `One`
+        // arm's payload, and the discriminant lands in the padding
+        // `Route` already carries, so the whole enum is exactly one
+        // `Route` wide — the map node entry grows by nothing over the
+        // old 24 B `Vec` field plus its side allocation's removal.
+        // The pin keeps a `Route` field change that moves the number
+        // from breaking the storage story silently — the same pin the
+        // Adj-RIB-In index carries.
+        assert_eq!(std::mem::size_of::<Route>(), 120);
+        assert_eq!(std::mem::size_of::<PathSet>(), 120);
+        let one = PathSet::One(route([203, 0, 113, 0], 24));
+        assert_eq!(one.len(), 1);
+        assert_eq!(one.iter().count(), 1);
+        assert_eq!(
+            one.first().map(|r| r.key.prefix),
+            Some(one.to_vec()[0].key.prefix)
+        );
+        // The spill arm grows from the inline one and keeps the
+        // ranked order.
+        let mut set = one;
+        set.push(route([203, 0, 113, 0], 24));
+        assert_eq!(set.len(), 2);
+        assert_eq!(set.to_vec().len(), 2);
+        assert!(matches!(set, PathSet::Many(_)));
+    }
 
     fn route(p: [u8; 4], pl: u8) -> Route {
         Route {
