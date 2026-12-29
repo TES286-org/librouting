@@ -1320,10 +1320,31 @@ impl DefaultRouter {
             let mut used_lsids: BTreeSet<u32> = BTreeSet::new();
             let mut to_originate: Vec<Lsa> = Vec::new();
             for (prefix, metric) in &sources {
-                let ls_id = match area_map.get(prefix) {
-                    Some(&id) => id,
+                // A remembered mapping only survives while nothing
+                // else holds the slot: a flushed summary (MaxAge
+                // purges at install) frees its id for the lowest-free
+                // allocator to hand to a different prefix, and this
+                // map keeps the stale mapping — re-using it would
+                // collapse two prefixes onto one LSDB key
+                // (RFC 5340 §A.4.5 keys an LSA by LS type, LS ID and
+                // advertising router), where their LSAs overwrite
+                // each other on every recompute. The slot must be
+                // free, or hold an instance of this same prefix, and
+                // no earlier prefix in this batch may have taken it.
+                let remembered = area_map.get(prefix).copied().filter(|&id| {
+                    !used_lsids.contains(&id)
+                        && existing.get(&id).is_none_or(|lsa| {
+                            lr_ospf::lsa::decode_v3_inter_area_prefix_body(&lsa.body)
+                                .is_some_and(|b| b.to_prefix().as_ref() == Some(prefix))
+                        })
+                });
+                let ls_id = match remembered {
+                    Some(id) => id,
                     None => {
                         let reused = existing.iter().find_map(|(id, lsa)| {
+                            if used_lsids.contains(id) {
+                                return None;
+                            }
                             lr_ospf::lsa::decode_v3_inter_area_prefix_body(&lsa.body)
                                 .filter(|b| b.to_prefix().as_ref() == Some(prefix))
                                 .map(|_| *id)
