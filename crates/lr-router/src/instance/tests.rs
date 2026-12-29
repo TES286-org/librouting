@@ -10703,6 +10703,84 @@ fn export_policy_med_replaces_the_stripped_inherited_med() {
     );
 }
 
+/// An unchanged re-arrival must not re-enter the export walk: the
+/// Adj-RIB-Out diff discarded the wire result anyway, but the walk
+/// cloned and stripped every candidate per session first —
+/// O(table × sessions) of churn across a soft reconfiguration or
+/// refresh storm, where FRR's `bgp_update` re-enters nothing for an
+/// unchanged route. The export hook counts the walk: the re-arrival
+/// of the identical UPDATE leaves the count where the first export
+/// put it, and a genuinely changed path re-enters.
+#[test]
+fn unchanged_rearrival_skips_the_export_walk() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct CountExportHook(std::sync::Arc<AtomicUsize>);
+    impl lr_policy::hooks::ExportHook for CountExportHook {
+        fn name(&self) -> &str {
+            "count-export"
+        }
+        fn on_export(&self, _route: &mut Route) -> HookVerdict {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            HookVerdict::Keep
+        }
+    }
+    let count = std::sync::Arc::new(AtomicUsize::new(0));
+    let (mut a, a_b, a_c, mut b, b_a, mut c, c_a) = ebgp_chain();
+    a.hooks_mut()
+        .export
+        .push(Box::new(CountExportHook(std::sync::Arc::clone(&count))));
+    // The initial-dump residue of the empty Loc-RIB (the EoR marker).
+    let _ = a.drain_output(a_c);
+
+    let prefix = Prefix::new_v4([198, 51, 100, 0], 24);
+    b.originate(prefix, Some(IpAddr::V4([192, 0, 2, 10])));
+    let advertisement = b.drain_output(b_a);
+    assert!(!advertisement.is_empty());
+    a.feed_input(a_b, &advertisement).unwrap();
+    assert!(
+        !a.drain_output(a_c).is_empty(),
+        "the first arrival exports to C"
+    );
+    assert_eq!(
+        count.load(Ordering::Relaxed),
+        1,
+        "one export walk for the first arrival (split horizon keeps the A–B session out of it)"
+    );
+
+    // The unchanged re-arrival: the same UPDATE bytes again. The
+    // reselect runs, the ranking is identical to the stored set, and
+    // the export walk must not.
+    a.feed_input(a_b, &advertisement).unwrap();
+    assert!(
+        a.drain_output(a_c).is_empty(),
+        "an unchanged re-arrival exports nothing new"
+    );
+    assert_eq!(
+        count.load(Ordering::Relaxed),
+        1,
+        "the unchanged re-arrival does not re-enter the export walk"
+    );
+
+    // A changed path re-enters: B re-originates with a different
+    // next hop.
+    let key = b.originate(prefix, Some(IpAddr::V4([192, 0, 2, 11])));
+    let replacement = b.drain_output(b_a);
+    assert!(!replacement.is_empty());
+    a.feed_input(a_b, &replacement).unwrap();
+    assert!(
+        !a.drain_output(a_c).is_empty(),
+        "the changed path exports to C"
+    );
+    assert_eq!(
+        count.load(Ordering::Relaxed),
+        2,
+        "a changed path re-enters the export walk"
+    );
+    assert_eq!(b.rib_len(), 1, "the replacement displaced the origin");
+    let _ = key;
+}
+
 /// RFC 1997 §2: a route whose Loc-RIB copy carries NO_ADVERTISE stays
 /// in the local RIB but never enters the eBGP session's Adj-RIB-Out —
 /// the classic `route-map in set community no-advertise` shape, with

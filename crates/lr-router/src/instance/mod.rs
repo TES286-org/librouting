@@ -4177,10 +4177,24 @@ impl DefaultRouter {
         // reads the ranking, while `install_set` takes the ranked set
         // by value (its frozen contract), so handing the set over
         // after the export consumes the very `Vec` the ranking built
-        // instead of cloning it — the clone was one whole-set copy per
-        // re-selected prefix, which a full-table convergence pays once
-        // per imported route.
-        self.export_selection(key, &ranked);
+        // instead of cloning it.
+        //
+        // An unchanged re-arrival must not re-enter the export
+        // pipeline either: the egress walk clones and strips every
+        // candidate per session only for the Adj-RIB-Out diff to
+        // discard it, so a soft-reconfiguration or refresh storm pays
+        // O(table × sessions) of pure churn (FRR's `bgp_update` walk
+        // re-enters nothing for an unchanged route). The Adj-RIB-Out
+        // was computed from the stored set — by a previous export, the
+        // initial dump, or a re-announcement — and every path that
+        // changes it without a ranked-set change (session up, policy
+        // reload, ORF, aggregate registration) re-runs its own export,
+        // so a set identical to the stored one has nothing new to
+        // export. The `same_path` guard below already keeps the
+        // events, the redistribution and the BMP monitor quiet.
+        if !self.loc_rib.set_unchanged(key, &ranked) {
+            self.export_selection(key, &ranked);
+        }
         self.loc_rib.install_set(key, ranked);
         // The best-path change detector is `Route::same_path`, not
         // `==`: every re-import refreshes `age_ms` (a soft
@@ -4972,7 +4986,11 @@ impl DefaultRouter {
                 set.retain_mut(|route| {
                     !rfc8212_deny_export && peer.community_egress_permits(route) && {
                         peer.strip_non_transitive_egress(route);
-                        !matches!(hooks.run_export_to(route, session), HookVerdict::Drop)
+                        if matches!(hooks.run_export_to(route, session), HookVerdict::Drop) {
+                            false
+                        } else {
+                            true
+                        }
                     }
                 });
                 if add_path_tx && !set.is_empty() {
