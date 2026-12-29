@@ -218,6 +218,36 @@ pub(crate) fn run_bgp_daemon(
         // tiebreaker is the lowest BGP IDENTIFIER (RFC 5004
         // deterministic) when on, or oldest-route-wins when off.
         r.best_path_config_mut().deterministic_router_id = cfg.bestpath_compare_routerid;
+        // The remaining best-path selection knobs, one setter per
+        // step of `BestPath::compare` (RFC 4271 §9.1.2.2 plus the
+        // documented lr extensions). The library defaults equal the
+        // daemon defaults, so each assignment is idempotent at the
+        // default — the point of writing them all is the same as for
+        // the two knobs above: an explicit value, default or not,
+        // lands on the router a reload can later diff against.
+        {
+            let bp = r.best_path_config_mut();
+            // FRR `bgp always-compare-med`: compare MED across AS
+            // boundaries (RFC 4271 §9.1.2.2 (c) restricts it to
+            // same-neighbor-AS paths by default).
+            bp.always_compare_med = cfg.always_compare_med;
+            // FRR `bgp bestpath med missing-as-worst`: a missing MED
+            // counts as `u32::MAX`, not the best possible 0.
+            bp.missing_med_as_infinity = cfg.missing_med_as_infinity;
+            // FRR `bgp bestpath as-path confed` (RFC 5065 §5.3(3)
+            // SHOULD NOT): count confederation members in the AS_PATH
+            // length.
+            bp.count_confed_in_path_len = cfg.count_confed_in_path_len;
+            // RFC 4271 §9.1.2.2 step (e): eBGP over iBGP.
+            bp.prefer_externals = cfg.prefer_externals;
+            // RFC 4271 §9.1.2.2 step (f): interior cost to NEXT_HOP
+            // (the private `LrIgpMetric` tag; absent = `u32::MAX`).
+            bp.compare_igp_metric = cfg.compare_igp_metric;
+            // lr's own tiebreak past the RFC 4271 (a)-(g) list (see
+            // `docs/PARITY.md`): the path whose NEXT_HOP equals the
+            // peer's own transport source wins.
+            bp.prefer_next_hop_self = cfg.prefer_next_hop_self;
+        }
         // RFC 8326 §4: routes carrying the GRACEFUL_SHUTDOWN community
         // are the least preferred for their prefix. Gated by the global
         // knob together with the §3.1/§4.1 hooks installed below (the
@@ -933,6 +963,19 @@ pub(crate) fn run_bgp_daemon(
     println!(
         "  ebgp:        policy={} enforce_first_as={} compare_routerid={}",
         cfg.ebgp_policy, cfg.enforce_first_as, cfg.bestpath_compare_routerid
+    );
+    // The full best-path selection posture, split across two lines an
+    // operator can audit at a glance; each short name is the label
+    // the reload report uses for the same knob. `graceful_shutdown`
+    // prints under the RFC 8326 line above; `compare_routerid` prints
+    // on the ebgp line.
+    println!(
+        "  best-path:   always-compare-med={} med-missing-as-worst={} as-path-confed={}",
+        cfg.always_compare_med, cfg.missing_med_as_infinity, cfg.count_confed_in_path_len
+    );
+    println!(
+        "               ebgp-over-ibgp={} igp-metric={} next-hop-self={}",
+        cfg.prefer_externals, cfg.compare_igp_metric, cfg.prefer_next_hop_self
     );
     println!("  ipv4-unicast: default={}", cfg.default_ipv4_unicast);
     let allowas_label = if cfg.allow_local_as == u32::MAX {

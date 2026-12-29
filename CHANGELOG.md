@@ -15,7 +15,8 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## [Unreleased] — minor: PMSI Tunnel, OSPF + Babel filter DSL, ROA,
 event bus, 2.x capability block, per-unit configuration reload,
-real-data RIB replay benchmark, OSPF SPF-run pacing
+real-data RIB replay benchmark, OSPF SPF-run pacing, daemon best-path
+selection knobs
 
 ### Added — OSPF SPF-run pacing (RFC 2328 Appendix B, FRR `timers
 throttle spf`)
@@ -61,6 +62,44 @@ value; the example now spells `4000`/`12000`, the values the keys
 name. The `[bgp.rpki]` RTR cache block the reference documents but
 the template never showed is now in the file, commented like every
 other optional block.
+
+### Fixed — an unchanged re-announcement re-enters neither the
+Loc-RIB differentials nor its generation
+
+`LocRib::install` and `LocRib::install_set` decided "unchanged" with
+the derived `==`, which folds in `age_ms` — the arrival timestamp
+every re-import refreshes (`route.age_ms = self.now_ms` on the live
+import path), so a live re-announcement of an unchanged path, or a
+soft-reconfiguration pass over an unchanged table, never reached the
+no-op fast path: the whole set was replaced, a spurious `modified`
+`RibDiff` was pushed and the generation counter bumped on every
+re-arrival. The event layer already guarded on `Route::same_path`
+(its contract: an unchanged route re-enters neither the
+decision-process events nor Adj-RIB-Out); both write entries now
+compare with the same identity, the stored entry keeps its original
+arrival age, and the FFI polling surface (`lr_loc_rib_diff_since`)
+no longer hands embedders phantom modifications for unchanged
+re-announcements — nor erodes the 16-deep history ring with them.
+
+### Changed — six best-path selection knobs reach the daemon
+
+`BestPathConfig` carries eleven knobs; the daemon wired two
+(`bestpath_compare_routerid`, `graceful_shutdown`) and left the rest
+library-only, so the reference embedder could not turn
+`always_compare_med`, `missing_med_as_infinity`,
+`count_confed_in_path_len`, `prefer_externals`, `compare_igp_metric`
+or `prefer_next_hop_self` — an operator could not even switch off
+`prefer_next_hop_self`, lr's own non-standard tiebreak, to reproduce
+an FRR tie result. Six `[bgp]` keys (and the matching
+`--flag` / `--no-flag` CLI pairs) now land on the router at startup,
+hot-reload with one report line per knob that moved, and print in the
+startup posture; `PARITY.md` §19 carries each knob's standing against
+FRR and BIRD, verified against the FRR command grammar
+(`bgpd/bgp_vty.c`) and the BIRD comparison code
+(`proto/bgp/attrs.c`). Multipath installation stays library-only and
+is tracked: the kernel mirror installs one next hop per prefix, so a
+daemon `maximum_paths` needs the netlink `RTA_MULTIPATH` half first
+(`docs/ROADMAP.md`, Daemon and kernel).
 
 ### Fixed — an LDP message that cannot fit a PDU is dropped, not sent
 as an over-limit PDU

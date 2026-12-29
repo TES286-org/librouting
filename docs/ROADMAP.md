@@ -63,6 +63,24 @@ plus a status view of the routes the filter dropped. Done when an
 operator can deny a prefix from the FIB while the Loc-RIB keeps it and
 `lrctl` reports which filter dropped it.
 
+**Multipath (ECMP) installation from the daemon.** The library half
+exists: `BestPath::multipath` / `multipath_tiered` in `lr-bgp`
+extract the equal-cost set the `multipath` / `multipath_relax`
+knobs describe, and the RFC 7911 ranked set already installs the
+top-N paths per prefix into the Loc-RIB. What is missing is the
+daemon surface around it: the `[bgp] maximum_paths` key (FRR
+`maximum-paths`, BIRD `merge paths`) and the kernel half — the
+Linux netlink writer in `lr-osroute` installs one gateway per
+route and has no `RTA_MULTIPATH` encoding, the Windows/BSD
+backends install one next hop, and `RouterEvent::RouteInstalled`
+carries a single path, so the kernel mirror would need a
+multi-next-hop event shape (or a set event) to carry the equal-cost
+members. The Loc-RIB side then widens the installed set from the
+add-path cap to the equal-cost set when `maximum_paths` exceeds
+one, keeping `multipath_relax` as the neighboring-AS gate. Done
+when `[bgp] maximum_paths 4` installs a four-way ECMP route into a
+Linux FIB and `lrctl` shows every member path.
+
 **Filter DSL syntax sugar.** The filter grammar spells every clause as
 `if <expr> then <action>;`. BIRD and route-map configurations offer
 shorthand that operators expect to type — set literals, membership

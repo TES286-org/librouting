@@ -114,6 +114,40 @@ bgp {
     # (FRR's default).
     # bestpath_compare_routerid true;
 
+    # The remaining best-path selection steps, each named after the
+    # step of RFC 4271 §9.1.2.2 it controls (or the FRR command that
+    # exposes it). Every key hot-reloads: a SIGHUP re-applies it and
+    # names the transition in the reload report.
+    #   always_compare_med — FRR `bgp always-compare-med`: compare the
+    #       MED across AS boundaries; the RFC restricts the comparison
+    #       to paths from the same neighboring AS. Off by default.
+    #   missing_med_as_infinity — FRR `bgp bestpath med missing-as-worst`:
+    #       a path with no MED loses to a path with one. Off by
+    #       default (a missing MED reads as the best value, 0).
+    #   count_confed_in_path_len — FRR `bgp bestpath as-path confed`:
+    #       count AS_CONFED_SEQUENCE / AS_CONFED_SET members in the
+    #       AS_PATH length. Off by default (RFC 5065 §5.3(3) SHOULD
+    #       NOT).
+    #   prefer_externals — RFC 4271 §9.1.2.2 step (e): an eBGP path
+    #       wins over an iBGP path when everything before the step
+    #       ties. On by default; no FRR/BIRD command disables the step.
+    #   compare_igp_metric — RFC 4271 §9.1.2.2 step (f): the path with
+    #       the lower interior cost to the NEXT_HOP wins (the metric
+    #       arrives from the kernel/IGP RIB; absent counts as worst).
+    #       On by default.
+    #   prefer_next_hop_self — lr's own tiebreak past the RFC 4271
+    #       (a)-(g) list: the path whose NEXT_HOP equals the peer's own
+    #       transport source wins — that is the route the peer
+    #       originated against one it re-advertises. On by default;
+    #       see docs/PARITY.md for the step's standing. The off switch
+    #       is the only way to reproduce an FRR tie result.
+    # always_compare_med false;
+    # missing_med_as_infinity false;
+    # count_confed_in_path_len false;
+    # prefer_externals true;
+    # compare_igp_metric true;
+    # prefer_next_hop_self true;
+
     # FRR `bgp default ipv4-unicast`: when on (the default), IPv4
     # unicast is implicitly active for every BGP peer even when its
     # mp_families does not list it. When off, IPv4 unicast must be

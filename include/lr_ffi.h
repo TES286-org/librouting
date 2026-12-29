@@ -18318,8 +18318,11 @@ void lr_loc_rib_free(lr_loc_rib_t r);
  * must not use it after this call.
  *
  * Returns 1 when the install actually changed the Loc-RIB (a new
- * path was added or an existing one replaced with non-identical
- * content); 0 for a byte-identical no-op (no generation bump).
+ * path was added or an existing one replaced with changed
+ * content); 0 for an unchanged no-op (no generation bump) — the
+ * identity is `Route::same_path`, so re-installing the same path
+ * with only its arrival age (`age_ms`) moved still answers 0, the
+ * shape a live re-announcement of an unchanged path produces.
  * Negative on error.
  *
  * # Safety

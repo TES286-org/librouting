@@ -1389,6 +1389,48 @@ pub(crate) struct DaemonConfig {
     /// IDENTIFIER (RFC 5004 deterministic mode). When off, the
     /// oldest-received route wins (FRR's default).
     pub bestpath_compare_routerid: bool,
+    /// FRR `bgp always-compare-med` (RFC 4271 §9.1.2.2 (c) relaxes
+    /// the MED comparison to same-neighboring-AS paths): when on,
+    /// the MED is compared across AS boundaries — two paths from
+    /// different neighbor ASes tie-break on their MED values instead
+    /// of skipping the step. Off by default (the RFC restricts the
+    /// comparison; both FRR and BIRD require the opt-in).
+    pub always_compare_med: bool,
+    /// FRR `bgp bestpath med missing-as-worst`: a path with no MED
+    /// loses to a path with one (missing MED counts as `u32::MAX`
+    /// instead of the best possible 0). Off by default — the missing
+    /// value reads as 0, so a MED-suppressing peer cannot lose to a
+    /// MED-advertising one by omission.
+    pub missing_med_as_infinity: bool,
+    /// FRR `bgp bestpath as-path confed` (RFC 5065 §5.3(3) SHOULD
+    /// NOT): count AS_CONFED_SEQUENCE / AS_CONFED_SET members in the
+    /// AS_PATH length comparison. Off by default, matching the RFC.
+    pub count_confed_in_path_len: bool,
+    /// RFC 4271 §9.1.2.2 step (e): a path learned from an external
+    /// peer wins over one learned internally when everything before
+    /// the step ties. On by default (the RFC-mandated order; FRR and
+    /// BIRD apply the same preference). The off switch exists for
+    /// embedders and test scenarios that want the plain RFC 4271
+    /// steps with no eBGP/iBGP preference — no FRR/BIRD command
+    /// disables the step.
+    pub prefer_externals: bool,
+    /// RFC 4271 §9.1.2.2 step (f): the path with the lower interior
+    /// cost to the NEXT_HOP wins (the metric reaches the comparator
+    /// under the private `LrIgpMetric` tag — absent counts as
+    /// `u32::MAX`). On by default (the RFC-mandated step); disabling
+    /// it fits test scenarios without an IGP (see
+    /// `BestPathConfig::compare_igp_metric`).
+    pub compare_igp_metric: bool,
+    /// lr's own tiebreak past the RFC 4271 §9.1.2.2 (a)-(g) list: the
+    /// path whose NEXT_HOP equals the peer's own transport source
+    /// wins — that path is the route the peer originated (interior
+    /// cost zero by construction) against one the peer
+    /// re-advertises. The peer source reaches the comparator under
+    /// the private `LrPeerSourceAddress` tag the daemon injects at
+    /// route learn time. On by default; no FRR/BIRD command exists
+    /// (the step is lr-specific, documented in `docs/PARITY.md`), so
+    /// the off switch is the only way to reproduce an FRR tie result.
+    pub prefer_next_hop_self: bool,
     /// FRR `bgp default ipv4-unicast`: when on (the default —
     /// matches FRR), IPv4 unicast is implicitly active for every BGP
     /// peer even when its `mp_families` does not list it. When off,
@@ -2129,6 +2171,12 @@ impl DaemonConfig {
             ebgp_policy: "rfc8212".to_string(),
             enforce_first_as: false,
             bestpath_compare_routerid: true,
+            always_compare_med: false,
+            missing_med_as_infinity: false,
+            count_confed_in_path_len: false,
+            prefer_externals: true,
+            compare_igp_metric: true,
+            prefer_next_hop_self: true,
             default_ipv4_unicast: true,
             allow_local_as: 0,
             soft_reconfig_inbound: false,
@@ -5280,6 +5328,26 @@ pub(crate) fn apply_config_key(
             cfg.bestpath_compare_routerid =
                 parse_bool_line("bgp.bestpath_compare_routerid", value, lineno)?;
         }
+        "bgp.always_compare_med" => {
+            cfg.always_compare_med = parse_bool_line("bgp.always_compare_med", value, lineno)?;
+        }
+        "bgp.missing_med_as_infinity" => {
+            cfg.missing_med_as_infinity =
+                parse_bool_line("bgp.missing_med_as_infinity", value, lineno)?;
+        }
+        "bgp.count_confed_in_path_len" => {
+            cfg.count_confed_in_path_len =
+                parse_bool_line("bgp.count_confed_in_path_len", value, lineno)?;
+        }
+        "bgp.prefer_externals" => {
+            cfg.prefer_externals = parse_bool_line("bgp.prefer_externals", value, lineno)?;
+        }
+        "bgp.compare_igp_metric" => {
+            cfg.compare_igp_metric = parse_bool_line("bgp.compare_igp_metric", value, lineno)?;
+        }
+        "bgp.prefer_next_hop_self" => {
+            cfg.prefer_next_hop_self = parse_bool_line("bgp.prefer_next_hop_self", value, lineno)?;
+        }
         "bgp.graceful_shutdown" => {
             cfg.graceful_shutdown = parse_bool_line("bgp.graceful_shutdown", value, lineno)?
         }
@@ -7911,6 +7979,54 @@ fn parse_args_from(args: &[String]) -> Result<DaemonConfig, ExitCode> {
             }
             "--no-bestpath-compare-routerid" => {
                 cfg.bestpath_compare_routerid = false;
+                i += 1;
+            }
+            "--always-compare-med" => {
+                cfg.always_compare_med = true;
+                i += 1;
+            }
+            "--no-always-compare-med" => {
+                cfg.always_compare_med = false;
+                i += 1;
+            }
+            "--missing-med-as-infinity" => {
+                cfg.missing_med_as_infinity = true;
+                i += 1;
+            }
+            "--no-missing-med-as-infinity" => {
+                cfg.missing_med_as_infinity = false;
+                i += 1;
+            }
+            "--count-confed-in-path-len" => {
+                cfg.count_confed_in_path_len = true;
+                i += 1;
+            }
+            "--no-count-confed-in-path-len" => {
+                cfg.count_confed_in_path_len = false;
+                i += 1;
+            }
+            "--prefer-externals" => {
+                cfg.prefer_externals = true;
+                i += 1;
+            }
+            "--no-prefer-externals" => {
+                cfg.prefer_externals = false;
+                i += 1;
+            }
+            "--compare-igp-metric" => {
+                cfg.compare_igp_metric = true;
+                i += 1;
+            }
+            "--no-compare-igp-metric" => {
+                cfg.compare_igp_metric = false;
+                i += 1;
+            }
+            "--prefer-next-hop-self" => {
+                cfg.prefer_next_hop_self = true;
+                i += 1;
+            }
+            "--no-prefer-next-hop-self" => {
+                cfg.prefer_next_hop_self = false;
                 i += 1;
             }
             "--default-ipv4-unicast" => {

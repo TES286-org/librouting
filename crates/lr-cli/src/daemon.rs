@@ -342,6 +342,30 @@ const USAGE_TEXT: &str = "lr-daemon — reference librouting BGP daemon\n\n\
          best-path tiebreaker (RFC 5004 deterministic, default)\n  \
          --no-bestpath-compare-routerid  Fall back to oldest-route-wins\n  \
          (FRR default)\n  \
+         --always-compare-med    Compare the MED across AS boundaries\n  \
+         (FRR `bgp always-compare-med`; off by default)\n  \
+         --no-always-compare-med Restore the same-neighbor-AS rule\n  \
+         (default)\n  \
+         --missing-med-as-infinity  A missing MED loses to a present\n  \
+         one (FRR `bgp bestpath med missing-as-worst`; off by default)\n  \
+         --no-missing-med-as-infinity  A missing MED reads as 0\n  \
+         (default)\n  \
+         --count-confed-in-path-len  Count confederation members in\n  \
+         the AS_PATH length (FRR `bgp bestpath as-path confed`; off)\n  \
+         --no-count-confed-in-path-len  Follow RFC 5065 §5.3(3) and\n  \
+         skip them (default)\n  \
+         --no-prefer-externals   Skip RFC 4271 §9.1.2.2 (e): stop\n  \
+         preferring eBGP over iBGP on a tie\n  \
+         --prefer-externals     Prefer eBGP over iBGP on a tie\n  \
+         (RFC 4271 §9.1.2.2 (e), the default)\n  \
+         --no-compare-igp-metric  Skip RFC 4271 §9.1.2.2 (f): stop\n  \
+         tie-breaking on the interior cost to NEXT_HOP\n  \
+         --compare-igp-metric    Prefer the lower interior cost to\n  \
+         NEXT_HOP (RFC 4271 §9.1.2.2 (f), the default)\n  \
+         --no-prefer-next-hop-self  Disable lr's NEXT_HOP tiebreak (the\n  \
+         off switch FRR/BIRD do not offer; see docs/PARITY.md)\n  \
+         --prefer-next-hop-self  Prefer the path whose NEXT_HOP equals\n  \
+         the peer's own address (lr tiebreak, the default)\n  \
          --default-ipv4-unicast  Activate IPv4 unicast for every peer by\n  \
          default (FRR `bgp default ipv4-unicast`, the default)\n  \
          --no-default-ipv4-unicast  Require explicit per-peer activation\n  \

@@ -93,6 +93,28 @@ hold_time = 90
 # --no-bestpath-compare-routerid
 # bestpath_compare_routerid = true
 
+# The remaining best-path selection steps, each named after the step
+# of RFC 4271 §9.1.2.2 it controls (or the FRR command that exposes
+# it). The native-DSL reference (daemon.lr) documents each in full.
+#   always_compare_med — FRR `bgp always-compare-med`. Off by default.
+#   missing_med_as_infinity — FRR `bgp bestpath med missing-as-worst`.
+#       Off by default (a missing MED reads as 0).
+#   count_confed_in_path_len — FRR `bgp bestpath as-path confed`
+#       (RFC 5065 §5.3(3) SHOULD NOT). Off by default.
+#   prefer_externals — RFC 4271 §9.1.2.2 (e), eBGP over iBGP. On by
+#       default; no FRR/BIRD command disables the step.
+#   compare_igp_metric — RFC 4271 §9.1.2.2 (f), interior cost to
+#       NEXT_HOP. On by default.
+#   prefer_next_hop_self — lr's own NEXT_HOP tiebreak (see
+#       docs/PARITY.md §19). On by default; the off switch is the
+#       only way to reproduce an FRR tie result.
+# always_compare_med = false
+# missing_med_as_infinity = false
+# count_confed_in_path_len = false
+# prefer_externals = true
+# compare_igp_metric = true
+# prefer_next_hop_self = true
+
 # FRR `bgp default ipv4-unicast` (W2.1): when on (the default — matches
 # FRR and BIRD's MP-BGP capability requirement), IPv4 unicast is
 # implicitly active for every BGP peer even when its `mp_families`
