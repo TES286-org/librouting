@@ -65,7 +65,7 @@ pub fn store_kind(route: &Route) -> Option<u8> {
     let a = route
         .attributes
         .get(AttrTag::raw(AttrType::LrExchangePlaneRecords.to_u8()))?;
-    let (kind, _payload) = xp::load_store(&a.value)?;
+    let (kind, _payload) = xp::load_store(a.value)?;
     Some(kind)
 }
 
@@ -98,7 +98,7 @@ pub fn record_set(route: &Route) -> Option<xp::ExchangeRecord> {
     let a = route
         .attributes
         .get(AttrTag::raw(AttrType::LrExchangePlaneRecords.to_u8()))?;
-    let (kind, payload) = xp::load_store(&a.value)?;
+    let (kind, payload) = xp::load_store(a.value)?;
     if kind != xp::STORE_VERIFIED {
         return None;
     }

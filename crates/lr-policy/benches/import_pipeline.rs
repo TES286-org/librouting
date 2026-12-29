@@ -65,7 +65,7 @@ fn attr(route: &Route, tag: u8) -> Option<Vec<u8>> {
     route
         .attributes
         .get(AttrTag::raw(tag))
-        .map(|a| a.value.clone())
+        .map(|a| a.value.to_vec())
 }
 
 impl FilterContext for BenchCtx {

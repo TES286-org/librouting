@@ -72,10 +72,7 @@ const FLAGS_LARGE_COMMUNITIES: u8 = 0xC0; // optional transitive (RFC 8092 §2)
 // corresponding setters land.
 
 fn attr_bytes(route: &Route, tag: u8) -> Option<&[u8]> {
-    route
-        .attributes
-        .get(AttrTag::raw(tag))
-        .map(|a| a.value.as_slice())
+    route.attributes.get(AttrTag::raw(tag)).map(|a| a.value)
 }
 
 /// The route's communities (RFC 1997); empty when absent.
@@ -291,11 +288,7 @@ pub fn has_otc(route: &Route) -> bool {
 /// single `get_u32_be` cannot read it; the parse is bounded by the
 /// attribute length and skips unknown TLVs in O(n).
 pub fn aigp(route: &Route) -> Option<u64> {
-    let bytes = route
-        .attributes
-        .get(AttrTag::raw(TAG_AIGP))?
-        .value
-        .as_slice();
+    let bytes = route.attributes.get(AttrTag::raw(TAG_AIGP))?.value;
     Aigp::decode(bytes).map(|a| a.metric())
 }
 

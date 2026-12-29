@@ -70,7 +70,7 @@ mod read {
     /// The raw value bytes of one attribute, absent when the route
     /// does not carry it.
     fn value(attrs: &Attributes, ty: AttrType) -> Option<&[u8]> {
-        attrs.get(AttrTag(ty.to_u8())).map(|a| a.value.as_slice())
+        attrs.get(AttrTag(ty.to_u8())).map(|a| a.value)
     }
 
     /// A big-endian `u32` attribute whose wire form is exactly four

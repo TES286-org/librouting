@@ -823,10 +823,10 @@ pub fn encode_attributes(attrs: &lr_core::attr::Attributes) -> Vec<u8> {
         // Address Length and Next Hop Address.
         let value;
         let value: &[u8] = if a.tag.0 == 14 {
-            value = reduce_mp_reach(&a.value);
+            value = reduce_mp_reach(a.value);
             &value
         } else {
-            &a.value
+            a.value
         };
         // RFC 4271 §4.3 permits a two-octet length even for a short
         // value. Preserve that encoding when rewriting dump attributes.

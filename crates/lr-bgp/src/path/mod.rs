@@ -1263,7 +1263,7 @@ impl From<PathAttributes> for Attributes {
 impl From<Attributes> for PathAttributes {
     fn from(a: Attributes) -> Self {
         let mut out = Self::new();
-        for attr in a.iter().cloned() {
+        for attr in a.iter().map(Attribute::from) {
             out.insert(PathAttribute {
                 flags: PathAttrFlags(attr.flags),
                 attr_type: AttrType::from_u8(attr.tag.0),

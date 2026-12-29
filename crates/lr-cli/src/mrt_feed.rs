@@ -217,7 +217,7 @@ fn finalize(
         ranked.truncate(max_paths);
     }
     for route in &mut ranked {
-        route.attributes = rib.intern_attributes(&route.attributes);
+        route.attributes = rib.intern_attributes(&mut route.attributes);
     }
     sets.push((key, ranked));
 }
@@ -338,10 +338,14 @@ fn build_route(prefix: Prefix, family: NlriFamily, entry: &lr_mrt::RibEntry) -> 
 /// attribute is one or more 4-octet values, never zero).
 fn strip_origination_markers(attrs: &mut Attributes) {
     let tag = AttrTag(lr_bgp::path::AttrType::Communities.to_u8());
-    let Some(communities) = attrs.get(tag).cloned() else {
+    // The value is copied out up front: the filter's decision below
+    // mutates the set, and a view borrowing the bag cannot outlive
+    // the insert it informs.
+    let Some(communities) = attrs.get(tag) else {
         return;
     };
-    let value = &communities.value;
+    let (flags, value) = (communities.flags, communities.value.to_vec());
+    let value = &value[..];
     if value.len() % 4 != 0 {
         return; // malformed — not the feed's to repair
     }
@@ -369,7 +373,7 @@ fn strip_origination_markers(attrs: &mut Attributes) {
     } else {
         attrs.insert(lr_core::attr::Attribute {
             tag,
-            flags: communities.flags,
+            flags,
             value: kept,
         });
     }
