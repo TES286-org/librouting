@@ -764,7 +764,12 @@ pub fn verify_provenance_chain(
             return (verified, Some(i));
         };
         let expected = hop_digest(key, seg.asn, &digest, learned_from);
-        if seg.digest != expected {
+        // The hop digest is authentication material the same way the
+        // record tag is: `verify` above compares its MAC with
+        // `constant_time_eq`, and this comparison must not leak the
+        // length of the matching prefix through a short-circuit
+        // `!=` on the wire-supplied value.
+        if !lr_core::util::ct::constant_time_eq(&seg.digest, &expected) {
             return (verified, Some(i));
         }
         digest = seg.digest;
