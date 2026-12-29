@@ -152,6 +152,20 @@ pub(crate) struct DaemonStaticSurface {
     /// `[babel] import_kernel_routes` — read once by the startup
     /// connected-route import.
     pub(crate) babel_import_kernel_routes: bool,
+    /// `[babel] import_filter` / `export_filter` — the filter names
+    /// the Babel engine compiles once, at startup (the import hook is
+    /// pushed onto the router's chain; the export filter is captured
+    /// by the announce loop). A change reports a restart-required
+    /// receipt, the same contract every other startup-built filter
+    /// follows. Zeroed on both sides where no Babel engine runs.
+    pub(crate) babel_import_filter: Option<String>,
+    pub(crate) babel_export_filter: Option<String>,
+    /// The rendered `[[filter]]` bodies the two names resolve to —
+    /// `None` when a name is absent, `Some(None)` when the name
+    /// references no filter (a broken reference the startup path
+    /// logged). A body edit under an unchanged name counts as a
+    /// filter change, exactly like the kernel mirror's twin.
+    pub(crate) babel_filter_bodies: (Option<String>, Option<String>),
     /// `networks` labelled sibling `labeled_networks` — originated
     /// once at BGP startup.
     pub(crate) labeled_networks: Vec<String>,
@@ -161,16 +175,23 @@ pub(crate) struct DaemonStaticSurface {
 }
 
 impl DaemonStaticSurface {
-    /// Resolve `kernel { export_filter }` to the `[[filter]]` body it
-    /// references — `None` when no filter is named. The rendered
-    /// `Debug` form of the spec means the comparison sees the same
-    /// shape on both sides without a hand-rolled renderer.
-    fn kernel_filter_body(cfg: &DaemonConfig, name: &Option<String>) -> Option<String> {
-        let name = name.as_deref()?;
+    /// Resolve a filter name to the `[[filter]]` body it references —
+    /// `None` when the name references no filter (a broken reference
+    /// the consuming startup path logged). The rendered `Debug` form
+    /// means the comparison sees the same shape on both sides without
+    /// a hand-rolled renderer, and two spellings of one body compare
+    /// equal.
+    fn filter_body(cfg: &DaemonConfig, name: &str) -> Option<String> {
         cfg.filters
             .iter()
             .find(|f| f.name.as_deref() == Some(name))
             .map(|f| format!("{f:?}"))
+    }
+
+    /// Resolve `kernel { export_filter }` to the `[[filter]]` body it
+    /// references — `None` when no filter is named.
+    fn kernel_filter_body(cfg: &DaemonConfig, name: &Option<String>) -> Option<String> {
+        Self::filter_body(cfg, name.as_deref()?)
     }
 
     /// Read the surface off a parsed config. `engines` describes the
@@ -202,6 +223,26 @@ impl DaemonStaticSurface {
                 Vec::new()
             },
             babel_import_kernel_routes: engines.babel && cfg.babel_import_kernel_routes,
+            babel_import_filter: engines
+                .babel
+                .then(|| cfg.babel_import_filter.clone())
+                .flatten(),
+            babel_export_filter: engines
+                .babel
+                .then(|| cfg.babel_export_filter.clone())
+                .flatten(),
+            babel_filter_bodies: if engines.babel {
+                (
+                    cfg.babel_import_filter
+                        .as_deref()
+                        .and_then(|n| Self::filter_body(cfg, n)),
+                    cfg.babel_export_filter
+                        .as_deref()
+                        .and_then(|n| Self::filter_body(cfg, n)),
+                )
+            } else {
+                (None, None)
+            },
             labeled_networks: if engines.bgp {
                 cfg.labeled_networks.clone()
             } else {
@@ -323,6 +364,21 @@ pub(crate) fn static_surface_lines(
                 .into(),
         );
     }
+    // The Babel engine's filters: the import hook is pushed onto the
+    // router's chain once and the announce loop captures the export
+    // filter at startup, so a name OR body change needs the restart
+    // (the same spawn-time-compile contract the kernel mirror's
+    // filter follows).
+    if fresh.babel_import_filter != base.babel_import_filter
+        || fresh.babel_export_filter != base.babel_export_filter
+        || fresh.babel_filter_bodies != base.babel_filter_bodies
+    {
+        out.push(
+            "daemon: babel import_filter / export_filter changes require a restart \
+             (the engine compiles both once, at startup)"
+                .into(),
+        );
+    }
     if fresh.labeled_networks != base.labeled_networks {
         out.push(
             "daemon: labeled_networks changes require a restart \
@@ -362,6 +418,9 @@ mod tests {
             redistributes: Vec::new(),
             aggregates: Vec::new(),
             babel_import_kernel_routes: false,
+            babel_import_filter: None,
+            babel_export_filter: None,
+            babel_filter_bodies: (None, None),
             labeled_networks: Vec::new(),
             ospf_version: "v2".into(),
         }
@@ -389,6 +448,44 @@ mod tests {
         assert!(
             lines[0].contains("kernel mirror changes require a restart"),
             "the line names the mirror group: {lines:?}"
+        );
+    }
+
+    /// A Babel filter name or body change reports the restart the
+    /// engine's startup compile needs — and a BGP-only daemon, whose
+    /// engines flag zeroes the pair, never sees the keys.
+    #[test]
+    fn babel_filter_changes_report_a_restart() {
+        let base = surface();
+        let mut fresh = base.clone();
+        fresh.babel_import_filter = Some("babel-in".into());
+        fresh.babel_filter_bodies = (
+            Some("FilterSpec { name: Some(\"babel-in\"), body: Some(\"if ...\") }".into()),
+            None,
+        );
+        let lines = static_surface_lines(&fresh, &base);
+        assert_eq!(lines.len(), 1, "one group: {lines:?}");
+        assert!(
+            lines[0].contains("babel import_filter / export_filter changes require a restart"),
+            "the line names the engine filters: {lines:?}"
+        );
+        // A body edit under the same name counts too — the engine
+        // compiled the startup body.
+        let mut body_edit = base.clone();
+        body_edit.babel_import_filter = Some("babel-in".into());
+        body_edit.babel_filter_bodies = (
+            Some("FilterSpec { name: Some(\"babel-in\"), body: Some(\"if ...\") }".into()),
+            None,
+        );
+        let mut body_moved = body_edit.clone();
+        body_moved.babel_filter_bodies = (
+            Some("FilterSpec { name: Some(\"babel-in\"), body: Some(\"if ... else\") }".into()),
+            None,
+        );
+        assert_eq!(
+            static_surface_lines(&body_moved, &body_edit).len(),
+            1,
+            "a body edit under the same name reports"
         );
     }
 

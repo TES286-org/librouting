@@ -339,6 +339,18 @@ pub(super) fn classify_peer_change(
     if old_shape != new_shape {
         cold = true;
     }
+    // Exchange plane (feature `exchange-plane`): the key block rides
+    // the OPEN (one key-block TLV per verification key), so a rotated
+    // key set re-wires every opted-in session — the same cold
+    // classification the per-peer enable flag gets. Outside the
+    // feature the keys are inert (the validation pass refuses a
+    // request that names them).
+    #[cfg(feature = "exchange-plane")]
+    if current.exchange_plane_keys != fresh.exchange_plane_keys
+        && new.exchange_plane.unwrap_or(fresh.exchange_plane)
+    {
+        cold = true;
+    }
     if cold {
         PeerAction::Restart
     } else if old == new {
@@ -3371,6 +3383,35 @@ mod tests {
         assert_eq!(
             classify_peer_change(&defaults, &a, &defaults, &b),
             PeerAction::HotUpdate
+        );
+    }
+
+    /// A rotated exchange-plane key set re-wires every opted-in
+    /// session (feature `exchange-plane`): the key block rides the
+    /// OPEN, so the peers classify as Restart while the rotation
+    /// lands. A peer that never opted in stays Keep.
+    #[cfg(feature = "exchange-plane")]
+    #[test]
+    fn exchange_plane_key_rotation_restarts_opted_in_peers() {
+        let mut current = DaemonConfig::with_defaults();
+        current.exchange_plane_keys = vec!["1:one-secret-value".into()];
+        let fresh = {
+            let mut f = current.clone();
+            f.exchange_plane_keys = vec!["1:rotated-secret-value".into()];
+            f
+        };
+        let mut opted_in = spec(Some("1.2.3.4:179"), None);
+        opted_in.exchange_plane = Some(true);
+        assert_eq!(
+            classify_peer_change(&current, &opted_in, &fresh, &opted_in),
+            PeerAction::Restart,
+            "a key rotation re-wires the opted-in session"
+        );
+        let opted_out = spec(Some("1.2.3.4:179"), None);
+        assert_eq!(
+            classify_peer_change(&current, &opted_out, &fresh, &opted_out),
+            PeerAction::Keep,
+            "a peer that never opted in keeps its session"
         );
     }
 

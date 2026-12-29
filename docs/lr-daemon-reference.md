@@ -541,7 +541,9 @@ warning, not a value.
 | `allow_local_as` | int/word | 0 | `N`, `any`, `true`, `false` |
 | `soft_reconfig_inbound` | bool | false | |
 | `exchange_plane` | bool | false | Feature-gated |
-| `exchange_plane_keys` | array | — | `"id:secret"` |
+| `exchange_plane_keys` | array | — | `"id:secret"`. The key block
+rides the OPEN: a SIGHUP that rotates the set re-establishes every
+opted-in session (the peers classify as a restart) |
 | `exchange_plane_policy_role` | enum | `unset` | RFC 9234 §3.1: `provider` \| `customer` \| `rs` \| `rs-client` \| `peer` \| `unset` |
 | `add_path` | bool | false | |
 | `add_path_max_paths` | int | 6 | |
@@ -838,11 +840,17 @@ error. Duplicate locator prefixes are rejected.
 | --- | --- | --- | --- |
 | `group` | string | family default | `ff02::1:6`, `224.0.0.111` |
 | `port` | int | 6696 | |
-| `accept_unauthenticated` | bool | false | RFC 8967 §5 |
-| `split_unicast_multicast` | bool | true | RFC 9467 §3.1 |
-| `pc_window` | int | 0 | RFC 9467 §3.2; 0 = off |
-| `import_filter` | string | — | `[[filter]]` name |
-| `export_filter` | string | — | `[[filter]]` name |
+| `accept_unauthenticated` | bool | false | RFC 8967 §5. On the manual
+single-socket path the auth state is built once, at startup: a SIGHUP
+edit reports that a restart is required |
+| `split_unicast_multicast` | bool | true | RFC 9467 §3.1. Same
+manual-path receipt |
+| `pc_window` | int | 0 | RFC 9467 §3.2; 0 = off. Same manual-path
+receipt |
+| `import_filter` | string | — | `[[filter]]` name. The engine compiles
+it once, at startup: a SIGHUP that changes the name or the referenced
+body reports that a restart is required |
+| `export_filter` | string | — | `[[filter]]` name. Same receipt |
 | `import_kernel_routes` | bool | false | Babel engines only; see the note below |
 
 A Babel engine distributes every non-Babel Loc-RIB route (RFC 8966

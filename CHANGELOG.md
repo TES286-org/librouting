@@ -65,8 +65,8 @@ apply
 The reload receipt contract — every key a SIGHUP cannot apply answers
 with a receipt instead of a silent no-op — reached the shared reload
 path (BGP, Babel, the multi-protocol supervisor) but missed the
-standalone daemons with their own reload closures. Five surfaces were
-silent there:
+standalone daemons with their own reload closures, and a few engine
+surfaces no path compared at all. Eight surfaces were silent:
 
 - `[shutdown]` on the standalone OSPF, OSPFv3 and LDP daemons: the
   drain controller is a startup-only install on those modes too, and
@@ -90,6 +90,24 @@ silent there:
   compares the referenced `[[filter]]` body beside the name, so a
   body edit gets the restart-required receipt; the comment and the
   reference documentation state the spawn-time compile.
+- The Babel engine's `import_filter` / `export_filter` (name or
+  body): the engine compiles both once, at startup — the import hook
+  is pushed onto the router's chain and the announce loop captures
+  the export filter — and no reload path compared them. The daemon
+  static surface carries the pair beside their resolved bodies now
+  (Babel engines only), and a change reports a restart-required
+  receipt.
+- The manual single-socket path's auth globals
+  (`accept_unauthenticated`, `split_unicast_multicast`, `pc_window`):
+  the interface path re-tunes them per unit, but the manual transport
+  builds its auth state from them once — a SIGHUP editing one now
+  reports a restart-required receipt naming the group.
+- `bgp exchange_plane_keys` rotation (feature `exchange-plane`): the
+  key block rides the OPEN (one key-block TLV per verification key),
+  but only a peer-spec change re-wired a session, so a rotation with
+  no spec edit left every session on the old keys. A key-set change
+  now classifies every opted-in peer as a restart, the same cold
+  classification the per-peer enable flag gets.
 
 ### Changed — the exchange-plane hint carries the real damping FoM
 (feature `exchange-plane`)

@@ -2263,13 +2263,8 @@ pub(crate) struct BabelReloadCoord {
     /// single-socket path (`[[babel.interface]]` blocks absent).
     pub(crate) target_manual: Mutex<bool>,
     /// The startup manual-path surface, for the restart-required diff
-    /// lines: local address, port, group, key set.
-    pub(crate) manual_identity: (
-        Option<String>,
-        u16,
-        Option<String>,
-        Vec<crate::daemon_config::BabelKeySpec>,
-    ),
+    /// lines (see [`BabelManualIdentity`]).
+    pub(crate) manual_identity: BabelManualIdentity,
     /// The startup configured router-id (the BIRD-derived IPv4) — its
     /// change re-seeds every session's source identity: restart.
     pub(crate) configured_router_id: Option<std::net::Ipv4Addr>,
@@ -2298,12 +2293,7 @@ impl BabelReloadCoord {
         Self {
             target: Mutex::new(target),
             target_manual: Mutex::new(manual),
-            manual_identity: (
-                cfg.local_address.clone(),
-                cfg.babel_port,
-                cfg.babel_group.clone(),
-                cfg.babel_keys.clone(),
-            ),
+            manual_identity: BabelManualIdentity::of(cfg),
             configured_router_id: babel_router_id_from_config(cfg),
             queue: Mutex::new(Vec::new()),
         }
@@ -2312,6 +2302,39 @@ impl BabelReloadCoord {
     /// Take every queued plan (the loop's drain side).
     pub(crate) fn take_plans(&self) -> Vec<BabelReloadPlan> {
         std::mem::take(&mut *self.queue.lock().unwrap())
+    }
+}
+
+/// The manual single-socket path's startup surface: local address,
+/// port, group, key set, and the three auth globals the manual
+/// transport builds its auth state from
+/// (`accept_unauthenticated`, `split_unicast_multicast`, `pc_window`
+/// — the interface path re-tunes them per unit, the manual path
+/// builds them once). A SIGHUP that edits a field reports the
+/// restart-required receipt.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct BabelManualIdentity {
+    pub(crate) local_address: Option<String>,
+    pub(crate) port: u16,
+    pub(crate) group: Option<String>,
+    pub(crate) keys: Vec<crate::daemon_config::BabelKeySpec>,
+    pub(crate) auth: (bool, bool, usize),
+}
+
+impl BabelManualIdentity {
+    /// Capture the manual surface off the startup configuration.
+    pub(crate) fn of(cfg: &DaemonConfig) -> Self {
+        Self {
+            local_address: cfg.local_address.clone(),
+            port: cfg.babel_port,
+            group: cfg.babel_group.clone(),
+            keys: cfg.babel_keys.clone(),
+            auth: (
+                cfg.babel_accept_unauthenticated,
+                cfg.babel_split_unicast_multicast,
+                cfg.babel_pc_window,
+            ),
+        }
     }
 }
 
@@ -2376,32 +2399,51 @@ pub(crate) fn plan_babel_reload(
                     .into(),
             );
         } else {
-            let (old_local, old_port, old_group, old_keys) = &coord.manual_identity;
-            if *old_local != fresh.local_address {
+            let old = &coord.manual_identity;
+            if old.local_address != fresh.local_address {
                 lines.push(
                     "babel: local-address change requires a restart (the manual \
                      path's transport binds it)"
                         .into(),
                 );
             }
-            if *old_port != fresh.babel_port {
+            if old.port != fresh.babel_port {
                 lines.push(
                     "babel: the babel port change requires a restart (the manual \
                      path's transport binds it)"
                         .into(),
                 );
             }
-            if *old_group != fresh.babel_group {
+            if old.group != fresh.babel_group {
                 lines.push(
                     "babel: the babel group change requires a restart (the \
                      transports join it)"
                         .into(),
                 );
             }
-            if *old_keys != fresh.babel_keys {
+            if old.keys != fresh.babel_keys {
                 lines.push(
                     "babel: key-set change requires a restart (the manual path \
                      builds its auth state once)"
+                        .into(),
+                );
+            }
+            // The auth globals beside the keys: the interface path
+            // re-tunes them per unit (BabelAuthEffective), but the
+            // manual transport builds its auth state from them once,
+            // at startup — a SIGHUP that edits one keeps the old
+            // posture, so the receipt names the group.
+            if old.auth
+                != (
+                    fresh.babel_accept_unauthenticated,
+                    fresh.babel_split_unicast_multicast,
+                    fresh.babel_pc_window,
+                )
+            {
+                lines.push(
+                    "babel: auth-global changes require a restart on the manual \
+                     path (accept_unauthenticated, split_unicast_multicast, \
+                     pc_window)"
                         .into(),
                 );
             }
