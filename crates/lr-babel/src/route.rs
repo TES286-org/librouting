@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::metric::feasible;
+use crate::metric::{feasible, METRIC_INFINITY};
 use crate::source::SourcePrefix;
 use lr_core::addr::Prefix;
 
@@ -108,12 +108,34 @@ impl BabelRouteTable {
     /// into a withdrawal. babeld's `update_route` ignores infeasible
     /// updates entirely (and optionally sends a unicast seqno request);
     /// this mirrors that.
+    ///
+    /// A retraction (metric `0xFFFF`, §3.5.5) never meets that gate: a
+    /// retraction the feasibility distance rejected would leave the
+    /// stale route in place forever, so retractions are always
+    /// admissible (babeld's `update_feasible`: "Retractions are always
+    /// feasible"). babeld's `update_source` returns early on an INFINITY
+    /// metric, so a retraction does not move the feasibility distance,
+    /// and `route->time` only refreshes for a finite refmetric — the
+    /// retracted entry keeps the deadline its last finite announcement
+    /// set and expires on it. `best_routes()` skips retracted entries:
+    /// they stay in the table (reachable via `get`/`iter`) until they
+    /// expire, the shape babeld keeps for its seqno-request bookkeeping.
     pub fn insert_timed(&mut self, route: BabelRoute, interval_cs: u16, now_ms: u64) {
-        let timing = RouteTiming {
-            interval_cs,
-            last_seen_ms: now_ms,
-        };
-        if let Some(prev) = self.routes.get(&route.key) {
+        let retraction = route.metric >= u32::from(METRIC_INFINITY);
+        if retraction {
+            // babeld's `update_route` ignores a retraction for a route
+            // it never saw ("Somebody's retracting a route that we've
+            // never seen"): there is nothing to retract, and an entry
+            // keyed by the retraction alone would carry no expiry
+            // deadline for `expire` to act on.
+            if !self.routes.contains_key(&route.key) {
+                return;
+            }
+        } else if let Some(prev) = self.routes.get(&route.key) {
+            let timing = RouteTiming {
+                interval_cs,
+                last_seen_ms: now_ms,
+            };
             if prev.seqno == route.seqno && prev.metric == route.metric {
                 self.timing.insert(route.key, timing);
                 return;
@@ -124,7 +146,7 @@ impl BabelRouteTable {
         let fd_key: SourceKey = (dst, src, route.key.router_id);
         let feas = self.feasible.get(&fd_key).copied();
         let is_feasible = match feas {
-            Some((fs, fm)) => feasible(route.seqno, route.metric, fs, fm),
+            Some((fs, fm)) => retraction || feasible(route.seqno, route.metric, fs, fm),
             None => true,
         };
         // RFC 8966 §3.5.2: an infeasible update is ignored — it must
@@ -139,15 +161,29 @@ impl BabelRouteTable {
         }
         let mut r = route.clone();
         r.feasible = true;
-        let prev = self.feasible.get(&fd_key).copied();
-        if prev.is_none_or(|(fs, fm)| {
-            let s_cmp = (route.seqno as i16).wrapping_sub(fs as i16);
-            s_cmp > 0 || (s_cmp == 0 && route.metric < fm)
-        }) {
-            self.feasible.insert(fd_key, (route.seqno, route.metric));
+        // A retraction moves neither the feasibility distance nor the
+        // expiry deadline: babeld's `update_source` returns before the
+        // record update on an INFINITY metric, and `route->time`
+        // refreshes only when `refmetric < INFINITY`. A retraction that
+        // reset the deadline would pin a dead entry in the table for a
+        // full hold interval past its last finite announcement.
+        if !retraction {
+            let prev = self.feasible.get(&fd_key).copied();
+            if prev.is_none_or(|(fs, fm)| {
+                let s_cmp = (route.seqno as i16).wrapping_sub(fs as i16);
+                s_cmp > 0 || (s_cmp == 0 && route.metric < fm)
+            }) {
+                self.feasible.insert(fd_key, (route.seqno, route.metric));
+            }
+            self.timing.insert(
+                route.key,
+                RouteTiming {
+                    interval_cs,
+                    last_seen_ms: now_ms,
+                },
+            );
         }
         self.routes.insert(r.key.clone(), r);
-        self.timing.insert(route.key, timing);
     }
 
     pub fn withdraw(&mut self, key: &RouteKey) {
@@ -208,10 +244,13 @@ impl BabelRouteTable {
     }
 
     /// Select the best (lowest-metric) feasible route per destination.
+    /// A retracted entry (metric INFINITY) is never selected — babeld's
+    /// `route_acceptable` refuses it for FIB install — but it stays in
+    /// the table via `get`/`iter` until its hold time lapses.
     pub fn best_routes(&self) -> Vec<&BabelRoute> {
         let mut by_dst: BTreeMap<(Prefix, Option<Prefix>), &BabelRoute> = BTreeMap::new();
         for r in self.routes.values() {
-            if !r.feasible {
+            if !r.feasible || r.metric >= u32::from(METRIC_INFINITY) {
                 continue;
             }
             let k = (r.key.destination, r.key.source.as_ref().map(|s| s.prefix));
@@ -392,6 +431,105 @@ mod tests {
         assert_eq!(best.len(), 1);
         assert_eq!(best[0].seqno, 101);
         assert_eq!(best[0].metric, 200);
+    }
+
+    /// RFC 8966 §3.5.5: metric INFINITY is a retraction, and a
+    /// retraction is always admissible (babeld's `update_feasible`:
+    /// "Retractions are always feasible"). The C ABI surface drives
+    /// this table directly — the router runtime intercepts
+    /// retractions before its cache — so a retraction the feasibility
+    /// distance rejected here would strand the stale route in the
+    /// table forever: no `best_routes` displacement, no expiry
+    /// acceleration, the destination stays advertised.
+    #[test]
+    fn retraction_displaces_even_when_infeasible() {
+        let mut t = BabelRouteTable::new();
+        let r = make_route(100, 192, [1; 8]);
+        let key = r.key.clone();
+        t.insert(r);
+        assert_eq!(t.best_routes().len(), 1);
+
+        // A retraction with a seqno the feasibility distance prices
+        // infeasible (99 < the source's 100) must still take effect.
+        let retraction = make_route(99, u32::from(METRIC_INFINITY), [1; 8]);
+        t.insert(retraction);
+
+        // The entry stays in the table (babeld keeps retracted routes
+        // for its seqno-request bookkeeping) but is not selectable.
+        assert!(t.get(&key).is_some(), "the retracted entry is retained");
+        assert_eq!(t.get(&key).unwrap().metric, u32::from(METRIC_INFINITY));
+        assert!(
+            t.best_routes().is_empty(),
+            "a retracted route is never selected"
+        );
+    }
+
+    /// A retraction keeps the expiry deadline its last finite
+    /// announcement set (babeld refreshes `route->time` only for
+    /// `refmetric < INFINITY`), so the retracted entry leaves the
+    /// table on the old schedule rather than being pinned for a full
+    /// hold interval past the retraction.
+    #[test]
+    fn retraction_keeps_the_last_finite_hold_deadline() {
+        let mut t = BabelRouteTable::new();
+        let r = make_route(100, 192, [1; 8]);
+        let key = r.key.clone();
+        t.insert_timed(r, 300, 1_000);
+
+        // The retraction arrives at t+5 s; the hold deadline stays at
+        // t+30 s (300 cs × 6 = 18 s, below the 30 s floor).
+        t.insert_timed(
+            make_route(100, u32::from(METRIC_INFINITY), [1; 8]),
+            300,
+            6_000,
+        );
+
+        // Before the finite deadline: still held.
+        assert!(t.expire(30_999).is_empty());
+        // Past it: the retracted entry expires like any other.
+        assert_eq!(t.expire(31_001), vec![key.clone()]);
+        assert!(t.get(&key).is_none());
+    }
+
+    /// babeld's `update_route` ignores a retraction for a route it
+    /// never saw. Storing one would strand an entry with no expiry
+    /// deadline (nothing ever inserted a timing record for the key).
+    #[test]
+    fn retraction_of_an_unseen_route_is_ignored() {
+        let mut t = BabelRouteTable::new();
+        t.insert(make_route(100, u32::from(METRIC_INFINITY), [1; 8]));
+        assert!(t.is_empty());
+        assert!(t.best_routes().is_empty());
+    }
+
+    /// A retraction does not move the feasibility distance (babeld's
+    /// `update_source` returns early on an INFINITY metric). The
+    /// source's distance stays at its last finite claim, so a
+    /// same-seqno worse-metric update after the retraction is still
+    /// priced infeasible — and a higher-seqno update still passes.
+    #[test]
+    fn retraction_does_not_move_the_feasibility_distance() {
+        let mut t = BabelRouteTable::new();
+        let r = make_route(100, 192, [1; 8]);
+        let key = r.key.clone();
+        t.insert(r);
+        t.insert(make_route(100, u32::from(METRIC_INFINITY), [1; 8]));
+
+        // Same seqno, worse metric: infeasible against the (100, 192)
+        // distance the retraction must not have overwritten.
+        let worse = make_route(100, 300, [1; 8]);
+        t.insert(worse);
+        assert!(t.get(&key).is_some());
+        assert_eq!(
+            t.get(&key).unwrap().metric,
+            u32::from(METRIC_INFINITY),
+            "the infeasible update did not displace the retracted entry"
+        );
+
+        // A higher seqno passes as before.
+        t.insert(make_route(101, 300, [1; 8]));
+        assert_eq!(t.get(&key).unwrap().seqno, 101);
+        assert_eq!(t.best_routes().len(), 1);
     }
 
     /// RFC 8966 §3.2.5: a route expires when its hold time (6× the
