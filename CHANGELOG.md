@@ -17,7 +17,23 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark, OSPF SPF-run pacing, daemon best-path
 selection knobs, contiguous attribute bag, honest reload receipts, LDP
-collision role guard, off-thread LDP final flush
+collision role guard, off-thread LDP final flush, origination-family
+warnings
+
+### Added — the origination lists warn when their family is carried
+by no session
+
+`networks` and `labeled_networks` originate a route into the family its
+prefix implies — IPv6 prefixes into ipv6-unicast, labelled entries into
+the matching labeled-unicast family — and the family is negotiated per
+session, so a route whose family no `mp_families` surface (router-wide
+or per-peer) lists is originated into the Loc-RIB and never leaves it.
+`finalize` now warns at load time (startup, reload and `config check`)
+when that happens, naming the missing family. IPv4 unicast is exempt
+while `default_ipv4_unicast` holds (the FRR default). A warning, not
+an error: a labelled entry also programs its kernel LSP tail, so a
+deliberately local-only list stays legitimate — the operator just
+learns what its advertisement side will do.
 
 ### Fixed — the LDP accepting side refuses a dial the §2.5.2 role
 decision assigns to this LSR

@@ -512,8 +512,8 @@ warning, not a value.
 | `listen_addr` | string | — | Inbound listener. Repeatable in the DSL and on the CLI; the TOML subset carried one value per file (its one-key schema), so a multi-address table needs the DSL |
 | `local_address` | string | — | next-hop-self source; also the preferred source the kernel mirror stamps on FIB rows (`RTA_PREFSRC`, BIRD `krt_prefsrc`) |
 | `local_address_v6` | string | — | Same for IPv6 rows (see `[kernel]` below) |
-| `networks` | array | — | |
-| `labeled_networks` | array | — | |
+| `networks` | array | — | Each prefix is originated in its own address family; a family no `mp_families` surface (router-wide or per-peer) carries earns a load-time warning — the route cannot be advertised |
+| `labeled_networks` | array | — | RFC 8277 `"prefix label[,label]"`; needs the matching labeled-unicast family in some `mp_families` surface or no session advertises it (warned at load; the kernel LSP tail still installs) |
 | `install_kernel` | bool | false | |
 | `hold_time` | int | 90 | Seconds |
 | `mrai_ms` | int | — | RFC 4271 §9.2.1.1 pacing, milliseconds; unset keeps 30000 eBGP / 5000 iBGP, 0 disables, capped at 600000; a reload applies it in place |

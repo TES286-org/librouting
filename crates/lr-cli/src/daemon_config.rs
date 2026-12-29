@@ -3040,6 +3040,67 @@ impl DaemonConfig {
             parse_labeled_network(entry)
                 .map_err(|msg| format!("labeled_networks: bad entry '{entry}' ({msg})"))?;
         }
+        // The origination families the lists imply must be carried by
+        // some advertisement surface — the router-wide `mp_families`
+        // or a peer's override — or no session can ever take the
+        // route: the family is negotiated per session, and a route
+        // whose family nobody negotiated is originated into the
+        // Loc-RIB and then never leaves it. IPv4 unicast is exempt
+        // while `default_ipv4_unicast` holds (the FRR default). A
+        // warning, not an error: a labelled entry also programs its
+        // kernel LSP tail, so a deliberately local-only list is
+        // legitimate — the operator just gets told what the
+        // advertisement side of the list will do.
+        let mut carried: Vec<&str> = self.mp_families.iter().map(String::as_str).collect();
+        for peer in &self.peers {
+            if let Some(families) = &peer.mp_families {
+                carried.extend(families.iter().map(String::as_str));
+            }
+        }
+        let needs = |name: &str| !carried.contains(&name);
+        let v6_network = self.networks.iter().any(|net| {
+            lr_core::addr::Prefix::from_str(net)
+                .is_ok_and(|p| matches!(p.addr, lr_core::addr::IpAddr::V6(_)))
+        });
+        if v6_network && needs("ipv6-unicast") {
+            self.warnings.push(
+                "networks: a v6 prefix needs the ipv6-unicast family but no mp_families \
+                 surface (router-wide or per-peer) lists it — no session will advertise it"
+                    .into(),
+            );
+        }
+        if !self.default_ipv4_unicast && !self.networks.is_empty() && needs("ipv4-unicast") {
+            self.warnings.push(
+                "networks: a v4 prefix needs the ipv4-unicast family (or default_ipv4_unicast) \
+                 but no mp_families surface (router-wide or per-peer) lists it — no session \
+                 will advertise it"
+                    .into(),
+            );
+        }
+        let v4_labeled = self.labeled_networks.iter().any(|entry| {
+            parse_labeled_network(entry)
+                .is_ok_and(|(p, _)| matches!(p.addr, lr_core::addr::IpAddr::V4(_)))
+        });
+        let v6_labeled = self.labeled_networks.iter().any(|entry| {
+            parse_labeled_network(entry)
+                .is_ok_and(|(p, _)| matches!(p.addr, lr_core::addr::IpAddr::V6(_)))
+        });
+        if v4_labeled && needs("ipv4-labeled-unicast") {
+            self.warnings.push(
+                "labeled_networks: a v4 entry needs the ipv4-labeled-unicast family but no \
+                 mp_families surface (router-wide or per-peer) lists it — no session will \
+                 advertise it (the kernel LSP tail still installs)"
+                    .into(),
+            );
+        }
+        if v6_labeled && needs("ipv6-labeled-unicast") {
+            self.warnings.push(
+                "labeled_networks: a v6 entry needs the ipv6-labeled-unicast family but no \
+                 mp_families surface (router-wide or per-peer) lists it — no session will \
+                 advertise it (the kernel LSP tail still installs)"
+                    .into(),
+            );
+        }
         Ok(())
     }
 
