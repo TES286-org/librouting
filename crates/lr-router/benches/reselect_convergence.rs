@@ -151,5 +151,49 @@ fn bench_converge_aggregate(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_converge_plain, bench_converge_aggregate);
+fn bench_reannounce_plain(c: &mut Criterion) {
+    let mut group = c.benchmark_group("reselect_reannounce_plain");
+    group.sample_size(10);
+    for &n in CONVERGE_SCALES.iter() {
+        let stream = advertisement_stream(n);
+        // Validate once per scale: the re-announcement pass re-enters
+        // every prefix's decision process and lands exactly the table
+        // the first pass built — a broken unchanged-path gate (a
+        // spurious replacement per re-arrival) fails the bench
+        // instead of measuring garbage.
+        let (mut a, a_session, _b, _b_session) = established_pair();
+        a.feed_input(a_session, &stream).unwrap();
+        assert_eq!(a.rib_len(), n as usize);
+        a.feed_input(a_session, &stream).unwrap();
+        assert_eq!(a.rib_len(), n as usize, "the re-pass changes nothing");
+        group.throughput(Throughput::Elements(n as u64));
+        group.bench_with_input(
+            BenchmarkId::from_parameter(format!("{n}_prefixes")),
+            &stream,
+            |b, stream| {
+                b.iter_with_setup(
+                    || {
+                        // The steady state the pass runs against: the
+                        // full table already installed.
+                        let (mut a, a_session, _b, _b_session) = established_pair();
+                        a.feed_input(a_session, stream).unwrap();
+                        (a, a_session)
+                    },
+                    |(mut a, a_session)| {
+                        a.feed_input(a_session, stream).unwrap();
+                        black_box(a.rib_len());
+                    },
+                );
+            },
+        );
+    }
+    group.finish();
+}
+
+criterion_group!(
+    benches,
+    bench_converge_plain,
+    bench_converge_aggregate,
+    bench_reannounce_plain
+);
 criterion_main!(benches);

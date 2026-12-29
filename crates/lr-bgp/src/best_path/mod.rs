@@ -461,24 +461,43 @@ impl BestPath {
         Some(out)
     }
 
+    /// The lowest health tier present in `routes` (L0 when empty —
+    /// the tier restriction is a no-op then). Routes without a tier
+    /// attribute are treated as L0.
+    fn min_health_tier(routes: &[Route]) -> u8 {
+        routes
+            .iter()
+            .map(|r| read::peer_health_tier(&r.attributes).unwrap_or(0))
+            .min()
+            .unwrap_or(0)
+    }
+
     /// Pre-best-path candidate tiering. Restrict the
     /// candidate set to the highest non-empty health tier (lowest
     /// `LrPeerHealthTier` value present). Fall back to **all**
     /// candidates if every path is degraded. Routes without a tier
     /// attribute are treated as L0.
     pub fn tiered_candidates(routes: &[Route]) -> Vec<&Route> {
-        let min_tier = routes
-            .iter()
-            .map(|r| read::peer_health_tier(&r.attributes).unwrap_or(0))
-            .min()
-            .unwrap_or(0);
-        if min_tier == 0 {
+        if Self::min_health_tier(routes) == 0 {
             routes
                 .iter()
                 .filter(|r| read::peer_health_tier(&r.attributes).unwrap_or(0) == 0)
                 .collect()
         } else {
             routes.iter().collect()
+        }
+    }
+
+    /// [`Self::tiered_candidates`](Self::tiered_candidates) for an
+    /// owned candidate set, in place: the routes above the lowest
+    /// non-empty health tier leave the `Vec` itself instead of a
+    /// borrowed view being handed back. A caller that ranks the
+    /// survivors next and installs them after (the decision process
+    /// reselects every prefix this way) then moves the set forward
+    /// without cloning the survivors out of it.
+    pub fn tiered_retain(routes: &mut Vec<Route>) {
+        if Self::min_health_tier(routes) == 0 {
+            routes.retain(|r| read::peer_health_tier(&r.attributes).unwrap_or(0) == 0);
         }
     }
 
@@ -2145,6 +2164,29 @@ mod tests {
         let ranked = BestPath::rank_tiered(&routes, &cfg);
         assert_eq!(ranked.len(), 1);
         assert_eq!(ranked[0].origin.peer, 1);
+    }
+
+    /// `tiered_retain` answers exactly the set `tiered_candidates`
+    /// does — the in-place and borrowed forms of one restriction.
+    #[test]
+    fn tiered_retain_matches_tiered_candidates() {
+        let routes = vec![
+            route_with_tier(None, 1),
+            route_with_tier(Some(1), 2),
+            route_with_tier(Some(2), 3),
+        ];
+        let borrowed = BestPath::tiered_candidates(&routes);
+        let mut owned = routes.clone();
+        BestPath::tiered_retain(&mut owned);
+        assert_eq!(owned.len(), borrowed.len());
+        assert_eq!(
+            owned.iter().map(|r| r.origin.peer).collect::<Vec<_>>(),
+            borrowed.iter().map(|r| r.origin.peer).collect::<Vec<_>>()
+        );
+        // The all-degraded fallback keeps every candidate.
+        let mut all_degraded = vec![route_with_tier(Some(2), 1), route_with_tier(Some(3), 2)];
+        BestPath::tiered_retain(&mut all_degraded);
+        assert_eq!(all_degraded.len(), 2, "all candidates kept in the fallback");
     }
 
     #[test]

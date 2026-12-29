@@ -1240,72 +1240,56 @@ fn decode_timer(id: TimerId) -> (u64, u8) {
 /// the state machine's current view, so a route imported while the
 /// peer was at L0 is correctly deprefed when the peer later escalates
 /// (no re-stamp of Adj-RIB-In needed).
-fn dynamic_tier_candidates<'a>(
-    candidates: &'a [Route],
-    lookup: &dyn PeerHealthLookup,
-) -> Vec<&'a Route> {
-    // Compute the current tier for each candidate. A candidate whose
-    // peer the table has no state for reads as L0 (not degraded).
+/// Restrict the owned candidate set in place to the lowest non-empty
+/// health tier — the in-place form the reselect ranking works on, so
+/// the surviving candidates move into the ranking (and from there
+/// into the Loc-RIB) without being cloned out of a borrowed view. A
+/// candidate whose peer the table has no state for reads as L0 (not
+/// degraded); when every candidate is degraded (min tier > L0), the
+/// whole set is kept — the issue #99 fallback.
+fn dynamic_tier_retain(candidates: &mut Vec<Route>, lookup: &dyn PeerHealthLookup) {
+    // Compute the current tier for each candidate once; the retained
+    // prefix then compacts against the precomputed tiers.
     let tiers: Vec<u8> = candidates
         .iter()
         .map(|r| lookup.tier(r.origin.peer, r.key.family))
         .collect();
     let min_tier = tiers.iter().copied().min().unwrap_or(0);
-
-    // Restrict to the lowest non-empty tier. If the lowest tier is L0,
-    // keep only L0 candidates (deprefed peers are excluded). If every
-    // candidate is degraded (min > L0), keep all (the fallback).
     if min_tier == 0 {
-        candidates
-            .iter()
-            .zip(tiers.iter())
-            .filter(|(_, &t)| t == 0)
-            .map(|(r, _)| r)
-            .collect()
-    } else {
-        candidates.iter().collect()
+        let mut i = 0;
+        candidates.retain(|_| {
+            let keep = tiers[i] == 0;
+            i += 1;
+            keep
+        });
     }
 }
 
-/// Collect the ranked references into owned routes, truncated to
-/// `max_paths`, excluding stale paths from the ECMP / add-path set
-/// (issue #99 §Recovery: "Stale paths are excluded from ECMP until
-/// re-admitted").
+/// Cap the ranked set at `max_paths`, excluding stale paths from the
+/// ECMP / add-path tail (issue #99 §Recovery: "Stale paths are
+/// excluded from ECMP until re-admitted") — in place, so the ranked
+/// set the decision process built is the set the Loc-RIB receives.
 ///
 /// The best path (index 0) is always kept — even if it is stale — so
 /// the prefix stays reachable in the all-degraded fallback. When no
 /// lookup is supplied (`lookup` is `None`), stale filtering is skipped
 /// (the stamp-based path has stale state on the route attribute, not
 /// in the table).
-fn collect_ranked_with_stale_filter(
-    ranked: Vec<&Route>,
+fn retain_ranked_with_stale_filter(
+    ranked: &mut Vec<Route>,
     max_paths: usize,
     lookup: Option<&std::sync::Arc<dyn PeerHealthLookup>>,
-) -> Vec<Route> {
+) {
     let max_paths = max_paths.max(1);
-    let mut out: Vec<Route> = Vec::with_capacity(ranked.len().min(max_paths));
-    for (i, r) in ranked.iter().enumerate() {
-        if i == 0 {
-            // The best path is always installed.
-            out.push((*r).clone());
-            if out.len() >= max_paths {
-                break;
-            }
-            continue;
-        }
-        // Skip stale paths in the add-path tail.
-        let stale = lookup
-            .map(|l| l.is_stale(r.origin.peer, r.key.family, &r.key.prefix))
-            .unwrap_or(false);
-        if stale {
-            continue;
-        }
-        out.push((*r).clone());
-        if out.len() >= max_paths {
-            break;
-        }
+    if let Some(l) = lookup {
+        let mut index = 0;
+        ranked.retain(|r| {
+            let keep = index == 0 || !l.is_stale(r.origin.peer, r.key.family, &r.key.prefix);
+            index += 1;
+            keep
+        });
     }
-    out
+    ranked.truncate(max_paths);
 }
 
 impl DefaultRouter {
@@ -4059,7 +4043,7 @@ impl DefaultRouter {
         // (the copy's proto-2 origin still wins the local-route
         // step against peer paths; a static or connected route still
         // wins on admin distance).
-        let candidates: Vec<Route> = self
+        let mut candidates: Vec<Route> = self
             .adj_rib_in
             .iter_key(key)
             .cloned()
@@ -4095,18 +4079,27 @@ impl DefaultRouter {
             // carry the private tier attribute (back-compat for
             // embedders that stamp without wiring the lookup), else
             // every candidate ranks.
-            let restricted: Vec<&Route> = if let Some(lookup) = &self.peer_health {
-                dynamic_tier_candidates(&candidates, lookup.as_ref())
+            //
+            // Every step below works on the owned candidate set in
+            // place — the tier restriction retains, the ranking
+            // shuffles, the stale filter retains again — so the
+            // ranked set the Loc-RIB receives is the candidate set
+            // the collection step already paid for. The previous
+            // shape ranked a `Vec<&Route>` borrowed from the
+            // candidates and then cloned each surviving path out of
+            // it; a full-table convergence reselects once per
+            // imported route, so that clone sat on the hottest path
+            // in the router.
+            if let Some(lookup) = &self.peer_health {
+                dynamic_tier_retain(&mut candidates, lookup.as_ref());
             } else {
                 let has_tier = candidates
                     .iter()
                     .any(|r| r.attributes.get(lr_core::attr::AttrTag(244)).is_some());
                 if has_tier {
-                    BestPath::tiered_candidates(&candidates)
-                } else {
-                    candidates.iter().collect()
+                    BestPath::tiered_retain(&mut candidates);
                 }
-            };
+            }
             // §Hooks 4: selection hooks run inside the comparator —
             // the first hook that returns Some(Ordering) decides the
             // pair, the standard comparator orders the rest. This is
@@ -4121,13 +4114,12 @@ impl DefaultRouter {
             // §9.1.2.2 (c)) makes the comparator non-total across
             // candidates, and `sort_by` aborts on inconsistent
             // comparators.
-            let mut ranked_refs = restricted;
             if self.hooks.selection.is_empty() {
-                BestPath::stable_rank(&mut ranked_refs, |a, b| {
+                BestPath::stable_rank(&mut candidates, |a, b| {
                     BestPath::compare(a, b, &self.best_path_cfg)
                 });
             } else {
-                BestPath::stable_rank(&mut ranked_refs, |a, b| {
+                BestPath::stable_rank(&mut candidates, |a, b| {
                     self.hooks
                         .run_selection(a, b)
                         .unwrap_or_else(|| BestPath::compare(a, b, &self.best_path_cfg))
@@ -4137,11 +4129,12 @@ impl DefaultRouter {
             // keeping the best even if stale. Only meaningful when
             // the lookup is installed (stale state lives in the
             // table, not on the route).
-            collect_ranked_with_stale_filter(
-                ranked_refs,
+            retain_ranked_with_stale_filter(
+                &mut candidates,
                 self.add_path_max_paths,
                 self.peer_health.as_ref(),
-            )
+            );
+            candidates
         } else {
             RouteSelector::select(&candidates)
                 .cloned()
@@ -4164,7 +4157,15 @@ impl DefaultRouter {
             return;
         }
         let new_best = ranked[0].clone();
-        self.loc_rib.install_set(key, ranked.clone());
+        // Export first, install last: the egress enumeration only
+        // reads the ranking, while `install_set` takes the ranked set
+        // by value (its frozen contract), so handing the set over
+        // after the export consumes the very `Vec` the ranking built
+        // instead of cloning it — the clone was one whole-set copy per
+        // re-selected prefix, which a full-table convergence pays once
+        // per imported route.
+        self.export_selection(key, &ranked);
+        self.loc_rib.install_set(key, ranked);
         // The best-path change detector is `Route::same_path`, not
         // `==`: every re-import refreshes `age_ms` (a soft
         // reconfiguration, a live re-announcement), and an unchanged
@@ -4180,7 +4181,6 @@ impl DefaultRouter {
             self.redistribute_route(&new_best);
             self.bmp_route_monitor(&new_best);
         }
-        self.export_selection(key, &ranked);
         // Recompute the aggregates this key can affect after the
         // Loc-RIB change — a new specific may trigger an aggregate,
         // or a withdrawn specific may remove the last covering route.
