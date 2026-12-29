@@ -10703,6 +10703,71 @@ fn export_policy_med_replaces_the_stripped_inherited_med() {
     );
 }
 
+/// The egress strip rewrites the bag in place; without re-interning,
+/// every (session, prefix) entry the Adj-RIB-Out stores holds a
+/// private copy of the stripped form — one bag per export session per
+/// prefix, exactly the per-route private bags the import-side intern
+/// table exists to avoid. The egress candidates merge onto their
+/// interned instance, so two export sessions' stored copies of the
+/// same stripped route share one bag.
+#[test]
+fn egress_stripped_bags_share_the_interned_instance() {
+    let (mut a, a_b, a_c, mut b, b_a, mut c, c_a) = ebgp_chain();
+    // A second eBGP export session, so two Adj-RIB-Out entries hold
+    // copies of the same stripped route.
+    let mut d = DefaultRouter::new();
+    let a_d = a
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64515), RouterId::from_v4([10, 0, 0, 1]))
+                .with_mrai_ms(0)
+                .with_graceful_restart(0),
+        )
+        .unwrap();
+    let d_a = d
+        .add_session(
+            SessionConfig::bgp(Asn(64515), Asn(64512), RouterId::from_v4([10, 0, 0, 4]))
+                .with_mrai_ms(0)
+                .with_graceful_restart(0),
+        )
+        .unwrap();
+    establish(&mut a, a_d, &mut d, d_a);
+    let _ = a.drain_output(a_c);
+    let _ = a.drain_output(a_d);
+
+    med_chain_advertise(&mut b, b_a, &mut a, a_b, a_c, &mut c, c_a);
+    let relayed_d = a.drain_output(a_d);
+    assert!(!relayed_d.is_empty(), "the route reached D too");
+    d.feed_input(d_a, &relayed_d).unwrap();
+
+    let key = RouteKey::new(
+        Prefix::new_v4([198, 51, 100, 0], 24),
+        NlriFamily::IPV4_UNICAST,
+    );
+    let c_entry = a.adj_rib_out.paths_for(
+        RouteOrigin {
+            proto: 0,
+            peer: a_c.0,
+        },
+        &key,
+    );
+    let d_entry = a.adj_rib_out.paths_for(
+        RouteOrigin {
+            proto: 0,
+            peer: a_d.0,
+        },
+        &key,
+    );
+    assert_eq!(c_entry.len(), 1, "C's Adj-RIB-Out holds the route");
+    assert_eq!(d_entry.len(), 1, "D's Adj-RIB-Out holds the route");
+    assert!(
+        c_entry[0]
+            .1
+            .attributes
+            .shares_storage_with(&d_entry[0].1.attributes),
+        "the two export sessions' stored copies share the interned stripped bag"
+    );
+}
+
 /// An unchanged re-arrival must not re-enter the export walk: the
 /// Adj-RIB-Out diff discarded the wire result anyway, but the walk
 /// cloned and stripped every candidate per session first —

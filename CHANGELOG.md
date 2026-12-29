@@ -23,7 +23,8 @@ reselect ranking, inline Loc-RIB path sets, standalone daemon reload
 receipts, Babel retraction semantics for the route table, UPDATE Bad
 Message Length, hold-time-0 KEEPALIVE guard, MRAI anchor sweep,
 constant-time exchange-plane hop digest, OSPFv3 summary LS-ID slot
-validation, BMP collector MP-BGP and disconnect cleanup
+validation, BMP collector MP-BGP and disconnect cleanup, export-walk
+skip for unchanged re-arrivals, egress attribute bag re-interning
 
 ### Fixed — a Babel retraction always displaces the selected route
 
@@ -129,6 +130,37 @@ originated — previously the `installed` table was dropped with the
 connection and the prefixes stayed in the Loc-RIB as phantoms no
 reconnect could retract, because the fresh table knew none of the
 stranded keys.
+### Changed — an unchanged re-arrival skips the export walk
+
+A re-announcement whose ranked set is elementwise `same_path` to the
+stored Loc-RIB set re-entered the export pipeline anyway: the egress
+walk cloned and stripped every candidate per session, ran the export
+hooks, and rebuilt the Adj-RIB-Out diff — which then discarded the
+result. A soft reconfiguration or a refresh storm paid O(table ×
+sessions) of pure churn, where FRR's `bgp_update` walk re-enters
+nothing for an unchanged route. The reselect now checks the ranked
+set against the stored one first (`LocRib::set_unchanged`, the same
+predicate `install_set` applies) and skips the walk when nothing
+moved. Every path that changes the Adj-RIB-Out without a ranked-set
+change — session up, policy reload, ORF, aggregate registration,
+redistribution — re-runs its own export, so an identical set has
+nothing new to export.
+
+### Changed — the egress attribute bags re-enter the intern table
+
+The import side interned every attribute bag onto one shared instance
+per distinct set; the egress strip undid that.
+`strip_non_transitive_egress` rewrites the bag in place (the
+RFC 4271 §5 MED / ORIGINATOR_ID / CLUSTER_LIST removals), and the
+Adj-RIB-Out stored the private rewritten copy — one bag per (session,
+prefix) on every full-table export session, the very per-route
+private bags the intern table exists to avoid. Every egress candidate
+now merges onto its interned instance after the strip and the export
+hooks — the steady-state export, the route-refresh re-announcement
+and the initial dump alike — so N export sessions share one bag per
+distinct stripped form, and `Attributes::eq`'s pointer fast path
+turns the Adj-RIB-Out diff's `same_path` into a pointer check for
+the shared ones.
 
 ### Changed — the decision process installs the ranked set it already
 built
@@ -1240,7 +1272,6 @@ settled at 466 MB. On the full dual-stack table (1,380,163 prefixes,
 1.69 GB, where the pre-interning build was killed by the OOM killer
 in the same 4 GB sandbox. The `bench replay` report names the
 distinct-set count as `interned_attr_sets`.
-
 
 ### Changed — single-prefix route queries seek the prefix instead of
 scanning the table
@@ -3638,7 +3669,6 @@ demotion with the fresh re-negotiation, the daemon down-edge and the
 source gate all have tests, and the BIRD and FRR OSPF labs pass
 end-to-end — the BIRD lab topology is exactly the multi-prefix shape
 that exposed the missing gate.
-
 
 ### Fixed — the Go and Python generated layers free what they should,
 and only that (issue #101)
@@ -6543,7 +6573,6 @@ bind and the single-address fallbacks all keep their contracts: the
 gate reads the live registry per connection (unchanged), one auth
 derivation arms every socket (the same shared-key-set rule), and
 `listen_addr` as a single value still binds exactly one listener.
-
 
 ### Fixed — the listener's armed identity is one unit across a reload:
 GTSM re-arms, a failed replacement restores what served, heterogeneous
@@ -17383,7 +17412,6 @@ carry the per-feature detail.
   corpus-driven regression test
   (`crates/lr-policy/tests/filter_corpus.rs`) runs the whole committed
   seed corpus through `filter::compile`.
-
 
 - BIRD 2 filter translation into the lr filter DSL (ROADMAP-v3 D14.1):
   `filter`/`function`/`define`/`roa table` blocks become `[[filter]]`

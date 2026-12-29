@@ -4400,6 +4400,19 @@ impl DefaultRouter {
             && a.tag == b.tag
     }
 
+    /// Merge one egress candidate's attribute bag onto its interned
+    /// instance. The RFC 4271 §5 strip and an export hook rewrote the
+    /// bag in place; without re-interning, every (session, prefix)
+    /// entry the Adj-RIB-Out stores carries a private copy of the
+    /// stripped form. The intern table — the same one the import side
+    /// feeds — holds one bag per distinct form instead, and
+    /// `Attributes::eq`'s pointer fast path turns the Adj-RIB-Out
+    /// diff's `same_path` and `stable_path_ids`' identity match into a
+    /// pointer check for the shared ones.
+    fn intern_egress_bag(&self, route: &mut Route) {
+        route.attributes = self.loc_rib.intern_attributes(&mut route.attributes);
+    }
+
     /// Assign the RFC 7911 transmit path identifiers for one prefix
     /// toward one session: a path that is already advertised under an
     /// identifier keeps it, a departing path's identifier is recycled
@@ -4567,6 +4580,7 @@ impl DefaultRouter {
                 ) {
                     continue;
                 }
+                self.intern_egress_bag(&mut candidate);
                 desired.push(candidate);
             }
             if let Some(copy) = redistributed {
@@ -4578,6 +4592,7 @@ impl DefaultRouter {
                         hooks.run_export_to(&mut candidate, session),
                         HookVerdict::Drop
                     ) {
+                        self.intern_egress_bag(&mut candidate);
                         desired.push(candidate);
                     }
                 }
@@ -4597,6 +4612,7 @@ impl DefaultRouter {
                         hooks.run_export_to(&mut candidate, session),
                         HookVerdict::Drop
                     ) {
+                        self.intern_egress_bag(&mut candidate);
                         desired.push(candidate);
                     }
                 }
@@ -4614,6 +4630,7 @@ impl DefaultRouter {
                             hooks.run_export_to(&mut candidate, session),
                             HookVerdict::Drop
                         ) {
+                            self.intern_egress_bag(&mut candidate);
                             desired.push(candidate);
                         }
                     }
@@ -4989,6 +5006,7 @@ impl DefaultRouter {
                         if matches!(hooks.run_export_to(route, session), HookVerdict::Drop) {
                             false
                         } else {
+                            self.intern_egress_bag(route);
                             true
                         }
                     }
@@ -5400,11 +5418,12 @@ impl DefaultRouter {
             }
         }
         let hooks = std::mem::take(&mut self.hooks);
-        let mut advertised: Vec<&Route> = Vec::new();
         // The gate-surviving, hook-adjusted routes the batch packer
-        // receives: RFC 4271 §4.3 packs these into shared UPDATEs.
-        // Lives outside the session borrow because `advertised` holds
-        // references into it past the borrow's end.
+        // receives, as indices into `candidates`: RFC 4271 §4.3 packs
+        // these into shared UPDATEs. Indices (not references) so the
+        // egress bags can be merged onto their interned instances
+        // after the session borrow ends, before the Adj-RIB-Out store.
+        let mut advertised: Vec<usize> = Vec::new();
         let mut candidates: Vec<Route> = Vec::new();
         // Read after the route loop: the first nonzero value turns into
         // the once-per-session RFC 9234 §5 notice.
@@ -5493,7 +5512,7 @@ impl DefaultRouter {
                     .copied()
                     .unwrap_or((None, false))
             });
-            advertised.extend(announced.into_iter().map(|i| &candidates[i]));
+            advertised.extend(announced);
             otc_withheld = peer.otc_withheld();
             // RFC 4724 §4: signal convergence for every completed dump.
             // RFC 5291 §6: a deferred family gets its marker when ORF
@@ -5511,7 +5530,16 @@ impl DefaultRouter {
         }
         self.note_otc_egress_withhold(h, otc_withheld);
         self.hooks = hooks;
-        for r in advertised {
+        // Merge each advertised egress bag onto its interned instance
+        // before the store: the dump stripped every route in place, so
+        // without this each (session, prefix) entry would hold a
+        // private copy of the stripped form the whole table just
+        // produced a shared instance of.
+        for i in &advertised {
+            self.intern_egress_bag(&mut candidates[*i]);
+        }
+        for i in advertised {
+            let r = &candidates[i];
             self.adj_rib_out
                 .advertise(RouteOrigin { proto: 0, peer: h }, r, r.path_id);
         }
