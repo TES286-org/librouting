@@ -767,7 +767,16 @@ type Ospf3IdentitySnapshot = (
     (bool, u32),
     bool,
     Option<String>,
+    Srv6OriginationKnobs,
 );
+
+/// The RFC 9513 origination knobs outside the locator table: the
+/// §2 SRv6 Capabilities O-flag and the four Node MSD TLV values
+/// (RFC 8476 §2, 8-bit each) the Router-LSA advertises.
+/// `Srv6Origination` folds them once at startup, so a reload that
+/// edits them cannot apply in place — the receipt below says so
+/// instead of a silent no-op.
+type Srv6OriginationKnobs = (bool, Option<u8>, Option<u8>, Option<u8>, Option<u8>);
 
 impl Ospf3ReloadCoord {
     fn new(
@@ -798,6 +807,13 @@ impl Ospf3ReloadCoord {
                 (cfg.ospf_graceful_restart, cfg.ospf_grace_period),
                 cfg.ospf_srv6_receive,
                 cfg.ospf_gr_state_file.clone(),
+                (
+                    cfg.ospf_srv6_o_flag,
+                    cfg.ospf_srv6_max_sl,
+                    cfg.ospf_srv6_max_end_pop,
+                    cfg.ospf_srv6_max_h_encaps,
+                    cfg.ospf_srv6_max_end_d,
+                ),
             ),
             queue: Mutex::new(Vec::new()),
         }
@@ -958,13 +974,34 @@ fn plan_ospf3_reload(
         }
     }
 
-    let (rid, locators, extended, areas, gr_role, srv6_receive, gr_state_file) = &coord.identity;
+    let (rid, locators, extended, areas, gr_role, srv6_receive, gr_state_file, srv6_knobs) =
+        &coord.identity;
     if *rid != fresh.router_id {
         lines.push("ospf: router-id change requires a restart (the OSPF speaker identity)".into());
     }
     if *locators != fresh.ospf_srv6_locators {
         lines.push(
             "ospf: SRv6 locator changes require a restart (the RFC 9513 origination set)".into(),
+        );
+    }
+    // The origination knobs beside the locator table: the O-flag and
+    // the four Node MSD values are folded into `Srv6Origination` once
+    // at startup, so a SIGHUP that flips the O-flag or re-tunes an
+    // MSD cannot re-originate the Router-LSA in place — the receipt
+    // the reload contract owes every startup-only key.
+    if *srv6_knobs
+        != (
+            fresh.ospf_srv6_o_flag,
+            fresh.ospf_srv6_max_sl,
+            fresh.ospf_srv6_max_end_pop,
+            fresh.ospf_srv6_max_h_encaps,
+            fresh.ospf_srv6_max_end_d,
+        )
+    {
+        lines.push(
+            "ospf: SRv6 origination knob changes require a restart \
+             (the O-flag and the Node MSD TLVs, RFC 9513 §2 / RFC 8476 §2)"
+                .into(),
         );
     }
     if *extended != fresh.ospf_extended_lsas {
@@ -1641,6 +1678,12 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
                         crate::daemon_static_surface::SurfaceEngines::from_protocols(
                             &cfg.protocol_set(),
                         );
+                    let reload_router = Arc::clone(&daemon.router);
+                    // The `[shutdown]` block the daemon booted with —
+                    // the drain controller the standalone path builds
+                    // is a startup-only install, and the receipt the
+                    // reload contract owes the block.
+                    let shutdown_surface = crate::daemon_static_surface::ShutdownSurface::of(cfg);
                     // The daemon-owned surfaces no reload re-applies
                     // (the API socket, the metrics endpoint, the
                     // kernel mirror, the privilege drop, startup-only
@@ -1719,6 +1762,17 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
                             }
                             Err(e) => lines.push(format!("ospf3: {e} (keeping current config)")),
                         }
+                        // The `[[static.route]]` tables the standalone
+                        // daemon applied at startup re-apply on reload
+                        // — the same diff the shared reload path runs
+                        // for the BGP and Babel daemons and the
+                        // supervisor, so a `--protocol ospf` (v3)
+                        // daemon's static table is not a startup-only
+                        // install the reload silently ignores.
+                        lines.extend(crate::apply_static_routes_reload(&reload_router, &fresh));
+                        lines.extend(shutdown_surface.moved_lines(
+                            &crate::daemon_static_surface::ShutdownSurface::of(&fresh),
+                        ));
                         lines.extend(crate::replay_logging("ospf3", &fresh));
                         // The daemon-owned surfaces the reload does not
                         // re-apply (the API socket, the metrics

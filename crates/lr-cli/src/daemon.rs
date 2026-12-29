@@ -2105,33 +2105,16 @@ fn reload_config(
     // imports while a new controller accepted `shutdown drain`
     // commands. The receipt the reload contract owes every
     // startup-only key lands here; an unchanged block stays silent.
-    if fresh.shutdown_mode != identity.shutdown_mode
-        || fresh.shutdown_drain_rate_per_sec != identity.shutdown_drain_rate_per_sec
-        || fresh.shutdown_drain_max_wait_secs != identity.shutdown_drain_max_wait_secs
+    // The standalone daemons without this shared path (OSPF, OSPFv3,
+    // LDP) run the same comparison through
+    // [`daemon_static_surface::ShutdownSurface`].
     {
-        let mut moved = Vec::new();
-        if fresh.shutdown_mode != identity.shutdown_mode {
-            moved.push(format!(
-                "mode {} -> {}",
-                identity.shutdown_mode, fresh.shutdown_mode
-            ));
-        }
-        if fresh.shutdown_drain_rate_per_sec != identity.shutdown_drain_rate_per_sec {
-            moved.push(format!(
-                "drain-rate {}/s -> {}/s",
-                identity.shutdown_drain_rate_per_sec, fresh.shutdown_drain_rate_per_sec
-            ));
-        }
-        if fresh.shutdown_drain_max_wait_secs != identity.shutdown_drain_max_wait_secs {
-            moved.push(format!(
-                "max-wait {}s -> {}s",
-                identity.shutdown_drain_max_wait_secs, fresh.shutdown_drain_max_wait_secs
-            ));
-        }
-        lines.push(format!(
-            "reload: shutdown {} is a startup-only install; restart required to apply",
-            moved.join(", ")
-        ));
+        let base = daemon_static_surface::ShutdownSurface {
+            mode: identity.shutdown_mode.clone(),
+            drain_rate: identity.shutdown_drain_rate_per_sec,
+            max_wait: identity.shutdown_drain_max_wait_secs,
+        };
+        lines.extend(base.moved_lines(&daemon_static_surface::ShutdownSurface::of(&fresh)));
     }
     // SIGHUP-driven log rotation and `[logging]` replay: the shared
     // helper re-finalises the fresh block, re-opens a named file (or
@@ -2293,66 +2276,7 @@ fn reload_config(
             rpki,
         ));
     }
-    // Static routes re-application (BIRD `protocol static` reload, FRR
-    // `ip route` re-application). The fresh config's `[[static.route]]`
-    // tables are diffed against the router's currently-installed static
-    // routes: added routes are installed, removed routes are withdrawn,
-    // identical routes are left alone. Per-route identity is the
-    // (prefix, family) key — a next-hop or metric change replaces the
-    // entry wholesale.
-    {
-        let mut r = router.write().unwrap();
-        let mut installed: Vec<lr_core::rib::RouteKey> =
-            r.static_routes().keys().cloned().collect();
-        // Diff: build the fresh set, drop entries no longer present,
-        // install entries that are new or changed.
-        let mut fresh_keys: std::collections::BTreeSet<lr_core::rib::RouteKey> =
-            std::collections::BTreeSet::new();
-        for spec in &fresh.static_routes {
-            let Some(text) = spec.prefix.as_deref() else {
-                continue;
-            };
-            let Ok(prefix) = text.parse::<Prefix>() else {
-                continue;
-            };
-            let family = match prefix.addr {
-                IpAddr::V4(_) => NlriFamily::IPV4_UNICAST,
-                IpAddr::V6(_) => NlriFamily::IPV6_UNICAST,
-            };
-            let key = lr_core::rib::RouteKey::new(prefix, family);
-            let next_hop = spec
-                .next_hop
-                .as_deref()
-                .and_then(|s| s.parse::<lr_core::addr::IpAddr>().ok());
-            let metric = spec.metric.unwrap_or(0);
-            // Compare against the currently-installed route: if the
-            // next_hop, metric or tag changed, withdraw the old one
-            // first so `install_static` replaces it cleanly.
-            let needs_reinstall = match r.static_routes().get(&key) {
-                None => true,
-                Some(existing) => {
-                    existing.next_hop != next_hop
-                        || existing.preference.metric != metric
-                        || existing.tag != spec.tag
-                }
-            };
-            if needs_reinstall {
-                if r.static_routes().contains_key(&key) {
-                    r.uninstall_static(&key);
-                    lines.push(format!("reload: static {} withdrawn (replaced)", prefix));
-                }
-                r.install_static(prefix, family, next_hop, metric, spec.tag);
-                lines.push(format!("reload: static {} installed", prefix));
-            }
-            fresh_keys.insert(key);
-        }
-        for key in installed.drain(..) {
-            if !fresh_keys.contains(&key) {
-                r.uninstall_static(&key);
-                lines.push(format!("reload: static {} withdrawn", key.prefix));
-            }
-        }
-    }
+    lines.extend(apply_static_routes_reload(router, &fresh));
     if let Some(state) = damping_state {
         lines.extend(resync_damping_reload(state, &fresh, router));
     }
@@ -2375,6 +2299,78 @@ fn reload_config(
     // supervisor, and their reload surfaces differ). The daemon-level
     // sections above report their own diffs; what the caller adds is
     // the engine-level posture.
+    lines
+}
+
+/// Re-apply the `[[static.route]]` tables to the shared router (BIRD
+/// `protocol static` reload, FRR `ip route` re-application): the
+/// fresh config's tables are diffed against the router's
+/// currently-installed static routes — added routes are installed,
+/// removed routes are withdrawn, identical routes are left alone.
+/// Per-route identity is the (prefix, family) key — a next-hop or
+/// metric change replaces the entry wholesale.
+///
+/// One function serves every reload path that owns a router with a
+/// static table: the shared [`reload_config`] (the BGP and Babel
+/// daemons, the multi-protocol supervisor) and the standalone OSPF,
+/// OSPFv3 and LDP daemons, whose own reload closures apply the same
+/// diff so a `--protocol ospf` daemon's `[[static]]` table is not a
+/// startup-only install the reload silently ignores.
+pub(crate) fn apply_static_routes_reload(
+    router: &Arc<RwLock<DefaultRouter>>,
+    fresh: &daemon_config::DaemonConfig,
+) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut r = router.write().unwrap();
+    let mut installed: Vec<lr_core::rib::RouteKey> = r.static_routes().keys().cloned().collect();
+    // Diff: build the fresh set, drop entries no longer present,
+    // install entries that are new or changed.
+    let mut fresh_keys: std::collections::BTreeSet<lr_core::rib::RouteKey> =
+        std::collections::BTreeSet::new();
+    for spec in &fresh.static_routes {
+        let Some(text) = spec.prefix.as_deref() else {
+            continue;
+        };
+        let Ok(prefix) = text.parse::<Prefix>() else {
+            continue;
+        };
+        let family = match prefix.addr {
+            IpAddr::V4(_) => NlriFamily::IPV4_UNICAST,
+            IpAddr::V6(_) => NlriFamily::IPV6_UNICAST,
+        };
+        let key = lr_core::rib::RouteKey::new(prefix, family);
+        let next_hop = spec
+            .next_hop
+            .as_deref()
+            .and_then(|s| s.parse::<lr_core::addr::IpAddr>().ok());
+        let metric = spec.metric.unwrap_or(0);
+        // Compare against the currently-installed route: if the
+        // next_hop, metric or tag changed, withdraw the old one
+        // first so `install_static` replaces it cleanly.
+        let needs_reinstall = match r.static_routes().get(&key) {
+            None => true,
+            Some(existing) => {
+                existing.next_hop != next_hop
+                    || existing.preference.metric != metric
+                    || existing.tag != spec.tag
+            }
+        };
+        if needs_reinstall {
+            if r.static_routes().contains_key(&key) {
+                r.uninstall_static(&key);
+                lines.push(format!("reload: static {} withdrawn (replaced)", prefix));
+            }
+            r.install_static(prefix, family, next_hop, metric, spec.tag);
+            lines.push(format!("reload: static {} installed", prefix));
+        }
+        fresh_keys.insert(key);
+    }
+    for key in installed.drain(..) {
+        if !fresh_keys.contains(&key) {
+            r.uninstall_static(&key);
+            lines.push(format!("reload: static {} withdrawn", key.prefix));
+        }
+    }
     lines
 }
 

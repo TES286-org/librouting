@@ -470,6 +470,11 @@ fn ldp_static_surface_lines(fresh: &LdpStaticSurface, base: &LdpStaticSurface) -
     out
 }
 
+// Eight positional parameters (the same allowance `daemon.rs`'s
+// `reload_config` carries): each names one capture the unit tests
+// want to stub independently — the bind queue's pair and the
+// daemon-level re-apply targets arrive as `None`s there.
+#[allow(clippy::too_many_arguments)]
 fn reload_ldp_binds(
     path: Option<&str>,
     dialect: Option<&str>,
@@ -477,6 +482,13 @@ fn reload_ldp_binds(
     static_surface: Option<&LdpStaticSurface>,
     pending_rebinds: &Arc<Mutex<Vec<RebindOp>>>,
     current_binds: &Arc<Mutex<BTreeMap<Prefix, GenericLabel>>>,
+    // The daemon's router — the `[[static.route]]` table re-applies
+    // against it on reload. `None` in the unit-test harness, which
+    // exercises the bind diff alone.
+    statics_router: Option<&Arc<std::sync::RwLock<lr_router::DefaultRouter>>>,
+    // The `[shutdown]` block the daemon booted with — the receipt
+    // base. `None` in the unit-test harness.
+    shutdown_base: Option<&crate::daemon_static_surface::ShutdownSurface>,
 ) -> Vec<String> {
     // The log file is re-opened on every SIGHUP so the operator's
     // `logrotate` postrotate works even when the reload cannot parse
@@ -590,6 +602,20 @@ fn reload_ldp_binds(
     if let Some(base) = static_surface {
         let fresh_surface = LdpStaticSurface::of(&fresh);
         lines.extend(ldp_static_surface_lines(&fresh_surface, base));
+    }
+    // The `[[static.route]]` table the daemon installed at startup
+    // re-applies on reload (the same diff every other daemon runs), so
+    // an LDP daemon's static table is not a startup-only install the
+    // SIGHUP silently ignores. `None` in the unit-test harness.
+    if let Some(router) = statics_router {
+        lines.extend(crate::apply_static_routes_reload(router, &fresh));
+    }
+    // The `[shutdown]` block: the drain controller is a startup-only
+    // install, and the receipt the reload contract owes the block —
+    // the same comparison the shared reload path runs. `None` in the
+    // unit-test harness.
+    if let Some(base) = shutdown_base {
+        lines.extend(base.moved_lines(&crate::daemon_static_surface::ShutdownSurface::of(&fresh)));
     }
     // The router-id is the LDP speaker identity (RFC 5036 §2.2.1): a
     // file that changes it re-sessions every adjacency, which the
@@ -1213,6 +1239,33 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
 
     // ---- Runtime API + signals. ----
     let router = Arc::new(RwLock::new(DefaultRouter::new()));
+    // The `[[static.route]]` table installs into the daemon's Loc-RIB
+    // at startup (BIRD `protocol static`, FRR `ip route`) — the queue
+    // the drain comment names — so a static route reaches the kernel
+    // mirror an `install_kernel` daemon runs, and a reload re-applies
+    // the table through the same diff every other daemon runs. The
+    // `[[redistribute]]` and `[[aggregate]]` tables stay with the
+    // engines that serve them (the LDP daemon runs none).
+    {
+        let mut r = router.write().unwrap();
+        for spec in &cfg.static_routes {
+            let Some(text) = spec.prefix.as_deref() else {
+                continue; // finalize() already rejected this
+            };
+            let Ok(prefix) = text.parse::<Prefix>() else {
+                continue;
+            };
+            let family = match prefix.addr {
+                lr_core::addr::IpAddr::V4(_) => lr_core::nlri::NlriFamily::IPV4_UNICAST,
+                lr_core::addr::IpAddr::V6(_) => lr_core::nlri::NlriFamily::IPV6_UNICAST,
+            };
+            let next_hop = spec
+                .next_hop
+                .as_deref()
+                .and_then(|s| s.parse::<lr_core::addr::IpAddr>().ok());
+            r.install_static(prefix, family, next_hop, spec.metric.unwrap_or(0), spec.tag);
+        }
+    }
     let counters = Arc::new(LdpCounters::new());
     let running = Arc::new(AtomicBool::new(true));
     // daemon-wide drain: install the drain gate on the
@@ -1267,6 +1320,11 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
             let current_binds = Arc::clone(&current_binds);
             let config_path = cfg.config_path.clone();
             let config_dialect = cfg.config_dialect.clone();
+            let reload_router = Arc::clone(&router);
+            // The `[shutdown]` block the daemon booted with — the
+            // drain controller is a startup-only install, and the
+            // receipt the reload contract owes the block.
+            let shutdown_surface = crate::daemon_static_surface::ShutdownSurface::of(cfg);
             // The reload seeds the fresh parse with the identity this
             // daemon booted with — protocol `ldp`, the startup
             // router-id and local AS (flags included).
@@ -1316,6 +1374,8 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
                     static_surface.as_ref(),
                     &pending_rebinds,
                     &current_binds,
+                    Some(&reload_router),
+                    Some(&shutdown_surface),
                 );
                 // The daemon-owned surfaces the reload does not
                 // re-apply (the API socket, the metrics endpoint, the

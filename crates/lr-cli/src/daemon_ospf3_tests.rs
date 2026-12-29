@@ -936,6 +936,35 @@ fn reload_plan_v3_rearms_the_spf_throttle_in_place() {
     );
 }
 
+/// A SIGHUP that flips the SRv6 O-flag or re-tunes a Node MSD value
+/// cannot re-originate the Router-LSA in place — the origination
+/// state is folded once at startup — so the plan answers with the
+/// restart-required receipt instead of a silent no-op, and an
+/// unchanged knob set stays quiet.
+#[test]
+fn reload_plan_v3_reports_srv6_origination_knob_changes() {
+    let cfg = reload_cfg_v3_two_interfaces();
+    let coord = super::Ospf3ReloadCoord::new(&cfg, fresh_reload_router());
+    let mut fresh = cfg.clone();
+    fresh.ospf_srv6_o_flag = true;
+    fresh.ospf_srv6_max_sl = Some(10);
+    let lines = super::plan_ospf3_reload(&fresh, &coord).expect("valid fresh config");
+    assert!(
+        lines.iter().any(
+            |l| l.contains("SRv6 origination knob changes require a restart")
+                && l.contains("O-flag")
+        ),
+        "the receipt names the knob group: {lines:?}"
+    );
+    // The unchanged twin: a fresh config equal to the startup one
+    // reports nothing for the knobs.
+    let lines = super::plan_ospf3_reload(&cfg, &coord).expect("valid fresh config");
+    assert!(
+        !lines.iter().any(|l| l.contains("SRv6 origination knob")),
+        "an unchanged knob set stays quiet: {lines:?}"
+    );
+}
+
 /// An interface dropped from the fresh configuration tears its unit
 /// down; the untouched sibling keeps running.
 #[test]

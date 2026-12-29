@@ -426,7 +426,9 @@ never reaches the wire. See
 The block is a startup-only install: the drain controller and its
 import gate are built once at boot, so a SIGHUP that spells a
 different block reports a restart-required receipt naming each moved
-key instead of applying nothing in silence.
+key instead of applying nothing in silence. Every daemon mode that
+installs the controller (BGP, Babel, OSPF, OSPFv3, LDP and the
+multi-protocol supervisor) reports the same receipt.
 
 The `drain` mode minimises the network-wide update rate during a
 maintenance exit: stop accepting new routes (a `DrainModeImportHook`
@@ -539,7 +541,9 @@ warning, not a value.
 | `allow_local_as` | int/word | 0 | `N`, `any`, `true`, `false` |
 | `soft_reconfig_inbound` | bool | false | |
 | `exchange_plane` | bool | false | Feature-gated |
-| `exchange_plane_keys` | array | — | `"id:secret"` |
+| `exchange_plane_keys` | array | — | `"id:secret"`. The key block
+rides the OPEN: a SIGHUP that rotates the set re-establishes every
+opted-in session (the peers classify as a restart) |
 | `exchange_plane_policy_role` | enum | `unset` | RFC 9234 §3.1: `provider` \| `customer` \| `rs` \| `rs-client` \| `peer` \| `unset` |
 | `add_path` | bool | false | |
 | `add_path_max_paths` | int | 6 | |
@@ -583,7 +587,10 @@ the route stays in the Loc-RIB for BGP/Babel export either way.
 
 The `.lr` form is `kernel { export_filter "name"; }`. Connected
 prefixes are never offered to the filter — the kernel owns those rows
-and the mirror skips them before evaluation.
+and the mirror skips them before evaluation. The mirror compiles the
+referenced filter once, at spawn: a reload that changes the name *or
+the referenced body* reports a restart-required receipt — the
+running mirror keeps the definition it compiled.
 
 The mirror also stamps the preferred source of every installed FIB row
 it creates: the configured `[bgp] local_address` (IPv4 rows, including
@@ -724,12 +731,15 @@ the full LSDB: a SIGHUP that flips it reports a restart-required
 receipt |
 | `srv6_receive` | bool | false | RFC 9513 §5, v3 only. Same
 startup-armed receipt as `sr_receive` |
-| `srv6_o_flag` | bool | false | v3 only |
+| `srv6_o_flag` | bool | false | v3 only. Folded into the RFC 9513
+origination at startup: a SIGHUP that flips it reports a
+restart-required receipt |
 | `extended_lsas` | bool | false | RFC 8362, v3 only |
-| `srv6_max_sl` | int | — | Node MSD, v3 only |
-| `srv6_max_end_pop` | int | — | MSD type 42 |
-| `srv6_max_h_encaps` | int | — | MSD type 44 |
-| `srv6_max_end_d` | int | — | MSD type 45 |
+| `srv6_max_sl` | int | — | Node MSD, v3 only. Same startup-only
+receipt as `srv6_o_flag` |
+| `srv6_max_end_pop` | int | — | MSD type 42. Same receipt |
+| `srv6_max_h_encaps` | int | — | MSD type 44. Same receipt |
+| `srv6_max_end_d` | int | — | MSD type 45. Same receipt |
 
 The SRGB defaults (16000/8000, FRR's) are applied at `finalize` when a
 `[[ospf.prefix_sid]]` or `[[ospf.mapping_server]]` exists without an
@@ -830,11 +840,17 @@ error. Duplicate locator prefixes are rejected.
 | --- | --- | --- | --- |
 | `group` | string | family default | `ff02::1:6`, `224.0.0.111` |
 | `port` | int | 6696 | |
-| `accept_unauthenticated` | bool | false | RFC 8967 §5 |
-| `split_unicast_multicast` | bool | true | RFC 9467 §3.1 |
-| `pc_window` | int | 0 | RFC 9467 §3.2; 0 = off |
-| `import_filter` | string | — | `[[filter]]` name |
-| `export_filter` | string | — | `[[filter]]` name |
+| `accept_unauthenticated` | bool | false | RFC 8967 §5. On the manual
+single-socket path the auth state is built once, at startup: a SIGHUP
+edit reports that a restart is required |
+| `split_unicast_multicast` | bool | true | RFC 9467 §3.1. Same
+manual-path receipt |
+| `pc_window` | int | 0 | RFC 9467 §3.2; 0 = off. Same manual-path
+receipt |
+| `import_filter` | string | — | `[[filter]]` name. The engine compiles
+it once, at startup: a SIGHUP that changes the name or the referenced
+body reports that a restart is required |
+| `export_filter` | string | — | `[[filter]]` name. Same receipt |
 | `import_kernel_routes` | bool | false | Babel engines only; see the note below |
 
 A Babel engine distributes every non-Babel Loc-RIB route (RFC 8966

@@ -49,6 +49,63 @@ impl SurfaceEngines {
     }
 }
 
+/// The `[shutdown]` block a daemon that installed the drain controller
+/// booted with — the comparison behind the restart-required receipt
+/// every such daemon's reload owes the block (the controller and its
+/// front-of-chain import gate are built once, at startup, so a swap
+/// under a running daemon would leave the old gate guarding the
+/// imports while a new controller accepted `shutdown drain` commands).
+/// Daemons without a drain controller (the BMP collector) never
+/// compare one.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct ShutdownSurface {
+    /// `mode` — `immediate` (the default) or `drain`.
+    pub(crate) mode: String,
+    /// `drain_rate` — the per-second withdrawal cap of the drain.
+    pub(crate) drain_rate: u32,
+    /// `max_wait` — the drain's hard ceiling, in seconds.
+    pub(crate) max_wait: u32,
+}
+
+impl ShutdownSurface {
+    /// Capture the block off a resolved configuration.
+    pub(crate) fn of(cfg: &DaemonConfig) -> Self {
+        Self {
+            mode: cfg.shutdown_mode.clone(),
+            drain_rate: cfg.shutdown_drain_rate_per_sec,
+            max_wait: cfg.shutdown_drain_max_wait_secs,
+        }
+    }
+
+    /// One restart-required line per moved key, empty for an unchanged
+    /// block — the same discipline every other reload diff keeps.
+    pub(crate) fn moved_lines(&self, fresh: &Self) -> Vec<String> {
+        if *self == *fresh {
+            return Vec::new();
+        }
+        let mut moved = Vec::new();
+        if self.mode != fresh.mode {
+            moved.push(format!("mode {} -> {}", self.mode, fresh.mode));
+        }
+        if self.drain_rate != fresh.drain_rate {
+            moved.push(format!(
+                "drain-rate {}/s -> {}/s",
+                self.drain_rate, fresh.drain_rate
+            ));
+        }
+        if self.max_wait != fresh.max_wait {
+            moved.push(format!(
+                "max-wait {}s -> {}s",
+                self.max_wait, fresh.max_wait
+            ));
+        }
+        vec![format!(
+            "reload: shutdown {} is a startup-only install; restart required to apply",
+            moved.join(", ")
+        )]
+    }
+}
+
 /// The daemon-owned configuration a reload does not re-apply, as one
 /// comparable snapshot. Engine-gated fields are zeroed on both sides
 /// where the engine that consumes them is not running.
@@ -61,10 +118,18 @@ pub(crate) struct DaemonStaticSurface {
     /// `install_kernel` — the netlink mirror's lifetime.
     pub(crate) install_kernel: bool,
     /// `kernel { export_filter }` — the filter compiled at mirror
-    /// spawn (the name, not the body: a body edit changes the
-    /// referenced `[[filter]]`, which the policy reload re-compiles
-    /// and re-applies through the mirror's next install).
+    /// spawn. The name alone is not the identity: a body edit changes
+    /// the referenced `[[filter]]` table while the mirror keeps the
+    /// definition it compiled at spawn, so the surface compares the
+    /// resolved body beside the name (`kernel_export_filter_body`)
+    /// and a body edit gets the same restart-required receipt.
     pub(crate) kernel_export_filter: Option<String>,
+    /// The rendered `[[filter]]` body `kernel_export_filter` resolves
+    /// to — `None` when no filter is named. The rendered form (the
+    /// same Debug shape the policy digest hashes) means two spellings
+    /// of one body compare equal, and a whitespace-only edit does not
+    /// fire a false receipt.
+    pub(crate) kernel_export_filter_body: Option<String>,
     /// The preferred source the mirror stamps (the global
     /// `local_address`, `local_address_v6` pair — `KernelPrefsrc`).
     /// Only meaningful while the mirror runs, so a comparison where
@@ -87,6 +152,20 @@ pub(crate) struct DaemonStaticSurface {
     /// `[babel] import_kernel_routes` — read once by the startup
     /// connected-route import.
     pub(crate) babel_import_kernel_routes: bool,
+    /// `[babel] import_filter` / `export_filter` — the filter names
+    /// the Babel engine compiles once, at startup (the import hook is
+    /// pushed onto the router's chain; the export filter is captured
+    /// by the announce loop). A change reports a restart-required
+    /// receipt, the same contract every other startup-built filter
+    /// follows. Zeroed on both sides where no Babel engine runs.
+    pub(crate) babel_import_filter: Option<String>,
+    pub(crate) babel_export_filter: Option<String>,
+    /// The rendered `[[filter]]` bodies the two names resolve to —
+    /// `None` when a name is absent, `Some(None)` when the name
+    /// references no filter (a broken reference the startup path
+    /// logged). A body edit under an unchanged name counts as a
+    /// filter change, exactly like the kernel mirror's twin.
+    pub(crate) babel_filter_bodies: (Option<String>, Option<String>),
     /// `networks` labelled sibling `labeled_networks` — originated
     /// once at BGP startup.
     pub(crate) labeled_networks: Vec<String>,
@@ -96,6 +175,25 @@ pub(crate) struct DaemonStaticSurface {
 }
 
 impl DaemonStaticSurface {
+    /// Resolve a filter name to the `[[filter]]` body it references —
+    /// `None` when the name references no filter (a broken reference
+    /// the consuming startup path logged). The rendered `Debug` form
+    /// means the comparison sees the same shape on both sides without
+    /// a hand-rolled renderer, and two spellings of one body compare
+    /// equal.
+    fn filter_body(cfg: &DaemonConfig, name: &str) -> Option<String> {
+        cfg.filters
+            .iter()
+            .find(|f| f.name.as_deref() == Some(name))
+            .map(|f| format!("{f:?}"))
+    }
+
+    /// Resolve `kernel { export_filter }` to the `[[filter]]` body it
+    /// references — `None` when no filter is named.
+    fn kernel_filter_body(cfg: &DaemonConfig, name: &Option<String>) -> Option<String> {
+        Self::filter_body(cfg, name.as_deref()?)
+    }
+
     /// Read the surface off a parsed config. `engines` describes the
     /// running daemon; both the snapshot and the fresh parse of one
     /// daemon must pass the same flags or the comparison would see a
@@ -107,6 +205,7 @@ impl DaemonStaticSurface {
             metrics_addr: cfg.metrics_addr.clone(),
             install_kernel: cfg.install_kernel,
             kernel_export_filter: cfg.kernel_export_filter.clone(),
+            kernel_export_filter_body: Self::kernel_filter_body(cfg, &cfg.kernel_export_filter),
             prefsrc_v4: cfg.local_address.clone(),
             prefsrc_v6: cfg.local_address_v6.clone(),
             bmp_target: engines.bgp.then(|| cfg.bmp_target.clone()).flatten(),
@@ -124,6 +223,26 @@ impl DaemonStaticSurface {
                 Vec::new()
             },
             babel_import_kernel_routes: engines.babel && cfg.babel_import_kernel_routes,
+            babel_import_filter: engines
+                .babel
+                .then(|| cfg.babel_import_filter.clone())
+                .flatten(),
+            babel_export_filter: engines
+                .babel
+                .then(|| cfg.babel_export_filter.clone())
+                .flatten(),
+            babel_filter_bodies: if engines.babel {
+                (
+                    cfg.babel_import_filter
+                        .as_deref()
+                        .and_then(|n| Self::filter_body(cfg, n)),
+                    cfg.babel_export_filter
+                        .as_deref()
+                        .and_then(|n| Self::filter_body(cfg, n)),
+                )
+            } else {
+                (None, None)
+            },
             labeled_networks: if engines.bgp {
                 cfg.labeled_networks.clone()
             } else {
@@ -195,16 +314,19 @@ pub(crate) fn static_surface_lines(
     }
     // The kernel mirror: the netlink table's lifetime is the
     // process's, the export filter is compiled at mirror spawn and
-    // the preferred source is fixed at spawn. The preferred-source
-    // pair only matters while a mirror runs, so a change where
-    // neither side enables the kernel install is not a mirror edit.
+    // the preferred source is fixed at spawn. A body edit under the
+    // same filter name counts as a filter change — the mirror holds
+    // the definition it compiled at spawn and nothing re-compiles it,
+    // so the surface compares the resolved body beside the name. The
+    // preferred-source pair only matters while a mirror runs, so a
+    // change where neither side enables the kernel install is not a
+    // mirror edit.
     let mirror_on = base.install_kernel || fresh.install_kernel;
     let prefsrc_moved =
         mirror_on && (fresh.prefsrc_v4 != base.prefsrc_v4 || fresh.prefsrc_v6 != base.prefsrc_v6);
-    if fresh.install_kernel != base.install_kernel
-        || fresh.kernel_export_filter != base.kernel_export_filter
-        || prefsrc_moved
-    {
+    let filter_moved = fresh.kernel_export_filter != base.kernel_export_filter
+        || fresh.kernel_export_filter_body != base.kernel_export_filter_body;
+    if fresh.install_kernel != base.install_kernel || filter_moved || prefsrc_moved {
         out.push(
             "daemon: kernel mirror changes require a restart \
              (install_kernel, export_filter, preferred source)"
@@ -242,6 +364,21 @@ pub(crate) fn static_surface_lines(
                 .into(),
         );
     }
+    // The Babel engine's filters: the import hook is pushed onto the
+    // router's chain once and the announce loop captures the export
+    // filter at startup, so a name OR body change needs the restart
+    // (the same spawn-time-compile contract the kernel mirror's
+    // filter follows).
+    if fresh.babel_import_filter != base.babel_import_filter
+        || fresh.babel_export_filter != base.babel_export_filter
+        || fresh.babel_filter_bodies != base.babel_filter_bodies
+    {
+        out.push(
+            "daemon: babel import_filter / export_filter changes require a restart \
+             (the engine compiles both once, at startup)"
+                .into(),
+        );
+    }
     if fresh.labeled_networks != base.labeled_networks {
         out.push(
             "daemon: labeled_networks changes require a restart \
@@ -269,6 +406,9 @@ mod tests {
             metrics_addr: Some("127.0.0.1:9119".into()),
             install_kernel: true,
             kernel_export_filter: Some("kernel-out".into()),
+            kernel_export_filter_body: Some(
+                "FilterSpec { name: Some(\"kernel-out\"), body: Some(\"if ...\") }".into(),
+            ),
             prefsrc_v4: Some("192.0.2.1".into()),
             prefsrc_v6: None,
             bmp_target: Some("198.51.100.10:1790".into()),
@@ -278,6 +418,9 @@ mod tests {
             redistributes: Vec::new(),
             aggregates: Vec::new(),
             babel_import_kernel_routes: false,
+            babel_import_filter: None,
+            babel_export_filter: None,
+            babel_filter_bodies: (None, None),
             labeled_networks: Vec::new(),
             ospf_version: "v2".into(),
         }
@@ -288,6 +431,89 @@ mod tests {
     fn an_unchanged_surface_reports_nothing() {
         let base = surface();
         assert!(static_surface_lines(&base, &base).is_empty());
+    }
+
+    /// A body edit under the same `export_filter` name is a filter
+    /// change: the mirror holds the definition it compiled at spawn
+    /// and nothing re-compiles it, so the surface must not let the
+    /// edit pass as "the name did not move".
+    #[test]
+    fn a_kernel_filter_body_edit_reports_a_restart() {
+        let base = surface();
+        let mut fresh = base.clone();
+        fresh.kernel_export_filter_body =
+            Some("FilterSpec { name: Some(\"kernel-out\"), body: Some(\"if ... else\") }".into());
+        let lines = static_surface_lines(&fresh, &base);
+        assert_eq!(lines.len(), 1, "one group: {lines:?}");
+        assert!(
+            lines[0].contains("kernel mirror changes require a restart"),
+            "the line names the mirror group: {lines:?}"
+        );
+    }
+
+    /// A Babel filter name or body change reports the restart the
+    /// engine's startup compile needs — and a BGP-only daemon, whose
+    /// engines flag zeroes the pair, never sees the keys.
+    #[test]
+    fn babel_filter_changes_report_a_restart() {
+        let base = surface();
+        let mut fresh = base.clone();
+        fresh.babel_import_filter = Some("babel-in".into());
+        fresh.babel_filter_bodies = (
+            Some("FilterSpec { name: Some(\"babel-in\"), body: Some(\"if ...\") }".into()),
+            None,
+        );
+        let lines = static_surface_lines(&fresh, &base);
+        assert_eq!(lines.len(), 1, "one group: {lines:?}");
+        assert!(
+            lines[0].contains("babel import_filter / export_filter changes require a restart"),
+            "the line names the engine filters: {lines:?}"
+        );
+        // A body edit under the same name counts too — the engine
+        // compiled the startup body.
+        let mut body_edit = base.clone();
+        body_edit.babel_import_filter = Some("babel-in".into());
+        body_edit.babel_filter_bodies = (
+            Some("FilterSpec { name: Some(\"babel-in\"), body: Some(\"if ...\") }".into()),
+            None,
+        );
+        let mut body_moved = body_edit.clone();
+        body_moved.babel_filter_bodies = (
+            Some("FilterSpec { name: Some(\"babel-in\"), body: Some(\"if ... else\") }".into()),
+            None,
+        );
+        assert_eq!(
+            static_surface_lines(&body_moved, &body_edit).len(),
+            1,
+            "a body edit under the same name reports"
+        );
+    }
+
+    /// The `[shutdown]` receipt names every moved key and stays quiet
+    /// over an unchanged block — the shape the shared reload path and
+    /// the standalone daemons both report.
+    #[test]
+    fn shutdown_surface_names_each_moved_key() {
+        let base = ShutdownSurface {
+            mode: "immediate".into(),
+            drain_rate: 50,
+            max_wait: 60,
+        };
+        assert!(base.moved_lines(&base).is_empty(), "unchanged stays quiet");
+        let fresh = ShutdownSurface {
+            mode: "drain".into(),
+            drain_rate: 75,
+            max_wait: 90,
+        };
+        let lines = base.moved_lines(&fresh);
+        assert_eq!(lines.len(), 1, "one receipt line: {lines:?}");
+        assert!(
+            lines[0].contains("mode immediate -> drain")
+                && lines[0].contains("drain-rate 50/s -> 75/s")
+                && lines[0].contains("max-wait 60s -> 90s")
+                && lines[0].contains("restart required to apply"),
+            "every moved key is named: {lines:?}"
+        );
     }
 
     /// Each moved group answers with exactly one line naming the

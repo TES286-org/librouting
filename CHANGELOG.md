@@ -19,7 +19,8 @@ real-data RIB replay benchmark, OSPF SPF-run pacing, daemon best-path
 selection knobs, contiguous attribute bag, honest reload receipts, LDP
 collision role guard, off-thread LDP final flush, origination-family
 warnings, off-thread SIGHUP reload, damped FoM wiring, clone-free
-reselect ranking, inline Loc-RIB path sets
+reselect ranking, inline Loc-RIB path sets, standalone daemon reload
+receipts
 
 ### Changed — the decision process installs the ranked set it already
 built
@@ -57,6 +58,56 @@ disappear. A complete Internet table (1.4M keys) drops 1.4M
 allocations and their allocator metadata. The public API is
 untouched: `paths`, the `iter_sets` family and `sets_for_prefix`
 keep handing out `Vec<Route>`.
+
+### Changed — the standalone daemons' reloads report what they cannot
+apply
+
+The reload receipt contract — every key a SIGHUP cannot apply answers
+with a receipt instead of a silent no-op — reached the shared reload
+path (BGP, Babel, the multi-protocol supervisor) but missed the
+standalone daemons with their own reload closures, and a few engine
+surfaces no path compared at all. Eight surfaces were silent:
+
+- `[shutdown]` on the standalone OSPF, OSPFv3 and LDP daemons: the
+  drain controller is a startup-only install on those modes too, and
+  a SIGHUP editing the block now reports the same restart-required
+  receipt naming each moved key (`ShutdownSurface`, shared with the
+  common path).
+- `[[static.route]]` on the standalone OSPF, OSPFv3 and LDP daemons:
+  the table now re-applies on reload through the same diff the shared
+  path runs (added routes installed, removed withdrawn, a changed
+  next-hop/metric/tag replaced) — and the LDP daemon installs the
+  table at startup, which its own drain-gate comment had claimed all
+  along.
+- The OSPFv3 SRv6 origination knobs (`srv6_o_flag` and the four Node
+  MSD values) were folded into the RFC 9513 origination once at
+  startup and compared by nothing: a SIGHUP flipping the O-flag or
+  re-tuning an MSD now reports a restart-required receipt.
+- `kernel { export_filter }` body edits under an unchanged name: the
+  static surface compared the filter name only, and its comment
+  claimed the policy reload re-compiles the body live — nothing did
+  (the mirror compiles the filter once, at spawn). The surface now
+  compares the referenced `[[filter]]` body beside the name, so a
+  body edit gets the restart-required receipt; the comment and the
+  reference documentation state the spawn-time compile.
+- The Babel engine's `import_filter` / `export_filter` (name or
+  body): the engine compiles both once, at startup — the import hook
+  is pushed onto the router's chain and the announce loop captures
+  the export filter — and no reload path compared them. The daemon
+  static surface carries the pair beside their resolved bodies now
+  (Babel engines only), and a change reports a restart-required
+  receipt.
+- The manual single-socket path's auth globals
+  (`accept_unauthenticated`, `split_unicast_multicast`, `pc_window`):
+  the interface path re-tunes them per unit, but the manual transport
+  builds its auth state from them once — a SIGHUP editing one now
+  reports a restart-required receipt naming the group.
+- `bgp exchange_plane_keys` rotation (feature `exchange-plane`): the
+  key block rides the OPEN (one key-block TLV per verification key),
+  but only a peer-spec change re-wired a session, so a rotation with
+  no spec edit left every session on the old keys. A key-set change
+  now classifies every opted-in peer as a restart, the same cold
+  classification the per-peer enable flag gets.
 
 ### Changed — the exchange-plane hint carries the real damping FoM
 (feature `exchange-plane`)

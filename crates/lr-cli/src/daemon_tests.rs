@@ -3162,6 +3162,14 @@ mod babel_reload_tests {
         cfg
     }
 
+    /// The manual single-socket posture: no `[[babel.interface]]`
+    /// blocks, so the planner walks the manual-identity comparison.
+    fn babel_manual_cfg() -> DaemonConfig {
+        let mut cfg = DaemonConfig::with_defaults();
+        cfg.babel_port = 0; // ephemeral
+        cfg
+    }
+
     /// A coord whose target table carries one resolved loopback unit —
     /// the shape `BabelReloadCoord::new` produces for a live daemon
     /// running that interface. Built directly (the live unit set needs
@@ -3175,7 +3183,13 @@ mod babel_reload_tests {
         BabelReloadCoord {
             target: Mutex::new(std::collections::BTreeMap::from([(entry.name, eff)])),
             target_manual: Mutex::new(false),
-            manual_identity: (None, 6696, None, Vec::new()),
+            manual_identity: super::daemon_babel::BabelManualIdentity {
+                local_address: None,
+                port: 6696,
+                group: None,
+                keys: Vec::new(),
+                auth: (false, false, 0),
+            },
             configured_router_id: babel_router_id_from_config(cfg),
             queue: Mutex::new(Vec::new()),
         }
@@ -3315,6 +3329,39 @@ mod babel_reload_tests {
             matches!(&plans[0].ops[0], BabelIfOp::Retune(_, retune)
                 if retune.auth.is_some() && retune.auth.as_ref().unwrap().0.is_some()),
             "the retune carries the freshly built auth interface"
+        );
+    }
+
+    /// A SIGHUP on the manual single-socket path that edits an auth
+    /// global (`accept_unauthenticated`, `split_unicast_multicast`,
+    /// `pc_window`) keeps the startup-built auth posture — the
+    /// interface path re-tunes those per unit, the manual path builds
+    /// them once — so the receipt names the group, and an unchanged
+    /// triple stays quiet.
+    #[test]
+    fn babel_reload_manual_reports_auth_global_changes() {
+        let cfg = babel_manual_cfg();
+        let coord = BabelReloadCoord {
+            target: Mutex::new(std::collections::BTreeMap::new()),
+            target_manual: Mutex::new(true),
+            manual_identity: super::daemon_babel::BabelManualIdentity::of(&cfg),
+            configured_router_id: babel_router_id_from_config(&cfg),
+            queue: Mutex::new(Vec::new()),
+        };
+        let mut fresh = cfg.clone();
+        fresh.babel_accept_unauthenticated = true;
+        fresh.babel_pc_window = 32;
+        let lines = plan_babel_reload(&fresh, &coord).expect("valid fresh config");
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("auth-global changes require a restart on the manual path")),
+            "the receipt names the auth globals: {lines:?}"
+        );
+        let lines = plan_babel_reload(&cfg, &coord).expect("valid fresh config");
+        assert!(
+            !lines.iter().any(|l| l.contains("auth-global")),
+            "an unchanged triple stays quiet: {lines:?}"
         );
     }
 
