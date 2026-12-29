@@ -539,6 +539,8 @@ type OspfIdentitySnapshot = (
     Vec<crate::daemon_config::OspfMappingServerSpec>,
     Vec<OspfAreaSpec>,
     (bool, u32),
+    bool,
+    Option<String>,
 );
 
 impl OspfReloadCoord {
@@ -570,6 +572,8 @@ impl OspfReloadCoord {
                 cfg.ospf_mapping_servers.clone(),
                 cfg.ospf_areas.clone(),
                 (cfg.ospf_graceful_restart, cfg.ospf_grace_period),
+                cfg.ospf_sr_receive,
+                cfg.ospf_gr_state_file.clone(),
             ),
             queue: Mutex::new(Vec::new()),
         }
@@ -749,7 +753,7 @@ fn plan_ospf_reload(fresh: &DaemonConfig, coord: &OspfReloadCoord) -> Result<Vec
     // Restart-required surfaces, reported honestly: the router-id,
     // the SR origination config, the graceful-restart role/period and
     // the area types.
-    let (rid, srgb, sids, ranges, areas, gr_role) = &coord.identity;
+    let (rid, srgb, sids, ranges, areas, gr_role, sr_receive, gr_state_file) = &coord.identity;
     if *rid != fresh.router_id {
         lines.push("ospf: router-id change requires a restart (the OSPF speaker identity)".into());
     }
@@ -769,6 +773,26 @@ fn plan_ospf_reload(fresh: &DaemonConfig, coord: &OspfReloadCoord) -> Result<Vec
         lines.push(
             "ospf: graceful-restart role/period changes require a restart (the shutdown path)"
                 .into(),
+        );
+    }
+    // RFC 8665 reception: the resolver walks the LSDB as Prefix-SID
+    // LSAs arrive, so arming (or disarming) it mid-flight would leave
+    // the labels already learned before the switch resolved (or
+    // stale after it) until their LSAs refresh — a half-applied
+    // surface. The receipt lands instead; a restart arms the switch
+    // against the full LSDB.
+    if *sr_receive != fresh.ospf_sr_receive {
+        lines.push(
+            "ospf: sr_receive changes require a restart (the RFC 8665 resolver is armed              at startup)"
+                .into(),
+        );
+    }
+    // The graceful-restart state file is read once, at boot, to
+    // resume adjacencies a restart interrupted; a changed path or
+    // socket-derived default takes effect at the next restart.
+    if *gr_state_file != fresh.ospf_gr_state_file {
+        lines.push(
+            "ospf: gr_state_file changes require a restart (the state is read at boot)".into(),
         );
     }
 

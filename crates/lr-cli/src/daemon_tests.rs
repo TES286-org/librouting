@@ -4351,6 +4351,41 @@ mod engine_daemon_level_resync_tests {
         );
     }
 
+    /// A live table plus a fresh config that re-tunes a window or
+    /// budget knob: the receipt names the restart the table's
+    /// contract promises (issue #99 §Rollout: online parameters stay
+    /// stable during comparison windows), and the live tuning is
+    /// verifiably untouched. An unchanged tuning with a rolled-out
+    /// table stays quiet.
+    #[test]
+    fn peer_health_resync_reports_a_re_tune_without_applying_it() {
+        let table = Arc::new(Mutex::new(lr_peer_health::PeerHealthTable::new(
+            lr_peer_health::PeerHealthConfig::default(),
+        )));
+        let mut fresh = DaemonConfig::with_defaults();
+        fresh.peer_health.config.max_backoff = 32;
+        let lines = resync_peer_health_reload(Some(&table), &fresh);
+        assert!(
+            lines.iter().any(|l| {
+                l.contains("peer-health tuning changed")
+                    && l.contains("a restart is required to re-tune")
+            }),
+            "the re-tune names its restart: {lines:?}"
+        );
+        // The live table keeps its tuning — only the receipt moved.
+        assert_eq!(
+            table.lock().unwrap().config().max_backoff,
+            lr_peer_health::PeerHealthConfig::default().max_backoff
+        );
+        // An unchanged config against the same table reports nothing.
+        let same = DaemonConfig::with_defaults();
+        let lines = resync_peer_health_reload(Some(&table), &same);
+        assert!(
+            lines.is_empty(),
+            "an unchanged tuning and mode stay quiet: {lines:?}"
+        );
+    }
+
     /// The damping re-sync's standalone transitions are already
     /// pinned by `damping_reload_toggle_tests` through
     /// `reload_config`; what this test adds is the embedded shape:
@@ -4437,6 +4472,9 @@ mod reload_identity_seed_tests {
             labeled_networks: Vec::new(),
             mrt_feed: None,
             mrt_feed_cap: 0,
+            shutdown_mode: "immediate".into(),
+            shutdown_drain_rate_per_sec: 50,
+            shutdown_drain_max_wait_secs: 600,
         };
         // Without the seed the file fails the speaker-identity gate.
         let mut bare = DaemonConfig::with_defaults();
@@ -4598,6 +4636,112 @@ mod mrt_feed_reload_receipt_tests {
                     && l.contains("restart required")
             }),
             "a cap-only change still names the restart: {lines:?}"
+        );
+        let _ = std::fs::remove_file(&cfg_path);
+    }
+}
+
+/// The `[shutdown]` block's reload receipt: the drain controller and
+/// its front-of-chain import gate are a startup-only install, so a
+/// changed block reports the restart instead of applying nothing in
+/// silence (the "no network changes" reload the block used to
+/// produce).
+mod shutdown_reload_receipt_tests {
+    use super::*;
+
+    fn temp_config_path(tag: &str) -> std::path::PathBuf {
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        std::env::temp_dir().join(format!(
+            "lr-daemon-shutdown-reload-{tag}-{}-{n}.lr",
+            std::process::id()
+        ))
+    }
+
+    /// A config with a `[shutdown]` block carrying the given keys.
+    fn write_config(path: &std::path::Path, mode: &str, rate: u32) {
+        let contents = format!(
+            "bgp {{\n    local_as 64512;\n    peer_as 64513;\n    router_id \"10.0.0.1\";\n}}\n\
+             shutdown {{\n    mode \"{mode}\";\n    drain_rate_per_sec {rate};\n}}\n"
+        );
+        std::fs::write(path, contents).expect("write temp config");
+    }
+
+    fn reload(path: &std::path::Path, startup: &DaemonConfig) -> Vec<String> {
+        let identity = crate::daemon_config::ReloadIdentity::from_config(startup);
+        let router = Arc::new(RwLock::new(DefaultRouter::new()));
+        let current_networks = Arc::new(Mutex::new(network_reload_state(startup)));
+        reload_config(
+            Some(path.to_str().unwrap()),
+            None,
+            &identity,
+            &router,
+            &current_networks,
+            None,
+            None,
+            None,
+            &[],
+            None,
+            PeerHealthReload::Table(None),
+            &[],
+        )
+    }
+
+    #[test]
+    fn changed_block_reports_the_restart_with_each_moved_key() {
+        // The daemon started on the defaults (immediate, 50/s); the
+        // file switches to drain at 75/s. Both moved keys appear in
+        // the one receipt line.
+        let cfg_path = temp_config_path("changed");
+        write_config(&cfg_path, "drain", 75);
+        let startup = DaemonConfig::with_defaults();
+        let lines = reload(&cfg_path, &startup);
+        assert!(
+            lines.iter().any(|l| {
+                l.contains("shutdown mode immediate -> drain")
+                    && l.contains("drain-rate 50/s -> 75/s")
+                    && l.contains("restart required to apply")
+            }),
+            "each moved key is named in the receipt: {lines:?}"
+        );
+        let _ = std::fs::remove_file(&cfg_path);
+    }
+
+    #[test]
+    fn a_block_equal_to_the_startup_stays_quiet() {
+        // The file spells exactly what the daemon started with
+        // (defaults): no receipt, nothing changed.
+        let cfg_path = temp_config_path("same");
+        write_config(&cfg_path, "immediate", 50);
+        let startup = DaemonConfig::with_defaults();
+        let lines = reload(&cfg_path, &startup);
+        assert!(
+            !lines.iter().any(|l| l.contains("shutdown ")),
+            "an unchanged block reports nothing: {lines:?}"
+        );
+        let _ = std::fs::remove_file(&cfg_path);
+    }
+
+    #[test]
+    fn an_omitted_block_keeps_the_running_posture_quiet() {
+        // The daemon started in drain mode; the reloaded file drops
+        // the block entirely. The seed carries the running values
+        // into the fresh parse, so the omission is not a change (a
+        // flag-started daemon must not report a shutdown change on
+        // every SIGHUP of a file that never mentioned the block).
+        let cfg_path = temp_config_path("omitted");
+        std::fs::write(
+            &cfg_path,
+            "bgp {\n    local_as 64512;\n    peer_as 64513;\n    router_id \"10.0.0.1\";\n}\n",
+        )
+        .expect("write temp config");
+        let mut startup = DaemonConfig::with_defaults();
+        startup.shutdown_mode = "drain".into();
+        startup.shutdown_drain_rate_per_sec = 75;
+        let lines = reload(&cfg_path, &startup);
+        assert!(
+            !lines.iter().any(|l| l.contains("shutdown ")),
+            "omitting the block keeps the running posture (the seed): {lines:?}"
         );
         let _ = std::fs::remove_file(&cfg_path);
     }

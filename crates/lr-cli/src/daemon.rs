@@ -2031,6 +2031,41 @@ fn reload_config(
              restart required to apply"
         ));
     }
+    // The `[shutdown]` block: the drain controller, its rate and its
+    // hard ceiling are fixed once at startup — the import gate the
+    // drain installs holds the controller's `drain_gate`, so a swap
+    // under a running daemon would leave the old gate guarding the
+    // imports while a new controller accepted `shutdown drain`
+    // commands. The receipt the reload contract owes every
+    // startup-only key lands here; an unchanged block stays silent.
+    if fresh.shutdown_mode != identity.shutdown_mode
+        || fresh.shutdown_drain_rate_per_sec != identity.shutdown_drain_rate_per_sec
+        || fresh.shutdown_drain_max_wait_secs != identity.shutdown_drain_max_wait_secs
+    {
+        let mut moved = Vec::new();
+        if fresh.shutdown_mode != identity.shutdown_mode {
+            moved.push(format!(
+                "mode {} -> {}",
+                identity.shutdown_mode, fresh.shutdown_mode
+            ));
+        }
+        if fresh.shutdown_drain_rate_per_sec != identity.shutdown_drain_rate_per_sec {
+            moved.push(format!(
+                "drain-rate {}/s -> {}/s",
+                identity.shutdown_drain_rate_per_sec, fresh.shutdown_drain_rate_per_sec
+            ));
+        }
+        if fresh.shutdown_drain_max_wait_secs != identity.shutdown_drain_max_wait_secs {
+            moved.push(format!(
+                "max-wait {}s -> {}s",
+                identity.shutdown_drain_max_wait_secs, fresh.shutdown_drain_max_wait_secs
+            ));
+        }
+        lines.push(format!(
+            "reload: shutdown {} is a startup-only install; restart required to apply",
+            moved.join(", ")
+        ));
+    }
     // SIGHUP-driven log rotation and `[logging]` replay: the shared
     // helper re-finalises the fresh block, re-opens a named file (or
     // falls back to re-opening the live path when the block names no
@@ -2703,6 +2738,27 @@ pub(crate) fn resync_peer_health_reload(
                 old_mode.name(),
                 fresh_mode.name(),
             ));
+        }
+        // The tuning fields — window lengths and multipliers, the
+        // EWMA and baseline knobs, the dwell and budget tables —
+        // shape the table's window state the moment a session
+        // first lands in it, so re-tuning a live table would leave
+        // every held window measuring against numbers it was not
+        // built with. The receipt the reload contract owes keys it
+        // cannot apply lands here; an unchanged tuning stays silent
+        // (the rollout flip above is the only live knob, so the
+        // comparison normalises the rollout — the string key decides
+        // it — on both sides before comparing the rest).
+        let mut requested = fresh.peer_health.config.clone();
+        requested.rollout = fresh_mode;
+        let mut live = t.config().clone();
+        live.rollout = fresh_mode;
+        if requested != live {
+            lines.push(
+                "reload: peer-health tuning changed (windows, multipliers, \
+                 budgets); a restart is required to re-tune the live table"
+                    .into(),
+            );
         }
     } else if fresh.peer_health.is_enabled() {
         lines.push(
