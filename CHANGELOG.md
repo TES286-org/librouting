@@ -17,6 +17,44 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark, daemon best-path selection knobs
 
+### Changed — the BGP family and origination lists fail closed at
+load time
+
+An unknown `mp_families` name (router-wide or per-peer) reached the
+session builder, which logged a per-session warning and advertised
+the families that did parse — a typo'd `ipv4-unicst` silently
+narrowed the advertisement set and the import side. A `networks`
+prefix or a `labeled_networks` entry that did not parse was answered
+with one `log_error!` line at boot and a route silently missing from
+the advertisement set (and, for a labelled entry, its LSP tail).
+`DaemonConfig::finalize` now validates all three lists on every load
+path — startup, reload and `config check` — refusing with an error
+that names the recognised family values or the offending entry. The
+name table lives in one place (`mp_family_from_name`), shared by the
+validator and `peer_effective_families`, and the reference doc's
+"four family names" claims picked up the fifth (`bgp-ls`, RFC 7752)
+the session builder has recognised all along.
+
+### Changed — documented boundary conditions reach the tracking docs
+
+Five implementation boundaries lived only in code comments or a
+template footnote, so the plan pages carried no record of them:
+the SRv6 locator intake installs algorithm-0 locators only
+(RFC 9350 flexible algorithms are untracked work); inbound peers on
+a shared BGP listener must share one auth configuration (per-peer
+listener keying is untracked work); LDP and BMP stay outside the
+shared-router supervisor, so `--protocol bgp,ldp` fails closed
+(moving them onto the supervisor is untracked work); the LDP session
+collision path keeps the established session — RFC 5036 §2.5.4.2's
+transport-address comparison is approximated by the dial-role
+pre-assignment (the RFC 5036 row now says so); and the exchange
+plane's feasibility hint always carries `damp FoM = 0` (the FSM has
+no access to the damping table; the research doc's implementation
+status now lists the field among the not-yet-wired surfaces). The
+reload classification table picked up the startup-only MRT feed pair,
+and the TOML template's `roa_source` note stopped claiming its
+dialect loads.
+
 ### Fixed — an unchanged re-announcement re-enters neither the
 Loc-RIB differentials nor its generation
 

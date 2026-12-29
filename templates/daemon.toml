@@ -608,10 +608,10 @@ permit = false
 # ---------------------------------------------------------------------------
 # Advanced ROA loading — [[bgp.roa_source]]
 # ---------------------------------------------------------------------------
-# NOTE: the TOML form below is deprecated; the DSL form (see
-# templates/daemon.lr's `bgp.roa_source { }` block) is preferred for
-# new configs. The TOML form is kept for back-compat and is converted
-# to the same in-memory spec.
+# NOTE: the TOML form below no longer loads — this file survives as
+# the input the `lr-daemon config to-dsl` converter reads (the DSL
+# form, templates/daemon.lr's `bgp.roa_source { }` block, is the only
+# loadable spelling).
 #
 # Load ROA entries from a file on disk or an HTTP(S) URL, in addition
 # to the inline [[roa]] tables above. The daemon spawns one loader
