@@ -679,6 +679,24 @@ pub(super) struct PosturePlan {
     /// `bestpath_compare_routerid` — the deterministic-router-id
     /// tiebreaker.
     deterministic_router_id: Option<(bool, bool)>,
+    /// `always_compare_med` — FRR `bgp always-compare-med`: the MED
+    /// comparison runs across AS boundaries.
+    always_compare_med: Option<(bool, bool)>,
+    /// `missing_med_as_infinity` — FRR `bgp bestpath med
+    /// missing-as-worst`: a missing MED loses to a present one.
+    missing_med_as_infinity: Option<(bool, bool)>,
+    /// `count_confed_in_path_len` — FRR `bgp bestpath as-path confed`
+    /// (RFC 5065 §5.3(3) SHOULD NOT).
+    count_confed_in_path_len: Option<(bool, bool)>,
+    /// `prefer_externals` — RFC 4271 §9.1.2.2 step (e), eBGP over
+    /// iBGP.
+    prefer_externals: Option<(bool, bool)>,
+    /// `compare_igp_metric` — RFC 4271 §9.1.2.2 step (f), interior
+    /// cost to NEXT_HOP.
+    compare_igp_metric: Option<(bool, bool)>,
+    /// `prefer_next_hop_self` — lr's own tiebreak past the RFC 4271
+    /// (a)-(g) list (see `docs/PARITY.md`).
+    prefer_next_hop_self: Option<(bool, bool)>,
     /// `graceful_shutdown` — the §3.1/§4.1 hooks' shared flag and the
     /// §4 best-path step move together.
     graceful_shutdown: Option<(bool, bool)>,
@@ -755,6 +773,47 @@ fn plan_global_posture(
         } else {
             None
         };
+    // The best-path selection knobs share the plan shape of the
+    // deterministic-router-id pair above: `None` when the knob did
+    // not move, the (old, new) pair for the apply phase to replay.
+    let always_compare_med = if current.always_compare_med != fresh.always_compare_med {
+        Some((current.always_compare_med, fresh.always_compare_med))
+    } else {
+        None
+    };
+    let missing_med_as_infinity =
+        if current.missing_med_as_infinity != fresh.missing_med_as_infinity {
+            Some((
+                current.missing_med_as_infinity,
+                fresh.missing_med_as_infinity,
+            ))
+        } else {
+            None
+        };
+    let count_confed_in_path_len =
+        if current.count_confed_in_path_len != fresh.count_confed_in_path_len {
+            Some((
+                current.count_confed_in_path_len,
+                fresh.count_confed_in_path_len,
+            ))
+        } else {
+            None
+        };
+    let prefer_externals = if current.prefer_externals != fresh.prefer_externals {
+        Some((current.prefer_externals, fresh.prefer_externals))
+    } else {
+        None
+    };
+    let compare_igp_metric = if current.compare_igp_metric != fresh.compare_igp_metric {
+        Some((current.compare_igp_metric, fresh.compare_igp_metric))
+    } else {
+        None
+    };
+    let prefer_next_hop_self = if current.prefer_next_hop_self != fresh.prefer_next_hop_self {
+        Some((current.prefer_next_hop_self, fresh.prefer_next_hop_self))
+    } else {
+        None
+    };
     let graceful_shutdown = if current.graceful_shutdown != fresh.graceful_shutdown {
         Some((current.graceful_shutdown, fresh.graceful_shutdown))
     } else {
@@ -814,6 +873,12 @@ fn plan_global_posture(
         ebgp_policy,
         enforce_first_as,
         deterministic_router_id,
+        always_compare_med,
+        missing_med_as_infinity,
+        count_confed_in_path_len,
+        prefer_externals,
+        compare_igp_metric,
+        prefer_next_hop_self,
         graceful_shutdown,
         safety_net,
         roa,
@@ -837,6 +902,12 @@ fn apply_global_posture(
         ebgp_policy,
         enforce_first_as,
         deterministic_router_id,
+        always_compare_med,
+        missing_med_as_infinity,
+        count_confed_in_path_len,
+        prefer_externals,
+        compare_igp_metric,
+        prefer_next_hop_self,
         graceful_shutdown,
         safety_net,
         roa,
@@ -863,6 +934,30 @@ fn apply_global_posture(
             if let Some((old, new)) = deterministic_router_id {
                 r.best_path_config_mut().deterministic_router_id = new;
                 moved.push(format!("compare-routerid {old} -> {new}"));
+            }
+            if let Some((old, new)) = always_compare_med {
+                r.best_path_config_mut().always_compare_med = new;
+                moved.push(format!("always-compare-med {old} -> {new}"));
+            }
+            if let Some((old, new)) = missing_med_as_infinity {
+                r.best_path_config_mut().missing_med_as_infinity = new;
+                moved.push(format!("med-missing-as-worst {old} -> {new}"));
+            }
+            if let Some((old, new)) = count_confed_in_path_len {
+                r.best_path_config_mut().count_confed_in_path_len = new;
+                moved.push(format!("as-path-confed {old} -> {new}"));
+            }
+            if let Some((old, new)) = prefer_externals {
+                r.best_path_config_mut().prefer_externals = new;
+                moved.push(format!("ebgp-over-ibgp {old} -> {new}"));
+            }
+            if let Some((old, new)) = compare_igp_metric {
+                r.best_path_config_mut().compare_igp_metric = new;
+                moved.push(format!("igp-metric {old} -> {new}"));
+            }
+            if let Some((old, new)) = prefer_next_hop_self {
+                r.best_path_config_mut().prefer_next_hop_self = new;
+                moved.push(format!("next-hop-self {old} -> {new}"));
             }
             if let Some((old, new)) = graceful_shutdown {
                 r.best_path_config_mut().graceful_shutdown_least_preferred = new;
@@ -2573,12 +2668,24 @@ mod tests {
         current.graceful_shutdown = true;
         current.add_path_max_paths = 6;
         current.ebgp_policy = "rfc8212".to_string();
+        current.always_compare_med = false;
+        current.missing_med_as_infinity = false;
+        current.count_confed_in_path_len = false;
+        current.prefer_externals = true;
+        current.compare_igp_metric = true;
+        current.prefer_next_hop_self = true;
         let mut fresh = current.clone();
         fresh.enforce_first_as = true;
         fresh.bestpath_compare_routerid = false;
         fresh.graceful_shutdown = false;
         fresh.add_path_max_paths = 4;
         fresh.ebgp_policy = "accept-all".to_string();
+        fresh.always_compare_med = true;
+        fresh.missing_med_as_infinity = true;
+        fresh.count_confed_in_path_len = true;
+        fresh.prefer_externals = false;
+        fresh.compare_igp_metric = false;
+        fresh.prefer_next_hop_self = false;
         let roa_store = Arc::new(lr_bgp::RoaStore::new());
         let plan = plan_global_posture(&current, &fresh, &roa_store, None).expect("plan");
         let router = Arc::new(RwLock::new(DefaultRouter::new()));
@@ -2602,10 +2709,28 @@ mod tests {
             joined.contains("ebgp policy rfc8212 -> accept-all"),
             "{joined}"
         );
+        assert!(
+            joined.contains("always-compare-med false -> true"),
+            "{joined}"
+        );
+        assert!(
+            joined.contains("med-missing-as-worst false -> true"),
+            "{joined}"
+        );
+        assert!(joined.contains("as-path-confed false -> true"), "{joined}");
+        assert!(joined.contains("ebgp-over-ibgp true -> false"), "{joined}");
+        assert!(joined.contains("igp-metric true -> false"), "{joined}");
+        assert!(joined.contains("next-hop-self true -> false"), "{joined}");
         let r = router.read().unwrap();
         assert!(r.enforce_first_as());
         assert!(!r.best_path_config().deterministic_router_id);
         assert!(!r.best_path_config().graceful_shutdown_least_preferred);
+        assert!(r.best_path_config().always_compare_med);
+        assert!(r.best_path_config().missing_med_as_infinity);
+        assert!(r.best_path_config().count_confed_in_path_len);
+        assert!(!r.best_path_config().prefer_externals);
+        assert!(!r.best_path_config().compare_igp_metric);
+        assert!(!r.best_path_config().prefer_next_hop_self);
         assert_eq!(r.add_path_max_paths(), 4);
         drop(r);
         assert!(!gs_enabled.load(Ordering::Relaxed));

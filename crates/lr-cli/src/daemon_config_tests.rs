@@ -1886,6 +1886,44 @@ fn bestpath_compare_routerid_default_on_and_parses() {
 }
 
 #[test]
+fn bestpath_selection_knobs_default_and_parse() {
+    // The six best-path selection knobs reachable from the daemon:
+    // the three FRR-spelled opt-ins default off
+    // (`always-compare-med`, `med missing-as-worst`, `as-path
+    // confed`), the two RFC 4271 §9.1.2.2 steps default on
+    // (eBGP-over-iBGP, IGP metric), and lr's own NEXT_HOP tiebreak
+    // defaults on (see docs/PARITY.md for the step's standing against
+    // FRR and BIRD). Each key parses on every frontend that drives
+    // `apply_config_key` — the TOML subset here, the `.lr` DSL and
+    // the BIRD/FRR translators.
+    let d = DaemonConfig::with_defaults();
+    assert!(!d.always_compare_med);
+    assert!(!d.missing_med_as_infinity);
+    assert!(!d.count_confed_in_path_len);
+    assert!(d.prefer_externals);
+    assert!(d.compare_igp_metric);
+    assert!(d.prefer_next_hop_self);
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset(
+        "[bgp]\nlocal_as = 1\npeer_as = 2\nrouter_id = \"10.0.0.1\"\n\
+             always_compare_med = true\n\
+             missing_med_as_infinity = true\n\
+             count_confed_in_path_len = true\n\
+             prefer_externals = false\n\
+             compare_igp_metric = false\n\
+             prefer_next_hop_self = false\n",
+        &mut cfg,
+    )
+    .unwrap();
+    assert!(cfg.always_compare_med);
+    assert!(cfg.missing_med_as_infinity);
+    assert!(cfg.count_confed_in_path_len);
+    assert!(!cfg.prefer_externals);
+    assert!(!cfg.compare_igp_metric);
+    assert!(!cfg.prefer_next_hop_self);
+}
+
+#[test]
 fn default_ipv4_unicast_default_on_and_parses() {
     // FRR `bgp default ipv4-unicast` defaults to on. W2.1.
     assert!(DaemonConfig::with_defaults().default_ipv4_unicast);
