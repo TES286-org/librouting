@@ -460,6 +460,165 @@ fn ospf_inter_area_route_installed() {
     );
 }
 
+/// SPF-run pacing is off by default: a fresh router runs the
+/// recompute chain inline on every LSDB change, so a route is
+/// queryable the moment the LSU that carries it is fed — the
+/// contract every embedder and in-process test drives. The daemon
+/// arms the throttle; the library ships it inert.
+#[test]
+fn ospf_spf_throttle_defaults_to_inline_recompute() {
+    let mut r = DefaultRouter::new();
+    let rid = 0x01010101;
+    let h = r
+        .add_session(SessionConfig::ospfv2(RouterId::from_u32(rid), 0))
+        .unwrap();
+    let ours = router_lsa(rid, vec![(0x02020202, 0, P2P, 5)]);
+    let r2 = router_lsa(
+        0x02020202,
+        vec![(rid, 0, P2P, 5), (0x0a0a0a00, 0xffff_ff00, STUB, 10)],
+    );
+    r.feed_input(h, &ospf_lsu_bytes(0x02020202, 0, vec![ours, r2]))
+        .unwrap();
+    assert!(
+        r.rib_snapshot()
+            .iter()
+            .any(|rt| rt.key.prefix == Prefix::new_v4([10, 10, 10, 0], 24)),
+        "the route must be installed inline — the library default runs \
+         every LSDB change through the recompute chain"
+    );
+}
+
+/// With pacing armed (the daemon's 0/50/5000 ms default triple), an
+/// LSU burst coalesces: every packet after the first merges into the
+/// pending run, nothing is installed before the due time, and one
+/// drain installs the whole burst's routes — one O(LSDB) recompute
+/// chain per hold interval where the inline contract paid one per
+/// LSU packet.
+#[test]
+fn ospf_spf_throttle_coalesces_a_burst_into_one_due_run() {
+    let mut r = DefaultRouter::new();
+    r.set_ospf_spf_throttle_ms(0, 50, 5000);
+    let rid = 0x01010101;
+    let h = r
+        .add_session(SessionConfig::ospfv2(RouterId::from_u32(rid), 0))
+        .unwrap();
+    r.tick(lr_core::time::Instant(1));
+
+    // Our own Router-LSA listing the eight P2P neighbours (the
+    // bidirectional half the SPF walk needs), then one LSU packet
+    // per neighbour — the adjacency-sync shape. Each neighbour LSA
+    // changes the LSDB, so each packet requests a recompute; the
+    // first defers to the due time and the rest merge into it.
+    let ours = router_lsa(
+        rid,
+        (0..8u32).map(|i| (0x02020202 + i, 0, P2P, 5)).collect(),
+    );
+    for i in 0..8u32 {
+        let nbr = 0x02020202 + i;
+        let lsa = router_lsa(
+            nbr,
+            vec![
+                (rid, 0, P2P, 5),
+                (0x0a0a0000 + (i << 8), 0xffff_ff00, STUB, 10),
+            ],
+        );
+        let lsas = if i == 0 {
+            vec![ours.clone(), lsa]
+        } else {
+            vec![lsa]
+        };
+        r.feed_input(h, &ospf_lsu_bytes(nbr, 0, lsas)).unwrap();
+    }
+    // Before the due time (now=1 + 49 = 50): nothing installed, no
+    // matter how far short of it the clock gets.
+    r.tick(lr_core::time::Instant(49));
+    assert!(
+        !r.rib_snapshot()
+            .iter()
+            .any(|rt| (0..8u32).any(|i| rt.key.prefix == Prefix::new_v4([10, 10, i as u8, 0], 24))),
+        "no route may be installed before the pending run's due time"
+    );
+    // At the due time the one drain installs every packet's route.
+    r.tick(lr_core::time::Instant(55));
+    let installed = r
+        .rib_snapshot()
+        .iter()
+        .filter(|rt| (0..8u32).any(|i| rt.key.prefix == Prefix::new_v4([10, 10, i as u8, 0], 24)))
+        .count();
+    assert_eq!(installed, 8, "one drain installs the whole burst");
+}
+
+/// The hold interval doubles per consecutive deferred run and decays
+/// back after a quiet window (FRR `timers throttle spf`'s adaptive
+/// shape): the first request defers to `hold`, the next to `2×hold`,
+/// and a request that arrives after a full window has passed runs
+/// inline again.
+#[test]
+fn ospf_spf_throttle_hold_doubles_per_deferred_run_and_decays_when_quiet() {
+    let mut r = DefaultRouter::new();
+    r.set_ospf_spf_throttle_ms(0, 50, 5000);
+    let rid = 0x01010101;
+    let h = r
+        .add_session(SessionConfig::ospfv2(RouterId::from_u32(rid), 0))
+        .unwrap();
+
+    // The bidirectional half: rid's LSA listing the three P2P
+    // neighbours, fed once with the first neighbour.
+    let ours = router_lsa(
+        rid,
+        (0..3u32).map(|i| (0x03030303 + i, 0, P2P, 5)).collect(),
+    );
+    let feed = |r: &mut DefaultRouter, i: u32| {
+        let nbr = 0x03030303 + i;
+        let lsa = router_lsa(
+            nbr,
+            vec![
+                (rid, 0, P2P, 5),
+                (0x0b0b0000 + (i << 8), 0xffff_ff00, STUB, 10),
+            ],
+        );
+        let lsas = if i == 0 {
+            vec![ours.clone(), lsa]
+        } else {
+            vec![lsa]
+        };
+        r.feed_input(h, &ospf_lsu_bytes(nbr, 0, lsas)).unwrap();
+    };
+    let has = |r: &DefaultRouter, i: u32| {
+        r.rib_snapshot()
+            .iter()
+            .any(|rt| rt.key.prefix == Prefix::new_v4([0x0b, 0x0b, i as u8, 0], 24))
+    };
+
+    // First request at now=1: inside the initial 50 ms window,
+    // deferred to now=50.
+    r.tick(lr_core::time::Instant(1));
+    feed(&mut r, 0);
+    r.tick(lr_core::time::Instant(55));
+    assert!(has(&r, 0), "the first (deferred) run fired at the due time");
+
+    // Second request at now=55: the hold doubled to 100 ms at the
+    // first schedule, so it defers to now=155 — a tick that passes
+    // the first window's 50 ms but not the doubled 100 ms installs
+    // nothing.
+    feed(&mut r, 1);
+    r.tick(lr_core::time::Instant(60));
+    assert!(!has(&r, 1), "60 is inside the doubled 100 ms window");
+    r.tick(lr_core::time::Instant(160));
+    assert!(has(&r, 1), "the doubled window's due time installs");
+
+    // A request after a full quiet window decays the multiplier and
+    // runs inline: elapsed 2000 - 160 = 1840 ≥ the grown 200 ms cap
+    // of the doubled-then-rebuilt window.
+    r.tick(lr_core::time::Instant(2000));
+    feed(&mut r, 2);
+    assert!(
+        has(&r, 2),
+        "a change after a quiet window recomputes inline — an idle \
+         router converges immediately"
+    );
+}
+
 #[test]
 fn ospf_inter_area_loop_guard() {
     // ABR attached to areas 0, 1, 2. A route learned *inter-area* in
