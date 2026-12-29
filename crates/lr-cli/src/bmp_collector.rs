@@ -31,8 +31,12 @@ use crate::{signal, Component};
 /// and Route Monitoring, and mirror the observed prefixes into the
 /// Loc-RIB so the runtime API (`routes`, `mrt <path>`) serves them like
 /// any other source. One thread per BMP connection; BGP UPDATEs are
-/// decoded with the `lr-bgp` codec (the 19-byte header included) and
-/// withdrawals retract the corresponding entries.
+/// decoded with the `lr-bgp` codec (the 19-byte header included) —
+/// both the legacy IPv4 NLRI section and the MP_REACH_NLRI /
+/// MP_UNREACH_NLRI forms (RFC 4760), so a v6 monitoring stream
+/// installs and retracts like a v4 one — and a station's whole
+/// monitored view is retracted when its connection ends, so no
+/// prefix outlives the stream that reported it.
 ///
 /// Scope note: the Loc-RIB keys routes by prefix, so a prefix monitored
 /// through several peers keeps the last-received path — the collector
@@ -298,6 +302,28 @@ fn serve_bmp_station(
         }
     }
     log_info!(Component::Bmp, "station disconnected");
+    // The station's monitored view leaves with the station: every
+    // prefix this stream originated is retracted, or the prefixes
+    // outlive the connection as phantoms — a reconnect builds a
+    // fresh `installed` table whose withdrawal lookups can never
+    // match the stranded keys, so the stale view would sit in the
+    // Loc-RIB (and every `routes` / MRT dump) forever.
+    retract_installed(router, &installed);
+}
+
+/// Retract every prefix one station's `installed` table holds — the
+/// disconnect path above and the test harness share this.
+fn retract_installed(
+    router: &Arc<RwLock<DefaultRouter>>,
+    installed: &std::collections::BTreeMap<lr_core::addr::Prefix, lr_core::rib::RouteKey>,
+) {
+    if installed.is_empty() {
+        return;
+    }
+    let mut r = router.write().unwrap();
+    for key in installed.values() {
+        r.unoriginate(key);
+    }
 }
 
 /// Apply one decoded BMP message.
@@ -359,6 +385,17 @@ fn handle_bmp_message(
                     r.unoriginate(&key);
                 }
             }
+            // MP_UNREACH_NLRI (RFC 4760 §4) carries the withdrawals of
+            // the family the UPDATE names — a v6 Route Monitoring
+            // stream withdrawals exclusively through this attribute,
+            // so ignoring it stranded every retracted prefix.
+            if let Some(mp) = update.attributes.mp_unreach() {
+                for w in &mp.nlri {
+                    if let Some(key) = installed.remove(&w.prefix) {
+                        r.unoriginate(&key);
+                    }
+                }
+            }
             for n in &update.nlri {
                 let next_hop = update.attributes.next_hop().map(|nh| nh.to_ip());
                 let key = r.originate_with_attributes(
@@ -377,6 +414,44 @@ fn handle_bmp_message(
                         .unwrap_or_else(|| "(none)".into()),
                     peer_desc
                 );
+            }
+            // MP_REACH_NLRI (RFC 4760 §3) carries the routes of the
+            // family the UPDATE names — a v6 stream speaks only this
+            // form, so ignoring it dropped the entire family from
+            // the monitored view with no log line. Only the unicast
+            // families map onto Loc-RIB origination; other families
+            // (labelled unicast, BGP-LS) have no Loc-RIB spelling.
+            if let Some(mp) = update.attributes.mp_reach() {
+                match mp.family {
+                    lr_core::nlri::NlriFamily::IPV4_UNICAST
+                    | lr_core::nlri::NlriFamily::IPV6_UNICAST => {
+                        let next_hop = Some(mp.next_hop.primary());
+                        for n in &mp.nlri {
+                            let key = r.originate_with_attributes(
+                                n.prefix,
+                                mp.family,
+                                next_hop,
+                                update.attributes.clone().into(),
+                            );
+                            installed.insert(n.prefix, key);
+                            log_info!(
+                                Component::Bmp,
+                                "route {} via {} ({})",
+                                n.prefix,
+                                next_hop
+                                    .map(|nh| nh.to_string())
+                                    .unwrap_or_else(|| "(none)".into()),
+                                peer_desc
+                            );
+                        }
+                    }
+                    other => {
+                        log_debug!(
+                            Component::Bmp,
+                            "mp_reach family {other:?} has no Loc-RIB origination — skipped"
+                        );
+                    }
+                }
             }
         }
         BmpMsgType::PeerUp => {
@@ -543,5 +618,196 @@ mod sink_queue_tests {
         queue.deliver(b"after-drain");
         assert_eq!(queue.dropped_count(), 3);
         assert_eq!(rx.recv().unwrap(), b"after-drain".to_vec());
+    }
+}
+
+#[cfg(test)]
+mod route_monitoring_tests {
+    use super::*;
+    use lr_bgp::message::update::{Nlri, Update};
+    use lr_bgp::message::BgpMessage;
+    use lr_bgp::path::mp_nlri::{MpNextHop, MpReach, MpUnreach};
+    use lr_bgp::path::{AttrType, PathAttrFlags, PathAttribute, PathAttributes};
+    use lr_core::codec::Encoder;
+    use lr_core::nlri::NlriFamily;
+
+    fn sample_router() -> Arc<RwLock<DefaultRouter>> {
+        Arc::new(RwLock::new(DefaultRouter::new()))
+    }
+
+    fn sample_peer() -> lr_bmp::PeerHeader {
+        let mut addr = [0u8; 16];
+        addr[12..16].copy_from_slice(&[10, 0, 0, 1]);
+        lr_bmp::PeerHeader {
+            peer_type: lr_bmp::PeerType::Global,
+            peer_flags: lr_bmp::PeerFlags::ipv4(),
+            peer_distinguisher: 0,
+            peer_address: addr,
+            peer_as: 64512,
+            peer_bgp_id: 0x0a000001,
+            timestamp_secs: 1000,
+            timestamp_fraction: 0,
+        }
+    }
+
+    fn encode_update(u: Update) -> Vec<u8> {
+        lr_bgp::BgpCodec::new()
+            .encode_vec(&BgpMessage::Update(u))
+            .unwrap()
+    }
+
+    fn v6_update(attrs: PathAttributes) -> Update {
+        let mut u = Update::new();
+        u.attributes = attrs;
+        u
+    }
+
+    fn mp_reach(prefix: lr_core::addr::Prefix) -> PathAttributes {
+        let mut nh = [0u8; 16];
+        nh[0] = 0x20;
+        nh[1] = 0x01;
+        nh[15] = 9;
+        let mp = MpReach::new(
+            NlriFamily::IPV6_UNICAST,
+            MpNextHop::V6Global(nh),
+            vec![Nlri::new(0, prefix)],
+        );
+        let mut attrs = PathAttributes::new();
+        attrs.insert(PathAttribute::new(
+            PathAttrFlags::new().set_optional(true),
+            AttrType::MpReachNlri,
+            mp.encode(),
+        ));
+        attrs
+    }
+
+    fn feed(
+        router: &Arc<RwLock<DefaultRouter>>,
+        installed: &mut std::collections::BTreeMap<lr_core::addr::Prefix, lr_core::rib::RouteKey>,
+        bgp: &mut lr_bgp::BgpCodec,
+        u: Update,
+    ) {
+        let msg = lr_bmp::BmpMessage::route_monitoring(sample_peer(), &encode_update(u));
+        handle_bmp_message(&msg, bgp, router, installed);
+    }
+
+    /// A v6 Route Monitoring stream speaks only MP_REACH_NLRI /
+    /// MP_UNREACH_NLRI (RFC 4760): the legacy IPv4 NLRI section the
+    /// collector read is empty. The MP attributes were never
+    /// extracted, so the whole v6 family was silently dropped from
+    /// the monitored view — and an MP_UNREACH withdrawal retracted
+    /// nothing.
+    #[test]
+    fn mp_reach_v6_monitors_and_mp_unreach_retracts() {
+        let router = sample_router();
+        let mut installed = std::collections::BTreeMap::new();
+        let mut bgp = lr_bgp::BgpCodec::new();
+
+        let mut addr = [0u8; 16];
+        addr[0] = 0x20;
+        addr[1] = 0x01;
+        addr[2] = 0x0d;
+        addr[3] = 0xb8;
+        let prefix = lr_core::addr::Prefix::new_v6(addr, 64);
+        feed(
+            &router,
+            &mut installed,
+            &mut bgp,
+            v6_update(mp_reach(prefix)),
+        );
+
+        let snap = router.read().unwrap().rib_snapshot();
+        let route = snap
+            .iter()
+            .find(|rt| rt.key.prefix == prefix)
+            .expect("the MP_REACH route is installed");
+        assert_eq!(route.key.family, NlriFamily::IPV6_UNICAST);
+        let mut nh = [0u8; 16];
+        nh[0] = 0x20;
+        nh[1] = 0x01;
+        nh[15] = 9;
+        assert_eq!(route.next_hop, Some(lr_core::addr::IpAddr::V6(nh)));
+
+        let mp = MpUnreach::new(NlriFamily::IPV6_UNICAST, vec![Nlri::new(0, prefix)]);
+        let mut attrs = PathAttributes::new();
+        attrs.insert(PathAttribute::new(
+            PathAttrFlags::new().set_optional(true),
+            AttrType::MpUnreachNlri,
+            mp.encode(),
+        ));
+        feed(&router, &mut installed, &mut bgp, v6_update(attrs));
+
+        let snap = router.read().unwrap().rib_snapshot();
+        assert!(
+            !snap.iter().any(|rt| rt.key.prefix == prefix),
+            "the MP_UNREACH withdrawal retracted the route"
+        );
+        assert!(installed.is_empty());
+    }
+
+    /// The monitored view leaves with the station: every prefix one
+    /// stream originated is retracted on disconnect, or the prefixes
+    /// sit in the Loc-RIB as phantoms a reconnect can never retract
+    /// (its fresh `installed` table knows none of the stranded keys).
+    #[test]
+    fn station_disconnect_retracts_the_installed_view() {
+        let router = sample_router();
+        let mut installed = std::collections::BTreeMap::new();
+        let mut bgp = lr_bgp::BgpCodec::new();
+
+        let mut v6 = [0u8; 16];
+        v6[0] = 0x20;
+        v6[1] = 0x01;
+        feed(
+            &router,
+            &mut installed,
+            &mut bgp,
+            v6_update(mp_reach(lr_core::addr::Prefix::new_v6(v6, 64))),
+        );
+        let mut u = Update::new();
+        u.nlri.push(Nlri::new(
+            0,
+            lr_core::addr::Prefix::new_v4([192, 0, 2, 0], 24),
+        ));
+        feed(&router, &mut installed, &mut bgp, u);
+        assert_eq!(router.read().unwrap().rib_snapshot().len(), 2);
+
+        retract_installed(&router, &installed);
+        assert!(
+            router.read().unwrap().rib_snapshot().is_empty(),
+            "the disconnect retracts every monitored prefix"
+        );
+    }
+
+    /// Families without a Loc-RIB spelling (BGP-LS) are skipped, not
+    /// mis-originated: the MP_REACH decoder still runs, the install
+    /// does not.
+    #[test]
+    fn mp_reach_non_unicast_family_is_skipped() {
+        let router = sample_router();
+        let mut installed = std::collections::BTreeMap::new();
+        let mut bgp = lr_bgp::BgpCodec::new();
+
+        let mut attrs = PathAttributes::new();
+        let mp = MpReach::new(
+            NlriFamily::BGP_LS,
+            MpNextHop::V4([10, 0, 0, 1]),
+            vec![Nlri::new(
+                0,
+                lr_core::addr::Prefix::new_v6(
+                    [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+                    128,
+                ),
+            )],
+        );
+        attrs.insert(PathAttribute::new(
+            PathAttrFlags::new().set_optional(true),
+            AttrType::MpReachNlri,
+            mp.encode(),
+        ));
+        feed(&router, &mut installed, &mut bgp, v6_update(attrs));
+
+        assert!(installed.is_empty(), "no BGP-LS origination happened");
+        assert!(router.read().unwrap().rib_snapshot().is_empty());
     }
 }
