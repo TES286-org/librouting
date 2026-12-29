@@ -1106,9 +1106,9 @@ fn extended_message_encoder_allocates_for_the_negotiated_ceiling() {
 }
 
 /// Regression: the librouting-private internal code points (243-255,
-/// minus 248 and the type-251 exchange-plane wire attribute) carry
+/// minus the type-251 exchange-plane wire attribute) carry
 /// router-internal state that "never appears on the wire" — the encoder
-/// strips all eleven of them (see `encode_update`). The decoder must not
+/// strips all of them (see `encode_update`). The decoder must not
 /// map them back into the private `AttrType::Lr*` variants either: a
 /// peer that sends a forged 246 (LrIgpMetric) or 243 (LrPeerHealthStale)
 /// UPDATE must not be able to steer the best-path tiebreaks (the
@@ -1154,7 +1154,7 @@ fn private_codepoints_decode_as_unknown_attributes() {
     );
     assert!(!u.attributes.has_igp_metric());
     // The same holds for every other private code point.
-    for code in [243u8, 244, 245, 247, 249, 250, 252, 253, 254, 255] {
+    for code in [243u8, 244, 245, 247, 248, 249, 250, 252, 253, 254, 255] {
         let attr = PathAttribute::new(
             PathAttrFlags::new().set_optional(true).set_transitive(true),
             AttrType::from_u8(code),

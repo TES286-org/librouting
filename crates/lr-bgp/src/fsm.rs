@@ -1246,12 +1246,12 @@ impl BgpPeer {
             // in `build_record_set` (the documented "off" value for the
             // hint's `igp_cost`).
             igp_metric: attrs.igp_metric(),
-            // Damping FoM: the FSM has no access to the daemon's
-            // `DampingTable`, so `None` falls through to 0 (the
-            // documented "off" value). Wiring the FoM through a
-            // private attribute tag (mirroring `LrIgpMetric`) is
-            // tracked as a follow-up — see `EgressInput::damp_fom`.
-            damp_fom: None,
+            // Route-flap FoM (RFC 2439 §4.1.2), read back from the
+            // private `LrDampFom` tag the damping import hook
+            // stamped when the prefix carried flap history. `None`
+            // — damping off, or no history — falls through to 0 in
+            // `build_record_set` (the documented "off" value).
+            damp_fom: attrs.damp_fom(),
         };
         let Some(out) = xp::build_record_set(local, session, &input, sequence) else {
             return;

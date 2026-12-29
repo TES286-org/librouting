@@ -1049,6 +1049,7 @@ fn is_never_wire_encoded(a: &PathAttribute) -> bool {
             | crate::path::AttrType::LrPeerBgpId
             | crate::path::AttrType::LrPeerHealthTier
             | crate::path::AttrType::LrPeerHealthStale
+            | crate::path::AttrType::LrDampFom
     )
 }
 

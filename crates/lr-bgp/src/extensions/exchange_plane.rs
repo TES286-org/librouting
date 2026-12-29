@@ -806,19 +806,17 @@ pub struct EgressInput<'a> {
     pub igp_metric: Option<u32>,
     /// The local speaker's current route-flap figure of merit for the
     /// prefix (design §5.1: 0 when damping is off — RFC 2439 shape,
-    /// advisory only). `None` when damping is disabled or the daemon
-    /// has not wired the per-route FoM injection; the [`HintRecord`]
-    /// then carries `damp_fom = 0`, the documented "off" value.
+    /// advisory only). `None` when damping is disabled or the prefix
+    /// carries no flap history; the [`HintRecord`] then carries
+    /// `damp_fom = 0`, the documented "off" value.
     ///
-    /// The FSM does not yet have access to the daemon's
-    /// [`lr_damping::DampingTable`] (the table lives in the daemon,
-    /// not in the per-session FSM), so it currently passes `None` and
-    /// the record carries 0. Wiring the FoM through a private
-    /// attribute tag (mirroring `LrIgpMetric`) so the daemon's
-    /// [`lr_policy::hooks::DampingImportHook`] can stamp the FoM at
-    /// import time and the FSM can read it at egress is tracked as a
-    /// follow-up — the field is here so the follow-up touches only
-    /// the FSM call site, not the [`EgressInput`] shape again.
+    /// The FSM populates this from
+    /// [`crate::path::PathAttributes::damp_fom`] — the private
+    /// `LrDampFom` tag the daemon's
+    /// [`lr_policy::hooks::DampingImportHook`] stamps on every
+    /// imported route whose prefix carries flap history (the
+    /// `LrIgpMetric` pattern: stamped at import, read at egress, so
+    /// the per-session FSM never holds the damping table).
     pub damp_fom: Option<u16>,
 }
 

@@ -573,6 +573,7 @@ impl ImportHook for DampingImportHook {
         // the reuse transition, and keep the route only when the
         // prefix is not (or no longer) suppressed.
         let _ = table.on_announce(&route.key.prefix, now_s);
+        let fom = table.figure_of_merit(&route.key.prefix);
         if table.is_suppressed(&route.key.prefix) {
             drop(table);
             // Hold the newest announcement for re-injection at
@@ -590,6 +591,20 @@ impl ImportHook for DampingImportHook {
             }
             HookVerdict::Drop
         } else {
+            drop(table);
+            // Stamp the prefix's current FoM onto the kept route
+            // under the private `LrDampFom` tag so the exchange
+            // plane's egress path can report it in the feasibility
+            // hint (design §5.1, advisory only) without holding
+            // this table. A zero FoM skips the stamp: the hint's
+            // documented "off" value is 0, and skipping keeps the
+            // attribute identity of a stable route unchanged.
+            if fom > 0.0 {
+                let saturated = fom.min(u16::MAX as f64) as u16;
+                let mut attrs: PathAttributes = core::mem::take(&mut route.attributes).into();
+                attrs.set_damp_fom(saturated);
+                route.attributes = attrs.into();
+            }
             HookVerdict::Keep
         }
     }
@@ -1731,6 +1746,41 @@ mod tests {
     }
 
     // ==== DampingImportHook held-routes (RFC 2439 §4.8.7 reuse) ====
+
+    #[cfg(feature = "damping")]
+    #[test]
+    fn damping_import_stamps_the_fom_under_the_private_tag() {
+        // A kept route whose prefix carries flap history gets the
+        // FoM stamped under `LrDampFom` (the exchange plane's
+        // egress hint reads it); a fresh prefix — FoM 0 — keeps its
+        // attribute identity unstamped (0 is the documented "off"
+        // value, and stamping it would churn route identity on
+        // every import).
+        let (hook, table) = damping_hook(lr_damping::DampingConfig::default());
+        let key = lr_core::rib::RouteKey::new(
+            "203.0.113.0/24".parse().unwrap(),
+            lr_core::nlri::NlriFamily::IPV4_UNICAST,
+        );
+        let origin = RouteOrigin { proto: 0, peer: 1 };
+        // One flap raises the FoM above zero.
+        hook.on_withdraw_with_origin(origin, &key, 0);
+        let mut r = route_at([203, 0, 113, 0], 24, 1, 1_000);
+        assert!(matches!(hook.on_import(&mut r), HookVerdict::Keep));
+        let attrs: lr_bgp::path::PathAttributes = r.attributes.clone().into();
+        let fom = attrs
+            .damp_fom()
+            .expect("a kept route with flap history carries the FoM tag");
+        assert_eq!(
+            fom,
+            table.lock().unwrap().figure_of_merit(&key.prefix) as u16
+        );
+
+        // A prefix with no history stays unstamped.
+        let mut fresh = route_at([198, 51, 100, 0], 24, 1, 1_000);
+        assert!(matches!(hook.on_import(&mut fresh), HookVerdict::Keep));
+        let fresh_attrs: lr_bgp::path::PathAttributes = fresh.attributes.into();
+        assert!(fresh_attrs.damp_fom().is_none());
+    }
 
     #[cfg(feature = "damping")]
     #[test]
