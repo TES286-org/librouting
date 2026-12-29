@@ -80,7 +80,7 @@ files of the `lr-cli` binary crate, which is not a library.
 | Egress Peer Engineering projection incremental republish driver | yes | `lr-router::instance::DefaultRouter::bgpls_republish_epe` |
 | Daemon `--bgp-ls` flag and `[bgp_ls]` config block | yes | `lr-cli::daemon_config::BgpLsSpec`, `lr-cli::daemon::BgplsDriver` |
 | Daemon `--bgp-ls-instance-id` flag and `[bgp_ls] instance_id` key (RFC 9552 §3.2) | yes | `lr-cli::daemon_config::BgpLsSpec::bgp_ls_instance_id`, `lr-cli::daemon::BgplsDriver::instance_id` |
-| Egress Peer Engineering SR-MPLS BGP Peering SID TLVs (RFC 9086 §5) | yes | `lr-bgp::path::bgp_ls_attr::BgpLsAttrTlv::{PeerNodeSid, PeerAdjSid, PeerSetSid}` |
+| Egress Peer Engineering SR-MPLS BGP Peering SID TLVs (RFC 9086 §5) | partial | `lr-bgp::path::bgp_ls_attr::BgpLsAttrTlv::{PeerNodeSid, PeerAdjSid, PeerSetSid}` — codec complete; the daemon projects PeerNode-SID as `Index(session handle)`, a stable per-session placeholder no operator key replaces (no configuration surface allocates a real SRGB index yet), so a controller resolving it against the local SRGB gets a label that was never allocated. PeerAdj/PeerSet SIDs are omitted. See `ROADMAP.md` §Protocol coverage, "Egress Peer Engineering SID configuration" |
 | Egress Peer Engineering Node Descriptor sub-TLVs (RFC 9086 §3) | yes | `lr-bgp::path::bgp_ls::NodeDescriptorSubTlv::{BgpRouterId, BgpConfederationMember}` |
 
 ## OSPF — `lr-ospf`

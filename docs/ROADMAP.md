@@ -35,6 +35,19 @@ a controller learns those segments from lr, the data plane can push
 traffic onto them, and a controller-mode lr daemon can ingest the same
 NLRIs another daemon advertises.
 
+**Egress Peer Engineering SID configuration (RFC 9086 §5).** The
+projection emits PeerNode-SID as `Index(session handle)` — a stable
+per-session placeholder the code comments call out, with no operator
+key to replace it. A controller resolving that index against the
+local SRGB gets a label that was never allocated, so steering onto
+the advertised EPE segment blackholes. The work is the configuration
+surface (`[[bgp.epe]]` peer blocks or a per-peer `peer_node_sid` key
+carrying an absolute label or an SRGB index the operator allocated
+from their SRGB plan) and the same surface for the optional PeerAdj /
+PeerSet SIDs the projection currently omits. Done when a configured
+SID round-trips into the BGP-LS NLRI a controller receives and
+resolves to a label the SRGB actually holds.
+
 ## Daemon and kernel
 
 **Kernel-protocol route filtering.** The export half exists: the
