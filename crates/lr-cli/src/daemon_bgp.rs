@@ -37,7 +37,7 @@ use super::{
     PeerHealthReload, Runtime,
 };
 use crate::daemon_bfd::BfdFlags;
-use crate::daemon_config::{DaemonConfig, PeerSpec};
+use crate::daemon_config::{mp_family_from_name, DaemonConfig, PeerSpec};
 use crate::daemon_peer_reload::listeners_overlap;
 use crate::{
     bgp_reactor, daemon_bfd, daemon_peer_reload, daemon_policy, daemon_roa_loader, daemon_rpki,
@@ -1107,7 +1107,11 @@ pub(crate) fn run_bgp_daemon(
                         log_info!(Component::Bgp, "originating {}", p);
                     }
                 }
-                Err(_) => log_error!(Component::Bgp, "invalid network '{}'", net),
+                Err(_) => log_error!(
+                    Component::Bgp,
+                    "invalid network '{}' (finalize should have caught this)",
+                    net
+                ),
             }
         }
         // RFC 8277 labelled networks: each entry is "<prefix> <labels>"
@@ -1128,7 +1132,8 @@ pub(crate) fn run_bgp_daemon(
                 }
                 Err(msg) => log_error!(
                     Component::Bgp,
-                    "invalid labeled_network '{}': {}",
+                    "invalid labeled_network '{}' (finalize should have \
+                     caught this): {}",
                     entry,
                     msg
                 ),
@@ -1974,9 +1979,10 @@ pub(crate) fn run_bgp_daemon(
 /// two can never drift apart.
 pub(crate) fn peer_effective_families(g: &DaemonConfig, p: &PeerSpec) -> Vec<NlriFamily> {
     // RFC 4760 MP-BGP: build the family list from the effective config.
-    // Recognised names: `ipv4-unicast`, `ipv6-unicast`,
-    // `ipv4-labeled-unicast` (RFC 8277), `ipv6-labeled-unicast`
-    // (RFC 8277); unknown names are logged and dropped.
+    // The name table lives in `mp_family_from_name`
+    // (`DaemonConfig::finalize_mp_families` rejects an unknown name on
+    // every load path, so the warn branch below is defence in depth —
+    // a finalised configuration cannot reach it).
     //
     // FRR `bgp default ipv4-unicast`: when on (the default —
     // matches FRR and BIRD's MP-BGP capability requirement), ensure
@@ -1991,24 +1997,20 @@ pub(crate) fn peer_effective_families(g: &DaemonConfig, p: &PeerSpec) -> Vec<Nlr
     let families_cfg = p.mp_families.as_ref().unwrap_or(&g.mp_families);
     let mut families = Vec::new();
     for name in families_cfg {
-        match name.as_str() {
-            "ipv4-unicast" => families.push(NlriFamily::IPV4_UNICAST),
-            "ipv6-unicast" => families.push(NlriFamily::IPV6_UNICAST),
-            "ipv4-labeled-unicast" => families.push(NlriFamily::IPV4_LABELED_UNICAST),
-            "ipv6-labeled-unicast" => families.push(NlriFamily::IPV6_LABELED_UNICAST),
-            // RFC 7752 BGP-LS Link-State family.
-            // When the operator opts in via `--bgp-ls` / `[bgp_ls]` /
-            // `--mp-family bgp-ls`, advertise the AFI=16388 / SAFI=71
-            // family on this session. The projection driver (running in
-            // the ticker thread) sends incremental UPDATEs as the OSPF
-            // LSDB moves; the family advertisement alone is what makes
-            // the session a BGP-LS speaker.
-            "bgp-ls" => families.push(NlriFamily::BGP_LS),
-            other => log_warn!(
+        // RFC 7752 BGP-LS Link-State family.
+        // When the operator opts in via `--bgp-ls` / `[bgp_ls]` /
+        // `--mp-family bgp-ls`, advertise the AFI=16388 / SAFI=71
+        // family on this session. The projection driver (running in
+        // the ticker thread) sends incremental UPDATEs as the OSPF
+        // LSDB moves; the family advertisement alone is what makes
+        // the session a BGP-LS speaker.
+        match mp_family_from_name(name) {
+            Some(family) => families.push(family),
+            None => log_warn!(
                 Component::Bgp,
                 "peer {}: unknown mp_family '{}' (skipped)",
                 p.label(),
-                other
+                name
             ),
         }
     }

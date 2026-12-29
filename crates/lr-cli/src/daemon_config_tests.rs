@@ -5085,6 +5085,91 @@ fn mrt_feed_cap_flag_pairs_with_a_config_file_feed() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `finalize_mp_families` refuses an unknown family name on the
+/// router-wide list and on a peer's list, naming the recognised
+/// values; every recognised name (bgp-ls included) passes.
+#[test]
+fn finalize_rejects_unknown_mp_family_names() {
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.local_as = 64512;
+    cfg.peer_as = 64513;
+    cfg.router_id = "10.0.0.1".to_string();
+    cfg.networks = vec!["203.0.113.0/24".to_string()];
+    cfg.mp_families = vec!["ipv4-unicast".into(), "ipv4-unicst".into()];
+    let err = cfg.finalize().unwrap_err();
+    assert!(
+        err.contains("mp_families: unknown family 'ipv4-unicst'"),
+        "the refusal names the typo: {err}"
+    );
+    assert!(
+        err.contains("ipv6-labeled-unicast | bgp-ls"),
+        "the refusal lists the recognised names: {err}"
+    );
+
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.local_as = 64512;
+    cfg.router_id = "10.0.0.1".to_string();
+    cfg.peers.push(PeerSpec {
+        remote: Some("192.0.2.2:179".to_string()),
+        peer_as: 64513,
+        mp_families: Some(vec!["bgp-ls".into(), "ipv6-unicst".into()]),
+        ..Default::default()
+    });
+    let err = cfg.finalize().unwrap_err();
+    assert!(
+        err.contains("mp_families: unknown family 'ipv6-unicst'"),
+        "the refusal names the typo: {err}"
+    );
+
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.local_as = 64512;
+    cfg.peer_as = 64513;
+    cfg.router_id = "10.0.0.1".to_string();
+    cfg.mp_families = vec![
+        "ipv4-unicast".into(),
+        "ipv6-unicast".into(),
+        "ipv4-labeled-unicast".into(),
+        "ipv6-labeled-unicast".into(),
+    ];
+    cfg.finalize()
+        .expect("every recognised name (bgp-ls included) finalizes");
+}
+
+/// `finalize_networks` refuses a bad prefix in `networks` and a bad
+/// entry in `labeled_networks` at load time; well-formed lists pass.
+#[test]
+fn finalize_rejects_bad_network_and_labeled_network_entries() {
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.local_as = 64512;
+    cfg.peer_as = 64513;
+    cfg.router_id = "10.0.0.1".to_string();
+    cfg.networks = vec!["203.0.113.0/24".into(), "198.51.100.0/33".into()];
+    let err = cfg.finalize().unwrap_err();
+    assert!(
+        err.contains("networks: bad prefix '198.51.100.0/33'"),
+        "the refusal names the entry: {err}"
+    );
+
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.local_as = 64512;
+    cfg.peer_as = 64513;
+    cfg.router_id = "10.0.0.1".to_string();
+    cfg.labeled_networks = vec!["198.51.100.0/24 100".into(), "10.0.0.0/8 9999999".into()];
+    let err = cfg.finalize().unwrap_err();
+    assert!(
+        err.contains("labeled_networks: bad entry '10.0.0.0/8 9999999'"),
+        "the refusal names the entry: {err}"
+    );
+
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.local_as = 64512;
+    cfg.peer_as = 64513;
+    cfg.router_id = "10.0.0.1".to_string();
+    cfg.networks = vec!["203.0.113.0/24".to_string()];
+    cfg.labeled_networks = vec!["198.51.100.0/24 100,200".into()];
+    cfg.finalize().expect("well-formed lists finalize");
+}
+
 /// `mrt_feed` / `mrt_feed_cap` in the `.lr` DSL — the file-driven
 /// spelling of the `--mrt-feed` / `--mrt-feed-cap` flags. The keys
 /// parse, override a flag-supplied value (the shared
