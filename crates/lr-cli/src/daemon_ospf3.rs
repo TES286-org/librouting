@@ -765,6 +765,8 @@ type Ospf3IdentitySnapshot = (
     bool,
     Vec<crate::daemon_config::OspfAreaSpec>,
     (bool, u32),
+    bool,
+    Option<String>,
 );
 
 impl Ospf3ReloadCoord {
@@ -794,6 +796,8 @@ impl Ospf3ReloadCoord {
                 cfg.ospf_extended_lsas,
                 cfg.ospf_areas.clone(),
                 (cfg.ospf_graceful_restart, cfg.ospf_grace_period),
+                cfg.ospf_srv6_receive,
+                cfg.ospf_gr_state_file.clone(),
             ),
             queue: Mutex::new(Vec::new()),
         }
@@ -954,7 +958,7 @@ fn plan_ospf3_reload(
         }
     }
 
-    let (rid, locators, extended, areas, gr_role) = &coord.identity;
+    let (rid, locators, extended, areas, gr_role, srv6_receive, gr_state_file) = &coord.identity;
     if *rid != fresh.router_id {
         lines.push("ospf: router-id change requires a restart (the OSPF speaker identity)".into());
     }
@@ -973,6 +977,25 @@ fn plan_ospf3_reload(
         lines.push(
             "ospf: graceful-restart role/period changes require a restart (the shutdown path)"
                 .into(),
+        );
+    }
+    // RFC 9513 §5 reception: the same startup-armed walk the v2
+    // `sr_receive` twin has — disarming mid-flight would leave the
+    // locator routes the §5 walk installed before the switch in the
+    // table until their LSAs refresh, and arming it would miss every
+    // Locator LSA already in the LSDB. The receipt lands instead.
+    if *srv6_receive != fresh.ospf_srv6_receive {
+        lines.push(
+            "ospf: srv6_receive changes require a restart (the RFC 9513 §5 walk is armed at startup)"
+                .into(),
+        );
+    }
+    // The graceful-restart state file is read once, at boot, to
+    // resume adjacencies a restart interrupted; a changed path or
+    // socket-derived default takes effect at the next restart.
+    if *gr_state_file != fresh.ospf_gr_state_file {
+        lines.push(
+            "ospf: gr_state_file changes require a restart (the state is read at boot)".into(),
         );
     }
 

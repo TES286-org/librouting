@@ -10,8 +10,8 @@
 //! owned by the threads that spawned them.
 //!
 //! The reload paths used to leave that gap silent: an operator who
-//! edited `[metrics]` saw a "no network changes" reload that changed
-//! nothing. This module gives each daemon's reload report the same
+//! edited `metrics_addr` saw a "no network changes" reload that
+//! changed nothing. This module gives each daemon's reload report the same
 //! honesty contract the protocol surfaces already follow
 //! ([`crate::daemon_ldp::LdpStaticSurface`], the OSPF identity
 //! snapshot): the daemon snapshots the startup file's own surface at
@@ -472,6 +472,9 @@ mod tests {
             labeled_networks: Vec::new(),
             mrt_feed: None,
             mrt_feed_cap: 0,
+            shutdown_mode: "immediate".into(),
+            shutdown_drain_rate_per_sec: 50,
+            shutdown_drain_max_wait_secs: 600,
         };
         let engines = SurfaceEngines::from_protocols(&["bgp"]);
         let base = DaemonStaticSurface::of_file(path.to_str().unwrap(), None, &identity, engines)
@@ -507,6 +510,9 @@ mod tests {
             labeled_networks: Vec::new(),
             mrt_feed: None,
             mrt_feed_cap: 0,
+            shutdown_mode: "immediate".into(),
+            shutdown_drain_rate_per_sec: 50,
+            shutdown_drain_max_wait_secs: 600,
         };
         let engines = SurfaceEngines::from_protocols(&["bgp", "ospf"]);
         std::fs::write(

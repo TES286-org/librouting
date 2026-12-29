@@ -260,6 +260,9 @@ fn ldp_identity() -> LdpReloadIdentity {
         labeled_networks: Vec::new(),
         mrt_feed: None,
         mrt_feed_cap: 0,
+        shutdown_mode: "immediate".into(),
+        shutdown_drain_rate_per_sec: 50,
+        shutdown_drain_max_wait_secs: 600,
     }
 }
 

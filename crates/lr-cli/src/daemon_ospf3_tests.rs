@@ -1089,6 +1089,42 @@ fn reload_plan_v3_reports_restart_required_surfaces() {
     assert!(coord.take_plans().is_empty());
 }
 
+/// The RFC 9513 §5 reception switch and the graceful-restart state
+/// file are startup-armed surfaces: a SIGHUP that flips either
+/// reports the restart rather than half-applying (the locator walk
+/// would miss every Locator LSA already in the LSDB; the state file
+/// is read at boot).
+#[test]
+fn reload_plan_v3_reports_srv6_receive_and_gr_state_file() {
+    let mut cfg = reload_cfg_v3_two_interfaces();
+    cfg.finalize().expect("config valid");
+    let coord = super::Ospf3ReloadCoord::new(&cfg, fresh_reload_router());
+    let mut fresh = cfg.clone();
+    fresh.ospf_srv6_receive = !fresh.ospf_srv6_receive;
+    fresh.ospf_gr_state_file = Some("/var/lib/lr/other-v3.gr".into());
+    let lines = super::plan_ospf3_reload(&fresh, &coord).expect("valid fresh config");
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("srv6_receive changes require a restart")),
+        "the reception switch names its restart: {lines:?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("gr_state_file changes require a restart")),
+        "the state file names its restart: {lines:?}"
+    );
+    // An unchanged config carries neither line.
+    let quiet = super::plan_ospf3_reload(&cfg, &coord).expect("valid fresh config");
+    assert!(
+        !quiet
+            .iter()
+            .any(|l| l.contains("srv6_receive") || l.contains("gr_state_file")),
+        "an unchanged switch and file stay quiet: {quiet:?}"
+    );
+}
+
 /// Consecutive reloads chain: the target tables advance at queue
 /// time, so a second SIGHUP with the same configuration is a no-op.
 #[test]

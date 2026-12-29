@@ -1655,6 +1655,41 @@ fn reload_plan_reports_restart_required_surfaces() {
     assert!(coord.take_plans().is_empty());
 }
 
+/// The RFC 8665 reception switch and the graceful-restart state
+/// file are startup-armed surfaces: a SIGHUP that flips either
+/// reports the restart rather than half-applying (the resolver
+/// would miss every Prefix-SID LSA already in the LSDB; the state
+/// file is read at boot).
+#[test]
+fn reload_plan_reports_sr_receive_and_gr_state_file() {
+    let cfg = reload_cfg_two_interfaces();
+    let coord = super::OspfReloadCoord::new(&cfg, fresh_reload_router());
+    let mut fresh = cfg.clone();
+    fresh.ospf_sr_receive = !fresh.ospf_sr_receive;
+    fresh.ospf_gr_state_file = Some("/var/lib/lr/other.gr".into());
+    let lines = super::plan_ospf_reload(&fresh, &coord).expect("valid fresh config");
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("sr_receive changes require a restart")),
+        "the reception switch names its restart: {lines:?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("gr_state_file changes require a restart")),
+        "the state file names its restart: {lines:?}"
+    );
+    // An unchanged config carries neither line.
+    let quiet = super::plan_ospf_reload(&cfg, &coord).expect("valid fresh config");
+    assert!(
+        !quiet
+            .iter()
+            .any(|l| l.contains("sr_receive") || l.contains("gr_state_file")),
+        "an unchanged switch and file stay quiet: {quiet:?}"
+    );
+}
+
 /// Consecutive reloads chain: the target tables advance at queue
 /// time, so a second SIGHUP with the same configuration is a no-op
 /// (idempotent) — the LDP daemon's `current_binds` contract.

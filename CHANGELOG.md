@@ -16,7 +16,7 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 ## [Unreleased] — minor: PMSI Tunnel, OSPF + Babel filter DSL, ROA,
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark, OSPF SPF-run pacing, daemon best-path
-selection knobs, contiguous attribute bag
+selection knobs, contiguous attribute bag, honest reload receipts
 
 ### Changed — the attribute bag is one contiguous buffer
 
@@ -45,6 +45,31 @@ canonical instance, so a full feed's canonical sets hold their
 content and nothing more. `crates/lr-core/benches/attr_bag.rs`
 carries the build, intern and read benches that keep the shape
 contiguous in cost as well.
+
+### Fixed — the reload reports the keys it silently did not apply
+
+Five surfaces parsed, validated and then ignored by SIGHUP now
+carry the receipt the reload contract promises every key it cannot
+apply ("everything else is reported as needing a restart"):
+
+* the `[shutdown]` block (mode, drain rate, max wait) — the drain
+  controller and its front-of-chain import gate are built once at
+  boot, so a changed block reports each moved key and the restart;
+* the `[bgp_ls]` speaker knobs — any edit to the block (or a
+  `local_as` move) now rebuilds the projection driver in place:
+  enabling the block on a daemon started without it previously
+  restarted the peers to advertise the family while the ticker's
+  driver slot stayed empty (family negotiated, no NLRI projected),
+  and a disable left a live driver behind;
+* the `[bgp.peer_health]` tuning (windows, multipliers, budgets,
+  the EWMA / baseline / dwell knobs) — a re-tune reports the
+  restart the table's own contract promises (online parameters
+  stay stable during comparison windows); the rollout flip
+  remains the one live knob;
+* `[ospf] sr_receive` (v2) and `srv6_receive` (v3) — armed at
+  startup against the full LSDB, a flip reports the restart
+  instead of half-applying against the LSDB already held;
+* `gr_state_file` — read at boot for graceful-restart recovery.
 
 ### Added — OSPF SPF-run pacing (RFC 2328 Appendix B, FRR `timers
 throttle spf`)

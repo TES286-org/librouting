@@ -1519,15 +1519,11 @@ impl BgpReloadContext {
                     r.set_safety_net(net);
                 }
                 // The BGP-LS driver derives its AS from `local_as`
-                // unless the operator pinned `[bgp_ls] as_number`; a
-                // fresh driver re-projects every node descriptor with
-                // the fresh AS (the per-area caches reset, so the next
-                // tick republishes the full NLRI set — correct, since
-                // the descriptors all changed).
-                if fresh.bgp_ls.enabled {
-                    *self.bgp_ls_slot.lock().unwrap() =
-                        Some(crate::BgplsDriver::new(&fresh.bgp_ls, fresh.local_as));
-                }
+                // unless the operator pinned `[bgp_ls] as_number`; the
+                // unified block below re-projects every node
+                // descriptor with the fresh AS (the per-area caches
+                // reset, so the next tick republishes the full NLRI
+                // set — correct, since the descriptors all changed).
                 identity_report.push(format!("AS {} -> {}", current.local_as, fresh.local_as));
             }
             if rid_changed {
@@ -1552,6 +1548,28 @@ impl BgpReloadContext {
                  restarted with the fresh identity (RFC 4486 §4.1 Cease/4)",
                 identity_report.join(", ")
             ));
+        }
+
+        // The `[bgp_ls]` speaker block, unified: any edit to the
+        // block — the master toggle, the pinned `as_number`, the
+        // BGP-LS ID / Instance-ID, the area list — or a `local_as`
+        // move rebuilds the projection driver in place (the decision
+        // itself lives in [`bgp_ls_driver_rebuild`]). Previously only
+        // the `local_as` branch rebuilt the driver, so enabling the
+        // block on a daemon started without it restarted the peers
+        // to advertise the family while the slot stayed empty
+        // (family negotiated, no NLRI projected), and a disable left
+        // a live driver behind.
+        if let Some((install, report)) =
+            bgp_ls_driver_rebuild(&current.bgp_ls, &fresh.bgp_ls, as_changed)
+        {
+            let mut slot = self.bgp_ls_slot.lock().unwrap();
+            if install {
+                *slot = Some(crate::BgplsDriver::new(&fresh.bgp_ls, fresh.local_as));
+            } else {
+                *slot = None;
+            }
+            lines.push(report);
         }
 
         // BFD timer re-point first: every surviving session picks the
@@ -2570,6 +2588,102 @@ fn policy_config_changed(current: &DaemonConfig, fresh: &DaemonConfig) -> bool {
         || peer_policy_bindings(&current.peers) != peer_policy_bindings(&fresh.peers)
 }
 
+/// Name the `[bgp_ls]` fields that moved between the running block
+/// and the fresh one, for the projection-driver rebuild's report
+/// line. The empty string (no field moved) only appears when the
+/// caller rebuilds on a `local_as` move alone — the driver derives
+/// its AS from `local_as` unless the block pins one.
+fn bgp_ls_change_report(
+    current: &crate::daemon_config::BgpLsSpec,
+    fresh: &crate::daemon_config::BgpLsSpec,
+) -> String {
+    let mut moved = Vec::new();
+    if current.enabled != fresh.enabled {
+        moved.push("enabled".to_string());
+    }
+    if current.as_number != fresh.as_number {
+        moved.push(format!(
+            "as-number {} -> {}",
+            current.as_number, fresh.as_number
+        ));
+    }
+    if current.bgp_ls_id != fresh.bgp_ls_id {
+        moved.push(format!("id {} -> {}", current.bgp_ls_id, fresh.bgp_ls_id));
+    }
+    if current.bgp_ls_instance_id != fresh.bgp_ls_instance_id {
+        moved.push(format!(
+            "instance-id {} -> {}",
+            current.bgp_ls_instance_id, fresh.bgp_ls_instance_id
+        ));
+    }
+    if current.areas != fresh.areas {
+        moved.push(format!(
+            "areas [{}] -> [{}]",
+            current
+                .areas
+                .iter()
+                .map(|a| a.to_string())
+                .collect::<Vec<_>>()
+                .join(" "),
+            fresh
+                .areas
+                .iter()
+                .map(|a| a.to_string())
+                .collect::<Vec<_>>()
+                .join(" ")
+        ));
+    }
+    moved.join(", ")
+}
+
+/// What a reload does with the ticker's BGP-LS projection-driver
+/// slot: `None` keeps the slot as it is; the pair answers install
+/// (`true`, with the report line) or remove (`false`). Any edit to
+/// the `[bgp_ls]` block — the master toggle, the pinned `as_number`,
+/// the BGP-LS ID / Instance-ID, the area list — or a `local_as` move
+/// rebuilds the driver (the per-area caches reset with a fresh
+/// driver, so the next ticker pass republishes the full NLRI set);
+/// a disable empties the slot so the ticker stops projecting onto
+/// sessions that no longer advertise the family. A `local_as` move
+/// alone still rebuilds an enabled driver: the driver derives its
+/// AS from `local_as` unless the block pins one.
+fn bgp_ls_driver_rebuild(
+    current: &crate::daemon_config::BgpLsSpec,
+    fresh: &crate::daemon_config::BgpLsSpec,
+    as_changed: bool,
+) -> Option<(bool, String)> {
+    let changed = current != fresh;
+    if !changed && !as_changed {
+        return None;
+    }
+    if fresh.enabled {
+        let moved = bgp_ls_change_report(current, fresh);
+        let what = if moved.is_empty() {
+            "as-number follows local-as".to_string()
+        } else {
+            format!("speaker block changed ({moved})")
+        };
+        Some((
+            true,
+            format!(
+                "reload: bgp-ls {what} — projection driver rebuilt; \
+                 the NLRI set republishes on the next tick"
+            ),
+        ))
+    } else if current.enabled {
+        Some((
+            false,
+            "reload: bgp-ls disabled — projection driver removed; \
+             the family leaves the sessions at their next restart"
+                .to_string(),
+        ))
+    } else {
+        // Both sides disabled: nothing ever held the slot, and no
+        // enabled driver follows the AS move.
+        None
+    }
+}
+
 /// The per-session policy bindings of a peers table, in file order:
 /// for each peer the route-map and filter names its import and export
 /// hooks resolve against. Everything else in a [`PeerSpec`] — timers,
@@ -3072,6 +3186,83 @@ mod tests {
         assert_eq!(
             classify_peer_change(&current, &pinned, &fresh, &pinned),
             PeerAction::Keep
+        );
+    }
+
+    /// Enabling `[bgp_ls]` on a daemon that started without it
+    /// installs the projection driver — the gap the `local_as`-only
+    /// rebuild left: the peers restarted to advertise the family
+    /// while the ticker's slot stayed empty.
+    #[test]
+    fn enabling_bgp_ls_installs_the_projection_driver() {
+        let current = DaemonConfig::with_defaults();
+        let mut fresh = DaemonConfig::with_defaults();
+        fresh.bgp_ls.enabled = true;
+        let (install, report) =
+            bgp_ls_driver_rebuild(&current.bgp_ls, &fresh.bgp_ls, false).expect("a rebuild");
+        assert!(install, "the driver enters the ticker's slot");
+        assert!(
+            report.contains("bgp-ls speaker block changed (enabled)"),
+            "the report names the toggle: {report}"
+        );
+        assert!(
+            report.contains("projection driver rebuilt"),
+            "the report names the rebuild: {report}"
+        );
+    }
+
+    /// A knob edit inside an enabled block rebuilds the driver and
+    /// names the moved field; an unchanged block stays quiet.
+    #[test]
+    fn a_bgp_ls_knob_edit_rebuilds_and_names_the_field() {
+        let mut current = DaemonConfig::with_defaults();
+        current.bgp_ls.enabled = true;
+        let mut fresh = current.clone();
+        fresh.bgp_ls.bgp_ls_instance_id = 7;
+        let (install, report) =
+            bgp_ls_driver_rebuild(&current.bgp_ls, &fresh.bgp_ls, false).expect("a rebuild");
+        assert!(install);
+        assert!(
+            report.contains("instance-id 0 -> 7"),
+            "the report names the field: {report}"
+        );
+        // An unchanged block with no AS move keeps the slot.
+        assert!(bgp_ls_driver_rebuild(&current.bgp_ls, &current.bgp_ls, false).is_none());
+    }
+
+    /// A `local_as` move rebuilds an enabled driver even when the
+    /// block itself did not change — the driver derives its AS from
+    /// `local_as` unless the block pins one.
+    #[test]
+    fn an_as_move_rebuilds_an_enabled_driver() {
+        let mut current = DaemonConfig::with_defaults();
+        current.bgp_ls.enabled = true;
+        let (install, report) =
+            bgp_ls_driver_rebuild(&current.bgp_ls, &current.bgp_ls, true).expect("a rebuild");
+        assert!(install);
+        assert!(
+            report.contains("as-number follows local-as"),
+            "the report names the AS follow: {report}"
+        );
+        // A disabled block on both sides never held a slot — an AS
+        // move alone changes nothing for it.
+        let off = DaemonConfig::with_defaults();
+        assert!(bgp_ls_driver_rebuild(&off.bgp_ls, &off.bgp_ls, true).is_none());
+    }
+
+    /// Disabling the block empties the slot so the ticker stops
+    /// projecting onto sessions that no longer advertise the family.
+    #[test]
+    fn disabling_bgp_ls_removes_the_projection_driver() {
+        let mut current = DaemonConfig::with_defaults();
+        current.bgp_ls.enabled = true;
+        let fresh = DaemonConfig::with_defaults();
+        let (install, report) =
+            bgp_ls_driver_rebuild(&current.bgp_ls, &fresh.bgp_ls, false).expect("a removal");
+        assert!(!install, "the driver leaves the ticker's slot");
+        assert!(
+            report.contains("bgp-ls disabled — projection driver removed"),
+            "the report names the removal: {report}"
         );
     }
 

@@ -2103,6 +2103,15 @@ pub(crate) struct ReloadIdentity {
     /// the change cannot be applied live).
     pub(crate) mrt_feed: Option<String>,
     pub(crate) mrt_feed_cap: usize,
+    /// The `[shutdown]` block the daemon booted with — the drain
+    /// controller and its front-of-chain import gate are installed
+    /// once at startup, so a reload that spells a different block
+    /// gets the restart-required receipt the reload contract owes
+    /// every key it cannot apply. Seeded like the identity keys so a
+    /// file that omits the block reloads as "unchanged".
+    pub(crate) shutdown_mode: String,
+    pub(crate) shutdown_drain_rate_per_sec: u32,
+    pub(crate) shutdown_drain_max_wait_secs: u32,
 }
 
 impl ReloadIdentity {
@@ -2119,6 +2128,9 @@ impl ReloadIdentity {
             labeled_networks: cfg.labeled_networks.clone(),
             mrt_feed: cfg.mrt_feed.clone(),
             mrt_feed_cap: cfg.mrt_feed_cap,
+            shutdown_mode: cfg.shutdown_mode.clone(),
+            shutdown_drain_rate_per_sec: cfg.shutdown_drain_rate_per_sec,
+            shutdown_drain_max_wait_secs: cfg.shutdown_drain_max_wait_secs,
         }
     }
 
@@ -2136,6 +2148,9 @@ impl ReloadIdentity {
         cfg.labeled_networks = self.labeled_networks.clone();
         cfg.mrt_feed = self.mrt_feed.clone();
         cfg.mrt_feed_cap = self.mrt_feed_cap;
+        cfg.shutdown_mode = self.shutdown_mode.clone();
+        cfg.shutdown_drain_rate_per_sec = self.shutdown_drain_rate_per_sec;
+        cfg.shutdown_drain_max_wait_secs = self.shutdown_drain_max_wait_secs;
     }
 }
 
