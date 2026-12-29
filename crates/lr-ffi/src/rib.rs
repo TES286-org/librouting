@@ -284,8 +284,11 @@ pub unsafe extern "C" fn lr_loc_rib_free(r: lr_loc_rib_t) {
 /// must not use it after this call.
 ///
 /// Returns 1 when the install actually changed the Loc-RIB (a new
-/// path was added or an existing one replaced with non-identical
-/// content); 0 for a byte-identical no-op (no generation bump).
+/// path was added or an existing one replaced with changed
+/// content); 0 for an unchanged no-op (no generation bump) — the
+/// identity is `Route::same_path`, so re-installing the same path
+/// with only its arrival age (`age_ms`) moved still answers 0, the
+/// shape a live re-announcement of an unchanged path produces.
 /// Negative on error.
 ///
 /// # Safety
@@ -2078,6 +2081,35 @@ mod tests {
         let r2 = build_route([10, 0, 0, 0], 24, 100);
         let rc = unsafe { lr_loc_rib_install(rib, r2) };
         assert_eq!(rc, 0, "byte-identical reinstall is a no-op");
+
+        // An unchanged re-arrival — the same path re-imported with
+        // only its arrival age refreshed, the shape a live
+        // re-announcement produces — is still a no-op: the identity
+        // is `Route::same_path`, which excludes `age_ms`.
+        let aged = {
+            let mut route = Route {
+                key: RouteKey::new(Prefix::new_v4([10, 0, 0, 0], 24), NlriFamily::IPV4_UNICAST),
+                origin: RouteOrigin {
+                    peer: 1,
+                    proto: crate::policy::LrProtocol::Bgp.to_proto_u32(),
+                },
+                protocol: Protocol::Bgp,
+                preference: lr_core::rib::Preference::new(100, 0),
+                next_hop: Some(lr_core::addr::IpAddr::V4([10, 0, 0, 1])),
+                attributes: lr_core::attr::Attributes::new(),
+                age_ms: 60_000,
+                path_id: 0,
+                tag: None,
+            };
+            route.attributes.insert(lr_core::attr::Attribute {
+                tag: lr_core::attr::AttrTag::raw(lr_bgp::path::AttrType::LocalPref.to_u8()),
+                flags: 0x40,
+                value: 100u32.to_be_bytes().to_vec(),
+            });
+            Box::into_raw(Box::new(route)) as lr_route_t
+        };
+        let rc = unsafe { lr_loc_rib_install(rib, aged) };
+        assert_eq!(rc, 0, "an age-only re-arrival is a no-op");
 
         assert_eq!(unsafe { lr_loc_rib_len(rib) }, 1);
         assert_eq!(unsafe { lr_loc_rib_is_empty(rib) }, 0);
