@@ -423,6 +423,11 @@ never reaches the wire. See
 | `--shutdown-drain-rate N` | `[shutdown] drain_rate_per_sec` | Withdrawals per second in drain mode (default 50) |
 | `--shutdown-drain-max-wait S` | `[shutdown] drain_max_wait_secs` | Drain hard ceiling in seconds (default 600) |
 
+The block is a startup-only install: the drain controller and its
+import gate are built once at boot, so a SIGHUP that spells a
+different block reports a restart-required receipt naming each moved
+key instead of applying nothing in silence.
+
 The `drain` mode minimises the network-wide update rate during a
 maintenance exit: stop accepting new routes (a `DrainModeImportHook`
 at the front of the import chain drops every inbound UPDATE while
@@ -714,8 +719,11 @@ applies neither a session restart nor a listener replacement for it.
 | `gr_state_file` | string | — | Grace deadline file |
 | `srgb_base` | int | 16000 | 16..=1048575 with `srgb_range` |
 | `srgb_range` | int | 8000 | Non-zero; paired with `srgb_base` |
-| `sr_receive` | bool | false | RFC 8665 reception |
-| `srv6_receive` | bool | false | RFC 9513 §5, v3 only |
+| `sr_receive` | bool | false | RFC 8665 reception. Startup-armed against
+the full LSDB: a SIGHUP that flips it reports a restart-required
+receipt |
+| `srv6_receive` | bool | false | RFC 9513 §5, v3 only. Same
+startup-armed receipt as `sr_receive` |
 | `srv6_o_flag` | bool | false | v3 only |
 | `extended_lsas` | bool | false | RFC 8362, v3 only |
 | `srv6_max_sl` | int | — | Node MSD, v3 only |
@@ -1053,7 +1061,8 @@ flips the live mode via `PeerHealthTable::set_rollout_mode` — session
 state (baselines, counters, tiers, stale sets) is preserved across the
 transition. Window lengths, budgets, and other tuning parameters are
 NOT changed on reload (online parameters stay
-stable during comparison windows); a restart is required to re-tune.
+stable during comparison windows); a reload that re-tunes reports one
+receipt line naming the restart required to apply it.
 If peer-health was off at startup and the fresh config enables it, the
 reload reports that a restart is required (the import hook and lookup
 are installed once at startup).
