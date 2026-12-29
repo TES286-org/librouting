@@ -490,10 +490,19 @@ fn decode_open(body: &[u8]) -> Result<Open, BgpError> {
 
 fn decode_update(body: &[u8], rx_v4_add_path: bool) -> Result<Update, BgpError> {
     if body.len() < 4 {
+        // RFC 4271 §6.1: an UPDATE whose Length sits below the
+        // 23-octet minimum (19 header + 2 withdrawn-routes length + 2
+        // total-path-attribute length) is a Message Header Error with
+        // the subcode Bad Message Length, and "the Data field MUST
+        // contain the erroneous Length field" — the same form the
+        // OPEN and KEEPALIVE paths above send. Classifying it as an
+        // Update Error / Malformed Attribute List mislabels the
+        // session-reset cause in the peer's logs.
+        let declared = (body.len() + BgpHeader::LEN) as u16;
         return Err(BgpError::Notification(BgpNotification::new(
-            crate::error::BgpErrorCode::Update as u8,
-            crate::error::BgpUpdateErrorSubcode::MalformedAttributeList as u8,
-            vec![],
+            crate::error::BgpErrorCode::Header as u8,
+            crate::error::BgpHeaderErrorSubcode::BadMessageLength as u8,
+            declared.to_be_bytes().to_vec(),
         )));
     }
     let withdrawn_len = u16::from_be_bytes([body[0], body[1]]) as usize;
