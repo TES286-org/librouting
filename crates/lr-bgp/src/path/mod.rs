@@ -347,10 +347,27 @@ pub enum AttrType {
     /// reachable but is excluded from ECMP until re-admitted.
     /// *Never* transmitted on the wire. Value: 1 byte, 0/1.
     LrPeerHealthStale = 243,
+    /// librouting-private route-flap figure of merit (RFC 2439
+    /// §4.1.2 — the accumulated, decaying flap penalty the
+    /// daemon's damping table holds for the route's prefix).
+    /// Stamped by the damping import hook on every imported
+    /// route whose prefix carries flap history, and read by the
+    /// exchange-plane egress path to fill the feasibility hint's
+    /// `damp FoM` field (design §5.1, advisory only — the
+    /// decision process is untouched). *Never* transmitted as
+    /// this tag; the codec strips it at encode, and the hint
+    /// re-encodes the value inside the signed record set.
+    ///
+    /// Value layout: 2 bytes, big-endian u16. The table's `f64`
+    /// FoM saturates at `u16::MAX`; an absent tag is the
+    /// documented "damping off / no history" value 0, and the
+    /// hook skips stamping a zero FoM so stable routes keep
+    /// their attribute identity unchanged.
+    LrDampFom = 248,
     /// Unknown attribute code. The explicit discriminant keeps the
     /// data-carrying variant out of the unit-like variants' implicit
     /// numbering (the private tags above sit at
-    /// 243/244/245/246/249/250/252/253/254/255 — code point 251 is
+    /// 243/244/245/246/248/249/250/252/253/254/255 — code point 251 is
     /// the Exchange plane wire attribute, not a private
     /// `AttrType` variant).
     Other(u8) = 0,
@@ -391,6 +408,7 @@ impl AttrType {
             247 => Self::LrPeerBgpId,
             244 => Self::LrPeerHealthTier,
             243 => Self::LrPeerHealthStale,
+            248 => Self::LrDampFom,
             255 => Self::LrMplsLabelStack,
             _ => Self::Other(v),
         }
@@ -430,6 +448,7 @@ impl AttrType {
             Self::LrPeerBgpId => 247,
             Self::LrPeerHealthTier => 244,
             Self::LrPeerHealthStale => 243,
+            Self::LrDampFom => 248,
             Self::LrMplsLabelStack => 255,
             Self::Other(v) => v,
         }
@@ -460,11 +479,12 @@ impl AttrType {
 /// Whether `code` is one of the librouting-private internal code points
 /// that must never be decoded into the matching [`AttrType::Lr*`]
 /// variant (see [`AttrType`]). The list is the mirror of the
-/// encode-side skip list in `encode_update`: 243-255 minus 248 (never
-/// assigned) and minus 251 (the exchange-plane wire attribute, which is
-/// legitimately carried as `Other(251)` and preserved end-to-end).
+/// encode-side skip list in `encode_update`: 243-250 and 252-255 —
+/// every private slot — minus 251 (the exchange-plane wire attribute,
+/// which is legitimately carried as `Other(251)` and preserved
+/// end-to-end).
 pub(crate) const fn is_private_codepoint(code: u8) -> bool {
-    matches!(code, 243..=247 | 249 | 250 | 252..=255)
+    matches!(code, 243..=250 | 252..=255)
 }
 
 /// A parsed path attribute with type and flags plus raw value bytes.
@@ -1077,6 +1097,38 @@ impl PathAttributes {
     /// but malformed" — [`Self::igp_metric`] returns `None` for both.
     pub fn has_igp_metric(&self) -> bool {
         self.get(AttrType::LrIgpMetric).is_some()
+    }
+
+    /// Attach the route-flap figure of merit (RFC 2439 §4.1.2) to
+    /// this attribute set under the private [`AttrType::LrDampFom`]
+    /// tag. The tag is never transmitted on the wire; the damping
+    /// import hook stamps it on every imported route whose prefix
+    /// carries flap history, and the exchange-plane egress path reads
+    /// it back (via [`Self::damp_fom`]) to fill the feasibility
+    /// hint's `damp FoM` field. The caller skips the stamp for a
+    /// zero FoM so a stable route keeps its attribute identity.
+    ///
+    /// `fom` is the table's `f64` FoM saturating at `u16::MAX`.
+    pub fn set_damp_fom(&mut self, fom: u16) {
+        self.insert(PathAttribute::new(
+            PathAttrFlags::new().set_optional(true),
+            AttrType::LrDampFom,
+            fom.to_be_bytes().to_vec(),
+        ));
+    }
+
+    /// Read back the route-flap figure of merit previously attached
+    /// with [`Self::set_damp_fom`]. Returns `None` when the route
+    /// carries no FoM — damping is off, or the prefix has no flap
+    /// history — which every consumer maps to the documented "off"
+    /// value 0. A malformed value (not exactly 2 bytes) also returns
+    /// `None`.
+    pub fn damp_fom(&self) -> Option<u16> {
+        let a = self.get(AttrType::LrDampFom)?;
+        if a.value.len() != 2 {
+            return None;
+        }
+        Some(u16::from_be_bytes([a.value[0], a.value[1]]))
     }
 
     /// Attach the peer's transport source address to this attribute

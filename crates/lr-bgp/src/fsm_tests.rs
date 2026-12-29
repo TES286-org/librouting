@@ -1768,6 +1768,85 @@ fn exchange_plane_forged_sequence_does_not_advance_the_window() {
     assert_eq!(kind, xp::STORE_VERIFIED);
 }
 
+/// The feasibility hint's `damp FoM` field (design §5.1) reads the
+/// private `LrDampFom` tag the damping import hook stamps at route
+/// learn time — the egress path never touches the daemon's damping
+/// table. A route without the tag advertises the documented "off"
+/// value 0, and the tag itself never reaches the wire (the codec
+/// strips code point 248 at encode).
+#[cfg(feature = "exchange-plane")]
+#[test]
+fn exchange_plane_hint_carries_the_stamped_damp_fom() {
+    use crate::extensions::exchange_plane as xp;
+    use crate::path::AttrType;
+
+    let (mut a, mut b) = establish_pair_with_plane(
+        Some(xp_config([1u8; 8], "alpha")),
+        Some(xp_config([2u8; 8], "alpha")),
+    );
+    // A transit-learned route whose prefix carries flap history:
+    // the damping import hook stamped a figure of merit
+    // (RFC 2439 §4.1.2) under the private tag.
+    let mut route = local_route(0);
+    let mut attrs: PathAttributes = route.attributes.clone().into();
+    attrs.set_damp_fom(1500);
+    route.attributes = attrs.into();
+    assert!(a.advertise(&route));
+    let bytes = a.drain_outgoing();
+    let actions = b.feed_bytes(&bytes).unwrap();
+    let installed = actions
+        .iter()
+        .find_map(|a| match a {
+            BgpAction::InstallRoute(r) => Some(r.clone()),
+            _ => None,
+        })
+        .expect("route installed");
+    let bag: PathAttributes = installed.attributes.into();
+    let stored = bag.get(AttrType::LrExchangePlaneRecords).unwrap();
+    let (_, payload) = xp::load_store(&stored.value).unwrap();
+    let record = xp::ExchangeRecord::decode(payload).unwrap();
+    let hint = record
+        .records
+        .iter()
+        .find_map(|r| match r {
+            xp::Record::Hint(h) => Some(*h),
+            _ => None,
+        })
+        .expect("hint record present");
+    assert_eq!(hint.damp_fom, 1500);
+    // The private tag rides the receiver's Adj-RIB-In route — the
+    // receiving speaker's own hint would re-stamp its own FoM, and
+    // the received tag is the sender's internal state, so the wire
+    // never carries it and the receiver's route never sees it.
+    assert!(bag.get(AttrType::LrDampFom).is_none());
+
+    // An unstamped route (damping off or no flap history) answers
+    // the documented "off" value 0 — the hint shape is identical.
+    assert!(a.advertise(&local_route(0)));
+    let bytes = a.drain_outgoing();
+    let actions = b.feed_bytes(&bytes).unwrap();
+    let installed = actions
+        .iter()
+        .find_map(|a| match a {
+            BgpAction::InstallRoute(r) => Some(r.clone()),
+            _ => None,
+        })
+        .expect("route installed");
+    let bag: PathAttributes = installed.attributes.into();
+    let stored = bag.get(AttrType::LrExchangePlaneRecords).unwrap();
+    let (_, payload) = xp::load_store(&stored.value).unwrap();
+    let record = xp::ExchangeRecord::decode(payload).unwrap();
+    let hint = record
+        .records
+        .iter()
+        .find_map(|r| match r {
+            xp::Record::Hint(h) => Some(*h),
+            _ => None,
+        })
+        .expect("hint record present");
+    assert_eq!(hint.damp_fom, 0);
+}
+
 /// Flag off = byte-identical egress: with the peer not advertising
 /// the capability, a session with the plane configured emits exactly
 /// the bytes a session without the plane emits.

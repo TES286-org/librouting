@@ -305,6 +305,22 @@ impl DampingTable {
             .unwrap_or(false)
     }
 
+    /// The prefix's current figure of merit (RFC 2439 §4.1.2 — the
+    /// accumulated, decaying flap penalty). `0.0` when the prefix
+    /// carries no damping structure (never flapped, or fully
+    /// decayed and reaped by [`Self::decay_all`]).
+    ///
+    /// Read by embedders that export the FoM as advisory data
+    /// — the daemon stamps it onto each imported route under a
+    /// private attribute tag so the egress path can report it
+    /// without another table lock.
+    pub fn figure_of_merit(&self, prefix: &Prefix) -> f64 {
+        self.inner
+            .get(prefix)
+            .map(|e| e.figure_of_merit)
+            .unwrap_or(0.0)
+    }
+
     /// Decay all entries up to `now_s`. Routes whose FoM drops below the
     /// reuse threshold become un-suppressed. Returns the list of newly-
     /// un-suppressed prefixes (so the embedder can re-inject them).

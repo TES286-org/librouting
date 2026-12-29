@@ -18,7 +18,22 @@ event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark, OSPF SPF-run pacing, daemon best-path
 selection knobs, contiguous attribute bag, honest reload receipts, LDP
 collision role guard, off-thread LDP final flush, origination-family
-warnings, off-thread SIGHUP reload
+warnings, off-thread SIGHUP reload, damped FoM wiring
+
+### Changed — the exchange-plane hint carries the real damping FoM
+(feature `exchange-plane`)
+
+The feasibility hint's `damp FoM` field (design §5.1) is wired through
+a new private attribute tag, `LrDampFom` (code point 248, the
+`LrIgpMetric` pattern). The daemon's damping import hook stamps the
+prefix's current RFC 2439 figure of merit onto every imported route
+whose prefix carries flap history, and the egress path reads the tag
+back when it builds the record set — the per-session FSM never holds
+the damping table. A zero FoM skips the stamp (0 is the documented
+"off" value), so a stable route keeps its attribute identity. The tag
+is never transmitted: the codec strips it at encode, the decoder maps
+a wire-received 248 to the unrecognized `Other` form, and the hint
+re-encodes the value inside the signed record set.
 
 ### Added — the origination lists warn when their family is carried
 by no session
