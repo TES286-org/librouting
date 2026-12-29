@@ -419,6 +419,37 @@ FRR peer's, or when a convergence-time comparison is being made.
   a withdraw→re-announce flap is paced against the last UPDATE that
   carried an advertisement, not against the withdrawal.
 
+## 20. OSPF SPF-run pacing (RFC 2328 Appendix B)
+
+RFC 2328 Appendix B recommends delaying route-table recalculations so
+a burst of LSDB changes does not recompute the table per change. The
+references take different shapes:
+
+| Speaker | Knob | Default |
+| --- | --- | --- |
+| lr | `[ospf] spf_delay_ms` / `spf_hold_ms` / `spf_max_hold_ms`, CLI `--ospf-spf-delay-ms` &c. | `0 / 50 / 5000` ms (daemon); off (library) |
+| FRR | `timers throttle spf <delay> <hold> <max-hold>` | `0 / 50 / 5000` ms |
+| BIRD | `tick <number>` | `1` s |
+
+- **FRR's algorithm is adaptive**: a change outside the hold window
+  runs after the delay; a change inside it defers and the hold
+  interval doubles per consecutive deferred run, capped at the
+  max-hold. lr implements FRR's exact schedule computation (from
+  `ospf_spf_calculate_schedule` in `ospfd/ospf_spf.c`) and ships
+  FRR's same defaults, so a migrated configuration converges with
+  identical pacing.
+- **BIRD's is a fixed batching period**: every route calculation and
+  LSDB cleanup waits for the next `tick` (default 1 s), no
+  exponential backoff. A `spf_hold_ms 1000` with `spf_delay_ms 0`
+  approximates BIRD's steady shape for lab comparisons, minus the
+  doubling.
+- **The lr library default is off** (`0/0/0`): every LSDB change runs
+  the recompute chain inline, the contract library embedders and
+  in-process tests drive (`DefaultRouter::feed_input` installs
+  routes synchronously, no tick required). The daemon arms
+  `0/50/5000` at startup — the daemon is where LSU bursts arrive.
+  `spf_hold_ms 0` restores the inline behaviour on the daemon.
+
 ## Deliberate non-parities
 
 Recorded so that nobody "fixes" them by accident:

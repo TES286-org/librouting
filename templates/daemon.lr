@@ -485,6 +485,21 @@ route-map "to-customer" {
 #     program ".roas[] | \"roa \\(.prefix) max \\(.maxLength) as \\(.asn);\"";
 # }
 
+# Live RPKI-RTR cache — bgp.rpki { }
+# One RTR client thread (RFC 8210, TCP 8282) syncs the cache's VRPs
+# into the live ROA store; the intervals are the initial §6 timers a
+# v1+ cache overrides from End-of-Data. Combine with
+# `roa_validate true;` to arm the RFC 6811 import hook; removing the
+# `cache` key on reload tears the thread down (restart to re-enable).
+# CLI: --rpki-cache / --rpki-refresh / --rpki-retry / --rpki-expire.
+#
+# bgp.rpki {
+#     cache "rtr.example.net:3323";
+#     refresh_interval 3600;   # seconds; a v1+ cache overrides
+#     retry_interval 600;
+#     expire_interval 7200;    # on expiry the cache's ROAs withdraw
+# }
+
 # ---------------------------------------------------------------------
 # OSPF daemon mode (protocol ospf; BGP blocks above are ignored)
 # ---------------------------------------------------------------------
@@ -510,6 +525,22 @@ route-map "to-customer" {
 #                                  # supported_grace_time: clamped)
 #     gr_state_file "/run/lr/ospf.gr";  # where the grace deadline
 #                                  # survives the restart
+#
+#     # SPF-run pacing (FRR `timers throttle spf D H M`, RFC 2328
+#     # Appendix B's hold timer): a change that lands in a quiet
+#     # window recomputes after the delay; a change inside the hold
+#     # window defers and the interval doubles per consecutive
+#     # deferred run, up to the cap. An LSU burst — adjacency sync —
+#     # pays the O(LSDB) recompute chain once per interval instead of
+#     # once per packet. Defaults are FRR's shipped 0/50/5000 ms;
+#     # `spf_hold_ms 0` disables pacing (every change recomputes
+#     # inline, the library default). Reload: re-armed in place.
+#     # CLI: --ospf-spf-delay-ms / --ospf-spf-hold-ms /
+#     # --ospf-spf-max-hold-ms (each 0..=600000).
+#     spf_delay_ms 0;
+#     spf_hold_ms 50;
+#     spf_max_hold_ms 5000;
+#
 #     srgb_base 16000;             # RFC 8665 3.2 Segment Routing
 #     srgb_range 8000;             # Global Block (FRR's default block)
 #     sr_receive false;            # RFC 8665 reception: resolve
@@ -632,8 +663,10 @@ route-map "to-customer" {
 #     interface "eth*" {
 #         type "wired";            # "wired" (default) | "wireless" | "tunnel"
 #         rxcost 96;               # BIRD default 96 wired, 256 wireless
-#         hello_interval_ms 4s;    # BIRD default 4000 ms wired
-#         update_interval_ms 12s;  # default is 3x hello
+#         hello_interval_ms 4000;  # milliseconds (alias: hello_interval);
+#                                  # BIRD default 4 s wired
+#         update_interval_ms 12000;  # milliseconds (alias: update_interval);
+#                                  # default is 3x hello
 #         rtt_cost 0;              # RTT-based cost (off when 0)
 #         rtt_min 10ms;            # lower RTT bound (us), BIRD 10 ms
 #         rtt_max 120ms;           # upper RTT bound (us), BIRD 120 ms

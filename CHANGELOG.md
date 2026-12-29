@@ -15,7 +15,52 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## [Unreleased] — minor: PMSI Tunnel, OSPF + Babel filter DSL, ROA,
 event bus, 2.x capability block, per-unit configuration reload,
-real-data RIB replay benchmark
+real-data RIB replay benchmark, OSPF SPF-run pacing
+
+### Added — OSPF SPF-run pacing (RFC 2328 Appendix B, FRR `timers
+throttle spf`)
+
+Every LSDB change ran the full O(LSDB) recompute chain —
+virtual-link re-evaluation, ABR summary origination, NSSA
+translation, the SPF walk — inline, so adjacency sync and LSA
+storms paid one chain per LSU packet. `DefaultRouter` now carries
+FRR's adaptive schedule (`ospf_spf_calculate_schedule`'s exact
+algorithm): a change outside the hold window runs after the delay,
+a change inside it defers and merges into the pending run, and the
+hold interval doubles per consecutive deferred run up to the cap,
+decaying back after a quiet window. Three `[ospf]` keys
+(`spf_delay_ms` / `spf_hold_ms` / `spf_max_hold_ms`, CLI
+`--ospf-spf-*`) carry FRR's shipped `0 / 50 / 5000` ms defaults;
+`DefaultRouter::set_ospf_spf_throttle_ms` is the library setter,
+and the library default stays off — `feed_input` installs routes
+synchronously, the contract every embedder and in-process test
+drives. A SIGHUP re-arms the router in place with one report line,
+and `lrctl status` answers the armed triple. `PARITY.md` §20
+carries the standing against FRR's adaptive shape and BIRD's
+fixed `tick` batching.
+
+### Fixed — the EPE PeerNode-SID placeholder is now labelled where
+operators read it
+
+`STATUS.md` marked the RFC 9086 §5 Peering SID TLVs `yes`; the
+daemon actually projects PeerNode-SID as `Index(session handle)` —
+a stable per-session placeholder with no operator key behind it, so
+a controller resolving the index against the local SRGB gets a
+label that was never allocated and steering onto it blackholes.
+The row now says `partial` with the caveat, `ROADMAP.md` tracks the
+SID configuration surface (absolute label or operator-allocated
+SRGB index, plus the omitted PeerAdj/PeerSet SIDs), and the first
+EPE projection that emits sessions logs the caveat once per daemon
+lifetime.
+
+### Fixed — the reference template's Babel intervals and RPKI block
+
+`templates/daemon.lr` spelled the Babel interface example as
+`hello_interval_ms 4s` — a millisecond key with a seconds-suffixed
+value; the example now spells `4000`/`12000`, the values the keys
+name. The `[bgp.rpki]` RTR cache block the reference documents but
+the template never showed is now in the file, commented like every
+other optional block.
 
 ### Fixed — an LDP message that cannot fit a PDU is dropped, not sent
 as an over-limit PDU
