@@ -511,6 +511,14 @@ struct OspfReloadCoord {
     target_auth: Mutex<crate::daemon_config::OspfAuthSpec>,
     /// Helper policy the last queued reload targeted: `(enabled, cap)`.
     target_gr_helper: Mutex<(bool, u32)>,
+    /// SPF-run pacing the daemon last applied — `(delay, hold,
+    /// max-hold)` in ms. The startup triple at construction; each
+    /// live re-arm advances it, so consecutive SIGHUPs chain.
+    target_spf_throttle: Mutex<(u32, u32, u32)>,
+    /// The shared router the live re-arm applies to (the throttle is
+    /// a router-global setter, not interface state, so the plan
+    /// applies it directly instead of queuing an op).
+    router: std::sync::Arc<std::sync::RwLock<lr_router::DefaultRouter>>,
     /// The daemon's startup identity/origination snapshot, for the
     /// restart-required diff lines: router-id string, SRGB, prefix-SID
     /// specs, mapping-server specs, area specs, graceful-restart role
@@ -535,7 +543,10 @@ type OspfIdentitySnapshot = (
 
 impl OspfReloadCoord {
     /// Snapshot the startup configuration's reload surface.
-    pub(crate) fn new(cfg: &DaemonConfig) -> Self {
+    pub(crate) fn new(
+        cfg: &DaemonConfig,
+        router: std::sync::Arc<std::sync::RwLock<lr_router::DefaultRouter>>,
+    ) -> Self {
         let target = cfg
             .ospf_interfaces
             .iter()
@@ -546,6 +557,12 @@ impl OspfReloadCoord {
             target: Mutex::new(target),
             target_auth: Mutex::new(cfg.ospf_auth.clone()),
             target_gr_helper: Mutex::new((cfg.ospf_gr_helper, cfg.ospf_helper_grace_cap)),
+            target_spf_throttle: Mutex::new((
+                cfg.ospf_spf_delay_ms,
+                cfg.ospf_spf_hold_ms,
+                cfg.ospf_spf_max_hold_ms,
+            )),
+            router,
             identity: (
                 cfg.router_id.clone(),
                 cfg.ospf_srgb_base.zip(cfg.ospf_srgb_range),
@@ -698,6 +715,35 @@ fn plan_ospf_reload(fresh: &DaemonConfig, coord: &OspfReloadCoord) -> Result<Vec
             "ospf: gr-helper policy -> enabled={} cap={}s",
             fresh_gr.0, fresh_gr.1
         ));
+    }
+
+    // SPF-run pacing is a live router-global: diff the fresh triple
+    // against the last applied one and re-arm the router in place,
+    // one report line — FRR's `timers throttle spf` applies the same
+    // way, mid-run. A run already pending keeps its due time (the
+    // setter's contract); the fresh intervals govern every schedule
+    // decision after the swap.
+    let fresh_spf = (
+        fresh.ospf_spf_delay_ms,
+        fresh.ospf_spf_hold_ms,
+        fresh.ospf_spf_max_hold_ms,
+    );
+    {
+        let mut applied = coord.target_spf_throttle.lock().unwrap();
+        if *applied != fresh_spf {
+            coord.router.write().unwrap().set_ospf_spf_throttle_ms(
+                fresh_spf.0,
+                fresh_spf.1,
+                fresh_spf.2,
+            );
+            let (od, oh, om) = *applied;
+            lines.push(format!(
+                "ospf: spf throttle {od}/{oh}/{om} -> {}/{}/{} ms \
+                 (delay/hold/max-hold re-armed in place)",
+                fresh_spf.0, fresh_spf.1, fresh_spf.2
+            ));
+            *applied = fresh_spf;
+        }
     }
 
     // Restart-required surfaces, reported honestly: the router-id,
@@ -1074,7 +1120,7 @@ pub(super) fn run_ospf_daemon(
     // config's interface table; shared between the reload closure
     // (standalone: `runtime.reload`; embedded: the supervisor's
     // engine-reload registry) and the daemon's pump.
-    let reload_coord = Arc::new(OspfReloadCoord::new(cfg));
+    let reload_coord = Arc::new(OspfReloadCoord::new(cfg, std::sync::Arc::clone(&router)));
     let mut daemon = OspfDaemon {
         router,
         views: match &host {
@@ -1337,6 +1383,17 @@ pub(super) fn run_ospf_daemon(
             router.set_ospf_sr_receive(true);
             log_info!(Component::Daemon, "ospf SR reception enabled (RFC 8665)");
         }
+        // SPF-run pacing (FRR `timers throttle spf`, RFC 2328
+        // Appendix B's hold timer): the daemon arms FRR's shipped
+        // 0/50/5000 ms unless the config says otherwise, so an LSU
+        // burst — adjacency sync — pays the O(LSDB) recompute chain
+        // once per growing interval instead of once per packet. The
+        // ticker thread's 10 ms tick drains the pending runs.
+        router.set_ospf_spf_throttle_ms(
+            cfg.ospf_spf_delay_ms,
+            cfg.ospf_spf_hold_ms,
+            cfg.ospf_spf_max_hold_ms,
+        );
         // RFC 8660 LSP tail: with `install_kernel`, locally originated
         // prefix-SIDs get an AF_MPLS pop route (in-label → local
         // delivery), mirroring what peers' encap routes point at. The
@@ -1401,6 +1458,13 @@ pub(super) fn run_ospf_daemon(
             let Ok(router) = router.read() else {
                 return lines;
             };
+            // The armed SPF-run pacing — one global row ahead of the
+            // per-area detail, so `lrctl status` answers what the
+            // daemon currently converges at without a config read.
+            let (d, h, m) = router.ospf_spf_throttle_ms();
+            lines.push(format!(
+                "spf-throttle delay={d}ms hold={h}ms max-hold={m}ms"
+            ));
             for (area, db) in router.ospf_sr_databases() {
                 for (rid, srgb) in &db.srgbs {
                     lines.push(format!(

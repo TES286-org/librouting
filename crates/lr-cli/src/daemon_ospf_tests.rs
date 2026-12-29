@@ -2,6 +2,14 @@ use super::*;
 use crate::daemon_config::DEFAULT_STUB_METRIC;
 use lr_ospf::origination::v2_packet_checksum_ok;
 
+/// A detached router for [`super::OspfReloadCoord::new`] in the reload
+/// plan tests: the plans this suite exercises never apply to the
+/// router (no interface ops queue under test), but the coord carries
+/// one so the live SPF-throttle re-arm has its apply target.
+fn fresh_reload_router() -> std::sync::Arc<std::sync::RwLock<lr_router::DefaultRouter>> {
+    std::sync::Arc::new(std::sync::RwLock::new(lr_router::DefaultRouter::new()))
+}
+
 #[test]
 fn strip_ipv4_header_extracts_ospf() {
     let pkt = build_hello(
@@ -1242,6 +1250,7 @@ fn gr_status_test_daemon(
         auth: OspfAuthState::None,
         reload_coord: Arc::new(super::OspfReloadCoord::new(
             &crate::daemon_config::DaemonConfig::with_defaults(),
+            fresh_reload_router(),
         )),
         poll_registry: None,
         drop_warn_gate: DropWarnGate::new(),
@@ -1429,7 +1438,7 @@ fn reload_cfg_two_interfaces() -> DaemonConfig {
 #[test]
 fn reload_plan_retunes_a_kept_interface() {
     let cfg = reload_cfg_two_interfaces();
-    let coord = super::OspfReloadCoord::new(&cfg);
+    let coord = super::OspfReloadCoord::new(&cfg, fresh_reload_router());
     let mut fresh = cfg.clone();
     fresh.ospf_interfaces[0].cost = Some(50);
     let lines = super::plan_ospf_reload(&fresh, &coord).expect("valid fresh config");
@@ -1450,12 +1459,46 @@ fn reload_plan_retunes_a_kept_interface() {
     assert!(plans[0].auth.is_none() && plans[0].gr_helper.is_none());
 }
 
+/// A SIGHUP that edits the SPF-throttle triple re-arms the router in
+/// place — one report line naming both triples, no interface plan
+/// queued — and a second SIGHUP over the same values stays quiet.
+#[test]
+fn reload_plan_rearms_the_spf_throttle_in_place() {
+    let cfg = reload_cfg_two_interfaces();
+    let router = fresh_reload_router();
+    let coord = super::OspfReloadCoord::new(&cfg, std::sync::Arc::clone(&router));
+    let mut fresh = cfg.clone();
+    fresh.ospf_spf_hold_ms = 200;
+    let lines = super::plan_ospf_reload(&fresh, &coord).expect("valid fresh config");
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("spf throttle 0/50/5000 -> 0/200/5000 ms")),
+        "the re-arm line names both triples: {lines:?}"
+    );
+    // Applied to the router, not queued as an interface op.
+    assert_eq!(
+        router.read().unwrap().ospf_spf_throttle_ms(),
+        (0, 200, 5000)
+    );
+    assert!(
+        coord.take_plans().is_empty(),
+        "a router-global re-arm queues no interface plan"
+    );
+    // A steady-state reload over the same values reports nothing.
+    let lines = super::plan_ospf_reload(&fresh, &coord).expect("valid fresh config");
+    assert!(
+        !lines.iter().any(|l| l.contains("spf throttle")),
+        "an unchanged triple stays quiet: {lines:?}"
+    );
+}
+
 /// An interface dropped from the fresh configuration tears its unit
 /// down; the untouched sibling keeps running.
 #[test]
 fn reload_plan_removes_a_dropped_interface() {
     let cfg = reload_cfg_two_interfaces();
-    let coord = super::OspfReloadCoord::new(&cfg);
+    let coord = super::OspfReloadCoord::new(&cfg, fresh_reload_router());
     let mut fresh = cfg.clone();
     fresh.ospf_interfaces.remove(1);
     let lines = super::plan_ospf_reload(&fresh, &coord).expect("valid fresh config");
@@ -1478,7 +1521,7 @@ fn reload_plan_removes_a_dropped_interface() {
 #[test]
 fn reload_plan_timer_retune_is_not_lsa_relevant() {
     let cfg = reload_cfg_two_interfaces();
-    let coord = super::OspfReloadCoord::new(&cfg);
+    let coord = super::OspfReloadCoord::new(&cfg, fresh_reload_router());
     let mut fresh = cfg.clone();
     fresh.ospf_interfaces[0].hello_interval = Some(3);
     super::plan_ospf_reload(&fresh, &coord).expect("valid fresh config");
@@ -1496,7 +1539,7 @@ fn reload_plan_timer_retune_is_not_lsa_relevant() {
 #[test]
 fn reload_plan_rejects_duplicate_interface_names() {
     let cfg = reload_cfg_two_interfaces();
-    let coord = super::OspfReloadCoord::new(&cfg);
+    let coord = super::OspfReloadCoord::new(&cfg, fresh_reload_router());
     let mut fresh = cfg.clone();
     fresh
         .ospf_interfaces
@@ -1515,7 +1558,7 @@ fn reload_plan_rejects_duplicate_interface_names() {
 #[test]
 fn reload_plan_rejects_unknown_network_type() {
     let cfg = reload_cfg_two_interfaces();
-    let coord = super::OspfReloadCoord::new(&cfg);
+    let coord = super::OspfReloadCoord::new(&cfg, fresh_reload_router());
     let mut fresh = cfg.clone();
     fresh.ospf_interfaces[0].network_type = Some("nbma".to_string());
     let err = super::plan_ospf_reload(&fresh, &coord).expect_err("unknown type rejected");
@@ -1532,7 +1575,7 @@ fn reload_plan_rejects_unknown_network_type() {
 #[test]
 fn reload_plan_swaps_the_auth_strategy_in_place() {
     let cfg = reload_cfg_two_interfaces();
-    let coord = super::OspfReloadCoord::new(&cfg);
+    let coord = super::OspfReloadCoord::new(&cfg, fresh_reload_router());
     let mut fresh = cfg.clone();
     fresh.ospf_auth.auth_type = Some("simple".to_string());
     fresh.ospf_auth.password = Some("hunter2".to_string());
@@ -1597,7 +1640,7 @@ fn reload_plan_reports_restart_required_surfaces() {
     let mut cfg = reload_cfg_two_interfaces();
     cfg.ospf_srgb_base = Some(16000);
     cfg.ospf_srgb_range = Some(1000);
-    let coord = super::OspfReloadCoord::new(&cfg);
+    let coord = super::OspfReloadCoord::new(&cfg, fresh_reload_router());
     let mut fresh = cfg.clone();
     fresh.router_id = "2.2.2.2".to_string();
     let lines = super::plan_ospf_reload(&fresh, &coord).expect("valid fresh config");
@@ -1618,7 +1661,7 @@ fn reload_plan_reports_restart_required_surfaces() {
 #[test]
 fn reload_plan_chains_targets_so_a_repeat_is_a_noop() {
     let cfg = reload_cfg_two_interfaces();
-    let coord = super::OspfReloadCoord::new(&cfg);
+    let coord = super::OspfReloadCoord::new(&cfg, fresh_reload_router());
     let mut fresh = cfg.clone();
     fresh.ospf_interfaces[0].cost = Some(50);
     super::plan_ospf_reload(&fresh, &coord).expect("first reload queues");
@@ -2215,7 +2258,7 @@ fn lsa_sequence_floor_compares_signed() {
 #[test]
 fn reload_plan_carries_fresh_area_kinds() {
     let cfg = reload_cfg_two_interfaces();
-    let coord = super::OspfReloadCoord::new(&cfg);
+    let coord = super::OspfReloadCoord::new(&cfg, fresh_reload_router());
     let mut fresh = cfg.clone();
     // A cost retune queues the plan; the fresh `[[ospf.area]]` table
     // rides along regardless of the ops (an Add that introduces the
