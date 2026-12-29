@@ -1910,11 +1910,25 @@ impl BgpPeer {
                 self.update_aftermath(actions, fatal, &mut my_actions)
             }
             (BgpState::Established, BgpEvent::TimerKeepalive) => {
-                self.enqueue_keepalive();
-                my_actions.push(BgpAction::SetTimer(
-                    timer_ids::KEEPALIVE,
-                    TimerSpec::once(self.keepalive_remaining),
-                ));
+                // RFC 4271 §4.4: "If the negotiated Hold Time interval
+                // is zero, then periodic KEEPALIVE messages MUST NOT be
+                // sent." A hold-time-0 session never arms this timer
+                // on the Established entry (§8 leaves both timers
+                // stopped), so a firing here is a stale entry from an
+                // earlier transport incarnation — the queue is a pure
+                // push heap and the teardown paths cancel only HOLD.
+                // Sending once would re-arm for
+                // `keepalive_remaining` (1 s on a hold-0 negotiation)
+                // and loop forever; cancel the stale entry instead.
+                if self.negotiated_hold_time > 0 {
+                    self.enqueue_keepalive();
+                    my_actions.push(BgpAction::SetTimer(
+                        timer_ids::KEEPALIVE,
+                        TimerSpec::once(self.keepalive_remaining),
+                    ));
+                } else {
+                    my_actions.push(BgpAction::CancelTimer(timer_ids::KEEPALIVE));
+                }
                 BgpState::Established
             }
             (BgpState::Established, BgpEvent::TimerHoldExpired) => {

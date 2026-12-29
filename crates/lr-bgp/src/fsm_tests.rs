@@ -4217,6 +4217,72 @@ fn zero_hold_time_session_survives_keepalive_and_update() {
     );
 }
 
+/// RFC 4271 §4.4: "If the negotiated hold time interval is zero, then
+/// periodic KEEPALIVE messages MUST NOT be sent." The Established
+/// `(TimerKeepalive)` arm sent a KEEPALIVE and re-armed unconditionally
+/// — unlike the OpenConfirm arm, which guards on the negotiated hold
+/// time. A stale timer entry from an earlier transport incarnation
+/// (the timer queue is a pure-push heap and teardown cancels only
+/// HOLD) would therefore self-perpetuate on a hold-time-0 session:
+/// each firing sends a KEEPALIVE and re-arms at the 1 s floor the
+/// hold-0 negotiation computes, forever.
+#[test]
+fn established_stale_keepalive_timer_is_cancelled_on_hold_time_zero() {
+    let (mut cfg_a, mut cfg_b) = (
+        crate::peer::PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1])),
+        crate::peer::PeerConfig::new(Asn(64513), Asn(64512), RouterId::from_v4([10, 0, 0, 2])),
+    );
+    cfg_a.hold_time = 0;
+    cfg_b.hold_time = 0;
+    let (mut a, mut b) = (BgpPeer::new(cfg_a), BgpPeer::new(cfg_b));
+    establish(&mut a, &mut b);
+    assert_eq!(a.negotiated_hold_time(), 0);
+
+    let actions = a.step(BgpEvent::TimerKeepalive);
+    assert!(a.is_established(), "the session stays Established");
+    // No KEEPALIVE may leave, no KEEPALIVE timer may be re-armed, and
+    // the stale entry is cancelled so it cannot fire again.
+    assert!(
+        !actions
+            .iter()
+            .any(|act| matches!(act, BgpAction::SetTimer(timer_ids::KEEPALIVE, _))),
+        "a hold-time-0 session re-armed its KEEPALIVE timer: {actions:?}"
+    );
+    assert!(
+        actions
+            .iter()
+            .any(|act| matches!(act, BgpAction::CancelTimer(timer_ids::KEEPALIVE))),
+        "the stale KEEPALIVE entry is cancelled: {actions:?}"
+    );
+    let out = a.drain_outgoing();
+    assert!(out.is_empty(), "no KEEPALIVE was sent: {out:?}");
+
+    // A second firing — the cancel took effect, so nothing happens
+    // beyond the same cancel (the queue is the embedder's).
+    let actions = a.step(BgpEvent::TimerKeepalive);
+    assert!(a.is_established());
+    assert!(a.drain_outgoing().is_empty());
+    assert!(!actions
+        .iter()
+        .any(|act| matches!(act, BgpAction::SetTimer(timer_ids::KEEPALIVE, _))));
+
+    // The non-zero path keeps its periodic KEEPALIVE (RFC 4271 §4.4).
+    let (mut cfg_a, mut cfg_b) = (
+        crate::peer::PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1])),
+        crate::peer::PeerConfig::new(Asn(64513), Asn(64512), RouterId::from_v4([10, 0, 0, 2])),
+    );
+    cfg_a.hold_time = 30;
+    cfg_b.hold_time = 30;
+    let (mut a, mut b) = (BgpPeer::new(cfg_a), BgpPeer::new(cfg_b));
+    establish(&mut a, &mut b);
+    assert_eq!(a.negotiated_hold_time(), 30);
+    a.step(BgpEvent::TimerKeepalive);
+    assert!(
+        !a.drain_outgoing().is_empty(),
+        "the periodic KEEPALIVE went out"
+    );
+}
+
 // ---------------------------------------------------------------------------
 // RFC 4271 §8.2 FSM timer completeness (audit H-1 through H-5).
 // ---------------------------------------------------------------------------
