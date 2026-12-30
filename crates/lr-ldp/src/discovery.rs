@@ -115,8 +115,13 @@ pub struct LdpDiscoveryConfig {
     pub targeted_hello_hold: u16,
     /// Peers to which periodic targeted Hellos are sent.
     pub targeted_peers: Vec<IpAddr>,
-    /// Whether targeted Hellos from others are accepted (and answered
-    /// when they carry R=1).
+    /// Whether targeted Hellos from *unconfigured* sources are
+    /// accepted (and answered when they carry R=1). A source named in
+    /// `targeted_peers` is always accepted — FRR's model, where
+    /// `mpls ldp neighbor <addr> targeted` needs no additional
+    /// switch while `mpls ldp targeted-hello accept` opts in to any
+    /// source. Defaults to off: a forged targeted Hello must not
+    /// create state on its own.
     pub accept_targeted: bool,
 }
 
@@ -130,10 +135,23 @@ impl Default for LdpDiscoveryConfig {
             link_hello_hold: DEFAULT_LINK_HELLO_HOLD,
             targeted_hello_hold: DEFAULT_TARGETED_HELLO_HOLD,
             targeted_peers: Vec::new(),
-            accept_targeted: true,
+            accept_targeted: false,
         }
     }
 }
+
+/// How many Hello adjacencies the discovery state keeps before a new
+/// one is refused. Adjacency identity comes from the wire (the peer
+/// label space and UDP source a forged Hello names), so the table
+/// needs a bound; a deployment with more peers than this raises the
+/// cap in its own build.
+pub const MAX_ADJACENCIES: usize = 64;
+
+/// How many R=1 targeted-Hello targets the discovery state services
+/// before a new request is refused. Same attacker-shape reasoning as
+/// [`MAX_ADJACENCIES`]: the request drives outbound Hellos to a
+/// source the wire named.
+pub const MAX_TARGETED_TARGETS: usize = 64;
 
 /// The discovery machinery: adjacency bookkeeping plus outbound hello
 /// scheduling.
@@ -204,10 +222,17 @@ impl LdpDiscovery {
         source: IpAddr,
     ) -> Vec<DiscoveryEvent> {
         let mut events = Vec::new();
-        // Acceptability (§3.5.2.1): targeted Hellos are only accepted
-        // when configured; link Hellos are acceptable on label-switching
-        // interfaces, which the embedder filters before feeding us.
-        if hello.params.targeted && !self.cfg.accept_targeted {
+        // Acceptability (§3.5.2.1): targeted Hellos are accepted from
+        // a configured targeted peer, and from any source only when
+        // `accept_targeted` is on (FRR's `mpls ldp targeted-hello
+        // accept`, off by default — an unconfigured source needs the
+        // operator's explicit opt-in); link Hellos are acceptable on
+        // label-switching interfaces, which the embedder filters
+        // before feeding us.
+        if hello.params.targeted
+            && !self.cfg.accept_targeted
+            && !self.cfg.targeted_peers.contains(&source)
+        {
             return events;
         }
         let kind = if hello.params.targeted {
@@ -261,6 +286,18 @@ impl LdpDiscovery {
             adj.hold_time = hold;
             adj.config_seq = hello.config_seq.map(|c| c.0);
             adj.dual_stack = hello.dual_stack.map(|c| c.preference);
+        } else if self.adjacencies.len() >= MAX_ADJACENCIES {
+            // A forged Hello can name any source and label space; the
+            // adjacency identity is attacker-controlled, so the table
+            // needs a bound. An LSR speaks with a bounded set of peers
+            // (one adjacency per (peer, kind, source)); beyond the
+            // cap the Hello is dropped and surfaced for the log.
+            events.push(DiscoveryEvent::HelloDiscarded {
+                peer_id: pdu.sender,
+                source,
+                reason: "adjacency table full",
+            });
+            return events;
         } else {
             let adjacency = HelloAdjacency {
                 peer_id: pdu.sender,
@@ -280,11 +317,22 @@ impl LdpDiscovery {
             && kind == DiscoveryKind::Targeted
             && !self.targeted_targets.iter().any(|(t, _)| *t == source)
         {
-            self.targeted_targets.push((source, None));
-            events.push(DiscoveryEvent::TargetedHelloRequested {
-                source,
-                peer_id: pdu.sender,
-            });
+            if self.targeted_targets.len() >= MAX_TARGETED_TARGETS {
+                // The request table is attacker-shaped the same way
+                // the adjacency table is: honor the request only
+                // while there is room, and surface the drop.
+                events.push(DiscoveryEvent::HelloDiscarded {
+                    peer_id: pdu.sender,
+                    source,
+                    reason: "targeted-hello request table full",
+                });
+            } else {
+                self.targeted_targets.push((source, None));
+                events.push(DiscoveryEvent::TargetedHelloRequested {
+                    source,
+                    peer_id: pdu.sender,
+                });
+            }
         }
         events
     }

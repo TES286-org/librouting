@@ -193,7 +193,7 @@ impl LdpEngineConfig {
             max_pdu_len: crate::pdu::DEFAULT_MAX_PDU_LEN,
             advertisement: AdvertisementMode::DownstreamUnsolicited,
             targeted_peers: Vec::new(),
-            accept_targeted: true,
+            accept_targeted: false,
             interface_addresses: Vec::new(),
             link_hello_hold: crate::pdu::DEFAULT_LINK_HELLO_HOLD,
             targeted_hello_hold: crate::pdu::DEFAULT_TARGETED_HELLO_HOLD,
@@ -1106,6 +1106,7 @@ impl LdpEngine {
             // against a Hello adjacency; without one, reject.
             if self.discovery.adjacency_for_peer(pdu.sender).is_none() {
                 let reject = LdpPdu {
+                    defects: Vec::new(),
                     version: 1,
                     sender: self.cfg.local_id,
                     messages: vec![LdpMessage::Notification(NotificationMsg {
@@ -1266,6 +1267,17 @@ impl LdpEngine {
             }
         }
         if let Some(st) = self.sessions.get_mut(&peer) {
+            // §3.5.1.2.1: each message the codec skipped for a missing
+            // mandatory parameter is answered with a Missing Message
+            // Parameters notification, in-flow — the session stays up
+            // and the PDU's remaining messages process normally.
+            for defect in &pdu.defects {
+                st.session.enqueue_notification(Status {
+                    code: StatusCode::MISSING_MESSAGE_PARAMETERS,
+                    message_id: defect.message_id,
+                    message_type: defect.message_type,
+                });
+            }
             let events = st.session.feed_pdu(&pdu, now);
             let conn = st.conn;
             let down = self.absorb_session_events(now, peer, conn, events);
@@ -1785,12 +1797,46 @@ impl LdpEngine {
                     }
                 }
                 SessionEvent::LabelReleaseReceived(m) => {
-                    for el in &m.fec.elements {
-                        if let crate::tlv::FecElement::Prefix(p) = el {
+                    // §3.5.11.1: "If no Label TLV follows the FEC, all
+                    // labels associated with the FEC are to be
+                    // released." The advertised half of the LIB is one
+                    // set shared by every peer (the reference model
+                    // advertises each FEC to all peers), so a release
+                    // surfaces as one `MappingReleased` event per FEC
+                    // — the embedder reclaims the label; the binding
+                    // other peers still hold is not removed here.
+                    if m.fec.is_wildcard() {
+                        // Wildcard FEC (§3.5.11.1): with a Label TLV,
+                        // the peer releases that label for every FEC
+                        // it is bound to; without one, it releases all
+                        // label mappings previously learned from us.
+                        let released: Vec<Prefix> = match m.label {
+                            Some(label) => self
+                                .lib
+                                .advertised_bindings()
+                                .filter(|(_, advertised)| **advertised == label)
+                                .map(|(key, _)| key.prefix)
+                                .collect(),
+                            None => self
+                                .lib
+                                .advertised_bindings()
+                                .map(|(key, _)| key.prefix)
+                                .collect(),
+                        };
+                        for prefix in released {
                             self.events.push_back(EngineEvent::MappingReleased {
                                 peer_id: peer,
-                                prefix: *p,
+                                prefix,
                             });
+                        }
+                    } else {
+                        for el in &m.fec.elements {
+                            if let crate::tlv::FecElement::Prefix(p) = el {
+                                self.events.push_back(EngineEvent::MappingReleased {
+                                    peer_id: peer,
+                                    prefix: *p,
+                                });
+                            }
                         }
                     }
                 }
@@ -1898,6 +1944,7 @@ impl LdpEngine {
         let hello_out = self.discovery.drain_outgoing();
         for OutgoingHello { dest, message } in hello_out {
             let pdu = LdpPdu {
+                defects: Vec::new(),
                 version: 1,
                 sender: self.cfg.local_id,
                 messages: vec![message],
@@ -2723,6 +2770,7 @@ impl LdpEngine {
         // Hello from a single-stack IPv4 speaker).
         if let Some(message) = self.discovery.build_hello(&dest, false) {
             let pdu = LdpPdu {
+                defects: Vec::new(),
                 version: LDP_VERSION,
                 sender: self.cfg.local_id,
                 messages: vec![LdpMessage::Hello(message)],
@@ -3527,6 +3575,7 @@ mod tests {
         });
         let peer = LdpId::new([6, 6, 6, 6], 0);
         let pdu = LdpPdu {
+            defects: Vec::new(),
             version: 1,
             sender: peer,
             messages: alloc::vec::Vec::from([hello]),
@@ -3609,6 +3658,7 @@ mod tests {
             unknown_tlvs: alloc::vec::Vec::new(),
         });
         let hello_bytes = encode_pdu_bytes(LdpPdu {
+            defects: Vec::new(),
             version: 1,
             sender: peer,
             messages: alloc::vec::Vec::from([hello]),
@@ -3643,6 +3693,7 @@ mod tests {
             unknown_tlvs: alloc::vec::Vec::new(),
         });
         let nak_bytes = encode_pdu_bytes(LdpPdu {
+            defects: Vec::new(),
             version: 1,
             sender: peer,
             messages: alloc::vec::Vec::from([nak]),
@@ -3739,6 +3790,7 @@ mod tests {
             Instant::from_millis(47_000),
             3,
             &encode_pdu_bytes(LdpPdu {
+                defects: Vec::new(),
                 version: 1,
                 sender: peer,
                 messages: alloc::vec::Vec::from([init, ka]),
@@ -3814,6 +3866,7 @@ mod tests {
             unknown_tlvs: alloc::vec::Vec::new(),
         });
         let hello_bytes = encode_pdu_bytes(LdpPdu {
+            defects: Vec::new(),
             version: 1,
             sender: peer,
             messages: alloc::vec::Vec::from([hello]),
@@ -3850,6 +3903,7 @@ mod tests {
             Instant::from_millis(1_000),
             1,
             &encode_pdu_bytes(LdpPdu {
+                defects: Vec::new(),
                 version: 1,
                 sender: peer,
                 messages: alloc::vec::Vec::from([init, ka]),
@@ -3912,6 +3966,7 @@ mod tests {
             unknown_tlvs: alloc::vec::Vec::new(),
         });
         let hello_bytes = encode_pdu_bytes(LdpPdu {
+            defects: Vec::new(),
             version: 1,
             sender: peer,
             messages: alloc::vec::Vec::from([hello]),
@@ -3945,6 +4000,7 @@ mod tests {
             Instant::from_millis(1_000),
             1,
             &encode_pdu_bytes(LdpPdu {
+                defects: Vec::new(),
                 version: 1,
                 sender: peer,
                 messages: alloc::vec::Vec::from([init, ka]),
@@ -4106,5 +4162,245 @@ fn transit_attributes_classify_the_propagation_outcomes() {
             path_vector: None,
         } => {}
         other => panic!("expected Attach without a Path Vector, got {other:?}"),
+    }
+}
+
+#[cfg(all(test, feature = "std"))]
+mod release_defect_tests {
+    use super::*;
+    use crate::message::{InitMsg, KeepAliveMsg, LabelReleaseMsg, LdpMessage, LdpPdu};
+    use crate::pdu::MessageType;
+    use crate::tlv::{Fec, GenericLabel, StatusCode, TransportAddress};
+    use lr_core::addr::Prefix;
+    use lr_core::buf::{ReadBuf, WriteBuf};
+    use lr_core::codec::{Decoder, Encoder};
+
+    fn encode_test_pdu(pdu: LdpPdu) -> Vec<u8> {
+        let mut buf = [0u8; 8192];
+        let mut w = WriteBuf::new(&mut buf);
+        let n = LdpCodec.encode(&pdu, &mut w).unwrap();
+        buf[..n].to_vec()
+    }
+
+    /// Drive one engine from an adjacency to an OPERATIONAL session the
+    /// way the active role does: the Hello arms the dial, the connection
+    /// comes up, the peer's Initialization and KeepAlive land.
+    fn engine_with_operational_session() -> (LdpEngine, LdpId) {
+        let local = LdpId::new([9, 9, 9, 9], 0);
+        let peer = LdpId::new([1, 1, 1, 1], 0);
+        let peer_addr = IpAddr::V4([10, 0, 0, 2]);
+        let mut cfg = LdpEngineConfig::new(local, peer_addr);
+        cfg.accept_targeted = true;
+        let mut engine = LdpEngine::new(cfg);
+
+        let hello = LdpMessage::Hello(crate::message::HelloMsg {
+            message_id: 1,
+            params: crate::tlv::HelloParams {
+                targeted: true,
+                request_targeted: false,
+                hold_time: 9,
+            },
+            transport_addr: Some(TransportAddress(peer_addr)),
+            transport_addr_v6: None,
+            config_seq: None,
+            dual_stack: None,
+            unknown_tlvs: Vec::new(),
+        });
+        engine.feed_udp(
+            Instant::from_millis(0),
+            peer_addr,
+            &encode_test_pdu(LdpPdu {
+                defects: Vec::new(),
+                version: 1,
+                sender: peer,
+                messages: Vec::from([hello]),
+            }),
+        );
+        let _ = engine.take_events();
+        engine.on_connected(Instant::from_millis(0), 1, peer);
+        let _ = engine.take_events();
+
+        let init = LdpMessage::Initialization(InitMsg {
+            message_id: 2,
+            params: crate::tlv::SessionParams {
+                protocol_version: 1,
+                keepalive_time: 30,
+                advertisement: crate::pdu::AdvertisementMode::DownstreamUnsolicited,
+                loop_detection: false,
+                path_vector_limit: 0,
+                max_pdu_len: crate::pdu::DEFAULT_MAX_PDU_LEN,
+                receiver: local,
+            },
+            ft_session: None,
+            unknown_tlvs: Vec::new(),
+        });
+        let ka = LdpMessage::KeepAlive(KeepAliveMsg { message_id: 3 });
+        engine.feed_tcp(
+            Instant::from_millis(1_000),
+            1,
+            &encode_test_pdu(LdpPdu {
+                defects: Vec::new(),
+                version: 1,
+                sender: peer,
+                messages: Vec::from([init, ka]),
+            }),
+        );
+        let _ = engine.take_events();
+        let _ = engine.drain_tcp(1);
+        assert_eq!(
+            engine.session_state(peer),
+            Some(crate::session::SessionState::Operational)
+        );
+        (engine, peer)
+    }
+
+    /// RFC 5036 §3.5.11.1: a wildcard Label Release without a Label
+    /// TLV releases all bindings previously learned from us — one
+    /// `MappingReleased` per advertised FEC; with a Label TLV it
+    /// releases that label for every FEC it is bound to.
+    #[test]
+    fn wildcard_label_release_reports_the_advertised_bindings() {
+        let (mut engine, peer) = engine_with_operational_session();
+        let p1 = Prefix::new_v4([10, 1, 0, 0], 24);
+        let p2 = Prefix::new_v4([10, 2, 0, 0], 24);
+        let p3 = Prefix::new_v4([10, 3, 0, 0], 24);
+        engine.advertise_mapping(p1, GenericLabel(100));
+        engine.advertise_mapping(p2, GenericLabel(100));
+        engine.advertise_mapping(p3, GenericLabel(101));
+        let _ = engine.take_events();
+        let _ = engine.drain_tcp(1);
+
+        // Without a Label TLV: every advertised binding is released.
+        let release_all = LabelReleaseMsg {
+            message_id: 10,
+            fec: Fec::wildcard(),
+            label: None,
+            status: None,
+            unknown_tlvs: Vec::new(),
+        };
+        engine.feed_tcp(
+            Instant::from_millis(2_000),
+            1,
+            &encode_test_pdu(LdpPdu {
+                defects: Vec::new(),
+                version: 1,
+                sender: peer,
+                messages: Vec::from([LdpMessage::LabelRelease(release_all)]),
+            }),
+        );
+        let events = engine.take_events();
+        for prefix in [p1, p2, p3] {
+            assert!(
+                events.iter().any(|e| matches!(
+                    e,
+                    EngineEvent::MappingReleased { prefix: q, peer_id } if *q == prefix && *peer_id == peer
+                )),
+                "the wildcard release covers {prefix}: {events:?}"
+            );
+        }
+
+        // With a Label TLV: only the FECs bound to that label.
+        engine.advertise_mapping(p1, GenericLabel(100));
+        engine.advertise_mapping(p2, GenericLabel(100));
+        engine.advertise_mapping(p3, GenericLabel(101));
+        let _ = engine.take_events();
+        let _ = engine.drain_tcp(1);
+        let release_label = LabelReleaseMsg {
+            message_id: 11,
+            fec: Fec::wildcard(),
+            label: Some(GenericLabel(100)),
+            status: None,
+            unknown_tlvs: Vec::new(),
+        };
+        engine.feed_tcp(
+            Instant::from_millis(3_000),
+            1,
+            &encode_test_pdu(LdpPdu {
+                defects: Vec::new(),
+                version: 1,
+                sender: peer,
+                messages: Vec::from([LdpMessage::LabelRelease(release_label)]),
+            }),
+        );
+        let events = engine.take_events();
+        assert!(events.iter().any(|e| matches!(
+            e,
+            EngineEvent::MappingReleased { prefix: q, .. } if *q == p1
+        )));
+        assert!(events.iter().any(|e| matches!(
+            e,
+            EngineEvent::MappingReleased { prefix: q, .. } if *q == p2
+        )));
+        assert!(
+            !events.iter().any(|e| matches!(
+                e,
+                EngineEvent::MappingReleased { prefix: q, .. } if *q == p3
+            )),
+            "the label-scoped release does not cover the 101 binding"
+        );
+    }
+
+    /// RFC 5036 §3.5.1.2.1: a message missing a mandatory parameter
+    /// is a non-fatal error — the session answers with a Missing
+    /// Message Parameters notification in-flow and stays up. Before
+    /// the defect path existed the same PDU tore the session down
+    /// with Malformed TLV Value.
+    #[test]
+    fn defective_message_answers_a_notification_and_keeps_the_session() {
+        let (mut engine, peer) = engine_with_operational_session();
+        // Hand-build one PDU: an Address message carrying only its
+        // Message ID (no Address List TLV — §3.5.5's mandatory
+        // parameter), then a well-formed KeepAlive.
+        let mut body: Vec<u8> = Vec::new();
+        body.extend_from_slice(&0x0300u16.to_be_bytes());
+        body.extend_from_slice(&4u16.to_be_bytes());
+        body.extend_from_slice(&55u32.to_be_bytes());
+        body.extend_from_slice(&0x0201u16.to_be_bytes());
+        body.extend_from_slice(&4u16.to_be_bytes());
+        body.extend_from_slice(&56u32.to_be_bytes());
+        let mut pdu_bytes: Vec<u8> = Vec::new();
+        pdu_bytes.extend_from_slice(&1u16.to_be_bytes());
+        pdu_bytes.extend_from_slice(&(6 + body.len() as u16).to_be_bytes());
+        pdu_bytes.extend_from_slice(&[1, 1, 1, 1, 0, 0]);
+        pdu_bytes.extend_from_slice(&body);
+        engine.feed_tcp(Instant::from_millis(2_000), 1, &pdu_bytes);
+        let events = engine.take_events();
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, EngineEvent::SessionDown { .. })),
+            "the defective message must not take the session down"
+        );
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, EngineEvent::CloseConnection(_))),
+            "the connection stays open"
+        );
+        assert_eq!(
+            engine.session_state(peer),
+            Some(crate::session::SessionState::Operational)
+        );
+
+        // The answer is the §3.5.1.2.1 notification, naming the
+        // message. (0x0300 is the Address message type.)
+        let drained = engine.drain_tcp(1);
+        let mut r = ReadBuf::new(&drained);
+        let mut found = false;
+        while let Ok(Some(pdu)) = LdpCodec.decode(&mut r) {
+            for msg in &pdu.messages {
+                if let LdpMessage::Notification(n) = msg {
+                    if n.status.code == StatusCode::MISSING_MESSAGE_PARAMETERS {
+                        assert_eq!(n.status.message_id, 55);
+                        assert_eq!(n.status.message_type, MessageType::Address as u16);
+                        found = true;
+                    }
+                }
+            }
+        }
+        assert!(
+            found,
+            "the Missing Message Parameters notification is on the wire"
+        );
     }
 }

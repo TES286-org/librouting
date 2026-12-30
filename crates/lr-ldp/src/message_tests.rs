@@ -7,6 +7,7 @@ use lr_core::addr::Prefix;
 #[test]
 fn init_ft_session_tlv_roundtrip() {
     let pdu = LdpPdu {
+        defects: Vec::new(),
         version: 1,
         sender: LdpId::new([1, 0, 0, 1], 0),
         messages: vec![LdpMessage::Initialization(InitMsg {
@@ -57,6 +58,7 @@ fn sample_id(v: u8) -> LdpId {
 #[test]
 fn keepalive_pdu_roundtrip() {
     let pdu = LdpPdu {
+        defects: Vec::new(),
         version: 1,
         sender: sample_id(1),
         messages: vec![LdpMessage::KeepAlive(KeepAliveMsg { message_id: 7 })],
@@ -73,6 +75,7 @@ fn keepalive_pdu_roundtrip() {
 #[test]
 fn hello_pdu_roundtrip() {
     let pdu = LdpPdu {
+        defects: Vec::new(),
         version: 1,
         sender: sample_id(2),
         messages: vec![LdpMessage::Hello(HelloMsg {
@@ -122,6 +125,7 @@ fn init_pdu_roundtrip() {
         receiver: sample_id(3),
     };
     let pdu = LdpPdu {
+        defects: Vec::new(),
         version: 1,
         sender: sample_id(4),
         messages: vec![LdpMessage::Initialization(InitMsg {
@@ -142,6 +146,7 @@ fn init_pdu_roundtrip() {
 fn label_messages_roundtrip() {
     let fec = Fec::prefix(Prefix::new_v4([10, 0, 0, 0], 8));
     let pdu = LdpPdu {
+        defects: Vec::new(),
         version: 1,
         sender: sample_id(5),
         messages: vec![
@@ -205,6 +210,7 @@ fn label_messages_roundtrip() {
 #[test]
 fn notification_and_unknown_roundtrip() {
     let pdu = LdpPdu {
+        defects: Vec::new(),
         version: 1,
         sender: sample_id(6),
         messages: vec![
@@ -251,6 +257,7 @@ fn notification_and_unknown_roundtrip() {
 #[test]
 fn address_roundtrip() {
     let pdu = LdpPdu {
+        defects: Vec::new(),
         version: 1,
         sender: sample_id(7),
         messages: vec![LdpMessage::Address(AddressMsg {
@@ -274,6 +281,7 @@ fn address_roundtrip() {
 #[test]
 fn truncated_pdu_returns_none() {
     let pdu = LdpPdu {
+        defects: Vec::new(),
         version: 1,
         sender: sample_id(8),
         messages: vec![LdpMessage::KeepAlive(KeepAliveMsg { message_id: 1 })],
@@ -295,6 +303,7 @@ fn bad_version_rejected() {
     let mut buf = [0u8; 64];
     let mut w = WriteBuf::new(&mut buf);
     let pdu = LdpPdu {
+        defects: Vec::new(),
         version: 1,
         sender: sample_id(9),
         messages: vec![LdpMessage::KeepAlive(KeepAliveMsg { message_id: 1 })],
@@ -329,8 +338,11 @@ fn pdu_boundary_enforced() {
 }
 
 #[test]
-fn hello_without_params_rejected() {
-    // Hand-build a Hello with only a Message ID.
+fn hello_without_params_defect() {
+    // Hand-build a Hello with only a Message ID: §3.5.1.2.1's
+    // missing-mandatory-parameter case. The decoder steps over it,
+    // records the defect (type + Message ID for the notification
+    // that answers it) and the PDU itself decodes.
     let mut body: Vec<u8> = Vec::new();
     body.extend_from_slice(&0x0100u16.to_be_bytes());
     body.extend_from_slice(&4u16.to_be_bytes());
@@ -341,13 +353,20 @@ fn hello_without_params_rejected() {
     pdu_bytes.extend_from_slice(&[10, 0, 0, 1, 0, 0]);
     pdu_bytes.extend_from_slice(&body);
     let mut r = ReadBuf::new(&pdu_bytes);
-    let err = LdpCodec.decode(&mut r).unwrap_err();
-    assert_eq!(err.kind, ErrorKind::BadLength);
+    let pdu = LdpCodec
+        .decode(&mut r)
+        .unwrap()
+        .expect("the PDU framing is whole");
+    assert!(pdu.messages.is_empty());
+    assert_eq!(pdu.defects.len(), 1);
+    assert_eq!(pdu.defects[0].message_type, MessageType::Hello as u16);
+    assert_eq!(pdu.defects[0].message_id, 1);
 }
 
 #[test]
 fn wildcard_fec_roundtrip() {
     let pdu = LdpPdu {
+        defects: Vec::new(),
         version: 1,
         sender: sample_id(11),
         messages: vec![LdpMessage::LabelWithdraw(LabelWithdrawMsg {
@@ -370,6 +389,7 @@ fn wildcard_fec_roundtrip() {
 #[test]
 fn ipv6_prefix_and_transport_roundtrip() {
     let pdu = LdpPdu {
+        defects: Vec::new(),
         version: 1,
         sender: sample_id(12),
         messages: vec![LdpMessage::Hello(HelloMsg {
@@ -424,6 +444,7 @@ fn label_release_with_loop_detected_status_roundtrip() {
     // RFC 5036 §3.4.5.1.2 + §3.5.11.2: the Loop Detected release
     // carries a Status TLV referencing the rejected Label Mapping.
     let pdu = LdpPdu {
+        defects: Vec::new(),
         version: 1,
         sender: sample_id(3),
         messages: vec![LdpMessage::LabelRelease(LabelReleaseMsg {

@@ -174,6 +174,7 @@ pub unsafe extern "C" fn lr_ldp_encode_hello_pdu(
                 unknown_tlvs: Vec::new(),
             };
             let pdu = LdpPdu {
+                defects: Vec::new(),
                 version: LDP_VERSION,
                 sender: sender.into(),
                 messages: vec![LdpMessage::Hello(hello)],

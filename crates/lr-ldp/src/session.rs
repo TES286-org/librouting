@@ -293,6 +293,28 @@ impl LdpSession {
         self.last_rx = Some(now);
         let mut events = Vec::new();
         for msg in &pdu.messages {
+            // §3.4.1: "Upon receipt of an unknown TLV, if U is clear
+            // (=0), a notification MUST be returned to the message
+            // originator and the entire message MUST be ignored." The
+            // check precedes the state dispatch — the rule is
+            // message-level and holds in every session state. A U=1
+            // unknown TLV never reaches here: the decoder already
+            // skipped it and processed the message normally.
+            if msg.unknown_tlvs().iter().any(|t| !t.u_bit) {
+                let message_id = self.alloc_message_id();
+                self.outgoing
+                    .push(LdpMessage::Notification(NotificationMsg {
+                        message_id,
+                        status: Status {
+                            code: StatusCode::UNKNOWN_TLV,
+                            message_id: msg.message_id(),
+                            message_type: msg.message_type(),
+                        },
+                        unknown_tlvs: Vec::new(),
+                    }));
+                self.last_tx = now;
+                continue;
+            }
             match self.state {
                 SessionState::NonExistent => break,
                 SessionState::Initialized | SessionState::OpenSent => {

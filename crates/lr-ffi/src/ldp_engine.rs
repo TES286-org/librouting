@@ -2104,6 +2104,7 @@ mod tests {
         let c = unsafe { lr_ldp_engine_config_new(0x01020304, 0, [10u8, 0, 0, 2].as_ptr()) };
         let e = unsafe { lr_ldp_engine_new(c) };
         let hello = LdpPdu {
+            defects: Vec::new(),
             version: 1,
             sender: LdpId::new([10, 0, 0, 2], 0),
             messages: vec![LdpMessage::Hello(HelloMsg {

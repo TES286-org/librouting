@@ -246,6 +246,30 @@ impl LdpMessage {
             Self::Unknown(m) => m.message_id,
         }
     }
+
+    /// The TLVs the decoder did not recognize, carried verbatim so the
+    /// receiver can apply the §3.3 U-bit rule: a U=0 unknown TLV is
+    /// answered with an Unknown TLV notification and the containing
+    /// message is ignored; a U=1 one is silently ignored.
+    pub fn unknown_tlvs(&self) -> &[RawTlv] {
+        match self {
+            Self::Notification(m) => &m.unknown_tlvs,
+            Self::Hello(m) => &m.unknown_tlvs,
+            Self::Initialization(m) => &m.unknown_tlvs,
+            // `KeepAliveMsg` carries no unknown TLVs: §3.5.4 defines
+            // no optional TLVs for it, so the decoder discards any
+            // trailing TLVs it carries rather than buffering them.
+            Self::KeepAlive(_) => &[],
+            Self::Address(m) => &m.unknown_tlvs,
+            Self::AddressWithdraw(m) => &m.unknown_tlvs,
+            Self::LabelMapping(m) => &m.unknown_tlvs,
+            Self::LabelRequest(m) => &m.unknown_tlvs,
+            Self::LabelWithdraw(m) => &m.unknown_tlvs,
+            Self::LabelRelease(m) => &m.unknown_tlvs,
+            Self::LabelAbortRequest(m) => &m.unknown_tlvs,
+            Self::Unknown(_) => &[],
+        }
+    }
 }
 
 impl fmt::Display for LdpMessage {
@@ -285,6 +309,23 @@ pub struct LdpPdu {
     /// The sending LSR's label space.
     pub sender: LdpId,
     pub messages: Vec<LdpMessage>,
+    /// Messages the codec dropped instead of decoding: a message
+    /// missing a mandatory parameter (§3.5.1.2.1) is skipped by its
+    /// own — boundary-checked — length so the following messages of
+    /// the PDU still decode, and the receiver answers each with a
+    /// Missing Message Parameters notification instead of taking the
+    /// session down. Empty on the encode side.
+    pub defects: Vec<DefectiveMessage>,
+}
+
+/// One message the decoder skipped: enough of its header to answer
+/// with a notification naming it (§3.5.1.2.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DefectiveMessage {
+    /// The 15-bit message type word (U-bit stripped).
+    pub message_type: u16,
+    /// The message's Message ID.
+    pub message_id: u32,
 }
 
 // ---------------------------------------------------------------------------
@@ -1068,6 +1109,7 @@ impl Decoder<LdpPdu> for LdpCodec {
         let mut off = 10usize;
         let end = total;
         let mut messages = Vec::new();
+        let mut defects = Vec::new();
         while off < end {
             if end - off < 4 {
                 return Err(ParseError::new(
@@ -1079,7 +1121,10 @@ impl Decoder<LdpPdu> for LdpCodec {
             // The message header word (U-bit + 15-bit type) is parsed
             // by `parse_message`; an unknown — or zero — type lands in
             // `LdpMessage::Unknown` and follows the §3.3 U-bit rules
-            // there instead of failing the framing.
+            // there instead of failing the framing. The header word is
+            // kept for the defect path below, which answers a skipped
+            // message by naming its type and Message ID.
+            let header = u16::from_be_bytes([whole[off], whole[off + 1]]);
             let msg_len = u16::from_be_bytes([whole[off + 2], whole[off + 3]]) as usize;
             if msg_len < 4 {
                 return Err(ParseError::new(
@@ -1096,8 +1141,28 @@ impl Decoder<LdpPdu> for LdpCodec {
                     "message extends past the PDU boundary",
                 ));
             }
-            let msg = parse_message(&whole[off..msg_end])?;
-            messages.push(msg);
+            match parse_message(&whole[off..msg_end]) {
+                Ok(msg) => messages.push(msg),
+                Err(e) if is_missing_parameter(&e) => {
+                    // §3.5.1.2.1: a message missing a mandatory
+                    // parameter is a *non-fatal* error. The message
+                    // length was boundary-checked above, so the codec
+                    // can step over this message and keep decoding the
+                    // rest of the PDU; the receiver answers with a
+                    // Missing Message Parameters notification in-flow
+                    // instead of closing the session.
+                    defects.push(DefectiveMessage {
+                        message_type: header & 0x7fff,
+                        message_id: u32::from_be_bytes([
+                            whole[off + 4],
+                            whole[off + 5],
+                            whole[off + 6],
+                            whole[off + 7],
+                        ]),
+                    });
+                }
+                Err(e) => return Err(e),
+            }
             off = msg_end;
         }
         // PDU fully parsed - consume it.
@@ -1107,6 +1172,7 @@ impl Decoder<LdpPdu> for LdpCodec {
             version,
             sender,
             messages,
+            defects,
         }))
     }
 }
@@ -1117,6 +1183,31 @@ pub fn encode_message(msg: &LdpMessage, out: &mut WriteBuf<'_>) -> Result<usize,
     let start = out.written().len();
     encode_message_body(msg, out)?;
     Ok(out.written().len() - start)
+}
+
+/// Whether a `parse_message` failure is the §3.5.1.2.1 "message is
+/// missing one or more Mandatory Parameters" case: a well-framed
+/// message whose required TLV is absent. The RFC calls this a
+/// non-fatal error answered with the Missing Message Parameters
+/// status code, so the codec steps over the message (its length was
+/// boundary-checked, so the following messages still decode) and the
+/// receiver notifies in-flow. Every other message-parse failure keeps
+/// the fatal framing classification.
+pub(crate) fn is_missing_parameter(err: &ParseError) -> bool {
+    matches!(
+        err.context,
+        "Notification without a Status TLV"
+            | "Hello without Common Hello Parameters TLV"
+            | "Initialization without Common Session Parameters TLV"
+            | "Address without Address List TLV"
+            | "Address Withdraw without Address List TLV"
+            | "Label Mapping without FEC TLV"
+            | "Label Mapping without Label TLV"
+            | "Label Request without FEC TLV"
+            | "Label Abort Request without FEC TLV"
+            | "Label Abort Request without Label Request Message ID TLV"
+            | "message without FEC TLV"
+    )
 }
 
 /// The RFC 5036 §3.5.1.2 status code a PDU or message framing failure
@@ -1140,11 +1231,10 @@ pub(crate) fn framing_status_code(err: &ParseError) -> StatusCode {
         | "truncated message body" => StatusCode::BAD_MESSAGE_LENGTH,
         "truncated TLV header" | "truncated TLV value" => StatusCode::BAD_TLV_LENGTH,
         // A TLV whose value failed its own decode: §3.5.1.2.2's
-        // Malformed TLV Value. (A message missing a mandatory TLV is
-        // a §3.5.1.2.1 Missing Message Parameters event in the RFC,
-        // non-fatal and answerable in-flow; the stream codec cannot
-        // resume past such a message, so the connection dies with the
-        // closest fatal code rather than pretending to continue.)
+        // Malformed TLV Value. (A message missing a mandatory TLV no
+        // longer reaches this classifier — `is_missing_parameter`
+        // routes it to the non-fatal §3.5.1.2.1 path in the decode
+        // loop, answered in-flow with Missing Message Parameters.)
         _ => StatusCode::MALFORMED_TLV_VALUE,
     }
 }

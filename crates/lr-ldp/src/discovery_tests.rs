@@ -26,6 +26,7 @@ fn hello_pdu(
         unknown_tlvs: Vec::new(),
     };
     let pdu = LdpPdu {
+        defects: Vec::new(),
         version: 1,
         sender,
         messages: vec![LdpMessage::Hello(msg.clone())],
@@ -37,6 +38,9 @@ fn cfg() -> LdpDiscoveryConfig {
     LdpDiscoveryConfig {
         local_id: id(1),
         transport_addr: IpAddr::V4([192, 0, 2, 1]),
+        // The adjacency mechanics below ride on targeted Hellos;
+        // `targeted_accept_policy` owns the gate itself.
+        accept_targeted: true,
         ..LdpDiscoveryConfig::default()
     }
 }
@@ -225,6 +229,7 @@ fn r1_request_creates_response_target() {
         unknown_tlvs: Vec::new(),
     };
     let pdu = LdpPdu {
+        defects: Vec::new(),
         version: 1,
         sender: id(2),
         messages: vec![LdpMessage::Hello(msg.clone())],
@@ -261,6 +266,7 @@ fn config_sequence_number_tracked() {
         unknown_tlvs: Vec::new(),
     };
     let pdu = LdpPdu {
+        defects: Vec::new(),
         version: 1,
         sender: id(2),
         messages: vec![LdpMessage::Hello(msg.clone())],
@@ -305,6 +311,7 @@ fn hello_pdu_full(
         unknown_tlvs: Vec::new(),
     };
     let pdu = LdpPdu {
+        defects: Vec::new(),
         version: 1,
         sender,
         messages: vec![LdpMessage::Hello(msg.clone())],
@@ -319,6 +326,8 @@ fn dual_cfg() -> LdpDiscoveryConfig {
         transport_addr_v6: Some(IpAddr::V6([
             0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
         ])),
+        // The RFC 7552 scenarios below ride on targeted Hellos.
+        accept_targeted: true,
         ..LdpDiscoveryConfig::default()
     }
 }
@@ -533,6 +542,7 @@ fn responsive_targeted_hellos_do_not_carry_the_request_bit() {
         unknown_tlvs: Vec::new(),
     };
     let pdu = LdpPdu {
+        defects: Vec::new(),
         version: 1,
         sender: id(2),
         messages: vec![LdpMessage::Hello(msg.clone())],
@@ -569,6 +579,9 @@ fn asymmetric_extended_discovery_comes_up_on_both_sides() {
     let b_cfg = LdpDiscoveryConfig {
         local_id: id(2),
         transport_addr: IpAddr::V4([192, 0, 2, 2]),
+        // B has no configured targeted peer: it takes A's R=1 Hello
+        // only because the any-source gate is open here.
+        accept_targeted: true,
         ..LdpDiscoveryConfig::default()
     };
     let mut a = LdpDiscovery::new(a_cfg);
@@ -587,6 +600,7 @@ fn asymmetric_extended_discovery_comes_up_on_both_sides() {
     // B receives it: adjacency up on B's side, and the request
     // makes B answer with periodic Targeted Hellos.
     let pdu = LdpPdu {
+        defects: Vec::new(),
         version: 1,
         sender: id(1),
         messages: vec![LdpMessage::Hello(a_hello.clone())],
@@ -614,6 +628,7 @@ fn asymmetric_extended_discovery_comes_up_on_both_sides() {
 
     // A receives the answer: adjacency up on A's side too.
     let pdu = LdpPdu {
+        defects: Vec::new(),
         version: 1,
         sender: id(2),
         messages: vec![LdpMessage::Hello(b_hello.clone())],
@@ -630,5 +645,92 @@ fn asymmetric_extended_discovery_comes_up_on_both_sides() {
             DiscoveryEvent::AdjacencyUp(a) if a.peer_id == id(2)
         )),
         "A's adjacency must come up from B's answering Hellos"
+    );
+}
+
+/// A source named in `targeted_peers` is accepted without the
+/// any-source gate (FRR: a configured `mpls ldp neighbor <addr>
+/// targeted` needs no `targeted-hello accept`).
+#[test]
+fn configured_targeted_peer_is_accepted_without_the_any_source_gate() {
+    let now = Instant::from_secs(0);
+    let mut cfg = cfg();
+    cfg.targeted_peers = Vec::from([IpAddr::V4([192, 0, 2, 2])]);
+    cfg.accept_targeted = false;
+    let mut d = LdpDiscovery::new(cfg);
+    let (pdu, msg) = hello_pdu(id(2), true, 45, None);
+    let events = d.feed_hello(now, &pdu, &msg, IpAddr::V4([192, 0, 2, 2]));
+    assert!(events.iter().any(|e| matches!(
+        e,
+        DiscoveryEvent::AdjacencyUp(a) if a.kind == DiscoveryKind::Targeted
+    )));
+}
+
+/// The adjacency table is bounded: a Hello from a 65th (peer, kind,
+/// source) triple is dropped and surfaced, not recorded.
+#[test]
+fn adjacency_cap_drops_hellos_beyond_the_limit() {
+    let now = Instant::from_secs(0);
+    let mut d = LdpDiscovery::new(cfg());
+    for i in 0..MAX_ADJACENCIES {
+        let (pdu, msg) = hello_pdu(id(2 + i as u8), true, 45, None);
+        let source = IpAddr::V4([192, 0, 2, i as u8]);
+        let events = d.feed_hello(now, &pdu, &msg, source);
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, DiscoveryEvent::AdjacencyUp(_))),
+            "adjacency {i} below the cap is created"
+        );
+    }
+    assert_eq!(d.adjacencies().len(), MAX_ADJACENCIES);
+    let (pdu, msg) = hello_pdu(id(200), true, 45, None);
+    let events = d.feed_hello(now, &pdu, &msg, IpAddr::V4([192, 0, 2, 200]));
+    assert!(events.iter().any(|e| matches!(
+        e,
+        DiscoveryEvent::HelloDiscarded {
+            reason: "adjacency table full",
+            ..
+        }
+    )));
+    assert_eq!(d.adjacencies().len(), MAX_ADJACENCIES);
+    // The capped adjacency holds: a refresh of an existing one is fine.
+    let (pdu, msg) = hello_pdu(id(2), true, 45, None);
+    let events = d.feed_hello(now, &pdu, &msg, IpAddr::V4([192, 0, 2, 0]));
+    assert!(events.is_empty());
+    assert_eq!(d.adjacencies().len(), MAX_ADJACENCIES);
+}
+
+/// The R=1 targeted-Hello request table is bounded: the request that
+/// would overflow it is dropped and surfaced, the adjacency itself
+/// stands.
+#[test]
+fn r1_request_table_cap_drops_the_request() {
+    let now = Instant::from_secs(0);
+    let mut d = LdpDiscovery::new(cfg());
+    for i in 0..MAX_TARGETED_TARGETS {
+        d.targeted_targets
+            .push((IpAddr::V4([198, 51, 100, i as u8]), None));
+    }
+    let (mut pdu, mut msg) = hello_pdu(id(2), true, 45, None);
+    msg.params.request_targeted = true;
+    pdu.messages = vec![LdpMessage::Hello(msg.clone())];
+    let events = d.feed_hello(now, &pdu, &msg, IpAddr::V4([192, 0, 2, 2]));
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, DiscoveryEvent::AdjacencyUp(_))));
+    assert!(events.iter().any(|e| matches!(
+        e,
+        DiscoveryEvent::HelloDiscarded {
+            reason: "targeted-hello request table full",
+            ..
+        }
+    )));
+    assert_eq!(d.targeted_targets.len(), MAX_TARGETED_TARGETS);
+    assert!(
+        !d.targeted_targets
+            .iter()
+            .any(|(t, _)| *t == IpAddr::V4([192, 0, 2, 2])),
+        "the overflowing request did not land"
     );
 }

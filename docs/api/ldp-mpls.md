@@ -141,7 +141,7 @@ TC cleared because the kernel owns the data-plane TTL, and label 3
 | `LdpEngineConfig::local_id` | required | LSR ID + label space; `LdpId::new([u8; 4], u16)` |
 | `transport_addr` | required | Address advertised in the Transport Address TLV |
 | `targeted_peers` | empty | Extended (targeted) discovery targets |
-| `accept_targeted` | true | Accept inbound targeted Hellos |
+| `accept_targeted` | false | Accept targeted Hellos from any source; a peer in `targeted_peers` is always accepted |
 | `interface_addresses` | empty | Addresses advertised in Address messages |
 | `link_hello_hold`, `targeted_hello_hold` | RFC defaults | Hello hold times |
 | `keepalive_time`, `max_pdu_len` | RFC defaults | Session timers and PDU bound |

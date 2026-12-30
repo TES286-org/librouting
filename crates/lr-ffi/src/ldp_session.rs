@@ -289,6 +289,7 @@ pub unsafe extern "C" fn lr_ldp_session_drain_outgoing(
             let mut bytes = Vec::new();
             for msg in messages {
                 let pdu = LdpPdu {
+                    defects: Vec::new(),
                     version: LDP_VERSION,
                     sender,
                     messages: vec![msg],
@@ -1466,6 +1467,7 @@ mod tests {
         // the call (the reads below), a second feed is sound, and the
         // caller frees the handle exactly once.
         let pdu_val = LdpPdu {
+            defects: Vec::new(),
             version: 1,
             sender: LdpId::new([10, 0, 0, 2], 0),
             messages: vec![LdpMessage::KeepAlive(KeepAliveMsg { message_id: 7 })],
@@ -1689,6 +1691,7 @@ mod tests {
         messages: Vec<lr_ldp::message::LdpMessage>,
     ) -> Vec<u8> {
         let pdu = lr_ldp::message::LdpPdu {
+            defects: Vec::new(),
             version: 1,
             sender,
             messages,
