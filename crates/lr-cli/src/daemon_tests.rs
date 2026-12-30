@@ -4354,6 +4354,40 @@ mod engine_daemon_level_resync_tests {
         );
     }
 
+    /// A reload that adds an `[bgp.rpki] cache` to a daemon started
+    /// without one cannot start the RTR thread mid-run — the receipt
+    /// says so instead of letting the reload look applied while
+    /// validation keeps running on the static `[[roa]]` table alone.
+    /// The roa-source branch reports the same shape for a loader
+    /// thread it cannot spawn; this pins the RTR twin.
+    #[test]
+    fn rpki_reload_reports_a_cache_added_without_a_live_thread() {
+        let cfg_path = temp_config_path("rpki-add");
+        write_config(&cfg_path, false, false);
+        let mut fresh = load(&cfg_path);
+        let _ = std::fs::remove_file(&cfg_path);
+        fresh.rpki.cache = Some("127.0.0.1:8282".into());
+
+        let store = Arc::new(lr_bgp::RoaStore::new());
+        let lines = resync_roa_reload(&fresh, &store, None, &[], None);
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("rpki cache '127.0.0.1:8282' added")
+                    && l.contains("restart the daemon to start the RTR thread")),
+            "the added cache answers with a restart receipt: {lines:?}"
+        );
+
+        // A config that adds no cache stays quiet — the receipt is
+        // the diff of the RPKI surface, not an unconditional banner.
+        fresh.rpki.cache = None;
+        let lines = resync_roa_reload(&fresh, &store, None, &[], None);
+        assert!(
+            !lines.iter().any(|l| l.contains("rpki cache")),
+            "no cache, no receipt: {lines:?}"
+        );
+    }
+
     /// The peer-health re-sync flips the rollout mode on a live
     /// table, stays quiet when the mode did not change, and reports
     /// the restart line when no table was installed at startup.
