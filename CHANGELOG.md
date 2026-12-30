@@ -24,7 +24,48 @@ receipts, Babel retraction semantics for the route table, UPDATE Bad
 Message Length, hold-time-0 KEEPALIVE guard, MRAI anchor sweep,
 constant-time exchange-plane hop digest, OSPFv3 summary LS-ID slot
 validation, BMP collector MP-BGP and disconnect cleanup, export-walk
-skip for unchanged re-arrivals, egress attribute bag re-interning
+skip for unchanged re-arrivals, egress attribute bag re-interning,
+TOML migration fidelity for the OSPF pacing keys, RPKI reload receipt,
+duplicate peer identity refusal
+
+### Fixed — the TOML migration carries the OSPF retransmit and SPF
+pacing keys
+
+`config to-dsl` dropped four `[ospf]` keys on the floor: the global
+`rxmt_interval` and the `spf_delay_ms` / `spf_hold_ms` /
+`spf_max_hold_ms` pacing triple. A TOML file that tuned them migrated
+to a `.lr` file that silently reset them to the defaults — the exact
+churn-window pacing and the retransmit interval the operator had set.
+The converter emits all four now, and the kitchen-sink round-trip
+test names them, so the next key the converter misses fails that
+oracle instead of shipping.
+
+### Fixed — a reload that adds an RPKI cache reports the restart it
+needs
+
+The reload path re-pointed, re-synced or tore down a live RTR client,
+but a daemon started without `[bgp.rpki] cache` that gained one on
+SIGHUP said nothing: no client thread exists to re-point (the thread
+spawns at startup only), so validation kept running on the static
+`[[roa]]` table while the reload looked applied. The reload now
+answers with the same receipt the roa-source branch reports for a
+loader thread it cannot spawn — restart the daemon to start the RTR
+thread.
+
+### Fixed — duplicate peer transport identities fail at finalize
+
+Two `[[peer]]` blocks with the same `(remote, address)` pair describe
+one neighbour twice. The reload engine keys its peer plan on that
+pair (the first match wins, so the second block's policy would never
+apply) and the daemon would run two connectors dialling the same
+target. BIRD refuses a duplicate neighbour at parse time; `finalize`
+does the same now, after template resolution — a duplicate can hide
+behind two different templates — so startup, reload and
+`config check` report it with one message. The split form (two
+outbound peers whose remotes share a host at different ports) stays
+valid: the inbound gate already refuses an ambiguous connection with
+"claimed by more than one peer" at the socket, and that shape is a
+working multi-hop topology.
 
 ### Fixed — a Babel retraction always displaces the selected route
 
