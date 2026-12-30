@@ -11488,3 +11488,49 @@ fn interned_bags_leave_the_table_with_their_last_holder() {
         "the withdrawn bag left the table with the ring's last holder"
     );
 }
+
+/// The interop shape of `pipe_redistributes_direct_ospf_into_bgp`:
+/// BIRD originates the source route as an OSPF **external** (type-5,
+/// forwarding address 0 — the next hop is the ASBR itself) while the
+/// BGP session is already Established. The pipe must still produce
+/// the advertisement toward the peer, and the peer must install the
+/// route (the lab `redistribute_bird.sh` failed here: the copy never
+/// reached the wire).
+#[test]
+fn pipe_redistributes_external_ospf_into_bgp() {
+    let (mut a, ospf, a_session, mut b, b_session) = mixed_pair();
+    a.add_redistribution_pipe(RedistributionPipe::new(Protocol::Ospfv2, Protocol::Bgp));
+
+    use lr_ospf::external::{originate_external_lsa, ExternalDestination, ExternalMetricType};
+    // `mixed_pair`'s OSPF session runs under router-id 0x01010101; the
+    // SPF root must match it or nothing is reachable. Numbered p2p
+    // links, so the external route resolves a real next hop
+    // (forwarding address 0 → the ASBR's own address), the shape the
+    // lab's numbered veth pair produces.
+    let r1: u32 = 0x0101_0101;
+    let r2 = 0x0a00_0002u32;
+    let ours = router_lsa(r1, vec![(r2, 0x0b0b_0b01, P2P, 10)]);
+    let br = router_lsa(r2, vec![(r1, 0x0b0b_0b02, P2P, 10)]);
+    let dest = ExternalDestination::new(
+        Prefix::new_v4([0xc6, 0x33, 0x64, 0], 24),
+        5,
+        ExternalMetricType::Type1,
+    );
+    let ext = originate_external_lsa(r2, &dest, None).unwrap();
+    let bytes = ospf_lsu_bytes(r2, 0, vec![ours, br, ext]);
+    a.feed_input(ospf, &bytes).expect("feed v2 LSU");
+    let _ = a.drain_output(ospf);
+
+    let out = a.drain_output(a_session);
+    assert!(
+        !out.is_empty(),
+        "the pipe must produce an advertisement toward the BGP peer"
+    );
+    b.feed_input(b_session, &out).unwrap();
+    assert!(
+        b.rib_snapshot()
+            .iter()
+            .any(|rt| rt.key.prefix == dest.prefix),
+        "the peer installs the redistributed copy"
+    );
+}
