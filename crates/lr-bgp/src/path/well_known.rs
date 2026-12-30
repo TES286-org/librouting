@@ -52,6 +52,37 @@ pub enum NextHopKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct NextHop(pub NextHopKind);
 
+/// Whether an IPv4 next-hop value names anything but a usable unicast
+/// host address — RFC 4271 §6.3's "valid IP host address" for the
+/// NEXT_HOP attribute. The set is the two blocks that can never name
+/// one host: `0.0.0.0/8` ("this network" — the addresses are not
+/// assignable to an interface) and `224.0.0.0/4` (multicast group
+/// addresses, unusable as a unicast next hop).
+///
+/// `127.0.0.0/8` stays admissible, a deliberate divergence from
+/// FRRouting's default (`ipv4_martian` also withdraws loopback unless
+/// `allow-martian-nexthop` is set): the loopback blocks are the
+/// standard laboratory transport — two daemons (or a daemon and a
+/// BIRD/FRR reference peer, the shape every lab under
+/// `tests/interop/` drives) peering over `127.x` addresses name each
+/// other as next hops, and FRR's own escape knob exists for exactly
+/// that case. An operator who wants the strict posture gets it from
+/// the policy layer's `reject_invalid_next_hop`. BIRD has no
+/// decode-time validation at all (its `bgp_decode_next_hop_ip`
+/// carries a `// XXXX validate next hop` placeholder).
+/// `240.0.0.0/4` also stays usable — the reserved-block reclamation
+/// drafts (draft-schoen-intarea-unicast-240) FRRouting follows keep
+/// class E assignable.
+///
+/// A martian here makes the attribute's value syntactically incorrect
+/// under §6.3 — a NOTIFICATION case the base text spells "Invalid
+/// NEXT_HOP Attribute". RFC 7606 §5.2(e) reclassifies exactly this
+/// session-reset case to "treat-as-withdraw", so the value the caller
+/// holds should withdraw the message's routes and keep the session.
+pub fn is_martian_v4(octets: &[u8; 4]) -> bool {
+    matches!(octets[0], 0) || octets[0] & 0xf0 == 0xe0
+}
+
 impl NextHop {
     pub fn from_v4(b: [u8; 4]) -> Self {
         Self(NextHopKind::V4(b))

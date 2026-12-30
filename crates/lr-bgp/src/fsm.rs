@@ -958,6 +958,29 @@ impl BgpPeer {
     /// the Data field, and the caller closes without ever entering
     /// OpenSent.
     fn enqueue_open(&mut self) -> bool {
+        // RFC 4271 §4.2: "An implementation MUST reject Hold Time values
+        // of one or two seconds" — every conformant peer refuses such an
+        // OPEN, so proposing one can only produce a session that dies
+        // with Unacceptable Hold Time the moment the OPEN lands. A local
+        // configuration fault, not a peer fault: refuse to send it (the
+        // same posture the oversized-capability check below takes) and
+        // name the value in the Cease's Data field so the operator sees
+        // the knob to fix. Zero (the Hold Timer off) and 3+ are the
+        // proposable values; the daemon's config layer rejects 1–2
+        // before a session is ever built — this is the library-side
+        // guard for embedders that construct `PeerConfig` directly.
+        if self.cfg.hold_time != 0 && self.cfg.hold_time < 3 {
+            self.enqueue_notification_with_data(
+                BgpErrorCode::Cease,
+                BgpCeaseSubcode::OtherConfigurationChange as u8,
+                format!(
+                    "hold_time {} violates RFC 4271 §4.2 (zero or at least 3 seconds)",
+                    self.cfg.hold_time
+                )
+                .into_bytes(),
+            );
+            return false;
+        }
         let mut caps: Vec<Capability> = Vec::new();
         // RFC 4893 / RFC 6793 4-byte AS capability: the local knob
         // (`cfg.asn4`) gates advertisement. The capability value is
@@ -3027,8 +3050,30 @@ impl BgpPeer {
                         self.cfg.peer_as
                     ))));
                 }
+                // RFC 4271 §6.3: a next hop that is not a valid IPv4
+                // host address (0.0.0.0/8, 224.0.0.0/4 — see
+                // `is_martian_v4` for the set) is the Invalid NEXT_HOP
+                // case RFC 7606 §5.2(e) reclassifies to
+                // treat-as-withdraw: every route the attribute
+                // advertises is withdrawn while the session stays up.
+                let martian = match &mp.next_hop {
+                    crate::path::MpNextHop::V4(a) => crate::path::is_martian_v4(a),
+                    _ => false,
+                };
+                if martian {
+                    let crate::path::MpNextHop::V4(a) = &mp.next_hop else {
+                        unreachable!("guarded by the match above");
+                    };
+                    actions.push(BgpAction::Emit(lr_core::event::Event::Log(format!(
+                        "bgp: peer {}: UPDATE treated as withdraw (RFC 7606): \
+                         MP_REACH_NLRI next hop {} is not a valid IPv4 host \
+                         address (RFC 4271 §6.3)",
+                        self.cfg.peer_as,
+                        lr_core::addr::IpAddr::V4(*a),
+                    ))));
+                }
                 for entry in &mp.nlri {
-                    if !enh_ok || (link_local_only && !link_local_ok) {
+                    if martian || !enh_ok || (link_local_only && !link_local_ok) {
                         actions.push(BgpAction::WithdrawRoute {
                             key: RouteKey::new(entry.prefix, mp.family),
                             path_id: entry.path_id,
@@ -3056,8 +3101,27 @@ impl BgpPeer {
                 }
                 let nh = mp_next_hop_to_ip(mp_nh);
                 let link_local_only = matches!(mp_nh, crate::path::MpNextHop::V6LinkLocal(_));
+                // RFC 4271 §6.3 via RFC 7606 §5.2(e), the labelled arm's
+                // twin of the plain arm's guard: a martian IPv4 next
+                // hop withdraws the message's routes.
+                let martian = match mp_nh {
+                    crate::path::MpNextHop::V4(a) => crate::path::is_martian_v4(a),
+                    _ => false,
+                };
+                if martian {
+                    let crate::path::MpNextHop::V4(a) = mp_nh else {
+                        unreachable!("guarded by the match above");
+                    };
+                    actions.push(BgpAction::Emit(lr_core::event::Event::Log(format!(
+                        "bgp: peer {}: UPDATE treated as withdraw (RFC 7606): \
+                         labelled MP_REACH_NLRI next hop {} is not a valid \
+                         IPv4 host address (RFC 4271 §6.3)",
+                        self.cfg.peer_as,
+                        lr_core::addr::IpAddr::V4(*a),
+                    ))));
+                }
                 for e in entries {
-                    if link_local_only && !link_local_ok {
+                    if martian || (link_local_only && !link_local_ok) {
                         actions.push(BgpAction::WithdrawRoute {
                             key: RouteKey::new(e.prefix, *family),
                             path_id: e.path_id,

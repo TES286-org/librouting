@@ -233,8 +233,25 @@ pub fn validate_update(u: &Update, session: &UpdateSession) -> UpdateVerdict {
             }
             // RFC 4271 §5.1.3: the well-known NEXT_HOP is exactly four
             // octets. The 16/32-octet IPv6 forms belong to MP_REACH_NLRI
-            // (RFC 4760 §3, RFC 8950 §3), never to this attribute.
-            AttrType::NextHop => len != 4,
+            // (RFC 4760 §3, RFC 8950 §3), never to this attribute. A
+            // four-octet value still has to name a valid IPv4 host
+            // address (§6.3): 0.0.0.0/8 and 224.0.0.0/4 never can
+            // (see [`crate::path::is_martian_v4`] for the set —
+            // 127.0.0.0/8 stays admissible as the loopback-lab
+            // transport, 240.0.0.0/4 per the reclamation drafts).
+            // §6.3's Invalid NEXT_HOP NOTIFICATION is one of the
+            // session-reset cases RFC 7606 §5.2(e) reclassifies to
+            // treat-as-withdraw, so a martian here withdraws the
+            // message's routes and keeps the session.
+            AttrType::NextHop => {
+                if len != 4 {
+                    true
+                } else {
+                    let mut a = [0u8; 4];
+                    a.copy_from_slice(&attr.value);
+                    crate::path::is_martian_v4(&a)
+                }
+            }
             AttrType::MultiExitDisc => len != 4,
             AttrType::LocalPref => {
                 // RFC 4271 §5.1.5: ignored from an external peer —
@@ -436,6 +453,75 @@ mod tests {
             },
         );
         assert_eq!(v, UpdateVerdict::Discard(vec![]));
+    }
+
+    /// RFC 4271 §6.3 via RFC 7606 §5.2(e): a NEXT_HOP that is not a
+    /// valid IPv4 host address — 0.0.0.0/8 or 224.0.0.0/4 — treats
+    /// every route in the message as withdrawn while the session
+    /// stays up (see `is_martian_v4` for the set; BIRD has no
+    /// decode-time check at all). The length defect (not four
+    /// octets) shares the arm, so both shapes land here.
+    #[test]
+    fn martian_next_hop_is_treated_as_withdraw() {
+        for bad in [
+            [0, 0, 0, 0],   // 0.0.0.0 — "this network"
+            [0, 0, 0, 1],   // 0.0.0.0/8
+            [224, 0, 0, 1], // multicast
+            [239, 255, 255, 254],
+        ] {
+            let mut attrs = valid_announcement(true);
+            attrs.insert(attr(AttrType::NextHop, WK, &bad));
+            let u = update(attrs, &[203]);
+            let v = validate_update(
+                &u,
+                &UpdateSession {
+                    internal: false,
+                    confederation: false,
+                    asn4: true,
+                },
+            );
+            assert_eq!(
+                v,
+                UpdateVerdict::Withdraw("malformed attribute value (RFC 7606 §7)"),
+                "NEXT_HOP {:?} must treat the message as withdrawn",
+                bad
+            );
+        }
+    }
+
+    /// The complement of the martian set: 240.0.0.0/4 stays a usable
+    /// next hop (the reserved-block reclamation direction FRRouting
+    /// follows — its `ipv4_unicast_valid` accepts class E), the
+    /// loopback block stays admissible as the loopback-lab transport,
+    /// and the ordinary unicast addresses of course pass.
+    #[test]
+    fn class_e_loopback_and_unicast_next_hops_pass() {
+        for good in [
+            [1, 1, 1, 1],
+            [127, 0, 0, 1], // loopback — the lab transport
+            [127, 0, 0, 2],
+            [192, 0, 2, 1],
+            [240, 0, 0, 1], // 240.0.0.0/4 — usable per FRR
+            [255, 255, 255, 254],
+        ] {
+            let mut attrs = valid_announcement(true);
+            attrs.insert(attr(AttrType::NextHop, WK, &good));
+            let u = update(attrs, &[203]);
+            let v = validate_update(
+                &u,
+                &UpdateSession {
+                    internal: false,
+                    confederation: false,
+                    asn4: true,
+                },
+            );
+            assert_eq!(
+                v,
+                UpdateVerdict::Discard(vec![]),
+                "NEXT_HOP {:?} must pass",
+                good
+            );
+        }
     }
 
     /// RFC 7607: AS 0 in the AS_PATH is malformed, and the AS_PATH arm

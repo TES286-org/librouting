@@ -32,8 +32,8 @@ pub use labeled_nlri::{
 };
 pub use mp_nlri::{MpNextHop, MpReach, MpUnreach};
 pub use well_known::{
-    Aggregator, Aigp, AtomicAggregate, ClusterList, LocalPref, Med, NextHop, NextHopKind, Origin,
-    OriginKind, OriginatorId, PmsiTunnel,
+    is_martian_v4, Aggregator, Aigp, AtomicAggregate, ClusterList, LocalPref, Med, NextHop,
+    NextHopKind, Origin, OriginKind, OriginatorId, PmsiTunnel,
 };
 
 use lr_core::addr::IpAddr;
