@@ -24,7 +24,33 @@ receipts, Babel retraction semantics for the route table, UPDATE Bad
 Message Length, hold-time-0 KEEPALIVE guard, MRAI anchor sweep,
 constant-time exchange-plane hop digest, OSPFv3 summary LS-ID slot
 validation, BMP collector MP-BGP and disconnect cleanup, export-walk
-skip for unchanged re-arrivals, egress attribute bag re-interning
+skip for unchanged re-arrivals, egress attribute bag re-interning,
+BGP graceful-restart restarting speaker
+
+### Added — the BGP graceful-restart restarting speaker reaches the
+wire
+
+RFC 4724 §4.1's restarting side was unreachable: the OPEN builder
+hardcoded the Restart State bit to clear with a comment suggesting
+callers post-process the returned capability — but the capability is
+constructed inline, `PeerConfig` carried no field for the posture and
+no code path could set the bit. A speaker that restarted with its
+forwarding state preserved had no way to tell its helpers to retain
+its routes, so the advertised graceful-restart support was
+helper-only. `PeerConfig::graceful_restart_state` now carries the
+posture into `open_capability`, and the session seeds a per-family
+recovery window from it at construction: the OPEN carries the R bit
+while any family's End-of-RIB re-advertisement is still pending, a
+re-established session mid-recovery keeps announcing the restart, and
+the bit clears once the last family's marker went out. The router
+(`SessionConfig::with_graceful_restart_state`), the C ABI
+(`lr_session_config_with_graceful_restart_state`, additive), every
+binding and the daemon (`[bgp] graceful_restart_state`,
+`--graceful-restart-state`, fail-closed without a nonzero restart
+time) all expose the same knob. FRR and BIRD derive the state from
+their startup/recovery windows; lr's daemon has no probe for "the
+kernel kept my FIB", so the recovery run declares it — PARITY.md
+records the difference.
 
 ### Fixed — a Babel retraction always displaces the selected route
 

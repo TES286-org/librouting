@@ -495,6 +495,29 @@ references take different shapes:
   `0/50/5000` at startup — the daemon is where LSU bursts arrive.
   `spf_hold_ms 0` restores the inline behaviour on the daemon.
 
+## 21. Graceful restart: announcing the restart state (RFC 4724 §4.1)
+
+The restarting speaker tells its helpers it is restarting through the
+R bit in the Graceful Restart capability. The references derive that
+state on their own; lr asks the operator:
+
+| Speaker | Knob | Default |
+| --- | --- | --- |
+| lr | `[bgp] graceful_restart_state`, CLI `--graceful-restart-state` | off |
+| FRR | none — the R bit is set while the startup timer runs or the speaker is in graceful restart (`bgp_open.c`) | automatic |
+| BIRD | none — the R bit follows the daemon's recovery mode (`gr_recovery`, `packets.c`) | automatic |
+
+- **FRR and BIRD detect the restart internally** — the R bit is on
+  for OPENs built during the startup/recovery window. lr's daemon has
+  no equivalent probe for "the kernel kept my FIB": the operator (or
+  the service manager) knows whether the restart preserved forwarding,
+  so the recovery run passes `--graceful-restart-state` and the next
+  plain start leaves it off.
+- **The window itself follows the RFC in all three**: the R bit stops
+  once the restarting speaker's per-family End-of-RIB re-advertisement
+  finished, so a mid-recovery re-establishment still announces the
+  restart while a later flap does not.
+
 ## Deliberate non-parities
 
 Recorded so that nobody "fixes" them by accident:
