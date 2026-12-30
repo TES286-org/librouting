@@ -4172,8 +4172,8 @@ func (x *BgpPeerTopology) OtcRole() (uint8, error) {
 	return uint8(res), nil
 }
 
-func (x *BgpPeerTopology) CanAdvertise(from *BgpPeerTopology, route_otc *BgpOtc, localIsReflector uint8) (uint8, error) {
-	res := C.lr_bgp_peer_topology_can_advertise(x.ptr, from.ptr, route_otc.ptr, C.uint8_t(localIsReflector))
+func (x *BgpPeerTopology) CanAdvertise(from *BgpPeerTopology, route_otc *BgpOtc, local_is_reflector uint8) (uint8, error) {
+	res := C.lr_bgp_peer_topology_can_advertise(x.ptr, from.ptr, route_otc.ptr, C.uint8_t(local_is_reflector))
 	return uint8(res), nil
 }
 
@@ -5025,6 +5025,11 @@ func (x *LdpSession) EnqueueNotification(status_code uint32, msg_id uint32, msg_
 	return int32(rc), nil
 }
 
+func (x *LdpSession) TakeEvents(out *C.lr_ldp_session_event_t, cap uintptr) (uintptr, error) {
+	res := C.lr_ldp_session_take_events(x.ptr, out, C.uintptr_t(cap))
+	return uintptr(res), nil
+}
+
 func (x *LdpTransit) LabelOf(prefix_addr *C.uint8_t, is_ipv6 uint8, prefix_len uint8, out_label *C.uint32_t) (uint8, error) {
 	res := C.lr_ldp_transit_label_of(x.ptr, prefix_addr, C.uint8_t(is_ipv6), C.uint8_t(prefix_len), out_label)
 	return uint8(res), nil
@@ -5048,14 +5053,6 @@ func (x *LdpTransit) Allocate(prefix_addr *C.uint8_t, is_ipv6 uint8, prefix_len 
 func (x *LdpTransit) Release(prefix_addr *C.uint8_t, is_ipv6 uint8, prefix_len uint8, out_label *C.uint32_t) (uint8, error) {
 	res := C.lr_ldp_transit_release(x.ptr, prefix_addr, C.uint8_t(is_ipv6), C.uint8_t(prefix_len), out_label)
 	return uint8(res), nil
-}
-
-func (x *MplsLabelStack) ErrorName(v int32) (string, error) {
-	cp := C.lr_mpls_label_stack_error_name(C.int32_t(v))
-	if cp == nil {
-		return "", nil
-	}
-	return C.GoString(cp), nil
 }
 
 func (x *MplsLabelStack) Decode3octetCount(data *C.uint8_t, len uintptr, count uintptr, out *C.lr_mpls_label_stack_t) (int32, error) {
@@ -5095,6 +5092,14 @@ func (x *MplsLabelStack) IntoVec(out *C.lr_bytes_t) (int32, error) {
 		return 0, fmt.Errorf("lr_mpls_label_stack_into_vec: %s", LastError())
 	}
 	return int32(rc), nil
+}
+
+func (x *MplsLabelStack) ErrorName(v int32) (string, error) {
+	cp := C.lr_mpls_label_stack_error_name(C.int32_t(v))
+	if cp == nil {
+		return "", nil
+	}
+	return C.GoString(cp), nil
 }
 
 func (x *MplsLabel) NewValue(value uint32) (*MplsLabel, error) {
@@ -6653,22 +6658,6 @@ func (x *Route) Clone() (*Route, error) {
 	return wrapped, nil
 }
 
-func (x *Router) OspfNetworkTypeName(v int32) (string, error) {
-	cp := C.lr_router_ospf_network_type_name(C.int32_t(v))
-	if cp == nil {
-		return "", nil
-	}
-	return C.GoString(cp), nil
-}
-
-func (x *Router) SessionErrorKindName(v int32) (string, error) {
-	cp := C.lr_router_session_error_kind_name(C.int32_t(v))
-	if cp == nil {
-		return "", nil
-	}
-	return C.GoString(cp), nil
-}
-
 func (x *Router) AddBgpSession(local_as uint32, peer_as uint32, local_bgp_id uint32, hold_time uint16, keepalive uint16, asn4 uint8, out_handle *C.uint64_t) (int32, error) {
 	rc := C.lr_router_add_bgp_session(x.ptr, C.uint32_t(local_as), C.uint32_t(peer_as), C.uint32_t(local_bgp_id), C.uint16_t(hold_time), C.uint16_t(keepalive), C.uint8_t(asn4), out_handle)
 	if rc < 0 {
@@ -6778,6 +6767,22 @@ func (x *Router) AddOspfv3Session(router_id uint32, area_id uint32, out_handle *
 		return 0, fmt.Errorf("lr_router_add_ospfv3_session: %s", LastError())
 	}
 	return int32(rc), nil
+}
+
+func (x *Router) OspfNetworkTypeName(v int32) (string, error) {
+	cp := C.lr_router_ospf_network_type_name(C.int32_t(v))
+	if cp == nil {
+		return "", nil
+	}
+	return C.GoString(cp), nil
+}
+
+func (x *Router) SessionErrorKindName(v int32) (string, error) {
+	cp := C.lr_router_session_error_kind_name(C.int32_t(v))
+	if cp == nil {
+		return "", nil
+	}
+	return C.GoString(cp), nil
 }
 
 func (x *RtrPdu) Encode(version uint8, out *C.lr_bytes_t) (int32, error) {
@@ -7235,13 +7240,12 @@ func (x *SessionConfig) WithGracefulRestart(restart_time_secs uint16) (*SessionC
 }
 
 func (x *SessionConfig) WithGracefulRestartState(state bool) (*SessionConfig, error) {
-	p := C.lr_session_config_with_graceful_restart_state(x.ptr, C.bool(state))
+	p := C.lr_session_config_with_graceful_restart_state(x.ptr, bool(state))
 	if p == nil {
 		return nil, fmt.Errorf("lr_session_config_with_graceful_restart_state: %s", LastError())
 	}
 	wrapped := &SessionConfig{ptr: p}
-	// Borrowed from the C side — no finalizer here; the
-	// owner handle frees it. Do not call Free on the wrapper.
+	runtime.SetFinalizer(wrapped, (*SessionConfig).destroy)
 	return wrapped, nil
 }
 
@@ -7351,17 +7355,17 @@ func (x *Srv6Locator) ParseErrorName(v int32) (string, error) {
 	return C.GoString(cp), nil
 }
 
+func (x *Srv6Sid) AsPtr() (*C.uint8_t, error) {
+	res := C.lr_srv6_sid_as_ptr(x.ptr)
+	return res, nil
+}
+
 func (x *Srv6Sid) ParseErrorName(v int32) (string, error) {
 	cp := C.lr_srv6_sid_parse_error_name(C.int32_t(v))
 	if cp == nil {
 		return "", nil
 	}
 	return C.GoString(cp), nil
-}
-
-func (x *Srv6Sid) AsPtr() (*C.uint8_t, error) {
-	res := C.lr_srv6_sid_as_ptr(x.ptr)
-	return res, nil
 }
 
 func (x *Srv6Srh) ErrCode() (int32, error) {
@@ -7420,6 +7424,11 @@ func (x *TcpAuth) ErrorIsKernelUnsupported(err_code int32) (uint8, error) {
 	return uint8(res), nil
 }
 
+func BabelLinkCost(rxcost uint16) (uint32, error) {
+	res := C.lr_babel_link_cost(C.uint16_t(rxcost))
+	return uint32(res), nil
+}
+
 func BestPathConfigNew(always_compare_med uint8, missing_med_as_infinity uint8, deterministic_router_id uint8, prefer_externals uint8, count_confed_in_path_len uint8, multipath uint32, multipath_relax uint8, graceful_shutdown_least_preferred uint8, compare_igp_metric uint8, prefer_next_hop_self uint8) (C.lr_best_path_config_t, error) {
 	res := C.lr_best_path_config_new(C.uint8_t(always_compare_med), C.uint8_t(missing_med_as_infinity), C.uint8_t(deterministic_router_id), C.uint8_t(prefer_externals), C.uint8_t(count_confed_in_path_len), C.uint32_t(multipath), C.uint8_t(multipath_relax), C.uint8_t(graceful_shutdown_least_preferred), C.uint8_t(compare_igp_metric), C.uint8_t(prefer_next_hop_self))
 	return res, nil
@@ -7439,6 +7448,78 @@ func BestPathMultipath(routes *C.lr_route_t, count uintptr, cfg C.lr_best_path_c
 		return 0, fmt.Errorf("lr_best_path_multipath: %s", LastError())
 	}
 	return int32(rc), nil
+}
+
+func BfdAuthTypeFromU8(v uint8) (uint8, error) {
+	res := C.lr_bfd_auth_type_from_u8(C.uint8_t(v))
+	return uint8(res), nil
+}
+
+func BfdAuthTypeToU8(v uint8) (uint8, error) {
+	res := C.lr_bfd_auth_type_to_u8(C.uint8_t(v))
+	return uint8(res), nil
+}
+
+func BfdAuthTypeName(v uint8) (string, error) {
+	cp := C.lr_bfd_auth_type_name(C.uint8_t(v))
+	if cp == nil {
+		return "", nil
+	}
+	return C.GoString(cp), nil
+}
+
+func BfdDiagnosticFromU8(v uint8) (uint8, error) {
+	res := C.lr_bfd_diagnostic_from_u8(C.uint8_t(v))
+	return uint8(res), nil
+}
+
+func BfdDiagnosticToU8(v uint8) (uint8, error) {
+	res := C.lr_bfd_diagnostic_to_u8(C.uint8_t(v))
+	return uint8(res), nil
+}
+
+func BfdDiagnosticName(v uint8) (string, error) {
+	cp := C.lr_bfd_diagnostic_name(C.uint8_t(v))
+	if cp == nil {
+		return "", nil
+	}
+	return C.GoString(cp), nil
+}
+
+func BfdStateFromU8(v uint8) (uint8, error) {
+	res := C.lr_bfd_state_from_u8(C.uint8_t(v))
+	return uint8(res), nil
+}
+
+func BfdStateToU8(v uint8) (uint8, error) {
+	res := C.lr_bfd_state_to_u8(C.uint8_t(v))
+	return uint8(res), nil
+}
+
+func BfdStateName(v uint8) (string, error) {
+	cp := C.lr_bfd_state_name(C.uint8_t(v))
+	if cp == nil {
+		return "", nil
+	}
+	return C.GoString(cp), nil
+}
+
+func BfdKeyedAuthAlgorithmFromU8(v uint8) (uint8, error) {
+	res := C.lr_bfd_keyed_auth_algorithm_from_u8(C.uint8_t(v))
+	return uint8(res), nil
+}
+
+func BfdKeyedAuthAlgorithmToU8(v uint8) (uint8, error) {
+	res := C.lr_bfd_keyed_auth_algorithm_to_u8(C.uint8_t(v))
+	return uint8(res), nil
+}
+
+func BfdKeyedAuthAlgorithmName(v uint8) (string, error) {
+	cp := C.lr_bfd_keyed_auth_algorithm_name(C.uint8_t(v))
+	if cp == nil {
+		return "", nil
+	}
+	return C.GoString(cp), nil
 }
 
 func BfdAuthTypeFromAlgorithm(algorithm int32) (int32, error) {
@@ -8038,6 +8119,60 @@ func BmpPeerFlagsIsLegacyAsPath(peer_flags uint8) (uint8, error) {
 	return uint8(res), nil
 }
 
+func BmpMsgTypeFromU8(v uint8) (uint8, error) {
+	res := C.lr_bmp_msg_type_from_u8(C.uint8_t(v))
+	return uint8(res), nil
+}
+
+func BmpMsgTypeToU8(v uint8) (uint8, error) {
+	res := C.lr_bmp_msg_type_to_u8(C.uint8_t(v))
+	return uint8(res), nil
+}
+
+func BmpMsgTypeName(v uint8) (string, error) {
+	cp := C.lr_bmp_msg_type_name(C.uint8_t(v))
+	if cp == nil {
+		return "", nil
+	}
+	return C.GoString(cp), nil
+}
+
+func BmpPeerTypeFromU8(v uint8) (uint8, error) {
+	res := C.lr_bmp_peer_type_from_u8(C.uint8_t(v))
+	return uint8(res), nil
+}
+
+func BmpPeerTypeToU8(v uint8) (uint8, error) {
+	res := C.lr_bmp_peer_type_to_u8(C.uint8_t(v))
+	return uint8(res), nil
+}
+
+func BmpPeerTypeName(v uint8) (string, error) {
+	cp := C.lr_bmp_peer_type_name(C.uint8_t(v))
+	if cp == nil {
+		return "", nil
+	}
+	return C.GoString(cp), nil
+}
+
+func BmpPeerDownReasonFromU8(v uint8) (uint8, error) {
+	res := C.lr_bmp_peer_down_reason_from_u8(C.uint8_t(v))
+	return uint8(res), nil
+}
+
+func BmpPeerDownReasonToU8(v uint8) (uint8, error) {
+	res := C.lr_bmp_peer_down_reason_to_u8(C.uint8_t(v))
+	return uint8(res), nil
+}
+
+func BmpPeerDownReasonName(v uint8) (string, error) {
+	cp := C.lr_bmp_peer_down_reason_name(C.uint8_t(v))
+	if cp == nil {
+		return "", nil
+	}
+	return C.GoString(cp), nil
+}
+
 func BgpCapCodeFromWire(wire uint8) (uint8, error) {
 	res := C.lr_bgp_cap_code_from_wire(C.uint8_t(wire))
 	return uint8(res), nil
@@ -8257,280 +8392,6 @@ func DampingConfigFree(_cfg C.lr_damping_config_t) {
 	C.lr_damping_config_free(_cfg)
 }
 
-func BfdAuthTypeFromU8(v uint8) (uint8, error) {
-	res := C.lr_bfd_auth_type_from_u8(C.uint8_t(v))
-	return uint8(res), nil
-}
-
-func BfdAuthTypeToU8(v uint8) (uint8, error) {
-	res := C.lr_bfd_auth_type_to_u8(C.uint8_t(v))
-	return uint8(res), nil
-}
-
-func BfdAuthTypeName(v uint8) (string, error) {
-	cp := C.lr_bfd_auth_type_name(C.uint8_t(v))
-	if cp == nil {
-		return "", nil
-	}
-	return C.GoString(cp), nil
-}
-
-func BfdDiagnosticFromU8(v uint8) (uint8, error) {
-	res := C.lr_bfd_diagnostic_from_u8(C.uint8_t(v))
-	return uint8(res), nil
-}
-
-func BfdDiagnosticToU8(v uint8) (uint8, error) {
-	res := C.lr_bfd_diagnostic_to_u8(C.uint8_t(v))
-	return uint8(res), nil
-}
-
-func BfdDiagnosticName(v uint8) (string, error) {
-	cp := C.lr_bfd_diagnostic_name(C.uint8_t(v))
-	if cp == nil {
-		return "", nil
-	}
-	return C.GoString(cp), nil
-}
-
-func BfdStateFromU8(v uint8) (uint8, error) {
-	res := C.lr_bfd_state_from_u8(C.uint8_t(v))
-	return uint8(res), nil
-}
-
-func BfdStateToU8(v uint8) (uint8, error) {
-	res := C.lr_bfd_state_to_u8(C.uint8_t(v))
-	return uint8(res), nil
-}
-
-func BfdStateName(v uint8) (string, error) {
-	cp := C.lr_bfd_state_name(C.uint8_t(v))
-	if cp == nil {
-		return "", nil
-	}
-	return C.GoString(cp), nil
-}
-
-func BfdKeyedAuthAlgorithmFromU8(v uint8) (uint8, error) {
-	res := C.lr_bfd_keyed_auth_algorithm_from_u8(C.uint8_t(v))
-	return uint8(res), nil
-}
-
-func BfdKeyedAuthAlgorithmToU8(v uint8) (uint8, error) {
-	res := C.lr_bfd_keyed_auth_algorithm_to_u8(C.uint8_t(v))
-	return uint8(res), nil
-}
-
-func BfdKeyedAuthAlgorithmName(v uint8) (string, error) {
-	cp := C.lr_bfd_keyed_auth_algorithm_name(C.uint8_t(v))
-	if cp == nil {
-		return "", nil
-	}
-	return C.GoString(cp), nil
-}
-
-func BmpMsgTypeFromU8(v uint8) (uint8, error) {
-	res := C.lr_bmp_msg_type_from_u8(C.uint8_t(v))
-	return uint8(res), nil
-}
-
-func BmpMsgTypeToU8(v uint8) (uint8, error) {
-	res := C.lr_bmp_msg_type_to_u8(C.uint8_t(v))
-	return uint8(res), nil
-}
-
-func BmpMsgTypeName(v uint8) (string, error) {
-	cp := C.lr_bmp_msg_type_name(C.uint8_t(v))
-	if cp == nil {
-		return "", nil
-	}
-	return C.GoString(cp), nil
-}
-
-func BmpPeerTypeFromU8(v uint8) (uint8, error) {
-	res := C.lr_bmp_peer_type_from_u8(C.uint8_t(v))
-	return uint8(res), nil
-}
-
-func BmpPeerTypeToU8(v uint8) (uint8, error) {
-	res := C.lr_bmp_peer_type_to_u8(C.uint8_t(v))
-	return uint8(res), nil
-}
-
-func BmpPeerTypeName(v uint8) (string, error) {
-	cp := C.lr_bmp_peer_type_name(C.uint8_t(v))
-	if cp == nil {
-		return "", nil
-	}
-	return C.GoString(cp), nil
-}
-
-func BmpPeerDownReasonFromU8(v uint8) (uint8, error) {
-	res := C.lr_bmp_peer_down_reason_from_u8(C.uint8_t(v))
-	return uint8(res), nil
-}
-
-func BmpPeerDownReasonToU8(v uint8) (uint8, error) {
-	res := C.lr_bmp_peer_down_reason_to_u8(C.uint8_t(v))
-	return uint8(res), nil
-}
-
-func BmpPeerDownReasonName(v uint8) (string, error) {
-	cp := C.lr_bmp_peer_down_reason_name(C.uint8_t(v))
-	if cp == nil {
-		return "", nil
-	}
-	return C.GoString(cp), nil
-}
-
-func OspfLsaTypeV2FromU8(v uint8) (uint8, error) {
-	res := C.lr_ospf_lsa_type_v2_from_u8(C.uint8_t(v))
-	return uint8(res), nil
-}
-
-func OspfLsaTypeV2ToU8(v uint8) (uint8, error) {
-	res := C.lr_ospf_lsa_type_v2_to_u8(C.uint8_t(v))
-	return uint8(res), nil
-}
-
-func OspfLsaTypeV2Name(v uint8) (string, error) {
-	cp := C.lr_ospf_lsa_type_v2_name(C.uint8_t(v))
-	if cp == nil {
-		return "", nil
-	}
-	return C.GoString(cp), nil
-}
-
-func OspfLsaTypeV3FromU16(v uint16) (uint16, error) {
-	res := C.lr_ospf_lsa_type_v3_from_u16(C.uint16_t(v))
-	return uint16(res), nil
-}
-
-func OspfLsaTypeV3ToU16(v uint16) (uint16, error) {
-	res := C.lr_ospf_lsa_type_v3_to_u16(C.uint16_t(v))
-	return uint16(res), nil
-}
-
-func OspfLsaTypeV3Name(v uint16) (string, error) {
-	cp := C.lr_ospf_lsa_type_v3_name(C.uint16_t(v))
-	if cp == nil {
-		return "", nil
-	}
-	return C.GoString(cp), nil
-}
-
-func OspfRouterLinkTypeFromU8(v uint8) (uint8, error) {
-	res := C.lr_ospf_router_link_type_from_u8(C.uint8_t(v))
-	return uint8(res), nil
-}
-
-func OspfRouterLinkTypeToU8(v uint8) (uint8, error) {
-	res := C.lr_ospf_router_link_type_to_u8(C.uint8_t(v))
-	return uint8(res), nil
-}
-
-func OspfRouterLinkTypeName(v uint8) (string, error) {
-	cp := C.lr_ospf_router_link_type_name(C.uint8_t(v))
-	if cp == nil {
-		return "", nil
-	}
-	return C.GoString(cp), nil
-}
-
-func LdpMessageTypeFromU16(v uint16) (uint16, error) {
-	res := C.lr_ldp_message_type_from_u16(C.uint16_t(v))
-	return uint16(res), nil
-}
-
-func LdpMessageTypeToU16(v uint16) (uint16, error) {
-	res := C.lr_ldp_message_type_to_u16(C.uint16_t(v))
-	return uint16(res), nil
-}
-
-func LdpMessageTypeName(v uint16) (string, error) {
-	cp := C.lr_ldp_message_type_name(C.uint16_t(v))
-	if cp == nil {
-		return "", nil
-	}
-	return C.GoString(cp), nil
-}
-
-func LdpTlvTypeFromU16(v uint16) (uint16, error) {
-	res := C.lr_ldp_tlv_type_from_u16(C.uint16_t(v))
-	return uint16(res), nil
-}
-
-func LdpTlvTypeToU16(v uint16) (uint16, error) {
-	res := C.lr_ldp_tlv_type_to_u16(C.uint16_t(v))
-	return uint16(res), nil
-}
-
-func LdpTlvTypeName(v uint16) (string, error) {
-	cp := C.lr_ldp_tlv_type_name(C.uint16_t(v))
-	if cp == nil {
-		return "", nil
-	}
-	return C.GoString(cp), nil
-}
-
-func LdpAdvertisementModeFromU8(v uint8) (uint8, error) {
-	res := C.lr_ldp_advertisement_mode_from_u8(C.uint8_t(v))
-	return uint8(res), nil
-}
-
-func LdpAdvertisementModeToU8(v uint8) (uint8, error) {
-	res := C.lr_ldp_advertisement_mode_to_u8(C.uint8_t(v))
-	return uint8(res), nil
-}
-
-func LdpAdvertisementModeName(v uint8) (string, error) {
-	cp := C.lr_ldp_advertisement_mode_name(C.uint8_t(v))
-	if cp == nil {
-		return "", nil
-	}
-	return C.GoString(cp), nil
-}
-
-func RouterOspfNetworkTypeName(v int32) (string, error) {
-	cp := C.lr_router_ospf_network_type_name(C.int32_t(v))
-	if cp == nil {
-		return "", nil
-	}
-	return C.GoString(cp), nil
-}
-
-func RouterSessionErrorKindName(v int32) (string, error) {
-	cp := C.lr_router_session_error_kind_name(C.int32_t(v))
-	if cp == nil {
-		return "", nil
-	}
-	return C.GoString(cp), nil
-}
-
-func Srv6SidParseErrorName(v int32) (string, error) {
-	cp := C.lr_srv6_sid_parse_error_name(C.int32_t(v))
-	if cp == nil {
-		return "", nil
-	}
-	return C.GoString(cp), nil
-}
-
-func Srv6LocatorParseErrorName(v int32) (string, error) {
-	cp := C.lr_srv6_locator_parse_error_name(C.int32_t(v))
-	if cp == nil {
-		return "", nil
-	}
-	return C.GoString(cp), nil
-}
-
-func MplsLabelStackErrorName(v int32) (string, error) {
-	cp := C.lr_mpls_label_stack_error_name(C.int32_t(v))
-	if cp == nil {
-		return "", nil
-	}
-	return C.GoString(cp), nil
-}
-
 func PolicyPeepholeOptimize(data *C.uint8_t, len uintptr, out *C.lr_bytes_t) (int32, error) {
 	rc := C.lr_policy_peephole_optimize(data, C.uintptr_t(len), out)
 	if rc < 0 {
@@ -8606,6 +8467,76 @@ func LdpDecode(data *C.uint8_t, len uintptr, out *C.lr_ldp_pdu_t) (int32, error)
 	return int32(rc), nil
 }
 
+func LdpMessageTypeFromU16(v uint16) (uint16, error) {
+	res := C.lr_ldp_message_type_from_u16(C.uint16_t(v))
+	return uint16(res), nil
+}
+
+func LdpMessageTypeToU16(v uint16) (uint16, error) {
+	res := C.lr_ldp_message_type_to_u16(C.uint16_t(v))
+	return uint16(res), nil
+}
+
+func LdpMessageTypeName(v uint16) (string, error) {
+	cp := C.lr_ldp_message_type_name(C.uint16_t(v))
+	if cp == nil {
+		return "", nil
+	}
+	return C.GoString(cp), nil
+}
+
+func LdpTlvTypeFromU16(v uint16) (uint16, error) {
+	res := C.lr_ldp_tlv_type_from_u16(C.uint16_t(v))
+	return uint16(res), nil
+}
+
+func LdpTlvTypeToU16(v uint16) (uint16, error) {
+	res := C.lr_ldp_tlv_type_to_u16(C.uint16_t(v))
+	return uint16(res), nil
+}
+
+func LdpTlvTypeName(v uint16) (string, error) {
+	cp := C.lr_ldp_tlv_type_name(C.uint16_t(v))
+	if cp == nil {
+		return "", nil
+	}
+	return C.GoString(cp), nil
+}
+
+func LdpAdvertisementModeFromU8(v uint8) (uint8, error) {
+	res := C.lr_ldp_advertisement_mode_from_u8(C.uint8_t(v))
+	return uint8(res), nil
+}
+
+func LdpAdvertisementModeToU8(v uint8) (uint8, error) {
+	res := C.lr_ldp_advertisement_mode_to_u8(C.uint8_t(v))
+	return uint8(res), nil
+}
+
+func LdpAdvertisementModeName(v uint8) (string, error) {
+	cp := C.lr_ldp_advertisement_mode_name(C.uint8_t(v))
+	if cp == nil {
+		return "", nil
+	}
+	return C.GoString(cp), nil
+}
+
+func LdpCompareTransportAddrs(a_is_v6 uint8, a *C.uint8_t, b_is_v6 uint8, b *C.uint8_t) (int32, error) {
+	rc := C.lr_ldp_compare_transport_addrs(C.uint8_t(a_is_v6), a, C.uint8_t(b_is_v6), b)
+	if rc < -1 {
+		return 0, fmt.Errorf("lr_ldp_compare_transport_addrs: %s", LastError())
+	}
+	return int32(rc), nil
+}
+
+func LdpRoleFor(local_is_v6 uint8, local *C.uint8_t, remote_is_v6 uint8, remote *C.uint8_t) (int32, error) {
+	rc := C.lr_ldp_role_for(C.uint8_t(local_is_v6), local, C.uint8_t(remote_is_v6), remote)
+	if rc < 0 {
+		return 0, fmt.Errorf("lr_ldp_role_for: %s", LastError())
+	}
+	return int32(rc), nil
+}
+
 func LdpFecNewWildcard() (*LdpFec, error) {
 	p := C.lr_ldp_fec_new_wildcard()
 	if p == nil {
@@ -8641,56 +8572,6 @@ func LdpStatusCodeIsForward(code uint32) (uint8, error) {
 	return uint8(res), nil
 }
 
-func BabelLinkCost(rxcost uint16) (uint32, error) {
-	res := C.lr_babel_link_cost(C.uint16_t(rxcost))
-	return uint32(res), nil
-}
-
-func LdpCompareTransportAddrs(a_is_v6 uint8, a *C.uint8_t, b_is_v6 uint8, b *C.uint8_t) (int32, error) {
-	rc := C.lr_ldp_compare_transport_addrs(C.uint8_t(a_is_v6), a, C.uint8_t(b_is_v6), b)
-	if rc < -1 {
-		return 0, fmt.Errorf("lr_ldp_compare_transport_addrs: %s", LastError())
-	}
-	return int32(rc), nil
-}
-
-func LdpRoleFor(local_is_v6 uint8, local *C.uint8_t, remote_is_v6 uint8, remote *C.uint8_t) (int32, error) {
-	rc := C.lr_ldp_role_for(C.uint8_t(local_is_v6), local, C.uint8_t(remote_is_v6), remote)
-	if rc < 0 {
-		return 0, fmt.Errorf("lr_ldp_role_for: %s", LastError())
-	}
-	return int32(rc), nil
-}
-
-func OspfSrRemoteLabel(srgb_base uint32, srgb_range uint32, sid uint32, flags uint8, out *C.uint32_t, out_present *C.uint8_t) (int32, error) {
-	rc := C.lr_ospf_sr_remote_label(C.uint32_t(srgb_base), C.uint32_t(srgb_range), C.uint32_t(sid), C.uint8_t(flags), out, out_present)
-	if rc < 0 {
-		return 0, fmt.Errorf("lr_ospf_sr_remote_label: %s", LastError())
-	}
-	return int32(rc), nil
-}
-
-func OspfSrEncodeRiLsaBody(srgb_base uint32, srgb_range uint32, out *C.lr_bytes_t) (int32, error) {
-	rc := C.lr_ospf_sr_encode_ri_lsa_body(C.uint32_t(srgb_base), C.uint32_t(srgb_range), out)
-	if rc < 0 {
-		return 0, fmt.Errorf("lr_ospf_sr_encode_ri_lsa_body: %s", LastError())
-	}
-	return int32(rc), nil
-}
-
-func OspfSrDecodeRiLsaBody(data *C.uint8_t, len uintptr, out_srgb_base *C.uint32_t, out_srgb_range *C.uint32_t, out_present *C.uint8_t) (int32, error) {
-	rc := C.lr_ospf_sr_decode_ri_lsa_body(data, C.uintptr_t(len), out_srgb_base, out_srgb_range, out_present)
-	if rc < 0 {
-		return 0, fmt.Errorf("lr_ospf_sr_decode_ri_lsa_body: %s", LastError())
-	}
-	return int32(rc), nil
-}
-
-func OspfSrOpaqueTypeFromLsid(link_state_id uint32) (uint8, error) {
-	res := C.lr_ospf_sr_opaque_type_from_lsid(C.uint32_t(link_state_id))
-	return uint8(res), nil
-}
-
 func MplsLabelStackDecode3octetCount(data *C.uint8_t, len uintptr, count uintptr, out *C.lr_mpls_label_stack_t) (int32, error) {
 	rc := C.lr_mpls_label_stack_decode_3octet_count(data, C.uintptr_t(len), C.uintptr_t(count), out)
 	if rc < 0 {
@@ -8722,6 +8603,14 @@ func MplsLabelStackFromVec(labels *C.lr_mpls_label_t, count uintptr) (*MplsLabel
 	wrapped := &MplsLabelStack{ptr: p}
 	runtime.SetFinalizer(wrapped, (*MplsLabelStack).destroy)
 	return wrapped, nil
+}
+
+func MplsLabelStackErrorName(v int32) (string, error) {
+	cp := C.lr_mpls_label_stack_error_name(C.int32_t(v))
+	if cp == nil {
+		return "", nil
+	}
+	return C.GoString(cp), nil
 }
 
 func MplsStackLastErrCode() (int32, error) {
@@ -9021,6 +8910,60 @@ func OspfRouterLsaFlagsFromWord(word uint16, out_v *C.uint8_t, out_e *C.uint8_t,
 	return int32(rc), nil
 }
 
+func OspfLsaTypeV2FromU8(v uint8) (uint8, error) {
+	res := C.lr_ospf_lsa_type_v2_from_u8(C.uint8_t(v))
+	return uint8(res), nil
+}
+
+func OspfLsaTypeV2ToU8(v uint8) (uint8, error) {
+	res := C.lr_ospf_lsa_type_v2_to_u8(C.uint8_t(v))
+	return uint8(res), nil
+}
+
+func OspfLsaTypeV2Name(v uint8) (string, error) {
+	cp := C.lr_ospf_lsa_type_v2_name(C.uint8_t(v))
+	if cp == nil {
+		return "", nil
+	}
+	return C.GoString(cp), nil
+}
+
+func OspfLsaTypeV3FromU16(v uint16) (uint16, error) {
+	res := C.lr_ospf_lsa_type_v3_from_u16(C.uint16_t(v))
+	return uint16(res), nil
+}
+
+func OspfLsaTypeV3ToU16(v uint16) (uint16, error) {
+	res := C.lr_ospf_lsa_type_v3_to_u16(C.uint16_t(v))
+	return uint16(res), nil
+}
+
+func OspfLsaTypeV3Name(v uint16) (string, error) {
+	cp := C.lr_ospf_lsa_type_v3_name(C.uint16_t(v))
+	if cp == nil {
+		return "", nil
+	}
+	return C.GoString(cp), nil
+}
+
+func OspfRouterLinkTypeFromU8(v uint8) (uint8, error) {
+	res := C.lr_ospf_router_link_type_from_u8(C.uint8_t(v))
+	return uint8(res), nil
+}
+
+func OspfRouterLinkTypeToU8(v uint8) (uint8, error) {
+	res := C.lr_ospf_router_link_type_to_u8(C.uint8_t(v))
+	return uint8(res), nil
+}
+
+func OspfRouterLinkTypeName(v uint8) (string, error) {
+	cp := C.lr_ospf_router_link_type_name(C.uint8_t(v))
+	if cp == nil {
+		return "", nil
+	}
+	return C.GoString(cp), nil
+}
+
 func OspfOriginateExternalLsa(router_id uint32, dest *OspfExternalDest, prev_seq *C.uint32_t, out *C.lr_ospf_lsa_box_t) (int32, error) {
 	rc := C.lr_ospf_originate_external_lsa(C.uint32_t(router_id), dest.ptr, prev_seq, out)
 	if rc < 0 {
@@ -9212,6 +9155,35 @@ func OspfOriginateNetworkLsa(dr_router_id uint32, dr_addr uint32, mask uint32, a
 		return 0, fmt.Errorf("lr_ospf_originate_network_lsa: %s", LastError())
 	}
 	return int32(rc), nil
+}
+
+func OspfSrRemoteLabel(srgb_base uint32, srgb_range uint32, sid uint32, flags uint8, out *C.uint32_t, out_present *C.uint8_t) (int32, error) {
+	rc := C.lr_ospf_sr_remote_label(C.uint32_t(srgb_base), C.uint32_t(srgb_range), C.uint32_t(sid), C.uint8_t(flags), out, out_present)
+	if rc < 0 {
+		return 0, fmt.Errorf("lr_ospf_sr_remote_label: %s", LastError())
+	}
+	return int32(rc), nil
+}
+
+func OspfSrEncodeRiLsaBody(srgb_base uint32, srgb_range uint32, out *C.lr_bytes_t) (int32, error) {
+	rc := C.lr_ospf_sr_encode_ri_lsa_body(C.uint32_t(srgb_base), C.uint32_t(srgb_range), out)
+	if rc < 0 {
+		return 0, fmt.Errorf("lr_ospf_sr_encode_ri_lsa_body: %s", LastError())
+	}
+	return int32(rc), nil
+}
+
+func OspfSrDecodeRiLsaBody(data *C.uint8_t, len uintptr, out_srgb_base *C.uint32_t, out_srgb_range *C.uint32_t, out_present *C.uint8_t) (int32, error) {
+	rc := C.lr_ospf_sr_decode_ri_lsa_body(data, C.uintptr_t(len), out_srgb_base, out_srgb_range, out_present)
+	if rc < 0 {
+		return 0, fmt.Errorf("lr_ospf_sr_decode_ri_lsa_body: %s", LastError())
+	}
+	return int32(rc), nil
+}
+
+func OspfSrOpaqueTypeFromLsid(link_state_id uint32) (uint8, error) {
+	res := C.lr_ospf_sr_opaque_type_from_lsid(C.uint32_t(link_state_id))
+	return uint8(res), nil
 }
 
 func OsrouteConnect() (*Osroute, error) {
@@ -9693,9 +9665,41 @@ func SessionConfigBabel(addr *C.uint8_t, addr_len uintptr) (*SessionConfig, erro
 	return wrapped, nil
 }
 
+func RouterOspfNetworkTypeName(v int32) (string, error) {
+	cp := C.lr_router_ospf_network_type_name(C.int32_t(v))
+	if cp == nil {
+		return "", nil
+	}
+	return C.GoString(cp), nil
+}
+
+func RouterSessionErrorKindName(v int32) (string, error) {
+	cp := C.lr_router_session_error_kind_name(C.int32_t(v))
+	if cp == nil {
+		return "", nil
+	}
+	return C.GoString(cp), nil
+}
+
 func Srv6BehaviorName(wire uint16, out_name *C.char, name_cap uintptr) (uintptr, error) {
 	res := C.lr_srv6_behavior_name(C.uint16_t(wire), out_name, C.uintptr_t(name_cap))
 	return uintptr(res), nil
+}
+
+func Srv6SidParseErrorName(v int32) (string, error) {
+	cp := C.lr_srv6_sid_parse_error_name(C.int32_t(v))
+	if cp == nil {
+		return "", nil
+	}
+	return C.GoString(cp), nil
+}
+
+func Srv6LocatorParseErrorName(v int32) (string, error) {
+	cp := C.lr_srv6_locator_parse_error_name(C.int32_t(v))
+	if cp == nil {
+		return "", nil
+	}
+	return C.GoString(cp), nil
 }
 
 func Srv6SrhErrCode() (int32, error) {

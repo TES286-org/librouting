@@ -4054,6 +4054,10 @@ class LdpSession:
             raise LrError(last_error())
         return rc
 
+    def take_events(self, out, cap):
+        """Low-level wrapper for ``lr_ldp_session_take_events``. See ``include/lr_ffi.h``."""
+        return _lib.lr_ldp_session_take_events(self._ptr, out, cap)
+
 
 class LdpTransit:
     """Low-level RAII wrapper around ``lr_ldp_transit_t``.
@@ -7199,11 +7203,11 @@ class SessionConfig:
         return SessionConfig.__wrap_borrowed__(p)
 
     def with_graceful_restart_state(self, state):
-        """Low-level wrapper for ``lr_session_config_with_graceful_restart_state``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver — ``__del__`` does not free it"""
+        """Low-level wrapper for ``lr_session_config_with_graceful_restart_state``. See ``include/lr_ffi.h``."""
         p = _lib.lr_session_config_with_graceful_restart_state(self._ptr, state)
         if not p:
             raise LrError(last_error())
-        return SessionConfig.__wrap_borrowed__(p)
+        return SessionConfig.__wrap__(p)
 
     def with_long_lived_gr(self, stale_time_secs):
         """Low-level wrapper for ``lr_session_config_with_long_lived_gr``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver — ``__del__`` does not free it"""
@@ -7639,6 +7643,18 @@ def babel_decode_frame(data, len, out):
         raise LrError(last_error())
     return rc
 
+def babel_link_cost(rxcost):
+    """Low-level wrapper for ``lr_babel_link_cost``. See ``include/lr_ffi.h``."""
+    return _lib.lr_babel_link_cost(rxcost)
+
+def babel_rtt_penalty(rtt_us, rtt_min_us, rtt_max_us, max_penalty):
+    """Low-level wrapper for ``lr_babel_rtt_penalty``. See ``include/lr_ffi.h``."""
+    return _lib.lr_babel_rtt_penalty(rtt_us, rtt_min_us, rtt_max_us, max_penalty)
+
+def babel_feasible(route_seqno, route_metric, feasible_seqno, feasible_metric):
+    """Low-level wrapper for ``lr_babel_feasible``. See ``include/lr_ffi.h``."""
+    return _lib.lr_babel_feasible(route_seqno, route_metric, feasible_seqno, feasible_metric)
+
 def best_path_select(routes, count, cfg):
     """Low-level wrapper for ``lr_best_path_select``. See ``include/lr_ffi.h``. The returned handle is borrowed from the routes array — ``__del__`` does not free it"""
     p = _lib.lr_best_path_select(routes, count, cfg)
@@ -7666,6 +7682,42 @@ def bfd_decode(data, len, out):
     if rc < 0:
         raise LrError(last_error())
     return rc
+
+def bfd_auth_type_from_u8(v):
+    """Low-level wrapper for ``lr_bfd_auth_type_from_u8``. See ``include/lr_ffi.h``."""
+    return _lib.lr_bfd_auth_type_from_u8(v)
+
+def bfd_auth_type_to_u8(v):
+    """Low-level wrapper for ``lr_bfd_auth_type_to_u8``. See ``include/lr_ffi.h``."""
+    return _lib.lr_bfd_auth_type_to_u8(v)
+
+def bfd_auth_type_name(v):
+    """Low-level wrapper for ``lr_bfd_auth_type_name``. See ``include/lr_ffi.h``."""
+    return _lib.lr_bfd_auth_type_name(v)
+
+def bfd_diagnostic_from_u8(v):
+    """Low-level wrapper for ``lr_bfd_diagnostic_from_u8``. See ``include/lr_ffi.h``."""
+    return _lib.lr_bfd_diagnostic_from_u8(v)
+
+def bfd_diagnostic_to_u8(v):
+    """Low-level wrapper for ``lr_bfd_diagnostic_to_u8``. See ``include/lr_ffi.h``."""
+    return _lib.lr_bfd_diagnostic_to_u8(v)
+
+def bfd_diagnostic_name(v):
+    """Low-level wrapper for ``lr_bfd_diagnostic_name``. See ``include/lr_ffi.h``."""
+    return _lib.lr_bfd_diagnostic_name(v)
+
+def bfd_state_from_u8(v):
+    """Low-level wrapper for ``lr_bfd_state_from_u8``. See ``include/lr_ffi.h``."""
+    return _lib.lr_bfd_state_from_u8(v)
+
+def bfd_state_to_u8(v):
+    """Low-level wrapper for ``lr_bfd_state_to_u8``. See ``include/lr_ffi.h``."""
+    return _lib.lr_bfd_state_to_u8(v)
+
+def bfd_state_name(v):
+    """Low-level wrapper for ``lr_bfd_state_name``. See ``include/lr_ffi.h``."""
+    return _lib.lr_bfd_state_name(v)
 
 def bfd_auth_type_from_algorithm(algorithm):
     """Low-level wrapper for ``lr_bfd_auth_type_from_algorithm``. See ``include/lr_ffi.h``."""
@@ -7875,6 +7927,42 @@ def bmp_peer_flags_is_post_policy(peer_flags):
 def bmp_peer_flags_is_legacy_as_path(peer_flags):
     """Low-level wrapper for ``lr_bmp_peer_flags_is_legacy_as_path``. See ``include/lr_ffi.h``."""
     return _lib.lr_bmp_peer_flags_is_legacy_as_path(peer_flags)
+
+def bmp_msg_type_from_u8(v):
+    """Low-level wrapper for ``lr_bmp_msg_type_from_u8``. See ``include/lr_ffi.h``."""
+    return _lib.lr_bmp_msg_type_from_u8(v)
+
+def bmp_msg_type_to_u8(v):
+    """Low-level wrapper for ``lr_bmp_msg_type_to_u8``. See ``include/lr_ffi.h``."""
+    return _lib.lr_bmp_msg_type_to_u8(v)
+
+def bmp_msg_type_name(v):
+    """Low-level wrapper for ``lr_bmp_msg_type_name``. See ``include/lr_ffi.h``."""
+    return _lib.lr_bmp_msg_type_name(v)
+
+def bmp_peer_type_from_u8(v):
+    """Low-level wrapper for ``lr_bmp_peer_type_from_u8``. See ``include/lr_ffi.h``."""
+    return _lib.lr_bmp_peer_type_from_u8(v)
+
+def bmp_peer_type_to_u8(v):
+    """Low-level wrapper for ``lr_bmp_peer_type_to_u8``. See ``include/lr_ffi.h``."""
+    return _lib.lr_bmp_peer_type_to_u8(v)
+
+def bmp_peer_type_name(v):
+    """Low-level wrapper for ``lr_bmp_peer_type_name``. See ``include/lr_ffi.h``."""
+    return _lib.lr_bmp_peer_type_name(v)
+
+def bmp_peer_down_reason_from_u8(v):
+    """Low-level wrapper for ``lr_bmp_peer_down_reason_from_u8``. See ``include/lr_ffi.h``."""
+    return _lib.lr_bmp_peer_down_reason_from_u8(v)
+
+def bmp_peer_down_reason_to_u8(v):
+    """Low-level wrapper for ``lr_bmp_peer_down_reason_to_u8``. See ``include/lr_ffi.h``."""
+    return _lib.lr_bmp_peer_down_reason_to_u8(v)
+
+def bmp_peer_down_reason_name(v):
+    """Low-level wrapper for ``lr_bmp_peer_down_reason_name``. See ``include/lr_ffi.h``."""
+    return _lib.lr_bmp_peer_down_reason_name(v)
 
 def bgp_cap_code_from_wire(wire):
     """Low-level wrapper for ``lr_bgp_cap_code_from_wire``. See ``include/lr_ffi.h``."""
@@ -8112,77 +8200,19 @@ def instant_checked_sub(instant, other, out):
         raise LrError(last_error())
     return rc
 
-def bfd_auth_type_from_u8(v):
-    """Low-level wrapper for ``lr_bfd_auth_type_from_u8``. See ``include/lr_ffi.h``."""
-    return _lib.lr_bfd_auth_type_from_u8(v)
+def ldp_encode_hello_pdu(sender, message_id, hold_time, target, out):
+    """Low-level wrapper for ``lr_ldp_encode_hello_pdu``. See ``include/lr_ffi.h``."""
+    rc = _lib.lr_ldp_encode_hello_pdu(sender, message_id, hold_time, target, out)
+    if rc < 0:
+        raise LrError(last_error())
+    return rc
 
-def bfd_auth_type_to_u8(v):
-    """Low-level wrapper for ``lr_bfd_auth_type_to_u8``. See ``include/lr_ffi.h``."""
-    return _lib.lr_bfd_auth_type_to_u8(v)
-
-def bfd_auth_type_name(v):
-    """Low-level wrapper for ``lr_bfd_auth_type_name``. See ``include/lr_ffi.h``."""
-    return _lib.lr_bfd_auth_type_name(v)
-
-def bfd_diagnostic_from_u8(v):
-    """Low-level wrapper for ``lr_bfd_diagnostic_from_u8``. See ``include/lr_ffi.h``."""
-    return _lib.lr_bfd_diagnostic_from_u8(v)
-
-def bfd_diagnostic_to_u8(v):
-    """Low-level wrapper for ``lr_bfd_diagnostic_to_u8``. See ``include/lr_ffi.h``."""
-    return _lib.lr_bfd_diagnostic_to_u8(v)
-
-def bfd_diagnostic_name(v):
-    """Low-level wrapper for ``lr_bfd_diagnostic_name``. See ``include/lr_ffi.h``."""
-    return _lib.lr_bfd_diagnostic_name(v)
-
-def bfd_state_from_u8(v):
-    """Low-level wrapper for ``lr_bfd_state_from_u8``. See ``include/lr_ffi.h``."""
-    return _lib.lr_bfd_state_from_u8(v)
-
-def bfd_state_to_u8(v):
-    """Low-level wrapper for ``lr_bfd_state_to_u8``. See ``include/lr_ffi.h``."""
-    return _lib.lr_bfd_state_to_u8(v)
-
-def bfd_state_name(v):
-    """Low-level wrapper for ``lr_bfd_state_name``. See ``include/lr_ffi.h``."""
-    return _lib.lr_bfd_state_name(v)
-
-def bmp_msg_type_from_u8(v):
-    """Low-level wrapper for ``lr_bmp_msg_type_from_u8``. See ``include/lr_ffi.h``."""
-    return _lib.lr_bmp_msg_type_from_u8(v)
-
-def bmp_msg_type_to_u8(v):
-    """Low-level wrapper for ``lr_bmp_msg_type_to_u8``. See ``include/lr_ffi.h``."""
-    return _lib.lr_bmp_msg_type_to_u8(v)
-
-def bmp_msg_type_name(v):
-    """Low-level wrapper for ``lr_bmp_msg_type_name``. See ``include/lr_ffi.h``."""
-    return _lib.lr_bmp_msg_type_name(v)
-
-def bmp_peer_type_from_u8(v):
-    """Low-level wrapper for ``lr_bmp_peer_type_from_u8``. See ``include/lr_ffi.h``."""
-    return _lib.lr_bmp_peer_type_from_u8(v)
-
-def bmp_peer_type_to_u8(v):
-    """Low-level wrapper for ``lr_bmp_peer_type_to_u8``. See ``include/lr_ffi.h``."""
-    return _lib.lr_bmp_peer_type_to_u8(v)
-
-def bmp_peer_type_name(v):
-    """Low-level wrapper for ``lr_bmp_peer_type_name``. See ``include/lr_ffi.h``."""
-    return _lib.lr_bmp_peer_type_name(v)
-
-def bmp_peer_down_reason_from_u8(v):
-    """Low-level wrapper for ``lr_bmp_peer_down_reason_from_u8``. See ``include/lr_ffi.h``."""
-    return _lib.lr_bmp_peer_down_reason_from_u8(v)
-
-def bmp_peer_down_reason_to_u8(v):
-    """Low-level wrapper for ``lr_bmp_peer_down_reason_to_u8``. See ``include/lr_ffi.h``."""
-    return _lib.lr_bmp_peer_down_reason_to_u8(v)
-
-def bmp_peer_down_reason_name(v):
-    """Low-level wrapper for ``lr_bmp_peer_down_reason_name``. See ``include/lr_ffi.h``."""
-    return _lib.lr_bmp_peer_down_reason_name(v)
+def ldp_decode(data, len, out):
+    """Low-level wrapper for ``lr_ldp_decode``. See ``include/lr_ffi.h``."""
+    rc = _lib.lr_ldp_decode(data, len, out)
+    if rc < 0:
+        raise LrError(last_error())
+    return rc
 
 def ldp_message_type_from_u16(v):
     """Low-level wrapper for ``lr_ldp_message_type_from_u16``. See ``include/lr_ffi.h``."""
@@ -8220,16 +8250,16 @@ def ldp_advertisement_mode_name(v):
     """Low-level wrapper for ``lr_ldp_advertisement_mode_name``. See ``include/lr_ffi.h``."""
     return _lib.lr_ldp_advertisement_mode_name(v)
 
-def ldp_encode_hello_pdu(sender, message_id, hold_time, target, out):
-    """Low-level wrapper for ``lr_ldp_encode_hello_pdu``. See ``include/lr_ffi.h``."""
-    rc = _lib.lr_ldp_encode_hello_pdu(sender, message_id, hold_time, target, out)
+def ldp_compare_transport_addrs(a_is_v6, a, b_is_v6, b):
+    """Low-level wrapper for ``lr_ldp_compare_transport_addrs``. See ``include/lr_ffi.h``."""
+    rc = _lib.lr_ldp_compare_transport_addrs(a_is_v6, a, b_is_v6, b)
     if rc < 0:
         raise LrError(last_error())
     return rc
 
-def ldp_decode(data, len, out):
-    """Low-level wrapper for ``lr_ldp_decode``. See ``include/lr_ffi.h``."""
-    rc = _lib.lr_ldp_decode(data, len, out)
+def ldp_role_for(local_is_v6, local, remote_is_v6, remote):
+    """Low-level wrapper for ``lr_ldp_role_for``. See ``include/lr_ffi.h``."""
+    rc = _lib.lr_ldp_role_for(local_is_v6, local, remote_is_v6, remote)
     if rc < 0:
         raise LrError(last_error())
     return rc
@@ -8245,57 +8275,6 @@ def ldp_status_code_is_fatal(code):
 def ldp_status_code_is_forward(code):
     """Low-level wrapper for ``lr_ldp_status_code_is_forward``. See ``include/lr_ffi.h``."""
     return _lib.lr_ldp_status_code_is_forward(code)
-
-def babel_link_cost(rxcost):
-    """Low-level wrapper for ``lr_babel_link_cost``. See ``include/lr_ffi.h``."""
-    return _lib.lr_babel_link_cost(rxcost)
-
-def babel_rtt_penalty(rtt_us, rtt_min_us, rtt_max_us, max_penalty):
-    """Low-level wrapper for ``lr_babel_rtt_penalty``. See ``include/lr_ffi.h``."""
-    return _lib.lr_babel_rtt_penalty(rtt_us, rtt_min_us, rtt_max_us, max_penalty)
-
-def babel_feasible(route_seqno, route_metric, feasible_seqno, feasible_metric):
-    """Low-level wrapper for ``lr_babel_feasible``. See ``include/lr_ffi.h``."""
-    return _lib.lr_babel_feasible(route_seqno, route_metric, feasible_seqno, feasible_metric)
-
-def ldp_compare_transport_addrs(a_is_v6, a, b_is_v6, b):
-    """Low-level wrapper for ``lr_ldp_compare_transport_addrs``. See ``include/lr_ffi.h``."""
-    rc = _lib.lr_ldp_compare_transport_addrs(a_is_v6, a, b_is_v6, b)
-    if rc < 0:
-        raise LrError(last_error())
-    return rc
-
-def ldp_role_for(local_is_v6, local, remote_is_v6, remote):
-    """Low-level wrapper for ``lr_ldp_role_for``. See ``include/lr_ffi.h``."""
-    rc = _lib.lr_ldp_role_for(local_is_v6, local, remote_is_v6, remote)
-    if rc < 0:
-        raise LrError(last_error())
-    return rc
-
-def ospf_sr_remote_label(srgb_base, srgb_range, sid, flags, out, out_present):
-    """Low-level wrapper for ``lr_ospf_sr_remote_label``. See ``include/lr_ffi.h``."""
-    rc = _lib.lr_ospf_sr_remote_label(srgb_base, srgb_range, sid, flags, out, out_present)
-    if rc < 0:
-        raise LrError(last_error())
-    return rc
-
-def ospf_sr_encode_ri_lsa_body(srgb_base, srgb_range, out):
-    """Low-level wrapper for ``lr_ospf_sr_encode_ri_lsa_body``. See ``include/lr_ffi.h``."""
-    rc = _lib.lr_ospf_sr_encode_ri_lsa_body(srgb_base, srgb_range, out)
-    if rc < 0:
-        raise LrError(last_error())
-    return rc
-
-def ospf_sr_decode_ri_lsa_body(data, len, out_srgb_base, out_srgb_range, out_present):
-    """Low-level wrapper for ``lr_ospf_sr_decode_ri_lsa_body``. See ``include/lr_ffi.h``."""
-    rc = _lib.lr_ospf_sr_decode_ri_lsa_body(data, len, out_srgb_base, out_srgb_range, out_present)
-    if rc < 0:
-        raise LrError(last_error())
-    return rc
-
-def ospf_sr_opaque_type_from_lsid(link_state_id):
-    """Low-level wrapper for ``lr_ospf_sr_opaque_type_from_lsid``. See ``include/lr_ffi.h``."""
-    return _lib.lr_ospf_sr_opaque_type_from_lsid(link_state_id)
 
 def mpls_stack_last_err_code():
     """Low-level wrapper for ``lr_mpls_stack_last_err_code``. See ``include/lr_ffi.h``."""
@@ -8628,6 +8607,31 @@ def ospf_originate_network_lsa(dr_router_id, dr_addr, mask, attached_routers, co
     if rc < 0:
         raise LrError(last_error())
     return rc
+
+def ospf_sr_remote_label(srgb_base, srgb_range, sid, flags, out, out_present):
+    """Low-level wrapper for ``lr_ospf_sr_remote_label``. See ``include/lr_ffi.h``."""
+    rc = _lib.lr_ospf_sr_remote_label(srgb_base, srgb_range, sid, flags, out, out_present)
+    if rc < 0:
+        raise LrError(last_error())
+    return rc
+
+def ospf_sr_encode_ri_lsa_body(srgb_base, srgb_range, out):
+    """Low-level wrapper for ``lr_ospf_sr_encode_ri_lsa_body``. See ``include/lr_ffi.h``."""
+    rc = _lib.lr_ospf_sr_encode_ri_lsa_body(srgb_base, srgb_range, out)
+    if rc < 0:
+        raise LrError(last_error())
+    return rc
+
+def ospf_sr_decode_ri_lsa_body(data, len, out_srgb_base, out_srgb_range, out_present):
+    """Low-level wrapper for ``lr_ospf_sr_decode_ri_lsa_body``. See ``include/lr_ffi.h``."""
+    rc = _lib.lr_ospf_sr_decode_ri_lsa_body(data, len, out_srgb_base, out_srgb_range, out_present)
+    if rc < 0:
+        raise LrError(last_error())
+    return rc
+
+def ospf_sr_opaque_type_from_lsid(link_state_id):
+    """Low-level wrapper for ``lr_ospf_sr_opaque_type_from_lsid``. See ``include/lr_ffi.h``."""
+    return _lib.lr_ospf_sr_opaque_type_from_lsid(link_state_id)
 
 def apply_set_error_name(code):
     """Low-level wrapper for ``lr_apply_set_error_name``. See ``include/lr_ffi.h``."""
