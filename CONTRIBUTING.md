@@ -70,6 +70,16 @@ Recognised scopes: a crate name without the `lr-` prefix (`bgp`, `ospf`,
 `damping`, `osroute`, `mpls`, `srv6`, `ffi`, `cli`, `tests`), or
 `bindings`, `docs`, `ci`, `release`, `deps`.
 
+## Changelog
+
+A user-visible change adds one bullet under `Unreleased` in
+[`CHANGELOG.md`](CHANGELOG.md), in the matching `Added`, `Changed` or
+`Fixed` group, newest first. The bullet names the surface — the config
+key, flag, API or wire field an embedder greps for — and cites the RFC
+section when one governs the behaviour. One to three lines; the commit
+message carries the narrative. An entry that needs its own heading or
+its own paragraph belongs in the commit body, not in the changelog.
+
 ## Code review checklist
 
 - [ ] `cargo fmt --all -- --check` is clean.
@@ -90,6 +100,8 @@ Recognised scopes: a crate name without the `lr-` prefix (`bgp`, `ospf`,
       (`cbindgen` runs from `crates/lr-ffi/build.rs`) and syncing the Go,
       Python and C++ bindings.
 - [ ] Commit messages follow the format above.
+- [ ] A user-visible change carries its one-bullet changelog entry
+      (see [Changelog](#changelog)).
 - [ ] No `println!` or `dbg!` in committed code — use `tracing`.
 - [ ] Documents follow [`docs/STYLE.md`](docs/STYLE.md), and
       `tests/lint_docs.sh` passes.
