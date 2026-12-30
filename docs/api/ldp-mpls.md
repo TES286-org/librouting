@@ -85,6 +85,14 @@ messages into PDUs that respect the negotiated Max PDU Length, and
 answers a longer received PDU with a fatal Bad PDU Length Notification
 (§3.5.3).
 
+An embedder driving one session FSM directly (`LdpSession`, without the
+engine) collects the same event stream the engine consumes: the driving
+methods return `SessionEvent`s — `SessionUp` with the negotiated
+parameters, `SessionDown` with the reason, `NotificationReceived`,
+address lists and every label-plane message. The C ABI mirrors this as
+`lr_ldp_session_take_events` with the same bounded-buffer contract as
+`lr_ldp_engine_take_events`.
+
 Installing LSPs in a Linux kernel:
 
 ```rust

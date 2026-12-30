@@ -9367,6 +9367,10 @@ inline const char* babel_tlv_type_name(std::uint8_t value) {
     return lr_babel_tlv_type_name(value);
 }
 
+inline std::uint32_t babel_link_cost(std::uint16_t rxcost) {
+    return lr_babel_link_cost(rxcost);
+}
+
 inline struct lr_best_path_config_t best_path_config_default() {
     return lr_best_path_config_default();
 }
@@ -9413,6 +9417,54 @@ inline std::int32_t best_path_compare_multipath_out(lr_route_t a, lr_route_t b, 
     std::int32_t rc = lr_best_path_compare_multipath_out(a, b, cfg, out);
     if (rc < 0) throw Error(std::string("lr_best_path_compare_multipath_out failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
     return rc;
+}
+
+inline std::uint8_t bfd_auth_type_from_u8(std::uint8_t v) {
+    return lr_bfd_auth_type_from_u8(v);
+}
+
+inline std::uint8_t bfd_auth_type_to_u8(std::uint8_t v) {
+    return lr_bfd_auth_type_to_u8(v);
+}
+
+inline const char* bfd_auth_type_name(std::uint8_t v) {
+    return lr_bfd_auth_type_name(v);
+}
+
+inline std::uint8_t bfd_diagnostic_from_u8(std::uint8_t v) {
+    return lr_bfd_diagnostic_from_u8(v);
+}
+
+inline std::uint8_t bfd_diagnostic_to_u8(std::uint8_t v) {
+    return lr_bfd_diagnostic_to_u8(v);
+}
+
+inline const char* bfd_diagnostic_name(std::uint8_t v) {
+    return lr_bfd_diagnostic_name(v);
+}
+
+inline std::uint8_t bfd_state_from_u8(std::uint8_t v) {
+    return lr_bfd_state_from_u8(v);
+}
+
+inline std::uint8_t bfd_state_to_u8(std::uint8_t v) {
+    return lr_bfd_state_to_u8(v);
+}
+
+inline const char* bfd_state_name(std::uint8_t v) {
+    return lr_bfd_state_name(v);
+}
+
+inline std::uint8_t bfd_keyed_auth_algorithm_from_u8(std::uint8_t v) {
+    return lr_bfd_keyed_auth_algorithm_from_u8(v);
+}
+
+inline std::uint8_t bfd_keyed_auth_algorithm_to_u8(std::uint8_t v) {
+    return lr_bfd_keyed_auth_algorithm_to_u8(v);
+}
+
+inline const char* bfd_keyed_auth_algorithm_name(std::uint8_t v) {
+    return lr_bfd_keyed_auth_algorithm_name(v);
 }
 
 inline std::int32_t bfd_auth_type_from_algorithm(std::int32_t algorithm) {
@@ -9805,6 +9857,42 @@ inline std::uint8_t bmp_peer_flags_is_legacy_as_path(std::uint8_t peer_flags) {
     return lr_bmp_peer_flags_is_legacy_as_path(peer_flags);
 }
 
+inline std::uint8_t bmp_msg_type_from_u8(std::uint8_t v) {
+    return lr_bmp_msg_type_from_u8(v);
+}
+
+inline std::uint8_t bmp_msg_type_to_u8(std::uint8_t v) {
+    return lr_bmp_msg_type_to_u8(v);
+}
+
+inline const char* bmp_msg_type_name(std::uint8_t v) {
+    return lr_bmp_msg_type_name(v);
+}
+
+inline std::uint8_t bmp_peer_type_from_u8(std::uint8_t v) {
+    return lr_bmp_peer_type_from_u8(v);
+}
+
+inline std::uint8_t bmp_peer_type_to_u8(std::uint8_t v) {
+    return lr_bmp_peer_type_to_u8(v);
+}
+
+inline const char* bmp_peer_type_name(std::uint8_t v) {
+    return lr_bmp_peer_type_name(v);
+}
+
+inline std::uint8_t bmp_peer_down_reason_from_u8(std::uint8_t v) {
+    return lr_bmp_peer_down_reason_from_u8(v);
+}
+
+inline std::uint8_t bmp_peer_down_reason_to_u8(std::uint8_t v) {
+    return lr_bmp_peer_down_reason_to_u8(v);
+}
+
+inline const char* bmp_peer_down_reason_name(std::uint8_t v) {
+    return lr_bmp_peer_down_reason_name(v);
+}
+
 inline std::uint8_t bgp_cap_code_from_wire(std::uint8_t wire) {
     return lr_bgp_cap_code_from_wire(wire);
 }
@@ -10003,182 +10091,6 @@ inline void damping_config_free(struct lr_damping_config_t _cfg) {
     lr_damping_config_free(_cfg);
 }
 
-inline std::uint8_t bfd_auth_type_from_u8(std::uint8_t v) {
-    return lr_bfd_auth_type_from_u8(v);
-}
-
-inline std::uint8_t bfd_auth_type_to_u8(std::uint8_t v) {
-    return lr_bfd_auth_type_to_u8(v);
-}
-
-inline const char* bfd_auth_type_name(std::uint8_t v) {
-    return lr_bfd_auth_type_name(v);
-}
-
-inline std::uint8_t bfd_diagnostic_from_u8(std::uint8_t v) {
-    return lr_bfd_diagnostic_from_u8(v);
-}
-
-inline std::uint8_t bfd_diagnostic_to_u8(std::uint8_t v) {
-    return lr_bfd_diagnostic_to_u8(v);
-}
-
-inline const char* bfd_diagnostic_name(std::uint8_t v) {
-    return lr_bfd_diagnostic_name(v);
-}
-
-inline std::uint8_t bfd_state_from_u8(std::uint8_t v) {
-    return lr_bfd_state_from_u8(v);
-}
-
-inline std::uint8_t bfd_state_to_u8(std::uint8_t v) {
-    return lr_bfd_state_to_u8(v);
-}
-
-inline const char* bfd_state_name(std::uint8_t v) {
-    return lr_bfd_state_name(v);
-}
-
-inline std::uint8_t bfd_keyed_auth_algorithm_from_u8(std::uint8_t v) {
-    return lr_bfd_keyed_auth_algorithm_from_u8(v);
-}
-
-inline std::uint8_t bfd_keyed_auth_algorithm_to_u8(std::uint8_t v) {
-    return lr_bfd_keyed_auth_algorithm_to_u8(v);
-}
-
-inline const char* bfd_keyed_auth_algorithm_name(std::uint8_t v) {
-    return lr_bfd_keyed_auth_algorithm_name(v);
-}
-
-inline std::uint8_t bmp_msg_type_from_u8(std::uint8_t v) {
-    return lr_bmp_msg_type_from_u8(v);
-}
-
-inline std::uint8_t bmp_msg_type_to_u8(std::uint8_t v) {
-    return lr_bmp_msg_type_to_u8(v);
-}
-
-inline const char* bmp_msg_type_name(std::uint8_t v) {
-    return lr_bmp_msg_type_name(v);
-}
-
-inline std::uint8_t bmp_peer_type_from_u8(std::uint8_t v) {
-    return lr_bmp_peer_type_from_u8(v);
-}
-
-inline std::uint8_t bmp_peer_type_to_u8(std::uint8_t v) {
-    return lr_bmp_peer_type_to_u8(v);
-}
-
-inline const char* bmp_peer_type_name(std::uint8_t v) {
-    return lr_bmp_peer_type_name(v);
-}
-
-inline std::uint8_t bmp_peer_down_reason_from_u8(std::uint8_t v) {
-    return lr_bmp_peer_down_reason_from_u8(v);
-}
-
-inline std::uint8_t bmp_peer_down_reason_to_u8(std::uint8_t v) {
-    return lr_bmp_peer_down_reason_to_u8(v);
-}
-
-inline const char* bmp_peer_down_reason_name(std::uint8_t v) {
-    return lr_bmp_peer_down_reason_name(v);
-}
-
-inline std::uint8_t ospf_lsa_type_v2_from_u8(std::uint8_t v) {
-    return lr_ospf_lsa_type_v2_from_u8(v);
-}
-
-inline std::uint8_t ospf_lsa_type_v2_to_u8(std::uint8_t v) {
-    return lr_ospf_lsa_type_v2_to_u8(v);
-}
-
-inline const char* ospf_lsa_type_v2_name(std::uint8_t v) {
-    return lr_ospf_lsa_type_v2_name(v);
-}
-
-inline std::uint16_t ospf_lsa_type_v3_from_u16(std::uint16_t v) {
-    return lr_ospf_lsa_type_v3_from_u16(v);
-}
-
-inline std::uint16_t ospf_lsa_type_v3_to_u16(std::uint16_t v) {
-    return lr_ospf_lsa_type_v3_to_u16(v);
-}
-
-inline const char* ospf_lsa_type_v3_name(std::uint16_t v) {
-    return lr_ospf_lsa_type_v3_name(v);
-}
-
-inline std::uint8_t ospf_router_link_type_from_u8(std::uint8_t v) {
-    return lr_ospf_router_link_type_from_u8(v);
-}
-
-inline std::uint8_t ospf_router_link_type_to_u8(std::uint8_t v) {
-    return lr_ospf_router_link_type_to_u8(v);
-}
-
-inline const char* ospf_router_link_type_name(std::uint8_t v) {
-    return lr_ospf_router_link_type_name(v);
-}
-
-inline std::uint16_t ldp_message_type_from_u16(std::uint16_t v) {
-    return lr_ldp_message_type_from_u16(v);
-}
-
-inline std::uint16_t ldp_message_type_to_u16(std::uint16_t v) {
-    return lr_ldp_message_type_to_u16(v);
-}
-
-inline const char* ldp_message_type_name(std::uint16_t v) {
-    return lr_ldp_message_type_name(v);
-}
-
-inline std::uint16_t ldp_tlv_type_from_u16(std::uint16_t v) {
-    return lr_ldp_tlv_type_from_u16(v);
-}
-
-inline std::uint16_t ldp_tlv_type_to_u16(std::uint16_t v) {
-    return lr_ldp_tlv_type_to_u16(v);
-}
-
-inline const char* ldp_tlv_type_name(std::uint16_t v) {
-    return lr_ldp_tlv_type_name(v);
-}
-
-inline std::uint8_t ldp_advertisement_mode_from_u8(std::uint8_t v) {
-    return lr_ldp_advertisement_mode_from_u8(v);
-}
-
-inline std::uint8_t ldp_advertisement_mode_to_u8(std::uint8_t v) {
-    return lr_ldp_advertisement_mode_to_u8(v);
-}
-
-inline const char* ldp_advertisement_mode_name(std::uint8_t v) {
-    return lr_ldp_advertisement_mode_name(v);
-}
-
-inline const char* router_ospf_network_type_name(std::int32_t v) {
-    return lr_router_ospf_network_type_name(v);
-}
-
-inline const char* router_session_error_kind_name(std::int32_t v) {
-    return lr_router_session_error_kind_name(v);
-}
-
-inline const char* srv6_sid_parse_error_name(std::int32_t v) {
-    return lr_srv6_sid_parse_error_name(v);
-}
-
-inline const char* srv6_locator_parse_error_name(std::int32_t v) {
-    return lr_srv6_locator_parse_error_name(v);
-}
-
-inline const char* mpls_label_stack_error_name(std::int32_t v) {
-    return lr_mpls_label_stack_error_name(v);
-}
-
 inline std::uint32_t abi_version() {
     return lr_abi_version();
 }
@@ -10225,6 +10137,54 @@ inline std::int32_t ldp_decode(const std::uint8_t* data, std::uintptr_t len, lr_
     return rc;
 }
 
+inline std::uint16_t ldp_message_type_from_u16(std::uint16_t v) {
+    return lr_ldp_message_type_from_u16(v);
+}
+
+inline std::uint16_t ldp_message_type_to_u16(std::uint16_t v) {
+    return lr_ldp_message_type_to_u16(v);
+}
+
+inline const char* ldp_message_type_name(std::uint16_t v) {
+    return lr_ldp_message_type_name(v);
+}
+
+inline std::uint16_t ldp_tlv_type_from_u16(std::uint16_t v) {
+    return lr_ldp_tlv_type_from_u16(v);
+}
+
+inline std::uint16_t ldp_tlv_type_to_u16(std::uint16_t v) {
+    return lr_ldp_tlv_type_to_u16(v);
+}
+
+inline const char* ldp_tlv_type_name(std::uint16_t v) {
+    return lr_ldp_tlv_type_name(v);
+}
+
+inline std::uint8_t ldp_advertisement_mode_from_u8(std::uint8_t v) {
+    return lr_ldp_advertisement_mode_from_u8(v);
+}
+
+inline std::uint8_t ldp_advertisement_mode_to_u8(std::uint8_t v) {
+    return lr_ldp_advertisement_mode_to_u8(v);
+}
+
+inline const char* ldp_advertisement_mode_name(std::uint8_t v) {
+    return lr_ldp_advertisement_mode_name(v);
+}
+
+inline std::int32_t ldp_compare_transport_addrs(std::uint8_t a_is_v6, const std::uint8_t* a, std::uint8_t b_is_v6, const std::uint8_t* b) {
+    std::int32_t rc = lr_ldp_compare_transport_addrs(a_is_v6, a, b_is_v6, b);
+    if (rc < 0) throw Error(std::string("lr_ldp_compare_transport_addrs failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
+    return rc;
+}
+
+inline std::int32_t ldp_role_for(std::uint8_t local_is_v6, const std::uint8_t* local, std::uint8_t remote_is_v6, const std::uint8_t* remote) {
+    std::int32_t rc = lr_ldp_role_for(local_is_v6, local, remote_is_v6, remote);
+    if (rc < 0) throw Error(std::string("lr_ldp_role_for failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
+    return rc;
+}
+
 inline lr_ldp_fec_t ldp_fec_new_wildcard() {
     return lr_ldp_fec_new_wildcard();
 }
@@ -10245,44 +10205,6 @@ inline std::uint8_t ldp_status_code_is_forward(std::uint32_t code) {
     return lr_ldp_status_code_is_forward(code);
 }
 
-inline std::uint32_t babel_link_cost(std::uint16_t rxcost) {
-    return lr_babel_link_cost(rxcost);
-}
-
-inline std::int32_t ldp_compare_transport_addrs(std::uint8_t a_is_v6, const std::uint8_t* a, std::uint8_t b_is_v6, const std::uint8_t* b) {
-    std::int32_t rc = lr_ldp_compare_transport_addrs(a_is_v6, a, b_is_v6, b);
-    if (rc < 0) throw Error(std::string("lr_ldp_compare_transport_addrs failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
-    return rc;
-}
-
-inline std::int32_t ldp_role_for(std::uint8_t local_is_v6, const std::uint8_t* local, std::uint8_t remote_is_v6, const std::uint8_t* remote) {
-    std::int32_t rc = lr_ldp_role_for(local_is_v6, local, remote_is_v6, remote);
-    if (rc < 0) throw Error(std::string("lr_ldp_role_for failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
-    return rc;
-}
-
-inline std::int32_t ospf_sr_remote_label(std::uint32_t srgb_base, std::uint32_t srgb_range, std::uint32_t sid, std::uint8_t flags, std::uint32_t* out, std::uint8_t* out_present) {
-    std::int32_t rc = lr_ospf_sr_remote_label(srgb_base, srgb_range, sid, flags, out, out_present);
-    if (rc < 0) throw Error(std::string("lr_ospf_sr_remote_label failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
-    return rc;
-}
-
-inline std::int32_t ospf_sr_encode_ri_lsa_body(std::uint32_t srgb_base, std::uint32_t srgb_range, struct lr_bytes_t* out) {
-    std::int32_t rc = lr_ospf_sr_encode_ri_lsa_body(srgb_base, srgb_range, out);
-    if (rc < 0) throw Error(std::string("lr_ospf_sr_encode_ri_lsa_body failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
-    return rc;
-}
-
-inline std::int32_t ospf_sr_decode_ri_lsa_body(const std::uint8_t* data, std::uintptr_t len, std::uint32_t* out_srgb_base, std::uint32_t* out_srgb_range, std::uint8_t* out_present) {
-    std::int32_t rc = lr_ospf_sr_decode_ri_lsa_body(data, len, out_srgb_base, out_srgb_range, out_present);
-    if (rc < 0) throw Error(std::string("lr_ospf_sr_decode_ri_lsa_body failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
-    return rc;
-}
-
-inline std::uint8_t ospf_sr_opaque_type_from_lsid(std::uint32_t link_state_id) {
-    return lr_ospf_sr_opaque_type_from_lsid(link_state_id);
-}
-
 inline std::int32_t mpls_label_stack_decode_3octet_count(const std::uint8_t* data, std::uintptr_t len, std::uintptr_t count, lr_mpls_label_stack_t* out) {
     std::int32_t rc = lr_mpls_label_stack_decode_3octet_count(data, len, count, out);
     if (rc < 0) throw Error(std::string("lr_mpls_label_stack_decode_3octet_count failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
@@ -10299,6 +10221,10 @@ inline std::uint8_t mpls_label_is_valid_value(std::uint32_t value) {
 
 inline lr_mpls_label_stack_t mpls_label_stack_from_vec(const lr_mpls_label_t* labels, std::uintptr_t count) {
     return lr_mpls_label_stack_from_vec(labels, count);
+}
+
+inline const char* mpls_label_stack_error_name(std::int32_t v) {
+    return lr_mpls_label_stack_error_name(v);
 }
 
 inline std::int32_t mpls_stack_last_err_code() {
@@ -10629,6 +10555,42 @@ inline std::int32_t ospf_router_lsa_flags_from_word(std::uint16_t word, std::uin
     return rc;
 }
 
+inline std::uint8_t ospf_lsa_type_v2_from_u8(std::uint8_t v) {
+    return lr_ospf_lsa_type_v2_from_u8(v);
+}
+
+inline std::uint8_t ospf_lsa_type_v2_to_u8(std::uint8_t v) {
+    return lr_ospf_lsa_type_v2_to_u8(v);
+}
+
+inline const char* ospf_lsa_type_v2_name(std::uint8_t v) {
+    return lr_ospf_lsa_type_v2_name(v);
+}
+
+inline std::uint16_t ospf_lsa_type_v3_from_u16(std::uint16_t v) {
+    return lr_ospf_lsa_type_v3_from_u16(v);
+}
+
+inline std::uint16_t ospf_lsa_type_v3_to_u16(std::uint16_t v) {
+    return lr_ospf_lsa_type_v3_to_u16(v);
+}
+
+inline const char* ospf_lsa_type_v3_name(std::uint16_t v) {
+    return lr_ospf_lsa_type_v3_name(v);
+}
+
+inline std::uint8_t ospf_router_link_type_from_u8(std::uint8_t v) {
+    return lr_ospf_router_link_type_from_u8(v);
+}
+
+inline std::uint8_t ospf_router_link_type_to_u8(std::uint8_t v) {
+    return lr_ospf_router_link_type_to_u8(v);
+}
+
+inline const char* ospf_router_link_type_name(std::uint8_t v) {
+    return lr_ospf_router_link_type_name(v);
+}
+
 inline std::int32_t ospf_originate_external_lsa(std::uint32_t router_id, lr_ospf_external_dest_t dest, const std::uint32_t* prev_seq, lr_ospf_lsa_box_t* out) {
     std::int32_t rc = lr_ospf_originate_external_lsa(router_id, dest, prev_seq, out);
     if (rc < 0) throw Error(std::string("lr_ospf_originate_external_lsa failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
@@ -10887,6 +10849,28 @@ inline std::uint8_t ospf_spf_v3_locator_route_type_at(lr_ospf_spf_v3_result_t r,
 
 inline std::uint64_t ospf_spf_v3_locator_internal_cost_at(lr_ospf_spf_v3_result_t r, std::uintptr_t index) {
     return lr_ospf_spf_v3_locator_internal_cost_at(r, index);
+}
+
+inline std::int32_t ospf_sr_remote_label(std::uint32_t srgb_base, std::uint32_t srgb_range, std::uint32_t sid, std::uint8_t flags, std::uint32_t* out, std::uint8_t* out_present) {
+    std::int32_t rc = lr_ospf_sr_remote_label(srgb_base, srgb_range, sid, flags, out, out_present);
+    if (rc < 0) throw Error(std::string("lr_ospf_sr_remote_label failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
+    return rc;
+}
+
+inline std::int32_t ospf_sr_encode_ri_lsa_body(std::uint32_t srgb_base, std::uint32_t srgb_range, struct lr_bytes_t* out) {
+    std::int32_t rc = lr_ospf_sr_encode_ri_lsa_body(srgb_base, srgb_range, out);
+    if (rc < 0) throw Error(std::string("lr_ospf_sr_encode_ri_lsa_body failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
+    return rc;
+}
+
+inline std::int32_t ospf_sr_decode_ri_lsa_body(const std::uint8_t* data, std::uintptr_t len, std::uint32_t* out_srgb_base, std::uint32_t* out_srgb_range, std::uint8_t* out_present) {
+    std::int32_t rc = lr_ospf_sr_decode_ri_lsa_body(data, len, out_srgb_base, out_srgb_range, out_present);
+    if (rc < 0) throw Error(std::string("lr_ospf_sr_decode_ri_lsa_body failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
+    return rc;
+}
+
+inline std::uint8_t ospf_sr_opaque_type_from_lsid(std::uint32_t link_state_id) {
+    return lr_ospf_sr_opaque_type_from_lsid(link_state_id);
 }
 
 inline lr_osroute_t osroute_connect() {
@@ -11205,6 +11189,14 @@ inline lr_session_config_t session_config_babel(const std::uint8_t* addr, std::u
     return lr_session_config_babel(addr, addr_len);
 }
 
+inline const char* router_ospf_network_type_name(std::int32_t v) {
+    return lr_router_ospf_network_type_name(v);
+}
+
+inline const char* router_session_error_kind_name(std::int32_t v) {
+    return lr_router_session_error_kind_name(v);
+}
+
 inline std::int32_t srv6_encode_srh(const std::uint8_t* data, std::uintptr_t len, struct lr_bytes_t* out) {
     std::int32_t rc = lr_srv6_encode_srh(data, len, out);
     if (rc < 0) throw Error(std::string("lr_srv6_encode_srh failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
@@ -11219,6 +11211,14 @@ inline std::int32_t srv6_decode_srh(const std::uint8_t* data, std::uintptr_t len
 
 inline std::uintptr_t srv6_behavior_name(std::uint16_t wire, char* out_name, std::uintptr_t name_cap) {
     return lr_srv6_behavior_name(wire, out_name, name_cap);
+}
+
+inline const char* srv6_sid_parse_error_name(std::int32_t v) {
+    return lr_srv6_sid_parse_error_name(v);
+}
+
+inline const char* srv6_locator_parse_error_name(std::int32_t v) {
+    return lr_srv6_locator_parse_error_name(v);
 }
 
 inline std::int32_t srv6_srh_err_code() {
@@ -12811,7 +12811,7 @@ inline std::uint8_t otc_role(BgpPeerTopologyHandle const& h) {
     return lr_bgp_peer_topology_otc_role(h.get());
 }
 
-inline std::uint8_t can_advertise(BgpPeerTopologyHandle const& h, lr_bgp_peer_topology_t from, lr_bgp_otc_t route_otc, std::uint8_t local_is_reflector = 0) {
+inline std::uint8_t can_advertise(BgpPeerTopologyHandle const& h, lr_bgp_peer_topology_t from, lr_bgp_otc_t route_otc, std::uint8_t local_is_reflector) {
     return lr_bgp_peer_topology_can_advertise(h.get(), from, route_otc, local_is_reflector);
 }
 
@@ -13393,6 +13393,10 @@ inline std::int32_t enqueue_notification(LdpSessionHandle const& h, std::uint32_
     std::int32_t rc = lr_ldp_session_enqueue_notification(h.get(), status_code, msg_id, msg_type);
     if (rc < 0) throw Error(std::string("lr_ldp_session_enqueue_notification failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
     return rc;
+}
+
+inline std::uintptr_t take_events(LdpSessionHandle const& h, struct lr_ldp_session_event_t* out, std::uintptr_t cap) {
+    return lr_ldp_session_take_events(h.get(), out, cap);
 }
 
 inline std::uint8_t label_of(LdpTransitHandle const& h, const std::uint8_t* prefix_addr, std::uint8_t is_ipv6, std::uint8_t prefix_len, std::uint32_t* out_label) {
