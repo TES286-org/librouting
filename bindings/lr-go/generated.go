@@ -7240,7 +7240,7 @@ func (x *SessionConfig) WithGracefulRestart(restart_time_secs uint16) (*SessionC
 }
 
 func (x *SessionConfig) WithGracefulRestartState(state bool) (*SessionConfig, error) {
-	p := C.lr_session_config_with_graceful_restart_state(x.ptr, bool(state))
+	p := C.lr_session_config_with_graceful_restart_state(x.ptr, C.bool(state))
 	if p == nil {
 		return nil, fmt.Errorf("lr_session_config_with_graceful_restart_state: %s", LastError())
 	}

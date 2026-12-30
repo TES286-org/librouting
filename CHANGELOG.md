@@ -693,6 +693,12 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **Go generator `bool` parameter cast.** A `bool` parameter crossed
+  the generated wrapper as `bool(x)` — Go's own cast — where cgo needs
+  `C.bool(x)` (`_Ctype__Bool`); the committed wrapper of the only such
+  entry point had been hand-corrected, so the gap surfaced when the
+  regeneration ran. The generator now emits the CGO name and a
+  regression test pins the cast.
 - **MRAI flush scan, egress encode scratch, Adj-RIB-In counts.** The MRAI
   flush pops a due-time index (a binary heap with lazy deletion) instead of
   scanning every session's pending set each tick, the peer encodes every
