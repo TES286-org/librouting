@@ -1649,6 +1649,19 @@ fn dispatch_pending_signals(rt: &Runtime) {
 /// state being no worse than the mid-reload teardown the exit already
 /// performs — the file read may still be hung, and shutdown must not
 /// hang with it.
+///
+/// A panic inside the reload closure dies with the thread; the
+/// single-flight flag retires through [`ReloadInFlightGuard`]'s `Drop`
+/// as the panic unwinds, so the next SIGHUP starts a fresh reload
+/// instead of coalescing into a flag no thread will ever clear.
+struct ReloadInFlightGuard<'a>(&'a Arc<AtomicBool>);
+
+impl Drop for ReloadInFlightGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
 fn run_reload_off_thread(rt: &Runtime) {
     if rt.reload_in_flight.swap(true, Ordering::AcqRel) {
         log_info!(
@@ -1663,13 +1676,18 @@ fn run_reload_off_thread(rt: &Runtime) {
     let spawned = thread::Builder::new()
         .name("lr-reload".to_string())
         .spawn(move || {
+            // The flag retires through Drop, not through the happy
+            // path's tail: a panic inside the reload closure unwinds
+            // through this guard too, so SIGHUP stays usable after
+            // the failure instead of reporting "a reload is already
+            // running" forever.
+            let _in_flight = ReloadInFlightGuard(&in_flight);
             let _guard = gate
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             for line in reload() {
                 log_info!(Component::Daemon, "{}", line);
             }
-            in_flight.store(false, Ordering::Release);
         });
     if spawned.is_err() {
         rt.reload_in_flight.store(false, Ordering::Release);
