@@ -14817,6 +14817,10 @@ inline lr_session_config_t with_graceful_restart(SessionConfigHandle const& h, s
     return lr_session_config_with_graceful_restart(h.get(), restart_time_secs);
 }
 
+inline lr_session_config_t with_graceful_restart_state(SessionConfigHandle const& h, bool state) {
+    return lr_session_config_with_graceful_restart_state(h.get(), state);
+}
+
 inline lr_session_config_t with_long_lived_gr(SessionConfigHandle const& h, std::uint32_t stale_time_secs) {
     return lr_session_config_with_long_lived_gr(h.get(), stale_time_secs);
 }

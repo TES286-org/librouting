@@ -37669,6 +37669,26 @@
       ]
     },
     {
+      "name": "lr_session_config_with_graceful_restart_state",
+      "return_type": "lr_session_config_t",
+      "params": [
+        {
+          "name": "c",
+          "type": "lr_session_config_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        },
+        {
+          "name": "state",
+          "type": "bool",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        }
+      ]
+    },
+    {
       "name": "lr_session_config_with_long_lived_gr",
       "return_type": "lr_session_config_t",
       "params": [

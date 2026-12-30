@@ -6519,6 +6519,7 @@ impl RouterInstance for DefaultRouter {
                 p_cfg.add_path = cfg.add_path;
                 p_cfg.graceful_restart = cfg.graceful_restart;
                 p_cfg.graceful_restart_time = cfg.graceful_restart_time;
+                p_cfg.graceful_restart_state = cfg.graceful_restart_state;
                 p_cfg.long_lived = cfg.long_lived_gr;
                 p_cfg.long_lived_stale_time = cfg.long_lived_stale_time;
                 if let Some(cap) = cfg.llgr_max_stale_time {

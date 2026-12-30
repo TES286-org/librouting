@@ -179,6 +179,11 @@ pub struct SessionConfig {
     pub graceful_restart: bool,
     /// Maximum restart duration advertised to the peer, in seconds.
     pub graceful_restart_time: u16,
+    /// The speaker restarted with its forwarding state preserved
+    /// (RFC 4724 §4.1): the OPEN carries the R bit until every
+    /// family's End-of-RIB re-advertisement finished. Propagated to
+    /// [`lr_bgp::PeerConfig::graceful_restart_state`].
+    pub graceful_restart_state: bool,
     /// Advertise RFC 9494 Long-Lived Graceful Restart and retain the
     /// peer's routes for the negotiated long-lived stale time after the
     /// RFC 4724 restart window elapses. Requires `graceful_restart`.
@@ -437,6 +442,7 @@ impl SessionConfig {
             extended_next_hop: Vec::new(),
             graceful_restart: true,
             graceful_restart_time: 120,
+            graceful_restart_state: false,
             long_lived_gr: false,
             long_lived_stale_time: 0,
             llgr_max_stale_time: None,
@@ -616,6 +622,16 @@ impl SessionConfig {
     pub fn with_graceful_restart(mut self, restart_time_secs: u16) -> Self {
         self.graceful_restart = restart_time_secs != 0;
         self.graceful_restart_time = restart_time_secs.min(0x0fff);
+        self
+    }
+
+    /// Declare the RFC 4724 §4.1 restart state: the speaker restarted
+    /// with its forwarding state preserved, so the OPEN carries the R
+    /// bit until every family's End-of-RIB re-advertisement finished.
+    /// Set by the embedder when it resumes with the FIB intact; leave
+    /// off for a plain start.
+    pub fn with_graceful_restart_state(mut self, state: bool) -> Self {
+        self.graceful_restart_state = state;
         self
     }
 
@@ -835,6 +851,7 @@ impl SessionConfig {
             extended_next_hop: Vec::new(),
             graceful_restart: false,
             graceful_restart_time: 0,
+            graceful_restart_state: false,
             long_lived_gr: false,
             long_lived_stale_time: 0,
             llgr_max_stale_time: None,
@@ -907,6 +924,7 @@ impl SessionConfig {
             extended_next_hop: Vec::new(),
             graceful_restart: false,
             graceful_restart_time: 0,
+            graceful_restart_state: false,
             long_lived_gr: false,
             long_lived_stale_time: 0,
             llgr_max_stale_time: None,
