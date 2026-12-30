@@ -800,6 +800,9 @@ fn dual_stack_noncompliance_blocks_session() {
     let mut cfg = Cfg::new(LdpId::new(A_ID, 0), A_TRANSPORT);
     cfg.transport_addr_v6 = Some(A_TRANSPORT_V6);
     cfg.prefer_ipv6 = true;
+    // The Hellos below are targeted; the noncompliance check the test
+    // drives sits behind the targeted-accept gate.
+    cfg.accept_targeted = true;
     let mut a = LdpEngine::new(cfg);
     let now = Instant::from_millis(logical_now());
 
@@ -947,6 +950,7 @@ fn legacy_session_resets_when_the_other_family_arrives() {
 /// noncompliant speaker would put on the wire.
 fn build_dual_stack_hello(from: [u8; 4], _to: LdpId, preference: TransportPreference) -> Vec<u8> {
     let pdu = LdpPdu {
+        defects: Vec::new(),
         version: 1,
         sender: LdpId::new(from, 0),
         messages: vec![LdpMessage::Hello(HelloMsg {
@@ -978,6 +982,7 @@ fn hello_pdu_from(
     ds: Option<TransportPreference>,
 ) -> Vec<u8> {
     let pdu = LdpPdu {
+        defects: Vec::new(),
         version: 1,
         sender: LdpId::new(from, 0),
         messages: vec![LdpMessage::Hello(HelloMsg {
@@ -1036,6 +1041,7 @@ fn build_pair_with_loop_detection_on_b() -> (Speaker, Speaker) {
 /// Encode a one-message PDU as speaker `from` would send it.
 fn craft_pdu(from: [u8; 4], message: LdpMessage) -> Vec<u8> {
     let pdu = LdpPdu {
+        defects: Vec::new(),
         version: 1,
         sender: LdpId::new(from, 0),
         messages: vec![message],
@@ -1694,6 +1700,7 @@ fn dod_session_maps_only_on_request() {
         use lr_core::codec::Encoder;
         let mut w = WriteBuf::new(&mut buf);
         let pdu = LdpPdu {
+            defects: Vec::new(),
             version: LDP_VERSION,
             sender: LdpId::new(B_ID, 0),
             messages: vec![request],

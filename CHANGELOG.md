@@ -699,6 +699,18 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **LDP error model (RFC 5036 §3.4.1, §3.5.1.2.1, §3.5.11.1).** A
+  message carrying a U=0 unknown TLV now answers with an Unknown TLV
+  notification and the message is ignored instead of being processed;
+  a message missing a mandatory parameter is answered with a Missing
+  Message Parameters notification and the session stays up instead of
+  dying with Malformed TLV Value (the decoder steps over the defective
+  message by its boundary-checked length); a wildcard Label Release
+  now releases every advertised binding (label-scoped with a Label
+  TLV) instead of being ignored; the discovery adjacency and
+  targeted-request tables are bounded, and targeted Hellos from
+  unconfigured sources are refused unless `accept_targeted` is on (a
+  configured `targeted_peers` entry is always accepted).
 - **`show route` dump budget.** The BIRD-style alias took the
   short-command budget while the same table under `lrctl routes` read the
   dump budget, so a loaded machine timed the alias out on the very dump

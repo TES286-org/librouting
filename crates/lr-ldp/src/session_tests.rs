@@ -1,7 +1,9 @@
 use super::*;
 use crate::message::{LabelMappingMsg, LdpPdu};
+use crate::pdu::MessageType;
 use crate::pdu::DEFAULT_KEEPALIVE_TIME;
-use crate::tlv::{Fec, GenericLabel};
+use crate::tlv::{Fec, GenericLabel, RawTlv};
+use lr_core::addr::Prefix;
 
 fn id(v: u8) -> LdpId {
     LdpId::new([v, 0, 0, 1], 0)
@@ -9,6 +11,7 @@ fn id(v: u8) -> LdpId {
 
 fn init_pdu(sender: LdpId, receiver: LdpId, keepalive: u16) -> LdpPdu {
     LdpPdu {
+        defects: Vec::new(),
         version: 1,
         sender,
         messages: vec![LdpMessage::Initialization(InitMsg {
@@ -30,6 +33,7 @@ fn init_pdu(sender: LdpId, receiver: LdpId, keepalive: u16) -> LdpPdu {
 
 fn ka_pdu(sender: LdpId) -> LdpPdu {
     LdpPdu {
+        defects: Vec::new(),
         version: 1,
         sender,
         messages: vec![LdpMessage::KeepAlive(KeepAliveMsg { message_id: 2 })],
@@ -123,6 +127,7 @@ fn non_init_message_in_initialized_is_naked() {
     let mut s = LdpSession::new(passive_cfg());
     s.start(now);
     let pdu = LdpPdu {
+        defects: Vec::new(),
         version: 1,
         sender: id(2),
         messages: vec![LdpMessage::KeepAlive(KeepAliveMsg { message_id: 9 })],
@@ -159,6 +164,7 @@ fn fatal_notification_during_handshake_is_a_reject_not_a_nak() {
     s.drain_outgoing();
     assert_eq!(s.state(), SessionState::OpenSent);
     let pdu = LdpPdu {
+        defects: Vec::new(),
         version: 1,
         sender: id(2),
         messages: vec![LdpMessage::Notification(NotificationMsg {
@@ -206,6 +212,7 @@ fn shutdown_during_handshake_is_echoed_before_the_close() {
     let mut s = LdpSession::new(passive_cfg());
     s.start(now);
     let pdu = LdpPdu {
+        defects: Vec::new(),
         version: 1,
         sender: id(2),
         messages: vec![LdpMessage::Notification(NotificationMsg {
@@ -242,6 +249,7 @@ fn non_fatal_notification_during_handshake_is_advisory() {
     let mut s = LdpSession::new(passive_cfg());
     s.start(now);
     let advisory = LdpPdu {
+        defects: Vec::new(),
         version: 1,
         sender: id(2),
         messages: vec![LdpMessage::Notification(NotificationMsg {
@@ -321,6 +329,7 @@ fn advertisement_disagreement_resolves_to_du() {
     s.start(now);
     // Peer proposes DoD too - resolved DoD (both agree).
     let pdu = LdpPdu {
+        defects: Vec::new(),
         version: 1,
         sender: id(2),
         messages: vec![LdpMessage::Initialization(InitMsg {
@@ -443,6 +452,7 @@ fn shutdown_notification_ends_session() {
     assert!(s.drain_outgoing().is_empty());
 
     let pdu = LdpPdu {
+        defects: Vec::new(),
         version: 1,
         sender: id(2),
         messages: vec![LdpMessage::Notification(NotificationMsg {
@@ -478,6 +488,7 @@ fn label_traffic_surfaces_as_events() {
     s.feed_pdu(&ka_pdu(id(2)), now);
 
     let pdu = LdpPdu {
+        defects: Vec::new(),
         version: 1,
         sender: id(2),
         messages: vec![LdpMessage::LabelMapping(LabelMappingMsg {
@@ -546,4 +557,93 @@ fn duration_math_is_millisecond_based() {
             .as_millis(),
         15_000
     );
+}
+
+/// Reach Operational with the passive handshake in three feeds.
+fn established_session() -> LdpSession {
+    let now = Instant::from_secs(0);
+    let mut s = LdpSession::new(passive_cfg());
+    s.start(now);
+    let _ = s.feed_pdu(&init_pdu(id(2), id(1), 15), now);
+    let _ = s.feed_pdu(&ka_pdu(id(2)), now);
+    assert_eq!(s.state(), SessionState::Operational);
+    let _ = s.drain_outgoing();
+    s
+}
+
+/// §3.4.1: a message carrying a U=0 unknown TLV is answered with an
+/// Unknown TLV notification and the entire message is ignored.
+#[test]
+fn u0_unknown_tlv_notifies_and_ignores_the_message() {
+    let now = Instant::from_secs(0);
+    let mut s = established_session();
+    let mut mapping = LabelMappingMsg {
+        message_id: 77,
+        fec: Fec::prefix(Prefix::new_v4([10, 0, 0, 1], 24)),
+        label: GenericLabel(100),
+        hop_count: None,
+        path_vector: None,
+        request_message_id: None,
+        unknown_tlvs: vec![RawTlv {
+            u_bit: false,
+            f_bit: false,
+            tlv_type: 0x7ffe,
+            value: vec![1, 2, 3],
+        }],
+    };
+    mapping.unknown_tlvs[0].tlv_type = 0x7ffe;
+    let pdu = LdpPdu {
+        defects: Vec::new(),
+        version: 1,
+        sender: id(2),
+        messages: vec![LdpMessage::LabelMapping(mapping)],
+    };
+    let events = s.feed_pdu(&pdu, now);
+    // The message was ignored: no LabelMappingReceived event.
+    assert!(events.is_empty());
+    let out = s.drain_outgoing();
+    assert_eq!(out.len(), 1);
+    match &out[0] {
+        LdpMessage::Notification(n) => {
+            assert_eq!(n.status.code, StatusCode::UNKNOWN_TLV);
+            assert_eq!(n.status.message_id, 77);
+            assert_eq!(n.status.message_type, MessageType::LabelMapping as u16);
+        }
+        other => panic!("wrong message {other:?}"),
+    }
+    // §3.4.1: only the message is ignored; the session stays up.
+    assert_eq!(s.state(), SessionState::Operational);
+}
+
+/// §3.4.1: a U=1 unknown TLV is silently ignored and the message
+/// processes as if the TLV did not exist — no notification.
+#[test]
+fn u1_unknown_tlv_processes_the_message_normally() {
+    let now = Instant::from_secs(0);
+    let mut s = established_session();
+    let mapping = LabelMappingMsg {
+        message_id: 78,
+        fec: Fec::prefix(Prefix::new_v4([10, 0, 0, 2], 24)),
+        label: GenericLabel(101),
+        hop_count: None,
+        path_vector: None,
+        request_message_id: None,
+        unknown_tlvs: vec![RawTlv {
+            u_bit: true,
+            f_bit: false,
+            tlv_type: 0x7ffe,
+            value: vec![1, 2, 3],
+        }],
+    };
+    let pdu = LdpPdu {
+        defects: Vec::new(),
+        version: 1,
+        sender: id(2),
+        messages: vec![LdpMessage::LabelMapping(mapping)],
+    };
+    let events = s.feed_pdu(&pdu, now);
+    assert_eq!(events.len(), 1);
+    assert!(matches!(&events[0], SessionEvent::LabelMappingReceived(_)));
+    assert!(s.drain_outgoing().is_empty());
+    assert_eq!(s.state(), SessionState::Operational);
 }
