@@ -611,7 +611,19 @@ fn read_bgp4mp_common(
     };
     let ifindex = r.u16(ctx)?;
     let af = r.u16(ctx)?;
-    let ipv6 = af == 2;
+    // RFC 6396 §4.4: the AFI names the endpoint address family —
+    // AFI 1 (IPv4) or AFI 2 (IPv6). An unassigned AFI sizes both
+    // endpoint addresses wrongly, so every field after them would
+    // decode from the wrong offset; the record is rejected instead
+    // of guessed at as IPv4.
+    let ipv6 = match af {
+        1 => false,
+        2 => true,
+        other => {
+            return Err(ParseError::invalid(r.pos, "mrt.bgp4mp.af")
+                .with_detail(format!("unassigned AFI {other}")));
+        }
+    };
     let peer_ip = r.ip(ipv6, ctx)?;
     let local_ip = r.ip(ipv6, ctx)?;
     Ok(Bgp4MpCommon {
