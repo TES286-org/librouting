@@ -7549,20 +7549,32 @@ impl RouterInstance for DefaultRouter {
         // compact while preserving exact caller-controlled timestamps.
         if let Some(router_id) = self.ospf_router_id {
             let mut refreshed: Vec<(u32, Vec<Lsa>)> = Vec::new();
-            let mut aged = false;
+            let mut aged_out: Vec<(u32, Vec<Lsa>)> = Vec::new();
             for (area_id, area) in self.ospf_areas.iter_mut() {
                 let lsas = area.lsdb.refresh_due(router_id, self.now_ms);
                 if !lsas.is_empty() {
                     refreshed.push((*area_id, lsas));
                 }
-                if !area.lsdb.age_out(self.now_ms).is_empty() {
-                    aged = true;
+                let aged = area.lsdb.age_out(self.now_ms);
+                if !aged.is_empty() {
+                    aged_out.push((*area_id, aged));
                 }
             }
             for (area_id, lsas) in &refreshed {
                 self.ospf_flood(*area_id, lsas, None);
             }
-            if aged {
+            // RFC 2328 §14: an LSA whose age reaches MaxAge is flushed
+            // by "reflooding the MaxAge LSA just as if it was a newly
+            // originated LSA" — the same `ospf_flood` path (with its
+            // retransmission lists) the refresh above rides. A
+            // neighbour that missed the flush would otherwise keep
+            // routing on the expired instance until its own clock
+            // caught up, and a late retransmission from it could
+            // re-introduce the instance as if it were new.
+            for (area_id, lsas) in &aged_out {
+                self.ospf_flood(*area_id, lsas, None);
+            }
+            if !aged_out.is_empty() {
                 let delta = self.ospf_on_lsdb_change();
                 self.apply_runtime_delta(delta);
             }

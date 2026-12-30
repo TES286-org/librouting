@@ -264,6 +264,17 @@ impl Lsdb {
 
     /// Aging — LSAs whose age exceeds MAX_AGE (3600s) are removed.
     ///
+    /// RFC 2328 §14: "the router must attempt to flush the LSA from
+    /// the routing domain. This is done simply by reflooding the
+    /// MaxAge LSA just as if it was a newly originated LSA". The
+    /// returned instances carry `LS age = MaxAge` with the sequence
+    /// number and checksum left alone (§14.1 — the Fletcher checksum
+    /// excludes the age field, §C.4, so rewriting it is wire-legal);
+    /// the caller floods them through the normal path, which also
+    /// places each on the neighbours' retransmission lists (§13.3).
+    /// Discarding them instead lets a late retransmission from a
+    /// neighbour re-introduce the expired instance as if it were new.
+    ///
     /// Bumps [`version`](Self::version) once for every LSA actually
     /// removed (the body of the LSDB shrinks, so every projection that
     /// depends on its contents is invalidated).
@@ -288,9 +299,10 @@ impl Lsdb {
             .map(|(k, _)| *k)
             .collect();
         for k in keys {
-            if let Some(e) = self.entries.remove(&k) {
+            if let Some(mut e) = self.entries.remove(&k) {
                 self.seq_watermark.remove(&k);
                 self.version = self.version.wrapping_add(1);
+                e.lsa.header.ls_age = MAX_AGE_SECS;
                 removed.push(e.lsa);
             }
         }
@@ -479,6 +491,13 @@ mod tests {
         let removed = db.age_out(3_600_000);
         assert_eq!(removed.len(), 1);
         assert!(db.is_empty());
+        // RFC 2328 §14: the removed instance leaves as the MaxAge
+        // flush — age rewritten to MaxAge, sequence number and
+        // checksum left alone (§14.1) so a neighbour compares it as
+        // the genuine successor of its stored copy.
+        assert_eq!(removed[0].header.ls_age, MAX_AGE_SECS);
+        assert_eq!(removed[0].header.ls_sequence_number, 0x80000001);
+        assert_eq!(removed[0].header.ls_checksum, 0);
     }
 
     /// Regression: RFC 1793 §2.2 — an LSA whose LS age carries the

@@ -734,6 +734,13 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **OSPF natural age-out flushes (RFC 2328 §14).** An LSA whose age
+  reaches MaxAge now leaves the router as a flooded MaxAge instance —
+  age rewritten to 3600, sequence number and checksum left alone
+  (§14.1) — riding the regular flood path with its retransmission
+  lists. The silent removal let a missed expiry re-introduce the
+  expired instance through a neighbour's late retransmission, whose
+  sequence number would compare as new again.
 - **OSPF Exchange-phase newer-LSA reliability (RFC 2328 §13.3
   step 1(d)).** The newer instance a Database Description page's older
   header provokes is now recorded on the neighbour's Link state

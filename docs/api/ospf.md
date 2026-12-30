@@ -32,8 +32,9 @@ queues missing and newer LSAs, and requests them in Loading until the
 adjacency reaches Full. Sequence mismatches restart the negotiation
 (§10.9); duplicates are answered per §10.6; pending DBDs and LS-Requests
 retransmit on RxmtInterval from `tick()`. LSA refresh at 1800 s and
-MaxAge removal at 3600 s are also `tick()` work (§14), so an embedder
-that stops ticking stops aging. Received LSAs carrying the DoNotAge bit
+the MaxAge flush at 3600 s are also `tick()` work (§14) — an expired
+LSA leaves as a flooded MaxAge instance, not a silent removal, so an
+embedder that stops ticking stops aging. Received LSAs carrying the DoNotAge bit
 in the LS age field (RFC 1793 §2.2) stay in the database unaged —
 never refreshed, never aged out locally — and still leave through a
 received MaxAge instance; the accessors `LsaHeader::do_not_age()` and

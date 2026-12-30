@@ -1112,6 +1112,76 @@ fn ospf_exchange_newer_lsa_retransmits_until_acked() {
     );
 }
 
+/// RFC 2328 §14 — an LSA whose age reaches MaxAge is flushed from the
+/// routing domain by "reflooding the MaxAge LSA just as if it was a
+/// newly originated LSA", not by silent removal. The flush rides the
+/// regular flood path, so it lands on the neighbours' retransmission
+/// lists like any other flood. A silently removed LSA let a missed
+/// expiry re-introduce the instance through a neighbour's late
+/// retransmission (its sequence number would compare as new again).
+#[test]
+fn ospf_aged_lsa_leaves_as_a_flooded_max_age_instance() {
+    let mut r = DefaultRouter::new();
+    let our_rid: u32 = 0x0A000001;
+    let x_rid: u32 = 0x0A000003;
+    let h = r
+        .add_session(SessionConfig::ospfv2(RouterId::from_u32(our_rid), 0))
+        .unwrap();
+
+    // A foreign LSA (X's Router-LSA) whose stored age plus the elapsed
+    // wallclock crosses MaxAge on the next tick. Installed at t=0
+    // carrying an age of 3500 s: the 3600 s mark lands at t=100 s.
+    let mut x_lsa = Lsa {
+        header: LsaHeader {
+            ls_age: 3_500,
+            options: 0x02,
+            ls_type: 1,
+            link_state_id: x_rid,
+            advertising_router: x_rid,
+            ls_sequence_number: 0x8000_0001,
+            ls_checksum: 0,
+            length: 0,
+        },
+        body: vec![0, 0, 0, 0],
+    };
+    x_lsa.finalize();
+    let stored_checksum = x_lsa.header.ls_checksum;
+    r.ospf_areas.get_mut(&0).unwrap().lsdb.install(x_lsa, 0);
+
+    // Before the boundary: nothing leaves.
+    r.tick(Instant(99_999));
+    assert!(
+        decode_lsus(&r.drain_output(h)).is_empty(),
+        "no flush before MaxAge"
+    );
+
+    // At the boundary the MaxAge instance floods: age rewritten to
+    // 3600, sequence number and checksum left alone (§14.1).
+    r.tick(Instant(100_000));
+    let updates = decode_lsus(&r.drain_output(h));
+    assert_eq!(updates.len(), 1, "the aged LSA floods");
+    let flushed = &updates[0].lsas[0];
+    assert_eq!(flushed.header.ls_age, 3_600);
+    assert_eq!(flushed.header.ls_sequence_number, 0x8000_0001);
+    assert_eq!(flushed.header.ls_checksum, stored_checksum);
+    assert_eq!(flushed.header.advertising_router, x_rid);
+    let _ = r.poll_events();
+
+    // The flush waits for an acknowledgment like every flood: one
+    // RxmtInterval later the MaxAge instance retransmits.
+    r.tick(Instant(105_000));
+    let updates = decode_lsus(&r.drain_output(h));
+    assert_eq!(updates.len(), 1, "the MaxAge flush retransmits");
+    assert_eq!(updates[0].lsas[0].header.ls_age, 3_600);
+    assert_eq!(updates[0].lsas[0].header.ls_sequence_number, 0x8000_0001);
+
+    // The LSDB no longer holds the expired instance.
+    assert!(
+        r.ospf_area_lsa(0, 1, x_rid, x_rid).is_none(),
+        "the aged LSA left the database"
+    );
+}
+
 /// RFC 2328 §10.2 / §10.5 — a Hello whose neighbour list omits us
 /// fires `1-WayReceived` and stops the packet's processing; a
 /// neighbour at 2-Way or greater demotes to Init and the exchange

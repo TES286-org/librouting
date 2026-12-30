@@ -720,8 +720,9 @@ pub unsafe extern "C" fn lr_ospf_lsdb_refresh_due(
 
 /// Ages out LSAs that have reached `MaxAge` (RFC 2328 §14 — MaxAge
 /// is 3600 seconds). Returns the LSAs that were purged from the
-/// LSDB; the embedder re-floods them as MaxAge LSAs to flush them
-/// from neighbors' LSDBs.
+/// LSDB, each already rewritten to the MaxAge instance (age 3600,
+/// sequence number and checksum untouched, §14.1); the embedder
+/// re-floods them as-is to flush them from neighbors' LSDBs.
 ///
 /// Writes a freshly-allocated `lr_ospf_lsa_box_t*` array to `*out`
 /// and the count to `*out_count`. The caller owns the array and each
