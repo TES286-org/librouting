@@ -771,6 +771,73 @@ fn unknown_template_and_cycles_fail_closed() {
     assert!(err.contains("cycle"), "{err}");
 }
 
+/// Two peer blocks sharing a transport identity describe the same
+/// neighbour twice: the reload engine keys its peer plan on
+/// `(remote, address)`, so the second block's policy would silently
+/// never apply and two connectors would dial the same target. The
+/// check runs after template resolution — a duplicate can hide
+/// behind two different templates — while the split form (an
+/// expected source IP shared by two outbound remotes on one host)
+/// stays a runtime gate refusal, since it can be a working
+/// multi-hop topology.
+#[test]
+fn duplicate_peer_identities_fail_closed() {
+    // The exact repeat: same remote, same (unset) address.
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset(
+        "[[peer]]\nremote = \"192.0.2.2:179\"\nname = \"a\"\n\n\
+             [[peer]]\nremote = \"192.0.2.2:179\"\nname = \"b\"\n",
+        &mut cfg,
+    )
+    .unwrap();
+    let err = cfg.finalize().expect_err("must fail");
+    assert!(err.contains("repeats the transport identity"), "{err}");
+    assert!(err.contains("'b'"), "the second block is named: {err}");
+
+    // The split form stays a runtime refusal, not a config error:
+    // peer A dials 192.0.2.1, peer B claims inbound from it, and a
+    // connection from that address answers "claimed by more than one
+    // peer" at the gate — but two outbound-only sessions to one
+    // multi-hop host share an expected IP while being two neighbours,
+    // so the config layer must not reject the shape.
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset(
+        "[bgp]\nlocal_as = 64512\nrouter_id = \"10.0.0.1\"\n\n\
+             [[peer]]\nremote = \"192.0.2.1:1179\"\n\n\
+             [[peer]]\nremote = \"192.0.2.1:2179\"\n",
+        &mut cfg,
+    )
+    .unwrap();
+    cfg.finalize()
+        .expect("same host at different ports are two neighbours");
+
+    // A duplicate hidden behind two templates is still a duplicate
+    // after resolution.
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset(
+        "[peer-template.x]\nremote = \"198.51.100.2:179\"\n\n\
+             [peer-template.y]\nremote = \"198.51.100.2:179\"\n\n\
+             [[peer]]\nextends = \"x\"\n\n\
+             [[peer]]\nextends = \"y\"\n",
+        &mut cfg,
+    )
+    .unwrap();
+    let err = cfg.finalize().expect_err("must fail");
+    assert!(err.contains("repeats the transport identity"), "{err}");
+
+    // Distinct identities — including a bidirectional peer whose
+    // remote and address differ — stay accepted.
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset(
+        "[bgp]\nlocal_as = 64512\nrouter_id = \"10.0.0.1\"\n\n\
+             [[peer]]\nremote = \"192.0.2.2:179\"\naddress = \"192.0.2.2\"\n\n\
+             [[peer]]\nremote = \"198.51.100.2:179\"\naddress = \"198.51.100.2\"\n",
+        &mut cfg,
+    )
+    .unwrap();
+    cfg.finalize().expect("distinct identities finalize");
+}
+
 // ---- OSPF configuration ----
 
 #[test]
