@@ -92,6 +92,50 @@ pub struct DurationHistogram {
     count: std::sync::atomic::AtomicU64,
 }
 
+/// One filter series' runtime statistics: the evaluation-latency
+/// histogram plus the reject counter. A filter that rejects a route
+/// drops it silently otherwise — the verdict is `Drop` and the reason
+/// a `reject "…"` statement carried never reaches any operator
+/// surface — so the counter is the rate an embedder's scraper alerts
+/// on and the one-time warn (claimed through
+/// [`Self::claim_reject_warn_slot`]) is the sample that names a
+/// prefix and a reason.
+pub struct FilterStats {
+    pub hist: DurationHistogram,
+    rejects: std::sync::atomic::AtomicU64,
+    warned_reject: std::sync::atomic::AtomicBool,
+}
+
+impl FilterStats {
+    pub fn new() -> Self {
+        Self {
+            hist: DurationHistogram::new(),
+            rejects: std::sync::atomic::AtomicU64::new(0),
+            warned_reject: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+
+    /// Count one rejected route.
+    pub fn record_reject(&self) {
+        self.rejects
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// The series' reject count (the render side's read).
+    pub fn rejects(&self) -> u64 {
+        self.rejects.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Claim the one warn slot: `true` exactly once per series, so the
+    /// sample log line fires on the first rejection and a full-table
+    /// feed the counter alone covers.
+    pub fn claim_reject_warn_slot(&self) -> bool {
+        !self
+            .warned_reject
+            .swap(true, std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
 impl DurationHistogram {
     /// Cumulative bucket upper bounds, ascending. A duration of
     /// exactly a bound belongs to that bucket.
@@ -205,12 +249,12 @@ impl FilterDirection {
     }
 }
 
-/// The registry of per-filter histograms: one
-/// [`DurationHistogram`] per (direction, filter name), populated at
-/// daemon start-up when the hooks are built and read by the metrics
-/// thread when scraping. Hooks hold their own `Arc<DurationHistogram>`
-/// clone, so recording never touches this registry (no map lookup, no
-/// lock on the hot path).
+/// The registry of per-filter statistics: one [`FilterStats`] (the
+/// evaluation-latency histogram plus the reject counter) per
+/// (direction, filter name), populated at daemon start-up when the
+/// hooks are built and read by the metrics thread when scraping.
+/// Hooks hold their own `Arc<FilterStats>` clone, so recording never
+/// touches this registry (no map lookup, no lock on the hot path).
 ///
 /// The registry is interior-mutable (`&self` registration): a
 /// configuration reload registers newly named filters through the
@@ -222,7 +266,7 @@ impl FilterDirection {
 /// what an operator debugging slow imports wants to see separated
 /// from the user policy.
 pub struct FilterMetricsRegistry {
-    entries: std::sync::Mutex<Vec<(FilterDirection, String, Arc<DurationHistogram>)>>,
+    entries: std::sync::Mutex<Vec<(FilterDirection, String, Arc<FilterStats>)>>,
 }
 
 impl FilterMetricsRegistry {
@@ -233,28 +277,24 @@ impl FilterMetricsRegistry {
     }
 
     /// Register one (direction, filter) series and return the
-    /// histogram the hook records into.
-    pub fn register(&self, direction: FilterDirection, filter: &str) -> Arc<DurationHistogram> {
-        let hist = Arc::new(DurationHistogram::new());
+    /// statistics the hook records into.
+    pub fn register(&self, direction: FilterDirection, filter: &str) -> Arc<FilterStats> {
+        let stats = Arc::new(FilterStats::new());
         self.entries
             .lock()
             .unwrap()
-            .push((direction, filter.to_string(), Arc::clone(&hist)));
-        hist
+            .push((direction, filter.to_string(), Arc::clone(&stats)));
+        stats
     }
 
-    /// The histogram for one (direction, filter) series — the series
+    /// The statistics for one (direction, filter) series — the series
     /// [`Self::register`] would append, reusing the existing entry
     /// when the name is already registered. A reload that rebuilds a
     /// built-in hook (the ROA validation changing its action) hands
-    /// the replacement the same histogram, so the latency history
-    /// survives instead of starting a duplicate series with identical
-    /// labels.
-    pub fn lookup_or_register(
-        &self,
-        direction: FilterDirection,
-        filter: &str,
-    ) -> Arc<DurationHistogram> {
+    /// the replacement the same stats, so the latency history and the
+    /// reject counter survive instead of starting a duplicate series
+    /// with identical labels.
+    pub fn lookup_or_register(&self, direction: FilterDirection, filter: &str) -> Arc<FilterStats> {
         {
             let entries = self.entries.lock().unwrap();
             if let Some((_, _, hist)) = entries
@@ -267,9 +307,9 @@ impl FilterMetricsRegistry {
         self.register(direction, filter)
     }
 
-    /// Render the full histogram block: HELP/TYPE headers plus the
-    /// per-series bucket/sum/count lines, series in registration
-    /// order (deterministic across scrapes).
+    /// Render the full filter-statistics block: the evaluation-latency
+    /// histogram series plus the reject counters, series in
+    /// registration order (deterministic across scrapes).
     pub fn render(&self, out: &mut String) {
         use std::fmt::Write as _;
         let entries = self.entries.lock().unwrap();
@@ -281,13 +321,33 @@ impl FilterMetricsRegistry {
             "# HELP lr_filter_eval_duration_seconds Filter DSL evaluation latency, by direction and filter name."
         );
         let _ = writeln!(out, "# TYPE lr_filter_eval_duration_seconds histogram");
-        for (direction, name, hist) in entries.iter() {
+        for (direction, name, stats) in entries.iter() {
             let labels = format!(
                 "{{direction=\"{}\",filter=\"{}\"}}",
                 direction.label(),
                 name
             );
-            hist.render(out, "lr_filter_eval_duration_seconds", &labels);
+            stats
+                .hist
+                .render(out, "lr_filter_eval_duration_seconds", &labels);
+        }
+        // The reject counter is the operator's view of what a filter
+        // dropped: `Drop` verdicts are silent on every other surface
+        // (the reason a `reject "…"` statement carried reaches only
+        // the one-time warn), so the per-series rate lives here.
+        let _ = writeln!(
+            out,
+            "# HELP lr_filter_rejects_total Routes the filter rejected (dropped before the RIB)."
+        );
+        let _ = writeln!(out, "# TYPE lr_filter_rejects_total counter");
+        for (direction, name, stats) in entries.iter() {
+            let _ = writeln!(
+                out,
+                "lr_filter_rejects_total{{direction=\"{}\",filter=\"{}\"}} {}",
+                direction.label(),
+                name,
+                stats.rejects()
+            );
         }
     }
 }

@@ -382,6 +382,20 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Changed
 
+- **Filter reject visibility.** Every filter series the metrics endpoint
+  already carries gains `lr_filter_rejects_total{direction,filter}` — a
+  `Drop` verdict is otherwise silent (the route never reaches the RIB and
+  nothing says why), so a filter rejecting the whole feed read as a peer
+  that stopped sending. The first rejection of a series also logs one warn
+  naming the filter, a sample prefix and the reason a `reject "…"`
+  statement carried; FRR and BIRD log route-map denials per route at debug
+  level, the counter plus one sample keeps the surface scrapeable.
+- **Out-of-range community literals fail at parse.** A well-known community
+  pattern whose AS half exceeds 65535 (`[ 70000:1 ]`) is a parse error:
+  the RFC 1997 wire form is two octets, so the pattern could never match
+  and an assignment of it could never land. The spelling surfaced before as
+  a per-route evaluation failure on the assignment path — and as a silent
+  never-matching filter on the match path.
 - **`TimerQueue::tick` catch-up.** A periodic timer that missed more than one
   deadline — a clock step or a long stall between pumps — fires once and
   rearms from `now` instead of replaying one firing per skipped period, and

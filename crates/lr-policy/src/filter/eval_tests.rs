@@ -980,47 +980,43 @@ fn bird_assignment_idiom_delete_into_attribute() {
     assert_eq!(StubCtx.bgp_communities(&r), communities_to(&[(65000, 2)]));
 }
 
-/// RFC 1997 communities carry a 2-byte AS number. An assignment whose
-/// literal exceeds the bound fails the evaluation — fail closed, like
-/// the route-map path at parse time — instead of dropping the value
-/// silently at the write, which for `bgp.communities = [ 70000:1 ]`
-/// left an empty list to assign: every community the route carried
-/// was wiped, the opposite of the set the filter asked for.
+/// RFC 1997 communities carry a 2-byte AS number, so a literal whose
+/// AS half exceeds 65535 is dead in every direction: no well-known
+/// community can hold it (the wire form is two octets), a match with
+/// the pattern can never fire and an assignment of it can never
+/// land. The parser rejects the spelling — the same fail-closed
+/// posture the route-map path takes — so the mistake surfaces at
+/// `config check` instead of as a filter that silently passes or
+/// wipes communities. (The previous shape failed the evaluation per
+/// route; the parse error reaches the operator before any route does,
+/// and a match-side pattern — which the eval guard never covered —
+/// is held to the same rule.)
 #[test]
-fn community_assignment_with_4byte_asn_fails_closed() {
+fn community_literal_with_4byte_asn_fails_at_parse() {
     let mut r = with_communities(
         route_with("203.0.113.0/24", 100, 0),
         &[(64512, 100), (65000, 2)],
     );
-    assert_eq!(
-        run("bgp.communities = [ 70000:1 ]; accept;", &mut r),
-        EvalResult::Reject(Some(
-            "filter eval error at line 1 col 1: community 70000:1 has a component out of u16 range"
-                .into()
-        ))
-    );
-    // The route keeps what it carried: the rejected assignment never
-    // reached the write.
+    let cases = [
+        "bgp.communities = [ 70000:1 ]; accept;",
+        "bgp.communities += [ 70000:1 ]; accept;",
+        "bgp.communities = [ 64512:1, 70000:2 ]; accept;",
+        // The match side: a pattern that can never match is the same
+        // dead spelling, not a filter that quietly rejects nothing.
+        "if bgp.communities ~ [ 70000:1 ] then accept; reject;",
+        "delete(bgp.communities, [ 70000:1 ]); accept;",
+    ];
+    for src in cases {
+        let err = compile("test", src).unwrap_err().to_string();
+        assert!(
+            err.contains("the AS half of an RFC 1997 community is at most 65535"),
+            "the out-of-range literal must name the bound, got: {err}"
+        );
+    }
+    // The route keeps what it carried: nothing ever evaluated.
     assert_eq!(
         StubCtx.bgp_communities(&r),
         communities_to(&[(64512, 100), (65000, 2)])
-    );
-    // A mixed set fails on the out-of-range element only after the
-    // in-range ones were collected — one bad value rejects the route.
-    assert_eq!(
-        run("bgp.communities = [ 64512:1, 70000:2 ]; accept;", &mut r),
-        EvalResult::Reject(Some(
-            "filter eval error at line 1 col 1: community 70000:2 has a component out of u16 range"
-                .into()
-        ))
-    );
-    // The `+=` arm enforces the same bound.
-    assert_eq!(
-        run("bgp.communities += [ 70000:1 ]; accept;", &mut r),
-        EvalResult::Reject(Some(
-            "filter eval error at line 1 col 1: community 70000:1 has a component out of u16 range"
-                .into()
-        ))
     );
     // The in-range spelling still lands on the route.
     assert_eq!(

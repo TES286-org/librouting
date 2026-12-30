@@ -81,9 +81,9 @@ fn registry_renders_prometheus_block() {
     let r = FilterMetricsRegistry::new();
     let import = r.register(FilterDirection::Import, "in-filter");
     let export = r.register(FilterDirection::Export, "out-filter");
-    import.record(120);
-    export.record(240);
-    export.record(480);
+    import.hist.record(120);
+    export.hist.record(240);
+    export.hist.record(480);
 
     let mut out = String::new();
     r.render(&mut out);
@@ -129,6 +129,40 @@ fn registry_renders_prometheus_block() {
         "lr_filter_eval_duration_seconds_count{direction=\"export\",filter=\"out-filter\"} 2"
     );
     assert_eq!(lines[second_inf].rsplit(' ').next().unwrap(), "2");
+    // The reject counters follow the histogram block: one line per
+    // series, zero until a hook counts a rejection.
+    let rejects_hdr = second_inf + 3;
+    assert_eq!(
+        lines[rejects_hdr],
+        "# HELP lr_filter_rejects_total Routes the filter rejected (dropped before the RIB)."
+    );
+    assert_eq!(
+        lines[rejects_hdr + 1],
+        "# TYPE lr_filter_rejects_total counter"
+    );
+    assert_eq!(
+        lines[rejects_hdr + 2],
+        "lr_filter_rejects_total{direction=\"import\",filter=\"in-filter\"} 0"
+    );
+    assert_eq!(
+        lines[rejects_hdr + 3],
+        "lr_filter_rejects_total{direction=\"export\",filter=\"out-filter\"} 0"
+    );
+}
+
+/// The reject counter counts and the one-time warn slot fires exactly
+/// once: the counter is the rate a scraper alerts on, the slot keeps
+/// a full-table feed from spamming the warn channel.
+#[test]
+fn filter_stats_count_rejects_and_warn_once() {
+    let stats = FilterStats::new();
+    assert_eq!(stats.rejects(), 0);
+    assert!(stats.claim_reject_warn_slot(), "the first claim wins");
+    for _ in 0..3 {
+        assert!(!stats.claim_reject_warn_slot(), "later claims lose");
+        stats.record_reject();
+    }
+    assert_eq!(stats.rejects(), 3);
 }
 
 /// An empty registry renders nothing (the metric block is omitted
