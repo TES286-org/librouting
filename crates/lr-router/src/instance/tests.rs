@@ -996,6 +996,122 @@ fn ospf_seq_mismatch_records_dedicated_session_error_kind() {
     );
 }
 
+/// RFC 2328 §13.3 step 1(d) — an LSA the Exchange driver transmits as
+/// a reliable flood (the newer-instance answer to a Database
+/// Description page that listed an older copy) is recorded on the
+/// neighbor's Link state retransmission list, so a dropped LS-Update
+/// retransmits at `RxmtInterval` (§13.6) until an LS-Acknowledgment
+/// names the instance (§13.7). The previous fire-and-forget send
+/// healed only through the 30-minute refresh ladder when the packet
+/// was lost.
+#[test]
+fn ospf_exchange_newer_lsa_retransmits_until_acked() {
+    let mut r = DefaultRouter::new();
+    let our_rid: u32 = 0x0A000001;
+    let peer_rid: u32 = 0x0A000002; // higher router-id → peer is master
+    let x_rid: u32 = 0x0A000003;
+    let h = r
+        .add_session(SessionConfig::ospfv2(RouterId::from_u32(our_rid), 0))
+        .unwrap();
+
+    // Our area LSDB carries X's Router-LSA at sequence 0x80000002; the
+    // peer's DBD page below lists the older 0x80000001.
+    let mut ours_x = Lsa {
+        header: LsaHeader {
+            ls_age: 0,
+            options: 0x02,
+            ls_type: 1,
+            link_state_id: x_rid,
+            advertising_router: x_rid,
+            ls_sequence_number: 0x8000_0002,
+            ls_checksum: 0,
+            length: 0,
+        },
+        // Router-LSA body: flags word + zero links.
+        body: vec![0, 0, 0, 0],
+    };
+    ours_x.finalize();
+    r.ospf_areas.get_mut(&0).unwrap().lsdb.install(ours_x.clone(), 0);
+
+    // Bring the adjacency to Exchange: a Hello, then the peer's
+    // initial DBD, then the peer's master page listing the older X.
+    r.feed_input(h, &ospf_hello_bytes(peer_rid, 0, vec![our_rid]))
+        .unwrap();
+    let _ = r.drain_output(h);
+    let _ = r.poll_events();
+    let peer_init_seq: u32 = 0x2000_0000;
+    r.feed_input(
+        h,
+        &ospf_dbd_bytes(
+            peer_rid,
+            0,
+            lr_ospf::exchange::DD_I | lr_ospf::exchange::DD_M | lr_ospf::exchange::DD_MS,
+            peer_init_seq,
+            Vec::new(),
+        ),
+    )
+    .unwrap();
+    let _ = r.drain_output(h);
+    let _ = r.poll_events();
+
+    let older_x = LsaHeader {
+        ls_age: 0,
+        options: 0x02,
+        ls_type: 1,
+        link_state_id: x_rid,
+        advertising_router: x_rid,
+        ls_sequence_number: 0x8000_0001,
+        ls_checksum: 0,
+        length: 0,
+    };
+    r.feed_input(
+        h,
+        &ospf_dbd_bytes(
+            peer_rid,
+            0,
+            lr_ospf::exchange::DD_MS,
+            peer_init_seq + 1,
+            vec![older_x],
+        ),
+    )
+    .unwrap();
+
+    // The newer-instance answer leaves as a direct LS-Update — the
+    // first transmission of the recorded flood.
+    let updates = decode_lsus(&r.drain_output(h));
+    assert_eq!(updates.len(), 1, "one LSU: the newer-instance answer");
+    assert_eq!(updates[0].lsas.len(), 1);
+    assert_eq!(updates[0].lsas[0].header.ls_sequence_number, 0x8000_0002);
+    let _ = r.poll_events();
+
+    // The flood waits for an acknowledgment: one RxmtInterval (5 s)
+    // after the send — and not a millisecond before — the poll loop
+    // retransmits the instance to this neighbor alone.
+    r.tick(Instant(4_999));
+    assert!(
+        decode_lsus(&r.drain_output(h)).is_empty(),
+        "no retransmit before RxmtInterval"
+    );
+    r.tick(Instant(5_000));
+    let updates = decode_lsus(&r.drain_output(h));
+    assert_eq!(updates.len(), 1, "the dropped LS-Update retransmits");
+    assert_eq!(updates[0].lsas[0].header.ls_sequence_number, 0x8000_0002);
+    let _ = r.poll_events();
+
+    // An LS-Acknowledgment naming the instance (§13.7) clears the
+    // entry — the next RxmtInterval stays silent.
+    r.feed_input(h, &ospf_lsack_bytes(peer_rid, 0, vec![ours_x.header]))
+        .unwrap();
+    let _ = r.drain_output(h);
+    let _ = r.poll_events();
+    r.tick(Instant(10_000));
+    r.tick(Instant(10_500));
+    assert!(
+        decode_lsus(&r.drain_output(h)).is_empty(),
+        "the ack ended the retransmission"
+    );
+}
+
 /// RFC 2328 §10.2 / §10.5 — a Hello whose neighbour list omits us
 /// fires `1-WayReceived` and stops the packet's processing; a
 /// neighbour at 2-Way or greater demotes to Init and the exchange

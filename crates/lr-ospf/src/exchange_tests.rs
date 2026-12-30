@@ -222,6 +222,104 @@ fn slave_negotiation_and_full_exchange_with_master() {
     assert!(step_them.newly_full);
 }
 
+/// RFC 2328 §13.3 step 1(d): an LSA the driver transmits as a
+/// reliable flood — the Exchange-phase answer to a Database
+/// Description page that lists an older instance — is reported in
+/// `ExchangeStep::flooded` so the caller records it on the
+/// neighbor's Link state retransmission list. The LS-Request reply
+/// path (§10.7) must NOT report floods: "These LSAs should NOT be
+/// placed on the Link state retransmission list".
+#[test]
+fn exchange_newer_lsa_answer_is_reported_as_a_flood() {
+    // X is a third router; OUR database holds its newer instance
+    // (seq 0x80000002), the peer's page lists the older one (seq
+    // 0x80000001).
+    let x = 0x0a00_0003;
+    let mut our_lsdb = Lsdb::new();
+    let ours_x = originate_router_lsa(
+        x,
+        RouterLsaFlags::default(),
+        &[RouterLsaLink::Stub {
+            network: 0x0c0c_0c00,
+            mask: 0xffff_ff00,
+            metric: 1,
+        }],
+        // prev_seq 0x8000_0001 — the instance originates at 0x8000_0002,
+        // one newer than the peer's.
+        Some(0x8000_0001),
+    )
+    .unwrap();
+    our_lsdb.install(ours_x.clone(), 0);
+    let mut their_lsdb = Lsdb::new();
+    their_lsdb.install(
+        originate_router_lsa(
+            x,
+            RouterLsaFlags::default(),
+            &[RouterLsaLink::Stub {
+                network: 0x0c0c_0c00,
+                mask: 0xffff_ff00,
+                metric: 1,
+            }],
+            None, // first instance — 0x8000_0001, one older than ours
+        )
+        .unwrap(),
+        0,
+    );
+
+    let mut us = exchange(US, &our_lsdb);
+    let mut us_nbr = neighbor_at_exstart(US);
+    let mut them = exchange(THEM, &their_lsdb);
+    let mut them_nbr = neighbor_at_exstart(THEM);
+
+    // Negotiation: THEM (higher id) is master, US the slave.
+    let them_init = them.initial_db_desc(THEM + 1, NOW);
+    let step_us = us.on_db_desc(body_db_desc(&them_init), THEM, &our_lsdb, &mut us_nbr, NOW);
+    assert!(step_us.flooded.is_empty(), "negotiation floods nothing");
+    let answer = body_db_desc(&step_us.outbound[0]).clone();
+    let step_them = them.on_db_desc(&answer, US, &their_lsdb, &mut them_nbr, NOW);
+    assert!(step_them.flooded.is_empty(), "the equal-instance page floods nothing");
+
+    // THEM's master page lists X at the older sequence — our answer
+    // carries our newer instance as a reliable flood.
+    let master_dd = body_db_desc(&step_them.outbound[0]).clone();
+    let step_us = us.on_db_desc(&master_dd, THEM, &our_lsdb, &mut us_nbr, NOW + 10);
+    assert_eq!(
+        step_us.flooded.len(),
+        1,
+        "the newer-instance answer is one reported flood"
+    );
+    assert_eq!(step_us.flooded[0].header.ls_sequence_number, 0x8000_0002);
+    assert_eq!(step_us.flooded[0].key(), ours_x.key());
+    assert_eq!(
+        step_us.flooded[0].header, ours_x.header,
+        "the flood is exactly our database instance"
+    );
+    // The matching LS-Update is on the wire in the same step.
+    let lsu = step_us
+        .outbound
+        .iter()
+        .find(|p| p.header.kind == OspfPacketType::LinkStateUpdate as u8)
+        .expect("the flood's LS-Update packet");
+    assert_eq!(body_ls_update(lsu).len(), 1);
+
+    // The LS-Request reply path must NOT report floods (§10.7). THEMs
+    // request our newer X; the answer carries the same instance but
+    // no retransmission-list obligation.
+    let request = LsRequestBody {
+        entries: vec![LsRequestEntry {
+            ls_type: 1,
+            ls_id: x,
+            adv_router: x,
+        }],
+    };
+    let us_answer = us.on_ls_request(&request, &our_lsdb, &mut us_nbr, NOW + 20);
+    assert_eq!(us_answer.outbound.len(), 1, "the reply LS-Update");
+    assert!(
+        us_answer.flooded.is_empty(),
+        "an LS-Request reply never joins the retransmission list (§10.7)"
+    );
+}
+
 #[test]
 fn master_role_when_peer_router_id_is_lower() {
     // Mirror of the main scenario from THEM's perspective: feed US's

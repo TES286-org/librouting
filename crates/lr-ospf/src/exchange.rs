@@ -118,6 +118,19 @@ pub struct ExchangeStep {
     pub outbound: Vec<OspfPacket>,
     /// LSAs received in an LS-Update (caller: install + flood).
     pub lsas: Vec<Lsa>,
+    /// LSAs this step transmits as reliable floods — not LS-Request
+    /// replies, which RFC 2328 §10.7 keeps off the retransmission list.
+    /// The caller MUST record every entry on the neighbor's Link state
+    /// retransmission list (§13.3 step 1(d): the LSA stays there until
+    /// an LS-Acknowledgment clears it or the retransmission timer fires
+    /// at `RxmtInterval`, §13.6); the matching packets are in
+    /// `outbound`. Today this is the Exchange-phase newer-instance
+    /// answer of [`DbExchange::on_db_desc`]: a neighbor's Database
+    /// Description page that lists an older instance is answered with
+    /// our copy as a direct LS-Update, and without the retransmission
+    /// list a single dropped packet left the two LSDBs out of sync
+    /// until the 30-minute refresh ladder healed it.
+    pub flooded: Vec<Lsa>,
     /// True on the transition into Full.
     pub newly_full: bool,
     /// Neighbor-FSM actions produced while processing this step (RFC 2328
@@ -856,11 +869,16 @@ impl DbExchange {
                 }
             } else if let Some(ours) = have {
                 // We have an equal or newer instance: flood our copy
-                // back when strictly newer so the neighbor converges
-                // (§10.5 step 4); an equal instance needs nothing.
+                // back when strictly newer so the neighbor converges;
+                // an equal instance needs nothing. The LSA joins
+                // `flooded` so the caller records it on this neighbor's
+                // Link state retransmission list (§13.3 step 1(d)) — a
+                // fire-and-forget send healed only through the 30-minute
+                // refresh ladder when the packet was dropped.
                 if (h.ls_sequence_number as i32) < (ours.lsa.header.ls_sequence_number as i32) {
-                    step.outbound
-                        .push(self.ls_update_packet(vec![ours.lsa.clone()]));
+                    let lsa = ours.lsa.clone();
+                    step.outbound.push(self.ls_update_packet(vec![lsa.clone()]));
+                    step.flooded.push(lsa);
                 }
             }
         }

@@ -734,6 +734,15 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **OSPF Exchange-phase newer-LSA reliability (RFC 2328 §13.3
+  step 1(d)).** The newer instance a Database Description page's older
+  header provokes is now recorded on the neighbour's Link state
+  retransmission list, so a dropped LS-Update (or dropped LS-Ack)
+  retransmits at `RxmtInterval` instead of healing only through the
+  30-minute refresh ladder. The `ExchangeStep` gained a `flooded` field
+  that separates these floods from LS-Request replies (§10.7 keeps
+  those off the list), and the C ABI step struct gained the matching
+  `out_flooded_lsas` array.
 - **OSPF SPF equal-cost inheritance.** A vertex deeper than an
   equal-cost parent inherits the parent's full next-hop set instead of
   its first entry, so an equal-cost path found at one depth keeps every

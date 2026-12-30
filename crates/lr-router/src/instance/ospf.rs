@@ -879,10 +879,21 @@ impl OspfRuntime {
                 if self.neighbor.state < NeighborState::ExStart {
                     return step;
                 }
-                let mut exchange_step: OspfStep = self
+                let mut exchange = self
                     .exchange
-                    .on_db_desc(d, pkt.header.router_id, lsdb, &mut self.neighbor, now_ms)
-                    .into();
+                    .on_db_desc(d, pkt.header.router_id, lsdb, &mut self.neighbor, now_ms);
+                // RFC 2328 §13.3 step 1(d): every LSA the driver
+                // transmitted as a reliable flood — the Exchange-phase
+                // newer-instance answer — waits for this neighbor's
+                // LS-Acknowledgment on the retransmission list, so a
+                // dropped LS-Update (or dropped LS-Ack) retransmits at
+                // `RxmtInterval` (§13.6). The driver separates the two
+                // LS-Update classes for us: LS-Request replies it
+                // keeps off the list, exactly as §10.7 demands.
+                for lsa in exchange.flooded.drain(..) {
+                    self.retransmit.record_flood(lsa, now_ms);
+                }
+                let mut exchange_step: OspfStep = exchange.into();
                 // Prepend the actions captured above (HelloSeen / AdjOk
                 // transitions) so the embedder sees them in the order
                 // they were generated.
