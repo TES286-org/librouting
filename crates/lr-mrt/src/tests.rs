@@ -338,6 +338,39 @@ fn bgp4mp_message_as4_decodes() {
 }
 
 #[test]
+fn bgp4mp_unassigned_afi_is_rejected_not_guessed_as_ipv4() {
+    // RFC 6396 §4.4 names AFI 1 (IPv4) and AFI 2 (IPv6) for the
+    // BGP4MP endpoints. Any other AFI sizes both endpoint addresses
+    // wrongly, so the decoder refuses the record instead of guessing
+    // IPv4 and misparsing every field behind the header.
+    let mut body = Vec::new();
+    body.extend_from_slice(&65010u32.to_be_bytes());
+    body.extend_from_slice(&65000u32.to_be_bytes());
+    body.extend_from_slice(&4u16.to_be_bytes());
+    body.extend_from_slice(&3u16.to_be_bytes()); // unassigned AFI
+    body.extend_from_slice(&[0u8; 8]);
+
+    let mut record = Vec::new();
+    record.extend_from_slice(&77u32.to_be_bytes());
+    record.extend_from_slice(&msg_type::BGP4MP.to_be_bytes());
+    record.extend_from_slice(&4u16.to_be_bytes()); // BGP4MP_MESSAGE_AS4
+    record.extend_from_slice(&(body.len() as u32).to_be_bytes());
+    record.extend_from_slice(&body);
+
+    let mut reader = MrtReader::new();
+    let err = reader.decode_slice(&record).unwrap_err();
+    let text = err.to_string();
+    assert!(
+        text.contains("mrt.bgp4mp.af"),
+        "error must name the AFI field, got: {text}"
+    );
+    assert!(
+        text.contains("unassigned AFI 3"),
+        "error must name the value, got: {text}"
+    );
+}
+
+#[test]
 fn bgp4mp_entry_subtype_2_is_unknown_not_message() {
     // RFC 6396 §4.4 subtype 2 is the deprecated BGP4MP_ENTRY (a different
     // body layout), NOT BGP4MP_MESSAGE_AS4 (which is 4). A record
