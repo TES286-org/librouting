@@ -1839,6 +1839,50 @@ mod babel_rtt_send_tests {
             .expect("a well-formed spec resolves")
     }
 
+    /// Every transport socket a `[[babel.interface]]` unit builds is
+    /// non-blocking from birth: the mio loop's drain terminates on
+    /// WouldBlock, so a blocking socket parks the whole Babel loop inside
+    /// `recv_from` on its first readable event — starving every other
+    /// interface and every timer until another datagram lands on that one
+    /// socket. The startup path used to flip the sockets after resolving,
+    /// which left the reload-added units (the same builder, registered
+    /// without the flip) blocking.
+    #[test]
+    fn interface_sockets_are_non_blocking_from_birth() {
+        // The probe runs on its own thread with a deadline: a regression
+        // makes the receive park forever (the very defect), and a parked
+        // main thread would hang the test instead of failing it.
+        fn empty_receive_is_would_block(sock: &std::net::UdpSocket, what: &str) {
+            let sock = sock.try_clone().expect("clone the probe socket");
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let mut buf = [0u8; 64];
+                let _ = tx.send(sock.recv_from(&mut buf));
+            });
+            match rx.recv_timeout(std::time::Duration::from_secs(5)) {
+                Ok(Err(e)) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                Ok(other) => panic!("the {what} socket must be empty: {other:?}"),
+                Err(_) => panic!(
+                    "the {what} socket's empty receive parks — it is blocking, \
+                 and the Babel loop would stall inside recv_from"
+                ),
+            }
+        }
+
+        let spec = BabelInterfaceSpec {
+            name: Some("lo".into()),
+            ..Default::default()
+        };
+        let iface = iface_from_spec(&spec);
+        assert!(!iface.transports.is_empty(), "a v4 entry binds a transport");
+        for t in &iface.transports {
+            empty_receive_is_would_block(&t.uc, "unicast");
+            if let Some(mc) = &t.mc {
+                empty_receive_is_would_block(mc, "multicast");
+            }
+        }
+    }
+
     fn spec() -> BabelInterfaceSpec {
         BabelInterfaceSpec {
             name: Some("lo".into()),

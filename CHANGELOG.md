@@ -24,7 +24,27 @@ receipts, Babel retraction semantics for the route table, UPDATE Bad
 Message Length, hold-time-0 KEEPALIVE guard, MRAI anchor sweep,
 constant-time exchange-plane hop digest, OSPFv3 summary LS-ID slot
 validation, BMP collector MP-BGP and disconnect cleanup, export-walk
-skip for unchanged re-arrivals, egress attribute bag re-interning
+skip for unchanged re-arrivals, egress attribute bag re-interning,
+non-blocking Babel sockets for reload-added interfaces
+
+### Fixed — a reload-added Babel interface could park the whole engine
+loop
+
+The Babel event loop's receive drain terminates on `WouldBlock`; a
+blocking socket never yields one. Startup flipped every transport
+socket non-blocking after resolving, but the reload path's
+interface units went through the same builder and were registered
+with mio without that flip — so the first readable event on a
+reload-added interface parked the loop thread inside `recv_from`
+until another datagram landed on that one socket, starving every
+other interface's traffic and every timer (hello emission, route
+expiry, the link poll). Every Babel socket — unicast and multicast,
+startup, manual and reload-built — is now non-blocking from birth in
+`bind_babel_socket` itself, and the startup flip pass is gone. The
+regression test probes the behaviour the drain loop depends on (an
+empty receive answers `WouldBlock` immediately), on its own thread
+with a deadline so a reintroduced blocking socket fails the test in
+seconds instead of hanging it.
 
 ### Fixed — a Babel retraction always displaces the selected route
 
