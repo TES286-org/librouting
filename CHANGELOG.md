@@ -734,6 +734,16 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **Peer-health window accounting is no longer quadratic in the
+  churn it measures.** The per-session event vector stays sorted
+  (in-order timestamps push in O(1), a rare out-of-order one inserts
+  at its binary-searched position), so the window counts and the
+  aging prune are binary searches instead of full scans. A burst
+  that lands one event per route — a full-table feed on the very
+  session the windows exist to observe — used to pay four linear
+  scans per event (O(events²) over the burst); the criterion burst
+  bench pins the new shape at ~2 ns per event, linear in the burst
+  size (a 1 000 000-event burst completes in ~2 ms).
 - **LDP error model (RFC 5036 §3.4.1, §3.5.1.2.1, §3.5.11.1).** A
   message carrying a U=0 unknown TLV now answers with an Unknown TLV
   notification and the message is ignored instead of being processed;

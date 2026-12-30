@@ -72,5 +72,41 @@ fn bench_tick(c: &mut Criterion) {
     }
 }
 
-criterion_group!(benches, bench_account_event, bench_tick);
+criterion_group!(
+    benches,
+    bench_account_event,
+    bench_tick,
+    bench_burst_account
+);
 criterion_main!(benches);
+
+/// The churn shape the windows exist to observe: a full-table feed
+/// lands one UPDATE event per route on the SAME session inside one
+/// window — the vec the detection queries walk grows to the burst
+/// size. The window queries used to scan it linearly (four scans per
+/// event), which was quadratic in the burst size and made the table
+/// its own bottleneck exactly during the churn it measures; the
+/// sorted-vec queries make the per-event cost logarithmic.
+fn bench_burst_account(c: &mut Criterion) {
+    for burst in [10_000u64, 100_000, 1_000_000] {
+        let mut group = c.benchmark_group(format!("burst/{burst}_events"));
+        group.throughput(Throughput::Elements(burst));
+        group.sampling_mode(criterion::SamplingMode::Flat);
+        group.bench_function("single_session", |b| {
+            b.iter(|| {
+                let mut cfg = PeerHealthConfig::default();
+                cfg.rollout = RolloutMode::Off;
+                let mut t = PeerHealthTable::new(cfg);
+                let mut now_ms = 100_000u64;
+                for i in 0..burst {
+                    // Same peer, same millisecond — the worst case for
+                    // the window queries (nothing ages out mid-burst).
+                    t.account_update(1, NlriFamily::IPV4_UNICAST, now_ms);
+                    now_ms += i % 7; // sub-millisecond spread, in-order
+                }
+                let _ = t.tier(1, NlriFamily::IPV4_UNICAST);
+            })
+        });
+        group.finish();
+    }
+}
