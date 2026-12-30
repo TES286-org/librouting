@@ -17,6 +17,15 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Added
 
+- **LDP session events at the C ABI.** `lr_ldp_session_take_events` drains
+  the events the session drivers buffer (`lr_ldp_session_start` / `_tick` /
+  `_shutdown` / `_feed_pdu` / `_transport_closed`) into a
+  `lr_ldp_session_event_t` array — SessionUp with its negotiated
+  advertisement mode, loop detection and FT Session parameters, SessionDown
+  with its reason, Notification status codes, address lists and every
+  label-plane message with its FEC, label and loop-detection fields. Events
+  that do not fit stay queued at the front, in order; the Go, Python and C++
+  bindings follow.
 - **BGP graceful-restart restarting speaker.** The RFC 4724 §4.1 Restart State
   bit reaches the wire: `PeerConfig::graceful_restart_state` carries the
   posture into `open_capability`, the session seeds a per-family recovery
