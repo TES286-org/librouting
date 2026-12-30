@@ -3795,8 +3795,11 @@ impl DefaultRouter {
             Some(SessionState::Bgp { peer, .. }) => peer.config().peer_as,
             _ => return None,
         };
-        let attrs: PathAttributes = route.attributes.clone().into();
-        let path = attrs.as_path()?;
+        // Read the AS_PATH straight off the bag: this check runs per
+        // eBGP route while `enforce-first-as` is armed, and building
+        // the map form (one heap allocation per attribute the route
+        // carries) to read one attribute paid it 2×N allocations.
+        let path = lr_bgp::path::as_path_from_bag(&route.attributes)?;
         // Find the leftmost AS_SEQUENCE / AS_CONFED_SEQUENCE segment
         // and inspect its first AS — FRR's "first AS" is the one the
         // peer is supposed to prepend when advertising eBGP.
@@ -3841,8 +3844,9 @@ impl DefaultRouter {
             Some(SessionState::Bgp { peer, .. }) => peer.config().local_as,
             _ => return 0,
         };
-        let attrs: PathAttributes = route.attributes.clone().into();
-        let Some(path) = attrs.as_path() else {
+        // Bag-form read — see `check_first_as` for why this must not
+        // rebuild the map form.
+        let Some(path) = lr_bgp::path::as_path_from_bag(&route.attributes) else {
             return 0;
         };
         let mut count = 0u32;
@@ -5675,19 +5679,23 @@ impl DefaultRouter {
                     // compared as identifier 0 and beat every real
                     // router id). Skipped when the session's peer id
                     // is not known yet.
+                    //
+                    // Both stamps write straight into the bag: this
+                    // is the per-route import path, and rebuilding the
+                    // map form (one heap allocation per attribute the
+                    // route carries) to attach two tags cost the
+                    // import 2×N allocations on every learned route.
                     if let Some(SessionState::Bgp { .. }) = self.sessions.get(&r.origin.peer) {
-                        let mut attrs: lr_bgp::path::PathAttributes = r.attributes.clone().into();
                         if let Some(SessionState::Bgp {
                             peer_address: Some(addr),
                             ..
                         }) = self.sessions.get(&r.origin.peer)
                         {
-                            attrs.set_peer_source_address(*addr);
+                            lr_bgp::path::stamp_peer_source_address(&mut r.attributes, *addr);
                         }
                         if let Some(rid) = self.session_peer_bgp_id(r.origin.peer) {
-                            attrs.set_peer_bgp_id(rid.as_u32());
+                            lr_bgp::path::stamp_peer_bgp_id(&mut r.attributes, rid.as_u32());
                         }
-                        r.attributes = attrs.into();
                     }
                     self.import_route(r);
                 }
