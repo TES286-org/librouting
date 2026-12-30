@@ -27,6 +27,8 @@ use crate::role::PeerRole;
 
 use lr_core::addr::{Asn, RouterId};
 use lr_core::attr::Attributes;
+use lr_core::buf::WriteBuf;
+use lr_core::codec::Encoder;
 use lr_core::error::ParseError;
 use lr_core::fsm::{Action, StateId, StateMachine, TimerId, TimerSpec};
 use lr_core::nlri::NlriFamily;
@@ -316,6 +318,16 @@ pub struct BgpPeer {
     #[cfg(feature = "exchange-plane")]
     exchange_plane_open_count: u32,
     pub(crate) out_buf: Vec<u8>,
+    /// Reusable encode scratch, sized to the negotiated message
+    /// ceiling. Every outbound message encodes here first and
+    /// `out_buf` copies the written prefix — the scratch bytes are
+    /// fully overwritten by each encode (the encoder writes every
+    /// byte it exposes, reserving and back-patching the length
+    /// field), so no zeroing between messages. The previous shape
+    /// allocated a fresh ceiling-sized zeroed `Vec` per message —
+    /// every KEEPALIVE on every session paid a 4 KiB allocation and
+    /// fill.
+    encode_scratch: Vec<u8>,
     /// Per-type message counters (FRR "Message statistics" parity).
     /// Lives beside the FSM state so `reset()` (a re-establishment)
     /// leaves it untouched — see [`PeerMessageStats`].
@@ -448,6 +460,7 @@ impl BgpPeer {
             #[cfg(feature = "exchange-plane")]
             exchange_plane_open_count: 0,
             out_buf: Vec::new(),
+            encode_scratch: Vec::new(),
             msg_stats: PeerMessageStats::default(),
             hold_remaining: 0,
             keepalive_remaining: 0,
@@ -896,25 +909,42 @@ impl BgpPeer {
     /// End-of-RIB marker (an empty UPDATE) and the NOTIFICATION a
     /// parse error produces. Returns whether the encode succeeded.
     pub(crate) fn send_msg(&mut self, msg: &BgpMessage) -> bool {
-        match self.codec.encode_vec(msg) {
-            Ok(bytes) => {
-                self.out_buf.extend_from_slice(&bytes);
-                self.msg_stats.count_sent(msg);
-                if let BgpMessage::Notification(n) = msg {
-                    // Latch the cause for the close paths: the router
-                    // reads it when the FSM's Close action arrives and
-                    // surfaces the codes and diagnostic instead of a
-                    // generic "other".
-                    self.sent_notification = Some(SentNotification {
-                        code: n.error_code,
-                        subcode: n.error_subcode,
-                        reason: String::from_utf8_lossy(&n.data).into_owned(),
-                    });
-                }
-                true
-            }
-            Err(_) => false,
+        if !self.encode_onto_out_buf(msg) {
+            return false;
         }
+        self.msg_stats.count_sent(msg);
+        if let BgpMessage::Notification(n) = msg {
+            // Latch the cause for the close paths: the router
+            // reads it when the FSM's Close action arrives and
+            // surfaces the codes and diagnostic instead of a
+            // generic "other".
+            self.sent_notification = Some(SentNotification {
+                code: n.error_code,
+                subcode: n.error_subcode,
+                reason: String::from_utf8_lossy(&n.data).into_owned(),
+            });
+        }
+        true
+    }
+
+    /// Encode one message into [`Self::encode_scratch`] and append it
+    /// to `out_buf`. Every egress encode funnels through here — the
+    /// scratch is reused across messages, so the steady state pays one
+    /// copy of the message body instead of a ceiling-sized zeroed
+    /// allocation per message.
+    fn encode_onto_out_buf(&mut self, msg: &BgpMessage) -> bool {
+        let ceiling = self.codec.max_len() as usize;
+        if self.encode_scratch.len() < ceiling {
+            self.encode_scratch.resize(ceiling, 0);
+        }
+        let Ok(n) = self
+            .codec
+            .encode(msg, &mut WriteBuf::new(&mut self.encode_scratch))
+        else {
+            return false;
+        };
+        self.out_buf.extend_from_slice(&self.encode_scratch[..n]);
+        true
     }
 
     /// Build and queue the OPEN this session's configuration
@@ -1057,16 +1087,14 @@ impl BgpPeer {
             param_type: crate::message::open::OpenParam::PARAM_TYPE_CAPABILITY,
             value: param_value,
         });
-        if let Ok(bytes) = self.codec.encode_vec(&BgpMessage::Open(open)) {
-            self.out_buf.extend_from_slice(&bytes);
+        if self.encode_onto_out_buf(&BgpMessage::Open(open)) {
             self.msg_stats.open_sent += 1;
         }
         true
     }
 
     fn enqueue_keepalive(&mut self) {
-        if let Ok(bytes) = self.codec.encode_vec(&BgpMessage::Keepalive(Keepalive)) {
-            self.out_buf.extend_from_slice(&bytes);
+        if self.encode_onto_out_buf(&BgpMessage::Keepalive(Keepalive)) {
             self.msg_stats.keepalive_sent += 1;
         }
     }

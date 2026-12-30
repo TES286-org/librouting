@@ -2130,6 +2130,95 @@ fn mrai_immediate_send_drops_the_stale_pending_set() {
     );
 }
 
+/// Two changes to one prefix inside the same window collapse to the
+/// final advertisement set: the second queues over the first, and the
+/// due-time index carries an entry per queue. At the boundary the
+/// flush must transmit exactly one UPDATE — the superseded entry is
+/// stale against the pending map, not a second send — and drain the
+/// index so nothing re-fires on a later tick.
+#[test]
+fn mrai_superseded_pending_sends_once() {
+    use lr_core::codec::Decoder as _;
+
+    let mut a = DefaultRouter::new();
+    let mut b = DefaultRouter::new();
+    let a_session = a
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]))
+                .with_mrai_ms(100),
+        )
+        .unwrap();
+    let b_session = b
+        .add_session(SessionConfig::bgp(
+            Asn(64513),
+            Asn(64512),
+            RouterId::from_v4([10, 0, 0, 2]),
+        ))
+        .unwrap();
+    a.start_session(a_session).unwrap();
+    b.start_session(b_session).unwrap();
+    let a_open = a.drain_output(a_session);
+    let b_open = b.drain_output(b_session);
+    a.feed_input(a_session, &b_open).unwrap();
+    b.feed_input(b_session, &a_open).unwrap();
+    let a_keepalive = a.drain_output(a_session);
+    let b_keepalive = b.drain_output(b_session);
+    a.feed_input(a_session, &b_keepalive).unwrap();
+    b.feed_input(b_session, &a_keepalive).unwrap();
+
+    let prefix = Prefix::new_v4([203, 0, 113, 0], 24);
+    // t=0: the first advertisement anchors the interval (due t=100).
+    a.tick(Instant(0));
+    let key = a.originate(prefix, Some(IpAddr::V4([192, 0, 2, 1])));
+    let advertisement = a.drain_output(a_session);
+    assert!(!advertisement.is_empty());
+    b.feed_input(b_session, &advertisement).unwrap();
+
+    // t=10 and t=20: two path changes inside the window, each queued
+    // over its predecessor under the same anchor.
+    a.tick(Instant(10));
+    a.originate(prefix, Some(IpAddr::V4([192, 0, 2, 2])));
+    a.tick(Instant(20));
+    a.originate(prefix, Some(IpAddr::V4([192, 0, 2, 3])));
+    assert!(a.drain_output(a_session).is_empty(), "both changes queued");
+
+    // t=100: the final set transmits once. Count the UPDATE frames the
+    // batch carries — the second (superseded) index entry must not
+    // produce a second frame.
+    a.tick(Instant(100));
+    let batch = a.drain_output(a_session);
+    assert!(!batch.is_empty());
+    let mut frames = 0usize;
+    let mut wire = batch.as_slice();
+    while wire.len() >= 19 {
+        let length = usize::from(u16::from_be_bytes([wire[16], wire[17]]));
+        let (frame, remainder) = wire.split_at(length);
+        frames += 1;
+        wire = remainder;
+        let decoded = lr_bgp::codec::BgpCodec::new()
+            .decode(&mut lr_core::buf::ReadBuf::new(frame))
+            .unwrap()
+            .expect("a complete frame");
+        let lr_bgp::message::BgpMessage::Update(update) = decoded else {
+            continue;
+        };
+        assert!(
+            update.nlri.iter().any(|entry| entry.prefix == prefix),
+            "the batch carries the prefix"
+        );
+    }
+    assert_eq!(frames, 1, "the superseded pending re-sent");
+    assert!(
+        a.mrai_due.is_empty(),
+        "the due index drained every entry it fired"
+    );
+
+    // A later tick must not resurrect the sent set.
+    a.tick(Instant(200));
+    assert!(a.drain_output(a_session).is_empty());
+    let _ = key;
+}
+
 /// RFC 4271 §9.2.1.1 paces advertisements only. A withdrawal used to
 /// anchor `last_sent` like an advertisement does, so a
 /// withdraw→re-announce flap near the interval boundary waited a full

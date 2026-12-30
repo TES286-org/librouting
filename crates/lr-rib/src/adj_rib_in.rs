@@ -36,6 +36,12 @@ type IndexEntry = (RouteKey, RouteOrigin, u32);
 pub struct AdjRibIn {
     inner: BTreeMap<(RouteOrigin, RouteKey, u32), Route>,
     by_key: BTreeSet<IndexEntry>,
+    /// Live path count per origin, maintained by every mutation path so
+    /// [`AdjRibIn::len_for_origin`] answers a session's Adj-RIB-In size
+    /// without walking the origin's whole slice — a metrics poll that
+    /// counted the range visited every path of every session once per
+    /// scrape.
+    origin_counts: BTreeMap<RouteOrigin, usize>,
 }
 
 /// The index slot holding every contributor of `key`: the inclusive
@@ -68,11 +74,14 @@ impl AdjRibIn {
         let route_key = route.key.clone();
         let path_id = route.path_id;
         let key = (origin, route_key.clone(), path_id);
-        self.inner.insert(key, route);
+        let fresh = self.inner.insert(key, route).is_none();
         // The index entry is the same path identity in the key-first
         // ordering; a re-advertisement under the same identifier
         // re-inserts an entry the set already holds.
         self.by_key.insert(index_entry(origin, &route_key, path_id));
+        if fresh {
+            *self.origin_counts.entry(origin).or_insert(0) += 1;
+        }
     }
 
     /// Remove one path: `(origin, key, path_id)`. Returns the removed
@@ -80,7 +89,27 @@ impl AdjRibIn {
     pub fn withdraw(&mut self, origin: RouteOrigin, key: &RouteKey, path_id: u32) -> Option<Route> {
         let route = self.inner.remove(&(origin, key.clone(), path_id))?;
         self.by_key.remove(&index_entry(origin, key, path_id));
+        self.drop_count(origin);
         Some(route)
+    }
+
+    /// Number of paths `origin` contributes, O(log n): one map lookup.
+    /// The counter is maintained by every mutation path, so it stays
+    /// exact across feeds, withdrawals, `mutate_origin` removals and
+    /// [`AdjRibIn::clear_for`].
+    pub fn len_for_origin(&self, origin: RouteOrigin) -> usize {
+        self.origin_counts.get(&origin).copied().unwrap_or(0)
+    }
+
+    /// Retire one path from `origin`'s counter, dropping the entry when
+    /// the origin's last path leaves.
+    fn drop_count(&mut self, origin: RouteOrigin) {
+        if let Some(count) = self.origin_counts.get_mut(&origin) {
+            *count -= 1;
+            if *count == 0 {
+                self.origin_counts.remove(&origin);
+            }
+        }
     }
 
     /// Every route contributed by `origin`, across all address families.
@@ -145,7 +174,7 @@ impl AdjRibIn {
     /// replacement route, or `None` to remove it. Used by the graceful
     /// restart / LLGR retention logic to mark or purge retained routes in
     /// place (RFC 4724 §4, RFC 9494 §4.2). Returns the number of routes
-    /// removed, so callers can keep incremental per-origin counters exact.
+    /// removed.
     ///
     /// The closure is contractually expected to preserve the route's
     /// `(origin, key, path_id)` identity — only the route content (its
@@ -180,6 +209,7 @@ impl AdjRibIn {
                 self.inner.insert(k, r);
             } else {
                 self.by_key.remove(&index_entry(k.0, &k.1, k.2));
+                self.drop_count(k.0);
                 removed += 1;
             }
         }
@@ -222,6 +252,7 @@ impl AdjRibIn {
     pub fn clear(&mut self) {
         self.inner.clear();
         self.by_key.clear();
+        self.origin_counts.clear();
     }
     /// Drop every route `origin` contributed. Range-bounded to the
     /// origin's slot in the (origin, key, path_id) ordering — the old
@@ -240,6 +271,7 @@ impl AdjRibIn {
             self.inner.remove(&k);
             self.by_key.remove(&index_entry(k.0, &k.1, k.2));
         }
+        self.origin_counts.remove(&origin);
     }
 }
 
@@ -407,6 +439,8 @@ mod tests {
     fn index_stays_in_lockstep_with_the_flat_map() {
         let mut rib = AdjRibIn::new();
         let mut seen_keys: std::collections::BTreeSet<RouteKey> = std::collections::BTreeSet::new();
+        let mut seen_origins: std::collections::BTreeSet<RouteOrigin> =
+            std::collections::BTreeSet::new();
         // Deterministic LCG so a failure reproduces exactly.
         let mut state = 0x2545_f491_4f6c_dd1du64;
         let mut next = || {
@@ -425,6 +459,7 @@ mod tests {
                 proto: (next() % 2) as u32,
                 peer: 1 + next() % 4,
             };
+            seen_origins.insert(origin);
             let path_id = (next() % 3) as u32;
             match next() % 4 {
                 0 | 1 => {
@@ -450,7 +485,41 @@ mod tests {
                     k
                 );
             }
+            // The per-origin counters stay exact against the range walk
+            // they replace.
+            for o in &seen_origins {
+                assert_eq!(
+                    rib.len_for_origin(*o),
+                    rib.iter_origin(*o).count(),
+                    "origin {:?} counter diverged",
+                    o
+                );
+            }
         }
+    }
+
+    /// `mutate_origin` removals retire from the per-origin counters, so
+    /// a GR/LLGR purge (`Some` replaced, `None` removed) leaves
+    /// [`AdjRibIn::len_for_origin`] exact.
+    #[test]
+    fn mutate_origin_removal_retires_from_the_origin_counters() {
+        let mut rib = AdjRibIn::new();
+        let a = RouteOrigin { proto: 0, peer: 1 };
+        let b = RouteOrigin { proto: 0, peer: 2 };
+        for (origin, id) in [(a, 1u32), (a, 2), (b, 1)] {
+            rib.feed_pre_policy(origin, route([203, 0, 113, 0], 24, origin, id));
+        }
+        assert_eq!(rib.len_for_origin(a), 2);
+        assert_eq!(rib.len_for_origin(b), 1);
+        // Retain a's first path, drop its second.
+        assert_eq!(rib.mutate_origin(a, |r| (r.path_id == 1).then_some(r)), 1);
+        assert_eq!(rib.len_for_origin(a), 1);
+        // Purge b entirely: its counter entry leaves the map.
+        assert_eq!(rib.mutate_origin(b, |_| None), 1);
+        assert_eq!(rib.len_for_origin(b), 0);
+        // `clear` resets every origin's counter.
+        rib.clear();
+        assert_eq!(rib.len_for_origin(a), 0);
     }
 
     /// RFC 7911: two paths to the same prefix from one peer coexist when

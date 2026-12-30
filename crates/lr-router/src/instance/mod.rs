@@ -33,7 +33,8 @@
 //! [`RouterInstance::drain_output`] and consumes events via
 //! [`RouterInstance::poll_events`]. It never owns sockets.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashSet};
 
 use crate::connection::{Connection, MemoryConn};
 use crate::event::{OspfGraceEvent, RouterEvent};
@@ -803,6 +804,17 @@ pub struct DefaultRouter {
     ospf_vlinks: BTreeMap<(u32, u32), OspfVirtualLink>,
     /// RFC 4271 MRAI state keyed by BGP session.
     mrai: BTreeMap<u64, MraiState>,
+    /// Due-time index over every session's MRAI-pending keys:
+    /// `(due_ms, session, key)` with the earliest deadline on top, so
+    /// [`DefaultRouter::flush_mrai`] pops what the clock reached
+    /// instead of scanning every session's whole pending set on every
+    /// tick. Lazy deletion: a superseded or withdrawn pending leaves a
+    /// stale entry behind, and the pop validates against the live
+    /// `pending` map before sending (a stale entry is skipped, its
+    /// replacement pushed its own entry). Every entry becomes due
+    /// eventually — `now_ms` advances monotonically — so the heap
+    /// drains itself and never outgrows the churn that feeds it.
+    mrai_due: BinaryHeap<Reverse<(u64, u64, RouteKey)>>,
     /// RFC 4724 / RFC 9494 stale-route retention keyed by BGP session.
     graceful_restart: BTreeMap<u64, BTreeMap<NlriFamily, GracefulRestartFamily>>,
     /// Local cap (seconds) for the LLGR stale time received from a peer
@@ -1198,6 +1210,7 @@ impl Default for DefaultRouter {
             ospf_v3_srv6_db_cache: BTreeMap::new(),
             ospf_vlinks: BTreeMap::new(),
             mrai: BTreeMap::new(),
+            mrai_due: BinaryHeap::new(),
             graceful_restart: BTreeMap::new(),
             llgr_caps: BTreeMap::new(),
             max_prefix_state: BTreeMap::new(),
@@ -2169,7 +2182,7 @@ impl DefaultRouter {
             self.reselect(&key);
         }
         // Count the post-policy slice for this session.
-        let count = self.adj_rib_in.iter_origin(origin).count();
+        let count = self.adj_rib_in.len_for_origin(origin);
         // The slice was cleared and re-imported wholesale: reset the
         // incremental max-prefix counter to the new slice size.
         if let Some(st) = self.max_prefix_state.get_mut(&h.0) {
@@ -3210,11 +3223,14 @@ impl DefaultRouter {
         self.sessions
             .iter()
             .map(|(id, state)| {
-                // Range-bounded per-session count: the session's two
-                // origin slots hold exactly its paths. The previous
-                // `iter_all().filter(peer)` shape scanned the whole
-                // Adj-RIB-In once per summarized session — a table
-                // of S sessions paid S whole-table scans.
+                // Per-session count from the incremental per-origin
+                // counters — the session's two origin slots hold
+                // exactly its paths, and the counters stay exact
+                // across feeds, withdrawals and retention purges. The
+                // previous `iter_origin().count()` range walk visited
+                // every path of every summarized session once per
+                // scrape, so a metrics poll over a full table counted
+                // the whole Adj-RIB-In per tick.
                 let adj_rib_in_len = [
                     RouteOrigin {
                         proto: 0,
@@ -3226,7 +3242,7 @@ impl DefaultRouter {
                     },
                 ]
                 .into_iter()
-                .map(|origin| self.adj_rib_in.iter_origin(origin).count())
+                .map(|origin| self.adj_rib_in.len_for_origin(origin))
                 .sum();
                 match state {
                     SessionState::Bgp {
@@ -4260,7 +4276,11 @@ impl DefaultRouter {
                     if now_ms < due_ms {
                         state
                             .pending
-                            .insert(key, PendingMraiUpdate { routes, due_ms });
+                            .insert(key.clone(), PendingMraiUpdate { routes, due_ms });
+                        // Index the new deadline; a superseded pending's
+                        // older heap entry is skipped by the pop's
+                        // validation, not removed here.
+                        self.mrai_due.push(Reverse((due_ms, session, key)));
                         return;
                     }
                 }
@@ -5175,25 +5195,32 @@ impl DefaultRouter {
     }
 
     fn flush_mrai(&mut self) {
-        let due: Vec<(u64, RouteKey, Vec<Route>)> = self
-            .mrai
-            .iter_mut()
-            .flat_map(|(session, state)| {
-                let ready: Vec<RouteKey> = state
+        // Pop the due index until the clock: every entry whose
+        // `(session, key)` still holds the very update that pushed it
+        // sends now; an entry whose pending was superseded (a newer
+        // change re-queued its own entry) or removed (a withdrawal
+        // bypasses MRAI) is stale and skipped. The pop loop only
+        // collects; the sends run after, so `send_advertisement_set`
+        // can touch `mrai` freely.
+        let mut due: Vec<(u64, Vec<Route>)> = Vec::new();
+        while let Some(&Reverse((due_ms, session, ref key))) = self.mrai_due.peek() {
+            if due_ms > self.now_ms {
+                break;
+            }
+            let stale_or_live = self.mrai.get_mut(&session).and_then(|state| {
+                let live = state
                     .pending
-                    .iter()
-                    .filter(|(_, update)| update.due_ms <= self.now_ms)
-                    .map(|(key, _)| key.clone())
-                    .collect();
-                ready.into_iter().filter_map(|key| {
-                    state
-                        .pending
-                        .remove(&key)
-                        .map(|update| (*session, key, update.routes))
-                })
-            })
-            .collect();
-        for (session, _key, routes) in due {
+                    .get(key)
+                    .is_some_and(|update| update.due_ms == due_ms);
+                live.then(|| state.pending.remove(key).map(|update| update.routes))
+                    .flatten()
+            });
+            self.mrai_due.pop();
+            if let Some(routes) = stale_or_live {
+                due.push((session, routes));
+            }
+        }
+        for (session, routes) in due {
             self.send_advertisement_set(session, &routes);
         }
         // Sweep the pacing anchors of sessions whose withdrawals
