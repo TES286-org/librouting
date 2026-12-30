@@ -60,6 +60,12 @@ lr-rib = { workspace = true }
 name = "filter_eval"
 harness = false
 
+# The per-route safety-net gate the daemon runs ahead of the import
+# pipeline the `import_pipeline` bench measures.
+[[bench]]
+name = "safety_check"
+harness = false
+
 # #19 P0 — daemon-level import-pipeline bench. Measures the per-route
 # cost of the import path the daemon actually runs (DSL eval → Adj-RIB-In
 # install → Loc-RIB install + best-path select), not just the DSL in

@@ -382,6 +382,16 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Changed
 
+- **Import hot-path attribute work.** The private-tag stamps the router
+  applies to every learned route (`LrPeerSourceAddress`, `LrPeerBgpId`)
+  write straight into the contiguous attribute bag instead of rebuilding
+  the map form around them — 2×N heap allocations per route the import
+  no longer pays — and the per-route read-side gates follow: the
+  `enforce-first-as` and `allowas-in` checks decode the AS_PATH off the
+  bag, and the safety net decodes it once for all its gates and formats
+  the rejection key only when a gate fires. A new
+  `safety_check` criterion bench pins the net's per-route cost
+  (3.3× faster on the clean path, 1.4× on the loop-rejection path).
 - **`TimerQueue::tick` catch-up.** A periodic timer that missed more than one
   deadline — a clock step or a long stall between pumps — fires once and
   rearms from `now` instead of replaying one firing per skipped period, and
