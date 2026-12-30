@@ -18,8 +18,10 @@ use crate::Component;
 /// thread; one pass per 50 ms tick polls each configured OSPF area's
 /// `topology_version` against the cached value and, on change, runs
 /// [`DefaultRouter::bgpls_republish`] to push an incremental
-/// MP_REACH / MP_UNREACH UPDATE of the plain NLRIs (Node / Link /
-/// Prefix + SRv6 End SID) to every BGP-LS session, and
+/// MP_REACH / MP_UNREACH UPDATE of the topology NLRIs (Node / Link /
+/// Prefix + SRv6 End SID, each Link NLRI carrying its IGP Metric and
+/// each metric-bearing Prefix NLRI its Prefix Metric in the BGP-LS
+/// Attribute) to every BGP-LS session, and
 /// [`DefaultRouter::bgpls_republish_end_x`] to push the End.X /
 /// LAN End.X NLRIs paired with their BGP-LS Attribute (RFC 9514 §7
 /// SRv6 Endpoint Behavior) — one UPDATE per End.X NLRI since each
@@ -39,7 +41,7 @@ use crate::Component;
 /// the router holds"); `as_number` and `bgp_ls_id` are the BGP-LS
 /// speaker identity from the `[bgp_ls]` config block. The per-area
 /// cache holds the last `topology_version` seen and the last projected
-/// NLRI set (plain NLRIs and End.X pairs separately) so the next pass
+/// NLRI set (topology pairs and End.X pairs separately) so the next pass
 /// computes a true diff against the new projection (not a full
 /// resend). The driver-level `epe_pairs` cache and `epe_session_hash`
 /// mirror that for the EPE projection.
@@ -80,17 +82,26 @@ pub(crate) struct BgplsDriver {
 }
 
 /// Per-area BGP-LS driver cache. `version` is the last seen
-/// `topology_version`; `nlris` is the last projected plain NLRI set
-/// (Node / Link / Prefix + SRv6 End SID NLRIs) so
-/// [`DefaultRouter::bgpls_republish`] computes the delta against it;
-/// `end_x_pairs` is the last projected End.X `(BgpLsNlri, BgpLsAttr)`
-/// pair set so [`DefaultRouter::bgpls_republish_end_x`] computes its
-/// own delta against it. The two caches are independent — the plain
-/// NLRI projection does not touch the End.X database, and the End.X
-/// projection does not touch the LSA walk the plain projection runs.
+/// `topology_version`; `nlri_pairs` is the last projected topology
+/// pair set (Node / Link / Prefix + SRv6 End SID NLRIs, each with its
+/// BGP-LS Attribute — empty for the NLRI kinds that carry no metric)
+/// so [`DefaultRouter::bgpls_republish`] computes the delta against
+/// it; `end_x_pairs` is the last projected End.X `(BgpLsNlri,
+/// BgpLsAttr)` pair set so [`DefaultRouter::bgpls_republish_end_x`]
+/// computes its own delta against it. The two caches are independent
+/// — the topology projection does not touch the End.X database, and
+/// the End.X projection does not touch the LSA walk the topology
+/// projection runs.
 struct BgplsAreaCache {
     version: u64,
-    nlris: Vec<lr_bgp::path::bgp_ls::BgpLsNlri>,
+    /// The topology projection as `(BgpLsNlri, BgpLsAttr)` pairs —
+    /// the NLRI plus its metric attribute (Link NLRIs carry the IGP
+    /// Metric TLV, Prefix NLRIs the Prefix Metric TLV; Node and End
+    /// SID NLRIs carry an empty attribute).
+    nlri_pairs: Vec<(
+        lr_bgp::path::bgp_ls::BgpLsNlri,
+        lr_bgp::path::bgp_ls_attr::BgpLsAttr,
+    )>,
     end_x_pairs: Vec<(
         lr_bgp::path::bgp_ls::BgpLsNlri,
         lr_bgp::path::bgp_ls_attr::BgpLsAttr,
@@ -138,7 +149,7 @@ impl BgplsDriver {
             self.bgpls_session_hash = bgpls_hash;
             for cache in self.cache.values_mut() {
                 cache.version = u64::MAX;
-                cache.nlris.clear();
+                cache.nlri_pairs.clear();
                 cache.end_x_pairs.clear();
             }
             self.epe_pairs.clear();
@@ -169,7 +180,7 @@ impl BgplsDriver {
             // republish.
             let entry = self.cache.entry(area_id).or_insert_with(|| BgplsAreaCache {
                 version,
-                nlris: Vec::new(),
+                nlri_pairs: Vec::new(),
                 end_x_pairs: Vec::new(),
             });
             let diff = router.bgpls_republish(
@@ -177,7 +188,7 @@ impl BgplsDriver {
                 self.as_number,
                 self.bgp_ls_id,
                 self.instance_id,
-                &mut entry.nlris,
+                &mut entry.nlri_pairs,
             );
             // The End.X projection is a no-op for OSPFv2 areas (the
             // Srv6Database is empty); running it unconditionally keeps
@@ -194,17 +205,19 @@ impl BgplsDriver {
             entry.version = version;
             if !diff.added.is_empty()
                 || !diff.removed.is_empty()
+                || !diff.updated.is_empty()
                 || !x_diff.added.is_empty()
                 || !x_diff.removed.is_empty()
                 || !x_diff.updated.is_empty()
             {
                 log_info!(
                     Component::Bgp,
-                    "bgp-ls republish area {}: +{} -{} ~{} | end.x +{} -{} ^{} ~{}",
+                    "bgp-ls republish area {}: +{} -{} ^{} ~{} | end.x +{} -{} ^{} ~{}",
                     area_id,
                     diff.added.len(),
                     diff.removed.len(),
-                    diff.unchanged.len(),
+                    diff.updated.len(),
+                    diff.unchanged,
                     x_diff.added.len(),
                     x_diff.removed.len(),
                     x_diff.updated.len(),
