@@ -2114,3 +2114,169 @@ fn default_instance_id_zero_matches_previous_hardcoded_zero() {
         assert_eq!(id, 0, "default CTX_V2 keeps instance_id = 0");
     }
 }
+
+// ---------------------------------------------------------------------------
+// BGP-LS Attribute (RFC 7752 §3.3) — the metric TLVs
+// ---------------------------------------------------------------------------
+
+/// The paired projection: every Link NLRI carries the IGP Metric TLV
+/// (RFC 7752 §3.3.2.4 — 2 octets for an OSPF link metric) with the
+/// Router-LSA link's TOS-0 metric, the stub prefix its Prefix Metric
+/// (§3.3.3.4), and the Node NLRI an empty attribute (§3.3 makes the
+/// attribute optional). A controller reading the projection can
+/// compute weighted paths, not just the topology shape.
+#[test]
+fn v2_pairs_carry_the_metric_attribute_tlvs() {
+    let mut db = Lsdb::new();
+    let lsa = originate_router_lsa(
+        0x01020304,
+        RouterLsaFlags::default(),
+        &[
+            RouterLsaLink::PointToPoint {
+                neighbor: 0x05060708,
+                local_addr: 0xc0a80101,
+                metric: 10,
+            },
+            RouterLsaLink::Stub {
+                network: 0xc0000200,
+                mask: 0xffffff00,
+                metric: 5,
+            },
+        ],
+        None,
+    )
+    .unwrap();
+    install(&mut db, lsa);
+
+    let out = project_area_lsdb_to_bgpls_with_attrs(&db, &CTX_V2);
+    let link = out
+        .iter()
+        .find(|(n, _)| matches!(n.variant, BgpLsNlriVariant::Link(_)))
+        .expect("the p2p link projects a Link NLRI");
+    assert_eq!(
+        link.1.tlvs,
+        vec![BgpLsAttrTlv::IgpMetric(vec![0, 10])],
+        "the link's IGP Metric TLV is 2 octets (RFC 7752 §3.3.2.4)"
+    );
+
+    let stub = out
+        .iter()
+        .find(|(n, _)| matches!(n.variant, BgpLsNlriVariant::Ipv4Prefix(_)))
+        .expect("the stub network projects a Prefix NLRI");
+    assert_eq!(
+        stub.1.tlvs,
+        vec![BgpLsAttrTlv::PrefixMetric(5)],
+        "the stub prefix carries its interface cost"
+    );
+
+    let node = out
+        .iter()
+        .find(|(n, _)| matches!(n.variant, BgpLsNlriVariant::Node(_)))
+        .expect("the router projects a Node NLRI");
+    assert!(
+        node.1.is_empty(),
+        "the Node NLRI carries no attribute (nothing to say)"
+    );
+}
+
+/// A summary-LSA's TOS-0 metric reaches the Prefix Metric TLV.
+#[test]
+fn v2_summary_prefix_carries_the_prefix_metric() {
+    let mut db = Lsdb::new();
+    let lsa = originate_summary_lsa(
+        0x01020304,
+        &SummaryDestination::new(Prefix::new_v4([198, 51, 100, 0], 24), 42),
+        None,
+    )
+    .unwrap();
+    install(&mut db, lsa);
+
+    let out = project_area_lsdb_to_bgpls_with_attrs(&db, &CTX_V2);
+    let prefix = out
+        .iter()
+        .find(|(n, _)| matches!(n.variant, BgpLsNlriVariant::Ipv4Prefix(_)))
+        .expect("the summary LSA projects a Prefix NLRI");
+    assert_eq!(prefix.1.tlvs, vec![BgpLsAttrTlv::PrefixMetric(42)]);
+}
+
+/// The v3 link NLRIs carry the IGP Metric TLV from the Router-LSA's
+/// (or E-Router-LSA's) link metric; the inter-area prefix its metric.
+#[test]
+fn v3_pairs_carry_the_metric_attribute_tlvs() {
+    let mut db = Lsdb::new();
+    let lsa = originate_v3_router_lsa(
+        0x01020304,
+        0,
+        0,
+        &[v3_router_link_p2p(1, 2, 0x05060708)],
+        None,
+    )
+    .unwrap();
+    install(&mut db, lsa);
+    let summary = originate_v3_inter_area_prefix_lsa(
+        0x01020304,
+        1,
+        &SummaryDestination::new(
+            Prefix::new_v6(
+                [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+                64,
+            ),
+            30,
+        ),
+        None,
+    )
+    .unwrap();
+    install(&mut db, summary);
+
+    let out = project_area_lsdb_to_bgpls_with_attrs(&db, &CTX_V3);
+    let link = out
+        .iter()
+        .find(|(n, _)| matches!(n.variant, BgpLsNlriVariant::Link(_)))
+        .expect("the p2p link projects a Link NLRI");
+    assert_eq!(link.1.tlvs, vec![BgpLsAttrTlv::IgpMetric(vec![0, 10])]);
+
+    let prefix = out
+        .iter()
+        .find(|(n, _)| matches!(n.variant, BgpLsNlriVariant::Ipv6Prefix(_)))
+        .expect("the inter-area prefix projects an IPv6 Prefix NLRI");
+    assert_eq!(prefix.1.tlvs, vec![BgpLsAttrTlv::PrefixMetric(30)]);
+}
+
+/// A metric change updates the pair without touching the NLRI: the
+/// diff reports it as `updated`, so the republish re-advertises the
+/// NLRI with the new attribute instead of withdrawing and re-adding.
+#[test]
+fn a_metric_change_marks_the_pair_updated() {
+    fn pairs(metric: u16) -> Vec<(BgpLsNlri, lr_bgp::path::bgp_ls_attr::BgpLsAttr)> {
+        let mut db = Lsdb::new();
+        let lsa = originate_router_lsa(
+            0x01020304,
+            RouterLsaFlags::default(),
+            &[RouterLsaLink::PointToPoint {
+                neighbor: 0x05060708,
+                local_addr: 0xc0a80101,
+                metric,
+            }],
+            None,
+        )
+        .unwrap();
+        install(&mut db, lsa);
+        project_area_lsdb_to_bgpls_with_attrs(&db, &CTX_V2)
+    }
+
+    let before = pairs(10);
+    let after = pairs(20);
+    let diff = diff_bgpls_with_attrs(&before, &after);
+    assert_eq!(diff.added.len(), 0, "no new NLRI: {diff:?}");
+    assert_eq!(diff.removed.len(), 0, "no withdrawn NLRI: {diff:?}");
+    assert_eq!(diff.updated.len(), 1, "the metric moved: {diff:?}");
+    assert_eq!(diff.unchanged, 1, "the Node NLRI did not move: {diff:?}");
+    assert!(
+        matches!(
+            diff.updated[0].1.tlvs.as_slice(),
+            [BgpLsAttrTlv::IgpMetric(m)] if m == &[0, 20]
+        ),
+        "the updated pair carries the new metric: {:?}",
+        diff.updated[0].1.tlvs
+    );
+}
