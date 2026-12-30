@@ -1623,15 +1623,29 @@ impl Parser {
                 }
             };
             self.advance();
-            // ASN component: integer within u32, or the `*` wildcard
-            // that opened the pattern.
+            // ASN component: integer within the two octets an RFC 1997
+            // community carries, or the `*` wildcard that opened the
+            // pattern. An ASN past 65535 is rejected at parse time:
+            // no well-known community can hold it (the wire form is
+            // two octets), so a match with the pattern could never
+            // fire and an assignment of it could never land — the
+            // spelling is dead in both directions, and failing it at
+            // parse surfaces the mistake at `config check` instead of
+            // as a filter that silently passes or drops everything.
             let asn: Option<u32> = match (asn_tok.kind, wildcard_asn) {
                 (TokenKind::Star, true) => None,
                 (TokenKind::Int(asn), false) => {
-                    if asn > u32::MAX as i64 {
+                    if asn > u16::MAX as i64 {
+                        let val_text = match val {
+                            Some(v) => v.to_string(),
+                            None => "*".to_string(),
+                        };
                         return Err(self.err(
                             asn_tok.span,
-                            ParseErrorKind::InvalidCommunity(format!("ASN {asn} exceeds u32")),
+                            ParseErrorKind::InvalidCommunity(format!(
+                                "{asn}:{val_text} — the AS half of an RFC 1997 \
+                                 community is at most 65535"
+                            )),
                         ));
                     }
                     Some(asn as u32)

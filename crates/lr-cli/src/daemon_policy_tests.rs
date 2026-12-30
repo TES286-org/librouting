@@ -170,12 +170,12 @@ fn filter_hook_records_latency() {
     let ctx = std::sync::Arc::new(DaemonFilterContext::new(std::sync::Arc::new(
         lr_bgp::RoaStore::new(),
     )));
-    let hist = std::sync::Arc::new(crate::metrics::DurationHistogram::new());
+    let stats = std::sync::Arc::new(crate::metrics::FilterStats::new());
     let hook = FilterImportHook {
         compiled: lr_policy::filter::bytecode::compile(&f),
         filter: f,
         ctx,
-        stats: Some(std::sync::Arc::clone(&hist)),
+        stats: Some(std::sync::Arc::clone(&stats)),
         sessions: None,
     };
 
@@ -194,12 +194,25 @@ fn filter_hook_records_latency() {
         tag: None,
     };
     assert!(matches!(hook.on_import(&mut route), HookVerdict::Keep));
-    assert_eq!(hist.count(), 1, "one evaluation recorded");
+    assert_eq!(stats.hist.count(), 1, "one evaluation recorded");
+    assert_eq!(stats.rejects(), 0, "the accepted verdict counts no reject");
 
     let mut other = route.clone();
     other.key.prefix = lr_core::addr::Prefix::new_v4([198, 51, 100, 0], 24);
     assert!(matches!(hook.on_import(&mut other), HookVerdict::Drop));
-    assert_eq!(hist.count(), 2, "second evaluation recorded");
+    assert_eq!(stats.hist.count(), 2, "second evaluation recorded");
+    assert_eq!(stats.rejects(), 1, "the Drop verdict counts the reject");
+    // The one-time warn slot already fired: further rejections count
+    // without another sample line.
+    assert!(!stats.claim_reject_warn_slot(), "the warn slot is spent");
+    let mut third = route.clone();
+    third.key.prefix = lr_core::addr::Prefix::new_v4([198, 51, 100, 0], 24);
+    assert!(matches!(hook.on_import(&mut third), HookVerdict::Drop));
+    assert_eq!(
+        stats.rejects(),
+        2,
+        "the counter keeps counting past the warn"
+    );
 }
 
 /// One test route owned by `peer`.
@@ -997,10 +1010,10 @@ fn roa_warn_hook_accepts_and_logs_the_invalid_route() {
         lr_core::addr::Asn(64512),
     ));
     let ctx = std::sync::Arc::new(DaemonFilterContext::new(std::sync::Arc::clone(&store)));
-    let hist = std::sync::Arc::new(crate::metrics::DurationHistogram::new());
+    let stats = std::sync::Arc::new(crate::metrics::FilterStats::new());
     let hook = RoaWarnImportHook {
         ctx,
-        stats: Some(std::sync::Arc::clone(&hist)),
+        stats: Some(std::sync::Arc::clone(&stats)),
     };
 
     // A route for the ROA'd prefix whose AS_PATH ends in AS 64513.
@@ -1065,7 +1078,7 @@ fn roa_warn_hook_accepts_and_logs_the_invalid_route() {
 
     // The validation cost still lands in the histogram the metrics
     // endpoint scrapes under `__roa_validate`.
-    assert_eq!(hist.count(), 1, "one evaluation recorded");
+    assert_eq!(stats.hist.count(), 1, "one evaluation recorded");
 
     // A Valid route (origin AS 64512) stays quiet: the arm warns on
     // Invalid only.
@@ -1092,5 +1105,5 @@ fn roa_warn_hook_accepts_and_logs_the_invalid_route() {
         !logged.contains("INVALID"),
         "a Valid route produces no warning: {logged}"
     );
-    assert_eq!(hist.count(), 2, "the second evaluation recorded");
+    assert_eq!(stats.hist.count(), 2, "the second evaluation recorded");
 }

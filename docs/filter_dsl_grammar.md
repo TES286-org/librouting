@@ -305,7 +305,10 @@ The parser dispatches on the leading tokens, in this order:
   (RFC 8092). Every component must fit `u32`.
 - A leading `Int` or `*` followed by `:` is a community pattern (`asn:value`,
   `asn:*`, `*:value`, `*:*`), producing one `Value::CommPattern` node. The ASN
-  component must fit `u32` and the value component `u16`. Wildcards apply only
+  component must fit the two octets an RFC 1997 community carries and the
+  value component `u16`; an ASN past 65535 is a parse error — no well-known
+  community can hold it, so the pattern could never match and an assignment
+  of it could never land. Wildcards apply only
   to community patterns; large-community triples and extended-community tuples
   require concrete integers in every field.
 - A leading `(` followed by `rt`/`target`/`ro`/`soo`/`origin` and a comma is an

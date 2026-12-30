@@ -382,14 +382,19 @@ lr_filter_eval_duration_seconds_count{direction="import",filter="in"} 7
 | `lr_rib_entries` | gauge | — |
 | `lr_roa_entries` | gauge | — |
 | `lr_filter_eval_duration_seconds` | histogram | `direction`, `filter` |
+| `lr_filter_rejects_total` | counter | `direction`, `filter` |
 
 Three blocks are conditional, and a missing series is deliberate:
 
 - `lr_roa_entries` is omitted when the daemon has no ROA store — an
   OSPF-only or Babel-only daemon, or a BGP daemon without
   `roa_validate` and without `[[roa]]` tables.
-- `lr_filter_eval_duration_seconds` is omitted when no filter hooks were
-  registered, which is also what happens without `--metrics-addr`.
+- `lr_filter_eval_duration_seconds` and `lr_filter_rejects_total` are omitted
+  when no filter hooks were registered, which is also what happens without
+  `--metrics-addr`. The reject counter is the only scrapeable view of what a
+  filter dropped: a `Drop` verdict is silent everywhere else, and the one
+  warn line a series emits (the first rejection, with the reason a
+  `reject "…"` statement carried) names one sample prefix.
 - `lr_bgp_updates_total` is emitted only when at least one BGP session
   exists. Its `peer` label is the configured peer name, remote or
   address, with an `(inbound)` suffix on the RFC 4271 §6.8 challenger

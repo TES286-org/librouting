@@ -611,7 +611,7 @@ pub(crate) struct FilterImportHook {
     /// metrics endpoint is configured — the per-route timing (two
     /// `Instant::now()` calls) is opt-in so the hot path stays free
     /// of observability cost when nobody is scraping.
-    pub stats: Option<std::sync::Arc<crate::metrics::DurationHistogram>>,
+    pub stats: Option<std::sync::Arc<crate::metrics::FilterStats>>,
     /// Router sessions this filter is bound to. `None` means the hook
     /// applies to every session (the router-wide ROA validation hook).
     pub sessions: Option<std::collections::BTreeSet<u64>>,
@@ -631,12 +631,12 @@ impl FilterImportHook {
 
     fn evaluate(&self, route: &mut lr_core::rib::Route) -> lr_policy::hooks::HookVerdict {
         match &self.stats {
-            Some(hist) => {
+            Some(stats) => {
                 let t0 = std::time::Instant::now();
                 let verdict =
                     lr_policy::filter::bytecode::execute(&self.compiled, route, self.ctx.as_ref());
-                hist.record(t0.elapsed().as_nanos() as u64);
-                map_verdict(verdict)
+                stats.hist.record(t0.elapsed().as_nanos() as u64);
+                grade_verdict(verdict, Some(stats), &self.filter.name, route)
             }
             None => map_verdict(lr_policy::filter::bytecode::execute(
                 &self.compiled,
@@ -729,7 +729,7 @@ pub(crate) struct RoaWarnImportHook {
     /// `__roa_validate` like the DSL arms — the scraping operator sees
     /// the same series whichever action the config picked. `None` when
     /// the metrics endpoint is off.
-    pub stats: Option<std::sync::Arc<crate::metrics::DurationHistogram>>,
+    pub stats: Option<std::sync::Arc<crate::metrics::FilterStats>>,
 }
 
 impl lr_policy::hooks::ImportHook for RoaWarnImportHook {
@@ -755,10 +755,10 @@ impl lr_policy::hooks::ImportHook for RoaWarnImportHook {
             }
         };
         match &self.stats {
-            Some(hist) => {
+            Some(stats) => {
                 let t0 = std::time::Instant::now();
                 run();
-                hist.record(t0.elapsed().as_nanos() as u64);
+                stats.hist.record(t0.elapsed().as_nanos() as u64);
             }
             None => run(),
         }
@@ -780,6 +780,38 @@ fn map_verdict(result: EvalResult) -> lr_policy::hooks::HookVerdict {
         EvalResult::Reject(_) => lr_policy::hooks::HookVerdict::Drop,
         EvalResult::Fallthrough => lr_policy::hooks::HookVerdict::Drop,
     }
+}
+
+/// Grade one evaluation with the reject surfaced: `map_verdict`'s
+/// mapping plus the counter the metrics endpoint reports per
+/// (`direction`, filter) series and the one-time warn that names a
+/// sample. A `Drop` verdict is otherwise invisible — the route never
+/// reaches the RIB and nothing says why — so a filter that rejects
+/// the whole feed reads as a peer that stopped sending. FRR and BIRD
+/// log route-map denials per route at debug level; the counter plus
+/// one sample keeps the operator surface quiet and scrapeable.
+fn grade_verdict(
+    result: EvalResult,
+    stats: Option<&crate::metrics::FilterStats>,
+    filter: &str,
+    route: &lr_core::rib::Route,
+) -> lr_policy::hooks::HookVerdict {
+    if let (Some(stats), EvalResult::Reject(reason)) = (stats, &result) {
+        stats.record_reject();
+        if stats.claim_reject_warn_slot() {
+            let reason = match reason {
+                Some(r) => format!(" — {r}"),
+                None => String::new(),
+            };
+            log_warn!(
+                Component::Policy,
+                "filter '{filter}' rejected {}{reason} (the \
+                 lr_filter_rejects_total metric tracks the series)",
+                route.key.prefix
+            );
+        }
+    }
+    map_verdict(result)
 }
 
 /// One end of a Babel import/export filter pair: a compiled bytecode
@@ -923,7 +955,7 @@ pub(crate) fn build_kernel_filter(
 pub(crate) struct BabelFilterImportHook {
     pub inner: BabelFilter,
     /// See [`FilterImportHook::stats`].
-    pub stats: Option<std::sync::Arc<crate::metrics::DurationHistogram>>,
+    pub stats: Option<std::sync::Arc<crate::metrics::FilterStats>>,
 }
 
 impl lr_policy::hooks::ImportHook for BabelFilterImportHook {
@@ -935,15 +967,15 @@ impl lr_policy::hooks::ImportHook for BabelFilterImportHook {
             return lr_policy::hooks::HookVerdict::Keep;
         }
         match &self.stats {
-            Some(hist) => {
+            Some(stats) => {
                 let t0 = std::time::Instant::now();
                 let verdict = lr_policy::filter::bytecode::execute(
                     &self.inner.compiled,
                     route,
                     self.inner.ctx.as_ref(),
                 );
-                hist.record(t0.elapsed().as_nanos() as u64);
-                map_verdict(verdict)
+                stats.hist.record(t0.elapsed().as_nanos() as u64);
+                grade_verdict(verdict, Some(stats), &self.inner.name, route)
             }
             None => map_verdict(lr_policy::filter::bytecode::execute(
                 &self.inner.compiled,
@@ -1008,19 +1040,21 @@ pub(crate) struct LivePolicyState {
     import_filters: std::collections::BTreeMap<u64, NamedCompiledFilter>,
     /// Per-session compiled export filters, keyed by session handle.
     export_filters: std::collections::BTreeMap<u64, NamedCompiledFilter>,
-    /// Evaluation-latency histograms by (direction, filter name),
+    /// Per-series filter statistics by (direction, filter name),
     /// carried across reloads so a re-built filter keeps its series
     /// instead of registering a duplicate one.
-    stats:
-        std::collections::BTreeMap<(u8, String), std::sync::Arc<crate::metrics::DurationHistogram>>,
+    stats: std::collections::BTreeMap<(u8, String), std::sync::Arc<crate::metrics::FilterStats>>,
 }
 
-/// One compiled `[[filter]]` body plus the histogram its evaluations
-/// record into (when the metrics endpoint is enabled).
+/// One compiled `[[filter]]` body plus the statistics its evaluations
+/// record into (when the metrics endpoint is enabled). The name rides
+/// along so a reject can name the filter on the warn sample and the
+/// metrics series.
 #[derive(Clone)]
 pub(crate) struct NamedCompiledFilter {
+    pub name: String,
     pub compiled: lr_policy::filter::bytecode::CompiledFilter,
-    pub stats: Option<std::sync::Arc<crate::metrics::DurationHistogram>>,
+    pub stats: Option<std::sync::Arc<crate::metrics::FilterStats>>,
 }
 
 /// The shared, swap-on-reload holder the dispatch hooks read through.
@@ -1040,18 +1074,18 @@ impl LivePolicyState {
     }
 }
 
-/// Take (or reuse) the evaluation-latency histogram for one
-/// (direction, filter name) pair, registering a fresh series against
-/// the metrics registry when the name is new.
-fn take_histogram(
+/// Take (or reuse) the per-series statistics for one (direction,
+/// filter name) pair, registering a fresh series against the metrics
+/// registry when the name is new.
+fn take_stats(
     stats: &mut std::collections::BTreeMap<
         (u8, String),
-        std::sync::Arc<crate::metrics::DurationHistogram>,
+        std::sync::Arc<crate::metrics::FilterStats>,
     >,
     metrics: Option<&std::sync::Arc<crate::metrics::FilterMetricsRegistry>>,
     direction: u8,
     name: &str,
-) -> Option<std::sync::Arc<crate::metrics::DurationHistogram>> {
+) -> Option<std::sync::Arc<crate::metrics::FilterStats>> {
     let metrics = metrics?;
     let key = (direction, name.to_string());
     if let Some(h) = stats.get(&key) {
@@ -1149,8 +1183,9 @@ pub(crate) fn build_live_policy_state(
                 import_filters.insert(
                     *handle,
                     NamedCompiledFilter {
+                        name: name.clone(),
                         compiled: compiled.clone(),
-                        stats: take_histogram(&mut stats, metrics, 0, name),
+                        stats: take_stats(&mut stats, metrics, 0, name),
                     },
                 );
             }
@@ -1164,8 +1199,9 @@ pub(crate) fn build_live_policy_state(
                 export_filters.insert(
                     *handle,
                     NamedCompiledFilter {
+                        name: name.clone(),
                         compiled: compiled.clone(),
-                        stats: take_histogram(&mut stats, metrics, 1, name),
+                        stats: take_stats(&mut stats, metrics, 1, name),
                     },
                 );
             }
@@ -1283,12 +1319,12 @@ impl LiveFilterDispatch {
         route: &mut lr_core::rib::Route,
     ) -> lr_policy::hooks::HookVerdict {
         match &f.stats {
-            Some(hist) => {
+            Some(stats) => {
                 let t0 = std::time::Instant::now();
                 let verdict =
                     lr_policy::filter::bytecode::execute(&f.compiled, route, self.ctx.as_ref());
-                hist.record(t0.elapsed().as_nanos() as u64);
-                map_verdict(verdict)
+                stats.hist.record(t0.elapsed().as_nanos() as u64);
+                grade_verdict(verdict, Some(stats), &f.name, route)
             }
             None => map_verdict(lr_policy::filter::bytecode::execute(
                 &f.compiled,
