@@ -699,6 +699,19 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **`show route` dump budget.** The BIRD-style alias took the
+  short-command budget while the same table under `lrctl routes` read the
+  dump budget, so a loaded machine timed the alias out on the very dump
+  its target command delivered — the alias now takes the dump budget too.
+- **`lrctl metrics` mid-body stall.** A scrape that stalled part-way
+  through the exposition broke out of the quiet read and handed the
+  partial body to the caller as complete — printed under the
+  already-received 200 status line, exit 0. The read now uses the same
+  silence budget the API-socket replies use: the deadline resets on every
+  chunk, and a stall past it fails loudly with exit 1.
+- **`show status` config path escaping.** The path arrives through the
+  display-escape contract the legacy `status` command honours — a newline
+  in a configured path no longer forges a reply line.
 - **Go generator `bool` parameter cast.** A `bool` parameter crossed
   the generated wrapper as `bool(x)` — Go's own cast — where cgo needs
   `C.bool(x)` (`_Ctype__Bool`); the committed wrapper of the only such

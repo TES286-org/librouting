@@ -774,7 +774,20 @@ fn show(socket: &str, rest: &[String], output: Output) -> ExitCode {
                 }
             }
             let cmd = format!("show {}", rest.join(" "));
-            proxy_with_output(socket, &cmd, output, parse_key_value_lines, {
+            // `show route` walks the whole Loc-RIB — the same
+            // multi-write dump `lrctl routes` reads, so it takes the
+            // dump budget. The short-command budget timed the alias
+            // out on a loaded machine while the target command
+            // (`routes show`, already on the dump budget) succeeded
+            // on the same table. The protocol and interface views
+            // answer one line per session and stay on the
+            // short-command budget.
+            let proxy = if rest[0] == "route" {
+                proxy_dump_with_output
+            } else {
+                proxy_with_output
+            };
+            proxy(socket, &cmd, output, parse_key_value_lines, {
                 fn r(body: &str, color: bool) -> String {
                     lrctl_pretty::render_verbatim(body, color)
                 }
@@ -947,6 +960,46 @@ fn emit_ping_result(output: Output, ok: bool, ms: u128, detail: Option<&str>) ->
     }
 }
 
+/// Read the metrics reply into a buffer, failing loudly on silence.
+///
+/// The reply's end is EOF (HTTP/1.0 with `Connection: close`); the
+/// silence budget only fires when the daemon stops writing before
+/// that. The deadline resets on every chunk, so a slow-but-alive
+/// scrape completes. The old loop broke out of a quiet read as soon
+/// as any body bytes had arrived, handing a mid-body stall to the
+/// caller as a complete reply — a truncated exposition under an
+/// already-received ` 200 ` status line, printed in full and
+/// answered with exit 0. [`read_reply_silence`] is the API-socket
+/// sibling of this shape.
+fn read_metrics_reply_silence(
+    mut stream: impl std::io::Read,
+    silence: std::time::Duration,
+) -> Result<Vec<u8>, String> {
+    use std::io::ErrorKind;
+    use std::time::{Duration, Instant};
+
+    let mut deadline = Instant::now() + silence;
+    let mut out = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                out.extend_from_slice(&chunk[..n]);
+                deadline = Instant::now() + silence;
+            }
+            Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                if Instant::now() >= deadline {
+                    return Err("read: timed out before the daemon finished the reply".into());
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(error) => return Err(format!("read: {error}")),
+        }
+    }
+    Ok(out)
+}
+
 /// `lrctl metrics [--metrics-addr ADDR]` — scrape the daemon's
 /// HTTP /metrics endpoint and proxy the body to stdout. The address
 /// defaults to `127.0.0.1:9119` (the daemon's documented default);
@@ -954,9 +1007,12 @@ fn emit_ping_result(output: Output, ok: bool, ms: u128, detail: Option<&str>) ->
 /// the metrics endpoint is TCP, not the Unix API socket.
 ///
 /// The body is the full Prometheus text exposition, returned
-/// verbatim. A 5 s connect+read deadline matches the daemon-side
-/// `set_read_timeout(500ms)` per connection — a hung daemon
-/// surfaces as a transport error rather than a hang.
+/// verbatim. A 5 s connect+write+read silence budget matches the
+/// daemon-side `set_read_timeout(500ms)` per connection — a hung
+/// daemon surfaces as a transport error rather than a hang, and a
+/// reply that stalls mid-body fails loudly instead of passing a
+/// truncated exposition off as complete (see
+/// [`read_metrics_reply_silence`]).
 fn metrics(_socket: &str, rest: &[String]) -> ExitCode {
     let mut addr = DEFAULT_METRICS_ADDR.to_string();
     let mut i = 0;
@@ -982,9 +1038,9 @@ fn metrics(_socket: &str, rest: &[String]) -> ExitCode {
     }
     // A plain TCP `GET /metrics HTTP/1.0` — the daemon's metrics
     // module answers this exact shape (`serve_connection`).
-    use std::io::{Read, Write};
+    use std::io::Write;
     use std::net::TcpStream;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
     let mut conn = match TcpStream::connect(&addr) {
         Ok(c) => c,
         Err(e) => {
@@ -1002,28 +1058,13 @@ fn metrics(_socket: &str, rest: &[String]) -> ExitCode {
         return ExitCode::from(1);
     }
     let _ = conn.flush();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let mut out = Vec::new();
-    let mut chunk = [0u8; 4096];
-    loop {
-        match conn.read(&mut chunk) {
-            Ok(0) => break,
-            Ok(n) => out.extend_from_slice(&chunk[..n]),
-            Err(e)
-                if e.kind() == std::io::ErrorKind::WouldBlock
-                    || e.kind() == std::io::ErrorKind::TimedOut =>
-            {
-                if !out.is_empty() || Instant::now() >= deadline {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            Err(e) => {
-                eprintln!("lrctl: read: {e}");
-                return ExitCode::from(1);
-            }
+    let out = match read_metrics_reply_silence(&mut conn, REPLY_SILENCE) {
+        Ok(body) => body,
+        Err(e) => {
+            eprintln!("lrctl: {e}");
+            return ExitCode::from(1);
         }
-    }
+    };
     let body = String::from_utf8_lossy(&out);
     // The HTTP/1.0 response is `HTTP/1.0 200 OK\r\n<headers>\r\n\r\n<body>`.
     // Surface the status line so the operator sees a non-200 scrape
@@ -1259,10 +1300,11 @@ mod transport {
         request(socket, cmd, super::REPLY_SILENCE)
     }
 
-    /// Send a `routes …` dump command (the bare dump or the
-    /// `routes <prefix>` point form) and read its whole reply. The
-    /// dump budget applies to both: a full table's reply spans many
-    /// writes.
+    /// Send a command whose reply spans many writes (the bare
+    /// `routes` dump, its `routes <prefix>` point form, the BIRD-style
+    /// `show route` views) and read its whole reply. The dump budget
+    /// applies to all of them: a full table's reply reaches the
+    /// client in slices.
     pub fn route_dump(socket: &str, cmd: &str) -> Result<String, String> {
         request(socket, cmd, super::DUMP_SILENCE)
     }
@@ -1353,9 +1395,9 @@ mod transport {
         request(socket, cmd, super::REPLY_SILENCE)
     }
 
-    /// Send a `routes …` dump command and read its whole reply —
-    /// the same dump budget and EOF contract the Unix transport
-    /// documents.
+    /// Send a command whose reply spans many writes and read its
+    /// whole reply — the same dump budget and EOF contract the Unix
+    /// transport documents.
     pub fn route_dump(socket: &str, cmd: &str) -> Result<String, String> {
         request(socket, cmd, super::DUMP_SILENCE)
     }
@@ -1689,6 +1731,22 @@ fn proxy_with_output(
     pretty: fn(&str, bool) -> String,
 ) -> ExitCode {
     print_reply(transport::round_trip(socket, cmd), output, |body| {
+        print_formatted_body(body, output, parser, pretty);
+    })
+}
+
+/// [`proxy_with_output`] with the dump budget: the reply spans many
+/// writes (a whole-table view), so a loaded daemon's slice between
+/// two writes gets the [`DUMP_SILENCE`] budget instead of the
+/// short-command one. See [`transport::route_dump`].
+fn proxy_dump_with_output(
+    socket: &str,
+    cmd: &str,
+    output: Output,
+    parser: fn(&str) -> JValue,
+    pretty: fn(&str, bool) -> String,
+) -> ExitCode {
+    print_reply(transport::route_dump(socket, cmd), output, |body| {
         print_formatted_body(body, output, parser, pretty);
     })
 }
@@ -2299,6 +2357,47 @@ mod route_output_tests {
             super::read_reply_silence(Silent, Duration::from_millis(40)),
             Err("read: timed out before the daemon finished the reply".to_string()),
             "a daemon that never answers fails loudly"
+        );
+    }
+
+    /// The metrics scrape shares the loud-failure contract: a reply
+    /// that stalls mid-body must not surface its partial body as a
+    /// complete scrape. The old loop broke out of a quiet read as
+    /// soon as any body bytes had arrived, so a stalled daemon
+    /// handed a truncated exposition under an already-received 200
+    /// status line to the caller — printed in full, exit 0.
+    #[test]
+    fn a_metrics_reply_that_stalls_mid_body_fails_loudly() {
+        use std::io::Read;
+        use std::time::Duration;
+
+        /// Yields the chunks it was given, then stalls the way a
+        /// socket does on a daemon that stopped writing.
+        struct Stalled<'a> {
+            chunks: std::slice::Iter<'a, &'a [u8]>,
+        }
+        impl Read for Stalled<'_> {
+            fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+                match self.chunks.next() {
+                    Some(chunk) => {
+                        buffer[..chunk.len()].copy_from_slice(chunk);
+                        Ok(chunk.len())
+                    }
+                    None => Err(std::io::ErrorKind::WouldBlock.into()),
+                }
+            }
+        }
+
+        // The status line and half the exposition arrive; the rest
+        // never does.
+        let partial: &[&[u8]] = &[b"HTTP/1.0 200 OK\r\n\r\n# HELP lr_sessions"];
+        let stalled = Stalled {
+            chunks: partial.iter(),
+        };
+        assert_eq!(
+            super::read_metrics_reply_silence(stalled, Duration::from_millis(40)),
+            Err("read: timed out before the daemon finished the reply".to_string()),
+            "a scrape that stalls mid-body fails loudly, never truncates"
         );
     }
 

@@ -1593,10 +1593,14 @@ fn render_show_status(ctx: &ShowCtx<'_>) -> String {
     let _ = writeln!(out, "local-as {}", ctx.info.local_as);
     let _ = writeln!(out, "peer-as {}", ctx.info.peer_as);
     let _ = writeln!(out, "router-id {}", ctx.info.router_id);
+    // The path is a filesystem value the operator's arguments chose,
+    // not a spelling the daemon made itself — the display-escape
+    // contract applies (a newline would forge a reply line), the
+    // same way the legacy `status` command escapes it.
     let _ = writeln!(
         out,
         "config {}",
-        ctx.info.config_path.as_deref().unwrap_or("(none)")
+        crate::display_escape::escape_display(ctx.info.config_path.as_deref().unwrap_or("(none)"))
     );
     if let Some(d) = ctx.info.config_dialect.as_deref() {
         let _ = writeln!(out, "config-dialect {}", d);
@@ -1918,6 +1922,40 @@ mod tests {
             );
         }
         router
+    }
+
+    /// The config path is a filesystem value the operator's arguments
+    /// chose; a newline in it must not forge a reply line. The
+    /// legacy `status` command escapes it — `show status` did not.
+    #[test]
+    fn show_status_escapes_the_config_path() {
+        let router = make_router_with_session();
+        let rib = router.read().unwrap().rib_handle();
+        let info = DaemonInfo {
+            version: "test".into(),
+            local_as: 64512,
+            peer_as: 64513,
+            router_id: "10.0.0.1".into(),
+            config_path: Some("/etc/lr/a\u{a}daemon.lr".into()),
+            config_dialect: None,
+        };
+        let status_lines: Arc<dyn Fn() -> Vec<String> + Send + Sync> = Arc::new(Vec::new);
+        let cx = ctx(
+            &router,
+            &rib,
+            &info,
+            &status_lines,
+            std::time::Instant::now(),
+        );
+        let body = dispatch("show status", &cx).expect("show status matched");
+        assert!(
+            body.contains("config /etc/lr/a\\u{a}daemon.lr"),
+            "the newline must arrive as an escape, not a forged line: {body}"
+        );
+        assert!(
+            !body.lines().any(|line| line.trim() == "daemon.lr"),
+            "a raw newline would forge a reply line: {body}"
+        );
     }
 
     #[test]
