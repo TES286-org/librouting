@@ -589,14 +589,6 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
     // due instead of waking a hundred times a second on the old 10 ms
     // busy-idle cadence — and a datagram burst never spins the pass
     // loop hot.
-    for iface in &ifaces {
-        for t in iface.transports() {
-            let _ = t.uc.set_nonblocking(true);
-            if let Some(s) = &t.mc {
-                let _ = s.set_nonblocking(true);
-            }
-        }
-    }
     // Our own addresses: a datagram from any of them is ours (multicast
     // loop is on, and same-host veth pairs deliver our own multicasts to
     // our other interfaces' sockets).
@@ -3086,7 +3078,14 @@ fn bind_babel_socket(
     if reuse {
         sock.set_reuse_address(true)?;
     }
-    sock.set_nonblocking(false)?;
+    // Non-blocking from birth: every consumer of these sockets is the
+    // mio event loop (or a drain loop whose terminator is WouldBlock),
+    // whether the socket arrives there at startup or through a
+    // reload-added interface unit. A blocking socket parks the whole
+    // Babel loop inside `recv_from` on its first readable event —
+    // starving every other interface and every timer until another
+    // datagram lands on that one socket.
+    sock.set_nonblocking(true)?;
     sock.bind(&addr.into())?;
     Ok(sock.into())
 }
