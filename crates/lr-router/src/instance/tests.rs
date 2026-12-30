@@ -2194,6 +2194,83 @@ fn mrai_withdrawal_does_not_delay_the_reannouncement() {
     );
 }
 
+/// A `last_sent` anchor whose key holds no path in Adj-RIB-Out paces
+/// nothing the peer can receive, and without a sweep one anchor per
+/// ever-advertised prefix stays resident until the session itself
+/// comes down — on a full-table feed that is one map entry per prefix
+/// for as long as the daemon runs. The sweep runs only after real
+/// churn (`MRAI_ANCHOR_GC_WITHDRAWALS` withdrawals), so a single
+/// withdrawal — the flap case `mrai_batches_prefix_reannouncements`
+/// pins — keeps its anchor and its pacing.
+#[test]
+fn mrai_anchor_sweep_releases_withdrawn_keys_after_churn() {
+    let mut a = DefaultRouter::new();
+    let mut b = DefaultRouter::new();
+    let a_session = a
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]))
+                .with_mrai_ms(100),
+        )
+        .unwrap();
+    let b_session = b
+        .add_session(SessionConfig::bgp(
+            Asn(64513),
+            Asn(64512),
+            RouterId::from_v4([10, 0, 0, 2]),
+        ))
+        .unwrap();
+    a.start_session(a_session).unwrap();
+    b.start_session(b_session).unwrap();
+    let a_open = a.drain_output(a_session);
+    let b_open = b.drain_output(b_session);
+    a.feed_input(a_session, &b_open).unwrap();
+    b.feed_input(b_session, &a_open).unwrap();
+    let a_keepalive = a.drain_output(a_session);
+    let b_keepalive = b.drain_output(b_session);
+    a.feed_input(a_session, &b_keepalive).unwrap();
+    b.feed_input(b_session, &a_keepalive).unwrap();
+
+    let prefix = Prefix::new_v4([203, 0, 113, 0], 24);
+    a.tick(Instant(0));
+    let key = a.originate(prefix, Some(IpAddr::V4([192, 0, 2, 1])));
+    let advertisement = a.drain_output(a_session);
+    assert!(!advertisement.is_empty());
+    b.feed_input(b_session, &advertisement).unwrap();
+
+    // Withdraw. The anchor survives the single withdrawal — the
+    // sweep has not been tripped, and flap pacing stays intact.
+    a.unoriginate(&key);
+    assert!(!a.drain_output(a_session).is_empty());
+    let state = a.mrai.get(&a_session.0).unwrap();
+    assert!(
+        state.last_sent.contains_key(&key),
+        "one withdrawal must not drop the pacing anchor"
+    );
+
+    // Trip the sweep the way production does: churn distinct prefixes
+    // through advertise/withdraw pairs until the withdrawal counter
+    // reaches the threshold. Each cycle's advertisement is a first
+    // (unanchored) send, so it lands in Adj-RIB-Out and its
+    // withdrawal is a real one.
+    for i in 0..super::MRAI_ANCHOR_GC_WITHDRAWALS {
+        let p = Prefix::new_v4([198, 51, (i / 254) as u8, (i % 254) as u8], 32);
+        let k = a.originate(p, Some(IpAddr::V4([192, 0, 2, 1])));
+        a.unoriginate(&k);
+        assert!(!a.drain_output(a_session).is_empty(), "cycle {i} withdrew");
+    }
+
+    // The sweep runs on the next tick; nothing is advertised, so
+    // every anchor — the withdrawn prefix's included — is released.
+    a.tick(Instant(1));
+    let state = a.mrai.get(&a_session.0).unwrap();
+    assert!(
+        state.last_sent.is_empty(),
+        "the sweep released the stale anchors"
+    );
+    // The withdrawal counter reset with the sweep.
+    assert_eq!(state.withdrawals_since_gc, 0);
+}
+
 #[test]
 fn route_refresh_reannounces_current_family() {
     let mut a = DefaultRouter::new();

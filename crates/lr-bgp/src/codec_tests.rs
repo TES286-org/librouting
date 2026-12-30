@@ -281,6 +281,37 @@ fn keepalive_with_a_body_is_a_bad_message_length_error_with_data() {
     }
 }
 
+/// RFC 4271 §6.1: an UPDATE shorter than the 23-octet minimum (19
+/// header + 2 withdrawn-routes length + 2 total-path-attribute
+/// length) is a Header/Bad Message Length error whose Data carries
+/// the erroneous Length field — not an Update Error. The three other
+/// message types already classify their short forms this way; the
+/// UPDATE path mislabeled its own as a Malformed Attribute List,
+/// so the peer's session-reset log named the wrong cause.
+#[test]
+fn update_shorter_than_the_minimum_is_a_bad_message_length_error_with_data() {
+    let body = [0u8; 3]; // below the 4-octet UPDATE body minimum
+    let mut frame = vec![0xffu8; 16];
+    frame.extend_from_slice(&(19 + body.len() as u16).to_be_bytes());
+    frame.push(crate::message::BgpMessageType::Update as u8);
+    frame.extend_from_slice(&body);
+
+    let err = BgpCodec::new().decode_slice(&frame).unwrap_err();
+    match err {
+        BgpError::Notification(n) => {
+            assert_eq!(n.error_code, crate::error::BgpErrorCode::Header as u8);
+            assert_eq!(
+                n.error_subcode,
+                crate::error::BgpHeaderErrorSubcode::BadMessageLength as u8
+            );
+            // The Data field carries the erroneous Length field
+            // (RFC 4271 §6.1): the declared 22-octet total.
+            assert_eq!(n.data, (19 + body.len() as u16).to_be_bytes().to_vec());
+        }
+        other => panic!("expected a NOTIFICATION, got {other:?}"),
+    }
+}
+
 /// RFC 4271 §6.1: a NOTIFICATION shorter than the 21-octet minimum is
 /// a Header/Bad Message Length error whose Data carries the erroneous
 /// Length field.
