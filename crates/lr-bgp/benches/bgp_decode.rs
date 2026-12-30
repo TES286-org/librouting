@@ -13,15 +13,28 @@
 //!   (4 hops), NEXT_HOP and one /24 NLRI. This is the dominant
 //!   per-packet cost on a BGP speaker receiving the full table.
 //!
+//! Plus the outbound counterpart, `bgp_encode`:
+//!
+//! * `encode_keepalive_fsm` — one Established KEEPALIVE through the
+//!   FSM's send path (`step(TimerKeepalive)` + `drain_outgoing`),
+//!   the message every session emits once per keepalive interval
+//!   for its whole lifetime. The path encodes into a reused
+//!   ceiling-sized scratch and appends to the outbound buffer.
+//! * `encode_keepalive_vec` — `BgpCodec::encode_vec` on the same
+//!   message: the one-allocation-per-message shape, kept as the
+//!   reference point for what the scratch path avoids.
+//!
 //! Results are reported as ns/iter and throughput (MB/s). The
 //! bench harness uses Criterion's `iter_batched_ref` so the codec's
 //! internal carryover buffer does not allocate per iteration.
 
 use criterion::{criterion_group, criterion_main, Criterion, Throughput};
 use lr_bgp::codec::BgpCodec;
+use lr_bgp::fsm::{BgpEvent, BgpPeer};
 use lr_bgp::message::update::Nlri;
 use lr_bgp::message::{BgpMessage, Keepalive, Open, Update};
 use lr_bgp::path::{AsPath, AttrType, PathAttrFlags, PathAttribute};
+use lr_bgp::peer::PeerConfig;
 use lr_core::addr::{Asn, Prefix, RouterId};
 use std::hint::black_box;
 
@@ -108,5 +121,53 @@ fn bench_decode(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_decode);
+/// One side of an Established pair: the handshake a real session runs
+/// once, so the bench iteration starts at the steady-state keepalive
+/// path.
+fn established_peer() -> BgpPeer {
+    let cfg1 = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    let cfg2 = PeerConfig::new(Asn(64513), Asn(64512), RouterId::from_v4([10, 0, 0, 2]));
+    let (mut a, mut b) = (BgpPeer::new(cfg1), BgpPeer::new(cfg2));
+    a.step(BgpEvent::ManualStart);
+    a.step(BgpEvent::TransportOpen);
+    b.step(BgpEvent::ManualStart);
+    b.step(BgpEvent::TransportOpen);
+    let a_open = a.drain_outgoing();
+    let b_open = b.drain_outgoing();
+    a.feed_bytes(&b_open).unwrap();
+    b.feed_bytes(&a_open).unwrap();
+    let a_ka = a.drain_outgoing();
+    let b_ka = b.drain_outgoing();
+    a.feed_bytes(&b_ka).unwrap();
+    b.feed_bytes(&a_ka).unwrap();
+    assert!(a.is_established());
+    a
+}
+
+fn bench_encode(c: &mut Criterion) {
+    let mut group = c.benchmark_group("bgp_encode");
+    group.throughput(Throughput::Bytes(19));
+    group.bench_function("encode_keepalive_fsm", |b| {
+        b.iter_batched_ref(
+            established_peer,
+            |peer| {
+                let _ = black_box(peer.step(BgpEvent::TimerKeepalive));
+                let out = black_box(peer.drain_outgoing());
+                assert_eq!(out.len(), 19);
+            },
+            criterion::BatchSize::SmallInput,
+        );
+    });
+    group.bench_function("encode_keepalive_vec", |b| {
+        b.iter(|| {
+            let out = BgpCodec::new()
+                .encode_vec(&BgpMessage::Keepalive(Keepalive))
+                .unwrap();
+            black_box(out.len())
+        });
+    });
+    group.finish();
+}
+
+criterion_group!(benches, bench_decode, bench_encode);
 criterion_main!(benches);

@@ -13,6 +13,39 @@ is the consumer-facing summary — protocol features that ship, breaking
 changes that affect embedders, dependency bumps. Forward-looking work
 lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
+### Fixed — three hot-path costs: the MRAI flush scan, the egress
+encode allocation, the Adj-RIB-In session counts
+
+The MRAI flush scanned every session's whole pending set on every tick
+— a per-`flush_mrai` `Vec` per session plus a filter over every pending
+key, so a paced table paid an O(sessions × pending) walk each tick for
+the sake of the few entries the clock had actually reached. A due-time
+index (a binary heap of `(due_ms, session, key)` with lazy deletion)
+sits beside the pending maps: queueing pushes the deadline, the flush
+pops what is due, and a superseded or withdrawn pending leaves a stale
+entry the pop validates away without sending — the same batching, one
+`O(due × log pending)` pass instead of the full walk.
+
+Every outbound BGP message allocated a fresh ceiling-sized zeroed
+buffer — 4 KiB by default, 64 KiB with Extended Message — copied again
+into the outbound stream: two allocations and two fills per KEEPALIVE,
+per session, for the session's whole lifetime, and the same per UPDATE
+in a full-table dump. The peer now encodes into one reused scratch
+sized to the negotiated ceiling and appends the written prefix, so the
+steady state pays a single copy of the message body. A new
+`bgp_encode` bench group pins the FSM path beside the one-allocation
+shape it replaced.
+
+`session_summaries` counted each summarized session's Adj-RIB-In slice
+by walking it — every path of every session, once per scrape, so a
+metrics poll over a full table recounted the whole Adj-RIB-In per
+tick. The Adj-RIB-In now maintains a per-origin path counter through
+every mutation path (feeds, withdrawals, `mutate_origin` purges,
+`clear_for`), and `len_for_origin` answers the count with one map
+lookup; the soft-reconfiguration count reads the same counter. The
+lockstep test checks the counter against the range walk it replaces
+after every mutation step.
+
 ## [Unreleased] — minor: PMSI Tunnel, OSPF + Babel filter DSL, ROA,
 event bus, 2.x capability block, per-unit configuration reload,
 real-data RIB replay benchmark, OSPF SPF-run pacing, daemon best-path
@@ -28,7 +61,8 @@ skip for unchanged re-arrivals, egress attribute bag re-interning,
 TOML migration fidelity for the OSPF pacing keys, RPKI reload receipt,
 duplicate peer identity refusal, BGP graceful-restart restarting
 speaker, non-blocking Babel sockets for reload-added interfaces
-OSPF-to-BGP-LS metric attributes
+OSPF-to-BGP-LS metric attributes, MRAI due-time index, egress encode
+scratch, incremental Adj-RIB-In per-origin counts
 
 ### Fixed — the TOML migration carries the OSPF retransmit and SPF
 pacing keys
