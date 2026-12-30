@@ -28,6 +28,7 @@ skip for unchanged re-arrivals, egress attribute bag re-interning,
 TOML migration fidelity for the OSPF pacing keys, RPKI reload receipt,
 duplicate peer identity refusal, BGP graceful-restart restarting
 speaker, non-blocking Babel sockets for reload-added interfaces
+OSPF-to-BGP-LS metric attributes
 
 ### Fixed — the TOML migration carries the OSPF retransmit and SPF
 pacing keys
@@ -111,6 +112,28 @@ regression test probes the behaviour the drain loop depends on (an
 empty receive answers `WouldBlock` immediately), on its own thread
 with a deadline so a reintroduced blocking socket fails the test in
 seconds instead of hanging it.
+
+### Added — the OSPF-to-BGP-LS projection carries the metric
+attributes
+
+The LSDB→BGP-LS projection emitted bare NLRI: a controller could
+rebuild the topology's shape but not compute a weighted path — the
+link costs never crossed the wire, although the attribute codec,
+the paired egress path and the End.X projection all existed and
+RFC 7752 §3.3.2.4 defines exactly the TLV for them. The projection
+now pairs every NLRI with its BGP-LS Attribute: each Link NLRI
+carries the IGP Metric TLV (2 octets, the Router-LSA's TOS-0 metric
+— v2 and v3, legacy and E-LSAs alike), and each Prefix NLRI whose
+LSA carries a metric (v2 stub networks and summary-LSAs, v3
+inter-area and AS-external prefixes) carries the Prefix Metric TLV.
+Node NLRIs, v3 intra-area prefixes (whose LSA metric word is zero
+by definition, RFC 5340 §A.4.1) and SRv6 End SIDs keep an empty
+attribute — RFC 7752 §3.3 makes the attribute optional, and the
+send path batches the empty ones into one UPDATE while each
+carrying attribute goes in its own. `bgpls_republish` diffs the
+paired set, so a metric change re-advertises the NLRI with its new
+attribute (an `updated` diff arm) instead of withdrawing and
+re-adding it.
 
 ### Fixed — a Babel retraction always displaces the selected route
 

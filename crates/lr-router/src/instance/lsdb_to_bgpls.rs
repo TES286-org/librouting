@@ -106,9 +106,17 @@
 //! Attribute (RFC 7752 §3.3) — the §7 SRv6 Endpoint Behavior TLV
 //! (RFC 9514 §7.1) that distinguishes an End.X SID from an End SID
 //! lives in the attribute surface, not in the NLRI. The plain NLRI
-//! projection in [`project_area_lsdb_to_bgpls`] emits End SIDs only;
-//! the End.X projection returns `(BgpLsNlri, BgpLsAttr)` pairs that
-//! the daemon driver pushes through `advertise_bgpls_with_attr`.
+//! projection in [`project_area_lsdb_to_bgpls_with_attrs`] emits End
+//! SIDs only; the End.X projection returns `(BgpLsNlri, BgpLsAttr)`
+//! pairs that the daemon driver pushes through
+//! `advertise_bgpls_with_attr`.
+//!
+//! The area projection pairs every NLRI with its BGP-LS Attribute
+//! (RFC 7752 §3.3): Link NLRIs carry the IGP Metric TLV (§3.3.2.4),
+//! Prefix NLRIs the Prefix Metric TLV (§3.3.3.4) — the reachability
+//! data a controller needs to compute weighted paths, not just the
+//! topology shape. NLRI-only callers use
+//! [`project_area_lsdb_to_bgpls`], which drops the attribute half.
 //!
 //! [issue #60]: https://github.com/TES286-org/librouting/issues/60
 
@@ -203,8 +211,9 @@ impl OspfAreaBgplsContext {
     }
 }
 
-/// Project one OSPF area's LSDB onto the BGP-LS NLRI set (RFC 7752
-/// §3 + RFC 9514 §6 SRv6 SID NLRI for OSPFv3).
+/// Project one OSPF area's LSDB onto the BGP-LS NLRI set, each NLRI
+/// paired with its BGP-LS Attribute (RFC 7752 §3 + §3.3; RFC 9514
+/// §6 SRv6 SID NLRI for OSPFv3).
 ///
 /// Pure function. Walks the LSDB once in `LsaKey` ascending order
 /// (the LSDB's `BTreeMap` iteration order). The result is suitable
@@ -212,14 +221,67 @@ impl OspfAreaBgplsContext {
 /// caller prefers — the projection does not coalesce, so two
 /// areas that share a router will each emit a Node NLRI for it when
 /// called separately with different `ctx.area_id`.
-pub fn project_area_lsdb_to_bgpls(lsdb: &Lsdb, ctx: &OspfAreaBgplsContext) -> Vec<BgpLsNlri> {
-    let mut out: Vec<BgpLsNlri> = Vec::new();
+///
+/// The attribute side carries the reachability data the controller
+/// needs to compute paths, not just the topology shape: every Link
+/// NLRI pairs with the IGP Metric TLV (RFC 7752 §3.3.2.4 — 2 octets
+/// for an OSPF link metric, taken from the Router-LSA's TOS-0
+/// metric), and every Prefix NLRI whose LSA carries a metric (v2
+/// stub networks and summary-LSAs, v3 inter-area and AS-external
+/// prefixes) pairs with the Prefix Metric TLV (§3.3.3.4, 4 octets).
+/// Node NLRIs, v3 intra-area prefixes (whose LSA metric word is
+/// zero by definition, RFC 5340 §A.4.1) and SRv6 End SID NLRIs
+/// carry an empty attribute — RFC 7752 §3.3 makes the attribute
+/// optional, and `advertise_bgpls_with_attr` sends an empty-attr
+/// pair through the plain no-attribute UPDATE path.
+pub fn project_area_lsdb_to_bgpls_with_attrs(
+    lsdb: &Lsdb,
+    ctx: &OspfAreaBgplsContext,
+) -> Vec<(BgpLsNlri, BgpLsAttr)> {
+    let mut out: Vec<(BgpLsNlri, BgpLsAttr)> = Vec::new();
     match ctx.protocol {
         Protocol::Ospfv2 => project_v2(lsdb, ctx, &mut out),
         Protocol::Ospfv3 => project_v3(lsdb, ctx, &mut out),
         _ => {}
     }
     out
+}
+
+/// The NLRI-only view of
+/// [`project_area_lsdb_to_bgpls_with_attrs`]: the same projection
+/// with the attribute half dropped. Kept for callers that key on
+/// NLRI identity alone (the `diff_bgpls` baseline shape and the
+/// wire-level tests).
+pub fn project_area_lsdb_to_bgpls(lsdb: &Lsdb, ctx: &OspfAreaBgplsContext) -> Vec<BgpLsNlri> {
+    project_area_lsdb_to_bgpls_with_attrs(lsdb, ctx)
+        .into_iter()
+        .map(|(nlri, _attr)| nlri)
+        .collect()
+}
+
+/// Pair an NLRI with an empty BGP-LS Attribute (RFC 7752 §3.3 — the
+/// attribute is optional; nothing about this NLRI needs to be said).
+fn no_bgpls_attr(nlri: BgpLsNlri) -> (BgpLsNlri, BgpLsAttr) {
+    (nlri, BgpLsAttr::new(Vec::new()))
+}
+
+/// Pair an NLRI with the attribute carrying it.
+fn with_bgpls_attr(nlri: BgpLsNlri, attr: BgpLsAttr) -> (BgpLsNlri, BgpLsAttr) {
+    (nlri, attr)
+}
+
+/// The Link NLRI attribute: the IGP Metric TLV (RFC 7752 §3.3.2.4).
+/// An OSPF link metric is 16 bits on the wire (RFC 2328 §A.4.2 /
+/// RFC 5340 §A.4.3), so the TLV value is 2 octets.
+fn igp_metric_attr(metric: u16) -> BgpLsAttr {
+    BgpLsAttr::new(vec![BgpLsAttrTlv::IgpMetric(metric.to_be_bytes().to_vec())])
+}
+
+/// The Prefix NLRI attribute: the Prefix Metric TLV (RFC 7752
+/// §3.3.3.4, 4 octets — the reachability cost to the prefix as the
+/// LSA carries it).
+fn prefix_metric_attr(metric: u32) -> BgpLsAttr {
+    BgpLsAttr::new(vec![BgpLsAttrTlv::PrefixMetric(metric)])
 }
 
 /// Result of comparing two projections for incremental republish.
@@ -296,7 +358,7 @@ fn nlri_wire_bytes(n: &BgpLsNlri) -> Vec<u8> {
 // OSPFv2 projection (RFC 2328 → RFC 7752 §3.3)
 // ---------------------------------------------------------------------------
 
-fn project_v2(lsdb: &Lsdb, ctx: &OspfAreaBgplsContext, out: &mut Vec<BgpLsNlri>) {
+fn project_v2(lsdb: &Lsdb, ctx: &OspfAreaBgplsContext, out: &mut Vec<(BgpLsNlri, BgpLsAttr)>) {
     // First pass: collect the Network-LSAs so the transit-link
     // projection can look the DR up by the link's `link_id` (the DR's
     // interface address) — see `project_v2_router_lsa`.
@@ -358,21 +420,21 @@ fn project_v2_router_lsa(
     lsa: &Lsa,
     ctx: &OspfAreaBgplsContext,
     dr_by_iface_ip: &BTreeMap<u32, u32>,
-    out: &mut Vec<BgpLsNlri>,
+    out: &mut Vec<(BgpLsNlri, BgpLsAttr)>,
 ) {
     let adv = lsa.header.advertising_router;
     let local_node = v2_router_node_descriptor(adv, ctx);
     // One Node NLRI per Router-LSA. RFC 2328 §12.4.1: a router
     // originates one Router-LSA per area (ls_id = its own Router ID),
     // so the (adv, ls_id) pair is unique per area.
-    out.push(BgpLsNlri {
+    out.push(no_bgpls_attr(BgpLsNlri {
         route_distinguisher: None,
         variant: BgpLsNlriVariant::Node(NodeNlri {
             protocol_id: ctx.bgpls_protocol_id(),
             identifier: ctx.instance_id,
             local_node: local_node.clone(),
         }),
-    });
+    }));
 
     // Walk the link descriptors: transit + P2P produce Link NLRIs,
     // stub produces an IPv4 Prefix NLRI.
@@ -388,16 +450,19 @@ fn project_v2_router_lsa(
                         LinkDescriptorSubTlv::Ipv4InterfaceAddress(link.link_data.to_be_bytes()),
                         LinkDescriptorSubTlv::Ipv4NeighborAddress(link.link_id.to_be_bytes()),
                     ]);
-                    out.push(BgpLsNlri {
-                        route_distinguisher: None,
-                        variant: BgpLsNlriVariant::Link(LinkNlri {
-                            protocol_id: ctx.bgpls_protocol_id(),
-                            identifier: ctx.instance_id,
-                            local_node: local_node.clone(),
-                            remote_node,
-                            link: link_desc,
-                        }),
-                    });
+                    out.push(with_bgpls_attr(
+                        BgpLsNlri {
+                            route_distinguisher: None,
+                            variant: BgpLsNlriVariant::Link(LinkNlri {
+                                protocol_id: ctx.bgpls_protocol_id(),
+                                identifier: ctx.instance_id,
+                                local_node: local_node.clone(),
+                                remote_node,
+                                link: link_desc,
+                            }),
+                        },
+                        igp_metric_attr(link.metric),
+                    ));
                 }
                 // If the Network-LSA is not in the LSDB yet (the DR
                 // has not originated it), the remote node descriptor
@@ -415,16 +480,19 @@ fn project_v2_router_lsa(
                     LinkDescriptor::new(vec![LinkDescriptorSubTlv::Ipv4InterfaceAddress(
                         link.link_data.to_be_bytes(),
                     )]);
-                out.push(BgpLsNlri {
-                    route_distinguisher: None,
-                    variant: BgpLsNlriVariant::Link(LinkNlri {
-                        protocol_id: ctx.bgpls_protocol_id(),
-                        identifier: ctx.instance_id,
-                        local_node: local_node.clone(),
-                        remote_node,
-                        link: link_desc,
-                    }),
-                });
+                out.push(with_bgpls_attr(
+                    BgpLsNlri {
+                        route_distinguisher: None,
+                        variant: BgpLsNlriVariant::Link(LinkNlri {
+                            protocol_id: ctx.bgpls_protocol_id(),
+                            identifier: ctx.instance_id,
+                            local_node: local_node.clone(),
+                            remote_node,
+                            link: link_desc,
+                        }),
+                    },
+                    igp_metric_attr(link.metric),
+                ));
             }
             t if t == lsa::RouterLinkType::StubNetwork as u8 => {
                 // Stub network: link_id = network number, link_data =
@@ -440,47 +508,58 @@ fn project_v2_router_lsa(
                         prefix_bytes,
                     },
                 ]);
-                out.push(BgpLsNlri {
-                    route_distinguisher: None,
-                    variant: BgpLsNlriVariant::Ipv4Prefix(PrefixNlri {
-                        protocol_id: ctx.bgpls_protocol_id(),
-                        identifier: ctx.instance_id,
-                        local_node: local_node.clone(),
-                        prefix: prefix_desc,
-                    }),
-                });
+                out.push(with_bgpls_attr(
+                    BgpLsNlri {
+                        route_distinguisher: None,
+                        variant: BgpLsNlriVariant::Ipv4Prefix(PrefixNlri {
+                            protocol_id: ctx.bgpls_protocol_id(),
+                            identifier: ctx.instance_id,
+                            local_node: local_node.clone(),
+                            prefix: prefix_desc,
+                        }),
+                    },
+                    prefix_metric_attr(u32::from(link.metric)),
+                ));
             }
             _ => {}
         }
     }
 }
 
-fn project_v2_network_lsa(lsa: &Lsa, ctx: &OspfAreaBgplsContext, out: &mut Vec<BgpLsNlri>) {
+fn project_v2_network_lsa(
+    lsa: &Lsa,
+    ctx: &OspfAreaBgplsContext,
+    out: &mut Vec<(BgpLsNlri, BgpLsAttr)>,
+) {
     // Pseudonode Node NLRI. The DR is the advertising router; its
     // interface address is the link-state ID.
     let dr_router_id = lsa.header.advertising_router;
     let dr_iface_addr = lsa.header.link_state_id;
     let local_node = v2_pseudonode_descriptor(dr_router_id, dr_iface_addr, ctx);
-    out.push(BgpLsNlri {
+    out.push(no_bgpls_attr(BgpLsNlri {
         route_distinguisher: None,
         variant: BgpLsNlriVariant::Node(NodeNlri {
             protocol_id: ctx.bgpls_protocol_id(),
             identifier: ctx.instance_id,
             local_node,
         }),
-    });
+    }));
 }
 
-fn project_v2_summary_lsa(lsa: &Lsa, ctx: &OspfAreaBgplsContext, out: &mut Vec<BgpLsNlri>) {
+fn project_v2_summary_lsa(
+    lsa: &Lsa,
+    ctx: &OspfAreaBgplsContext,
+    out: &mut Vec<(BgpLsNlri, BgpLsAttr)>,
+) {
     // OSPFv2 type-3 Summary-LSA: the ABR's inter-area prefix.
     let Some(body) = decode_summary_lsa_body(&lsa.body) else {
         return;
     };
-    if !body.tos_metrics.iter().any(|m| m.tos == 0) {
+    let Some(metric) = body.tos0_metric() else {
         // A Summary-LSA without a TOS-0 metric carries no usable
         // inter-area route — skip emitting a Prefix NLRI for it.
         return;
-    }
+    };
     let prefix_len = mask_to_prefix_len(body.network_mask);
     let prefix_bytes = lsa.header.link_state_id.to_be_bytes().to_vec();
     let abr = lsa.header.advertising_router;
@@ -493,18 +572,25 @@ fn project_v2_summary_lsa(lsa: &Lsa, ctx: &OspfAreaBgplsContext, out: &mut Vec<B
             prefix_bytes,
         },
     ]);
-    out.push(BgpLsNlri {
-        route_distinguisher: None,
-        variant: BgpLsNlriVariant::Ipv4Prefix(PrefixNlri {
-            protocol_id: ctx.bgpls_protocol_id(),
-            identifier: ctx.instance_id,
-            local_node,
-            prefix: prefix_desc,
-        }),
-    });
+    out.push(with_bgpls_attr(
+        BgpLsNlri {
+            route_distinguisher: None,
+            variant: BgpLsNlriVariant::Ipv4Prefix(PrefixNlri {
+                protocol_id: ctx.bgpls_protocol_id(),
+                identifier: ctx.instance_id,
+                local_node,
+                prefix: prefix_desc,
+            }),
+        },
+        prefix_metric_attr(metric),
+    ));
 }
 
-fn project_v2_as_external_lsa(lsa: &Lsa, ctx: &OspfAreaBgplsContext, out: &mut Vec<BgpLsNlri>) {
+fn project_v2_as_external_lsa(
+    lsa: &Lsa,
+    ctx: &OspfAreaBgplsContext,
+    out: &mut Vec<(BgpLsNlri, BgpLsAttr)>,
+) {
     let Some(entry) = decode_as_external_body(&lsa.body) else {
         return;
     };
@@ -532,22 +618,25 @@ fn project_v2_as_external_lsa(lsa: &Lsa, ctx: &OspfAreaBgplsContext, out: &mut V
             prefix_bytes,
         },
     ]);
-    out.push(BgpLsNlri {
-        route_distinguisher: None,
-        variant: BgpLsNlriVariant::Ipv4Prefix(PrefixNlri {
-            protocol_id: ctx.bgpls_protocol_id(),
-            identifier: ctx.instance_id,
-            local_node,
-            prefix: prefix_desc,
-        }),
-    });
+    out.push(with_bgpls_attr(
+        BgpLsNlri {
+            route_distinguisher: None,
+            variant: BgpLsNlriVariant::Ipv4Prefix(PrefixNlri {
+                protocol_id: ctx.bgpls_protocol_id(),
+                identifier: ctx.instance_id,
+                local_node,
+                prefix: prefix_desc,
+            }),
+        },
+        prefix_metric_attr(entry.metric_value()),
+    ));
 }
 
 // ---------------------------------------------------------------------------
 // OSPFv3 projection (RFC 5340 → RFC 7752 §3.3)
 // ---------------------------------------------------------------------------
 
-fn project_v3(lsdb: &Lsdb, ctx: &OspfAreaBgplsContext, out: &mut Vec<BgpLsNlri>) {
+fn project_v3(lsdb: &Lsdb, ctx: &OspfAreaBgplsContext, out: &mut Vec<(BgpLsNlri, BgpLsAttr)>) {
     // First pass: collect Network-LSAs (legacy + E-) so transit links
     // can look the DR up by Interface ID (the Network-LSA's link-
     // state ID equals the DR's Interface ID).
@@ -624,6 +713,7 @@ fn v3_pseudonode_descriptor(
 /// Used to share the Link NLRI emission between the two LSA shapes.
 struct V3RouterLink {
     link_type: u8,
+    metric: u16,
     interface_id: u32,
     neighbor_interface_id: u32,
     neighbor_router_id: u32,
@@ -638,18 +728,18 @@ fn project_v3_router_lsa<const EXTENDED: bool>(
     lsa: &Lsa,
     ctx: &OspfAreaBgplsContext,
     dr_by_iface_id: &BTreeMap<u32, u32>,
-    out: &mut Vec<BgpLsNlri>,
+    out: &mut Vec<(BgpLsNlri, BgpLsAttr)>,
 ) {
     let adv = lsa.header.advertising_router;
     let local_node = v3_router_node_descriptor(adv, ctx);
-    out.push(BgpLsNlri {
+    out.push(no_bgpls_attr(BgpLsNlri {
         route_distinguisher: None,
         variant: BgpLsNlriVariant::Node(NodeNlri {
             protocol_id: ctx.bgpls_protocol_id(),
             identifier: ctx.instance_id,
             local_node: local_node.clone(),
         }),
-    });
+    }));
 
     // Decode the Router-LSA body — legacy v3 (0x2001) or E-Router
     // (0xA021). Both carry the same five link fields the projection
@@ -662,6 +752,7 @@ fn project_v3_router_lsa<const EXTENDED: bool>(
             .into_iter()
             .map(|l| V3RouterLink {
                 link_type: l.link_type,
+                metric: l.metric,
                 interface_id: l.interface_id,
                 neighbor_interface_id: l.neighbor_interface_id,
                 neighbor_router_id: l.neighbor_router_id,
@@ -675,6 +766,7 @@ fn project_v3_router_lsa<const EXTENDED: bool>(
             .into_iter()
             .map(|l| V3RouterLink {
                 link_type: l.link_type,
+                metric: l.metric,
                 interface_id: l.interface_id,
                 neighbor_interface_id: l.neighbor_interface_id,
                 neighbor_router_id: l.neighbor_router_id,
@@ -696,16 +788,19 @@ fn project_v3_router_lsa<const EXTENDED: bool>(
                             local: link.interface_id,
                             remote: link.neighbor_interface_id,
                         }]);
-                    out.push(BgpLsNlri {
-                        route_distinguisher: None,
-                        variant: BgpLsNlriVariant::Link(LinkNlri {
-                            protocol_id: ctx.bgpls_protocol_id(),
-                            identifier: ctx.instance_id,
-                            local_node: local_node.clone(),
-                            remote_node,
-                            link: link_desc,
-                        }),
-                    });
+                    out.push(with_bgpls_attr(
+                        BgpLsNlri {
+                            route_distinguisher: None,
+                            variant: BgpLsNlriVariant::Link(LinkNlri {
+                                protocol_id: ctx.bgpls_protocol_id(),
+                                identifier: ctx.instance_id,
+                                local_node: local_node.clone(),
+                                remote_node,
+                                link: link_desc,
+                            }),
+                        },
+                        igp_metric_attr(link.metric),
+                    ));
                 }
             }
             LINK_TYPE_POINTTOPOINT | LINK_TYPE_VIRTUAL => {
@@ -717,40 +812,47 @@ fn project_v3_router_lsa<const EXTENDED: bool>(
                         local: link.interface_id,
                         remote: link.neighbor_interface_id,
                     }]);
-                out.push(BgpLsNlri {
-                    route_distinguisher: None,
-                    variant: BgpLsNlriVariant::Link(LinkNlri {
-                        protocol_id: ctx.bgpls_protocol_id(),
-                        identifier: ctx.instance_id,
-                        local_node: local_node.clone(),
-                        remote_node,
-                        link: link_desc,
-                    }),
-                });
+                out.push(with_bgpls_attr(
+                    BgpLsNlri {
+                        route_distinguisher: None,
+                        variant: BgpLsNlriVariant::Link(LinkNlri {
+                            protocol_id: ctx.bgpls_protocol_id(),
+                            identifier: ctx.instance_id,
+                            local_node: local_node.clone(),
+                            remote_node,
+                            link: link_desc,
+                        }),
+                    },
+                    igp_metric_attr(link.metric),
+                ));
             }
             _ => {}
         }
     }
 }
 
-fn project_v3_network_lsa(lsa: &Lsa, ctx: &OspfAreaBgplsContext, out: &mut Vec<BgpLsNlri>) {
+fn project_v3_network_lsa(
+    lsa: &Lsa,
+    ctx: &OspfAreaBgplsContext,
+    out: &mut Vec<(BgpLsNlri, BgpLsAttr)>,
+) {
     let dr_router_id = lsa.header.advertising_router;
     let dr_iface_id = lsa.header.link_state_id;
     let local_node = v3_pseudonode_descriptor(dr_router_id, dr_iface_id, ctx);
-    out.push(BgpLsNlri {
+    out.push(no_bgpls_attr(BgpLsNlri {
         route_distinguisher: None,
         variant: BgpLsNlriVariant::Node(NodeNlri {
             protocol_id: ctx.bgpls_protocol_id(),
             identifier: ctx.instance_id,
             local_node,
         }),
-    });
+    }));
 }
 
 fn project_v3_intra_area_prefix_lsa(
     lsa: &Lsa,
     ctx: &OspfAreaBgplsContext,
-    out: &mut Vec<BgpLsNlri>,
+    out: &mut Vec<(BgpLsNlri, BgpLsAttr)>,
 ) {
     let Some(body) = V3IntraAreaPrefixBody::decode(&lsa.body) else {
         return;
@@ -772,7 +874,7 @@ fn project_v3_intra_area_prefix_lsa(
 fn project_v3_e_intra_area_prefix_lsa(
     lsa: &Lsa,
     ctx: &OspfAreaBgplsContext,
-    out: &mut Vec<BgpLsNlri>,
+    out: &mut Vec<(BgpLsNlri, BgpLsAttr)>,
 ) {
     let Some(body) = EIntraAreaPrefixLsaBody::decode(&lsa.body) else {
         return;
@@ -798,7 +900,7 @@ fn project_v3_e_intra_area_prefix_lsa(
 fn project_v3_inter_area_prefix_lsa(
     lsa: &Lsa,
     ctx: &OspfAreaBgplsContext,
-    out: &mut Vec<BgpLsNlri>,
+    out: &mut Vec<(BgpLsNlri, BgpLsAttr)>,
 ) {
     let Some(body) = decode_v3_inter_area_prefix_body(&lsa.body) else {
         return;
@@ -814,21 +916,24 @@ fn project_v3_inter_area_prefix_lsa(
             prefix_bytes,
         },
     ]);
-    out.push(BgpLsNlri {
-        route_distinguisher: None,
-        variant: BgpLsNlriVariant::Ipv6Prefix(PrefixNlri {
-            protocol_id: ctx.bgpls_protocol_id(),
-            identifier: ctx.instance_id,
-            local_node,
-            prefix: prefix_desc,
-        }),
-    });
+    out.push(with_bgpls_attr(
+        BgpLsNlri {
+            route_distinguisher: None,
+            variant: BgpLsNlriVariant::Ipv6Prefix(PrefixNlri {
+                protocol_id: ctx.bgpls_protocol_id(),
+                identifier: ctx.instance_id,
+                local_node,
+                prefix: prefix_desc,
+            }),
+        },
+        prefix_metric_attr(body.metric),
+    ));
 }
 
 fn project_v3_e_inter_area_prefix_lsa(
     lsa: &Lsa,
     ctx: &OspfAreaBgplsContext,
-    out: &mut Vec<BgpLsNlri>,
+    out: &mut Vec<(BgpLsNlri, BgpLsAttr)>,
 ) {
     let Some(body) = EInterAreaPrefixLsaBody::decode(&lsa.body) else {
         return;
@@ -844,18 +949,25 @@ fn project_v3_e_inter_area_prefix_lsa(
             prefix_bytes: prefix.addr.to_vec(),
         },
     ]);
-    out.push(BgpLsNlri {
-        route_distinguisher: None,
-        variant: BgpLsNlriVariant::Ipv6Prefix(PrefixNlri {
-            protocol_id: ctx.bgpls_protocol_id(),
-            identifier: ctx.instance_id,
-            local_node,
-            prefix: prefix_desc,
-        }),
-    });
+    out.push(with_bgpls_attr(
+        BgpLsNlri {
+            route_distinguisher: None,
+            variant: BgpLsNlriVariant::Ipv6Prefix(PrefixNlri {
+                protocol_id: ctx.bgpls_protocol_id(),
+                identifier: ctx.instance_id,
+                local_node,
+                prefix: prefix_desc,
+            }),
+        },
+        prefix_metric_attr(body.0.metric),
+    ));
 }
 
-fn project_v3_as_external_lsa(lsa: &Lsa, ctx: &OspfAreaBgplsContext, out: &mut Vec<BgpLsNlri>) {
+fn project_v3_as_external_lsa(
+    lsa: &Lsa,
+    ctx: &OspfAreaBgplsContext,
+    out: &mut Vec<(BgpLsNlri, BgpLsAttr)>,
+) {
     let Some(body) = V3AsExternalBody::decode(&lsa.body) else {
         return;
     };
@@ -880,18 +992,25 @@ fn project_v3_as_external_lsa(lsa: &Lsa, ctx: &OspfAreaBgplsContext, out: &mut V
             prefix_bytes: body.prefix.addr.to_vec(),
         },
     ]);
-    out.push(BgpLsNlri {
-        route_distinguisher: None,
-        variant: BgpLsNlriVariant::Ipv6Prefix(PrefixNlri {
-            protocol_id: ctx.bgpls_protocol_id(),
-            identifier: ctx.instance_id,
-            local_node,
-            prefix: prefix_desc,
-        }),
-    });
+    out.push(with_bgpls_attr(
+        BgpLsNlri {
+            route_distinguisher: None,
+            variant: BgpLsNlriVariant::Ipv6Prefix(PrefixNlri {
+                protocol_id: ctx.bgpls_protocol_id(),
+                identifier: ctx.instance_id,
+                local_node,
+                prefix: prefix_desc,
+            }),
+        },
+        prefix_metric_attr(body.metric),
+    ));
 }
 
-fn project_v3_e_as_external_lsa(lsa: &Lsa, ctx: &OspfAreaBgplsContext, out: &mut Vec<BgpLsNlri>) {
+fn project_v3_e_as_external_lsa(
+    lsa: &Lsa,
+    ctx: &OspfAreaBgplsContext,
+    out: &mut Vec<(BgpLsNlri, BgpLsAttr)>,
+) {
     let Some(body) = EAsExternalLsaBody::decode(&lsa.body) else {
         return;
     };
@@ -916,15 +1035,18 @@ fn project_v3_e_as_external_lsa(lsa: &Lsa, ctx: &OspfAreaBgplsContext, out: &mut
             prefix_bytes: external.prefix.addr.to_vec(),
         },
     ]);
-    out.push(BgpLsNlri {
-        route_distinguisher: None,
-        variant: BgpLsNlriVariant::Ipv6Prefix(PrefixNlri {
-            protocol_id: ctx.bgpls_protocol_id(),
-            identifier: ctx.instance_id,
-            local_node,
-            prefix: prefix_desc,
-        }),
-    });
+    out.push(with_bgpls_attr(
+        BgpLsNlri {
+            route_distinguisher: None,
+            variant: BgpLsNlriVariant::Ipv6Prefix(PrefixNlri {
+                protocol_id: ctx.bgpls_protocol_id(),
+                identifier: ctx.instance_id,
+                local_node,
+                prefix: prefix_desc,
+            }),
+        },
+        prefix_metric_attr(external.metric),
+    ));
 }
 
 /// Shared tail for emitting one IPv6 Prefix NLRI from a `V3Prefix`
@@ -935,7 +1057,7 @@ fn push_v3_ipv6_prefix_nlri(
     local_node: &NodeDescriptor,
     prefix: &V3Prefix,
     route_type: OspfRouteType,
-    out: &mut Vec<BgpLsNlri>,
+    out: &mut Vec<(BgpLsNlri, BgpLsAttr)>,
 ) {
     let prefix_desc = PrefixDescriptor::new(vec![
         PrefixDescriptorSubTlv::MultiTopologyId(0u16.to_be_bytes().to_vec()),
@@ -945,7 +1067,13 @@ fn push_v3_ipv6_prefix_nlri(
             prefix_bytes: prefix.addr.to_vec(),
         },
     ]);
-    out.push(BgpLsNlri {
+    // The Intra-Area-Prefix-LSA's per-prefix metric word is zero
+    // (RFC 5340 §A.4.1 — the metric lives in the referencing
+    // Router-LSA's link entry, which the LSA does not name), so the
+    // Prefix Metric TLV stays absent: RFC 7752 §3.3.3.4 reads a
+    // missing Prefix Metric as "advertised without any reachability",
+    // which is exactly what the LSA says.
+    out.push(no_bgpls_attr(BgpLsNlri {
         route_distinguisher: None,
         variant: BgpLsNlriVariant::Ipv6Prefix(PrefixNlri {
             protocol_id: ctx.bgpls_protocol_id(),
@@ -953,7 +1081,7 @@ fn push_v3_ipv6_prefix_nlri(
             local_node: local_node.clone(),
             prefix: prefix_desc,
         }),
-    });
+    }));
 }
 
 // ---------------------------------------------------------------------------
@@ -1011,7 +1139,11 @@ fn push_v3_ipv6_prefix_nlri(
 /// running the projection once per LSDB change uses the `added` and
 /// `removed` sets to drive incremental MP-BGP UPDATE messages for
 /// SRv6 SIDs the same way it does for Node/Link/Prefix NLRIs.
-fn project_v3_srv6_sid_nlris(lsdb: &Lsdb, ctx: &OspfAreaBgplsContext, out: &mut Vec<BgpLsNlri>) {
+fn project_v3_srv6_sid_nlris(
+    lsdb: &Lsdb,
+    ctx: &OspfAreaBgplsContext,
+    out: &mut Vec<(BgpLsNlri, BgpLsAttr)>,
+) {
     let db = Srv6Database::from_lsdb(lsdb);
     for (&router_id, node) in &db.nodes {
         // SRv6 End SIDs are per-router, not per-pseudonode — the
@@ -1028,7 +1160,7 @@ fn project_v3_srv6_sid_nlris(lsdb: &Lsdb, ctx: &OspfAreaBgplsContext, out: &mut 
                 // without touching the projection.
                 Srv6SidDescriptorSubTlv::MultiTopologyId(0u16.to_be_bytes().to_vec()),
             ]);
-            out.push(BgpLsNlri {
+            out.push(no_bgpls_attr(BgpLsNlri {
                 route_distinguisher: None,
                 variant: BgpLsNlriVariant::Srv6Sid(Srv6SidNlri {
                     protocol_id: ctx.bgpls_protocol_id(),
@@ -1036,7 +1168,7 @@ fn project_v3_srv6_sid_nlris(lsdb: &Lsdb, ctx: &OspfAreaBgplsContext, out: &mut 
                     local_node: local_node.clone(),
                     srv6_sid,
                 }),
-            });
+            }));
         }
     }
 }

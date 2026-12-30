@@ -8085,11 +8085,30 @@ fn bgpls_republish_pushes_node_nlri_to_bgp_ls_session() {
     area.topology_version += 1;
     // Republish. The driver computes the projection and pushes
     // MP_REACH_NLRI to every BGP-LS session.
-    let mut prev: Vec<lr_bgp::path::bgp_ls::BgpLsNlri> = Vec::new();
+    let mut prev: Vec<(
+        lr_bgp::path::bgp_ls::BgpLsNlri,
+        lr_bgp::path::bgp_ls_attr::BgpLsAttr,
+    )> = Vec::new();
     let diff = r.bgpls_republish(0, 64512, 0x01020304, 0, &mut prev);
     assert!(
         !diff.added.is_empty(),
         "first republish must add the projected NLRIs"
+    );
+    // The pairs ride the projection's attribute surface: the Node
+    // NLRI carries an empty attribute (RFC 7752 §3.3 makes it
+    // optional) and the diff is the paired shape. (The transit link
+    // itself projects only once the DR's Network-LSA is in the LSDB —
+    // see the lsdb_to_bgpls tests for the link metric TLV.)
+    assert!(
+        diff.added.iter().all(|(n, a)| matches!(
+            &n.variant,
+            lr_bgp::path::bgp_ls::BgpLsNlriVariant::Node(_)
+        ) && a.is_empty()),
+        "the Node NLRI pair carries an empty attribute: {:?}",
+        diff.added
+            .iter()
+            .map(|(n, a)| (&n.variant, &a.tlvs))
+            .collect::<Vec<_>>()
     );
     assert!(diff.removed.is_empty());
     // The session's outbound buffer should hold the UPDATE bytes.
@@ -8109,11 +8128,14 @@ fn bgpls_republish_pushes_node_nlri_to_bgp_ls_session() {
 #[test]
 fn bgpls_republish_unknown_area_is_noop() {
     let mut r = DefaultRouter::new();
-    let mut prev: Vec<lr_bgp::path::bgp_ls::BgpLsNlri> = Vec::new();
+    let mut prev: Vec<(
+        lr_bgp::path::bgp_ls::BgpLsNlri,
+        lr_bgp::path::bgp_ls_attr::BgpLsAttr,
+    )> = Vec::new();
     let diff = r.bgpls_republish(999, 64512, 1, 0, &mut prev);
     assert!(diff.added.is_empty());
     assert!(diff.removed.is_empty());
-    assert!(diff.unchanged.is_empty());
+    assert_eq!(diff.unchanged, 0);
 }
 /// A BGP-LS session that comes up later receives the full topology:
 /// with no BGP-LS session up the republish holds the baseline (the
@@ -8156,7 +8178,10 @@ fn bgpls_republish_late_session_gets_the_full_topology() {
 
     // First republish with no BGP-LS session up: empty diff, and the
     // baseline is held (not advanced) so the projection stays pending.
-    let mut prev: Vec<lr_bgp::path::bgp_ls::BgpLsNlri> = Vec::new();
+    let mut prev: Vec<(
+        lr_bgp::path::bgp_ls::BgpLsNlri,
+        lr_bgp::path::bgp_ls_attr::BgpLsAttr,
+    )> = Vec::new();
     let diff = r.bgpls_republish(0, 64512, 0x01020304, 0, &mut prev);
     assert!(diff.added.is_empty() && diff.removed.is_empty());
     assert!(prev.is_empty(), "no session up → baseline held");
