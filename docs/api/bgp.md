@@ -140,7 +140,8 @@ the OSPF knobs and the session kind. Build it with
 area)`, `::ospfv3(rid, area)` or `::babel(local_addr)`, then chain
 `with_mp_families`, `with_add_path`, `with_extended_next_hop[_tuple]`,
 `with_local_address`, `with_graceful_restart(secs)`,
-`with_long_lived_gr(secs)`, `with_llgr_max_stale_time(cap)`,
+`with_graceful_restart_state(bool)`, `with_long_lived_gr(secs)`,
+`with_llgr_max_stale_time(cap)`,
 `with_mrai_ms(ms)`, `with_maximum_prefix(limit, action)`,
 `with_maximum_prefix_threshold(pct)`, `with_ospf_mtu(mtu)` and
 `with_ospf_area_type(kind)`.
@@ -241,7 +242,13 @@ max-prefix, are in [`../examples/`](../examples/).
   the restart window. After a transport failure, `DefaultRouter::tick`
   enforces each family's retention deadline. When the peer reconnects,
   the End-of-RIB marker clears the unrefreshed paths for its address
-  family. `long_lived` adds per-family stale time (RFC 9494 §4.2).
+  family. `long_lived` adds per-family stale time (RFC 9494 §4.2). The
+  restarting side is a first-class posture: set
+  `with_graceful_restart_state(true)` on the config a speaker builds
+  when it resumes with its forwarding state preserved, and the OPEN
+  carries the R bit (§4.1) until every family's End-of-RIB
+  re-advertisement finished — a session re-established mid-recovery
+  still announces the restart, a later flap does not.
 - **End-of-RIB** (RFC 4724 §2). The router sends one marker after the
   initial routing table for each active family in its Loc-RIB pipeline.
   IPv4 unicast uses an empty UPDATE. Multiprotocol families use an

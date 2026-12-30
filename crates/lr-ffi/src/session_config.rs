@@ -249,6 +249,30 @@ pub unsafe extern "C" fn lr_session_config_with_graceful_restart(
     )
 }
 
+/// Apply `with_graceful_restart_state` (RFC 4724 §4.1): declare that
+/// this speaker restarted with its forwarding state preserved, so the
+/// OPEN carries the R bit until every family's End-of-RIB
+/// re-advertisement finished. Returns the same handle.
+///
+/// # Safety
+/// `c` must be a valid handle.
+#[no_mangle]
+pub unsafe extern "C" fn lr_session_config_with_graceful_restart_state(
+    c: lr_session_config_t,
+    state: bool,
+) -> lr_session_config_t {
+    guarded(
+        || unsafe {
+            let Some(cfg) = borrow_session_config_mut(c) else {
+                return std::ptr::null_mut();
+            };
+            cfg.graceful_restart_state = state;
+            c
+        },
+        std::ptr::null_mut(),
+    )
+}
+
 /// Apply `with_long_lived_gr` (RFC 9494). Returns the same handle.
 ///
 /// # Safety
@@ -424,6 +448,17 @@ mod tests {
     fn ffi_session_config_bgp_with_graceful_restart() {
         let cfg = lr_session_config_bgp(64512, 64513, 0x0a000001);
         let cfg = unsafe { lr_session_config_with_graceful_restart(cfg, 90) };
+        assert!(!cfg.is_null());
+        unsafe { lr_session_config_free(cfg) };
+    }
+
+    #[test]
+    fn ffi_session_config_bgp_with_graceful_restart_state() {
+        // RFC 4724 §4.1: the restart posture is a settable knob on the
+        // C surface, not a post-hoc capability rewrite.
+        let cfg = lr_session_config_bgp(64512, 64513, 0x0a000001);
+        let cfg = unsafe { lr_session_config_with_graceful_restart(cfg, 90) };
+        let cfg = unsafe { lr_session_config_with_graceful_restart_state(cfg, true) };
         assert!(!cfg.is_null());
         unsafe { lr_session_config_free(cfg) };
     }

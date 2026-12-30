@@ -148,6 +148,7 @@ and `config check` answer `mp_families: unknown family '<x>'
 | `--hold-time SEC` | `[bgp] hold_time` | 90 | 0 disables keepalives |
 | `--mrai-ms MS` | `[bgp] mrai_ms` | 30 s eBGP / 5 s iBGP | RFC 4271 §9.2.1.1; 0 disables pacing; 0..=600000 |
 | `--graceful-restart SEC` | `[bgp] graceful_restart_time` | 0 | Off unless set |
+| `--graceful-restart-state` | `[bgp] graceful_restart_state` | off | RFC 4724 §4.1: pass on the recovery run (the FIB survived the restart); needs a nonzero restart time |
 | `--llgr SEC` | `[bgp] llgr_stale_time` | 0 | RFC 9494; needs GR |
 | `--llgr-max-stale SEC` | `[bgp] llgr_max_stale_time` | 0 | Cap on the peer's value |
 | `--md5-key SECRET` | `[bgp] md5_key` | — | RFC 2385 |
@@ -520,6 +521,7 @@ warning, not a value.
 | `hold_time` | int | 90 | Seconds |
 | `mrai_ms` | int | — | RFC 4271 §9.2.1.1 pacing, milliseconds; unset keeps 30000 eBGP / 5000 iBGP, 0 disables, capped at 600000; a reload applies it in place |
 | `graceful_restart_time` | int | 0 | Seconds |
+| `graceful_restart_state` | bool | false | RFC 4724 §4.1 recovery-run posture: the daemon resumed with the FIB intact, so the OPEN carries the R bit until each family's End-of-RIB re-advertisement finished. Requires a nonzero `graceful_restart_time`; set for the recovery run only |
 | `llgr_stale_time` | int | 0 | Seconds |
 | `llgr_max_stale_time` | int | 0 | Seconds |
 | `md5_key` | string | — | |

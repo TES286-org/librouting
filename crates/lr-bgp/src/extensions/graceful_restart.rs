@@ -7,6 +7,7 @@
 //! | RFC section | Requirement | Implementation |
 //! |-------------|-------------|-----------------|
 //! | §3 | Capability with restart flags/time + per-family F bits | `Capability::graceful_restart` |
+//! | §4.1 | Restarting speaker sets the R bit in its OPEN | [`open_capability_for`] reads the live recovery state |
 //! | §4.1 | Restarting speaker defers selection until EoR | embedder policy; the FSM emits `EndOfRib` |
 //! | §4.1 | EoR marker sent after the initial table dump | `BgpPeer::send_end_of_rib` |
 //! | §4.2 | Helper retains routes of the listed families on session loss | `lr-router` retention state |
@@ -75,9 +76,11 @@ use lr_core::nlri::NlriFamily;
 
 /// R bit (RFC 4724 §3): set in the Restart Flags when the speaker has
 /// restarted its control plane and is in the process of restoring its
-/// routes. Cleared otherwise — the local speaker keeps R=0 in its
-/// own OPEN at startup; the receiver keys its retention policy on
-/// the *peer's* R bit (see [`peer_restart_state`]).
+/// routes — the local OPEN carries it while
+/// [`PeerConfig::graceful_restart_state`] is set (a restart with the
+/// forwarding state preserved). Cleared otherwise. The receiver keys
+/// its retention policy on the *peer's* R bit (see
+/// [`peer_restart_state`]).
 pub const FLAG_RESTART_STATE: u8 = 0x08;
 
 /// Whether the local config opts this session into the RFC 4724
@@ -181,19 +184,27 @@ pub fn negotiated(cfg: &PeerConfig, peer_caps: &[Capability]) -> bool {
 /// does not advertise the capability, and the receiver must not
 /// retain the speaker's routes (§4.2).
 ///
-/// The R bit (Restart State, §3) is left clear: the local speaker is
-/// not in the restart state when sending a fresh OPEN. A restarting
-/// speaker that needs to set the R bit can do so by post-processing
-/// the returned capability (the bit is bit 3, mask `0x08`, of the
-/// first value byte). The F bit per family is set: the library keeps
-/// Adj-RIB-In across reconnects within the same process (the
-/// reference daemon), so the forwarding state is preserved.
+/// The R bit (Restart State, §3) comes from
+/// [`PeerConfig::graceful_restart_state`]: set while the speaker is
+/// in the §4.1 restart state (its control plane restarted with the
+/// forwarding state preserved), clear otherwise. The F bit per
+/// family is set: the library keeps Adj-RIB-In across reconnects
+/// within the same process (the reference daemon), so the forwarding
+/// state is preserved.
 ///
 /// Mirrors
 /// [`crate::extensions::enhanced_rr::open_capability`] /
 /// [`crate::extensions::long_lived::open_capability`] in shape so
 /// the FSM's OPEN builder can call them uniformly.
 pub fn open_capability(cfg: &PeerConfig) -> Option<Capability> {
+    open_capability_for(cfg, cfg.graceful_restart_state)
+}
+
+/// The R-bit-parameterised core of [`open_capability`]: the FSM passes
+/// its live recovery state (a session that finished a family's
+/// End-of-RIB re-advertisement no longer announces the restart for a
+/// re-established connection), embedders pass the configured posture.
+pub fn open_capability_for(cfg: &PeerConfig, restart_state: bool) -> Option<Capability> {
     if !advertised(cfg) {
         return None;
     }
@@ -202,7 +213,7 @@ pub fn open_capability(cfg: &PeerConfig) -> Option<Capability> {
         .map(|f| (f.afi, f.safi, true))
         .collect();
     Some(Capability::graceful_restart(
-        0,
+        if restart_state { FLAG_RESTART_STATE } else { 0 },
         cfg.graceful_restart_time,
         &families,
     ))
@@ -298,6 +309,29 @@ mod tests {
         assert_eq!(families.len(), 2);
         assert_eq!(families[0].0, 1);
         assert_eq!(families[1].0, 2);
+    }
+
+    #[test]
+    fn open_capability_carries_the_r_bit_in_restart_state() {
+        // RFC 4724 §4.1: a speaker that restarted with its forwarding
+        // state preserved announces the R bit (§3 Restart Flags).
+        let mut c = cfg(true);
+        c.graceful_restart_state = true;
+        let (flags, _time) = open_capability(&c).unwrap().as_graceful_restart().unwrap();
+        assert_eq!(flags & FLAG_RESTART_STATE, FLAG_RESTART_STATE);
+
+        // A plain start keeps R=0.
+        let (flags, _time) = open_capability(&cfg(true))
+            .unwrap()
+            .as_graceful_restart()
+            .unwrap();
+        assert_eq!(flags & FLAG_RESTART_STATE, 0);
+
+        // The knob off means no capability at all, restart state or
+        // not.
+        let mut c = cfg(false);
+        c.graceful_restart_state = true;
+        assert!(open_capability(&c).is_none());
     }
 
     #[test]

@@ -55,6 +55,20 @@ pub struct PeerConfig {
     pub graceful_restart: bool,
     /// Maximum restart time advertised in the RFC 4724 capability, in seconds.
     pub graceful_restart_time: u16,
+    /// The speaker is in the RFC 4724 §4.1 restart state: its control
+    /// plane restarted while the forwarding plane kept the routes
+    /// (the FIB survived the process restart). The OPEN carries the
+    /// R bit (Restart State, §3) for as long as the recovery runs —
+    /// the session clears it per address family once the family's
+    /// End-of-RIB marker went out (the initial table re-advertisement
+    /// finished), so a re-established session during recovery still
+    /// announces the restart while a later flap does not. Set by the
+    /// embedder when it restarts with forwarding preserved; `false`
+    /// on a plain start (the receiver keys its retention policy on
+    /// the *peer's* R bit, not this one). Read once at
+    /// [`crate::BgpPeer::new`] to seed the recovery window — set it
+    /// on the config before constructing the peer.
+    pub graceful_restart_state: bool,
     /// Optional: advertise and accept route refresh (RFC 2918).
     pub route_refresh: bool,
     /// Optional: enable enhanced route refresh (RFC 7313).
@@ -360,6 +374,7 @@ impl PeerConfig {
             extended_next_hop: Vec::new(),
             graceful_restart: false,
             graceful_restart_time: 120,
+            graceful_restart_state: false,
             route_refresh: true,
             enhanced_rr: true,
             keepalive: 0,

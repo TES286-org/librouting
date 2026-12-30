@@ -41,7 +41,7 @@ files of the `lr-cli` binary crate, which is not a library.
 | Extended next hop (RFC 8950) | yes | `lr-bgp::extensions::extended_next_hop`, `lr-bgp::path::mp_nlri`, `lr-bgp::advertise`; IPv4 NLRI with an IPv6 next-hop goes out via MP_REACH only when (1,1,2) is negotiated, otherwise the route is withheld; inbound accepts the 16- and 32-octet next-hop forms with the same negotiation gate (without the tuple the routes are treated as withdrawn) |
 | Add-Path send, receive and path-id framing (RFC 7911) | yes | `lr-bgp::extensions::addpath` |
 | Route refresh (RFC 2918) and BoRR/EoRR (RFC 7313) | yes | `lr-bgp::message::route_refresh`, `lr-bgp::extensions::enhanced_rr` |
-| Graceful restart and End-of-RIB (RFC 4724) | yes | `lr-bgp::extensions::graceful_restart` |
+| Graceful restart and End-of-RIB (RFC 4724), helper and restarting sides | yes | `lr-bgp::extensions::graceful_restart` |
 | Long-lived graceful restart (RFC 9494) | yes | `lr-bgp::extensions::long_lived` |
 | Route reflection, ORIGINATOR_ID and CLUSTER_LIST (RFC 4456) | yes | `lr-bgp::role::cluster` |
 | Confederation segments (RFC 5065) | yes | `lr-bgp::role::confederation` |

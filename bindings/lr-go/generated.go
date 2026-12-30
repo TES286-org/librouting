@@ -7234,6 +7234,17 @@ func (x *SessionConfig) WithGracefulRestart(restart_time_secs uint16) (*SessionC
 	return wrapped, nil
 }
 
+func (x *SessionConfig) WithGracefulRestartState(state bool) (*SessionConfig, error) {
+	p := C.lr_session_config_with_graceful_restart_state(x.ptr, C.bool(state))
+	if p == nil {
+		return nil, fmt.Errorf("lr_session_config_with_graceful_restart_state: %s", LastError())
+	}
+	wrapped := &SessionConfig{ptr: p}
+	// Borrowed from the C side — no finalizer here; the
+	// owner handle frees it. Do not call Free on the wrapper.
+	return wrapped, nil
+}
+
 // WithLongLivedGr returns a handle borrowed from the receiver — GC does
 // not free the underlying handle and callers must not call Free
 // on it; the receiver frees it.

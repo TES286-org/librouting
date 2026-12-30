@@ -22326,6 +22326,18 @@ lr_session_config_t lr_session_config_with_graceful_restart(lr_session_config_t 
                                                             uint16_t restart_time_secs);
 
 /**
+ * Apply `with_graceful_restart_state` (RFC 4724 §4.1): declare that
+ * this speaker restarted with its forwarding state preserved, so the
+ * OPEN carries the R bit until every family's End-of-RIB
+ * re-advertisement finished. Returns the same handle.
+ *
+ * # Safety
+ * `c` must be a valid handle.
+ */
+lr_session_config_t lr_session_config_with_graceful_restart_state(lr_session_config_t c,
+                                                                  bool state);
+
+/**
  * Apply `with_long_lived_gr` (RFC 9494). Returns the same handle.
  *
  * # Safety

@@ -3292,6 +3292,7 @@ lr_session_config_t lr_session_config_with_extended_next_hop_tuple(
     uint16_t nexthop_afi
 );
 lr_session_config_t lr_session_config_with_graceful_restart(lr_session_config_t c, uint16_t restart_time_secs);
+lr_session_config_t lr_session_config_with_graceful_restart_state(lr_session_config_t c, bool state);
 lr_session_config_t lr_session_config_with_long_lived_gr(lr_session_config_t c, uint32_t stale_time_secs);
 lr_session_config_t lr_session_config_with_llgr_max_stale_time(lr_session_config_t c, uint32_t cap_secs);
 lr_session_config_t lr_session_config_with_mrai_ms(lr_session_config_t c, uint64_t mrai_ms);

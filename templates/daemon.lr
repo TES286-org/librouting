@@ -195,6 +195,12 @@ bgp {
     # for this window after a session loss.
     graceful_restart_time 120s;
 
+    # RFC 4724 §4.1 restart state: set on the recovery run only — the
+    # daemon resumed with the kernel FIB intact, so the OPEN carries
+    # the R bit until each family's End-of-RIB re-advertisement
+    # finished. A plain start leaves it off.
+    # graceful_restart_state true;
+
     # RFC 9494 long-lived graceful restart: stale time advertised per
     # address family, in seconds (0 disables).
     # llgr_stale_time 3600s;

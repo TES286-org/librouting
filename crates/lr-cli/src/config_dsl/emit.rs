@@ -608,6 +608,12 @@ fn bgp_block(cfg: &DaemonConfig, base: &DaemonConfig) -> Result<Vec<(String, Str
             cfg.gr_restart_time.to_string(),
         ));
     }
+    // The §4.1 recovery-run posture: never defaulted on, so a set
+    // flag must survive the migration or the recovery run silently
+    // announces R=0.
+    if cfg.gr_restart_state {
+        v.push(("graceful_restart_state".into(), "true".into()));
+    }
     if cfg.llgr_stale_time != base.llgr_stale_time {
         v.push(("llgr_stale_time".into(), cfg.llgr_stale_time.to_string()));
     }
