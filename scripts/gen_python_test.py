@@ -236,3 +236,21 @@ if __name__ == "__main__":
             failed += 1
     print(f"\n{passed} passed, {failed} failed")
     sys.exit(1 if failed else 0)
+
+
+def test_every_session_config_chainer_is_registered_borrowed():
+    """Invariant stronger than the render check: EVERY
+    `lr_session_config_with_*` entry point in the ABI is a
+    same-handle chainer (the Rust implementation returns the receiver),
+    so each one must be registered in BORROWED_RETURNS — an unregistered
+    chainer wraps owning and double-frees the receiver's handle once
+    both wrappers are collected."""
+    _reset_globals()
+    abi = json.loads(m.ABI.read_text(encoding="utf-8"))
+    chainers = {
+        f["name"]
+        for f in abi["functions"]
+        if f["name"].startswith("lr_session_config_with_")
+    }
+    missing = chainers - set(m.BORROWED_RETURNS)
+    assert not missing, f"unregistered same-handle chainers: {sorted(missing)}"

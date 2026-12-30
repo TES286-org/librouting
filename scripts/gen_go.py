@@ -102,6 +102,7 @@ BORROWED_RETURNS: dict[str, str] = {
     "lr_session_config_with_extended_next_hop": "the receiver",
     "lr_session_config_with_extended_next_hop_tuple": "the receiver",
     "lr_session_config_with_graceful_restart": "the receiver",
+    "lr_session_config_with_graceful_restart_state": "the receiver",
     "lr_session_config_with_llgr_max_stale_time": "the receiver",
     "lr_session_config_with_long_lived_gr": "the receiver",
     "lr_session_config_with_mp_families": "the receiver",

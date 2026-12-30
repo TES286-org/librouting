@@ -57,6 +57,15 @@ def test_session_config_with_chainers_share_the_receiver():
     gc.collect()
     gc.collect()
 
+    # The graceful-restart-state chainer is the same class: it used
+    # to be missing from the generator's borrowed-returns table, so
+    # its wrapper adopted the receiver's handle.
+    s = cfg.with_graceful_restart_state(True)
+    assert s.ptr == cfg.ptr
+    assert s._owns is False
+    del s
+    gc.collect()
+
     # The receiver survives and keeps working, then frees once.
     assert cfg.ptr == p
     cfg.with_route_reflector_client()

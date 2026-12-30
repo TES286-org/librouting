@@ -734,6 +734,17 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **Go/Python double-free on `with_graceful_restart_state`.** The C
+  ABI's `lr_session_config_with_graceful_restart_state` returns the
+  receiver's own handle like every other `lr_session_config_with_*`
+  chainer, but it was missing from both generators' borrowed-returns
+  tables — the generated Go wrapper attached a runtime finalizer and
+  the Python wrapper took ownership, so the receiver's handle was
+  freed twice once both wrappers were collected. Both generators
+  register the chainer as borrowed (one line each), and a new
+  invariant test derives the full `lr_session_config_with_*` family
+  from the ABI so the next chainer added without a table entry fails
+  the generator suite instead of shipping a double-free.
 - **LDP error model (RFC 5036 §3.4.1, §3.5.1.2.1, §3.5.11.1).** A
   message carrying a U=0 unknown TLV now answers with an Unknown TLV
   notification and the message is ignored instead of being processed;
