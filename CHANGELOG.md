@@ -684,6 +684,19 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **`show route` dump budget.** The BIRD-style alias took the
+  short-command budget while the same table under `lrctl routes` read the
+  dump budget, so a loaded machine timed the alias out on the very dump
+  its target command delivered — the alias now takes the dump budget too.
+- **`lrctl metrics` mid-body stall.** A scrape that stalled part-way
+  through the exposition broke out of the quiet read and handed the
+  partial body to the caller as complete — printed under the
+  already-received 200 status line, exit 0. The read now uses the same
+  silence budget the API-socket replies use: the deadline resets on every
+  chunk, and a stall past it fails loudly with exit 1.
+- **`show status` config path escaping.** The path arrives through the
+  display-escape contract the legacy `status` command honours — a newline
+  in a configured path no longer forges a reply line.
 - **MRAI flush scan, egress encode scratch, Adj-RIB-In counts.** The MRAI
   flush pops a due-time index (a binary heap with lazy deletion) instead of
   scanning every session's pending set each tick, the peer encodes every

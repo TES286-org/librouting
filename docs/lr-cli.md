@@ -288,9 +288,11 @@ Each format treats the spellings its own way:
 | `lrctl memory` | `show memory` | Alias of `show memory` |
 | `lrctl ping` | `help` | Round-trip the API socket (`help` is the cheapest always-succeeding reply) |
 | `lrctl shutdown` | `shutdown` | Graceful shutdown |
+| `lrctl shutdown now` | `shutdown` | The immediate form (the same command the bare `shutdown` sends) |
 | `lrctl shutdown drain` | `shutdown drain` | Drain mode (stop accepting new routes, withdraw what we originated) |
 | `lrctl shutdown status` | `shutdown status` | Drain status |
 | `lrctl shutdown abort` | `shutdown abort` | Abort an in-progress drain |
+| `lrctl metrics [--metrics-addr ADDR]` | (none) | Scrape the daemon's HTTP `/metrics` endpoint to stdout; `ADDR` defaults to `127.0.0.1:9119` |
 | `lrctl filter compile <body>` | (none) | Validate a filter body |
 | `lrctl version`, `lrctl help` | (none) | Version or banner |
 
