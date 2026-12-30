@@ -141,10 +141,15 @@ sessions) of pure churn, where FRR's `bgp_update` walk re-enters
 nothing for an unchanged route. The reselect now checks the ranked
 set against the stored one first (`LocRib::set_unchanged`, the same
 predicate `install_set` applies) and skips the walk when nothing
-moved. Every path that changes the Adj-RIB-Out without a ranked-set
-change — session up, policy reload, ORF, aggregate registration,
-redistribution — re-runs its own export, so an identical set has
-nothing new to export.
+moved. A redistributed copy that the ranking truncated out keeps the
+walk running (the copy's advertisement rides the diff's fallback, and
+the direct-path install stores its source without an export), and
+every path that changes the Adj-RIB-Out without a ranked-set change —
+session up, policy reload, ORF, aggregate registration — re-runs its
+own export, so an identical set with no copy waiting has nothing new
+to export. A regression test pins the pipe's exact shape: an OSPF
+external arriving over an established BGP session, re-originated into
+BGP, carried by the UPDATE and installed by the peer.
 
 ### Changed — the egress attribute bags re-enter the intern table
 

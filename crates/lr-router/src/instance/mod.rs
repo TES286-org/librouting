@@ -4192,7 +4192,23 @@ impl DefaultRouter {
         // so a set identical to the stored one has nothing new to
         // export. The `same_path` guard below already keeps the
         // events, the redistribution and the BMP monitor quiet.
-        if !self.loc_rib.set_unchanged(key, &ranked) {
+        //
+        // One flow breaks that identity: a redistributed copy the
+        // ranking truncated out (the single-path `add_path_max_paths`
+        // cap keeps only the best path, and the copy's local distance
+        // 200 loses the source's 110) still reaches the Adj-RIB-Out
+        // through the diff's fallback, and the direct-path install
+        // (`apply_runtime_delta`'s else arm) stores its source into
+        // the Loc-RIB without an export — the reselect the pipe runs
+        // is the walk that carries the copy. A copy waiting outside
+        // the ranked set keeps the walk running; the pipe fires the
+        // reselect only when the copy changed, so the walk still
+        // skips for the unchanged re-arrivals the guard exists for.
+        let copy_waits_outside = self
+            .redistributed_bgp
+            .get(key)
+            .is_some_and(|copy| !ranked.iter().any(|r| Self::same_export_path(r, copy)));
+        if copy_waits_outside || !self.loc_rib.set_unchanged(key, &ranked) {
             self.export_selection(key, &ranked);
         }
         self.loc_rib.install_set(key, ranked);
