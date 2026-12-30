@@ -1298,6 +1298,48 @@ fn read_family_prefix(value: &[u8]) -> Option<lr_core::nlri::NlriFamily> {
     })
 }
 
+/// Stamp the private `LrPeerSourceAddress` tag on the contiguous
+/// [`Attributes`] bag, in place — the bag-form counterpart of
+/// [`PathAttributes::set_peer_source_address`]. The router applies
+/// this stamp to every route a session learns; routing the stamp
+/// through the map form (bag → `PathAttributes` → bag) rebuilt one
+/// heap allocation per attribute the route carries just to attach two
+/// tags. The bag's splice-based insert copies the buffer only when
+/// clones share it, and the import side re-interns the stamped form
+/// immediately after.
+pub fn stamp_peer_source_address(bag: &mut Attributes, addr: IpAddr) {
+    bag.insert(Attribute {
+        tag: AttrTag(AttrType::LrPeerSourceAddress.to_u8()),
+        flags: PathAttrFlags::new().set_optional(true).0,
+        value: addr.octets().to_vec(),
+    });
+}
+
+/// Stamp the private `LrPeerBgpId` tag on the bag, in place — the
+/// bag-form counterpart of [`PathAttributes::set_peer_bgp_id`]; see
+/// [`stamp_peer_source_address`] for why the stamp must not rebuild
+/// the map form.
+pub fn stamp_peer_bgp_id(bag: &mut Attributes, id: u32) {
+    bag.insert(Attribute {
+        tag: AttrTag(AttrType::LrPeerBgpId.to_u8()),
+        flags: PathAttrFlags::new().set_optional(true).0,
+        value: id.to_be_bytes().to_vec(),
+    });
+}
+
+/// Decode the AS_PATH at its stored canonical width straight from the
+/// bag. [`PathAttributes::as_path`] builds the map form first — one
+/// heap allocation per attribute the route carries — which a caller
+/// reading a single attribute must not pay: this walks the bag's
+/// tag-sorted entries to the tag-2 view and decodes its value slice.
+/// The stored width is 4-byte (the FSM normalizes AS_PATH on the way
+/// in); the value is never a 2-byte legacy form on a route the FSM
+/// decoded.
+pub fn as_path_from_bag(attrs: &Attributes) -> Option<AsPath> {
+    let view = attrs.get(AttrTag(AttrType::AsPath.to_u8()))?;
+    AsPath::decode_4(view.value)
+}
+
 impl From<PathAttributes> for Attributes {
     fn from(p: PathAttributes) -> Self {
         let mut out = Self::new();
