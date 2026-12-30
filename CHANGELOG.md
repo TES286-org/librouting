@@ -22,7 +22,8 @@ warnings, off-thread SIGHUP reload, damped FoM wiring, clone-free
 reselect ranking, inline Loc-RIB path sets, standalone daemon reload
 receipts, Babel retraction semantics for the route table, UPDATE Bad
 Message Length, hold-time-0 KEEPALIVE guard, MRAI anchor sweep,
-constant-time exchange-plane hop digest
+constant-time exchange-plane hop digest, OSPFv3 summary LS-ID slot
+validation, BMP collector MP-BGP and disconnect cleanup
 
 ### Fixed — a Babel retraction always displaces the selected route
 
@@ -94,6 +95,40 @@ releases the anchors of destinations the session no longer
 advertises. The threshold keeps a recent flap's pacing anchor alive
 across the sweep window, and the retained set stays bounded by the
 advertised table plus one sweep's worth of churn.
+
+### Fixed — an OSPFv3 summary never reuses an LS ID that changed owners
+
+RFC 5340 §A.4.5 keys an LSA by (LS type, LS ID, advertising router).
+The v3 summary LS-ID map remembered a flushed prefix's old id — a
+flush (MaxAge purges at install) frees the id, the lowest-free
+allocator can hand it to a different prefix's summary, and the
+returning prefix then reused the remembered id blindly: two prefixes
+collapsed onto one LSDB key, and their summaries overwrote each other
+on every recompute — the returning prefix's LSA displaced the
+incumbent, the incumbent's next refresh displaced it back, forever.
+The remembered mapping now survives only while the slot it names is
+free or still carries an instance of the same prefix, and no earlier
+prefix in the same batch holds it; a slot that changed owners sends
+the mapping back through allocation. A regression test drives the
+full sequence — two summaries, one flushed and its slot reused by a
+third prefix, the first returning — and pins three distinct LSDB keys.
+
+### Fixed — the BMP collector monitors MP-BGP and retracts on disconnect
+
+The collector installed only the legacy IPv4 NLRI section of a Route
+Monitoring UPDATE, with the family hardcoded to IPv4-unicast — a v6
+monitoring stream speaks only MP_REACH_NLRI / MP_UNREACH_NLRI
+(RFC 4760 §3/§4), so the entire v6 family was silently dropped from
+the monitored view and a v6 withdrawal retracted nothing. Both MP
+forms are now decoded and applied: MP_REACH routes originate under
+their own family and the MP next hop (the unicast families; labelled
+unicast and BGP-LS have no Loc-RIB spelling and are skipped with a
+debug note), and MP_UNREACH withdrawals retract like legacy ones. A
+station that disconnects now also retracts every prefix its stream
+originated — previously the `installed` table was dropped with the
+connection and the prefixes stayed in the Loc-RIB as phantoms no
+reconnect could retract, because the fresh table knew none of the
+stranded keys.
 
 ### Changed — the decision process installs the ranked set it already
 built

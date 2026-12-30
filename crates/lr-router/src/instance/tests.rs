@@ -6745,6 +6745,182 @@ fn ospfv3_inter_area_and_external_routes_published() {
     );
 }
 
+/// RFC 5340 §A.4.5 keys an LSA by (LS type, LS ID, advertising
+/// router). The v3 summary LS-ID map remembered a flushed prefix's
+/// old id, so the freed slot could be handed to a different prefix
+/// by the lowest-free allocator and the returning prefix then reused
+/// the id blindly — two prefixes collapsed onto one LSDB key and
+/// their summaries overwrote each other on every recompute. The
+/// remembered mapping survives only while the slot is free or still
+/// carries the same prefix.
+#[test]
+fn ospfv3_summary_lsid_alias_is_not_reused_after_the_slot_changes_owners() {
+    let mut r = DefaultRouter::new();
+    let r1 = 0x0a00_0001u32;
+    let h0 = r
+        .add_session(SessionConfig::ospfv3(RouterId::from_u32(r1), 0).with_ospf_mtu(1500))
+        .expect("v3 backbone session");
+    let h1 = r
+        .add_session(SessionConfig::ospfv3(RouterId::from_u32(r1), 1).with_ospf_mtu(1500))
+        .expect("v3 area-1 session");
+    let r2 = 0x0a00_0002u32;
+
+    use lr_ospf::lsa::v3::{
+        originate_v3_intra_area_prefix_lsa, originate_v3_link_lsa, originate_v3_router_lsa,
+        V3Prefix, V3RouterLink, LINK_TYPE_POINTTOPOINT, LS_TYPE_ROUTER,
+    };
+    let mut ll2 = [0u8; 16];
+    ll2[0] = 0xfe;
+    ll2[1] = 0x80;
+    ll2[15] = 2;
+    let v3_prefix = |third: u8| {
+        let mut a = [0u8; 16];
+        a[0] = 0x20;
+        a[1] = 0x01;
+        a[2] = 0x0d;
+        a[3] = 0xb8;
+        a[5] = third;
+        V3Prefix {
+            prefix_len: 64,
+            options: 0,
+            metric: 5,
+            addr: a,
+        }
+    };
+    let link = |a: u32, b_if: u32, b: u32| V3RouterLink {
+        link_type: LINK_TYPE_POINTTOPOINT,
+        metric: 10,
+        interface_id: b_if,
+        neighbor_interface_id: a,
+        neighbor_router_id: b,
+    };
+    // The area-1 topology: r2's Router-LSA and Link-LSA, plus our own
+    // Router-LSA for the SPF root vertex. The Intra-Area-Prefix LSA
+    // is re-fed at a rising sequence for each step below.
+    let router_lsa = originate_v3_router_lsa(r2, 0, 0x13, &[link(5, 3, r1)], None).unwrap();
+    let own_lsa = originate_v3_router_lsa(r1, 0, 0x13, &[link(3, 5, r2)], None).unwrap();
+    let link_lsa = originate_v3_link_lsa(r2, 3, 1, 0x13, ll2, vec![], None).unwrap();
+    let iap = |seq: u32, prefixes: Vec<V3Prefix>| {
+        originate_v3_intra_area_prefix_lsa(
+            r2,
+            1,
+            LS_TYPE_ROUTER,
+            0,
+            r2,
+            prefixes,
+            Some(0x8000_0000 + seq),
+        )
+        .unwrap()
+    };
+    let summaries = |r: &DefaultRouter| {
+        r.ospf_area_lsas(0)
+            .into_iter()
+            .filter(|lsa| {
+                lsa.header.ls_type == lr_ospf::lsa::v3::LS_TYPE_INTER_PREFIX
+                    && lsa.header.advertising_router == r1
+            })
+            .map(|lsa| {
+                let body = lr_ospf::lsa::decode_v3_inter_area_prefix_body(&lsa.body).unwrap();
+                (body.to_prefix().unwrap(), lsa.header.link_state_id)
+            })
+            .collect::<BTreeMap<_, _>>()
+    };
+
+    // Step 1: two intra-area prefixes in area 1 → two 0x2003s in the
+    // backbone, at the first free ids.
+    let (pa, pb) = (v3_prefix(2), v3_prefix(3));
+    r.feed_input(
+        h1,
+        &ospf3_lsu_bytes(
+            r2,
+            1,
+            vec![
+                router_lsa,
+                own_lsa,
+                link_lsa,
+                iap(1, vec![pa.clone(), pb.clone()]),
+            ],
+        ),
+    )
+    .unwrap();
+    let _ = r.drain_output(h0);
+    let _ = r.drain_output(h1);
+    let map = summaries(&r);
+    assert_eq!(map.len(), 2, "two summaries in the backbone: {map:?}");
+    assert_eq!(map.values().collect::<Vec<_>>(), &[&1, &2]);
+
+    // Step 2: PA disappears — its summary flushes (MaxAge purges at
+    // install), its id 1 goes free, and the map still remembers
+    // PA → 1.
+    r.feed_input(h1, &ospf3_lsu_bytes(r2, 1, vec![iap(2, vec![pb.clone()])]))
+        .unwrap();
+    let _ = r.drain_output(h0);
+    let _ = r.drain_output(h1);
+    let map = summaries(&r);
+    assert_eq!(map.len(), 1, "only PB's summary is left: {map:?}");
+
+    // Step 3: PC arrives — no remembered mapping, and the lowest
+    // free id is PA's old 1.
+    let pc = v3_prefix(4);
+    r.feed_input(
+        h1,
+        &ospf3_lsu_bytes(r2, 1, vec![iap(3, vec![pb.clone(), pc.clone()])]),
+    )
+    .unwrap();
+    let _ = r.drain_output(h0);
+    let _ = r.drain_output(h1);
+    let map = summaries(&r);
+    assert_eq!(map.len(), 2, "PB and PC summarized: {map:?}");
+    assert_eq!(
+        map.values().collect::<Vec<_>>(),
+        &[&2, &1],
+        "PC takes the freed id 1: {map:?}"
+    );
+
+    // Step 4: PA returns. The remembered PA → 1 names a slot that now
+    // carries PC; re-using it would collapse PA and PC onto one LSDB
+    // key (RFC 5340 §A.4.5). PA must move to a fresh id instead.
+    r.feed_input(
+        h1,
+        &ospf3_lsu_bytes(
+            r2,
+            1,
+            vec![iap(4, vec![pa.clone(), pb.clone(), pc.clone()])],
+        ),
+    )
+    .unwrap();
+    let _ = r.drain_output(h0);
+    let _ = r.drain_output(h1);
+    let map = summaries(&r);
+    assert_eq!(map.len(), 3, "three summaries in the backbone: {map:?}");
+    let ids: Vec<u32> = map.values().copied().collect();
+    assert_eq!(
+        ids.len(),
+        ids.iter().collect::<std::collections::BTreeSet<_>>().len(),
+        "the three summaries hold distinct LSDB keys: {map:?}"
+    );
+    assert_ne!(
+        map.values().min(),
+        Some(&0),
+        "no summary was dropped to id 0 (the allocator overflow guard)"
+    );
+    // And a settled recompute does not churn: the same batch run
+    // again leaves the mapping untouched.
+    r.feed_input(
+        h1,
+        &ospf3_lsu_bytes(
+            r2,
+            1,
+            vec![iap(5, vec![pa.clone(), pb.clone(), pc.clone()])],
+        ),
+    )
+    .unwrap();
+    let _ = r.drain_output(h0);
+    let _ = r.drain_output(h1);
+    let settled = summaries(&r);
+    assert_eq!(settled, map, "a settled recompute keeps the LS-ID layout");
+}
+
 /// RFC 5340 §A.4.7 T bit: a v3 0x4005 LSA carrying a non-zero
 /// external route tag propagates the tag through the OSPF route
 /// computation to the resulting RIB `Route::tag`, so the policy
