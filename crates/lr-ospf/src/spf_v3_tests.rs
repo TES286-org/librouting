@@ -189,6 +189,138 @@ fn v3_three_hop_chain_inherits_next_hop() {
     assert_eq!(route.next_hop.first().copied(), Some(IpAddr::V6(fe80(2))));
 }
 
+/// RFC 2328 §16.1 (4) carried into RFC 5340 §4.8: a vertex deeper than
+/// an equal-cost parent inherits the parent's FULL next-hop set. r4
+/// sits two equal-cost paths (10+10) behind r2 and r3, so its set
+/// carries both link-locals; r5 hangs off r4 alone and must inherit
+/// both — the deep-inheritance path that first-entry truncation cut.
+#[test]
+fn v3_deep_vertex_inherits_the_full_parent_next_hop_set() {
+    let mut db = Lsdb::new();
+    let (r1, r2, r3, r4, r5) = (
+        0x0a00_0001,
+        0x0a00_0002,
+        0x0a00_0003,
+        0x0a00_0004,
+        0x0a00_0005,
+    );
+    let link = |metric: u16, ifid: u32, nifid: u32, nrid: u32| crate::lsa::v3::V3RouterLink {
+        link_type: LINK_TYPE_POINTTOPOINT,
+        metric,
+        interface_id: ifid,
+        neighbor_interface_id: nifid,
+        neighbor_router_id: nrid,
+    };
+    // r1: p2p to r2 (ifid 5↔3) and r3 (ifid 8↔3), both metric 10.
+    db.install(
+        originate_v3_router_lsa(
+            r1,
+            0,
+            0x13,
+            &[link(10, 5, 3, r2), link(10, 8, 3, r3)],
+            None,
+        )
+        .unwrap(),
+        0,
+    );
+    // r2: toward r1 (ifid 3) and r4 (ifid 6↔1).
+    db.install(
+        originate_v3_router_lsa(
+            r2,
+            0,
+            0x13,
+            &[link(10, 3, 5, r1), link(10, 6, 1, r4)],
+            None,
+        )
+        .unwrap(),
+        0,
+    );
+    // r3: toward r1 (ifid 3) and r4 (ifid 6↔2).
+    db.install(
+        originate_v3_router_lsa(
+            r3,
+            0,
+            0x13,
+            &[link(10, 3, 8, r1), link(10, 6, 2, r4)],
+            None,
+        )
+        .unwrap(),
+        0,
+    );
+    // r4: back-links toward r2 and r3, plus the link toward r5.
+    db.install(
+        originate_v3_router_lsa(
+            r4,
+            0,
+            0x13,
+            &[
+                link(10, 1, 6, r2),
+                link(10, 2, 6, r3),
+                link(5, 3, 1, r5),
+            ],
+            None,
+        )
+        .unwrap(),
+        0,
+    );
+    // r5: a p2p link back toward r4 and its own /64.
+    db.install(
+        originate_v3_router_lsa(r5, 0, 0x13, &[link(5, 1, 3, r4)], None).unwrap(),
+        0,
+    );
+    // Link-LSAs for every interface above.
+    db.install(
+        originate_v3_link_lsa(r1, 5, 1, 0x13, fe80(1), vec![], None).unwrap(),
+        0,
+    );
+    db.install(
+        originate_v3_link_lsa(r1, 8, 1, 0x13, fe80(11), vec![], None).unwrap(),
+        0,
+    );
+    db.install(
+        originate_v3_link_lsa(r2, 3, 1, 0x13, fe80(2), vec![], None).unwrap(),
+        0,
+    );
+    db.install(
+        originate_v3_link_lsa(r3, 3, 1, 0x13, fe80(3), vec![], None).unwrap(),
+        0,
+    );
+    let p5 = net64(5);
+    db.install(
+        originate_v3_intra_area_prefix_lsa(r5, 1, LS_TYPE_ROUTER, 0, r5, vec![p5.clone()], None)
+            .unwrap(),
+        0,
+    );
+
+    let spf = run_spf_v3(&db, r1);
+    // r4 is the equal-cost vertex: both link-locals.
+    let r4_nhs = spf
+        .next_hops
+        .get(&V3VertexId::Router(r4))
+        .expect("r4 reachable");
+    assert_eq!(r4_nhs.len(), 2, "r4 carries both equal-cost next hops");
+    // r5 is one more hop behind r4: the full inherited set.
+    let r5_nhs = spf
+        .next_hops
+        .get(&V3VertexId::Router(r5))
+        .expect("r5 reachable");
+    assert_eq!(
+        r5_nhs.len(),
+        2,
+        "v3 ECMP inheritance: r5 must inherit both of r4's next hops"
+    );
+    let lls: Vec<IpAddr> = r5_nhs.iter().map(|nh| nh.link_local).collect();
+    assert!(lls.contains(&IpAddr::V6(fe80(2))), "via r2");
+    assert!(lls.contains(&IpAddr::V6(fe80(3))), "via r3");
+    // The Intra-Area-Prefix-LSA route behind r5 carries the set.
+    let route = spf
+        .routes
+        .iter()
+        .find(|r| r.prefix == route_of(&p5))
+        .expect("r5's prefix");
+    assert_eq!(route.next_hop.len(), 2, "the route inherits the full set");
+}
+
 /// A transit segment with an elected DR: the DR originates the
 /// Network-LSA and the segment's Intra-Area-Prefix-LSA. A router on
 /// the segment (r1) resolves the other member's (r3's) link-local

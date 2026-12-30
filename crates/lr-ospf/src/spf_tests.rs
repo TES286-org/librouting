@@ -720,6 +720,157 @@ fn ecmp_records_distinct_first_hops_for_equal_cost_paths() {
     assert_eq!(r4_nhs[1], IpAddr::V4([10, 0, 0, 2]), "R3 second");
 }
 
+// ECMP inheritance — RFC 2328 §16.1 (4): a vertex deeper than an
+// equal-cost parent inherits the parent's FULL next-hop set, not just
+// its first entry. A vertex three hops out whose only path runs through
+// a parent with a two-entry set must carry both first hops; inheriting
+// only the first entry silently truncated the equal-cost set for every
+// vertex at depth 3 or deeper.
+#[test]
+fn ecmp_deep_vertex_inherits_the_full_parent_next_hop_set() {
+    // Topology:
+    //   root (1.1.1.1) --10-- R2 (2.2.2.2)
+    //   root          --10-- R3 (3.3.3.3)
+    //   R2 --10-- R4 (4.4.4.4) --5-- R5 (5.5.5.5)
+    //   R3 --10-- R4
+    // R4 is two hops away via both R2 and R3 (10+10 = 20 each), so its
+    // next-hop set carries both R2's address (10.0.0.1) and R3's
+    // (10.0.0.2). R5 hangs off R4 alone: its only path to the root is
+    // through R4, so its next-hop set must be R4's full set — the
+    // inheritance path (R2/R3 → R4 → R5) is what the first-entry
+    // truncation used to cut.
+    let mut db = Lsdb::new();
+    db.install(
+        router_lsa(
+            0x01010101,
+            vec![
+                (0x02020202, 0, RouterLinkType::PointToPoint as u8, 10),
+                (0x03030303, 0, RouterLinkType::PointToPoint as u8, 10),
+            ],
+        ),
+        0,
+    );
+    db.install(
+        router_lsa(
+            0x02020202,
+            vec![
+                (
+                    0x01010101,
+                    0x0a000001,
+                    RouterLinkType::PointToPoint as u8,
+                    10,
+                ),
+                (
+                    0x04040404,
+                    0x0a000101,
+                    RouterLinkType::PointToPoint as u8,
+                    10,
+                ),
+            ],
+        ),
+        0,
+    );
+    db.install(
+        router_lsa(
+            0x03030303,
+            vec![
+                (
+                    0x01010101,
+                    0x0a000002,
+                    RouterLinkType::PointToPoint as u8,
+                    10,
+                ),
+                (
+                    0x04040404,
+                    0x0a000102,
+                    RouterLinkType::PointToPoint as u8,
+                    10,
+                ),
+            ],
+        ),
+        0,
+    );
+    // R4: back-links toward R2 and R3 plus the link toward R5.
+    db.install(
+        router_lsa(
+            0x04040404,
+            vec![
+                (
+                    0x02020202,
+                    0x0a000101,
+                    RouterLinkType::PointToPoint as u8,
+                    10,
+                ),
+                (
+                    0x03030303,
+                    0x0a000102,
+                    RouterLinkType::PointToPoint as u8,
+                    10,
+                ),
+                (
+                    0x05050505,
+                    0x0a000201,
+                    RouterLinkType::PointToPoint as u8,
+                    5,
+                ),
+            ],
+        ),
+        0,
+    );
+    // R5: a p2p link back toward R4 (its address on the R4–R5 link is
+    // the Link Data) and a stub network so its reachability is also
+    // observable as a route.
+    db.install(
+        router_lsa(
+            0x05050505,
+            vec![
+                (
+                    0x04040404,
+                    0x0a000202,
+                    RouterLinkType::PointToPoint as u8,
+                    5,
+                ),
+                (0x0b000000, 0xffff_ff00, RouterLinkType::StubNetwork as u8, 10),
+            ],
+        ),
+        0,
+    );
+    let res = run_spf(&db, 0x01010101);
+
+    // R4 (depth 2, the equal-cost vertex): both first hops.
+    let r4_nhs = res
+        .next_hops
+        .get(&VertexId::Router(0x04040404))
+        .expect("R4 reachable");
+    assert_eq!(r4_nhs.len(), 2, "R4 carries both equal-cost first hops");
+    // R5 (depth 3, through R4 only): the full inherited set — the
+    // regression this test pins is the truncation to R2's hop alone.
+    let r5_nhs = res
+        .next_hops
+        .get(&VertexId::Router(0x05050505))
+        .expect("R5 reachable");
+    assert_eq!(
+        r5_nhs.len(),
+        2,
+        "ECMP inheritance: R5 must inherit both of R4's first hops"
+    );
+    assert!(r5_nhs.contains(&IpAddr::V4([10, 0, 0, 1])));
+    assert!(r5_nhs.contains(&IpAddr::V4([10, 0, 0, 2])));
+    // The stub network behind R5 carries the same set.
+    let stub = res
+        .stub_routes
+        .iter()
+        .find(|r| r.prefix == Prefix::new_v4([11, 0, 0, 0], 24))
+        .expect("stub route present");
+    assert_eq!(
+        stub.next_hop.len(),
+        2,
+        "the stub network inherits the full set through R5"
+    );
+    assert!(stub.next_hop.contains(&IpAddr::V4([10, 0, 0, 1])));
+    assert!(stub.next_hop.contains(&IpAddr::V4([10, 0, 0, 2])));
+}
+
 // ECMP inter-area: when two ABRs advertise the same summary at the same
 // total metric (border-router distance + summary metric), the resulting
 // SpfRoute must carry both ABRs' first hops, not just one. The lowest

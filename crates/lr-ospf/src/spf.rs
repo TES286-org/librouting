@@ -298,12 +298,16 @@ pub fn run_spf(lsdb: &Lsdb, root: u32) -> SpfResult {
                             // §16.1.1 (5): a direct neighbour's address
                             // is the Link Data of the p2p link it
                             // points back at us with. Deeper vertices
-                            // inherit the parent's next hop (§16.1.1
-                            // (2)-(3)).
-                            let next_hop = if rid == root {
-                                (link_data != 0).then(|| IpAddr::V4(link_data.to_be_bytes()))
+                            // inherit the parent's next-hop set — all of
+                            // it, so an equal-cost parent passes every
+                            // first hop on to its children (§16.1 (4)).
+                            let next_hops: Vec<IpAddr> = if rid == root {
+                                (link_data != 0)
+                                    .then(|| IpAddr::V4(link_data.to_be_bytes()))
+                                    .into_iter()
+                                    .collect()
                             } else {
-                                result.next_hops.get(&v.id).and_then(|v| v.first().copied())
+                                result.next_hops.get(&v.id).cloned().unwrap_or_default()
                             };
                             relax(
                                 &mut result,
@@ -312,7 +316,7 @@ pub fn run_spf(lsdb: &Lsdb, root: u32) -> SpfResult {
                                 v.id,
                                 target,
                                 current_dist + link.metric as u64,
-                                next_hop,
+                                next_hops,
                             );
                             if rid == root && link.link_type == RouterLinkType::PointToPoint as u8 {
                                 // One hop away: the penultimate hop for
@@ -332,11 +336,12 @@ pub fn run_spf(lsdb: &Lsdb, root: u32) -> SpfResult {
                             let target = VertexId::Network(link.link_id);
                             // A directly attached transit network is
                             // connected: no IP next hop toward the
-                            // network itself. Deeper networks inherit.
-                            let next_hop = if rid == root {
-                                None
+                            // network itself. Deeper networks inherit
+                            // the parent's full next-hop set (§16.1 (4)).
+                            let next_hops: Vec<IpAddr> = if rid == root {
+                                Vec::new()
                             } else {
-                                result.next_hops.get(&v.id).and_then(|v| v.first().copied())
+                                result.next_hops.get(&v.id).cloned().unwrap_or_default()
                             };
                             relax(
                                 &mut result,
@@ -345,7 +350,7 @@ pub fn run_spf(lsdb: &Lsdb, root: u32) -> SpfResult {
                                 v.id,
                                 target,
                                 current_dist + link.metric as u64,
-                                next_hop,
+                                next_hops,
                             );
                         }
                         x if x == RouterLinkType::StubNetwork as u8 => {
@@ -426,10 +431,16 @@ pub fn run_spf(lsdb: &Lsdb, root: u32) -> SpfResult {
                             continue;
                         };
                         let target = VertexId::Router(r);
-                        let next_hop = if direct_net {
-                            (link_data != 0).then(|| IpAddr::V4(link_data.to_be_bytes()))
+                        let next_hops: Vec<IpAddr> = if direct_net {
+                            (link_data != 0)
+                                .then(|| IpAddr::V4(link_data.to_be_bytes()))
+                                .into_iter()
+                                .collect()
                         } else {
-                            result.next_hops.get(&v.id).and_then(|v| v.first().copied())
+                            // A router behind a deeper network inherits
+                            // the network vertex's full equal-cost
+                            // next-hop set (§16.1 (4)).
+                            result.next_hops.get(&v.id).cloned().unwrap_or_default()
                         };
                         // Transit networks have zero metric (§16.1).
                         relax(
@@ -439,7 +450,7 @@ pub fn run_spf(lsdb: &Lsdb, root: u32) -> SpfResult {
                             v.id,
                             target,
                             current_dist,
-                            next_hop,
+                            next_hops,
                         );
                         if direct_net {
                             result.adjacent_routers.insert(r);
@@ -452,17 +463,20 @@ pub fn run_spf(lsdb: &Lsdb, root: u32) -> SpfResult {
     result
 }
 
-/// Relax the edge `from → target` at `new_dist`: strictly better paths
-/// update the distance, the parent (for next-hop inheritance) and the
-/// resolved next hop; equal-distance paths keep the first parent but
-/// contribute their next hop to the ECMP set (RFC 2328 §16.1 (4)), so
-/// the result is deterministic for a given LSDB.
+/// Relax the edge `from → target` at `new_dist` carrying `next_hops`:
+/// the first hops the path resolves to — a single address for a direct
+/// neighbour of the root, or the full set the parent vertex already
+/// accumulated for a deeper vertex (RFC 2328 §16.1.1 (2)-(3)).
 ///
-/// A `None` next hop on a strictly-better path *clears* the ECMP set
-/// (the new parent cannot resolve a next hop). A `None` next hop on an
-/// equal-distance path is a no-op — the existing set stays, matching
-/// the previous single-hop behaviour where a None relax at equal
-/// distance left the existing entry alone.
+/// Strictly better paths update the distance, the parent (for
+/// next-hop inheritance) and replace the next-hop set with `next_hops`;
+/// equal-distance paths keep the first parent but merge their hops into
+/// the ECMP set (§16.1 (4)), so the result is deterministic for a given
+/// LSDB.
+///
+/// An empty `next_hops` on a strictly-better path *clears* the ECMP set
+/// (the new parent cannot resolve a next hop). An empty set on an
+/// equal-distance path is a no-op — the existing set stays.
 fn relax(
     result: &mut SpfResult,
     parents: &mut BTreeMap<VertexId, VertexId>,
@@ -470,23 +484,19 @@ fn relax(
     from: VertexId,
     target: VertexId,
     new_dist: u64,
-    next_hop: Option<IpAddr>,
+    next_hops: Vec<IpAddr>,
 ) {
     let prev = result.vertices.get(&target).copied().unwrap_or(u64::MAX);
     if new_dist < prev {
         // Strictly better path: replace the distance, parent and
-        // next-hop set wholesale. The set is rebuilt from this single
-        // hop; an `None` next hop yields an empty set (the route is
-        // reachable but the LSDB cannot resolve a gateway).
+        // next-hop set wholesale. An empty set means the route is
+        // reachable but the LSDB cannot resolve a gateway.
         result.vertices.insert(target, new_dist);
         parents.insert(target, from);
-        match next_hop {
-            Some(nh) => {
-                result.next_hops.insert(target, vec![nh]);
-            }
-            None => {
-                result.next_hops.remove(&target);
-            }
+        if next_hops.is_empty() {
+            result.next_hops.remove(&target);
+        } else {
+            result.next_hops.insert(target, next_hops);
         }
         heap.push(SpfVertex {
             id: target,
@@ -495,13 +505,15 @@ fn relax(
     } else if new_dist == prev {
         // ECMP (RFC 2328 §16.1 (4)): an equal-distance path keeps the
         // existing parent (the first one to relax at this distance) so
-        // the SPF tree shape is deterministic, but the next hop it
-        // resolves to joins the ECMP set. A `None` next hop resolves
-        // nothing and is silently dropped — the existing set stays.
-        if let Some(nh) = next_hop {
+        // the SPF tree shape is deterministic, but the next hops it
+        // resolves to join the ECMP set. An empty set resolves nothing
+        // and is silently dropped — the existing set stays.
+        if !next_hops.is_empty() {
             let entry = result.next_hops.entry(target).or_default();
-            if !entry.contains(&nh) {
-                entry.push(nh);
+            for nh in next_hops {
+                if !entry.contains(&nh) {
+                    entry.push(nh);
+                }
             }
         }
     }
@@ -1335,36 +1347,35 @@ fn run_spf_v3_mode_with_srv6(
                  from: V3VertexId,
                  target: V3VertexId,
                  new_dist: u64,
-                 next_hop: Option<V3NextHop>| {
+                 next_hops: Vec<V3NextHop>| {
         let prev = dist.get(&target).copied().unwrap_or(u64::MAX);
         if new_dist < prev {
             // Strictly better path: rebuild the distance, parent and
-            // next-hop set wholesale; a `None` next hop yields an empty
-            // set (the vertex is reachable but no gateway resolves).
+            // next-hop set wholesale; an empty set means the vertex is
+            // reachable but no gateway resolves.
             dist.insert(target, new_dist);
             result.vertices.insert(target, new_dist);
             parents.insert(target, from);
-            match next_hop {
-                Some(nh) => {
-                    result.next_hops.insert(target, vec![nh]);
-                }
-                None => {
-                    result.next_hops.remove(&target);
-                }
+            if next_hops.is_empty() {
+                result.next_hops.remove(&target);
+            } else {
+                result.next_hops.insert(target, next_hops);
             }
             queue.push((std::cmp::Reverse(new_dist), target));
         } else if new_dist == prev {
             // ECMP (RFC 2328 §16.1 (4) carried into RFC 5340 §4.8): an
             // equal-distance path keeps the first parent (so the tree
-            // shape stays deterministic) but its next hop joins the
+            // shape stays deterministic) but its next hops join the
             // ECMP set. De-duplicate by (link_local, interface_id) so
             // the same neighbour reached via two transit networks does
-            // not double-count. A `None` next hop resolves nothing and
-            // is silently dropped.
-            if let Some(nh) = next_hop {
+            // not double-count. An empty set resolves nothing and is
+            // silently dropped.
+            if !next_hops.is_empty() {
                 let entry = result.next_hops.entry(target).or_default();
-                if !entry.iter().any(|h| h == &nh) {
-                    entry.push(nh);
+                for nh in next_hops {
+                    if !entry.iter().any(|h| h == &nh) {
+                        entry.push(nh);
+                    }
                 }
             }
         }
@@ -1401,7 +1412,7 @@ fn run_spf_v3_mode_with_srv6(
                             if !topo.has_backlink(link.neighbor_router_id, rid) {
                                 continue;
                             }
-                            let next_hop = if rid == root {
+                            let next_hops: Vec<V3NextHop> = if rid == root {
                                 topo.link_local_of(
                                     link.neighbor_router_id,
                                     link.neighbor_interface_id,
@@ -1410,8 +1421,13 @@ fn run_spf_v3_mode_with_srv6(
                                     link_local: IpAddr::V6(ll),
                                     interface_id: link.interface_id,
                                 })
+                                .into_iter()
+                                .collect()
                             } else {
-                                result.next_hops.get(&v_id).and_then(|v| v.first().copied())
+                                // Deeper vertices inherit the parent's
+                                // full equal-cost next-hop set (RFC 2328
+                                // §16.1 (4) carried into RFC 5340 §4.8).
+                                result.next_hops.get(&v_id).cloned().unwrap_or_default()
                             };
                             relax(
                                 &mut dist,
@@ -1421,7 +1437,7 @@ fn run_spf_v3_mode_with_srv6(
                                 v_id,
                                 target,
                                 current_dist + u64::from(link.metric),
-                                next_hop,
+                                next_hops,
                             );
                             if rid == root && x == LINK_TYPE_POINTTOPOINT {
                                 result.adjacent_routers.insert(link.neighbor_router_id);
@@ -1443,10 +1459,10 @@ fn run_spf_v3_mode_with_srv6(
                             if !listed {
                                 continue;
                             }
-                            let next_hop = if rid == root {
-                                None // directly connected
+                            let next_hops: Vec<V3NextHop> = if rid == root {
+                                Vec::new() // directly connected
                             } else {
-                                result.next_hops.get(&v_id).and_then(|v| v.first().copied())
+                                result.next_hops.get(&v_id).cloned().unwrap_or_default()
                             };
                             relax(
                                 &mut dist,
@@ -1456,7 +1472,7 @@ fn run_spf_v3_mode_with_srv6(
                                 v_id,
                                 target,
                                 current_dist + u64::from(link.metric),
-                                next_hop,
+                                next_hops,
                             );
                         }
                         _ => {}
@@ -1493,7 +1509,7 @@ fn run_spf_v3_mode_with_srv6(
                     let Some(backlink) = topo.interface_on_network(r, dr_rid, dr_ifid) else {
                         continue;
                     };
-                    let next_hop = if direct_net && r != root {
+                    let next_hops: Vec<V3NextHop> = if direct_net && r != root {
                         // Resolve through the back-link transit entry,
                         // then the Link-LSA (see `interface_on_network`).
                         topo.link_local_of(r, backlink).map(|ll| V3NextHop {
@@ -1515,8 +1531,13 @@ fn run_spf_v3_mode_with_srv6(
                                 })
                                 .unwrap_or(0),
                         })
+                        .into_iter()
+                        .collect()
                     } else {
-                        result.next_hops.get(&v_id).and_then(|v| v.first().copied())
+                        // A router behind a deeper network inherits the
+                        // network vertex's full equal-cost next-hop set
+                        // (RFC 2328 §16.1 (4) carried into RFC 5340 §4.8).
+                        result.next_hops.get(&v_id).cloned().unwrap_or_default()
                     };
                     relax(
                         &mut dist,
@@ -1526,7 +1547,7 @@ fn run_spf_v3_mode_with_srv6(
                         v_id,
                         target,
                         current_dist,
-                        next_hop,
+                        next_hops,
                     );
                     if direct_net && r != root {
                         result.adjacent_routers.insert(r);
