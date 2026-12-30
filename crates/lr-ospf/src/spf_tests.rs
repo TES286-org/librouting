@@ -830,7 +830,12 @@ fn ecmp_deep_vertex_inherits_the_full_parent_next_hop_set() {
                     RouterLinkType::PointToPoint as u8,
                     5,
                 ),
-                (0x0b000000, 0xffff_ff00, RouterLinkType::StubNetwork as u8, 10),
+                (
+                    0x0b000000,
+                    0xffff_ff00,
+                    RouterLinkType::StubNetwork as u8,
+                    10,
+                ),
             ],
         ),
         0,

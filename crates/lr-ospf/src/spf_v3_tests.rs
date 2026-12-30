@@ -213,38 +213,20 @@ fn v3_deep_vertex_inherits_the_full_parent_next_hop_set() {
     };
     // r1: p2p to r2 (ifid 5↔3) and r3 (ifid 8↔3), both metric 10.
     db.install(
-        originate_v3_router_lsa(
-            r1,
-            0,
-            0x13,
-            &[link(10, 5, 3, r2), link(10, 8, 3, r3)],
-            None,
-        )
-        .unwrap(),
+        originate_v3_router_lsa(r1, 0, 0x13, &[link(10, 5, 3, r2), link(10, 8, 3, r3)], None)
+            .unwrap(),
         0,
     );
     // r2: toward r1 (ifid 3) and r4 (ifid 6↔1).
     db.install(
-        originate_v3_router_lsa(
-            r2,
-            0,
-            0x13,
-            &[link(10, 3, 5, r1), link(10, 6, 1, r4)],
-            None,
-        )
-        .unwrap(),
+        originate_v3_router_lsa(r2, 0, 0x13, &[link(10, 3, 5, r1), link(10, 6, 1, r4)], None)
+            .unwrap(),
         0,
     );
     // r3: toward r1 (ifid 3) and r4 (ifid 6↔2).
     db.install(
-        originate_v3_router_lsa(
-            r3,
-            0,
-            0x13,
-            &[link(10, 3, 8, r1), link(10, 6, 2, r4)],
-            None,
-        )
-        .unwrap(),
+        originate_v3_router_lsa(r3, 0, 0x13, &[link(10, 3, 8, r1), link(10, 6, 2, r4)], None)
+            .unwrap(),
         0,
     );
     // r4: back-links toward r2 and r3, plus the link toward r5.
@@ -253,11 +235,7 @@ fn v3_deep_vertex_inherits_the_full_parent_next_hop_set() {
             r4,
             0,
             0x13,
-            &[
-                link(10, 1, 6, r2),
-                link(10, 2, 6, r3),
-                link(5, 3, 1, r5),
-            ],
+            &[link(10, 1, 6, r2), link(10, 2, 6, r3), link(5, 3, 1, r5)],
             None,
         )
         .unwrap(),

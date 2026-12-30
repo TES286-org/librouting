@@ -898,9 +898,7 @@ mod tests {
                     lsa_headers: headers,
                 }),
             };
-            let mut bytes = OspfCodec::v2()
-                .encode_vec(&packet)
-                .expect("encode DBD");
+            let mut bytes = OspfCodec::v2().encode_vec(&packet).expect("encode DBD");
             lr_ospf::origination::finalize_v2_stream(&mut bytes);
             bytes
         };
@@ -923,9 +921,8 @@ mod tests {
 
         // Negotiation: the peer's initial DBD makes us the slave.
         let init_seq = 0x3000_0000;
-        let init_flags = lr_ospf::exchange::DD_I
-            | lr_ospf::exchange::DD_M
-            | lr_ospf::exchange::DD_MS;
+        let init_flags =
+            lr_ospf::exchange::DD_I | lr_ospf::exchange::DD_M | lr_ospf::exchange::DD_MS;
         let mut step = run_step(&dbd_bytes(init_flags, init_seq, vec![]), 1_000);
         assert_eq!(step.out_flooded_lsa_count, 0);
         assert_eq!(step.out_packet_count, 1, "the slave answer DBD");
@@ -980,9 +977,7 @@ mod tests {
                     }],
                 }),
             };
-            let mut bytes = OspfCodec::v2()
-                .encode_vec(&packet)
-                .expect("encode LSR");
+            let mut bytes = OspfCodec::v2().encode_vec(&packet).expect("encode LSR");
             lr_ospf::origination::finalize_v2_stream(&mut bytes);
             bytes
         };

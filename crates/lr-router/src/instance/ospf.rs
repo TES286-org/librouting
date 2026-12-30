@@ -879,9 +879,13 @@ impl OspfRuntime {
                 if self.neighbor.state < NeighborState::ExStart {
                     return step;
                 }
-                let mut exchange = self
-                    .exchange
-                    .on_db_desc(d, pkt.header.router_id, lsdb, &mut self.neighbor, now_ms);
+                let mut exchange = self.exchange.on_db_desc(
+                    d,
+                    pkt.header.router_id,
+                    lsdb,
+                    &mut self.neighbor,
+                    now_ms,
+                );
                 // RFC 2328 §13.3 step 1(d): every LSA the driver
                 // transmitted as a reliable flood — the Exchange-phase
                 // newer-instance answer — waits for this neighbor's

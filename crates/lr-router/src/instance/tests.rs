@@ -1031,7 +1031,11 @@ fn ospf_exchange_newer_lsa_retransmits_until_acked() {
         body: vec![0, 0, 0, 0],
     };
     ours_x.finalize();
-    r.ospf_areas.get_mut(&0).unwrap().lsdb.install(ours_x.clone(), 0);
+    r.ospf_areas
+        .get_mut(&0)
+        .unwrap()
+        .lsdb
+        .install(ours_x.clone(), 0);
 
     // Bring the adjacency to Exchange: a Hello, then the peer's
     // initial DBD, then the peer's master page listing the older X.

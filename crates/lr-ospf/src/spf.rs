@@ -1512,27 +1512,28 @@ fn run_spf_v3_mode_with_srv6(
                     let next_hops: Vec<V3NextHop> = if direct_net && r != root {
                         // Resolve through the back-link transit entry,
                         // then the Link-LSA (see `interface_on_network`).
-                        topo.link_local_of(r, backlink).map(|ll| V3NextHop {
-                            link_local: IpAddr::V6(ll),
-                            // Our outgoing interface is the Interface
-                            // ID of the ROOT's transit link toward
-                            // this network — recovered from the
-                            // root's own Router-LSA below.
-                            interface_id: topo
-                                .router_lsas
-                                .get(&root)
-                                .and_then(|b| {
-                                    b.links.iter().find_map(|l| {
-                                        (l.link_type == LINK_TYPE_TRANSIT
-                                            && l.neighbor_router_id == dr_rid
-                                            && l.neighbor_interface_id == dr_ifid)
-                                            .then_some(l.interface_id)
+                        topo.link_local_of(r, backlink)
+                            .map(|ll| V3NextHop {
+                                link_local: IpAddr::V6(ll),
+                                // Our outgoing interface is the Interface
+                                // ID of the ROOT's transit link toward
+                                // this network — recovered from the
+                                // root's own Router-LSA below.
+                                interface_id: topo
+                                    .router_lsas
+                                    .get(&root)
+                                    .and_then(|b| {
+                                        b.links.iter().find_map(|l| {
+                                            (l.link_type == LINK_TYPE_TRANSIT
+                                                && l.neighbor_router_id == dr_rid
+                                                && l.neighbor_interface_id == dr_ifid)
+                                                .then_some(l.interface_id)
+                                        })
                                     })
-                                })
-                                .unwrap_or(0),
-                        })
-                        .into_iter()
-                        .collect()
+                                    .unwrap_or(0),
+                            })
+                            .into_iter()
+                            .collect()
                     } else {
                         // A router behind a deeper network inherits the
                         // network vertex's full equal-cost next-hop set

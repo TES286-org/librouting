@@ -277,7 +277,10 @@ fn exchange_newer_lsa_answer_is_reported_as_a_flood() {
     assert!(step_us.flooded.is_empty(), "negotiation floods nothing");
     let answer = body_db_desc(&step_us.outbound[0]).clone();
     let step_them = them.on_db_desc(&answer, US, &their_lsdb, &mut them_nbr, NOW);
-    assert!(step_them.flooded.is_empty(), "the equal-instance page floods nothing");
+    assert!(
+        step_them.flooded.is_empty(),
+        "the equal-instance page floods nothing"
+    );
 
     // THEM's master page lists X at the older sequence — our answer
     // carries our newer instance as a reliable flood.
