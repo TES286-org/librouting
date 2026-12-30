@@ -396,6 +396,27 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
   and an assignment of it could never land. The spelling surfaced before as
   a per-route evaluation failure on the assignment path — and as a silent
   never-matching filter on the match path.
+- **OSPF 2-Way in one Hello.** A Hello that lists the local router fires
+  `HelloReceived` and `2-WayReceived` in the same packet (RFC 2328
+  §10.2, the BIRD/FRR pairing), so a cold adjacency reaches 2-Way and the
+  ExStart decision on the first Hello instead of one HelloInterval later.
+- **OSPF LS-Ack instance matching.** An LS-Acknowledgment clears a
+  retransmission entry only when it names the same instance — equal
+  sequence number and checksum with matching MaxAge class (RFC 2328
+  §13.7; FRR's `ospf_lsa_more_recent`, BIRD's `lsa_comp`), logged as a
+  questionable acknowledgment otherwise — where it previously cleared on
+  LSA identity alone and could stop the §13.6 retransmission of an
+  instance the neighbor had not acknowledged.
+- **Import hot-path attribute work.** The private-tag stamps the router
+  applies to every learned route (`LrPeerSourceAddress`, `LrPeerBgpId`)
+  write straight into the contiguous attribute bag instead of rebuilding
+  the map form around them — 2×N heap allocations per route the import
+  no longer pays — and the per-route read-side gates follow: the
+  `enforce-first-as` and `allowas-in` checks decode the AS_PATH off the
+  bag, and the safety net decodes it once for all its gates and formats
+  the rejection key only when a gate fires. A new
+  `safety_check` criterion bench pins the net's per-route cost
+  (3.3× faster on the clean path, 1.4× on the loop-rejection path).
 - **`TimerQueue::tick` catch-up.** A periodic timer that missed more than one
   deadline — a clock step or a long stall between pumps — fires once and
   rearms from `now` instead of replaying one firing per skipped period, and

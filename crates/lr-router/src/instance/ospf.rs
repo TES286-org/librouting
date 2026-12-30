@@ -797,20 +797,33 @@ impl OspfRuntime {
                 // If our router-id appears in the neighbor list, the remote
                 // side has seen us → 2-Way eligibility.
                 let seen_us = h.neighbors.contains(&self.router_id);
-                let ev = if self.neighbor.state == NeighborState::Down || seen_us {
-                    NeighborEvent::HelloSeen {
-                        dr: h.dr,
-                        bdr: h.bdr,
-                        priority: h.priority,
-                    }
-                } else {
+                if !seen_us && self.neighbor.state != NeighborState::Down {
                     // Init + Hello that omits us: §10.2 keeps Init
                     // (no state change, no lists to clear — the
                     // exchange has not started at Init).
                     return OspfStep::default();
+                }
+                let hello = || NeighborEvent::HelloSeen {
+                    dr: h.dr,
+                    bdr: h.bdr,
+                    priority: h.priority,
                 };
                 let mut step = OspfStep::default();
-                step.actions.extend(self.neighbor.step(ev));
+                step.actions.extend(self.neighbor.step(hello()));
+                // §10.2 fires two events for one Hello that lists us:
+                // HelloReceived (a Down → Init move here, or the
+                // restart of the inactivity timer), then
+                // 2-WayReceived — "the router seeing itself in the
+                // neighbor's Hello packet". A first Hello that
+                // already lists us must reach 2-Way in this packet;
+                // holding the move for the next HelloInterval cost
+                // every cold adjacency one HelloInterval of bring-up
+                // (BIRD drives INM_HELLOREC then INM_2WAYREC from the
+                // same packet; FRR's NSM schedules NSM_HelloReceived
+                // and NSM_TwoWayReceived from the same packet).
+                if seen_us && self.neighbor.state == NeighborState::Init {
+                    step.actions.extend(self.neighbor.step(hello()));
+                }
                 // §10.2: 2-Way + adjacency decision → ExStart. The
                 // decision is §10.4: ptp always adjoints; broadcast
                 // segments require the DR/BDR relationship.
@@ -893,13 +906,15 @@ impl OspfRuntime {
     }
 
     /// Process one LS-Acknowledgment packet (RFC 2328 §13.7). For every
-    /// LSA header the neighbor acknowledged, the matching entry is
-    /// removed from this neighbor's [`LinkStateRetransmissionList`].
-    /// Returns an `OspfStep` whose `actions` may carry one
-    /// [`Action::EmitEvent`] log entry when the ack referenced LSAs we
-    /// never flooded (§13.7 step 5 — stray / duplicate acks are
-    /// accepted silently; the log line lets the operator correlate
-    /// the event with a possible session de-sync).
+    /// LSA header the neighbor acknowledged, the entry for the same
+    /// instance is removed from this neighbor's
+    /// [`LinkStateRetransmissionList`]. Returns an `OspfStep` whose
+    /// `actions` may carry one [`Action::EmitEvent`] log entry when a
+    /// header did not clear an entry (§13.7's "questionable
+    /// acknowledgment" — either a stray ack for an LSA we never
+    /// flooded, or an ack naming a different instance than the one
+    /// pending; the log line lets the operator correlate the event
+    /// with a possible session de-sync).
     ///
     /// The flood path is no longer fire-and-forget once this handler
     /// runs: the retransmit list is what stops the poll loop from
@@ -909,15 +924,16 @@ impl OspfRuntime {
         let removed = self.retransmit.apply_acks(&ack.lsa_headers);
         let mut step = OspfStep::default();
         if removed != ack.lsa_headers.len() {
-            // §13.7 step 5: a stray ack is harmless (the receiver is
-            // signaling "I have an instance newer than yours" or
-            // re-acking a duplicate), but it can also indicate a
-            // session de-sync. Surface as a Log action so the embedder
-            // can correlate it with a neighbor down event without a
-            // noisy dedicated channel.
+            // §13.7: an ack that names no pending entry, or names a
+            // different instance than the one pending, is questionable
+            // but harmless — the neighbor may be re-acking a duplicate
+            // while the instance we owe it is still unacknowledged.
+            // Surface as a Log action so the embedder can correlate it
+            // with a neighbor down event without a noisy dedicated
+            // channel.
             step.actions.push(Action::EmitEvent(
                 lr_core::event::Event::Log(format!(
-                    "OSPF neighbor {} LS-Ack carried {} header(s), {} did not match any pending retransmit entry",
+                    "OSPF neighbor {} LS-Ack carried {} header(s), {} named no pending instance (questionable ack, retransmission continues)",
                     self.router_id,
                     ack.lsa_headers.len(),
                     ack.lsa_headers.len() - removed,

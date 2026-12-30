@@ -16757,16 +16757,19 @@ void lr_ospf_retransmit_clear(lr_ospf_retransmit_t r);
 
 /**
  * Apply one LS-Acknowledgment packet (RFC 2328 §13.7) to the
- * retransmission list: for every header in `acks`, the matching
- * entry is removed. Returns the number of entries actually
- * removed — useful for diagnostics when an ack references LSAs we
- * never flooded (a stray / duplicate ack per §13.7 step 5).
+ * retransmission list: for every header in `acks`, the entry for
+ * the same instance is removed. Returns the number of entries
+ * actually removed — useful for diagnostics when an ack named no
+ * pending instance (§13.7's "questionable acknowledgment": either a
+ * stray ack for an LSA never flooded, or an ack naming a different
+ * instance than the one pending).
  *
- * Matching is by LSA identity (type / LS-ID / advertising router),
- * NOT by sequence number or checksum, per §13.7 step 5: the
- * receiver may acknowledge an older instance, which still clears
- * the entry because the receiver is signaling "I have a more
- * recent instance than the one you sent".
+ * Matching is by the LSA identity (type / LS-ID / advertising
+ * router) plus the instance's sequence number and checksum, per
+ * §13.7: "if the acknowledgment is for the same instance that is
+ * contained on the list, remove the item" — an ack for a different
+ * instance keeps the entry, so the §13.6 retransmission of the
+ * instance the neighbor still owes continues.
  *
  * `acks` is a flat array of `lr_ospf_lsa_hdr_t` structs (the
  * same C struct used by `lr_ospf_lsa_header_*`); `count` is the

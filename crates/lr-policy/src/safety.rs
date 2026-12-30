@@ -207,7 +207,10 @@ impl SafetyNet {
         if !self.cfg.enabled {
             return Ok(());
         }
-        let key = format!("{}", route.key.prefix);
+        // The rejection key, formatted only when a gate actually
+        // fires: the net runs on every imported route, and the happy
+        // path (every well-formed route) must not pay the formatting.
+        let key = || format!("{}", route.key.prefix);
         // Martian prefix check. The per-AFI toggles
         // (`reject_martian_v4` / `reject_martian_v6`) let an operator
         // disable one AFI without disabling the other, and
@@ -218,36 +221,47 @@ impl SafetyNet {
             && self.is_martian(&route.key.prefix)
         {
             return Err(SafetyViolation::MartianPrefix {
-                route_key: key,
+                route_key: key(),
                 reason: "prefix is in the martian list",
             });
         }
         // AS_PATH checks (BGP-specific — handled by the caller decoding AS_PATH
-        // into the route's `attributes` field).
-        if let Some(as_path_len) = self.as_path_len(route) {
+        // into the route's `attributes` field). The stored path is
+        // decoded once and shared by every gate below: the length
+        // gates and the loop counter previously decoded the same
+        // attribute twice, a second full walk of the same bytes on
+        // every eBGP route.
+        if let Some(path) = self.stored_as_path(route) {
+            let as_path_len = path.length();
             if self.cfg.reject_oversized_as_path && as_path_len > self.cfg.max_as_path_length {
                 return Err(SafetyViolation::OversizedAsPath {
-                    route_key: key,
+                    route_key: key(),
                     len: as_path_len,
                 });
             }
             if self.cfg.reject_empty_as_path_ebgp && is_ebgp && as_path_len == 0 {
-                return Err(SafetyViolation::EmptyAsPathEbgp { route_key: key });
+                return Err(SafetyViolation::EmptyAsPathEbgp { route_key: key() });
             }
             // Count local-AS occurrences minus the exempt ASes. An AS
             // in `as_loop_exceptions` does not count as the local AS,
             // so an operator can admit a transit AS that legitimately
             // re-appears during a migration or confederation merge.
-            let local_count = self.local_as_count(route);
+            let local_count = path
+                .segments
+                .iter()
+                .flat_map(|seg| seg.ases.iter())
+                .filter(|as_| as_.0 == self.local_as.0 && !self.is_as_loop_exception(as_.0))
+                .count()
+                .min(u8::MAX as usize) as u8;
             if self.cfg.reject_as_loop && local_count > 0 {
                 return Err(SafetyViolation::AsLoop {
-                    route_key: key,
+                    route_key: key(),
                     local_as: self.local_as,
                 });
             }
             if self.cfg.reject_excessive_as_loop && local_count > self.cfg.max_as_path_loops {
                 return Err(SafetyViolation::ExcessiveAsLoop {
-                    route_key: key,
+                    route_key: key(),
                     count: local_count,
                 });
             }
@@ -260,7 +274,7 @@ impl SafetyNet {
                     || self.local_addrs.contains(&nh)
                 {
                     return Err(SafetyViolation::InvalidNextHop {
-                        route_key: key,
+                        route_key: key(),
                         next_hop: nh,
                     });
                 }
@@ -282,7 +296,7 @@ impl SafetyNet {
                 || route.attributes.get(lr_core::attr::AttrTag(2)).is_some()
                 || route.attributes.get(lr_core::attr::AttrTag(17)).is_some();
             if bgp_flavored && !matches!(origin, Some(a) if a.value.len() == 1 && a.value[0] <= 2) {
-                return Err(SafetyViolation::InvalidOrigin { route_key: key });
+                return Err(SafetyViolation::InvalidOrigin { route_key: key() });
             }
         }
         // LOCAL_PREF ceiling (RFC 4271 §4.3: a 4-octet
@@ -294,13 +308,30 @@ impl SafetyNet {
             if let Some(lp) = route.attributes.get_u32_be(lr_core::attr::AttrTag(5)) {
                 if lp > self.cfg.max_local_pref {
                     return Err(SafetyViolation::OversizedLocalPref {
-                        route_key: key,
+                        route_key: key(),
                         value: lp,
                     });
                 }
             }
         }
         Ok(())
+    }
+
+    /// The route's stored AS_PATH, decoded once for every gate in
+    /// [`Self::check`]. AS4_PATH (tag 17) wins when present, else
+    /// AS_PATH (tag 2) — the same preference the FSM merge leaves
+    /// behind, so a route the FSM normalized (tag 2 at 4-byte width)
+    /// and a raw embedder-supplied route read the same path.
+    fn stored_as_path(&self, route: &Route) -> Option<lr_bgp::path::AsPath> {
+        let attr = route
+            .attributes
+            .get(lr_core::attr::AttrTag(17))
+            .or_else(|| route.attributes.get(lr_core::attr::AttrTag(2)))?;
+        // AS4_PATH (tag 17) is always 4-byte; AS_PATH (tag 2) is
+        // 4-byte after FSM normalization, 2-byte in the legacy form.
+        // Try 4-byte first (the production path), fall back to 2-byte.
+        lr_bgp::path::AsPath::decode_4(attr.value)
+            .or_else(|| lr_bgp::path::AsPath::decode(attr.value))
     }
 
     /// True if `prefix` is in the `martian_exceptions` list. A route
@@ -365,69 +396,9 @@ impl SafetyNet {
     /// routes). The previous manual walker guessed the width from the
     /// attribute tag, which mis-parsed the post-normalization 4-byte
     /// AS_PATH as 2-byte and undercounted.
-    fn as_path_len(&self, route: &Route) -> Option<usize> {
-        let attr_2 = route.attributes.get(lr_core::attr::AttrTag(2));
-        let attr_17 = route.attributes.get(lr_core::attr::AttrTag(17));
-        let attr = attr_17.or(attr_2)?;
-        // AS4_PATH (tag 17) is always 4-byte; AS_PATH (tag 2) is 4-byte
-        // after FSM normalization, 2-byte in the legacy form. Try 4-byte
-        // first (the production path), fall back to 2-byte.
-        let path = lr_bgp::path::AsPath::decode_4(attr.value)
-            .or_else(|| lr_bgp::path::AsPath::decode(attr.value))?;
-        // RFC 4271 §9.1.2.2(a): AS_SET counts as 1 regardless of size.
-        Some(path.length())
-    }
-
-    /// Count how many times `local_as` appears in the AS_PATH, minus
-    /// the ASes in `as_loop_exceptions`. Used by both the strict and
-    /// excessive loop checks.
-    ///
-    /// Reads the AS_PATH via the `AsPath::decode_4` helper first
-    /// (FSM-normalized form — the post-OPEN codec always rewrites
-    /// AS_PATH to 4-byte and removes AS4_PATH), then falls back to
-    /// `AsPath::decode` (2-byte legacy form) for raw attribute bags
-    /// that have not been through the FSM normalization (e.g. unit
-    /// tests, embedder-supplied routes). The previous manual walker
-    /// mis-parsed the post-normalization 4-byte AS_PATH as 2-byte
-    /// when AS4_PATH (tag 17) was absent — which is the common case
-    /// after the FSM rewrites the attribute bag — silently
-    /// undercounting local AS occurrences and breaking `reject_as_loop`.
-    ///
-    /// ASes listed in `as_loop_exceptions` do not count toward the
-    /// local-AS total, so an operator can exempt a transit AS that
-    /// legitimately re-appears during a migration or confederation
-    /// merge.
-    fn local_as_count(&self, route: &Route) -> u8 {
-        let attr = match route.attributes.get(lr_core::attr::AttrTag(17)) {
-            Some(a) => a,
-            None => match route.attributes.get(lr_core::attr::AttrTag(2)) {
-                Some(a) => a,
-                None => return 0,
-            },
-        };
-        // AS4_PATH (tag 17) is always 4-byte; AS_PATH (tag 2) is
-        // 4-byte after FSM normalization, 2-byte in the legacy form.
-        // Try 4-byte first (the production path), fall back to 2-byte
-        // (the raw/test path).
-        let path = lr_bgp::path::AsPath::decode_4(attr.value)
-            .or_else(|| lr_bgp::path::AsPath::decode(attr.value));
-        let Some(path) = path else {
-            return 0;
-        };
-        let mut count = 0u8;
-        for seg in &path.segments {
-            for as_ in &seg.ases {
-                if as_.0 == self.local_as.0 && !self.is_as_loop_exception(as_.0) {
-                    count = count.saturating_add(1);
-                }
-            }
-        }
-        count
-    }
-
-    /// True when `asn` is in `as_loop_exceptions`. Helper for
-    /// [`Self::local_as_count`]; kept separate so the non-BGP fallback
-    /// can share the exemption logic.
+    /// True when `asn` is in `as_loop_exceptions`. Helper for the
+    /// local-AS count in [`Self::check`]; kept separate so the
+    /// non-BGP fallback can share the exemption logic.
     fn is_as_loop_exception(&self, asn: u32) -> bool {
         self.cfg.as_loop_exceptions.iter().any(|ex| ex.0 == asn)
     }

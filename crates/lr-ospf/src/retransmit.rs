@@ -38,7 +38,7 @@
 //! `DefaultRouter::sessions` for the duration of one tick. The list
 //! owns no locks of its own.
 
-use crate::lsa::{Lsa, LsaHeader, LsaKey};
+use crate::lsa::{Lsa, LsaHeader, LsaKey, MAX_AGE_SECS};
 
 /// One entry on the retransmission list — the LSA instance we flooded
 /// plus the wall-clock `now_ms` of the most recent (re)transmission.
@@ -96,25 +96,34 @@ impl LinkStateRetransmissionList {
     /// Apply one LS-Acknowledgment packet (§13.7): for every header in
     /// `ack`, remove the matching entry from the list. Returns the
     /// number of entries actually removed so the caller can emit a
-    /// diagnostic when an ack references an LSA we never flooded (a
-    /// stray / duplicate ack from a neighbor that re-acked after we
-    /// already removed it — harmless per §13.7 step 5, but useful to
-    /// observe).
+    /// diagnostic when an ack did not clear an entry — either because
+    /// it referenced an LSA we never flooded, or because it named a
+    /// different instance than the one pending (both are §13.7's
+    /// "questionable acknowledgment", logged by the caller).
     ///
-    /// Matching is by `LsaKey` (type / LS-ID / advertising router):
-    /// §13.7 explicitly matches on those three fields, NOT on
-    /// sequence number or checksum — an ack for an older instance
-    /// still clears the entry because the receiver is signaling "I
-    /// have a more recent instance than the one you sent".
+    /// §13.7 removes an entry only when "the acknowledgment is for the
+    /// same instance that is contained on the list" — an instance is
+    /// the LSA identity (`LsaKey`: type / LS-ID / advertising router)
+    /// plus its sequence number and checksum, with the two MaxAge
+    /// classes distinguished (FRR's `ospf_lsa_more_recent`, BIRD's
+    /// `lsa_comp ... != CMP_SAME` — both keep the entry and log on a
+    /// mismatch). An ack for a different instance must NOT clear the
+    /// entry: the neighbor may be re-acking a stale duplicate while the
+    /// instance we actually owe it is still unacknowledged, and
+    /// clearing on identity alone would stop the §13.6 retransmission
+    /// early and leave the neighbor without the newer instance.
     ///
-    /// Performance: `O(m log n)` for `m` acked headers, each removal
-    /// a `BTreeMap::remove`.
+    /// Performance: `O(m log n)` for `m` acked headers — one map
+    /// lookup per header, plus a removal for each matching instance.
     pub fn apply_acks(&mut self, ack: &[LsaHeader]) -> usize {
         let mut removed = 0usize;
         for h in ack {
             let key = LsaKey::from(h);
-            if self.entries.remove(&key).is_some() {
-                removed += 1;
+            if let Some(entry) = self.entries.get(&key) {
+                if same_instance(&entry.lsa.header, h) {
+                    self.entries.remove(&key);
+                    removed += 1;
+                }
             }
         }
         removed
@@ -179,6 +188,21 @@ impl LinkStateRetransmissionList {
     }
 }
 
+/// Whether two LSA headers name the same instance — the §13.7 test
+/// an LS-Acknowledgment must pass before it may clear a retransmit
+/// entry. Equal `LsaKey` is necessary but not sufficient: the
+/// sequence number and the checksum must match too, and the two
+/// MaxAge classes (`age_seconds() >= MAX_AGE_SECS`) must agree — the
+/// FRR `ospf_lsa_more_recent` == 0 / BIRD `lsa_comp` == `CMP_SAME`
+/// identity. The raw LS age is not compared: the age the neighbor
+/// echoes back has advanced by the wire's `InfTransDelay` steps while
+/// the sequence number and checksum of one instance are fixed.
+fn same_instance(a: &LsaHeader, b: &LsaHeader) -> bool {
+    a.ls_sequence_number == b.ls_sequence_number
+        && a.ls_checksum == b.ls_checksum
+        && (a.age_seconds() >= MAX_AGE_SECS) == (b.age_seconds() >= MAX_AGE_SECS)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -239,11 +263,14 @@ mod tests {
     }
 
     #[test]
-    fn apply_acks_matches_on_key_not_instance() {
-        // §13.7: acks match on (type, LS-ID, advertising router), NOT
-        // on sequence number — an ack for an older instance still
-        // clears the entry because the receiver is signaling "I have
-        // a more recent instance than the one you sent".
+    fn apply_acks_keeps_a_different_instance() {
+        // §13.7: "if the acknowledgment is for the same instance that
+        // is contained on the list, remove the item... otherwise: log
+        // the questionable acknowledgment". An ack for a stale instance
+        // (here an older sequence number under the same key) must NOT
+        // clear the entry — the instance we owe the neighbor is still
+        // unacknowledged, and clearing on identity alone would stop
+        // the §13.6 retransmission early.
         let mut list = LinkStateRetransmissionList::new();
         list.record_flood(lsa(1, 1, 0xa, 0x80000005), 0);
         let ack = vec![LsaHeader {
@@ -256,7 +283,10 @@ mod tests {
             ls_checksum: 0,
             length: 20,
         }];
-        assert_eq!(list.apply_acks(&ack), 1);
+        assert_eq!(list.apply_acks(&ack), 0);
+        assert_eq!(list.len(), 1);
+        let newer = vec![lsa(1, 1, 0xa, 0x80000005).header];
+        assert_eq!(list.apply_acks(&newer), 1);
         assert!(list.is_empty());
     }
 

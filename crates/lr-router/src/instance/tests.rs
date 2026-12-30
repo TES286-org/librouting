@@ -1020,9 +1020,10 @@ fn ospf_one_way_hello_demotes_the_adjacency_and_restarts_the_exchange() {
         .add_session(SessionConfig::ospfv2(RouterId::from_u32(our_rid), 0))
         .unwrap();
 
-    // 1. Hello listing us: the FSM leaves Down for Init (the
-    //    2-Way transition needs the Hello's seen-list; the DBD in
-    //    step 2 carries it further).
+    // 1. Hello listing us: §10.2 fires HelloReceived (Down → Init)
+    //    and 2-WayReceived in the same packet, then the adjacency
+    //    decision admits ExStart — the cold adjacency reaches ExStart
+    //    on the first Hello, not one HelloInterval later.
     r.feed_input(h, &ospf_hello_bytes(peer_rid, 0, vec![our_rid]))
         .unwrap();
     let _ = r.drain_output(h);
@@ -1032,7 +1033,7 @@ fn ospf_one_way_hello_demotes_the_adjacency_and_restarts_the_exchange() {
         .into_iter()
         .find(|s| s.handle == h)
         .expect("session exists");
-    assert_eq!(summary.state, "Init");
+    assert_eq!(summary.state, "ExStart");
 
     // 2. The peer's initial DBD — the local side becomes slave and
     //    the exchange reaches its conversation phase (`started`
