@@ -382,6 +382,17 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Changed
 
+- **OSPF 2-Way in one Hello.** A Hello that lists the local router fires
+  `HelloReceived` and `2-WayReceived` in the same packet (RFC 2328
+  §10.2, the BIRD/FRR pairing), so a cold adjacency reaches 2-Way and the
+  ExStart decision on the first Hello instead of one HelloInterval later.
+- **OSPF LS-Ack instance matching.** An LS-Acknowledgment clears a
+  retransmission entry only when it names the same instance — equal
+  sequence number and checksum with matching MaxAge class (RFC 2328
+  §13.7; FRR's `ospf_lsa_more_recent`, BIRD's `lsa_comp`), logged as a
+  questionable acknowledgment otherwise — where it previously cleared on
+  LSA identity alone and could stop the §13.6 retransmission of an
+  instance the neighbor had not acknowledged.
 - **`TimerQueue::tick` catch-up.** A periodic timer that missed more than one
   deadline — a clock step or a long stall between pumps — fires once and
   rearms from `now` instead of replaying one firing per skipped period, and

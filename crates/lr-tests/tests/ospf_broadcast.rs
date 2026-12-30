@@ -312,22 +312,28 @@ fn ospf_neighbor_transitions_surface_as_peer_state_change() {
         .add_session(broadcast_config([1, 1, 1, 1], 0x0a63_0101, 0x0a63_0102))
         .unwrap();
     let _ = r.poll_events();
-    // First Hello: the neighbor sees us, so the FSM transitions
-    // Down → Init. The PeerStateChange event surfaces on the next poll.
+    // First Hello: the neighbor sees us. RFC 2328 §10.2 fires
+    // HelloReceived (Down → Init) and 2-WayReceived (Init → 2-Way)
+    // for the same packet, so both transitions surface on the next
+    // poll. The broadcast segment has not elected a DR yet, so the
+    // §10.4 gate keeps us at 2-Way (no ExStart).
     r.feed_input(h, &hello_bytes([2, 2, 2, 2], true)).unwrap();
     let events = peer_state_transitions(&mut r);
     assert!(
         events.iter().any(|s| s == "Init"),
         "Init transition must surface, got: {events:?}",
     );
-    // Second Hello: the neighbor sees us again — Init → 2-Way. The
-    // broadcast segment has not elected a DR yet, so the §10.4 gate
-    // keeps us at 2-Way (no ExStart).
+    assert!(
+        events.iter().any(|s| s == "2-Way"),
+        "2-Way transition must surface with the first listing Hello, got: {events:?}",
+    );
+    // A further Hello that still lists us produces no new
+    // transition — the neighbor is already at 2-Way.
     r.feed_input(h, &hello_bytes([2, 2, 2, 2], true)).unwrap();
     let events = peer_state_transitions(&mut r);
     assert!(
-        events.iter().any(|s| s == "2-Way"),
-        "2-Way transition must surface, got: {events:?}",
+        !events.iter().any(|s| s == "2-Way" || s == "Init"),
+        "a steady 2-Way neighbor emits no new transition, got: {events:?}",
     );
 }
 
