@@ -1,7 +1,7 @@
 #![allow(unused_unsafe)]
 
 use lr_ospf::exchange::{DbExchange, ExchangeStep, Phase};
-use lr_ospf::lsa::{Lsa, LsaHeader};
+use lr_ospf::lsa::Lsa;
 use lr_ospf::packet::{OspfBody, OspfPacket, OspfVersion};
 use lr_ospf::{codec::OspfCodec, lsdb::Lsdb};
 
@@ -758,6 +758,7 @@ fn set_alloc_failure() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lr_ospf::lsa::LsaHeader;
 
     #[test]
     fn ffi_db_exchange_new_and_phase() {
