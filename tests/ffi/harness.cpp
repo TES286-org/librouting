@@ -1396,13 +1396,16 @@ int main() {
         rtx.clear();
         check(rtx.empty(), "after Clear empty = true");
 
-        // Apply-acks key-match drain.
+        // Apply-acks instance-match drain (RFC 2328 §13.7): an ack
+        // clears an entry when it names the same instance — sequence
+        // number, checksum and MaxAge class — not merely the same
+        // LSA identity.
         rtx.record_flood(OspfLsaHandle::make(OspfLsaHeader{
             0, 0, 1, 0xa, 0xa, 0x80000001, 0, 20}), 0);
         rtx.record_flood(OspfLsaHandle::make(OspfLsaHeader{
             0, 0, 1, 0xb, 0xa, 0x80000001, 0, 20}), 0);
         std::vector<OspfLsaHeader> acks = {
-            {0, 0, 1, 0xa, 0xa, 1, 0, 20},
+            {0, 0, 1, 0xa, 0xa, 0x80000001, 0, 20},
         };
         check(rtx.apply_acks(acks) == 1, "ApplyAcks removes 1 entry");
         check(rtx.size() == 1, "after ApplyAcks size = 1");
