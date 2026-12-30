@@ -973,3 +973,246 @@ fn loader_thread_url_fetch_accepts_body_above_old_16_mib_limit() {
     let _ = handle.shutdown();
     let _ = server.join();
 }
+
+// ============================================================
+// URL fetch failure backoff (issue #348)
+// ============================================================
+
+#[test]
+fn url_retry_backoff_grows_exponentially_and_caps() {
+    let interval = Duration::from_secs(60);
+    assert_eq!(
+        url_retry_backoff(interval, 1, None),
+        Duration::from_secs(60)
+    );
+    assert_eq!(
+        url_retry_backoff(interval, 2, None),
+        Duration::from_secs(120)
+    );
+    assert_eq!(
+        url_retry_backoff(interval, 3, None),
+        Duration::from_secs(240)
+    );
+    assert_eq!(
+        url_retry_backoff(interval, 4, None),
+        Duration::from_secs(480)
+    );
+    assert_eq!(
+        url_retry_backoff(interval, 5, None),
+        Duration::from_secs(960)
+    );
+    assert_eq!(
+        url_retry_backoff(interval, 6, None),
+        Duration::from_secs(1920)
+    );
+    assert_eq!(
+        url_retry_backoff(interval, 7, None),
+        Duration::from_secs(3600)
+    );
+    assert_eq!(
+        url_retry_backoff(interval, 100, None),
+        Duration::from_secs(3600)
+    );
+    // A longer configured interval raises the ceiling so the settled
+    // retry cadence never exceeds the healthy refresh interval.
+    assert_eq!(
+        url_retry_backoff(Duration::from_secs(7200), 100, None),
+        Duration::from_secs(7200)
+    );
+}
+
+#[test]
+fn url_retry_backoff_honours_retry_after_as_lower_bound() {
+    let interval = Duration::from_secs(60);
+    assert_eq!(
+        url_retry_backoff(interval, 1, Some(Duration::from_secs(600))),
+        Duration::from_secs(600)
+    );
+    // A smaller Retry-After never undercuts the exponential ladder.
+    assert_eq!(
+        url_retry_backoff(interval, 3, Some(Duration::from_secs(5))),
+        Duration::from_secs(240)
+    );
+    // Clamped to one day.
+    assert_eq!(
+        url_retry_backoff(interval, 1, Some(Duration::from_secs(7 * 24 * 3600))),
+        Duration::from_secs(24 * 3600)
+    );
+}
+
+#[test]
+fn parse_retry_after_accepts_numeric_delay_only() {
+    assert_eq!(parse_retry_after("120"), Some(Duration::from_secs(120)));
+    assert_eq!(parse_retry_after(" 45 "), Some(Duration::from_secs(45)));
+    assert_eq!(parse_retry_after("Wed, 21 Oct 2015 07:28:00 GMT"), None);
+    assert_eq!(parse_retry_after("-5"), None);
+    assert_eq!(parse_retry_after(""), None);
+}
+
+fn url_loader_for_test(interval: u32) -> LoaderLoop {
+    let spec = RoaSourceSpec {
+        path: None,
+        url: Some("http://127.0.0.1/roas.bird".to_string()),
+        format: Some(RoaFormat::Bird),
+        interval: Some(interval),
+        user_agent: None,
+        program: None,
+        program_file: None,
+    };
+    let (_tx, rx) = mpsc::channel();
+    let status = Arc::new(Mutex::new(RoaLoaderStatus {
+        source: "http://127.0.0.1/roas.bird".to_string(),
+        is_url: true,
+        entries: 0,
+        healthy: false,
+        last_load_age_s: None,
+        last_error: None,
+        format: "bird",
+        has_program: false,
+    }));
+    LoaderLoop {
+        spec,
+        store: Arc::new(RoaStore::new()),
+        registry: Arc::new(Mutex::new(RoaLayerRegistry::new())),
+        running: Arc::new(AtomicBool::new(true)),
+        control: rx,
+        status,
+        last_load: Some(Instant::now() - Duration::from_secs(3600)),
+        stopped: false,
+        file_mtime: None,
+        next_url_poll: Some(Instant::now() - Duration::from_secs(1)),
+        consecutive_failures: 0,
+    }
+}
+
+#[test]
+fn failed_url_fetch_schedules_backoff_instead_of_spinning() {
+    let mut loader = url_loader_for_test(60);
+    let before = Instant::now();
+    loader.record_result(Err(LoadFailure::from(RoaLoaderError::Io(
+        "boom".to_string(),
+    ))));
+    let first_deadline = loader.next_poll_deadline(Instant::now());
+    assert!(
+        first_deadline >= before + Duration::from_secs(59),
+        "first retry must wait the base backoff, not spin: {first_deadline:?}"
+    );
+    assert_eq!(loader.consecutive_failures, 1);
+
+    let before_second = Instant::now();
+    loader.record_result(Err(LoadFailure::from(RoaLoaderError::Io(
+        "boom".to_string(),
+    ))));
+    let second_deadline = loader.next_poll_deadline(Instant::now());
+    assert!(
+        second_deadline >= before_second + Duration::from_secs(119),
+        "second consecutive failure must double the backoff: {second_deadline:?}"
+    );
+    assert_eq!(loader.consecutive_failures, 2);
+
+    // A success resets the ladder and schedules the normal interval.
+    loader.record_result(Ok(1));
+    let after_success = loader.next_poll_deadline(Instant::now());
+    let now = Instant::now();
+    assert!(
+        after_success > now + Duration::from_secs(55)
+            && after_success <= now + Duration::from_secs(60),
+        "success must restore the configured interval: {after_success:?}"
+    );
+    assert_eq!(loader.consecutive_failures, 0);
+}
+
+#[test]
+fn failed_url_fetch_with_retry_after_honours_origin_hint() {
+    let mut loader = url_loader_for_test(60);
+    let before = Instant::now();
+    loader.record_result(Err(LoadFailure {
+        error: RoaLoaderError::Io("HTTP 429".to_string()),
+        retry_after: Some(Duration::from_secs(600)),
+    }));
+    let deadline = loader.next_poll_deadline(Instant::now());
+    assert!(
+        deadline >= before + Duration::from_secs(599),
+        "Retry-After must extend the retry deadline: {deadline:?}"
+    );
+}
+
+#[test]
+fn loader_thread_url_failure_does_not_retry_flood() {
+    use std::net::TcpListener;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let requests = Arc::new(AtomicUsize::new(0));
+    let shutdown = Arc::new(AtomicBool::new(false));
+    let requests_t = Arc::clone(&requests);
+    let shutdown_t = Arc::clone(&shutdown);
+    let server = std::thread::spawn(move || {
+        while !shutdown_t.load(Ordering::Relaxed) {
+            match listener.accept() {
+                Ok((mut s, _)) => {
+                    requests_t.fetch_add(1, Ordering::SeqCst);
+                    let _ = s.set_nonblocking(false);
+                    let _ = s.set_read_timeout(Some(Duration::from_secs(1)));
+                    let _ = s.set_write_timeout(Some(Duration::from_secs(1)));
+                    let mut buf = [0u8; 1024];
+                    let _ = std::io::Read::read(&mut s, &mut buf);
+                    let _ = std::io::Write::write_all(
+                        &mut s,
+                        b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    );
+                }
+                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+
+    let store = Arc::new(RoaStore::new());
+    let registry = Arc::new(Mutex::new(RoaLayerRegistry::new()));
+    let running = Arc::new(AtomicBool::new(true));
+    let spec = RoaSourceSpec {
+        path: None,
+        url: Some(format!("http://{addr}/roas.bird")),
+        format: Some(RoaFormat::Bird),
+        interval: Some(60),
+        user_agent: None,
+        program: None,
+        program_file: None,
+    };
+    let handle =
+        spawn_roa_loader(spec, store.clone(), registry, running.clone()).expect("spawn loader");
+
+    // Wait until the first fetch has failed and been recorded.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !handle.status_line().contains("error=\"") {
+        assert!(
+            Instant::now() < deadline,
+            "loader never recorded the fetch failure: {}",
+            handle.status_line()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let first = requests.load(Ordering::SeqCst);
+    assert_eq!(first, 1, "one initial fetch expected, saw {first}");
+
+    // The old scheduling recomputed `last_load + interval` (or
+    // `now + 1 s` when no load had succeeded), so a failure either
+    // spun at once or retried every second. The backoff holds this
+    // window at one attempt.
+    std::thread::sleep(Duration::from_millis(1500));
+    let later = requests.load(Ordering::SeqCst);
+    assert_eq!(
+        later, 1,
+        "failing URL source retried before the backoff elapsed (saw {later} requests)"
+    );
+
+    running.store(false, Ordering::Relaxed);
+    let _ = handle.shutdown();
+    shutdown.store(true, Ordering::Relaxed);
+    let _ = server.join();
+}

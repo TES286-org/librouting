@@ -1178,9 +1178,15 @@ shipping a fixed-format parser.
 
 File sources are watched via mtime polling (1 s cadence). URL sources
 are fetched periodically; a fetch failure keeps the previous snapshot
-(a truncated fetch must never weaken origin validation). SIGHUP
-re-points each live loader with its fresh spec; removing a block tears
-its thread down; adding a new block requires a daemon restart.
+(a truncated fetch must never weaken origin validation). Failed URL
+fetches are retried with an exponential backoff ladder: starting at
+the one-minute minimum poll interval, doubling per consecutive
+failure, and capped at the larger of the configured interval and one
+hour. A numeric `Retry-After` response header is honoured as a lower
+bound (capped at one day), and a successful fetch or a SIGHUP repoint
+resets the ladder. SIGHUP re-points each live loader with its fresh
+spec; removing a block tears its thread down; adding a new block
+requires a daemon restart.
 
 The URL fetcher caps the response body at 256 MiB, which covers a full
 RPKI dump with headroom. The fetch timeout is 30 s.

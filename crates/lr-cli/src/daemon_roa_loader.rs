@@ -90,6 +90,20 @@ const DEFAULT_URL_INTERVAL: Duration = Duration::from_secs(3600);
 /// wedged cache does not stall ROA updates indefinitely.
 const FETCH_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// First retry delay after a failed URL fetch. The floor matches the
+/// one-minute minimum poll interval so a failing origin is never hit
+/// more often than a healthy one.
+const URL_FAILURE_BACKOFF_BASE: Duration = Duration::from_secs(60);
+
+/// Ceiling of the exponential URL retry backoff. Once the ladder
+/// reaches one hour (the default refresh interval) a persistent
+/// failure settles at one attempt per hour.
+const URL_FAILURE_BACKOFF_MAX: Duration = Duration::from_secs(3600);
+
+/// Upper bound on an origin's `Retry-After` header. A proxy or a
+/// misbehaving origin must not be able to park a source forever.
+const URL_RETRY_AFTER_MAX: Duration = Duration::from_secs(24 * 3600);
+
 /// Maximum response body size (256 MiB). A larger body is rejected
 /// so a misconfigured origin cannot OOM the daemon. The global RPKI
 /// VRP set crossed 1 million entries in late 2024 (RPKIViews.org),
@@ -98,6 +112,35 @@ const FETCH_TIMEOUT: Duration = Duration::from_secs(30);
 /// shapes comfortably with roughly 2.5x headroom for the next few
 /// years of VRP growth plus operator-local additions.
 const MAX_BODY_BYTES: usize = 256 * 1024 * 1024;
+
+/// Delay before retrying a failed URL fetch (issue #348).
+///
+/// `failures` is the consecutive-failure count (`1` after the first
+/// failure). The exponential ladder starts at
+/// [`URL_FAILURE_BACKOFF_BASE`] and doubles per failure, capped at
+/// `max(interval, URL_FAILURE_BACKOFF_MAX)` so a source configured
+/// with a longer refresh interval does not retry faster than its
+/// healthy cadence once the ladder settles. A numeric `Retry-After`
+/// response header is honoured as a lower bound (clamped to
+/// [`URL_RETRY_AFTER_MAX`]).
+fn url_retry_backoff(interval: Duration, failures: u32, retry_after: Option<Duration>) -> Duration {
+    let cap = interval.max(URL_FAILURE_BACKOFF_MAX);
+    let exponent = failures.saturating_sub(1).min(16);
+    let ladder = URL_FAILURE_BACKOFF_BASE
+        .saturating_mul(1u32 << exponent)
+        .min(cap);
+    match retry_after {
+        Some(delay) => ladder.max(delay.min(URL_RETRY_AFTER_MAX)),
+        None => ladder,
+    }
+}
+
+/// Parse a numeric `Retry-After` header (RFC 9110 §10.2.3 delay-seconds
+/// form). The HTTP-date form is ignored — the exponential ladder still
+/// bounds the retry.
+fn parse_retry_after(value: &str) -> Option<Duration> {
+    value.trim().parse::<u64>().ok().map(Duration::from_secs)
+}
 
 /// One ROA source — a file on disk or a URL fetched periodically.
 ///
@@ -506,6 +549,8 @@ pub(crate) fn spawn_roa_loader(
                 last_load: None,
                 stopped: false,
                 file_mtime: None,
+                next_url_poll: None,
+                consecutive_failures: 0,
             };
             state.run();
         });
@@ -514,6 +559,23 @@ pub(crate) fn spawn_roa_loader(
         Err(e) => Err(format!(
             "roa-source '{source_str}': cannot spawn loader thread: {e}"
         )),
+    }
+}
+
+/// Internal failure wrapper carried from `fetch_and_apply` to
+/// `record_result`; preserves an origin's `Retry-After` hint without
+/// widening the public [`RoaLoaderError`] enum.
+struct LoadFailure {
+    error: RoaLoaderError,
+    retry_after: Option<Duration>,
+}
+
+impl From<RoaLoaderError> for LoadFailure {
+    fn from(error: RoaLoaderError) -> Self {
+        Self {
+            error,
+            retry_after: None,
+        }
     }
 }
 
@@ -532,6 +594,15 @@ struct LoaderLoop {
     /// Cached mtime of the last applied file source. `None` for
     /// URL sources or before the first successful read.
     file_mtime: Option<SystemTime>,
+    /// Deadline for the next URL fetch attempt. Set after every load
+    /// outcome (success -> `now + interval`; failure -> `now +
+    /// backoff`) so a failed fetch always leaves a future deadline
+    /// instead of spinning against an already-expired `last_load +
+    /// interval` (issue #348).
+    next_url_poll: Option<Instant>,
+    /// Consecutive URL fetch failures; drives the exponential backoff
+    /// ladder and resets on success or a SIGHUP repoint.
+    consecutive_failures: u32,
 }
 
 impl LoaderLoop {
@@ -560,11 +631,14 @@ impl LoaderLoop {
                 break;
             }
             // File sources: poll mtime; URL sources: sleep until
-            // the next interval boundary. Both paths slice the
-            // sleep so a control command lands inside one slice.
+            // the next scheduled attempt (normal interval after a
+            // success, exponential backoff after a failure). Both
+            // paths slice the sleep so a control command lands
+            // inside one slice.
             let now = Instant::now();
             let next = self.next_poll_deadline(now);
             let mut remaining = next.saturating_duration_since(now);
+            let mut interrupted = false;
             while !remaining.is_zero() {
                 if !self.running.load(Ordering::Relaxed) || self.stopped {
                     break;
@@ -573,7 +647,8 @@ impl LoaderLoop {
                     Control::Stop => break,
                     Control::Interrupt => {
                         self.load_once();
-                        remaining = Duration::ZERO;
+                        interrupted = true;
+                        break;
                     }
                     Control::Continue => {}
                 }
@@ -581,8 +656,14 @@ impl LoaderLoop {
                 thread::sleep(chunk);
                 remaining = remaining.saturating_sub(chunk);
             }
-            if self.stopped {
+            if self.stopped || !self.running.load(Ordering::Relaxed) {
                 break;
+            }
+            if interrupted {
+                // The control drain already ran the reload; skip the
+                // extra `poll_once` so a repoint does not fetch twice
+                // back to back.
+                continue;
             }
             // The poll deadline elapsed — re-load if mtime
             // changed (file) or always (URL).
@@ -608,17 +689,14 @@ impl LoaderLoop {
     }
 
     /// Compute when the loop should next wake up to poll. For a
-    /// URL source, this is `last_load + interval`. For a file
-    /// source, this is `now + FILE_POLL_INTERVAL` (mtime polling
-    /// is cheap and the operator expects a rewrite to land
+    /// URL source, this is the deadline set by the last load outcome
+    /// (`now + interval` on success, `now + backoff` on failure).
+    /// For a file source, this is `now + FILE_POLL_INTERVAL` (mtime
+    /// polling is cheap and the operator expects a rewrite to land
     /// promptly).
     fn next_poll_deadline(&self, now: Instant) -> Instant {
         if self.spec.url.is_some() {
-            let interval = self.spec.resolve_interval();
-            match self.last_load {
-                Some(t) => t + interval,
-                None => now + Duration::from_secs(1),
-            }
+            self.next_url_poll.unwrap_or(now)
         } else {
             now + FILE_POLL_INTERVAL
         }
@@ -656,6 +734,8 @@ impl LoaderLoop {
                 self.spec = spec;
                 self.file_mtime = None;
                 self.last_load = None;
+                self.next_url_poll = None;
+                self.consecutive_failures = 0;
                 {
                     let mut st = self.status.lock().unwrap();
                     st.source = new_source;
@@ -712,7 +792,9 @@ impl LoaderLoop {
         let mtime = match std::fs::metadata(path).and_then(|m| m.modified()) {
             Ok(t) => t,
             Err(e) => {
-                self.record_result(Err(RoaLoaderError::Io(format!("stat {path} failed: {e}"))));
+                self.record_result(Err(
+                    RoaLoaderError::Io(format!("stat {path} failed: {e}")).into()
+                ));
                 return;
             }
         };
@@ -736,7 +818,7 @@ impl LoaderLoop {
     /// first piped through the operator-supplied program (see
     /// [`run_jq`] / [`run_awk`]); the program's stdout is then
     /// parsed as BIRD-format lines by [`lr_bgp::parse_roa`].
-    fn fetch_and_apply(&self) -> Result<usize, RoaLoaderError> {
+    fn fetch_and_apply(&self) -> Result<usize, LoadFailure> {
         let format = self.spec.resolve_format()?;
         let text = if let Some(url) = self.spec.url.as_deref() {
             self.fetch_url(url)?
@@ -746,7 +828,8 @@ impl LoaderLoop {
             return Err(RoaLoaderError::Missing {
                 line_no: 0,
                 message: "roa_source without 'path' or 'url'".to_string(),
-            });
+            }
+            .into());
         };
         // For transform formats, pipe the source bytes through the
         // operator's jq / awk program; the program's stdout is the
@@ -792,7 +875,9 @@ impl LoaderLoop {
 
     /// Fetch a URL via `ureq`. Enforces the configured timeout
     /// and the maximum body size; honours a custom `User-Agent`.
-    fn fetch_url(&self, url: &str) -> Result<String, RoaLoaderError> {
+    /// A non-2xx status surfaces the origin's numeric `Retry-After`
+    /// hint alongside the error so the backoff can honour it.
+    fn fetch_url(&self, url: &str) -> Result<String, LoadFailure> {
         let agent = ureq::AgentBuilder::new().timeout(FETCH_TIMEOUT).build();
         let mut req = agent.get(url);
         if let Some(ua) = self.spec.user_agent.as_deref() {
@@ -800,23 +885,38 @@ impl LoaderLoop {
         } else {
             req = req.set("User-Agent", &default_user_agent());
         }
-        let resp = req
-            .call()
-            .map_err(|e| RoaLoaderError::Io(format!("fetch {url}: {e}")))?;
+        let resp = match req.call() {
+            Ok(resp) => resp,
+            Err(ureq::Error::Status(code, resp)) => {
+                let retry_after = resp.header("Retry-After").and_then(parse_retry_after);
+                return Err(LoadFailure {
+                    error: RoaLoaderError::Io(format!("fetch {url}: HTTP {code}")),
+                    retry_after,
+                });
+            }
+            Err(e) => {
+                return Err(LoadFailure::from(RoaLoaderError::Io(format!(
+                    "fetch {url}: {e}"
+                ))));
+            }
+        };
         // Cap the body size to protect against a misconfigured
         // origin streaming a huge response.
         let mut body = Vec::new();
         let mut reader = resp.into_reader().take(MAX_BODY_BYTES as u64 + 1);
         std::io::copy(&mut reader, &mut body)
-            .map_err(|e| RoaLoaderError::Io(format!("read {url}: {e}")))?;
+            .map_err(|e| LoadFailure::from(RoaLoaderError::Io(format!("read {url}: {e}"))))?;
         if body.len() > MAX_BODY_BYTES {
-            return Err(RoaLoaderError::Io(format!(
+            return Err(LoadFailure::from(RoaLoaderError::Io(format!(
                 "body of {url} exceeds {} bytes",
                 MAX_BODY_BYTES
-            )));
+            ))));
         }
-        String::from_utf8(body)
-            .map_err(|e| RoaLoaderError::Io(format!("body of {url} is not UTF-8: {e}")))
+        String::from_utf8(body).map_err(|e| {
+            LoadFailure::from(RoaLoaderError::Io(format!(
+                "body of {url} is not UTF-8: {e}"
+            )))
+        })
     }
 
     /// Read a file from disk into a UTF-8 string.
@@ -826,19 +926,28 @@ impl LoaderLoop {
 
     /// Record the outcome of a fetch / read into the status
     /// snapshot and log the appropriate line. On success the
-    /// `last_load` instant advances; on failure the previous
-    /// snapshot is preserved (the layer registry's `apply` is
-    /// only called from `fetch_and_apply` on success).
-    fn record_result(&mut self, result: Result<usize, RoaLoaderError>) {
-        let mut st = self.status.lock().unwrap();
+    /// `last_load` instant advances and the URL source is scheduled
+    /// for `now + interval`; on failure the previous snapshot is
+    /// preserved (the layer registry's `apply` is only called from
+    /// `fetch_and_apply` on success) and a URL source is scheduled
+    /// against the exponential retry backoff (issue #348).
+    fn record_result(&mut self, result: Result<usize, LoadFailure>) {
+        let now = Instant::now();
         match result {
             Ok(count) => {
+                self.consecutive_failures = 0;
+                self.next_url_poll = if self.spec.url.is_some() {
+                    Some(now + self.spec.resolve_interval())
+                } else {
+                    None
+                };
+                self.last_load = Some(now);
+                let mut st = self.status.lock().unwrap();
                 let was_healthy = st.healthy;
                 st.healthy = true;
                 st.entries = count;
                 st.last_load_age_s = Some(0);
                 st.last_error = None;
-                self.last_load = Some(Instant::now());
                 if !was_healthy {
                     log_info!(
                         Component::Rpki,
@@ -859,22 +968,50 @@ impl LoaderLoop {
                     );
                 }
             }
-            Err(e) => {
+            Err(failure) => {
+                let reason = failure.error.to_string();
+                let retry_in = if self.spec.url.is_some() {
+                    self.consecutive_failures = self.consecutive_failures.saturating_add(1);
+                    let delay = url_retry_backoff(
+                        self.spec.resolve_interval(),
+                        self.consecutive_failures,
+                        failure.retry_after,
+                    );
+                    self.next_url_poll = Some(now + delay);
+                    Some(delay)
+                } else {
+                    None
+                };
+                let mut st = self.status.lock().unwrap();
                 let was_healthy = st.healthy;
                 st.healthy = false;
-                st.last_error = Some(e.to_string());
-                if was_healthy {
-                    log_warn!(
+                st.last_error = Some(reason.clone());
+                if let Some(t) = self.last_load {
+                    st.last_load_age_s = Some(now.saturating_duration_since(t).as_secs());
+                }
+                match (was_healthy, retry_in) {
+                    (true, Some(delay)) => log_warn!(
                         Component::Rpki,
-                        "roa-source: {} load failed ({e}) — keeping previous snapshot",
-                        st.source
-                    );
-                } else {
-                    log_warn!(
+                        "roa-source: {} load failed ({reason}) — keeping previous snapshot (retry in {}s)",
+                        st.source,
+                        delay.as_secs()
+                    ),
+                    (true, None) => log_warn!(
                         Component::Rpki,
-                        "roa-source: {} still failing ({e})",
+                        "roa-source: {} load failed ({reason}) — keeping previous snapshot",
                         st.source
-                    );
+                    ),
+                    (false, Some(delay)) => log_warn!(
+                        Component::Rpki,
+                        "roa-source: {} still failing ({reason}) (retry in {}s)",
+                        st.source,
+                        delay.as_secs()
+                    ),
+                    (false, None) => log_warn!(
+                        Component::Rpki,
+                        "roa-source: {} still failing ({reason})",
+                        st.source
+                    ),
                 }
             }
         }
