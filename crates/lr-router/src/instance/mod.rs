@@ -4177,10 +4177,40 @@ impl DefaultRouter {
         // reads the ranking, while `install_set` takes the ranked set
         // by value (its frozen contract), so handing the set over
         // after the export consumes the very `Vec` the ranking built
-        // instead of cloning it — the clone was one whole-set copy per
-        // re-selected prefix, which a full-table convergence pays once
-        // per imported route.
-        self.export_selection(key, &ranked);
+        // instead of cloning it.
+        //
+        // An unchanged re-arrival must not re-enter the export
+        // pipeline either: the egress walk clones and strips every
+        // candidate per session only for the Adj-RIB-Out diff to
+        // discard it, so a soft-reconfiguration or refresh storm pays
+        // O(table × sessions) of pure churn (FRR's `bgp_update` walk
+        // re-enters nothing for an unchanged route). The Adj-RIB-Out
+        // was computed from the stored set — by a previous export, the
+        // initial dump, or a re-announcement — and every path that
+        // changes it without a ranked-set change (session up, policy
+        // reload, ORF, aggregate registration) re-runs its own export,
+        // so a set identical to the stored one has nothing new to
+        // export. The `same_path` guard below already keeps the
+        // events, the redistribution and the BMP monitor quiet.
+        //
+        // One flow breaks that identity: a redistributed copy the
+        // ranking truncated out (the single-path `add_path_max_paths`
+        // cap keeps only the best path, and the copy's local distance
+        // 200 loses the source's 110) still reaches the Adj-RIB-Out
+        // through the diff's fallback, and the direct-path install
+        // (`apply_runtime_delta`'s else arm) stores its source into
+        // the Loc-RIB without an export — the reselect the pipe runs
+        // is the walk that carries the copy. A copy waiting outside
+        // the ranked set keeps the walk running; the pipe fires the
+        // reselect only when the copy changed, so the walk still
+        // skips for the unchanged re-arrivals the guard exists for.
+        let copy_waits_outside = self
+            .redistributed_bgp
+            .get(key)
+            .is_some_and(|copy| !ranked.iter().any(|r| Self::same_export_path(r, copy)));
+        if copy_waits_outside || !self.loc_rib.set_unchanged(key, &ranked) {
+            self.export_selection(key, &ranked);
+        }
         self.loc_rib.install_set(key, ranked);
         // The best-path change detector is `Route::same_path`, not
         // `==`: every re-import refreshes `age_ms` (a soft
@@ -4386,6 +4416,19 @@ impl DefaultRouter {
             && a.tag == b.tag
     }
 
+    /// Merge one egress candidate's attribute bag onto its interned
+    /// instance. The RFC 4271 §5 strip and an export hook rewrote the
+    /// bag in place; without re-interning, every (session, prefix)
+    /// entry the Adj-RIB-Out stores carries a private copy of the
+    /// stripped form. The intern table — the same one the import side
+    /// feeds — holds one bag per distinct form instead, and
+    /// `Attributes::eq`'s pointer fast path turns the Adj-RIB-Out
+    /// diff's `same_path` and `stable_path_ids`' identity match into a
+    /// pointer check for the shared ones.
+    fn intern_egress_bag(&self, route: &mut Route) {
+        route.attributes = self.loc_rib.intern_attributes(&mut route.attributes);
+    }
+
     /// Assign the RFC 7911 transmit path identifiers for one prefix
     /// toward one session: a path that is already advertised under an
     /// identifier keeps it, a departing path's identifier is recycled
@@ -4553,6 +4596,7 @@ impl DefaultRouter {
                 ) {
                     continue;
                 }
+                self.intern_egress_bag(&mut candidate);
                 desired.push(candidate);
             }
             if let Some(copy) = redistributed {
@@ -4564,6 +4608,7 @@ impl DefaultRouter {
                         hooks.run_export_to(&mut candidate, session),
                         HookVerdict::Drop
                     ) {
+                        self.intern_egress_bag(&mut candidate);
                         desired.push(candidate);
                     }
                 }
@@ -4583,6 +4628,7 @@ impl DefaultRouter {
                         hooks.run_export_to(&mut candidate, session),
                         HookVerdict::Drop
                     ) {
+                        self.intern_egress_bag(&mut candidate);
                         desired.push(candidate);
                     }
                 }
@@ -4600,6 +4646,7 @@ impl DefaultRouter {
                             hooks.run_export_to(&mut candidate, session),
                             HookVerdict::Drop
                         ) {
+                            self.intern_egress_bag(&mut candidate);
                             desired.push(candidate);
                         }
                     }
@@ -4972,7 +5019,12 @@ impl DefaultRouter {
                 set.retain_mut(|route| {
                     !rfc8212_deny_export && peer.community_egress_permits(route) && {
                         peer.strip_non_transitive_egress(route);
-                        !matches!(hooks.run_export_to(route, session), HookVerdict::Drop)
+                        if matches!(hooks.run_export_to(route, session), HookVerdict::Drop) {
+                            false
+                        } else {
+                            self.intern_egress_bag(route);
+                            true
+                        }
                     }
                 });
                 if add_path_tx && !set.is_empty() {
@@ -5382,11 +5434,12 @@ impl DefaultRouter {
             }
         }
         let hooks = std::mem::take(&mut self.hooks);
-        let mut advertised: Vec<&Route> = Vec::new();
         // The gate-surviving, hook-adjusted routes the batch packer
-        // receives: RFC 4271 §4.3 packs these into shared UPDATEs.
-        // Lives outside the session borrow because `advertised` holds
-        // references into it past the borrow's end.
+        // receives, as indices into `candidates`: RFC 4271 §4.3 packs
+        // these into shared UPDATEs. Indices (not references) so the
+        // egress bags can be merged onto their interned instances
+        // after the session borrow ends, before the Adj-RIB-Out store.
+        let mut advertised: Vec<usize> = Vec::new();
         let mut candidates: Vec<Route> = Vec::new();
         // Read after the route loop: the first nonzero value turns into
         // the once-per-session RFC 9234 §5 notice.
@@ -5475,7 +5528,7 @@ impl DefaultRouter {
                     .copied()
                     .unwrap_or((None, false))
             });
-            advertised.extend(announced.into_iter().map(|i| &candidates[i]));
+            advertised.extend(announced);
             otc_withheld = peer.otc_withheld();
             // RFC 4724 §4: signal convergence for every completed dump.
             // RFC 5291 §6: a deferred family gets its marker when ORF
@@ -5493,7 +5546,16 @@ impl DefaultRouter {
         }
         self.note_otc_egress_withhold(h, otc_withheld);
         self.hooks = hooks;
-        for r in advertised {
+        // Merge each advertised egress bag onto its interned instance
+        // before the store: the dump stripped every route in place, so
+        // without this each (session, prefix) entry would hold a
+        // private copy of the stripped form the whole table just
+        // produced a shared instance of.
+        for i in &advertised {
+            self.intern_egress_bag(&mut candidates[*i]);
+        }
+        for i in advertised {
+            let r = &candidates[i];
             self.adj_rib_out
                 .advertise(RouteOrigin { proto: 0, peer: h }, r, r.path_id);
         }

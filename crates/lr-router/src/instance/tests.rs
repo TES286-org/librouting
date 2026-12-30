@@ -10703,6 +10703,149 @@ fn export_policy_med_replaces_the_stripped_inherited_med() {
     );
 }
 
+/// The egress strip rewrites the bag in place; without re-interning,
+/// every (session, prefix) entry the Adj-RIB-Out stores holds a
+/// private copy of the stripped form — one bag per export session per
+/// prefix, exactly the per-route private bags the import-side intern
+/// table exists to avoid. The egress candidates merge onto their
+/// interned instance, so two export sessions' stored copies of the
+/// same stripped route share one bag.
+#[test]
+fn egress_stripped_bags_share_the_interned_instance() {
+    let (mut a, a_b, a_c, mut b, b_a, mut c, c_a) = ebgp_chain();
+    // A second eBGP export session, so two Adj-RIB-Out entries hold
+    // copies of the same stripped route.
+    let mut d = DefaultRouter::new();
+    let a_d = a
+        .add_session(
+            SessionConfig::bgp(Asn(64512), Asn(64515), RouterId::from_v4([10, 0, 0, 1]))
+                .with_mrai_ms(0)
+                .with_graceful_restart(0),
+        )
+        .unwrap();
+    let d_a = d
+        .add_session(
+            SessionConfig::bgp(Asn(64515), Asn(64512), RouterId::from_v4([10, 0, 0, 4]))
+                .with_mrai_ms(0)
+                .with_graceful_restart(0),
+        )
+        .unwrap();
+    establish(&mut a, a_d, &mut d, d_a);
+    let _ = a.drain_output(a_c);
+    let _ = a.drain_output(a_d);
+
+    med_chain_advertise(&mut b, b_a, &mut a, a_b, a_c, &mut c, c_a);
+    let relayed_d = a.drain_output(a_d);
+    assert!(!relayed_d.is_empty(), "the route reached D too");
+    d.feed_input(d_a, &relayed_d).unwrap();
+
+    let key = RouteKey::new(
+        Prefix::new_v4([198, 51, 100, 0], 24),
+        NlriFamily::IPV4_UNICAST,
+    );
+    let c_entry = a.adj_rib_out.paths_for(
+        RouteOrigin {
+            proto: 0,
+            peer: a_c.0,
+        },
+        &key,
+    );
+    let d_entry = a.adj_rib_out.paths_for(
+        RouteOrigin {
+            proto: 0,
+            peer: a_d.0,
+        },
+        &key,
+    );
+    assert_eq!(c_entry.len(), 1, "C's Adj-RIB-Out holds the route");
+    assert_eq!(d_entry.len(), 1, "D's Adj-RIB-Out holds the route");
+    assert!(
+        c_entry[0]
+            .1
+            .attributes
+            .shares_storage_with(&d_entry[0].1.attributes),
+        "the two export sessions' stored copies share the interned stripped bag"
+    );
+}
+
+/// An unchanged re-arrival must not re-enter the export walk: the
+/// Adj-RIB-Out diff discarded the wire result anyway, but the walk
+/// cloned and stripped every candidate per session first —
+/// O(table × sessions) of churn across a soft reconfiguration or
+/// refresh storm, where FRR's `bgp_update` re-enters nothing for an
+/// unchanged route. The export hook counts the walk: the re-arrival
+/// of the identical UPDATE leaves the count where the first export
+/// put it, and a genuinely changed path re-enters.
+#[test]
+fn unchanged_rearrival_skips_the_export_walk() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct CountExportHook(std::sync::Arc<AtomicUsize>);
+    impl lr_policy::hooks::ExportHook for CountExportHook {
+        fn name(&self) -> &str {
+            "count-export"
+        }
+        fn on_export(&self, _route: &mut Route) -> HookVerdict {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            HookVerdict::Keep
+        }
+    }
+    let count = std::sync::Arc::new(AtomicUsize::new(0));
+    let (mut a, a_b, a_c, mut b, b_a, _c, _c_a) = ebgp_chain();
+    a.hooks_mut()
+        .export
+        .push(Box::new(CountExportHook(std::sync::Arc::clone(&count))));
+    // The initial-dump residue of the empty Loc-RIB (the EoR marker).
+    let _ = a.drain_output(a_c);
+
+    let prefix = Prefix::new_v4([198, 51, 100, 0], 24);
+    b.originate(prefix, Some(IpAddr::V4([192, 0, 2, 10])));
+    let advertisement = b.drain_output(b_a);
+    assert!(!advertisement.is_empty());
+    a.feed_input(a_b, &advertisement).unwrap();
+    assert!(
+        !a.drain_output(a_c).is_empty(),
+        "the first arrival exports to C"
+    );
+    assert_eq!(
+        count.load(Ordering::Relaxed),
+        1,
+        "one export walk for the first arrival (split horizon keeps the A–B session out of it)"
+    );
+
+    // The unchanged re-arrival: the same UPDATE bytes again. The
+    // reselect runs, the ranking is identical to the stored set, and
+    // the export walk must not.
+    a.feed_input(a_b, &advertisement).unwrap();
+    assert!(
+        a.drain_output(a_c).is_empty(),
+        "an unchanged re-arrival exports nothing new"
+    );
+    assert_eq!(
+        count.load(Ordering::Relaxed),
+        1,
+        "the unchanged re-arrival does not re-enter the export walk"
+    );
+
+    // A changed path re-enters: B re-originates with a different
+    // next hop.
+    let key = b.originate(prefix, Some(IpAddr::V4([192, 0, 2, 11])));
+    let replacement = b.drain_output(b_a);
+    assert!(!replacement.is_empty());
+    a.feed_input(a_b, &replacement).unwrap();
+    assert!(
+        !a.drain_output(a_c).is_empty(),
+        "the changed path exports to C"
+    );
+    assert_eq!(
+        count.load(Ordering::Relaxed),
+        2,
+        "a changed path re-enters the export walk"
+    );
+    assert_eq!(b.rib_len(), 1, "the replacement displaced the origin");
+    let _ = key;
+}
+
 /// RFC 1997 §2: a route whose Loc-RIB copy carries NO_ADVERTISE stays
 /// in the local RIB but never enters the eBGP session's Adj-RIB-Out —
 /// the classic `route-map in set community no-advertise` shape, with
@@ -11343,5 +11486,51 @@ fn interned_bags_leave_the_table_with_their_last_holder() {
         b.rib_handle().interned_attr_sets(),
         0,
         "the withdrawn bag left the table with the ring's last holder"
+    );
+}
+
+/// The interop shape of `pipe_redistributes_direct_ospf_into_bgp`:
+/// BIRD originates the source route as an OSPF **external** (type-5,
+/// forwarding address 0 — the next hop is the ASBR itself) while the
+/// BGP session is already Established. The pipe must still produce
+/// the advertisement toward the peer, and the peer must install the
+/// route (the lab `redistribute_bird.sh` failed here: the copy never
+/// reached the wire).
+#[test]
+fn pipe_redistributes_external_ospf_into_bgp() {
+    let (mut a, ospf, a_session, mut b, b_session) = mixed_pair();
+    a.add_redistribution_pipe(RedistributionPipe::new(Protocol::Ospfv2, Protocol::Bgp));
+
+    use lr_ospf::external::{originate_external_lsa, ExternalDestination, ExternalMetricType};
+    // `mixed_pair`'s OSPF session runs under router-id 0x01010101; the
+    // SPF root must match it or nothing is reachable. Numbered p2p
+    // links, so the external route resolves a real next hop
+    // (forwarding address 0 → the ASBR's own address), the shape the
+    // lab's numbered veth pair produces.
+    let r1: u32 = 0x0101_0101;
+    let r2 = 0x0a00_0002u32;
+    let ours = router_lsa(r1, vec![(r2, 0x0b0b_0b01, P2P, 10)]);
+    let br = router_lsa(r2, vec![(r1, 0x0b0b_0b02, P2P, 10)]);
+    let dest = ExternalDestination::new(
+        Prefix::new_v4([0xc6, 0x33, 0x64, 0], 24),
+        5,
+        ExternalMetricType::Type1,
+    );
+    let ext = originate_external_lsa(r2, &dest, None).unwrap();
+    let bytes = ospf_lsu_bytes(r2, 0, vec![ours, br, ext]);
+    a.feed_input(ospf, &bytes).expect("feed v2 LSU");
+    let _ = a.drain_output(ospf);
+
+    let out = a.drain_output(a_session);
+    assert!(
+        !out.is_empty(),
+        "the pipe must produce an advertisement toward the BGP peer"
+    );
+    b.feed_input(b_session, &out).unwrap();
+    assert!(
+        b.rib_snapshot()
+            .iter()
+            .any(|rt| rt.key.prefix == dest.prefix),
+        "the peer installs the redistributed copy"
     );
 }

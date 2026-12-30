@@ -512,6 +512,27 @@ impl LocRib {
     /// Diff semantics follow the best path: unchanged best → no event,
     /// same-identifier new best → modified, different best → remove + add.
     ///
+    /// Whether the stored set for `key` is elementwise `same_path` to
+    /// `ranked` (same length, same order) — the unchanged-set predicate
+    /// [`Self::install_set`] applies before storing. An empty `ranked`
+    /// is never unchanged (a stored set is non-empty by construction).
+    /// Callers use it to skip work an unchanged re-arrival must not
+    /// redo: the export walk reads it so a re-announcement storm does
+    /// not rebuild every session's Adj-RIB-Out candidate set only for
+    /// the diff to discard it.
+    pub fn set_unchanged(&self, key: &RouteKey, ranked: &[Route]) -> bool {
+        if ranked.is_empty() {
+            return false;
+        }
+        self.shard(key.family).is_some_and(|shard| {
+            let s = shard.read().unwrap();
+            s.inner.get(key).is_some_and(|old| {
+                old.len() == ranked.len()
+                    && old.iter().zip(ranked.iter()).all(|(a, b)| a.same_path(b))
+            })
+        })
+    }
+
     /// Only the replaced family's shard is locked for writing; the
     /// history lock is taken after the shard lock is released.
     pub fn install_set(&self, key: &RouteKey, ranked: Vec<Route>) {
