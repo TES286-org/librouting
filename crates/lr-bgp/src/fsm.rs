@@ -237,6 +237,18 @@ pub struct BgpPeer {
     /// RFC 7911 families on which this speaker receives Add-Path
     /// (negotiated at OPEN: the peer advertised Send).
     add_path_rx: Vec<NlriFamily>,
+    /// RFC 4724 §4.1 recovery window: the families whose
+    /// End-of-RIB re-advertisement has not finished since the
+    /// speaker restarted with
+    /// [`PeerConfig::graceful_restart_state`] set. Non-empty means
+    /// the session is still recovering — an OPEN built now carries
+    /// the R bit (§3) so the peer retains our routes; once a
+    /// family's marker goes out ([`Self::send_end_of_rib_for`]) the
+    /// family leaves the set, and a re-established session after the
+    /// last one stops announcing the restart. Survives
+    /// [`Self::reset`]: the recovery spans transport incarnations
+    /// until the initial dump completes.
+    pub(crate) restart_pending_families: Vec<NlriFamily>,
     /// RFC 5549 Extended Next-Hop tuples negotiated with the peer
     /// (intersection of our advertised tuples and the peer's). Empty when
     /// the capability was not advertised by either side.
@@ -401,6 +413,11 @@ fn fsm_error_subcode(state: BgpState) -> u8 {
 impl BgpPeer {
     pub fn new(cfg: PeerConfig) -> Self {
         let codec = BgpCodec::new().with_asn4(cfg.asn4);
+        let restart_pending_families = if cfg.graceful_restart_state {
+            crate::extensions::graceful_restart::advertised_families(&cfg)
+        } else {
+            Vec::new()
+        };
         Self {
             cfg,
             codec,
@@ -412,6 +429,7 @@ impl BgpPeer {
             add_path_tx: Vec::new(),
             add_path_rx: Vec::new(),
             extended_next_hop: Vec::new(),
+            restart_pending_families,
             bfd_state: None,
             bfd_was_up: false,
             bfd_strict_negotiated: false,
@@ -936,11 +954,18 @@ impl BgpPeer {
         // RFC 4724 §3: list the families whose state we can preserve —
         // the receiving speaker retains routes exactly for these
         // (§4.2). The F bit is set: the library keeps Adj-RIB-In across
-        // reconnects within the same process (the reference daemon). The
-        // `graceful_restart::open_capability` helper centralises the
+        // reconnects within the same process (the reference daemon).
+        // The R bit carries the §4.1 recovery state: a session whose
+        // End-of-RIB re-advertisement is still pending (a restart with
+        // forwarding preserved) announces the restart, a session that
+        // finished its initial dump does not. The
+        // `graceful_restart::open_capability_for` helper centralises the
         // construction (mirrors `asn4::open_capability` /
         // `enhanced_rr::open_capability` / `long_lived::open_capability`).
-        if let Some(gr) = crate::extensions::graceful_restart::open_capability(&self.cfg) {
+        let gr_restart_state = !self.restart_pending_families.is_empty();
+        if let Some(gr) =
+            crate::extensions::graceful_restart::open_capability_for(&self.cfg, gr_restart_state)
+        {
             caps.push(gr);
         }
         // RFC 9494 §4.1: LLGR is advertised alongside the GR capability.
@@ -2213,6 +2238,10 @@ impl BgpPeer {
         // `bfd_state` deliberately survives: BFD liveness belongs to
         // the transport incarnation, not the BGP handshake, and the
         // next OPEN must gate on the same value.
+        // `restart_pending_families` survives too: the RFC 4724 §4.1
+        // recovery window spans transport incarnations — it closes
+        // per family when the End-of-RIB re-advertisement goes out,
+        // not when the connection drops.
     }
 
     /// Record the reported BFD liveness and latch the first `Up`:

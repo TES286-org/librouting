@@ -1228,10 +1228,14 @@ impl BgpPeer {
     /// an empty UPDATE. Other families use an empty MP_UNREACH_NLRI.
     /// The session must be Established and MP families must be
     /// configured locally and advertised in the peer's OPEN.
+    /// Sending the marker also closes the family's §4.1 recovery
+    /// window — the re-advertisement finished, so a re-established
+    /// session no longer carries the R bit.
     pub fn send_end_of_rib_for(&mut self, family: NlriFamily) {
         if !self.is_established() || !self.update_family_active(family) {
             return;
         }
+        self.restart_pending_families.retain(|f| *f != family);
         let mut update = Update::new();
         if family != NlriFamily::IPV4_UNICAST {
             update.attributes.insert(PathAttribute::new(

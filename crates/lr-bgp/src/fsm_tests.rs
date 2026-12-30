@@ -2131,6 +2131,91 @@ fn mixed_family_open_advertises_legacy_ipv4_restart() {
 }
 
 #[test]
+fn restart_state_r_bit_closes_at_end_of_rib() {
+    use crate::extensions::graceful_restart::FLAG_RESTART_STATE;
+
+    // The restart posture seeds the recovery window at construction
+    // (the session builds from the already-restarted config), so the
+    // pair is built with the state set rather than mutated after.
+    let mut cfg1 = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    cfg1.graceful_restart = true;
+    cfg1.graceful_restart_state = true;
+    let mut cfg2 = PeerConfig::new(Asn(64513), Asn(64512), RouterId::from_v4([10, 0, 0, 2]));
+    cfg2.graceful_restart = true;
+    let (mut a, mut b) = (BgpPeer::new(cfg1), BgpPeer::new(cfg2));
+
+    // A's OPEN carries the R bit: the speaker restarted with its
+    // forwarding state preserved (RFC 4724 §4.1), and the family's
+    // End-of-RIB re-advertisement has not run yet.
+    establish(&mut a, &mut b);
+    let r_bit = |b: &BgpPeer| {
+        b.peer_capabilities()
+            .iter()
+            .find_map(Capability::as_graceful_restart)
+            .map(|(flags, _)| flags & FLAG_RESTART_STATE)
+            .unwrap_or(0)
+    };
+    assert_eq!(r_bit(&b), FLAG_RESTART_STATE);
+
+    // A mid-recovery flap keeps announcing the restart — the initial
+    // dump never finished, so the helper must keep retaining.
+    a.reset();
+    b.reset();
+    establish(&mut a, &mut b);
+    assert_eq!(r_bit(&b), FLAG_RESTART_STATE);
+
+    // The End-of-RIB marker closes the last family's window; the next
+    // OPEN announces a plain (non-restarting) speaker.
+    a.send_end_of_rib();
+    a.reset();
+    b.reset();
+    establish(&mut a, &mut b);
+    assert_eq!(r_bit(&b), 0);
+}
+
+#[test]
+fn restart_state_r_bit_is_per_family() {
+    use crate::extensions::graceful_restart::FLAG_RESTART_STATE;
+
+    let mut cfg1 = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    cfg1.mp_families = vec![NlriFamily::IPV6_UNICAST];
+    cfg1.graceful_restart = true;
+    cfg1.graceful_restart_state = true;
+    let mut cfg2 = PeerConfig::new(Asn(64513), Asn(64512), RouterId::from_v4([10, 0, 0, 2]));
+    cfg2.mp_families = vec![NlriFamily::IPV6_UNICAST];
+    cfg2.graceful_restart = true;
+    let (mut a, mut b) = (BgpPeer::new(cfg1), BgpPeer::new(cfg2));
+
+    establish(&mut a, &mut b);
+    // IPv4 unicast's marker went out; IPv6's did not — the restart is
+    // still announced.
+    a.send_end_of_rib();
+    a.reset();
+    b.reset();
+    establish(&mut a, &mut b);
+    let r_bit = b
+        .peer_capabilities()
+        .iter()
+        .find_map(Capability::as_graceful_restart)
+        .map(|(flags, _)| flags & FLAG_RESTART_STATE)
+        .unwrap_or(0);
+    assert_eq!(r_bit, FLAG_RESTART_STATE);
+
+    // The IPv6 marker closes the last window.
+    a.send_end_of_rib_for(NlriFamily::IPV6_UNICAST);
+    a.reset();
+    b.reset();
+    establish(&mut a, &mut b);
+    let r_bit = b
+        .peer_capabilities()
+        .iter()
+        .find_map(Capability::as_graceful_restart)
+        .map(|(flags, _)| flags & FLAG_RESTART_STATE)
+        .unwrap_or(0);
+    assert_eq!(r_bit, 0);
+}
+
+#[test]
 fn llgr_only_retains_locally_enabled_families() {
     let (mut a, mut b) = make_peer_pair();
     for peer in [&mut a, &mut b] {
