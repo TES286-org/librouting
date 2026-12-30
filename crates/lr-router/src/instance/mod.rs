@@ -9183,6 +9183,29 @@ impl DefaultRouter {
         bgp_ls_id: u32,
         instance_id: u64,
     ) -> Option<Vec<lr_bgp::path::bgp_ls::BgpLsNlri>> {
+        Some(
+            self.ospf_area_bgpls_nlris_with_attrs(area_id, as_number, bgp_ls_id, instance_id)?
+                .into_iter()
+                .map(|(nlri, _attr)| nlri)
+                .collect(),
+        )
+    }
+
+    /// The paired view of [`Self::ospf_area_bgpls_nlris`]: every NLRI
+    /// with its BGP-LS Attribute (RFC 7752 §3.3) — Link NLRIs carry
+    /// the IGP Metric TLV, Prefix NLRIs the Prefix Metric TLV.
+    pub fn ospf_area_bgpls_nlris_with_attrs(
+        &self,
+        area_id: u32,
+        as_number: u32,
+        bgp_ls_id: u32,
+        instance_id: u64,
+    ) -> Option<
+        Vec<(
+            lr_bgp::path::bgp_ls::BgpLsNlri,
+            lr_bgp::path::bgp_ls_attr::BgpLsAttr,
+        )>,
+    > {
         let area = self.ospf_areas.get(&area_id)?;
         let ctx = lsdb_to_bgpls::OspfAreaBgplsContext {
             as_number,
@@ -9191,17 +9214,30 @@ impl DefaultRouter {
             protocol: area.protocol,
             instance_id,
         };
-        Some(lsdb_to_bgpls::project_area_lsdb_to_bgpls(&area.lsdb, &ctx))
+        Some(lsdb_to_bgpls::project_area_lsdb_to_bgpls_with_attrs(
+            &area.lsdb, &ctx,
+        ))
     }
 
     /// Incremental BGP-LS republish for one OSPF area (issue #60
     /// daemon wiring). Projects the area LSDB through
-    /// [`ospf_area_bgpls_nlris`](Self::ospf_area_bgpls_nlris), diffs
-    /// against `prev` via [`lsdb_to_bgpls::diff_bgpls`], and pushes
+    /// [`ospf_area_bgpls_nlris_with_attrs`](Self::ospf_area_bgpls_nlris_with_attrs),
+    /// diffs against `prev` via
+    /// [`lsdb_to_bgpls::diff_bgpls_with_attrs`], and pushes
     /// UPDATEs to every BGP session that negotiated the BGP-LS family
-    /// in OPEN — `added` NLRIs ride an MP_REACH_NLRI attribute via
-    /// [`BgpPeer::advertise_bgpls`](lr_bgp::BgpPeer::advertise_bgpls),
-    /// `removed` NLRIs ride an MP_UNREACH_NLRI attribute via
+    /// in OPEN. The projection pairs each NLRI with its BGP-LS
+    /// Attribute (RFC 7752 §3.3 — Link NLRIs carry the IGP Metric
+    /// TLV §3.3.2.4, Prefix NLRIs the Prefix Metric TLV §3.3.3.4), so
+    /// the send splits by the attribute side: an empty attribute
+    /// batches through
+    /// [`BgpPeer::advertise_bgpls`](lr_bgp::BgpPeer::advertise_bgpls)
+    /// (one UPDATE, no attribute — RFC 7752 makes it optional), a
+    /// carrying attribute goes per NLRI through
+    /// [`BgpPeer::advertise_bgpls_with_attr`](lr_bgp::BgpPeer::advertise_bgpls_with_attr)
+    /// — one UPDATE each, since an UPDATE carries one attribute for
+    /// the NLRI set. An `updated` pair (NLRI unchanged, metric moved)
+    /// re-advertises the NLRI with its new attribute; `removed` NLRIs
+    /// ride an MP_UNREACH_NLRI via
     /// [`BgpPeer::withdraw_bgpls`](lr_bgp::BgpPeer::withdraw_bgpls).
     ///
     /// The caller passes the previous projection as `prev` and
@@ -9209,11 +9245,12 @@ impl DefaultRouter {
     /// republish call sees the new baseline — mirrors the
     /// `gr_topology` poll pattern in `daemon_ospf.rs`.
     ///
-    /// Returns the [`lsdb_to_bgpls::BgplsDiff`] so the caller can
-    /// account for the added / removed / unchanged counts (the daemon
-    /// logs them). Returns an empty diff (no `added`, no `removed`)
-    /// when the area is unknown, the projection is unchanged, or no
-    /// BGP-LS session is up — in those cases no UPDATEs are sent.
+    /// Returns the [`lsdb_to_bgpls::BgplsAttrDiff`] so the caller can
+    /// account for the added / removed / updated / unchanged counts
+    /// (the daemon logs them). Returns an empty diff (no `added`, no
+    /// `removed`, no `updated`) when the area is unknown, the
+    /// projection is unchanged, or no BGP-LS session is up — in those
+    /// cases no UPDATEs are sent.
     /// With no BGP-LS session up the baseline is NOT advanced either:
     /// the pending changes ride the next call's diff, and the daemon's
     /// driver (which clears the baselines when the BGP-LS session set
@@ -9226,37 +9263,43 @@ impl DefaultRouter {
         as_number: u32,
         bgp_ls_id: u32,
         instance_id: u64,
-        prev: &mut Vec<lr_bgp::path::bgp_ls::BgpLsNlri>,
-    ) -> lsdb_to_bgpls::BgplsDiff {
+        prev: &mut Vec<(
+            lr_bgp::path::bgp_ls::BgpLsNlri,
+            lr_bgp::path::bgp_ls_attr::BgpLsAttr,
+        )>,
+    ) -> lsdb_to_bgpls::BgplsAttrDiff {
         // No BGP-LS session to push to: nothing can be sent, and the
         // diff must not be consumed — leave `prev` where it is so the
         // pending changes ride the next call's diff (see the doc
         // comment above for how the daemon re-sends the full set when
         // a session comes up).
         if !self.any_bgpls_session_up() {
-            return lsdb_to_bgpls::BgplsDiff::default();
+            return lsdb_to_bgpls::BgplsAttrDiff::default();
         }
         // Compute the current projection. Unknown area → no-op with
         // an empty diff (the daemon may be polling every area it
         // holds; a missing area is normal during shutdown).
-        let curr = match self.ospf_area_bgpls_nlris(area_id, as_number, bgp_ls_id, instance_id) {
-            Some(n) => n,
-            None => return lsdb_to_bgpls::BgplsDiff::default(),
-        };
-        let diff = lsdb_to_bgpls::diff_bgpls(prev, &curr);
+        let curr =
+            match self.ospf_area_bgpls_nlris_with_attrs(area_id, as_number, bgp_ls_id, instance_id)
+            {
+                Some(n) => n,
+                None => return lsdb_to_bgpls::BgplsAttrDiff::default(),
+            };
+        let diff = lsdb_to_bgpls::diff_bgpls_with_attrs(prev, &curr);
         // Update the caller's baseline before sending so a transient
         // failure in `advertise_bgpls` doesn't double-send on retry —
         // the next republish call computes the diff against the new
         // baseline and emits only the delta since the last successful
         // send.
         *prev = curr;
-        if diff.added.is_empty() && diff.removed.is_empty() {
+        if diff.added.is_empty() && diff.removed.is_empty() && diff.updated.is_empty() {
             return diff;
         }
         // Walk every BGP session; for each Established session with
-        // BGP-LS in its `mp_families`, push the added/removed NLRIs.
-        // Sessions without BGP-LS see nothing — matches the per-peer
-        // family gating the FSM already enforces on the receive side.
+        // BGP-LS in its `mp_families`, push the added/updated/removed
+        // pairs. Sessions without BGP-LS see nothing — matches the
+        // per-peer family gating the FSM already enforces on the
+        // receive side.
         for state in self.sessions.values_mut() {
             let SessionState::Bgp { peer, conn, .. } = state else {
                 continue;
@@ -9268,7 +9311,25 @@ impl DefaultRouter {
                 continue;
             }
             let mut sent_any = false;
-            if !diff.added.is_empty() && peer.advertise_bgpls(&diff.added) {
+            // An UPDATE carries ONE BGP-LS Attribute for the NLRI set
+            // it carries (RFC 7752 §3.3), so the pairs split by their
+            // attribute side: an empty attribute (Node NLRIs, End
+            // SIDs, v3 intra-area prefixes) rides the plain batch
+            // UPDATE — the attribute is optional, so none is encoded —
+            // while a carrying attribute (the metric TLVs) rides one
+            // UPDATE per NLRI, the same shape the End.X republish
+            // uses. `updated` re-advertises an unchanged NLRI with
+            // its new attribute value (RFC 4271 §9.2.1.2 permits an
+            // attribute change without a withdraw).
+            let mut plain: Vec<lr_bgp::path::bgp_ls::BgpLsNlri> = Vec::new();
+            for (nlri, attr) in diff.added.iter().chain(diff.updated.iter()) {
+                if attr.is_empty() {
+                    plain.push(nlri.clone());
+                } else if peer.advertise_bgpls_with_attr(std::slice::from_ref(nlri), attr) {
+                    sent_any = true;
+                }
+            }
+            if !plain.is_empty() && peer.advertise_bgpls(&plain) {
                 sent_any = true;
             }
             if !diff.removed.is_empty() && peer.withdraw_bgpls(&diff.removed) {
