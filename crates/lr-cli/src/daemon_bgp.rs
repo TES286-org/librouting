@@ -2210,6 +2210,11 @@ pub(crate) fn build_session_config(g: &DaemonConfig, p: &PeerSpec, rid: RouterId
     // LLGR requires GR (RFC 9494 §4.1): with_long_lived_gr is therefore
     // only applied when the restart time is nonzero.
     sc = sc.with_graceful_restart(p.gr_restart_time.unwrap_or(g.gr_restart_time));
+    // RFC 4724 §4.1: the speaker-wide restart posture (the daemon
+    // resumed with the FIB intact). The OPEN carries the R bit while
+    // the recovery runs; the per-family End-of-RIB re-advertisement
+    // closes it.
+    sc = sc.with_graceful_restart_state(g.gr_restart_state);
     let llgr = p.llgr_stale_time.unwrap_or(g.llgr_stale_time);
     if llgr != 0 {
         sc = sc.with_long_lived_gr(llgr);

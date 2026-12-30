@@ -1154,6 +1154,13 @@ pub(crate) struct DaemonConfig {
     pub mrai_ms: Option<u64>,
     /// RFC 4724 graceful restart time to advertise (seconds). 0 disables.
     pub gr_restart_time: u16,
+    /// RFC 4724 §4.1 restart state: this daemon resumed with its
+    /// forwarding state preserved (the kernel kept the FIB across the
+    /// process restart), so every session's OPEN carries the R bit
+    /// until the family's End-of-RIB re-advertisement finished. Set
+    /// for the recovery run only — a plain start leaves it off, and
+    /// the next non-recovery restart clears it again.
+    pub gr_restart_state: bool,
     /// RFC 9494 Long-Lived Graceful Restart stale time (seconds).
     pub llgr_stale_time: u32,
     /// Optional local cap (seconds) for the received LLGR stale time.
@@ -2495,6 +2502,17 @@ impl DaemonConfig {
                     return Err(bad(&format!("peer '{}'", peer.label()), v));
                 }
             }
+        }
+        // RFC 4724 §4.1: the restart-state posture rides the GR
+        // capability's R bit — with the capability off the bit has
+        // nowhere to go, so the flag is a configuration mistake
+        // (every frontend would otherwise silently ignore it).
+        if self.gr_restart_state && self.gr_restart_time == 0 {
+            return Err(
+                "bgp graceful_restart_state requires graceful restart (set a nonzero \
+                 graceful_restart_time)"
+                    .to_string(),
+            );
         }
         Ok(())
     }
@@ -5358,6 +5376,9 @@ pub(crate) fn apply_config_key(
         "bgp.graceful_restart_time" => {
             cfg.gr_restart_time = parse_num_line("bgp.graceful_restart_time", value, lineno)?;
         }
+        "bgp.graceful_restart_state" => {
+            cfg.gr_restart_state = parse_bool_line("bgp.graceful_restart_state", value, lineno)?;
+        }
         "bgp.llgr_stale_time" => {
             cfg.llgr_stale_time = parse_num_line("bgp.llgr_stale_time", value, lineno)?;
         }
@@ -8091,6 +8112,13 @@ fn parse_args_from(args: &[String]) -> Result<DaemonConfig, ExitCode> {
             "--graceful-restart" if i + 1 < args.len() => {
                 cfg.gr_restart_time = cli_num("--graceful-restart", &args[i + 1])?;
                 i += 2;
+            }
+            // RFC 4724 §4.1 restart state: the recovery-run posture
+            // (the FIB survived the restart). The orchestrator passes
+            // it on the restart invocation only.
+            "--graceful-restart-state" => {
+                cfg.gr_restart_state = true;
+                i += 1;
             }
             "--llgr" if i + 1 < args.len() => {
                 cfg.llgr_stale_time = cli_num("--llgr", &args[i + 1])?;

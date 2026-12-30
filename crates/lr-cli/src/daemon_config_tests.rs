@@ -362,6 +362,57 @@ fn previously_ignored_global_keys_now_parse() {
     assert!(cfg.install_kernel);
 }
 
+/// The RFC 4724 §4.1 restart-state posture parses in both file
+/// frontends, requires the GR capability to be on, and reaches the
+/// session config the daemon builds (the OPEN's R bit rides it).
+#[test]
+fn graceful_restart_state_parses_and_gates() {
+    // Both frontends parse the key.
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset(
+        "[bgp]\nlocal_as = 1\npeer_as = 2\nrouter_id = \"10.0.0.1\"\n\
+             graceful_restart_time = 300\ngraceful_restart_state = true\n",
+        &mut cfg,
+    )
+    .unwrap();
+    assert!(cfg.gr_restart_state);
+    let mut dsl = DaemonConfig::with_defaults();
+    crate::config_dsl::parse_dsl_text(
+        "bgp {\n    local_as 1;\n    peer_as 2;\n    router_id \"10.0.0.1\";\n\
+             graceful_restart_time 300;\n    graceful_restart_state true;\n}\n",
+        None,
+        &mut dsl,
+    )
+    .unwrap();
+    assert!(dsl.gr_restart_state);
+
+    // The posture without the capability is a configuration mistake:
+    // the R bit has nowhere to ride.
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset(
+        "[bgp]\nlocal_as = 1\npeer_as = 2\nrouter_id = \"10.0.0.1\"\n\
+             graceful_restart_state = true\n",
+        &mut cfg,
+    )
+    .unwrap();
+    let err = cfg.finalize().expect_err("must fail");
+    assert!(
+        err.contains("graceful_restart_state requires graceful restart"),
+        "{err}"
+    );
+
+    // The session config carries the posture (the daemon's
+    // build_session_config applies the same builder).
+    let sc = lr_router::session::SessionConfig::bgp(
+        lr_core::addr::Asn(64512),
+        lr_core::addr::Asn(64513),
+        lr_core::addr::RouterId::from_v4([10, 0, 0, 1]),
+    )
+    .with_graceful_restart(300)
+    .with_graceful_restart_state(true);
+    assert!(sc.graceful_restart_state);
+}
+
 /// `max_prefix_restart_time` parses at the `[bgp]` global scope and the
 /// `[[peer]]` per-peer scope, and a peer without it inherits the global
 /// value (FRR `bgp maximum-prefix restart <secs>` / BIRD `restart time`).

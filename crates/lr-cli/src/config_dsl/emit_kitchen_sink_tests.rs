@@ -33,6 +33,7 @@ local_address = "192.0.2.1"
 hold_time = 45
 mrai_ms = 45000
 graceful_restart_time = 100
+graceful_restart_state = true
 llgr_stale_time = 200
 llgr_max_stale_time = 300
 md5_key = "s3cret"
