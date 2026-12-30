@@ -53,6 +53,28 @@ def _chain_method(table):
         m.BORROWED_RETURNS = saved
 
 
+def test_bool_parameter_casts_through_cgo():
+    """A `bool` parameter crosses through the CGO name — `C.bool(x)`
+    is `_Ctype__Bool(x)`; Go's own `bool(x)` does not convert to it.
+    The gap surfaced when a regeneration ran over an entry point
+    whose committed wrapper had been hand-corrected.
+    """
+    _reset_globals()
+    text = m.render_method(
+        {
+            "name": "lr_foo_set_flag",
+            "return_type": "int32_t",
+            "params": [
+                {"name": "f", "type": "lr_foo_t", "is_ptr": False},
+                {"name": "flag", "type": "bool", "is_ptr": False},
+            ],
+        },
+        "lr_foo_t",
+    )
+    assert "C.lr_foo_set_flag(x.ptr, C.bool(flag))" in text, text
+    assert " bool(flag)" not in text, text
+
+
 def test_owned_handle_return_gets_a_finalizer():
     _reset_globals()
     text = _chain_method(table=False)

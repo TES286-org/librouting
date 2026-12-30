@@ -5008,6 +5008,38 @@ typedef struct lr_babel_unicast_seqno_request_t {
     uint8_t prefix[16];
     uint8_t src_prefix[16];
 } lr_babel_unicast_seqno_request_t;
+typedef struct lr_ldp_session_event_t {
+    int32_t kind;
+    uint16_t negotiated_keepalive_time;
+    uint16_t negotiated_max_pdu_len;
+    int32_t advertisement;
+    uint8_t loop_detection;
+    uint8_t peer_path_vector_limit;
+    uint8_t graceful_restart_present;
+    uint32_t graceful_restart_reconnect_ms;
+    uint32_t graceful_restart_recovery_ms;
+    int32_t session_down_reason;
+    uint32_t status_code;
+    uint32_t status_message_id;
+    uint16_t status_message_type;
+    uint8_t status_is_fatal;
+    uint8_t status_present;
+    uint32_t address_count;
+    struct lr_bytes_t addresses;
+    uint32_t message_id;
+    uint32_t request_message_id;
+    uint8_t request_message_id_present;
+    uint32_t label;
+    uint8_t label_present;
+    uint32_t hop_count;
+    uint8_t hop_count_present;
+    uint32_t path_vector_count;
+    struct lr_bytes_t path_vector;
+    uint32_t fec_count;
+    struct lr_bytes_t fec;
+    uint8_t u_bit;
+    uint16_t msg_type;
+} lr_ldp_session_event_t;
 int32_t lr_best_path_compare_out(
     lr_route_t a,
     lr_route_t b,
@@ -5105,6 +5137,11 @@ int32_t lr_ldp_engine_transit_next_hop(
     uint32_t * out_nh_lsr,
     uint16_t * out_nh_label_space,
     uint32_t * out_out_label
+);
+uintptr_t lr_ldp_session_take_events(
+    lr_ldp_session_t r,
+    struct lr_ldp_session_event_t * out,
+    uintptr_t cap
 );
 int32_t lr_ospf_external_route_next_hop(
     lr_ospf_external_route_t r,

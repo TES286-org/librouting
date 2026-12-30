@@ -61,8 +61,6 @@
 
 #![forbid(unsafe_code)]
 
-use core::cmp::min;
-
 use lr_core::addr::Prefix;
 
 /// Default damping constants (FRR `bgp dampening` scale; RFC 2439
@@ -256,7 +254,12 @@ impl DampingTable {
         // the elapsed span (the route was reachable), then increment.
         Self::decay_to_now(entry, &cfg, now_s);
         entry.figure_of_merit += cfg.additive_incr as f64;
-        entry.figure_of_merit = min(entry.figure_of_merit as u64, cfg.upper_limit as u64) as f64;
+        // The figure of merit is a float the whole way down (the
+        // decay factors are fractions); rounding it to integers here
+        // would discard the fractional part of every decay below the
+        // ceiling — the floor of the FoM model in this crate's
+        // header — so the clamp stays in float space.
+        entry.figure_of_merit = entry.figure_of_merit.min(cfg.upper_limit as f64);
         entry.last_flap_s = now_s;
         entry.flap_count = entry.flap_count.saturating_add(1);
         entry.reachable = false;
@@ -444,6 +447,31 @@ mod tests {
         assert!(t.on_withdraw(&p("10.0.0.0/8"), 0));
         let entry = t.entries().next().unwrap().clone();
         assert_eq!(entry.flap_count, 2);
+    }
+
+    #[test]
+    fn a_withdraw_keeps_the_fractional_part_of_the_decay() {
+        // The figure of merit is a float the whole way down: one
+        // decay interval leaves 1000 × 0.977160 = 977.16, and the
+        // next withdraw adds 1000 onto that. Clamping through an
+        // integer cast would floor every below-ceiling figure by up
+        // to one — the FoM model in the crate header says float.
+        let mut t = DampingTable::new(DampingConfig::default()).unwrap();
+        t.on_withdraw(&p("10.0.0.0/8"), 0);
+        // One interval of the withdrawn decay rate.
+        t.on_announce(&p("10.0.0.0/8"), 30);
+        let before = t.figure_of_merit(&p("10.0.0.0/8"));
+        assert!(
+            before.fract() > 0.0,
+            "one decay interval must leave a fraction, got {before}"
+        );
+        let want = before + DEFAULT_ADDITIVE_INCR as f64;
+        t.on_withdraw(&p("10.0.0.0/8"), 30);
+        let after = t.figure_of_merit(&p("10.0.0.0/8"));
+        assert!(
+            (after - want).abs() < 1e-9,
+            "the fractional decay must survive the next withdraw: got {after}, want {want}"
+        );
     }
 
     #[test]

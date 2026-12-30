@@ -4965,6 +4965,40 @@ mod off_thread_reload_tests {
         done.store(2, Ordering::SeqCst);
     }
 
+    /// A panic inside the reload closure dies with the helper thread;
+    /// the single-flight flag retires as the panic unwinds through
+    /// [`ReloadInFlightGuard`], so the next SIGHUP dispatches a fresh
+    /// reload instead of coalescing into a flag no thread will clear.
+    #[test]
+    fn a_panicking_reload_retires_the_single_flight_flag() {
+        let started = Arc::new(AtomicUsize::new(0));
+        let rt = gated_runtime({
+            let started = Arc::clone(&started);
+            Arc::new(move || {
+                started.fetch_add(1, Ordering::SeqCst);
+                panic!("reload blew up");
+            })
+        });
+
+        run_reload_off_thread(&rt);
+        wait_for(&started, 1);
+        // The panicked helper must leave the flag down — the guard's
+        // Drop ran during the unwind — so a second SIGHUP runs the
+        // closure again instead of reporting a coalesced reload.
+        for _ in 0..200 {
+            if !rt.reload_in_flight.load(Ordering::SeqCst) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            !rt.reload_in_flight.load(Ordering::SeqCst),
+            "the flag must retire after the panicked reload"
+        );
+        run_reload_off_thread(&rt);
+        wait_for(&started, 2);
+    }
+
     /// The dispatched reload and a synchronous
     /// ([`Runtime::run_reload`]) one serialize on the gate: the
     /// helper holds the gate for its whole execution, so the closure

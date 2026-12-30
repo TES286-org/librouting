@@ -3821,6 +3821,152 @@ typedef struct OpaqueLdpGenericLabel {
 typedef struct OpaqueLdpGenericLabel *lr_ldp_label_t;
 
 /**
+ * One serialized session event. Only the fields meaningful for
+ * `kind` are populated; the rest are zero. The variable-length
+ * lists are `lr_bytes_t`-owned buffers the caller frees with
+ * `lr_bytes_free`:
+ *
+ * - `addresses` (AddressReceived / AddressWithdrawReceived):
+ *   entries of `(is_ipv6 u8, 16 bytes addr)`.
+ * - `fec` (every Label*Received): entries of `(element u8`
+ *   `[1 = wildcard, 2 = prefix]`, `is_ipv6 u8`, `prefix_len u8`,
+ *   `16 bytes addr`)`.
+ * - `path_vector` (LabelMappingReceived / LabelRequestReceived):
+ *   the traversed LSR ids, 4 bytes big-endian each.
+ */
+typedef struct lr_ldp_session_event_t {
+  /**
+   * One of the `lr_ldp_session_event_kind_t` constants.
+   */
+  int32_t kind;
+  /**
+   * Negotiated KeepAlive time in seconds (SessionUp).
+   */
+  uint16_t negotiated_keepalive_time;
+  /**
+   * Negotiated maximum PDU length (SessionUp).
+   */
+  uint16_t negotiated_max_pdu_len;
+  /**
+   * Advertisement mode (SessionUp): 1 = Downstream Unsolicited,
+   * 2 = Downstream On Demand.
+   */
+  int32_t advertisement;
+  /**
+   * 1 when loop detection was negotiated (SessionUp).
+   */
+  uint8_t loop_detection;
+  /**
+   * The peer's path-vector limit (SessionUp; 0 = none offered).
+   */
+  uint8_t peer_path_vector_limit;
+  /**
+   * 1 when the peer's Initialization carried an FT Session TLV
+   * (SessionUp); the following two fields then hold it.
+   */
+  uint8_t graceful_restart_present;
+  /**
+   * FT Reconnect Timeout in milliseconds (SessionUp,
+   * RFC 3478 §2).
+   */
+  uint32_t graceful_restart_reconnect_ms;
+  /**
+   * FT Recovery Time in milliseconds (SessionUp, RFC 3478 §2).
+   */
+  uint32_t graceful_restart_recovery_ms;
+  /**
+   * Why the session went down (SessionDown) — see the
+   * `lr_ldp_session_event_kind_t::SessionDown` documentation.
+   */
+  int32_t session_down_reason;
+  /**
+   * Status code (SessionDown with reason 0, NotificationReceived,
+   * LabelReleaseReceived with `status_present`).
+   */
+  uint32_t status_code;
+  /**
+   * Message ID of the message the Status reports (0 = none).
+   */
+  uint32_t status_message_id;
+  /**
+   * Message type of the message the Status reports (0 = none).
+   */
+  uint16_t status_message_type;
+  /**
+   * 1 when the status code's E bit is set (NotificationReceived).
+   */
+  uint8_t status_is_fatal;
+  /**
+   * 1 when LabelReleaseReceived carries a Status TLV.
+   */
+  uint8_t status_present;
+  /**
+   * Number of entries in `addresses`.
+   */
+  uint32_t address_count;
+  /**
+   * Address list — see the struct documentation.
+   */
+  struct lr_bytes_t addresses;
+  /**
+   * Message ID of the Label* message.
+   */
+  uint32_t message_id;
+  /**
+   * The Label Request being answered (LabelMappingReceived with
+   * `request_message_id_present`, LabelAbortReceived).
+   */
+  uint32_t request_message_id;
+  /**
+   * 1 when `request_message_id` is populated.
+   */
+  uint8_t request_message_id_present;
+  /**
+   * Label value (LabelMappingReceived always; LabelWithdraw /
+   * LabelRelease when `label_present` is 1).
+   */
+  uint32_t label;
+  /**
+   * 1 when `label` is populated.
+   */
+  uint8_t label_present;
+  /**
+   * Hop count (LabelMappingReceived / LabelRequestReceived when
+   * `hop_count_present` is 1).
+   */
+  uint32_t hop_count;
+  /**
+   * 1 when `hop_count` is populated.
+   */
+  uint8_t hop_count_present;
+  /**
+   * Number of LSR ids in `path_vector`.
+   */
+  uint32_t path_vector_count;
+  /**
+   * Path vector — see the struct documentation.
+   */
+  struct lr_bytes_t path_vector;
+  /**
+   * Number of entries in `fec`.
+   */
+  uint32_t fec_count;
+  /**
+   * FEC element list — see the struct documentation.
+   */
+  struct lr_bytes_t fec;
+  /**
+   * 1 when the unrecognized message set the U bit
+   * (UnknownMessage).
+   */
+  uint8_t u_bit;
+  /**
+   * The unrecognized message's type code (UnknownMessage).
+   */
+  uint16_t msg_type;
+} lr_ldp_session_event_t;
+
+/**
  * Opaque `TransitAllocator` handle.
  */
 typedef struct OpaqueLdpTransit {
@@ -13327,6 +13473,24 @@ int32_t lr_ldp_session_enqueue_notification(lr_ldp_session_t r,
                                             uint32_t status_code,
                                             uint32_t msg_id,
                                             uint16_t msg_type);
+
+/**
+ * Drain the buffered session events into `out` (an array of `cap`
+ * `lr_ldp_session_event_t`). Returns the number written; events
+ * that do not fit stay queued at the front, in order, so polling
+ * with a small buffer delivers every event exactly once and
+ * nothing is lost. The variable-length buffers inside each event
+ * (`addresses`, `fec`, `path_vector`) are owned by the caller and
+ * freed with `lr_bytes_free`. Returns 0 for a NULL handle or a
+ * NULL/empty `out`.
+ *
+ * # Safety
+ * `out` must point to `cap` writable `lr_ldp_session_event_t`
+ * structs, and `r` must be a valid LdpSession handle.
+ */
+uintptr_t lr_ldp_session_take_events(lr_ldp_session_t r,
+                                     struct lr_ldp_session_event_t *out,
+                                     uintptr_t cap);
 
 /**
  * Compare two transport addresses per RFC 5036 §2.5.2. Returns:

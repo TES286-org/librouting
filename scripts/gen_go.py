@@ -150,7 +150,13 @@ def existing_go_types() -> set[str]:
 
 C_TO_GO_TYPE = {
     "void": "",
-    "bool": "bool",
+    # The call-argument cast needs the CGO name: `C.bool(x)` is
+    # `_Ctype__Bool(x)` — Go's own `bool(x)` does not convert to it
+    # (a `bool` parameter reached the generator once before through
+    # a hand-corrected output, so the gap only surfaced when the
+    # regeneration ran). Return-direction conversion goes through
+    # `to_go_value_type`, which keeps the Go native `bool`.
+    "bool": "C.bool",
     "char": "C.char",
     "uint8_t": "C.uint8_t",
     "uint16_t": "C.uint16_t",

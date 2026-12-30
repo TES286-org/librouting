@@ -17,6 +17,15 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Added
 
+- **LDP session events at the C ABI.** `lr_ldp_session_take_events` drains
+  the events the session drivers buffer (`lr_ldp_session_start` / `_tick` /
+  `_shutdown` / `_feed_pdu` / `_transport_closed`) into a
+  `lr_ldp_session_event_t` array — SessionUp with its negotiated
+  advertisement mode, loop detection and FT Session parameters, SessionDown
+  with its reason, Notification status codes, address lists and every
+  label-plane message with its FEC, label and loop-detection fields. Events
+  that do not fit stay queued at the front, in order; the Go, Python and C++
+  bindings follow.
 - **BGP graceful-restart restarting speaker.** The RFC 4724 §4.1 Restart State
   bit reaches the wire: `PeerConfig::graceful_restart_state` carries the
   posture into `open_capability`, the session seeds a per-family recovery
@@ -373,6 +382,12 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Changed
 
+- **`TimerQueue::tick` catch-up.** A periodic timer that missed more than one
+  deadline — a clock step or a long stall between pumps — fires once and
+  rearms from `now` instead of replaying one firing per skipped period, and
+  a saturated re-arm deadline drops the timer, so a large step bounds the
+  walk to the heap size instead of the missed-period count (BIRD's timer
+  catch-up behaves the same).
 - **MRAI anchor sweep.** A sweep runs per session after 4096 withdrawals and
   releases the `last_sent` anchors of destinations the session no longer
   advertises, so a full-table feed no longer pins one map entry per prefix for
@@ -697,6 +712,24 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 - **`show status` config path escaping.** The path arrives through the
   display-escape contract the legacy `status` command honours — a newline
   in a configured path no longer forges a reply line.
+- **Go generator `bool` parameter cast.** A `bool` parameter crossed
+  the generated wrapper as `bool(x)` — Go's own cast — where cgo needs
+  `C.bool(x)` (`_Ctype__Bool`); the committed wrapper of the only such
+  entry point had been hand-corrected, so the gap surfaced when the
+  regeneration ran. The generator now emits the CGO name and a
+  regression test pins the cast.
+- **Damping FoM clamp.** A withdraw clamps the figure of merit to
+  `upper_limit` in float space instead of flooring it through an integer
+  cast, so a below-ceiling penalty keeps the fractional part its decay left
+  (RFC 2439 §4.8.2).
+- **MRT BGP4MP unassigned AFI.** A record whose endpoint AFI is neither 1
+  nor 2 fails the decode with an error naming the value (RFC 6396 §4.4)
+  instead of being decoded as IPv4 — a guess that mis-sizes both endpoint
+  addresses and parses every later field from the wrong offset.
+- **`reload_in_flight` panic retirement.** The off-thread SIGHUP reload's
+  single-flight flag retires through a drop guard, so a panic inside the
+  reload closure unwinds through the retirement — a later SIGHUP starts a
+  fresh reload instead of coalescing into a flag no thread will ever clear.
 - **MRAI flush scan, egress encode scratch, Adj-RIB-In counts.** The MRAI
   flush pops a due-time index (a binary heap with lazy deletion) instead of
   scanning every session's pending set each tick, the peer encodes every

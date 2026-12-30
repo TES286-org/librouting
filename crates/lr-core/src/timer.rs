@@ -93,6 +93,15 @@ impl TimerQueue {
     }
 
     /// Advance the clock; returns the list of timers that fired.
+    ///
+    /// A periodic timer that missed more than one deadline — a clock
+    /// step or a long stall between pumps — fires once and rearms from
+    /// `now`, not once per missed deadline: replaying the skipped
+    /// periods doubles every callback for wall time the caller never
+    /// observed and keeps this loop walking one period at a time (a
+    /// step of N periods costs N iterations per timer, and a
+    /// saturated `fire_at` pins at `u64::MAX` forever). BIRD's timer
+    /// catch-up behaves the same.
     pub fn tick(&mut self, now: Instant) -> Vec<TimerId> {
         let mut fired = Vec::new();
         loop {
@@ -105,8 +114,20 @@ impl TimerQueue {
                     let mut e = self.heap.pop().expect("peek confirmed non-empty");
                     fired.push(e.id);
                     if e.period > 0 {
-                        e.fire_at = e.fire_at.saturating_add(e.period);
-                        self.heap.push(e);
+                        let next = if e.fire_at.saturating_add(e.period) <= now.0 {
+                            // More than one period behind: the missed
+                            // periods coalesce into this one firing.
+                            now.0.saturating_add(e.period)
+                        } else {
+                            e.fire_at.saturating_add(e.period)
+                        };
+                        // At the clock's edge a saturated deadline
+                        // cannot sit ahead of `now`; the periodic
+                        // timer dies instead of re-firing forever.
+                        if next > now.0 {
+                            e.fire_at = next;
+                            self.heap.push(e);
+                        }
                     }
                 }
                 _ => break,
@@ -154,6 +175,41 @@ mod tests {
         assert_eq!(q.tick(Instant(30)), vec![id]);
         q.cancel(id);
         assert_eq!(q.tick(Instant(1000)), Vec::<TimerId>::new());
+    }
+
+    #[test]
+    fn periodic_timer_missing_many_periods_fires_once_and_rearms_from_now() {
+        // A clock step or a long stall: the timer is many periods
+        // behind. It fires once — not once per skipped deadline —
+        // and the next deadline is `now + period`.
+        let mut q = TimerQueue::new();
+        let id = TimerId(3);
+        q.arm(Instant(0), id, TimerSpec::periodic(10, 10));
+        assert_eq!(q.tick(Instant(10_000)), vec![id]);
+        assert_eq!(q.next_fire(), Some(Instant(10_010)));
+        assert_eq!(q.tick(Instant(10_010)), vec![id]);
+        assert_eq!(q.tick(Instant(10_019)), Vec::<TimerId>::new());
+        assert_eq!(q.tick(Instant(10_020)), vec![id]);
+    }
+
+    #[test]
+    fn periodic_timer_at_the_clock_edge_terminates() {
+        // `saturating_add` at `u64::MAX` pins a re-armed deadline at
+        // the same instant forever; the re-arm that cannot move ahead
+        // of `now` drops the timer so `tick` always returns.
+        let mut q = TimerQueue::new();
+        q.arm(
+            Instant(0),
+            TimerId(1),
+            TimerSpec::periodic(10, u64::MAX - 1),
+        );
+        let fired = q.tick(Instant(u64::MAX));
+        assert_eq!(fired, vec![TimerId(1)]);
+        assert!(
+            q.is_empty(),
+            "the saturated periodic timer dies, it does not spin"
+        );
+        assert_eq!(q.tick(Instant(u64::MAX)), Vec::<TimerId>::new());
     }
 
     #[test]
