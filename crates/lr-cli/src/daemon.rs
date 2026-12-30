@@ -2555,6 +2555,20 @@ pub(crate) fn resync_roa_reload(
                 );
             }
         }
+    } else if let Some(cache) = fresh.rpki.cache.as_ref() {
+        // No live RTR thread to re-point: the daemon was started
+        // without a `[bgp.rpki] cache` block and the reload adds
+        // one. The thread is spawned at startup only (the reload
+        // closure holds its handle by clone — a handle for a thread
+        // that does not exist cannot appear mid-run), so the cache
+        // stays unsynced until the operator restarts. The same
+        // receipt the roa-source branch reports for a thread it
+        // cannot spawn; without it the reload looked applied while
+        // validation kept running on the static `[[roa]]` table
+        // alone.
+        lines.push(format!(
+            "reload: rpki cache '{cache}' added — restart the daemon to start the RTR thread"
+        ));
     }
     lines
 }

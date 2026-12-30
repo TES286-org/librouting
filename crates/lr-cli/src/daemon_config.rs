@@ -2390,6 +2390,7 @@ impl DaemonConfig {
             resolved.extends = None;
             self.peers[idx] = resolved;
         }
+        self.finalize_peer_identities()?;
         self.finalize_ospf()?;
         self.finalize_ldp()?;
         self.finalize_roa()?;
@@ -2424,6 +2425,43 @@ impl DaemonConfig {
     fn finalize_mrt_feed(&mut self) -> Result<(), String> {
         if self.mrt_feed.is_none() && self.mrt_feed_cap != 0 {
             return Err("mrt_feed_cap needs mrt_feed (the cap bounds the dump it installs)".into());
+        }
+        Ok(())
+    }
+
+    /// A peer's transport identity is `(remote, address)` after
+    /// template resolution — the key the reload engine plans peer
+    /// add/remove/replace on. Two peer blocks sharing an identity
+    /// describe the same neighbour twice: the reload plan matches
+    /// both blocks onto the same live session (the first wins), and
+    /// two connectors dial the same `remote`. BIRD refuses a
+    /// duplicate neighbour at parse time; the check runs
+    /// post-resolution (after templates merged, where a duplicate can
+    /// hide behind two different templates) so every frontend
+    /// (startup, reload, `config check`) reports it with one message.
+    /// The inbound-side ambiguity the tuple does not cover — two
+    /// peers whose expected source IP (`address` or `remote`) is the
+    /// same address at different ports — is already fail-closed at
+    /// the connection: the gate refuses it with "claimed by more
+    /// than one peer", and such a split can be a working topology
+    /// (two outbound-only sessions to one multi-hop host), so it
+    /// stays a runtime refusal rather than a config error.
+    fn finalize_peer_identities(&mut self) -> Result<(), String> {
+        let mut identities: std::collections::BTreeSet<(Option<&str>, Option<&str>)> =
+            std::collections::BTreeSet::new();
+        for spec in &self.peers {
+            let identity = (spec.remote.as_deref(), spec.address.as_deref());
+            if !identities.insert(identity) {
+                let remote = spec.remote.as_deref().unwrap_or("<unset>");
+                let address = spec.address.as_deref().unwrap_or("<unset>");
+                return Err(format!(
+                    "peer '{}' repeats the transport identity (remote '{remote}', \
+                     address '{address}') of an earlier peer block — the reload engine \
+                     keys its peer plan on that pair, so only the first block \
+                     would ever apply",
+                    spec.label()
+                ));
+            }
         }
         Ok(())
     }

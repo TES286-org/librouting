@@ -1142,6 +1142,12 @@ fn ospf_block(cfg: &DaemonConfig, base: &DaemonConfig) -> Vec<(String, String)> 
     if cfg.ospf_dead_interval != base.ospf_dead_interval {
         v.push(("dead_interval".into(), cfg.ospf_dead_interval.to_string()));
     }
+    // RFC 2328 §C.3 RxmtInterval: the global default the per-interface
+    // `rxmt_interval` inherits. Without this line a TOML migration
+    // silently dropped a retransmit tuning the operator set globally.
+    if cfg.ospf_rxmt_interval != base.ospf_rxmt_interval {
+        v.push(("rxmt_interval".into(), cfg.ospf_rxmt_interval.to_string()));
+    }
     if cfg.ospf_graceful_restart != base.ospf_graceful_restart {
         v.push((
             "graceful_restart".into(),
@@ -1165,6 +1171,22 @@ fn ospf_block(cfg: &DaemonConfig, base: &DaemonConfig) -> Vec<(String, String)> 
     }
     if let Some(x) = &cfg.ospf_gr_state_file {
         v.push(("gr_state_file".into(), fmt_string(x)));
+    }
+    // SPF pacing (RFC 2328 §12.4 the "spf hold time" ladder): the three
+    // legs of the delay/hold/max-hold throttle. A migration that lost
+    // them reset the pacing to the defaults mid-churn — the exact
+    // tuning the operator set them for.
+    if cfg.ospf_spf_delay_ms != base.ospf_spf_delay_ms {
+        v.push(("spf_delay_ms".into(), cfg.ospf_spf_delay_ms.to_string()));
+    }
+    if cfg.ospf_spf_hold_ms != base.ospf_spf_hold_ms {
+        v.push(("spf_hold_ms".into(), cfg.ospf_spf_hold_ms.to_string()));
+    }
+    if cfg.ospf_spf_max_hold_ms != base.ospf_spf_max_hold_ms {
+        v.push((
+            "spf_max_hold_ms".into(),
+            cfg.ospf_spf_max_hold_ms.to_string(),
+        ));
     }
     if cfg.ospf_sr_receive != base.ospf_sr_receive {
         v.push(("sr_receive".into(), cfg.ospf_sr_receive.to_string()));
