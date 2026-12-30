@@ -96,12 +96,14 @@ def test_retransmit_list_apply_acks():
     try:
         l.record_flood(_make_lsa(0xa, 0xa), 0)
         l.record_flood(_make_lsa(0xb, 0xa), 0)
-        # Ack only the first LSA — §13.7 key-match drain.
+        # Ack only the first LSA — §13.7 clears an entry when the ack
+        # names the same instance (sequence, checksum, MaxAge class)
+        # that is pending, not merely the same LSA identity.
         acks = [
             librouting.OspfLsaHeader(
                 ls_age=0, options=0, ls_type=1,
                 link_state_id=0xa, advertising_router=0xa,
-                ls_sequence_number=1, ls_checksum=0, length=20,
+                ls_sequence_number=0x80000001, ls_checksum=0, length=20,
             )
         ]
         removed = l.apply_acks(acks)
