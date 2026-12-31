@@ -804,10 +804,9 @@ fn peer_templates_inherit_mrai_ms() {
     // The pacing key the merge previously dropped: a template's
     // `mrai_ms` is the natural place to centralise a per-neighbour
     // advertisement interval, and a peer extending the template
-    // without its own key silently fell back to the global/role
-    // default (30 s eBGP / 5 s iBGP) instead. A per-peer spelling
-    // still wins, and `0` (pacing off, FRR's posture) inherits like
-    // any other value.
+    // without its own key silently fell back to the global or
+    // built-in default instead. A per-peer spelling still wins, and
+    // `0` (pacing off, FRR's posture) inherits like any other value.
     let mut cfg = DaemonConfig::with_defaults();
     parse_toml_subset(
         "[bgp]\nlocal_as = 65000\nrouter_id = \"10.0.0.1\"\n\n\
@@ -4756,8 +4755,8 @@ fn ldp_md5_key_parses_and_round_trips() {
         .expect("dsl parses");
     assert_eq!(dsl_cfg.ldp_md5_key.as_deref(), Some("beta"));
 
-    let mut flag_cfg = DaemonConfig::with_defaults();
-    flag_cfg.ldp_md5_key = Some("gamma".to_string());
+    let args = argv(&["--ldp-md5-key", "gamma"]);
+    let flag_cfg = parse_args_from(&args).expect("flag parses");
     assert_eq!(flag_cfg.ldp_md5_key.as_deref(), Some("gamma"));
 
     // The emitter renders the key (unquoted — `fmt_string` drops the

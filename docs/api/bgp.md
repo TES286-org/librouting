@@ -115,7 +115,7 @@ session-level knobs below.
 | Knob | Default | Effect |
 | --- | --- | --- |
 | `hold_time`, `keepalive` | 90 s, 0 = hold/3 | RFC 4271 §4.2 |
-| `mrai_ms` | 30 s eBGP, 5 s iBGP | Minimum interval between UPDATEs per prefix, RFC 4271 §9.2.1.1 |
+| `mrai_ms` | 0 (off) | Minimum interval between UPDATEs per prefix, RFC 4271 §9.2.1.1; explicit value turns pacing on |
 | `mp_families` | IPv4 unicast | Families advertised in OPEN, RFC 4760 |
 | `add_path` | false | RFC 7911 send + receive |
 | `extended_next_hop` | empty | RFC 5549 tuples `(AFI, SAFI, NH-AFI)` |

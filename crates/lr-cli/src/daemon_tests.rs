@@ -2077,8 +2077,8 @@ mod route_reflector_wiring_tests {
     }
 
     /// RFC 4271 §9.2.1.1: the session's MRAI resolves per-peer
-    /// override over `[bgp]` global over the role default (30 s eBGP /
-    /// 5 s iBGP) — the same chain the reload pass applies in place.
+    /// override over `[bgp]` global over the default 0 (off) — the
+    /// same chain the reload pass applies in place.
     #[test]
     fn build_session_config_resolves_mrai_peer_over_global_over_default() {
         let rid = RouterId::from_v4([10, 0, 0, 1]);

@@ -205,10 +205,11 @@ the well-connected networks: [Mao2002] showed RFD _exacerbates_ convergence
 consensus turned it off ([RIPE378]). [RFC 7196] records the deployment status
 and prescribes the parameter changes that make damping usable again.
 
-**In lr.** MRAI is implemented (§9.2.1.1 pacing with the iBGP/eBGP split). Route
-flap damping lives in the opt-in `lr-damping` crate (RFC 2439 algorithm,
-Cisco-style defaults, configurable toward the RFC 7196 conservative settings)
-and is off by default for the [Mao2002] reason.
+**In lr.** MRAI is implemented (§9.2.1.1 per-destination pacing) and off by
+default, matching FRR and BIRD. Route flap damping lives in the opt-in
+`lr-damping` crate (RFC 2439 algorithm, Cisco-style defaults, configurable
+toward the RFC 7196 conservative settings) and is off by default for the
+[Mao2002] reason.
 
 ## 7. MED-induced oscillation
 

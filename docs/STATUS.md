@@ -256,7 +256,7 @@ files of the `lr-cli` binary crate, which is not a library.
 
 The rows above mark a shipped capability `yes` when the workspace
 covers its documented scope, `partial` when the capability exists with
-a named subset missing — the three `partial` rows above are the EPE
+a named subset missing — the `partial` rows above are the EPE
 SR-MPLS Peering SID TLVs (the codec is complete; the daemon projects
 a placeholder no operator key replaces), the v3 half of NSSA
 type-7 → type-5 translation, and the embedder-driven requester side

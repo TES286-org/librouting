@@ -26,7 +26,7 @@ let h = r.add_session(SessionConfig::bgp(
     RouterId::from_v4([10, 0, 0, 1]),
 ))?;
 
-// RFC 4271 MRAI defaults: 30 s for eBGP, 5 s for iBGP. Zero sends at once.
+// RFC 4271 MRAI defaults to off (0); zero sends at once.
 r.set_mrai(h, 10_000)?;
 r.start_session(h)?;
 
@@ -135,6 +135,13 @@ Embedders running the RIB next to a busy writer share the handle the
 same way the daemon's runtime API and metrics endpoint do — an IPv6
 walk never waits for an IPv4 writer.
 
+`snapshot_paths()` returns the owned whole-table path snapshot that
+`iter_paths()` wraps: every path as a `Route` value, families in
+`NlriFamily` order and keys in `RouteKey` order within each. Call it
+directly when the caller keeps the snapshot, as the daemon's `routes`
+and `mrt` dumps do; `iter_paths().collect()` would allocate a second
+full-table `Vec` on top of the snapshot `iter_paths()` already makes.
+
 The handle also carries the scoped reads the reselect and aggregate
 paths use: `iter_best_more_specific(prefix, family)` walks the best
 route of every key more specific than a covering prefix, and
@@ -214,7 +221,7 @@ subscribes — is described in
 | Item | Default | Effect |
 | --- | --- | --- |
 | `SessionConfig` | required | Kind plus the per-protocol knobs (see [`bgp.md`](bgp.md)) |
-| `set_mrai(h, ms)` | 30 s eBGP / 5 s iBGP | Per-session advertisement batching |
+| `set_mrai(h, ms)` | 0 (off) | Per-session advertisement batching |
 | `MetricPolicy::Inherit` | yes | Keep the source metric |
 | `MetricPolicy::Fixed(n)` | — | Advertise exactly `n` |
 | `MetricPolicy::Add(n)` | — | Add `n`, saturating at `u32::MAX` |

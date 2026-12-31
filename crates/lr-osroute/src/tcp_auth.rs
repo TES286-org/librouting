@@ -951,7 +951,7 @@ mod imp {
                 &mut (size_of::<i32>() as u32),
             )
         };
-        rc == 0 && v != 0
+        rc != 0 || v != 0
     }
 
     /// A GtsmError surfaced through the TCP-auth connect path: the
@@ -1186,6 +1186,15 @@ mod imp {
     mod layout_tests {
         use super::*;
         use std::mem::{offset_of, size_of};
+
+        #[test]
+        fn invalid_fd_read_failure_counts_as_v6only() {
+            // `getsockopt` fails on a bad fd; the ambiguity resolves
+            // to the v6-only half so the arm keeps the historical
+            // single-family wildcard instead of pairing an IPv4 key
+            // onto a socket that may refuse v4-mapped connections.
+            assert!(is_v6only(-1));
+        }
 
         #[test]
         fn sock_addr_writes_scope_id_in_host_byte_order() {

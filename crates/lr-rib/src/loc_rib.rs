@@ -2164,6 +2164,40 @@ mod tests {
         );
     }
 
+    /// `snapshot_paths` is the owned whole-table path snapshot that
+    /// `iter_paths` wraps: every path as a `Route` value, families in
+    /// `NlriFamily` order and keys in `RouteKey` order within each.
+    #[test]
+    fn snapshot_paths_matches_iter_paths_order() {
+        let rib = LocRib::new();
+        rib.install(route([203, 0, 113, 0], 24));
+        rib.install(route([198, 51, 100, 0], 24));
+        rib.install(route_v6(
+            [0x20, 0x01, 0xdb, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+            64,
+        ));
+        let snap = rib.snapshot_paths();
+        assert_eq!(snap.len(), 3);
+        let families: Vec<_> = snap.iter().map(|r| r.key.family).collect();
+        assert_eq!(
+            families,
+            vec![
+                NlriFamily::IPV4_UNICAST,
+                NlriFamily::IPV4_UNICAST,
+                NlriFamily::IPV6_UNICAST,
+            ]
+        );
+        assert!(
+            snap[0].key < snap[1].key,
+            "v4 keys ascend in RouteKey order"
+        );
+        let iterated: Vec<_> = rib.iter_paths().collect();
+        assert_eq!(
+            snap.iter().map(|r| r.key.clone()).collect::<Vec<_>>(),
+            iterated.iter().map(|r| r.key.clone()).collect::<Vec<_>>()
+        );
+    }
+
     /// A prefix can appear in more than one family (a v4 prefix in
     /// two SAFIs — unicast and labelled-unicast — is the wire shape);
     /// the point read visits every family shard that can hold the

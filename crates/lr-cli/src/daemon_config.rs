@@ -65,9 +65,10 @@ pub(crate) struct PeerSpec {
     pub hold_time: Option<u16>,
     /// RFC 4271 §9.2.1.1 Minimum Route Advertisement Interval
     /// (milliseconds) for this peer; `None` inherits the `[bgp]
-    /// global, whose own `None` keeps the session-role defaults
-    /// (30 s eBGP / 5 s iBGP). `0` disables the pacing. A reload
-    /// applies the change in place — no session bounce.
+    /// global, whose own `None` keeps the default 0 (off — the
+    /// posture FRR ships and BIRD's only option). An explicit value
+    /// turns the pacing on, `0` keeps it off. A reload applies the
+    /// change in place — no session bounce.
     pub mrai_ms: Option<u64>,
     /// RFC 4724 graceful restart time (seconds).
     pub gr_restart_time: Option<u16>,
@@ -1144,13 +1145,14 @@ pub(crate) struct DaemonConfig {
     /// BGP hold time (seconds).
     pub hold_time: u16,
     /// RFC 4271 §9.2.1.1 Minimum Route Advertisement Interval
-    /// (milliseconds) for eBGP sessions and the shorter iBGP pacing.
-    /// `Some(ms)` overrides the session-role defaults (30 s eBGP /
-    /// 5 s iBGP); `None` keeps them. `0` disables the pacing, the
-    /// posture FRR ships by default. The per-peer override
-    /// (`PeerSpec::mrai_ms`) inherits this when unset, and a reload
-    /// applies the freshly resolved value in place — no session
-    /// bounce (the interval is a local timer, not negotiated state).
+    /// (milliseconds). `Some(ms)` turns the pacing on for every peer
+    /// that leaves its per-peer key unset; `0` keeps it off and
+    /// `None` keeps the default 0 (off — the posture FRR ships and
+    /// BIRD's only option; the RFC's 30 s / 5 s are suggestions).
+    /// The per-peer override (`PeerSpec::mrai_ms`) inherits this when
+    /// unset, and a reload applies the freshly resolved value in
+    /// place — no session bounce (the interval is a local timer, not
+    /// negotiated state).
     pub mrai_ms: Option<u64>,
     /// RFC 4724 graceful restart time to advertise (seconds). 0 disables.
     pub gr_restart_time: u16,
@@ -4354,7 +4356,7 @@ fn merge_spec(over: &mut PeerSpec, base: &PeerSpec) {
     // every other per-peer knob — the template is the place an
     // operator centralises a per-neighbour posture, and a peer
     // extending it without its own key silently fell back to the
-    // global/role default instead.
+    // global or built-in default instead.
     opt(&mut over.mrai_ms, &base.mrai_ms);
     opt(&mut over.gr_restart_time, &base.gr_restart_time);
     opt(&mut over.llgr_stale_time, &base.llgr_stale_time);

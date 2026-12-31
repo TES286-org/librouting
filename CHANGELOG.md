@@ -399,10 +399,12 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
   `neighbor PEER advertisement-interval` defaults to 0 and BIRD does
   not implement MRAI. A paced lr peer re-advertised steady-state
   changes up to 30 s later than either and held one pacing anchor per
-  advertised prefix per session they never allocate. An explicit
-  `[bgp]` / per-peer `mrai_ms` (or `with_mrai_ms` in a library
-  embedder) turns the interval on as before; the value keeps its
-  600000 ms ceiling and the in-place SIGHUP apply.
+  advertised prefix per session they never allocate. The C ABI
+  session constructors (`lr_router_add_bgp_session[_ext]`) take the
+  same 0 default. An explicit `[bgp]` / per-peer `mrai_ms` (or
+  `with_mrai_ms` in a library embedder) turns the interval on as
+  before; the value keeps its 600000 ms ceiling and the in-place
+  SIGHUP apply.
 - **Filter reject visibility.** Every filter series the metrics endpoint
   already carries gains `lr_filter_rejects_total{direction,filter}` — a
   `Drop` verdict is otherwise silent (the route never reaches the RIB and
@@ -757,10 +759,10 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 - **STATUS.md's legend describes the `partial` rows it carries.** The
   "Outstanding work" preamble claimed every row above is `yes` and no
-  single row is `partial` — while the tables above it mark three rows
-  `partial` (EPE SR-MPLS Peering SID TLVs, the v3 half of NSSA
-  type-7 → type-5 translation, the requester side of LDP Downstream
-  On Demand). The preamble now states the actual contract: `partial`
+  single row is `partial` — while the tables above it carry `partial`
+  rows (EPE SR-MPLS Peering SID TLVs, the v3 half of NSSA type-7 →
+  type-5 translation, the requester side of LDP Downstream On Demand).
+  The preamble now states the actual contract: `partial`
   names the shipped capability and its documented missing subset, and
   work not started lives in `ROADMAP.md`.
 - **Operator whole-table dumps stop re-walking the table per session.**
@@ -799,8 +801,9 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 - **`peer-template` `mrai_ms` inheritance.** The template merge listed
   every per-peer key except the RFC 4271 §9.2.1.1 pacing interval, so a
   template's `mrai_ms` was silently ignored by a peer extending it and
-  the peer fell back to the global/role default. The key inherits like
-  every other per-peer knob; a per-peer spelling still wins.
+  the peer fell back to the global or built-in default. The key
+  inherits like every other per-peer knob; a per-peer spelling still
+  wins.
 - **`local_address` spellings fail closed.** The `bgp.local_address` /
   `bgp.local_address_v6` keys (and both per-peer spellings) accepted any
   string, and a value no consumer can parse (a hostname, a typo'd

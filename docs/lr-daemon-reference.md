@@ -911,6 +911,7 @@ shared session.
 | --- | --- | --- | --- |
 | `transport` | string | first interface | Hello transport address |
 | `transport_v6` | string | first global v6 | RFC 7552 §6.1 |
+| `md5_key` | string | — | RFC 5036 §2.9.2 / RFC 2385 session auth; 1..=80 bytes |
 | `prefer_ipv6` | bool | true | RFC 7552 §6.1.1 |
 | `install_kernel` | bool | false | Linux `AF_MPLS` mirror |
 | `label_min` | int | 16 | Auto-allocation range |

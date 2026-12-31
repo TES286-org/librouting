@@ -144,7 +144,11 @@ pub unsafe extern "C" fn lr_router_add_bgp_session_ext(
             } else {
                 None
             };
-            cfg.mrai_ms = if local_as == peer_as { 5_000 } else { 30_000 };
+            // MRAI defaults to 0 (off), matching SessionConfig::bgp,
+            // the daemon default and the reference implementations;
+            // embedders turn pacing on with lr_router_set_mrai or
+            // lr_session_config_with_mrai_ms.
+            cfg.mrai_ms = 0;
             // W2.1: FRR `bgp default ipv4-unicast` defaults to on, and
             // the library default for a session with no explicit
             // families is `[IPV4_UNICAST]` (SessionConfig::bgp). The
