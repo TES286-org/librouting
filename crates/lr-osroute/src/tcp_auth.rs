@@ -23,7 +23,11 @@
 //!
 //! - **Listener** ([`arm_listener`]): keys are installed with a wildcard
 //!   peer address (`prefix = 0`), so every inbound connection must
-//!   authenticate. The kernel copies the key set onto accepted sockets.
+//!   authenticate. A dual-stack listener (an AF_INET6 socket with
+//!   `IPV6_V6ONLY` off) receives one wildcard key *per family*: the
+//!   kernel matches MD5/AO keys by the connection's family, so a
+//!   v6-only wildcard would silently refuse every IPv4 peer. The
+//!   kernel copies the key set onto accepted sockets.
 //! - **Connector** ([`connect_auth`]): the socket is created by hand so the
 //!   keys can be installed *before* `connect(2)` — the SYN itself carries
 //!   the MAC. A non-blocking connect plus `poll(2)` preserves the
@@ -417,6 +421,7 @@ mod imp {
     const IP_TTL: i32 = 2;
     const SOL_IPV6: i32 = 41;
     const IPV6_UNICAST_HOPS: i32 = 16;
+    const IPV6_V6ONLY: i32 = 26;
     const TCP_MD5SIG: i32 = 14;
     const TCP_MD5SIG_EXT: i32 = 32;
     const TCP_MD5SIG_FLAG_PREFIX: u8 = 0x1;
@@ -602,6 +607,26 @@ mod imp {
         s
     }
 
+    /// `::ffff:0.0.0.0` in an `AF_INET6` sockaddr: the v4 wildcard in
+    /// the representation `tcp_v6_parse_md5_keys` accepts — the kernel
+    /// stores it as an `AF_INET` key covering every IPv4 peer of a
+    /// dual-stack listener (an `AF_INET` sockaddr on an `AF_INET6`
+    /// socket returns `EINVAL`, and the v6 `::/0` key never matches a
+    /// v4-mapped connection because MD5 lookups run in the
+    /// connection's family).
+    fn v4_mapped_any_addr() -> SockaddrStorage {
+        let mut s: SockaddrStorage = unsafe { zeroed() };
+        s.ss_family = AF_INET6;
+        // sockaddr_in6 layout inside __pad: port 0..2, flowinfo 2..6,
+        // address 6..22 — `sock_addr` documents the offsets. The
+        // v4-mapped form is 80 zero bits, 16 one bits, then the 32-bit
+        // address: within sin6_addr that is bytes 10..12 = 0xff
+        // (__pad 16..18); the trailing v4 part stays zero for the
+        // wildcard.
+        s.__pad[16..18].fill(0xff);
+        s
+    }
+
     /// Full sockaddr (with port) for connect(2). Field offsets inside
     /// `__pad` (which starts at absolute offset 2):
     /// `sockaddr_in`  — port `0..2`, address `2..6`.
@@ -683,9 +708,13 @@ mod imp {
 
     /// Installs an RFC 2385 wildcard key (prefix 0 — any peer). Requires
     /// `TCP_MD5SIG_EXT` (kernel >= 4.14).
-    fn add_md5_wildcard_key(fd: i32, family: u16, key: &[u8]) -> Result<(), TcpAuthError> {
+    fn add_md5_wildcard_key(
+        fd: i32,
+        addr: SockaddrStorage,
+        key: &[u8],
+    ) -> Result<(), TcpAuthError> {
         let mut md5: TcpMd5sig = unsafe { zeroed() };
-        md5.tcpm_addr = any_addr(family);
+        md5.tcpm_addr = addr;
         md5.tcpm_flags = TCP_MD5SIG_FLAG_PREFIX;
         md5.tcpm_prefixlen = 0;
         md5.tcpm_keylen = key.len() as u16;
@@ -814,8 +843,13 @@ mod imp {
         match auth {
             TcpAuth::None => Ok(()),
             TcpAuth::Md5 { key } => {
-                let family = listener_family(listener);
-                add_md5_wildcard_key(fd, family, key)
+                add_md5_wildcard_key(fd, any_addr(listener_family(listener)), key)?;
+                if listener_is_dual_stack(listener) {
+                    // The v4-mapped wildcard above; see
+                    // `v4_mapped_any_addr`.
+                    add_md5_wildcard_key(fd, v4_mapped_any_addr(), key)?;
+                }
+                Ok(())
             }
             TcpAuth::Ao {
                 keys,
@@ -823,13 +857,24 @@ mod imp {
                 mac_len,
                 ao_required,
             } => {
+                // One wildcard set in the socket's own family. The
+                // kernel has no v4-mapped spelling for a prefix-0 AO
+                // MKT (`tcp_ao_verify_ipv6` rejects both the
+                // `AF_INET` sockaddr and the `::ffff:0.0.0.0`
+                // prefix-0 form), so a dual-stack listener cannot
+                // authenticate its v4-mapped peers under AO at all —
+                // `ao_required` below rejects them outright (fail
+                // closed). AO deployments bind per-family listeners
+                // (the BGP daemon's shape); MD5 covers the
+                // dual-stack listener case above.
                 let family = listener_family(listener);
                 for mkt in keys {
                     add_ao_key(
                         fd,
                         AoKeyInstall {
                             addr: any_addr(family),
-                            prefix: 0, // wildcard: authenticate any inbound peer
+                            // prefix 0: authenticate any inbound peer.
+                            prefix: 0,
                             send_id: mkt.send_id,
                             recv_id: mkt.recv_id,
                             mac_len: *mac_len,
@@ -877,6 +922,36 @@ mod imp {
             Ok(SocketAddr::V4(_)) => AF_INET,
             _ => AF_INET6,
         }
+    }
+
+    /// Whether the listener takes IPv4 connections on the v4-mapped
+    /// path — an AF_INET6 socket with `IPV6_V6ONLY` off. The kernel
+    /// looks MD5 and AO keys up by the *connection's* family, so a
+    /// v6-only wildcard never matches an IPv4 SYN; the MD5 arm adds
+    /// the v4-mapped wildcard for this case.
+    fn listener_is_dual_stack(listener: &TcpListener) -> bool {
+        listener_family(listener) == AF_INET6 && !is_v6only(listener.as_raw_fd())
+    }
+
+    /// Whether the AF_INET6 socket refuses v4-mapped connections
+    /// (`IPV6_V6ONLY`). A read failure counts as v6-only: arming one
+    /// family is the safe half of the ambiguity (the historical
+    /// behaviour), and the listener will simply not accept the
+    /// family whose key is missing.
+    fn is_v6only(fd: i32) -> bool {
+        let mut v: i32 = 1;
+        // SAFETY: `getsockopt` writes a plain `i32` into `v` when it
+        // succeeds; the return value decides whether `v` is read.
+        let rc = unsafe {
+            getsockopt(
+                fd,
+                SOL_IPV6,
+                IPV6_V6ONLY,
+                (&raw mut v) as *mut core::ffi::c_void,
+                &mut (size_of::<i32>() as u32),
+            )
+        };
+        rc == 0 && v != 0
     }
 
     /// A GtsmError surfaced through the TCP-auth connect path: the

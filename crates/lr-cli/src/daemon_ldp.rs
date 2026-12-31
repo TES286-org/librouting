@@ -345,6 +345,7 @@ pub(crate) struct LdpStaticSurface {
     pub(crate) transport_v6: Option<String>,
     pub(crate) prefer_ipv6: bool,
     pub(crate) install_kernel: bool,
+    pub(crate) md5_key: Option<String>,
     pub(crate) interfaces: Vec<LdpIfSpec>,
     pub(crate) targeted: Vec<LdpTargetedSpec>,
 }
@@ -369,6 +370,7 @@ impl LdpStaticSurface {
             transport_v6: cfg.ldp_transport_v6.clone(),
             prefer_ipv6: cfg.ldp_prefer_ipv6,
             install_kernel: cfg.ldp_install_kernel,
+            md5_key: cfg.ldp_md5_key.clone(),
             interfaces: cfg.ldp_interfaces.clone(),
             targeted: cfg.ldp_targeted.clone(),
         }
@@ -456,6 +458,14 @@ fn ldp_static_surface_lines(fresh: &LdpStaticSurface, base: &LdpStaticSurface) -
              (transport, transport_v6, prefer_ipv6)"
                 .into(),
         );
+    }
+    // The session password rides the armed listener and every dial:
+    // an in-place change would leave established sessions signed with
+    // the old key while new dials use the new one. FRR restarts the
+    // sessions on a password edit; lr reports the restart instead of
+    // half-applying.
+    if fresh.md5_key != base.md5_key {
+        out.push("ldp: session-auth change requires a restart (md5_key)".into());
     }
     if fresh.install_kernel != base.install_kernel {
         out.push("ldp: install_kernel change requires a restart (the kernel MPLS mirror)".into());
@@ -863,6 +873,16 @@ struct LdpDaemon {
     peer_ports: HashMap<IpAddr, u16>,
     counters: Arc<LdpCounters>,
     port: u16,
+    /// RFC 5036 §2.9.2 session authentication built from
+    /// `[ldp] md5_key` at startup: `TcpAuth::Md5` when the key is
+    /// set, `TcpAuth::None` otherwise. The listener is armed once
+    /// (a wildcard `TCP_MD5SIG` key authenticates every inbound
+    /// peer — one password serves each potential peer, the RFC
+    /// §2.9.2 model) and every dial connects through
+    /// `tcp_auth::connect_auth` so the outbound SYN carries the
+    /// MAC. Accepted sockets inherit the key: the kernel matched it
+    /// at SYN time and signs the replies with it.
+    auth: lr_osroute::tcp_auth::TcpAuth,
     /// Kernel MPLS mirror (`[ldp] install_kernel`, Linux only): a pop
     /// route per local binding label (tail) and an encap route per
     /// learned binding (head) — the LDP counterpart of the BGP-LU
@@ -920,6 +940,23 @@ struct LdpDaemon {
 pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
     let port = cfg.ldp_port;
     let local_id = LdpId::new(rid.to_v4_bytes(), 0);
+
+    // ---- RFC 5036 §2.9.2 session authentication: one RFC 2385
+    // password for every session the speaker opens or accepts.
+    // `finalize` already refused the empty and over-length spellings;
+    // the build here fails closed anyway so a config that reached the
+    // daemon without finalization (a test fixture) cannot silently
+    // run unauthenticated. ----
+    let auth = match &cfg.ldp_md5_key {
+        Some(k) => match lr_osroute::tcp_auth::TcpAuth::md5(k.as_bytes().to_vec()) {
+            Ok(a) => a,
+            Err(e) => {
+                log_error!(Component::Ldp, "ldp md5_key is unusable: {e}");
+                return ExitCode::from(1);
+            }
+        },
+        None => lr_osroute::tcp_auth::TcpAuth::None,
+    };
 
     // ---- Resolve discovery interfaces against the kernel. ----
     let mut interfaces: Vec<LdpInterface> = Vec::new();
@@ -1107,6 +1144,24 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
     if let Err(e) = listener.set_nonblocking(true) {
         log_error!(Component::Daemon, "ldp listener nonblocking: {}", e);
         return ExitCode::from(1);
+    }
+    // RFC 5036 §2.9.2 / RFC 2385: arm the wildcard TCP MD5 key so the
+    // kernel authenticates inbound sessions (a SYN with no or a wrong
+    // MAC is dropped with no response — the RFC §2.9.2 behaviour) and
+    // signs the SYN-ACKs. One key authenticates every peer; accepted
+    // sockets inherit it. A kernel without `TCP_MD5SIG` fails the
+    // startup instead of running the configured authentication
+    // fail-open — the same posture the BGP listener arming takes.
+    if let Err(e) = lr_osroute::tcp_auth::arm_listener(&listener, &auth) {
+        log_error!(Component::Daemon, "ldp session-auth arming failed: {e}");
+        return ExitCode::from(1);
+    }
+    if !auth.is_none() {
+        log_info!(
+            Component::Ldp,
+            "ldp session auth armed ({})",
+            auth.describe()
+        );
     }
 
     // ---- Local bindings (parsed before the engine: their labels are
@@ -1533,6 +1588,7 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
         peer_ports,
         counters,
         port,
+        auth,
         dialing: BTreeSet::new(),
         dial_results,
         dial_tx,
@@ -2720,10 +2776,31 @@ impl LdpDaemon {
         let addr = std::net::SocketAddr::from((std_addr, port));
         let tx = self.dial_tx.clone();
         let waker = Arc::clone(&self.waker);
+        let auth = self.auth.clone();
         std::thread::Builder::new()
             .name("lr-ldp-dial".to_string())
             .spawn(move || {
-                let result = TcpStream::connect_timeout(&addr, Duration::from_secs(5));
+                // RFC 2385: the outbound SYN must already carry the
+                // MAC, so the key rides the socket before connect(2)
+                // — `connect_auth` builds, arms and connects in one.
+                // The unauthenticated posture keeps the plain
+                // `connect_timeout` the historical path used.
+                let result = if auth.is_none() {
+                    TcpStream::connect_timeout(&addr, Duration::from_secs(5))
+                } else {
+                    lr_osroute::tcp_auth::connect_auth(
+                        addr,
+                        &auth,
+                        Duration::from_secs(5),
+                        None,
+                        None,
+                    )
+                    // The dial-result channel carries the plain
+                    // `io::Result` the unauthenticated path produces;
+                    // the auth error's text survives the mapping (the
+                    // connect-failed log prints it verbatim).
+                    .map_err(|e| std::io::Error::other(e.to_string()))
+                };
                 // A send failure means the engine loop (and the
                 // daemon) is gone; dropping the socket closes the
                 // fresh connection, which is the only correct end.

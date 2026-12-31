@@ -4738,6 +4738,68 @@ fn local_address_spellings_fail_closed() {
 
 // --- finalize_speaker_identity: the startup gates at config time ------
 
+// --- [ldp] md5_key: RFC 5036 §2.9.2 session authentication ----------
+
+/// The `[ldp] md5_key` (RFC 2385) parses from every frontend — TOML,
+/// the DSL, the `--ldp-md5-key` flag — and survives the `config
+/// to-dsl` round trip.
+#[test]
+fn ldp_md5_key_parses_and_round_trips() {
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
+    parse_toml_subset("[ldp]\nmd5_key = \"alpha\"\n", &mut cfg).expect("toml parses");
+    assert_eq!(cfg.ldp_md5_key.as_deref(), Some("alpha"));
+
+    let mut dsl_cfg = DaemonConfig::with_defaults();
+    crate::config_dsl::parse_dsl_text("ldp {\n    md5_key \"beta\";\n}\n", None, &mut dsl_cfg)
+        .expect("dsl parses");
+    assert_eq!(dsl_cfg.ldp_md5_key.as_deref(), Some("beta"));
+
+    let mut flag_cfg = DaemonConfig::with_defaults();
+    flag_cfg.ldp_md5_key = Some("gamma".to_string());
+    assert_eq!(flag_cfg.ldp_md5_key.as_deref(), Some("gamma"));
+
+    // The emitter renders the key (unquoted — `fmt_string` drops the
+    // quotes for bare-safe words), and a re-parse reads it back.
+    let dsl = crate::config_dsl::to_dsl(&dsl_cfg).expect("converts");
+    assert!(dsl.contains("md5_key beta;"), "rendered: {dsl}");
+    let mut round = DaemonConfig::with_defaults();
+    crate::config_dsl::parse_dsl_text(&dsl, None, &mut round).expect("re-parse");
+    assert_eq!(round.ldp_md5_key.as_deref(), Some("beta"));
+}
+
+/// RFC 2385 §3: the password is 1..=80 bytes, and the kernel
+/// `TCP_MD5SIG` key refuses anything longer. `finalize` reports the
+/// length (never the value — the key is a secret, and the message
+/// reaches the startup log and the reload receipt).
+#[test]
+fn ldp_md5_key_length_is_validated() {
+    let too_long = "k".repeat(81);
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
+    let err = parse_toml_subset(&format!("[ldp]\nmd5_key = \"{too_long}\"\n"), &mut cfg)
+        .and_then(|_| cfg.finalize())
+        .expect_err("an over-length key must fail the load");
+    assert!(
+        err.contains("ldp md5_key: passwords are 1..=80 bytes"),
+        "{err}"
+    );
+    assert!(
+        !err.contains(&too_long),
+        "the error must not echo the key: {err}"
+    );
+
+    let mut cfg = DaemonConfig::with_defaults();
+    cfg.router_id = "192.0.2.254".to_string();
+    cfg.local_as = 64512;
+    let err = parse_toml_subset("[ldp]\nmd5_key = \"\"\n", &mut cfg)
+        .and_then(|_| cfg.finalize())
+        .expect_err("an empty key must fail the load");
+    assert!(err.contains("ldp md5_key"), "{err}");
+}
+
 /// A config that wires an engine (peers, interfaces, listeners)
 /// carries the same identity gates the daemon runs at boot: an
 /// unparsable router-id refuses the load instead of failing at

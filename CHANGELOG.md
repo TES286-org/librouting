@@ -17,6 +17,17 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Added
 
+- **LDP session authentication (RFC 5036 §2.9.2).** `[ldp] md5_key` /
+  `--ldp-md5-key` sets the RFC 2385 TCP MD5 password for every LDP
+  session the speaker opens or accepts — one password serves each
+  potential peer, the §2.9.2 model. The session listener arms the
+  wildcard key (fail-closed on kernels without `TCP_MD5SIG`), every
+  dial connects through the armed socket so the SYN carries the MAC,
+  and a SIGHUP that edits the key answers with a restart-required
+  receipt instead of half-applying it to live sessions. Unset keeps
+  plain TCP, the historical behaviour; FRR's per-neighbour
+  `neighbor <lsr-id> password` override has no lr key yet. The
+  `ldp_md5.sh` lab pins the right-key / wrong-key / FRR shapes.
 - **LDP session events at the C ABI.** `lr_ldp_session_take_events` drains
   the events the session drivers buffer (`lr_ldp_session_start` / `_tick` /
   `_shutdown` / `_feed_pdu` / `_transport_closed`) into a
@@ -734,6 +745,19 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **Dual-stack listeners authenticate their IPv4 peers (RFC 2385).**
+  `tcp_auth::arm_listener` installed only the listener's own-family
+  wildcard MD5 key. The kernel matches MD5 keys by the connection's
+  family, so on the common `IPV6_V6ONLY`-off listener an IPv4 peer
+  either never established (its SYN hash found no key) or connected
+  unauthenticated (a hashless SYN found no key either) — the LDP
+  session listener is dual-stack whenever the speaker has an IPv6
+  transport address. The arm now installs the `::ffff:0.0.0.0`
+  wildcard alongside `::/0`, which the kernel stores as the IPv4
+  wildcard; a live-loopback regression test pins the v4-mapped
+  handshake. TCP-AO keeps its single family: the kernel has no
+  prefix-0 v4-mapped MKT spelling, so `ao_required` rejects those
+  connections instead (AO deployments bind per-family listeners).
 - **`config to-dsl` keeps explicit off/zero postures.** The converter
   seeded its parse with the derived all-zero defaults and diffed
   against them, while the daemon loads with the shipped defaults

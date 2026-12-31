@@ -260,6 +260,10 @@ if wait_log "$OUT/lr.log" "session up peer 10.99.1.2:0" 45; then
     fi
 else
     echo "FAIL: lr-daemon did not establish the LDP session with FRR ldpd"
+    # The session criterion itself failed: without this flag the exit
+    # gate only caught the binding checks, and a log-format drift here
+    # could pass the lab transitively through the FRR-side assertion.
+    ok_lr=0
 fi
 
 # 3. FRR's view: the vty binding table must carry lr's FEC with the
