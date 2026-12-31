@@ -24,6 +24,85 @@ pub(crate) fn sequence_in_range(seq: u32) -> bool {
     seq >= INITIAL_SEQUENCE_NUMBER || seq == MAX_SEQUENCE_NUMBER
 }
 
+/// RFC 2328 §13.1's tie-break magnitude: two instances whose
+/// sequence numbers and checksums match but whose ages differ by
+/// more than this are not duplicates — the younger one is the more
+/// recent (Appendix A, MaxAgeDiff).
+pub const MAX_AGE_DIFF_SECS: u16 = 15 * 60;
+
+/// RFC 2328 §13.1 — which of two instances of the same LSA is more
+/// recent. `stored_age` is the stored instance's age at comparison
+/// time (its header age plus whatever it has aged in the database
+/// since install — see [`effective_age_secs`]), because §13.1
+/// compares the ages as they are now, not as they were at install.
+///
+/// The order is the RFC's own:
+///
+/// 1. the newer sequence number (the signed space of §12.1.1).
+/// 2. with equal sequence numbers, the **larger checksum** — the
+///    checksum excludes the age field (§C.4), so instances that
+///    differ only in age compare equal here and fall through to the
+///    age rules, while instances that differ in content are ordered
+///    by the checksum alone, whatever their ages.
+/// 3. with equal sequence numbers and checksums, the instance that
+///    is MaxAge when the other is not (the flush case).
+/// 4. with equal sequence numbers and checksums and neither (or both)
+///    MaxAge, the **younger** instance when the ages differ by more
+///    than [`MAX_AGE_DIFF_SECS`] — the clock-skew rule, which keeps a
+///    copy that only sat in the database from reaching MaxAge early
+///    by age inflation.
+/// 5. anything else is an identical duplicate.
+///
+/// Ages take part with the DoNotAge bit masked off (RFC 1793 §2.2).
+///
+/// §13.1's own note: the comparison serves both the receive-install
+/// path and the Database Exchange procedure — the two call sites
+/// share this function, or adjacency bring-up and steady-state
+/// install would disagree about which instance wins.
+pub(crate) fn compare_lsa_instances(
+    incoming: &LsaHeader,
+    stored: &LsaHeader,
+    stored_age: u16,
+) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    match (incoming.ls_sequence_number as i32).cmp(&(stored.ls_sequence_number as i32)) {
+        Ordering::Equal => {}
+        other => return other,
+    }
+    match incoming.ls_checksum.cmp(&stored.ls_checksum) {
+        Ordering::Equal => {}
+        other => return other,
+    }
+    let incoming_age = incoming.age_seconds();
+    let incoming_max = incoming_age >= MAX_AGE_SECS;
+    let stored_max = stored_age >= MAX_AGE_SECS;
+    match (incoming_max, stored_max) {
+        (true, false) => return Ordering::Greater,
+        (false, true) => return Ordering::Less,
+        _ => {}
+    }
+    if incoming_age.abs_diff(stored_age) > MAX_AGE_DIFF_SECS {
+        // The younger instance is the more recent.
+        return stored_age.cmp(&incoming_age);
+    }
+    Ordering::Equal
+}
+
+/// The stored instance's age at `now_ms`: the header age plus the
+/// time the instance has aged locally since install. A DoNotAge
+/// instance does not age while held (RFC 1793 §2.2), and the sum
+/// saturates at MaxAge — an instance whose age crosses MaxAge
+/// between two age-out passes reads as MaxAge, the value the age-out
+/// path assigns it.
+pub(crate) fn effective_age_secs(entry: &LsaEntry, now_ms: u64) -> u16 {
+    if entry.lsa.header.do_not_age() {
+        return entry.lsa.header.age_seconds();
+    }
+    let aged = u64::from(entry.lsa.header.age_seconds())
+        .saturating_add(now_ms.saturating_sub(entry.installed_ms) / 1000);
+    u16::try_from(aged.min(u64::from(MAX_AGE_SECS))).unwrap_or(MAX_AGE_SECS)
+}
+
 /// Outcome of installing one LSA instance (RFC 2328 §13).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InstallOutcome {
@@ -120,32 +199,26 @@ impl Lsdb {
             return InstallOutcome::Ignored;
         }
         // RFC 2328 §13 steps (5)/(7)/(8) with §13.1's comparison in
-        // between: only an instance MORE RECENT than the stored copy
-        // may replace it, and the MaxAge flush rides the same
-        // comparison. A MaxAge instance whose sequence number is not
-        // newer than the stored copy is §13 step (8)'s "database copy
-        // is more recent" case — the router discards it (and sends
-        // the database copy back, the caller's exchange layer) — so a
-        // stale or forged MaxAge flush (e.g. a replayed early
-        // 0x80000001 instance) can no longer wash a newer live LSA
-        // out of the LSDB. With no stored copy, step (5)'s "no
+        // between (see [`compare_lsa_instances`] for the full rule
+        // order — sequence number, then checksum, then MaxAge, then
+        // the MaxAgeDiff tie-break): only an instance MORE RECENT
+        // than the stored copy may replace it, and the MaxAge flush
+        // rides the same comparison. A MaxAge instance whose sequence
+        // number is not newer than the stored copy is §13 step (8)'s
+        // "database copy is more recent" case — the router discards it
+        // (and sends the database copy back, the caller's exchange
+        // layer) — so a stale or forged MaxAge flush (e.g. a replayed
+        // early 0x80000001 instance) can no longer wash a newer live
+        // LSA out of the LSDB. With no stored copy, step (5)'s "no
         // database copy" arm installs any in-range instance; a MaxAge
         // instance with no stored copy is step (4)'s ack-and-discard
         // case, observable here as `Ignored`.
-        let new_seq = lsa.header.ls_sequence_number;
         let more_recent = match self.entries.get(&key) {
             None => true,
             Some(entry) => {
-                let stored = entry.lsa.header.ls_sequence_number;
-                // §13.1: the newer sequence number is more recent;
-                // with equal sequence numbers the MaxAge instance is
-                // the more recent one (a stored entry never carries
-                // MaxAge — MaxAge instances purge at install). RFC 1793
-                // §2.2: the DoNotAge bit is masked off before the age
-                // takes part in the comparison (DoNotAge+MaxAge and
-                // MaxAge are equivalent here).
-                (new_seq as i32) > (stored as i32)
-                    || (new_seq == stored && lsa.header.age_seconds() >= MAX_AGE_SECS)
+                let stored_age = effective_age_secs(entry, now_ms);
+                compare_lsa_instances(&lsa.header, &entry.lsa.header, stored_age)
+                    == std::cmp::Ordering::Greater
             }
         };
         if !more_recent {
@@ -606,6 +679,82 @@ mod tests {
             MAX_AGE_SECS,
             "an out-of-range age reads as MaxAge"
         );
+    }
+
+    #[test]
+    fn equal_sequence_larger_checksum_wins() {
+        // RFC 2328 §13.1 rule 2: with equal sequence numbers, the
+        // instance with the larger checksum is more recent — the
+        // checksum covers the body (§C.4 excludes the age), so this
+        // is the "re-originated at the same sequence" case and the
+        // content with the larger digest value supersedes, whatever
+        // the ages.
+        let mut smaller = make_lsa(1, 2, 0x80000001);
+        smaller.header.ls_checksum = 0x0102;
+        let mut larger = make_lsa(1, 2, 0x80000001);
+        larger.header.ls_checksum = 0x0304;
+        let mut db = Lsdb::new();
+        db.install(smaller, 0);
+        assert_eq!(db.install(larger, 10), InstallOutcome::Replaced);
+        // The smaller one no longer washes the larger one out.
+        let mut stale = make_lsa(1, 2, 0x80000001);
+        stale.header.ls_checksum = 0x0102;
+        assert_eq!(db.install(stale, 20), InstallOutcome::Ignored);
+    }
+
+    #[test]
+    fn equal_sequence_and_checksum_younger_by_more_than_max_age_diff_wins() {
+        // RFC 2328 §13.1 rule 4: with equal sequence numbers and
+        // checksums (the same content), a copy whose age differs from
+        // the stored one by more than MaxAgeDiff (15 minutes) makes
+        // the YOUNGER instance more recent — the clock-skew rule that
+        // keeps a locally aged copy from reaching MaxAge early.
+        let mut db = Lsdb::new();
+        let first = make_lsa(1, 2, 0x80000001);
+        db.install(first, 0);
+        // The stored copy has aged 1000 s when the fresh duplicate
+        // (age 0) arrives: 1000 > 900, so the fresh one installs and
+        // the aging clock restarts.
+        let fresh = make_lsa(1, 2, 0x80000001);
+        assert_eq!(db.install(fresh, 1_000_000), InstallOutcome::Replaced);
+        let entry = db.get(&make_lsa(1, 2, 0x80000001).key()).unwrap();
+        assert_eq!(entry.installed_ms, 1_000_000);
+    }
+
+    #[test]
+    fn equal_sequence_and_checksum_within_max_age_diff_is_a_duplicate() {
+        // §13.1 rule 5: the same content within MaxAgeDiff of the
+        // stored age is an identical duplicate — it neither replaces
+        // nor purges.
+        let mut db = Lsdb::new();
+        db.install(make_lsa(1, 2, 0x80000001), 0);
+        // The stored copy has aged 500 s (< 900): the duplicate at
+        // age 0 is not the more recent instance.
+        assert_eq!(
+            db.install(make_lsa(1, 2, 0x80000001), 500_000),
+            InstallOutcome::Ignored
+        );
+    }
+
+    #[test]
+    fn a_max_age_flush_needs_the_stored_checksum() {
+        // §13.1's rule order puts the checksum ahead of the MaxAge
+        // flush: a MaxAge instance at an equal sequence number but a
+        // SMALLER checksum does not wash the live copy out, and the
+        // same-checksum MaxAge instance does.
+        let mut live = make_lsa(1, 2, 0x80000002);
+        live.header.ls_checksum = 0x0304;
+        let mut flush = make_lsa(1, 2, 0x80000002);
+        flush.header.ls_age = MAX_AGE_SECS;
+        flush.header.ls_checksum = 0x0102;
+        let mut db = Lsdb::new();
+        db.install(live, 0);
+        // Smaller checksum: not more recent, no purge.
+        assert_eq!(db.install(flush, 10), InstallOutcome::Ignored);
+        let mut genuine = make_lsa(1, 2, 0x80000002);
+        genuine.header.ls_age = MAX_AGE_SECS;
+        genuine.header.ls_checksum = 0x0304;
+        assert_eq!(db.install(genuine, 20), InstallOutcome::Purged);
     }
 
     #[test]

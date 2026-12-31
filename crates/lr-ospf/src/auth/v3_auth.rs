@@ -116,6 +116,18 @@ impl V3Auth {
         }
     }
 
+    /// RFC 7166 §4.6's anti-replay record is per sending neighbor;
+    /// the RFC 2328 §D.5.3 reset rule the v3 model inherits applies to
+    /// it the same way — the record is "set to zero whenever the
+    /// neighbor's state transitions to 'Down'". The record lives in
+    /// this shared table (keyed by the sender's IPv6 source and the
+    /// OSPFv3 packet type) rather than in a per-neighbor struct a
+    /// Down transition would discard, so the reset is an explicit
+    /// call from the driver when the neighbor dies.
+    pub fn forget_peer(&mut self, src: [u8; 16]) {
+        self.peer_seqs.retain(|(s, _), _| *s != src);
+    }
+
     /// Use HMAC-SHA-1 instead of the default SHA-256.
     pub fn with_sha1(mut self) -> Self {
         self.algorithm = CryptoAlgorithm::HmacSha1;
@@ -501,6 +513,47 @@ mod tests {
 
         let mut verifier = V3Auth::new(1, b"shared-secret".to_vec()).with_source(src());
         assert!(verifier.verify(&packet, &[], &trailer), "MAC must verify");
+    }
+
+    #[test]
+    fn forget_peer_clears_the_replay_record() {
+        // RFC 7166 §4.6's record is per sending neighbor; the RFC
+        // 2328 §D.5.3 reset rule the v3 model inherits clears it when
+        // the neighbor's state transitions to "Down". The 64-bit v3
+        // sequence never rolls in practice, but a restarted peer
+        // (sequence from its own clock) lands in the same spot: every
+        // fresh packet compares below or equal to the stale record
+        // until the record resets with the adjacency.
+        let key = b"shared-secret".to_vec();
+        let a = src();
+        let b = [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2];
+        let mut high = V3Auth::new(1, key.clone());
+        high.crypto_seq = 1_000;
+        let mut rolled = V3Auth::new(1, key.clone());
+        rolled.crypto_seq = 0;
+        let mut verifier = V3Auth::new(1, key.clone());
+        let packet = make_v3_packet();
+
+        // A high-sequence packet from source a is accepted and
+        // recorded; the rolled one (0 <= 1000) reads as a replay.
+        let t_high = high.sign_trailer_with_source(&packet, &[], a);
+        assert!(verifier.verify_with_source(&packet, &[], &t_high, a));
+        let t_rolled = rolled.sign_trailer_with_source(&packet, &[], a);
+        assert!(!verifier.verify_with_source(&packet, &[], &t_rolled, a));
+
+        // The neighbor went Down and back up: the record resets and
+        // the rolled packet bootstraps a fresh one.
+        verifier.forget_peer(a);
+        assert!(verifier.verify_with_source(&packet, &[], &t_rolled, a));
+
+        // Another peer's record is untouched by a's reset: source b
+        // keeps its recorded 1000, so a lower sequence from b is
+        // still a replay.
+        let t_b = high.sign_trailer_with_source(&packet, &[], b);
+        assert!(verifier.verify_with_source(&packet, &[], &t_b, b));
+        verifier.forget_peer(a);
+        let t_b_low = rolled.sign_trailer_with_source(&packet, &[], b);
+        assert!(!verifier.verify_with_source(&packet, &[], &t_b_low, b));
     }
 
     #[test]

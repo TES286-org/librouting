@@ -549,6 +549,21 @@ enum OspfV3AuthState {
 }
 
 impl OspfV3AuthState {
+    /// RFC 7166 §4.6's record is per sending neighbor; the RFC 2328
+    /// §D.5.3 reset rule the v3 model inherits applies: the record is
+    /// set to zero whenever the neighbor's state transitions to
+    /// "Down". No-op for the null strategy (no per-neighbor record).
+    /// The dead-timer calls this in bulk for every neighbor that just
+    /// went Down.
+    fn forget_peers(&mut self, sources: &[Ipv6Addr]) {
+        if let OspfV3AuthState::Crypto(arc) = self {
+            let mut ca = arc.lock().unwrap();
+            for src in sources {
+                ca.forget_peer(src.octets());
+            }
+        }
+    }
+
     /// True when the strategy is anything other than NullAuth — the
     /// send path uses this to choose between "append trailer then
     /// finalize the checksum" (auth active) and "send the body as
@@ -3357,6 +3372,11 @@ impl Ospf3Daemon {
         // Broadcast interfaces that lost a heard neighbor: the
         // bidirectional elector set shrank (§9.3 NeighborChange).
         let mut election_dirty_ifaces: Vec<u32> = Vec::new();
+        // RFC 2328 §D.5.3 (the model RFC 7166 §4.6 inherits): a dying
+        // neighbor's anti-replay record resets with the adjacency —
+        // collect the sources' link-local addresses so the auth table
+        // forgets them below.
+        let mut dead_sources: Vec<Ipv6Addr> = Vec::new();
         for iface in &mut self.interfaces {
             let dead_ms = u64::from(iface.dead_interval) * 1000;
             let gone: Vec<u32> = iface
@@ -3369,13 +3389,16 @@ impl Ospf3Daemon {
                 .map(|(rid, _)| *rid)
                 .collect();
             for rid in gone {
-                iface.heard.remove(&rid);
+                if let Some(h) = iface.heard.remove(&rid) {
+                    dead_sources.push(h.link_local);
+                }
                 expired.push((iface.area, rid));
                 if iface.network_type == OspfNetworkType::Broadcast {
                     election_dirty_ifaces.push(iface.interface_id);
                 }
             }
         }
+        self.auth.forget_peers(&dead_sources);
         if expired.is_empty() {
             return;
         }

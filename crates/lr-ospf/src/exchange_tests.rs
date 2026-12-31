@@ -5,6 +5,7 @@
 //! with both role assignments exercised.
 
 use super::*;
+use crate::abr::INITIAL_SEQUENCE_NUMBER;
 use crate::lsa::v3::{
     originate_v3_router_lsa, V3RouterLink, LINK_TYPE_POINTTOPOINT, LS_TYPE_ROUTER,
 };
@@ -1764,4 +1765,54 @@ fn v3_instance_id_rides_every_outbound_header() {
     assert_eq!(v2.instance_id(), 0, "v2 has no Instance ID");
     let dd = v2.initial_db_desc(5, NOW);
     assert_eq!(dd.header.au_type_or_instance, 0);
+}
+
+#[test]
+fn equal_sequence_is_resolved_by_checksum_in_exchange() {
+    // RFC 2328 §13.1 (the Database Exchange arm): a DBD page that
+    // lists an instance at the SAME sequence number as the stored
+    // copy but with a LARGER checksum describes the more recent
+    // instance — it joins the LS-Request queue. A page listing a
+    // SMALLER checksum than the stored copy is the older instance —
+    // ours is flooded back so the neighbour converges.
+    let lsa = |checksum: u16| Lsa {
+        header: LsaHeader {
+            ls_age: 0,
+            options: 0x02,
+            ls_type: 1,
+            link_state_id: THEM,
+            advertising_router: THEM,
+            ls_sequence_number: INITIAL_SEQUENCE_NUMBER,
+            ls_checksum: checksum,
+            length: LsaHeader::LEN as u16,
+        },
+        body: Vec::new(),
+    };
+    let mut lsdb = Lsdb::new();
+    lsdb.install(lsa(0x0102), 0);
+
+    let mut us = exchange(US, &lsdb);
+    let larger = lsa(0x0304).header;
+    let mut step = ExchangeStep::default();
+    us.process_their_headers(&[larger], &lsdb, &mut step, NOW);
+    assert_eq!(
+        us.lsr_queue,
+        vec![LsRequestEntry {
+            ls_type: 1,
+            ls_id: THEM,
+            adv_router: THEM,
+        }],
+        "the larger-checksum instance is requested"
+    );
+    assert!(step.flooded.is_empty());
+
+    // The smaller-checksum listing is the older instance: ours goes
+    // back out as a reliable flood and nothing is requested.
+    let mut us = exchange(US, &lsdb);
+    let smaller = lsa(0x0001).header;
+    let mut step = ExchangeStep::default();
+    us.process_their_headers(&[smaller], &lsdb, &mut step, NOW);
+    assert!(us.lsr_queue.is_empty());
+    assert_eq!(step.flooded.len(), 1);
+    assert_eq!(step.flooded[0].header.ls_checksum, 0x0102);
 }

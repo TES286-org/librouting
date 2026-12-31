@@ -485,7 +485,7 @@ impl DbExchange {
                     self.phase = Phase::Exchange;
                     step.actions
                         .extend(neighbor.step(NeighborEvent::NegotiationDone));
-                    self.process_their_headers(&d.lsa_headers, lsdb, &mut step);
+                    self.process_their_headers(&d.lsa_headers, lsdb, &mut step, now_ms);
                     self.seq = self.seq.wrapping_add(1);
                     self.send_master_db_desc(lsdb, &mut step, now_ms);
                 }
@@ -525,7 +525,7 @@ impl DbExchange {
                     }
                     self.note_dd_rx(d);
                     self.their_more = d.flags & DD_M != 0;
-                    self.process_their_headers(&d.lsa_headers, lsdb, &mut step);
+                    self.process_their_headers(&d.lsa_headers, lsdb, &mut step, now_ms);
                     if !self.our_more && !self.their_more {
                         self.finish_exchange(neighbor, &mut step, now_ms);
                         return step;
@@ -542,7 +542,7 @@ impl DbExchange {
                     self.note_dd_rx(d);
                     self.seq = d.dd_seq;
                     self.their_more = d.flags & DD_M != 0;
-                    self.process_their_headers(&d.lsa_headers, lsdb, &mut step);
+                    self.process_their_headers(&d.lsa_headers, lsdb, &mut step, now_ms);
                     let (headers, more) = self.next_our_chunk(lsdb);
                     let flags = DD_M * u8::from(more);
                     let pkt = self.db_desc_packet(flags, self.seq, headers.clone());
@@ -842,6 +842,7 @@ impl DbExchange {
         headers: &[LsaHeader],
         lsdb: &Lsdb,
         step: &mut ExchangeStep,
+        now_ms: u64,
     ) {
         for h in headers {
             let key = crate::lsa::LsaKey {
@@ -850,14 +851,21 @@ impl DbExchange {
                 advertising_router: h.advertising_router,
             };
             let have = lsdb.get(&key);
-            let need = match &have {
-                // §10.5: request when we have no copy or ours is older
-                // (signed sequence space, §12.1.1).
-                None => true,
-                Some(ours) => {
-                    (h.ls_sequence_number as i32) > (ours.lsa.header.ls_sequence_number as i32)
-                }
-            };
+            let relation = have.as_ref().map(|ours| {
+                // §13.1: the Database Exchange comparison uses the
+                // same full rule as the receive-install path — the
+                // stored instance compares at its age NOW, aged
+                // locally since install, not at the age its header
+                // carried at install time.
+                crate::lsdb::compare_lsa_instances(
+                    h,
+                    &ours.lsa.header,
+                    crate::lsdb::effective_age_secs(ours, now_ms),
+                )
+            });
+            // §10.5: request when we have no copy or ours is older
+            // (the listed instance is the more recent one).
+            let need = relation.is_none() || relation == Some(std::cmp::Ordering::Greater);
             if need {
                 let entry = LsRequestEntry {
                     ls_type: h.ls_type,
@@ -875,7 +883,7 @@ impl DbExchange {
                 // Link state retransmission list (§13.3 step 1(d)) — a
                 // fire-and-forget send healed only through the 30-minute
                 // refresh ladder when the packet was dropped.
-                if (h.ls_sequence_number as i32) < (ours.lsa.header.ls_sequence_number as i32) {
+                if relation == Some(std::cmp::Ordering::Less) {
                     let lsa = ours.lsa.clone();
                     step.outbound.push(self.ls_update_packet(vec![lsa.clone()]));
                     step.flooded.push(lsa);
