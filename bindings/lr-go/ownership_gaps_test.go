@@ -58,6 +58,17 @@ func TestSessionConfigWithChainersShareTheReceiver(t *testing.T) {
 	if _, err := b.WithRouteReflectorClient(); err != nil {
 		t.Fatalf("b.WithRouteReflectorClient: %v", err)
 	}
+	// The graceful-restart-state chainer is the same class: it used to
+	// be missing from the generator's borrowed-returns table, so its
+	// wrapper carried a finalizer over the receiver's handle.
+	s, err := b.WithGracefulRestartState(true)
+	if err != nil {
+		t.Fatalf("b.WithGracefulRestartState: %v", err)
+	}
+	if s.ptr != cfg.ptr {
+		t.Fatalf("WithGracefulRestartState returned %p, want the receiver's handle %p", s.ptr, cfg.ptr)
+	}
+	s = nil
 
 	// Drop the chained wrappers and force two GC cycles: a finalizer
 	// on either would have freed the receiver's handle here.

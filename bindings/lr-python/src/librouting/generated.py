@@ -7203,11 +7203,11 @@ class SessionConfig:
         return SessionConfig.__wrap_borrowed__(p)
 
     def with_graceful_restart_state(self, state):
-        """Low-level wrapper for ``lr_session_config_with_graceful_restart_state``. See ``include/lr_ffi.h``."""
+        """Low-level wrapper for ``lr_session_config_with_graceful_restart_state``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver — ``__del__`` does not free it"""
         p = _lib.lr_session_config_with_graceful_restart_state(self._ptr, state)
         if not p:
             raise LrError(last_error())
-        return SessionConfig.__wrap__(p)
+        return SessionConfig.__wrap_borrowed__(p)
 
     def with_long_lived_gr(self, stale_time_secs):
         """Low-level wrapper for ``lr_session_config_with_long_lived_gr``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver — ``__del__`` does not free it"""
