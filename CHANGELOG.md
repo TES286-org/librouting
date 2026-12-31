@@ -17,6 +17,17 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Added
 
+- **LDP session authentication (RFC 5036 §2.9.2).** `[ldp] md5_key` /
+  `--ldp-md5-key` sets the RFC 2385 TCP MD5 password for every LDP
+  session the speaker opens or accepts — one password serves each
+  potential peer, the §2.9.2 model. The session listener arms the
+  wildcard key (fail-closed on kernels without `TCP_MD5SIG`), every
+  dial connects through the armed socket so the SYN carries the MAC,
+  and a SIGHUP that edits the key answers with a restart-required
+  receipt instead of half-applying it to live sessions. Unset keeps
+  plain TCP, the historical behaviour; FRR's per-neighbour
+  `neighbor <lsr-id> password` override has no lr key yet. The
+  `ldp_md5.sh` lab pins the right-key / wrong-key / FRR shapes.
 - **LDP session events at the C ABI.** `lr_ldp_session_take_events` drains
   the events the session drivers buffer (`lr_ldp_session_start` / `_tick` /
   `_shutdown` / `_feed_pdu` / `_transport_closed`) into a

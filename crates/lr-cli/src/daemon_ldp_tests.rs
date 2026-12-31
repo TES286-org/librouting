@@ -743,6 +743,59 @@ fn reload_ldp_binds_reports_restart_required_groups() {
     );
 }
 
+/// A SIGHUP that edits the session password reports it as
+/// restart-required: the key rides the armed listener and every dial,
+/// and an in-place change would leave established sessions signed with
+/// the old key while new dials use the new one.
+#[test]
+fn reload_ldp_binds_reports_md5_key_as_restart_required() {
+    let tmp = std::env::temp_dir().join(format!(
+        "lr-ldp-reload-md5-{}-{}.lr",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    std::fs::write(
+        &tmp,
+        "ldp {\n    interface lo {\n    }\n    md5_key \"alpha\";\n}\n",
+    )
+    .expect("write tmp config");
+    let identity = ldp_identity();
+    let surface = ldp_static_surface_of_file(tmp.to_str().unwrap(), Some("lr"), &identity);
+    assert!(surface.is_some(), "startup snapshot parses the same file");
+    // The operator rotates the password in the file.
+    std::fs::write(
+        &tmp,
+        "ldp {\n    interface lo {\n    }\n    md5_key \"new-alpha\";\n}\n",
+    )
+    .expect("edit tmp config");
+    let pending = Arc::new(Mutex::new(Vec::<RebindOp>::new()));
+    let current = Arc::new(Mutex::new(BTreeMap::new()));
+    let lines = reload_ldp_binds(
+        tmp.to_str(),
+        Some("lr"),
+        identity,
+        surface.as_ref(),
+        &pending,
+        &current,
+        None,
+        None,
+    );
+    let _ = std::fs::remove_file(&tmp);
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("session-auth change requires a restart (md5_key)")),
+        "password rotation reported: {lines:?}"
+    );
+    assert!(
+        !lines.iter().any(|l| l.contains("transport-address")),
+        "an unrelated group must not fire: {lines:?}"
+    );
+}
+
 /// A file that changes the router-id reports the speaker identity as
 /// restart-required. The `.lr` DSL carries the id on the `bgp`
 /// block's `router_id` key (the speaker-wide field every protocol

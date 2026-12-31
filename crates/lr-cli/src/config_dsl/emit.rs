@@ -1538,6 +1538,9 @@ fn ldp_block(cfg: &DaemonConfig, base: &DaemonConfig) -> Vec<(String, String)> {
     if let Some(x) = &cfg.ldp_transport_v6 {
         v.push(("transport_v6".into(), fmt_string(x)));
     }
+    if let Some(x) = &cfg.ldp_md5_key {
+        v.push(("md5_key".into(), fmt_string(x)));
+    }
     if cfg.ldp_prefer_ipv6 != base.ldp_prefer_ipv6 {
         v.push(("prefer_ipv6".into(), cfg.ldp_prefer_ipv6.to_string()));
     }

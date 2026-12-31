@@ -436,6 +436,8 @@ const USAGE_TEXT: &str = "lr-daemon — reference librouting BGP daemon\n\n\
                                   (alias --ospf-authentication-algorithm)\n  \
          --ldp-transport ADDR     LDP transport address advertised in\n  \
                                   Hellos (default: first interface addr)\n  \
+         --ldp-md5-key KEY        RFC 5036 2.9.2 session auth: one RFC 2385\n  \
+                                  TCP MD5 password for every LDP session\n  \
          --ldp-port PORT          LDP UDP/TCP port (646)\n  \
          --ldp-keepalive SEC      Session KeepAlive Time (default 15)\n  \
          --ldp-link-hold SEC      Link Hello hold time (default 15)\n  \

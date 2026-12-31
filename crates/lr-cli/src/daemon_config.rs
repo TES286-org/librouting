@@ -1778,6 +1778,15 @@ pub(crate) struct DaemonConfig {
     /// to the first global unicast address of the `[[ldp.interface]]`
     /// set; when neither exists the speaker stays IPv4-only.
     pub ldp_transport_v6: Option<String>,
+    /// RFC 5036 §2.9.2 session authentication: the RFC 2385 TCP MD5
+    /// shared secret for every LDP session this speaker opens or
+    /// accepts (`md5_key` in the `[ldp]` block, `--ldp-md5-key`).
+    /// One password serves every peer — the RFC configures "a
+    /// password for each potential LDP peer", and the global key is
+    /// that password for each of them; FRR's per-neighbour
+    /// `neighbor <lsr-id> password` override has no lr spelling yet.
+    /// Unset (the default) runs plain TCP, the historical behaviour.
+    pub ldp_md5_key: Option<String>,
     /// The RFC 7552 §6.1.1 transport-connection preference for
     /// dual-stack peers (the RFC default is LDPoIPv6;
     /// `--ldp-prefer-ipv4` flips it).
@@ -4048,6 +4057,22 @@ impl DaemonConfig {
     /// Time non-zero (§3.5.3), and at least one discovery source
     /// (interface or targeted peer) when the mode runs.
     fn finalize_ldp(&mut self) -> Result<(), String> {
+        // RFC 2385 §2/§3: the MD5 password is 1..=80 bytes, and the
+        // kernel `TCP_MD5SIG` key refuses anything longer. Validate at
+        // config time so every frontend (startup, reload, `config
+        // check`) reports one message instead of the daemon failing at
+        // listener arming. The message never echoes the key — it is a
+        // secret, and it reaches the startup log and the reload
+        // receipt.
+        if let Some(k) = &self.ldp_md5_key {
+            if k.is_empty() || k.len() > lr_osroute::tcp_auth::MAX_KEY_LEN {
+                return Err(format!(
+                    "ldp md5_key: passwords are 1..={} bytes (RFC 2385 §3; got {})",
+                    lr_osroute::tcp_auth::MAX_KEY_LEN,
+                    k.len()
+                ));
+            }
+        }
         if self.ldp_interfaces.is_empty()
             && self.ldp_targeted.is_empty()
             && self.ldp_binds.is_empty()
@@ -7329,6 +7354,7 @@ fn apply_ldp_key(
         "ldp" => match key {
             "transport" => cfg.ldp_transport = Some(normalize_addr_value(value)),
             "transport_v6" => cfg.ldp_transport_v6 = Some(normalize_addr_value(value)),
+            "md5_key" => cfg.ldp_md5_key = Some(value.to_string()),
             "prefer_ipv6" => {
                 cfg.ldp_prefer_ipv6 = parse_bool_key("ldp.prefer_ipv6", value)?;
             }
@@ -7969,6 +7995,7 @@ const VALUE_FLAGS: &[&str] = &[
     "--ldp-link-hold",
     "--ldp-loop-hc-limit",
     "--ldp-loop-pv-limit",
+    "--ldp-md5-key",
     "--ldp-port",
     "--ldp-targeted",
     "--ldp-targeted-hold",
@@ -8795,6 +8822,13 @@ fn parse_args_from(args: &[String]) -> Result<DaemonConfig, ExitCode> {
             }
             "--ldp-transport-v6" if i + 1 < args.len() => {
                 cfg.ldp_transport_v6 = Some(normalize_addr_value(&args[i + 1]));
+                i += 2;
+            }
+            "--ldp-md5-key" if i + 1 < args.len() => {
+                // The RFC 2385 secret as-is: no whitespace trimming
+                // (the password may carry either), no echo of the
+                // value in errors. `finalize` enforces the length.
+                cfg.ldp_md5_key = Some(args[i + 1].clone());
                 i += 2;
             }
             "--ldp-prefer-ipv4" => {

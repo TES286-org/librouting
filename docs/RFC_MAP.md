@@ -11,7 +11,7 @@ scope.
 | RFC | crate::module | what it implements |
 | --- | --- | --- |
 | 1997 | `lr-bgp::path::communities` | COMMUNITIES attribute |
-| 2385 | `lr-osroute::tcp_auth` | TCP MD5 socket authentication |
+| 2385 | `lr-osroute::tcp_auth` | TCP MD5 socket authentication (BGP sessions; LDP sessions per RFC 5036 §2.9.2; a dual-stack listener arms a wildcard key per family — the v4-mapped `::ffff:0.0.0.0` form) |
 | 2439 | `lr-damping` | route flap damping figure of merit |
 | 2545 | `lr-bgp::path::mp_nlri` | IPv6 NLRI over MP-BGP |
 | 2918 | `lr-bgp::message::route_refresh` | ROUTE-REFRESH message |
@@ -108,7 +108,7 @@ scope.
 | RFC | crate::module | what it implements |
 | --- | --- | --- |
 | 3032 | `lr-mpls` | label and label-stack codec |
-| 5036 | `lr-ldp` | LDP codec, session FSM (the §2.5.2 role decision enforced on the dial and on the accepted connection, the §2.5.3 establishment backoff, §3.5.1.1/§3.5.1.2 error Notifications), Loop Detection with the §3.5.3 PVLim verdict, label bookkeeping and the §3.5.7.1.3 advertisement disciplines; session collision handling keeps the established session |
+| 5036 | `lr-ldp` | LDP codec, session FSM (the §2.5.2 role decision enforced on the dial and on the accepted connection, the §2.5.3 establishment backoff, §3.5.1.1/§3.5.1.2 error Notifications), Loop Detection with the §3.5.3 PVLim verdict, label bookkeeping and the §3.5.7.1.3 advertisement disciplines; session collision handling keeps the established session; §2.9.2 session authentication rides the RFC 2385 TCP MD5 key (`[ldp] md5_key`, one password for every session the speaker opens or accepts — the per-neighbour override FRR's `neighbor <lsr-id> password` spells has no lr key yet) |
 | 5462 | `lr-mpls` | traffic-class field on a label |
 | 5586 | `lr-mpls` | generic associated channel label |
 | 6790 | `lr-mpls` | entropy label indicator |

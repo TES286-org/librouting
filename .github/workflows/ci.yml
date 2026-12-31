@@ -1724,6 +1724,9 @@ jobs:
       - name: BGP MD5 auth interop (RFC 2385)
         timeout-minutes: 10
         run: ./tests/interop/md5.sh
+      - name: LDP MD5 session auth interop (RFC 5036 §2.9.2, lr x FRR ldpd)
+        timeout-minutes: 10
+        run: ./tests/interop/ldp_md5.sh
       - name: Multi-protocol interop (rc.3, lr --protocol bgp,ospf ↔ BIRD ospf+bgp)
         timeout-minutes: 10
         run: ./tests/interop/multi_protocol.sh

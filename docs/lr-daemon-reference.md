@@ -375,6 +375,7 @@ There are no flags for the SR-MPLS or MSD knobs. `srgb_base`,
 | --- | --- | --- | --- |
 | `--ldp-transport ADDR` | `[ldp] transport` | first interface | Advertised in Hellos |
 | `--ldp-transport-v6 ADDR` | `[ldp] transport_v6` | first global v6 | RFC 7552 §6.1 |
+| `--ldp-md5-key KEY` | `[ldp] md5_key` | off | RFC 5036 §2.9.2 / RFC 2385 session auth |
 | `--ldp-prefer-ipv4` | `[ldp] prefer_ipv6` | v6 preferred | Clears it |
 | `--ldp-port PORT` | `[ldp] port` | 646 | |
 | `--ldp-keepalive SEC` | `[ldp] keepalive_time` | 15 | |

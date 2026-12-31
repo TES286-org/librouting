@@ -561,6 +561,10 @@ permit = false
 # [ldp]
 # transport = "10.0.0.1"      # advertised transport address (default:
 #                             # first [[ldp.interface]] address)
+# md5_key = "shared-secret"   # RFC 5036 §2.9.2 session auth: one
+#                             # RFC 2385 TCP MD5 password for every
+#                             # session this speaker opens or accepts
+#                             # (unset = plain TCP)
 # port = 646                  # LDP UDP/TCP port (RFC 5036 §3.10.1)
 # keepalive_time = 15         # session KeepAlive Time (§3.5.3, non-zero)
 # link_hold_time = 15         # link Hello hold time (§3.5.2.1)

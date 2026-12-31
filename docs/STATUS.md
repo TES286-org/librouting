@@ -147,6 +147,7 @@ files of the `lr-cli` binary crate, which is not a library.
 | PDU, TLV and message codec (RFC 5036) | yes | `lr-ldp::pdu`, `lr-ldp::tlv`, `lr-ldp::message` |
 | Session FSM and parameter negotiation (§2.5.4, §3.5.3) | yes | `lr-ldp::session` |
 | Session establishment backoff after a rejected Initialization (§2.5.3): 15 s, doubling to the 2-minute maximum; cleared by an operational session | yes | `lr-ldp::engine::LdpEngine` |
+| Session authentication (§2.9.2): the RFC 2385 TCP MD5 password — one key arms the session listener (wildcards for both families of a dual-stack listener) and rides every dial before `connect(2)`; a wrong or missing MAC leaves the session down while unauthenticated UDP discovery keeps the adjacency | yes | `lr-cli/src/daemon_ldp.rs`, `lr-osroute::tcp_auth` |
 | Error Notifications answer framing and pre-establishment failures (§3.5.1.1/§3.5.1.2): Bad Protocol Version / Bad PDU Length / Bad Message Length / Bad TLV Length / Malformed TLV Value before the close | yes | `lr-ldp::engine::LdpEngine::feed_tcp` |
 | Link and targeted discovery (§3.5.2, RFC 7552), with the R bit set on the Hellos of initiated extended discovery so an asymmetric targeted peer answers | yes | `lr-ldp::discovery` |
 | Label bookkeeping: learn, advertise, withdraw | yes | `lr-ldp::mapping` |
