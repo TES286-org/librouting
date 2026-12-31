@@ -47,10 +47,14 @@ crate use the handle types without going through the C ABI.
 understand Rust unwinding, so a panic that reaches a C frame is
 undefined behaviour under `extern "C"`.
 
-Every entry point wraps its body in `guarded`
+Every entry point that executes protocol or handle code wraps its body
+in `guarded`
 ([`crates/lr-ffi/src/lib.rs`](../crates/lr-ffi/src/lib.rs)), which runs
 the body inside `catch_unwind` with `AssertUnwindSafe` and returns a
-fallback when the body panics. On a caught panic:
+fallback when the body panics. The handful of constant and peek-only
+exports (`lr_abi_version`, the last-error peekers, the error-code
+tables) return without the barrier — none of them runs code that can
+pan. On a caught panic:
 
 1. `set_last_error` records `"panic caught in FFI"` in the thread-local
    last-error string.

@@ -865,9 +865,11 @@ pub fn build_record_set(
         // the private `LrIgpMetric` tag the embedder attached from its
         // IGP RIB (RFC 4271 §9.1.2.2 step (e)); `None` means "no IGP
         // RIB wired" and 0 is the documented "off" value. The damping
-        // FoM is still future work — the FSM has no access to the
-        // daemon's `DampingTable`, so it passes `None` and the record
-        // carries 0 (the documented "off" value).
+        // FoM comes from the private `LrDampingFoM` tag the FSM reads
+        // off the route's attributes (`PathAttributes::damp_fom`), so
+        // a damping-wired embedder's figure of merit rides the record;
+        // `None` means no damping table stamped the route and the
+        // record carries 0 (the documented "off" value).
         records.push(Record::Hint(HintRecord {
             rank: 1,
             damp_fom: input.damp_fom.unwrap_or(0),

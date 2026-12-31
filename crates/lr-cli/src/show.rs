@@ -1604,8 +1604,8 @@ fn render_show_status(ctx: &ShowCtx<'_>) -> String {
     );
     if let Some(d) = ctx.info.config_dialect.as_deref() {
         let _ = writeln!(out, "config-dialect {}", d);
-        // keep `show status` in lock-step with `status` —
-        // both surface the deprecation notice for dialects in their
+        // Keep `show status` in lock-step with `status`: both surface
+        // the config-dialect line when a translated dialect is loaded.
     }
     let _ = writeln!(out, "uptime-secs {}", ctx.started.elapsed().as_secs());
     let _ = writeln!(out, "sessions {} established {}", sessions, established);

@@ -272,7 +272,7 @@ import/export evaluation takes the bytecode path.
 | `bgp.communities += [ asn:val ]` | yes | yes |
 | `bgp.as_path.prepend(N)` | yes | yes |
 | `accept` / `reject` | yes | yes |
-| `case` | yes | yes |
+| `case` | yes, arms match by equality | yes, arms also match `{ge,le}` ranges (`val_in_range`) |
 | `len(bgp.as_path)` | yes | yes |
 | `roa.state == "invalid"` | yes | `roa_check()` |
 | Bytecode compilation | yes, stack VM | yes, `f_line` |
@@ -348,7 +348,7 @@ default, so no knob changes the outcome:
   `no-advertise` withholds the route everywhere, `no-export` outside
   the local confederation, `no-export-subconfed` outside the local
   member-AS. BIRD and FRR enforce the same three gates; FRR relaxes
-  them only for a fully transparent route-server client pair, which
+  them only for a transparent route-server client pair, which
   lr does not model.
 
 ## 17. Administrative distance model

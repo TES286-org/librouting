@@ -510,6 +510,12 @@ to know before porting a filter by hand:
 - A bare prefix on the RHS (no set literal) is a plain net-in-net test in both
   languages: `net ~ 10.0.0.0/8` covers the more-specifics in BIRD
   (`net_in_netX`) and in lr.
+- A `{ge,le}` range only applies where the grammar spells it inline — inside a
+  set literal (`net ~ [ 10.0.0.0/8{16,24} ]`) or as a bare pattern
+  (`net ~ 10.0.0.0/8{16,24}`). A set bound to a variable first
+  (`let s = [ 10.0.0.0/8{16,24} ]; … net ~ s`) matches its elements as plain
+  prefixes: the range is dropped. BIRD's `val_in_range` keeps the range through
+  a variable.
 
 The BIRD translator (`crates/lr-cli/src/translate_bird_filter.rs`) pins a
 translated plain BIRD item to `{len,len}` and drops the `+` from a covering
@@ -751,7 +757,7 @@ not get a false "absent" read. The BIRD translator renames
 `ospf_metric1` to `ospf.metric1`; with `ospf_metric2`,
 `ospf_tag` and `ospf_router_id` renamed alongside the
 `ospf.metric2` / `ospf.tag` / `ospf.router_id` increments, every
-OSPF per-route attribute BIRD's filter grammar declares now has a
+OSPF per-route attribute BIRD's filter grammar declares has a
 faithful lr-DSL spelling; the remaining unmappable per-route
 attributes are the Babel triplet `babel_metric` / `babel_router_id`
 / `babel_seqno`, gated by the `babel_` prefix in
@@ -799,13 +805,7 @@ external route — the `LrOspfMetric2` attribute is present), not
 "malformed" together via the `None` read; the former keeps a
 type-2 external with metric 0 defined so a metric-0 type-2 external
 does not get a false "absent" read. The BIRD translator renames
-`ospf_metric2` to `ospf.metric2`; with `ospf_tag` and
-`ospf_router_id` renamed alongside the `ospf.tag` and
-`ospf.router_id` increments, every OSPF per-route attribute
-BIRD's filter grammar declares now has a faithful lr-DSL spelling;
-the remaining unmappable per-route attributes are the Babel triplet
-`babel_metric` / `babel_router_id` / `babel_seqno`, gated by the
-`babel_` prefix in `UNMAPPABLE_PREFIXES`.
+`ospf_metric2` to `ospf.metric2`.
 The field surfaces as an `Int` and the read is one lookup plus one
 fixed-width read (no allocation), so the peephole pass's
 `BranchFieldIntCmp` fast path fires on `ospf.metric2 == N` /
@@ -856,13 +856,8 @@ v2 external surfaces `Some(t)` and `defined(ospf.tag)` is true even
 when the tag is zero; the v3 form's T bit (RFC 5340 §A.4.7) and the
 Extended-LSA External-Prefix sub-TLV 3 (RFC 8362 §3.6) distinguish
 "no tag" (T bit clear, no sub-TLV) from "tag of zero" (T bit set,
-value 0). The BIRD translator renames `ospf_tag` to `ospf.tag`;
-with `ospf_router_id` renamed alongside the `ospf.router_id`
-increment (see below), every OSPF per-route attribute BIRD's
-filter grammar declares now has a faithful lr-DSL spelling; the
-remaining unmappable per-route attributes are the Babel triplet
-`babel_metric` / `babel_router_id` / `babel_seqno`, gated by the
-`babel_` prefix in `UNMAPPABLE_PREFIXES`. The field surfaces as
+value 0). The BIRD translator renames `ospf_tag` to `ospf.tag`.
+The field surfaces as
 an `Int` and the read is one `match` plus one `Option<u32>` field
 read (no allocation, no BTreeMap lookup), so the peephole pass's
 `BranchFieldIntCmp` fast path fires on `ospf.tag == N` /

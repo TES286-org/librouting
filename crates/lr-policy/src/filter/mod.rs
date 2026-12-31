@@ -16,7 +16,9 @@
 //!   `bgp.communities += [ 64512:100 ]`, `bgp.as_path.prepend(65001)`),
 //! - `accept`, `reject` (with optional reason) terminal statements,
 //! - `case`/`switch` over scalar types,
-//! - function calls: `len(bgp.as_path)`, `bgp.first_as`, `bgp.contains(65000)`.
+//! - function calls (`len(…)`, `count(…)`, `empty(…)`) and route-field
+//!   methods (`bgp.as_path.first` / `.last` / `.len()` / `.empty()` /
+//!   `.prepend(N)`, `bgp.communities.add(…)`).
 //!
 //! The lexer is hand-rolled (no regex dependency) and the parser is
 //! a Pratt-style expression parser with recursive descent for

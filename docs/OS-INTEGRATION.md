@@ -53,8 +53,10 @@ let routes = rt.list_routes()?;
 
 A `NETLINK_ROUTE` socket speaks the rtnetlink message set (RFC 3549):
 an add is `RTM_NEWROUTE` carrying a `struct rtmsg` header plus the
-`RTA_DST`, `RTA_GATEWAY`, `RTA_VIA`, `RTA_OIF` and `RTA_PRIORITY`
-attributes, and a dump is `RTM_GETROUTE` with `NLM_F_DUMP`. The backend
+`RTA_DST`, `RTA_GATEWAY`, `RTA_VIA`, `RTA_OIF` and `RTA_PREFSRC`
+attributes, and a dump is `RTM_GETROUTE` with `NLM_F_DUMP` (the dump
+reader also parses `RTA_PRIORITY` into `KernelRoute.metric`, which
+installs do not carry). The backend
 declares the five C entry points it needs (`socket`, `bind`, `sendmsg`,
 `recv`, `close`) instead of taking a dependency on a netlink crate.
 

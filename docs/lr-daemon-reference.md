@@ -2,7 +2,7 @@
 
 This is the reference for the `lr-daemon` command line and its
 configuration file. `--help` and the `match` arms in
-`daemon_config::parse_args` are authoritative for the full flag set;
+`daemon_config::parse_args_from` are authoritative for the full flag set;
 `daemon_config::apply_config_key` and the per-section appliers it
 dispatches to are authoritative for the keys. Read this page when you
 need a default, the exact spelling of a key, or the name of the config
@@ -29,7 +29,7 @@ Exit codes differ per subcommand, which matters in scripts:
 
 | Invocation | 0 | 1 | 2 |
 | --- | --- | --- | --- |
-| daemon | Graceful stop, `--help` | Config load failed, engine or session setup failed, signal handler install failed | Usage error, bad flag value, failed `finalize`, missing `--local-as` / `--router-id`, unknown `--protocol` |
+| daemon | Graceful stop, `--help` | Config load failed, engine or session setup failed, signal handler install failed | Usage error, bad flag value, failed `finalize`, missing `--local-as` / `--router-id`, unknown `--protocol`, BFD prerequisite validation (`--bfd` without a resolvable peer address) |
 | `config check` | File is valid (even with warnings) | Load or `finalize` failed | Usage, unknown option, missing file argument |
 | `config to-dsl` | `.lr` program on stdout | Load failed, or conversion refused | Usage, unknown option, missing file argument |
 | `yang render` | XML on stdout, or `nothing to render` | — | Every failure: usage, unreadable file, parse error, render error |
@@ -56,7 +56,7 @@ reused by `SIGHUP` and the API `reload`, so a compat-mode daemon keeps
 re-parsing the same way. See [COMPAT.md](COMPAT.md) for the BIRD/FRR
 mapping surface.
 
-The TOML subset no longer loads. Startup, `SIGHUP` / API `reload` and
+The TOML subset does not load. Startup, `SIGHUP` / API `reload` and
 `config check` all answer with the same one-line error:
 
 ```text
@@ -248,8 +248,9 @@ behaves as an alias for `teardown`.
 | `--ospf-auth-algorithm A` | `[ospf.auth] algorithm` | `hmac-sha256` | `hmac-sha256` (RFC 5709 §2.2) / `hmac-sha1` (§2.1) |
 
 `--ospf-area` sets the default area for interfaces that do not name one.
-The configuration-file counterpart is the `[[ospf.area]]` block, which
-declares non-backbone areas and their type (`normal` / `stub` / `nssa`,
+The configuration-file counterpart is the `[ospf] area` key (a plain
+32-bit integer spelling). The `[[ospf.area]]` block declares
+non-backbone areas and their type (`normal` / `stub` / `nssa`,
 optional `no_summary`, optional `stub_metric`). The
 backbone area (0) is always implicit and always `normal`, so a config
 using only area 0 needs no `[[ospf.area]]` block — but interfaces that
@@ -275,7 +276,15 @@ sees it (RFC 2328 §D.1).
 | --- | --- | --- | --- |
 | NullAuth (default) | `null` | 0 | No authentication; the auth_data field is zero on outgoing packets and ignored on received packets. |
 | SimplePassword | `simple` | 1 | 8-byte password (zero-padded when shorter, truncated when longer). RFC 2328 §D.2 warns the password crosses the network in cleartext; use on trusted segments only. |
-| CryptoAuth | `crypto` (alias `md5`, `message-digest`) | 2 | HMAC-SHA-1 / HMAC-SHA-256 (RFC 5709). The header's auth_data field carries the RFC 2328 §D.3 Figure 18 layout (`0(2) \| Key ID \| Auth Data Len \| Crypto Seq(4)`), and the RFC 5709 §3.3 (4) trailer appended after the body is the bare digest; verifies the digest and the §D.5.3 anti-replay crypto_seq (not less than the last-seen value) on every received packet. Defaults to HMAC-SHA-256 (RFC 5709 §2.2); `algorithm = "hmac-sha1"` selects SHA-1 (§2.1) for legacy interop. |
+| CryptoAuth | `crypto` (alias `md5`, `message-digest`) | 2 | HMAC-SHA-1 / HMAC-SHA-256 (RFC 5709) — see below |
+
+CryptoAuth's header auth_data field carries the RFC 2328 §D.3
+Figure 18 layout (`0(2) \| Key ID \| Auth Data Len \| Crypto Seq(4)`),
+and the RFC 5709 §3.3 (4) trailer appended after the body is the bare
+digest. The verify step checks the digest and the §D.5.3 anti-replay
+crypto_seq (not less than the last-seen value) on every received packet.
+The default is HMAC-SHA-256 (RFC 5709 §2.2); `algorithm = "hmac-sha1"`
+selects SHA-1 (§2.1) for legacy interop.
 
 A startup log line surfaces the resolved strategy (`ospf auth: null`,
 `ospf auth: simple-password (AuType 1, 8-byte credential)` or
@@ -513,7 +522,7 @@ warning, not a value.
 | `peer_as` | int | — | Legacy single-peer |
 | `router_id` | string | — | Dotted quad |
 | `peer_addr` | string | — | Legacy single-peer remote |
-| `listen_addr` | string | — | Inbound listener. Repeatable in the DSL and on the CLI; the TOML subset carried one value per file (its one-key schema), so a multi-address table needs the DSL |
+| `listen_addr` | string | — | Inbound listener. Repeatable in the DSL and on the CLI |
 | `local_address` | string | — | next-hop-self source; also the preferred source the kernel mirror stamps on FIB rows (`RTA_PREFSRC`, BIRD `krt_prefsrc`) |
 | `local_address_v6` | string | — | Same for IPv6 rows (see `[kernel]` below) |
 | `networks` | array | — | Each prefix is originated in its own address family; a family no `mp_families` surface (router-wide or per-peer) carries earns a load-time warning — the route cannot be advertised |
@@ -539,6 +548,10 @@ warning, not a value.
 | `prefer_externals` | bool | true | RFC 4271 §9.1.2.2 (e) |
 | `compare_igp_metric` | bool | true | RFC 4271 §9.1.2.2 (f) |
 | `prefer_next_hop_self` | bool | true | lr tiebreak; see `PARITY.md` |
+| `next_hop_self` | bool | false | FRR `next-hop-self` / BIRD `next hop self`; the per-session egress policy layers over the role default |
+| `next_hop_self_force` | bool | false | FRR `next-hop-self force` — also rewrites iBGP next hops; no effect without `next_hop_self` |
+| `next_hop_preserve` | bool | false | BIRD `next hop keep`; contradicts `next_hop_self` — the load rejects both set |
+| `route_reflector_cluster_id` | string | router id | RFC 4456 §10 — dotted quad, validated at parse |
 | `graceful_shutdown` | bool | true | RFC 8326 |
 | `default_ipv4_unicast` | bool | true | |
 | `allow_local_as` | int/word | 0 | `N`, `any`, `true`, `false` |
@@ -556,6 +569,7 @@ opted-in session (the peers classify as a restart) |
 | `max_prefixes` | int | none | 0 rejected: ≥ 1; omit for no limit |
 | `max_prefix_action` | enum | `warn` | |
 | `max_prefix_threshold` | int | 75 | Percent |
+| `max_prefix_restart_time` | int | 0 | Seconds before reconnecting after a max-prefix teardown (`restart` action); 0 = the hold-time default |
 | `bfd` | bool | false | |
 | `bfd_multihop` | bool | false | |
 | `bfd_min_tx_ms` | int | 100 | |
@@ -657,11 +671,14 @@ posture there as well (the session's OPEN checks still apply).
 | `max_prefixes` | int | global | |
 | `max_prefix_action` | enum | global | |
 | `max_prefix_threshold` | int | global | |
+| `max_prefix_restart_time` | int | global | Cooldown seconds after a `restart` teardown; 0 = no cooldown |
 | `bfd` | bool | global | |
 | `bfd_multihop` | bool | global | |
 | `extended_message` | bool | global | RFC 8654 |
 | `bgp_role` | string | global | RFC 9234 |
 | `fqdn` | string | global | `"hostname,domain"` pair |
+| `hostname` | string | global | Half of `fqdn`; both spellings set the same state |
+| `domain_name` | string | global | The domain half of `fqdn` (keeps any hostname already set) |
 | `bfd_strict_mode` | bool | global | draft-ietf-idr-bgp-bfd-strict-mode-19 |
 | `software_version` | string | global | draft-abraitis-bgp-version-capability-18 |
 | `software_version_encoding` | enum | global | `latest` or `draft-11` |
@@ -672,6 +689,9 @@ posture there as well (the session's OPEN checks still apply).
 | `orf` | string | global | RFC 5291 |
 | `orf_entries` | string | global | RFC 5291 §6 |
 | `route_reflector_client` | bool | global | `true` marks an RFC 4456 RR client |
+| `next_hop_self` | bool | global | FRR `next-hop-self` / BIRD `next hop self` |
+| `next_hop_self_force` | bool | global | FRR `next-hop-self force` |
+| `next_hop_preserve` | bool | global | BIRD `next hop keep` |
 | `shutdown` | bool | `false` | `true` keeps the connector passive and refuses inbound SYNs (FRR `neighbor X shutdown` / BIRD `disabled`; RFC 4486 §3 + RFC 8203 §2). `false` is the explicit un-shutdown (FRR `no neighbor X shutdown` / BIRD `disabled no`). |
 
 Every field left unset inherits the `[bgp]` global of the same name, so
@@ -702,7 +722,9 @@ IPv4-mapped IPv6 address (`::ffff:a.b.c.d`, RFC 4291 §2.5.5.2) becomes
 the plain IPv4 address `a.b.c.d`. Every other spelling passes through
 verbatim — hex case, long forms, `%zone` suffixes and hostnames are
 untouched, and the deprecated IPv4-compatible form (`::a.b.c.d`) is
-not rewritten.
+not rewritten. `local_address` and `local_address_v6` are the
+exception: they must be address literals, and a hostname fails the
+load (the source-address key has no consumer that can resolve it).
 
 The canonical form is what peer matching compares against, on both
 sides: a peer configured as `192.0.2.7` accepts a connection that
@@ -716,6 +738,7 @@ applies neither a session restart nor a listener replacement for it.
 | Key | Type | Default | Notes |
 | --- | --- | --- | --- |
 | `version` | enum | `v2` | `v2`/`2`, `v3`/`3`; selects the OSPF engine at startup (change requires a restart) |
+| `area` | int | 0 | Default area for interfaces that name none; the `[ospf] area` spelling takes the plain 32-bit integer (`--ospf-area` and the `[[ospf.area]] id` / `[[ospf.interface]] area` keys also take the dotted quad) |
 | `hello_interval` | int | 10 | Seconds |
 | `dead_interval` | int | 40 | Seconds |
 | `rxmt_interval` | int | 5 | Seconds; alias `retransmit_interval`. RFC 2328 Appendix B `RxmtInterval` (BIRD `rxmtint`, FRR `retransmit-interval`); the gap at which an unacknowledged Database Description, LS-Request or LSA-Update is retransmitted. A 0 s value is rejected (the underlying `DbExchange::with_rxmt_interval` clamps 0 ms to 1 ms as a poll-loop busy-spin guard, but the config layer surfaces the typo at parse time). |
@@ -887,6 +910,7 @@ authentication on the intended interface.
 | `update_interval_ms`, `update_interval` | int | 3 × hello | Milliseconds; must be > 0 |
 | `rxcost` | int | 96 | The interface's nominal receive cost (RFC 8966 §A.2.1): the value the interface's IHUs advertise toward its peers (§3.4.2) and the rxcost its own neighbours report while their Hello history passes the k-out-of-j selection. 96 wired, 256 wireless |
 | `rtt_cost` | int | 0 / 96 | 96 on a `tunnel` interface |
+| `rtt_send` | bool | per `[babel]` | Send-side RTT exchange (RFC 8966 §A.2.4) |
 | `rtt_min_us`, `rtt_min` | int | 10000 | Microseconds |
 | `rtt_max_us`, `rtt_max` | int | 120000 | Microseconds |
 | `next_hop_ipv4`, `next_hop_v4` | string | interface | |
@@ -1390,13 +1414,13 @@ tolerance is narrow:
 
 | Where | Unknown key |
 | --- | --- |
-| root, `[bgp]` | `config warning: line N: unknown key '…' (ignored)` |
+| root, `[bgp]`, `[shutdown]` | `config warning: line N: unknown key '…' (ignored)` |
 | `[[peer]]` | `config warning: line N: unknown peer key '…' (ignored)` |
 | `[peer-template.<name>]` | Hard error |
 | `[ospf]`, `[[ospf.*]]` | Hard error |
 | `[babel]`, `[[babel.*]]` | Hard error |
 | `[ldp]`, `[[ldp.*]]` | Hard error |
-| `[damping]`, `[bgp.peer_health]`, `[bgp.rpki]`, `[shutdown]` | Hard error |
+| `[damping]`, `[bgp.peer_health]`, `[bgp.rpki]`, `[kernel]`, `[logging]`, `[safety]`, `[bgp_ls]`, `[ospf.auth]` | Hard error |
 | `[[roa]]`, `[[filter]]`, `[[prefix-list]]`, `[[as-path-list]]`, `[[community-list]]`, `[[route-map]]`, `[[static.route]]`, `[[redistribute]]`, `[[aggregate]]` | Hard error |
 | An unknown `[[table]]` or `[section]` name | `config warning: line N: unknown table/section … (ignored)` |
 
@@ -1415,8 +1439,9 @@ lr-daemon config check daemon.lr
 `config to-dsl` is deterministic: blocks and keys come out in schema
 order, `peer-template` blocks in name order, unset fields omitted. It
 works on the pre-`finalize` IR, so peer templates survive as templates
-instead of being flattened into peers. It is the one TOML reader left,
-and it keeps stderr clean for redirection scripts.
+instead of being flattened into peers. It is the one TOML reader
+left; it writes the program to stdout only (redirection is safe)
+and failure diagnostics to stderr.
 
 It refuses rather than emitting a file that means less than its input,
 and exits 1:
@@ -1439,6 +1464,13 @@ and exits 1:
 
   `refusing to convert: filter '<name>' has no body — the DSL has no
   spelling for a body-less filter`
+
+- A list element with commas, quotes, backslashes or leading/trailing
+  whitespace —
+
+  `refusing to convert: list element <item> cannot round-trip through
+  the config's array channel (commas, quotes, backslashes and
+  leading/trailing whitespace are not representable)`
 
 A load failure exits 1 with `config to-dsl: <path>: <error>`. Bad usage
 exits 2. The contract is round-trip equality:

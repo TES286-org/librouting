@@ -89,6 +89,9 @@ fn print_usage() {
     println!("    mrt parse <file>    Decode an MRT dump record by record");
     println!("    mrt rib <file>      Print the RIB an MRT dump carries");
     println!("    mrt diff <a> <b>    Content-diff two MRT RIB dumps");
+    println!("    mrt diff --prefixes <a> <b>");
+    println!("                       Prefix-set diff of two MRT RIB dumps");
+    println!("    mrt to-bird <file> Render an MRT RIB dump as bird-format rows");
     println!("    mrt diff-frr <json> <mrt>...  Compare FRR's selected paths to MRT dumps");
     println!("    parity-replay       Replay a captured BGP stream into an");
     println!("                       offline router, dump the Loc-RIB as MRT");
@@ -96,6 +99,8 @@ fn print_usage() {
     println!("                       Replay a real MRT RIB dump into a");
     println!("                       fresh Loc-RIB, report processing time,");
     println!("                       memory and path-selection correctness");
+    println!("    bench fetch <url>   Download a bench source to the cache");
+    println!("    bench diff <a> <b>  Compare two bench runs' reports");
     println!("    help                Show this message");
 }
 
