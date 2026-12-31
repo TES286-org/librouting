@@ -986,16 +986,13 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
             if now_ms < next_hello {
                 continue;
             }
-            // Advance by the number of missed periods (at least 1).
-            let periods_missed = 1 + (now_ms - next_hello) / iface.hello_interval_ms;
-            iface.last_announce_ms += periods_missed * iface.hello_interval_ms;
-            // section 3.4.1: the Hello seqno advances by one with every Hello
-            // - receivers count losses from its gaps. Bump now so the
-            // Hello TLV carries the new value; if every send below
-            // fails (a down interface whose check-link poll has not
-            // caught up yet), `last_announce_ms` stays unset and the
-            // next iteration retries within the 1 s poll cap instead
-            // of waiting out a full Hello interval.
+            // section 3.4.1: the Hello seqno advances by one with every
+            // Hello on the wire - receivers count losses from its
+            // gaps. Bumped before the sends so the Hello TLV carries
+            // the new value, and rolled back below when no transport
+            // accepted the packet, so a failed attempt followed by a
+            // retry does not read as a lost Hello on the peer's
+            // history.
             iface.hello_seqno = iface.hello_seqno.wrapping_add(1);
             let rtt_echo = if iface.rtt_send {
                 router.read().unwrap().babel_rtt_echo(iface.session, now_ms)
@@ -1094,7 +1091,28 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
                 }
             }
             if any_sent {
-                iface.last_announce_ms = now_ms;
+                // Advance by the number of missed periods (at least
+                // 1) - the epoch-aligned deadline from the comment
+                // above, committed only now that a Hello is on the
+                // wire. Resetting to `now_ms` here would reintroduce
+                // the very drift the catch-up computation exists to
+                // prevent.
+                let periods_missed = babel_missed_hello_periods(
+                    iface.last_announce_ms,
+                    iface.hello_interval_ms,
+                    now_ms,
+                );
+                iface.last_announce_ms += periods_missed * iface.hello_interval_ms;
+            } else {
+                // No transport accepted the packet (ENETUNREACH on
+                // every one, a down interface whose check-link poll
+                // has not caught up yet): leave `last_announce_ms`
+                // where it is - in the past - so the next loop
+                // iteration retries within the 1 s poll cap instead
+                // of waiting out a full Hello interval with no Hello
+                // on the wire, and take the seqno back so the retry
+                // is not read as a gap.
+                iface.hello_seqno = iface.hello_seqno.wrapping_sub(1);
             }
         }
 
@@ -1714,6 +1732,28 @@ pub(crate) fn babel_update_interval_ms(hello_ms: u32, update_ms: Option<u32>) ->
         Some(update) => u64::from(update),
         None => 3 * u64::from(hello_ms),
     }
+}
+
+/// The number of Hello periods missed at `now_ms` against the deadline
+/// that follows `last_announce_ms` - BIRD's catch-up Hello timer
+/// advance: `next_hello += period * (1 + (now - next_hello) / period)`.
+/// Zero while the current period still has time; otherwise at least
+/// one, so a caller that adds the result times the interval to its
+/// `last_announce_ms` keeps the schedule aligned to the original epoch
+/// instead of drifting to `now_ms` every time the poll loop runs late.
+pub(crate) fn babel_missed_hello_periods(
+    last_announce_ms: u64,
+    hello_interval_ms: u64,
+    now_ms: u64,
+) -> u64 {
+    if hello_interval_ms == 0 {
+        return 0;
+    }
+    let next_hello = last_announce_ms.saturating_add(hello_interval_ms);
+    if now_ms < next_hello {
+        return 0;
+    }
+    1 + (now_ms - next_hello) / hello_interval_ms
 }
 
 /// Build one interface runtime from a `[[babel.interface]]` spec and the

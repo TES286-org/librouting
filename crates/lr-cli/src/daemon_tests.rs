@@ -8,9 +8,10 @@
 use super::*;
 use crate::daemon_babel::BABEL_SOCK_TABLE_DEAD;
 use crate::daemon_babel::{
-    babel_iface_from_spec, babel_iface_manual, babel_router_id_for, babel_router_id_from_config,
-    babel_update_interval_ms, build_babel_announcement, manual_iface_link_state, plan_babel_reload,
-    BabelIfEffective, BabelIfOp, BabelIface, BabelReloadCoord, BabelTransport,
+    babel_iface_from_spec, babel_iface_manual, babel_missed_hello_periods, babel_router_id_for,
+    babel_router_id_from_config, babel_update_interval_ms, build_babel_announcement,
+    manual_iface_link_state, plan_babel_reload, BabelIfEffective, BabelIfOp, BabelIface,
+    BabelReloadCoord, BabelTransport,
 };
 use crate::daemon_bgp::{
     diagnose_source_address, match_inbound_peer, peer_local_address, zone_link_local_source,
@@ -4295,6 +4296,52 @@ mod babel_interval_tests {
             babel_update_interval_ms(u32::MAX, None),
             3 * u64::from(u32::MAX)
         );
+    }
+
+    /// The catch-up Hello advance keeps the schedule on the epoch:
+    /// the deadline moves by whole periods, never to `now_ms`. A
+    /// loop that resets the deadline to the observation time instead
+    /// drifts forward by its own lateness every period, and BIRD's
+    /// receiver-side Hello expiry (1.5x interval) eventually fires
+    /// between two of lr's Hellos - with `limit 2` it sees at most
+    /// one bit in the window and declares the neighbour unreachable.
+    #[test]
+    fn babel_hello_epoch_stays_aligned_under_late_polls() {
+        let period = 1_000u64;
+        // Current period still running: nothing to catch up.
+        assert_eq!(babel_missed_hello_periods(0, period, 999), 0);
+        assert_eq!(babel_missed_hello_periods(0, period, 1_000), 1);
+        // 350 ms late: exactly one missed period. The advance lands
+        // the deadline on 1_000 - the epoch multiple, in the past -
+        // so the next Hello fires at 2_000, not 1_350 + 1_000.
+        assert_eq!(babel_missed_hello_periods(0, period, 1_350), 1);
+        assert_eq!(babel_missed_hello_periods(0, period, 1_350) * period, 1_000);
+        // Two and a half periods late still lands on the epoch.
+        assert_eq!(babel_missed_hello_periods(1_000, period, 4_500), 3);
+        assert_eq!(1_000 + 3 * period, 4_000);
+        // Degenerate interval: pure arithmetic, no division by zero.
+        assert_eq!(babel_missed_hello_periods(0, 0, 1_000), 0);
+
+        // A steady history of 100 ms lateness never accumulates drift:
+        // after every advance the deadline is an epoch multiple, never
+        // in the future, and the next fire stays within one period.
+        // The reset-to-now schedule would sit at 12 x 1_100 = 13_200
+        // by the end - a full period past the epoch.
+        let mut deadline = 0u64;
+        let mut now = 0u64;
+        for _ in 0..12 {
+            now += period + 100;
+            let missed = babel_missed_hello_periods(deadline, period, now);
+            if missed > 0 {
+                deadline += missed * period;
+            }
+            assert_eq!(deadline % period, 0);
+            assert!(deadline <= now);
+            assert!(now - deadline < period);
+        }
+        assert_eq!(deadline, 13 * period);
+        // Reset-to-now would have drifted to `now` itself.
+        assert_eq!(now, 13_200);
     }
 }
 

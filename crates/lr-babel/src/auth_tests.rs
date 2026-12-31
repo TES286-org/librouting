@@ -697,6 +697,51 @@ fn challenge_expires_after_thirty_seconds() {
     assert_ne!(fresh, nonce, "a new nonce was issued");
 }
 
+#[test]
+fn challenge_entry_survives_a_router_past_the_expiry_clock() {
+    // section 4.4: a neighbour entry expires after `neighbour_expiry_ms`
+    // without *activity* - and the entry a first contact creates is born
+    // of the very packet that provoked it. Before the birth stamp the
+    // entry carried the `0` from construction, so on a router that has
+    // been up longer than the expiry window every subsequent packet
+    // judged the just-created entry idle, discarded the in-flight
+    // nonce, and reset the challenge rate limit - the handshake could
+    // never complete past the first five minutes of uptime.
+    let key = BabelMacKey::new(b"link-key");
+    let mut a = Peer::new([10, 0, 0, 1], key.clone());
+    // The default 300 ms challenge pacing (not the shared zero-interval
+    // helper): the second packet arriving 1 s later must be inside the
+    // rate limit, so the assertion below proves the entry - and its
+    // `last_request_ms` stamp - survived.
+    let mut b = Peer::with_config(BabelAuthConfig::new(key), [10, 0, 0, 2]);
+    let mc = v4(MC_V4);
+
+    // First contact 400 s into the router's life: the default
+    // `neighbour_expiry_ms` is 300 s.
+    let wire = a.send(&hello_body(), mc);
+    let out = b.receive(&wire, a.addr, mc, 400_000);
+    assert_eq!(out.reason, Some(BabelAuthError::IndexMismatch));
+    let nonce = assert_one_challenge_request(&out.actions);
+
+    // The peer's Hello-and-Update burst that rides between the
+    // Challenge Request and its Reply: same unknown index, one second
+    // later. The entry must not be judged expired, and the challenge
+    // rate limit must hold - no second request, the first nonce still
+    // in flight.
+    let wire = a.send(&hello_body(), mc);
+    let out = b.receive(&wire, a.addr, mc, 400_001);
+    assert_eq!(out.reason, Some(BabelAuthError::IndexMismatch));
+    assert!(
+        out.actions.is_empty(),
+        "the in-flight challenge must not be re-issued: {out:?}"
+    );
+
+    // The reply to the FIRST nonce completes the handshake.
+    let wire = a.send(&challenge_body(19, &nonce), b.addr);
+    let out = b.receive(&wire, a.addr, b.addr, 400_002);
+    assert!(out.accepted.is_some(), "the surviving nonce must match");
+}
+
 // ---- RFC 9467 section 3.1: unicast / multicast PC split ----
 
 #[test]

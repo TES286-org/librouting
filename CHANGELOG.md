@@ -785,6 +785,34 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **Babel's authenticated first contact completes on a router past its
+  neighbour-expiry clock.** A neighbour entry the challenge handshake
+  creates was born with a zero activity timestamp, so on a daemon that
+  had been up longer than `neighbour_expiry_ms` (5 minutes) every
+  subsequent packet from the peer judged the just-created entry idle
+  and discarded the in-flight nonce (RFC 8967 section 4.4 defines
+  expiry by *inactivity*); the Hello-and-Update burst that rides
+  between a Challenge Request and its Reply destroyed each challenge
+  as it was issued, and the handshake never completed. The entry is
+  stamped with the timestamp of the verified packet that provoked it.
+- **The Babel Hello schedule keeps its epoch under late poll loops.**
+  The catch-up timer advanced the deadline by whole periods but then
+  reset it to the observation time on every successful send,
+  reintroducing exactly the drift the catch-up arithmetic exists to
+  prevent - BIRD's receiver-side Hello expiry (1.5x interval) fired
+  between two Hellos, and with `limit 2` the neighbour was declared
+  unreachable. The advance is now committed only when a Hello reached
+  a transport, a fully failed send leaves the deadline in the past so
+  the next 1 s poll retries, and the seqno is taken back on that
+  failed path so the retry is not read as a lost Hello.
+- **`route_metric` saturates at INFINITY.** The public Babel metric
+  fold summed link costs with plain addition, so a long path wrapped
+  past `u32::MAX` and handed an FFI consumer (`lr_babel_route_metric_sum`)
+  a metric that, encoded on the wire, truncates to an unrelated finite
+  value; the sum now saturates at the 16-bit INFINITY (RFC 8966
+  section 4.6.9 - 0xFFFF is the retraction sentinel, so a finite
+  metric cannot exceed 0xFFFE), the same algebra the daemon's
+  reception path already applies.
 - **STATUS.md's pending CI-gate bullets state the gate, not the
   build colour of the day.** Each bullet claimed "the cross-build job
   is green on `main`" - a statement that rots with every push; the
