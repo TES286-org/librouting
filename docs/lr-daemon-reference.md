@@ -2,7 +2,7 @@
 
 This is the reference for the `lr-daemon` command line and its
 configuration file. `--help` and the `match` arms in
-`daemon_config::parse_args` are authoritative for the full flag set;
+`daemon_config::parse_args_from` are authoritative for the full flag set;
 `daemon_config::apply_config_key` and the per-section appliers it
 dispatches to are authoritative for the keys. Read this page when you
 need a default, the exact spelling of a key, or the name of the config
@@ -29,7 +29,7 @@ Exit codes differ per subcommand, which matters in scripts:
 
 | Invocation | 0 | 1 | 2 |
 | --- | --- | --- | --- |
-| daemon | Graceful stop, `--help` | Config load failed, engine or session setup failed, signal handler install failed | Usage error, bad flag value, failed `finalize`, missing `--local-as` / `--router-id`, unknown `--protocol` |
+| daemon | Graceful stop, `--help` | Config load failed, engine or session setup failed, signal handler install failed | Usage error, bad flag value, failed `finalize`, missing `--local-as` / `--router-id`, unknown `--protocol`, BFD prerequisite validation (`--bfd` without a resolvable peer address) |
 | `config check` | File is valid (even with warnings) | Load or `finalize` failed | Usage, unknown option, missing file argument |
 | `config to-dsl` | `.lr` program on stdout | Load failed, or conversion refused | Usage, unknown option, missing file argument |
 | `yang render` | XML on stdout, or `nothing to render` | — | Every failure: usage, unreadable file, parse error, render error |
@@ -56,7 +56,7 @@ reused by `SIGHUP` and the API `reload`, so a compat-mode daemon keeps
 re-parsing the same way. See [COMPAT.md](COMPAT.md) for the BIRD/FRR
 mapping surface.
 
-The TOML subset no longer loads. Startup, `SIGHUP` / API `reload` and
+The TOML subset does not load. Startup, `SIGHUP` / API `reload` and
 `config check` all answer with the same one-line error:
 
 ```text
@@ -248,8 +248,9 @@ behaves as an alias for `teardown`.
 | `--ospf-auth-algorithm A` | `[ospf.auth] algorithm` | `hmac-sha256` | `hmac-sha256` (RFC 5709 §2.2) / `hmac-sha1` (§2.1) |
 
 `--ospf-area` sets the default area for interfaces that do not name one.
-The configuration-file counterpart is the `[[ospf.area]]` block, which
-declares non-backbone areas and their type (`normal` / `stub` / `nssa`,
+The configuration-file counterpart is the `[ospf] area` key (a plain
+32-bit integer spelling). The `[[ospf.area]]` block declares
+non-backbone areas and their type (`normal` / `stub` / `nssa`,
 optional `no_summary`, optional `stub_metric`). The
 backbone area (0) is always implicit and always `normal`, so a config
 using only area 0 needs no `[[ospf.area]]` block — but interfaces that
@@ -513,7 +514,7 @@ warning, not a value.
 | `peer_as` | int | — | Legacy single-peer |
 | `router_id` | string | — | Dotted quad |
 | `peer_addr` | string | — | Legacy single-peer remote |
-| `listen_addr` | string | — | Inbound listener. Repeatable in the DSL and on the CLI; the TOML subset carried one value per file (its one-key schema), so a multi-address table needs the DSL |
+| `listen_addr` | string | — | Inbound listener. Repeatable in the DSL and on the CLI |
 | `local_address` | string | — | next-hop-self source; also the preferred source the kernel mirror stamps on FIB rows (`RTA_PREFSRC`, BIRD `krt_prefsrc`) |
 | `local_address_v6` | string | — | Same for IPv6 rows (see `[kernel]` below) |
 | `networks` | array | — | Each prefix is originated in its own address family; a family no `mp_families` surface (router-wide or per-peer) carries earns a load-time warning — the route cannot be advertised |
@@ -702,7 +703,9 @@ IPv4-mapped IPv6 address (`::ffff:a.b.c.d`, RFC 4291 §2.5.5.2) becomes
 the plain IPv4 address `a.b.c.d`. Every other spelling passes through
 verbatim — hex case, long forms, `%zone` suffixes and hostnames are
 untouched, and the deprecated IPv4-compatible form (`::a.b.c.d`) is
-not rewritten.
+not rewritten. `local_address` and `local_address_v6` are the
+exception: they must be address literals, and a hostname fails the
+load (the source-address key has no consumer that can resolve it).
 
 The canonical form is what peer matching compares against, on both
 sides: a peer configured as `192.0.2.7` accepts a connection that
@@ -1390,13 +1393,13 @@ tolerance is narrow:
 
 | Where | Unknown key |
 | --- | --- |
-| root, `[bgp]` | `config warning: line N: unknown key '…' (ignored)` |
+| root, `[bgp]`, `[shutdown]` | `config warning: line N: unknown key '…' (ignored)` |
 | `[[peer]]` | `config warning: line N: unknown peer key '…' (ignored)` |
 | `[peer-template.<name>]` | Hard error |
 | `[ospf]`, `[[ospf.*]]` | Hard error |
 | `[babel]`, `[[babel.*]]` | Hard error |
 | `[ldp]`, `[[ldp.*]]` | Hard error |
-| `[damping]`, `[bgp.peer_health]`, `[bgp.rpki]`, `[shutdown]` | Hard error |
+| `[damping]`, `[bgp.peer_health]`, `[bgp.rpki]`, `[kernel]`, `[logging]`, `[safety]`, `[bgp_ls]`, `[ospf.auth]` | Hard error |
 | `[[roa]]`, `[[filter]]`, `[[prefix-list]]`, `[[as-path-list]]`, `[[community-list]]`, `[[route-map]]`, `[[static.route]]`, `[[redistribute]]`, `[[aggregate]]` | Hard error |
 | An unknown `[[table]]` or `[section]` name | `config warning: line N: unknown table/section … (ignored)` |
 

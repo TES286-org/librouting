@@ -64,7 +64,7 @@ bgp {
 [`templates/daemon.lr`](../templates/daemon.lr) is the commented
 reference config in the native `.lr` DSL. The `.lr` grammar is
 specified in [config_dsl_grammar.md](config_dsl_grammar.md). The TOML
-subset (`templates/daemon.toml`) no longer loads — startup, reload and
+subset (`templates/daemon.toml`) does not load — startup, reload and
 `config check` refuse it with a one-line error naming the converter;
 `lr-daemon config to-dsl daemon.toml > daemon.lr` migrates a file
 once. There is no `--config-dump`: `lr-daemon config check <file>`
@@ -307,8 +307,10 @@ signal number: `daemon: signal 15 received — shutting down`.
 `SIGHUP` prints `daemon: SIGHUP received — reloading configuration` and
 then each reload line with a `daemon: ` prefix. A parse or validation
 error keeps the running configuration and reports it:
-`reload: <error> (keeping current config)`. Reload never crashes and
-never half-applies.
+`reload: <error> (keeping current config)`. Reload never crashes. A
+validation failure applies nothing; the one apply-phase failure (a
+BFD bind) leaves that peer down with the reason in the reload report
+while the rest of the file is applied.
 
 The reload is atomic per engine and per unit: the fresh file parses,
 finalizes and validates against the live state (per-peer auth, every
@@ -330,7 +332,7 @@ per unit:
 | data plane | `[[roa]]` | The static ROA layer is replaced wholesale (on a multi-protocol daemon the BGP engine's reload applies the same re-sync through the shared store — an unchanged layer stays quiet) |
 | data plane | `[bgp.rpki]` | Cache address change re-points the RTR client; same address re-syncs; removing the `[bgp.rpki] cache` block tears the live RTR thread down (transport closed, RTR-sourced ROAs withdrawn, thread exits) — restart the daemon to re-enable RPKI from a re-added block. Adding a cache to a daemon started without one reports the same restart requirement: the RTR thread spawns at startup only, so the reload answers with a receipt instead of looking applied |
 | listener | `listen_addr`, inbound session auth, inbound GTSM | One unit per listen address (the statement is repeatable — several addresses serve simultaneously). An added address binds and arms its fresh socket while the serving sockets keep running, then attaches it: an add never opens a window without a listener. A removed address detaches only after every fresh socket the plan built is serving — when no fresh address serves (a foreign process holds the fresh port), the removals are skipped and the previous table keeps serving. A kept address whose armed identity changed (an auth or GTSM change — the RFC 5082 min-TTL filter is a socket option on the listener, so a peer restart alone would leave it stale; or an inbound-gate strictness change — the gate's source-matching rule is baked into the attach, so a reload that reshapes the peer set must rebuild it or the accept-any posture a bare `--listen` startup armed keeps serving) takes the detach-first path: the old socket closes, the fresh one binds the same address, and a failure in that window restores the recorded identity. A fresh address that overlaps a kernel bind slot the same reload frees (a wildcard-to-specific move reusing the port) closes the old socket before the retry and restores it on failure. A fresh table whose inbound peers configure different session auth or different GTSM hop counts, or whose addresses overlap an address that keeps serving, refuses the reload before anything is applied — the same rules startup fails closed over |
-| BFD | `[bfd]` timers | Every session re-points via `BfdSession::update_timers` — both intervals (RFC 5880 §6.8.3 poll sequences) and the detect multiplier, which rides the next packet each session transmits (§6.8.4) |
+| BFD | `[bgp]` BFD timers (`bfd_min_tx_ms` / `bfd_min_rx_ms` / `bfd_multiplier`) | Every session re-points via `BfdSession::update_timers` — both intervals (RFC 5880 §6.8.3 poll sequences) and the detect multiplier, which rides the next packet each session transmits (§6.8.4) |
 | posture | `ebgp_policy`, `enforce_first_as`, `bestpath_compare_routerid`, `always_compare_med`, `missing_med_as_infinity`, `count_confed_in_path_len`, `prefer_externals`, `compare_igp_metric`, `prefer_next_hop_self`, `graceful_shutdown`, `add_path_max_paths`, `[safety]`, `roa_validate` / `roa_invalid_action` | The router-global knobs startup sets once re-apply live, one report line per knob that moved: the setters govern every import, selection and Add-Path dump after the swap (installed best paths re-evaluate as routes change), `graceful_shutdown` flips the RFC 8326 §3.1/§4.1 hooks' shared flag in place, the safety net re-arms from the fresh block (a fresh config with no safety block removes it), and the RFC 6811 validation hook is replaced in place — behind the route-map dispatch — when validation arms, disarms or changes its invalid action. A bad safety block refuses the reload before anything is touched |
 | BFD | per-peer `bfd` / `bfd_multihop` / `local_address` | A peer restart re-points its session: a session whose supervision key (peer address, local address, mode) is unchanged survives the BGP restart in place; `bfd` turned off, a `bfd_multihop` flip or a re-pointed local address tears the old session down and builds its replacement with the fresh key |
 | logging | `[logging]` (and `--log-file`) | Every daemon mode replays the fresh `[logging]` block — the standard `logrotate` postrotate contract plus level, format, colour and target changes. A fresh `file = ...` calls `init_logger`, drops the old fd and opens the new path so the next record lands in the new file (no in-place rename tracking, no inode games); a fresh block with no `file` re-opens the live/startup `--log-file` path. The OSPF / OSPFv3 / LDP / BMP daemons follow the same path on SIGHUP; when their reload cannot parse or support the fresh config they still re-open the live destination and report it. |
