@@ -198,7 +198,7 @@ lr_start_daemon() { # <pid> <log_file> <args...>
 lr_wait_log() { # <file> <pattern> [timeout-s]
     local file=$1 pat=$2 tmo=${3:-20} i
     for ((i = 0; i < tmo * 10; i++)); do
-        grep -qF "$pat" "$file" 2>/dev/null && return 0
+        grep -qF -- "$pat" "$file" 2>/dev/null && return 0
         sleep 0.1
     done
     echo "-- $file --" >&2

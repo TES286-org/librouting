@@ -160,7 +160,7 @@ echo "$BIRD_STATE" | grep -q "Established" || {
     echo "FAIL: BIRD did not re-establish after the zombie died: $BIRD_STATE"
     exit 1
 }
-EST=$(grep -c "-> Established" "$OUT/lr-2.log" || true)
+EST=$(grep -c -- "-> Established" "$OUT/lr-2.log" || true)
 [ "$EST" -ge 1 ] || { echo "FAIL: no Established session at lr"; exit 1; }
 echo "   PASS: zombie recovered, $LOSSES collision loss(es), no bogus retention"
 echo "   BIRD sees: $BIRD_STATE"
