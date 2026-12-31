@@ -27,8 +27,8 @@ cargo build --release -p lr-cli
 
 There is no `-c`; the flag is `--config PATH`.
 
-The dialect is recognised from the content, and a compat-loaded config
-keeps its dialect across reloads. Unmapped constructs and unsupported
+The daemon recognises the dialect from the file's content, and a
+compat-loaded config keeps its dialect across reloads. Unmapped constructs and unsupported
 protocol stanzas become `config warning: …` lines at startup (BGP,
 OSPFv2, OSPFv3, Babel and BFD stanzas translate to lr's own stanzas);
 [COMPAT.md](COMPAT.md) has the surface and the `lr:`
@@ -42,28 +42,34 @@ for the removal error and the one-line migration.
 | `SIGHUP` | Reload: `networks`, static routes, `[[roa]]`, `[bgp.rpki]`, `[logging]` replay + destination reopen, LDP `[[ldp.bind]]`, OSPF/Babel interface sets; peer, policy, auth and BFD changes apply per unit; startup-only surfaces (management endpoints, protocol set, redistribute/aggregate, `labeled_networks`, `babel import_kernel_routes`, `ospf_version`) report restart-required |
 | Ctrl-C, console close/logoff/shutdown (Windows) | Graceful shutdown |
 
-The daemon logs `daemon: signal 15 received — shutting down` (the number
-is the signal), gives session threads a bounded window to flush their
-close NOTIFICATIONs, and ends with `daemon: shutdown complete`.
+Every log record renders as
+`<timestamp> <severity> [<component>] <message>` — severity and
+component gate per `[logging]` block — so the excerpts below quote the
+`<message>` half and name the component it appears under. The shutdown
+logs `signal 15 received — shutting down` under `daemon` (the number is
+the signal), gives session threads a bounded window to flush their
+close NOTIFICATIONs, and the engines end with their `… shutdown
+complete` line.
 
-`SIGHUP` prints `daemon: SIGHUP received — reloading configuration`
-followed by every reload line prefixed with `daemon: `. The reload runs
-on its own short-lived thread, so the protocol engines keep their
-cadence while the configuration file is read and re-applied; a second
-`SIGHUP` that arrives before the running one finishes is coalesced into
-it (logged as `daemon: a reload is already running — SIGHUP coalesced
-into it`). Reload re-applies more than the network list:
+`SIGHUP` logs `SIGHUP received — reloading configuration` under
+`daemon`, followed by every reload line logged at info under `daemon`
+as `reload: …`. The reload runs on its own short-lived thread, so the
+protocol engines keep their cadence while the configuration file is
+read and re-applied; a second `SIGHUP` that arrives before the running
+one finishes is coalesced into it (logged under `daemon` as `a reload
+is already running — SIGHUP coalesced into it`). Reload re-applies
+more than the network list:
 
 ```text
 reload: originating 203.0.113.0/24
 reload: unoriginating 198.51.100.0/24
 reload: static 10.0.0.0/8 installed
-reload: roa table: 2 -> 3 static entries
+reload: roa table: 3 inline entries (merged total: 3)
 reload: rpki re-sync requested from rpki.example.net:8282
 reload: log destination re-opened (SIGHUP)
 reload: config warning: line 12: unknown key 'bgp.typo' (ignored)
 reload: no network changes
-reload: note: peer, auth, BFD and policy changes applied per unit; a local AS or router-id change restarts every session with the fresh identity
+reload: note: peer, auth, BFD and policy changes applied per unit; the router-global posture (RFC 8212, enforce-first-as, bestpath knobs, graceful shutdown, the safety net, the ROA validation) applies live and re-evaluates as routes change; a local AS or router-id change restarts every session with the fresh identity
 ```
 
 The `reload: log destination re-opened (SIGHUP)` line is the standard
@@ -79,8 +85,9 @@ fresh config falls back to re-opening the live destination.
 The last two lines: `reload: no network changes` appears only when
 nothing else changed, and the note is always printed. A parse or
 validation failure keeps the running configuration and reports
-`reload: <error> (keeping current config)`. Damping, once installed,
-stays installed for the process lifetime.
+`<subsystem>: <error> (keeping current config)` — the failing
+subsystem's name prefixes the line (`ldp: …`, `ospf: …`). Damping,
+once installed, stays installed for the process lifetime.
 
 `--user` / `--group` drop privileges after the listening sockets are
 bound and the auth is armed. A failed drop is fatal. `--api-socket PATH`
@@ -101,7 +108,7 @@ The default socket path used by `lrctl` is `/run/lr-daemon.api`. The
 daemon announces its own path at startup:
 
 ```text
-daemon: runtime API on /run/lr-daemon.api
+<ts> INFO  [api] runtime API on /run/lr-daemon.api
 ```
 
 ### Commands and replies
@@ -130,6 +137,9 @@ daemon: runtime API on /run/lr-daemon.api
 | `session <name> refresh-in [family]` | `session <name> refresh-in ok family=<f>` |
 | `reload` | The reload lines above |
 | `shutdown` | `shutting down` |
+| `shutdown drain` | `drain started (state=draining); use 'shutdown status' to poll` |
+| `shutdown status` | `state=<running or draining or drained> remaining=<n>` |
+| `shutdown abort` | `drain aborted (was <s>, now running); <n> routes still queued` |
 | `help` | The command list |
 | `quit` | Closes the connection, no reply |
 
@@ -142,6 +152,7 @@ local-as 64512
 peer-as 64513
 router-id 10.0.0.1
 config /etc/lr/daemon.lr
+config-dialect lr
 uptime-secs 42
 sessions 1
 rib-entries 1
@@ -159,8 +170,9 @@ shutting down
 ```
 
 `status` always prints `version`, `local-as`, `peer-as`, `router-id`,
-`config` (`(none)` when no file was loaded), `uptime-secs`, `sessions`
-and `rib-entries`, then any protocol-specific lines the running engines
+`config` (`(none)` when no file was loaded), `config-dialect` (the
+dialect the loaded file was written in), `uptime-secs`, `sessions` and
+`rib-entries`, then any protocol-specific lines the running engines
 registered.
 
 `sessions` renders one row per neighbour: a peer that both dials out
@@ -211,8 +223,8 @@ prefix that does not parse replies `error: cannot parse prefix
 
 `mrt PATH` writes the current Loc-RIB as an RFC 6396 `TABLE_DUMP_V2`
 file and answers `mrt-dump <path> records=<n>`; a write failure answers
-`mrt-dump failed: <error>`. `mrt` with no path answers
-`usage: mrt <path>`.
+`mrt-dump failed: <error>`. A bare `mrt` is an unknown command;
+`mrt ` with a blank path answers `usage: mrt <path>`.
 
 The `show …` family is the BIRD-style operational surface:
 `show status` extends the legacy `status` reply with per-protocol
@@ -220,8 +232,9 @@ session breakdown (`kind=<proto> total=<n> established=<n>`) and a
 `memory rss-bytes=… vsize-bytes=…` line. `show sessions
 [directions] [detail]` renders the same neighbour rows `sessions`
 does and extends each row with `transitions=`, `uptime-ms=`,
-`last-error=` and `last-error-at-ms=`; `uptime-ms` is the age since
-the most recent establishment and grows with the daemon's clock, the
+`last-error=`, `last-error-at-ms=` and
+`last-keepalive-rx-ms=`; `uptime-ms` is the age since the most recent
+establishment and grows with the daemon's clock, the
 `directions` keyword splits the pairs before the extension applies,
 and the optional `detail` keyword appends a multi-line block per row,
 mirroring BIRD `show protocols all` (the establishment timestamp
@@ -268,8 +281,8 @@ the numeric handle, on either platform:
 
 An unknown command answers
 `error: unknown command '<x>' (try 'help')`, and a command line longer
-than 4096 bytes answers `error: command too long`. A connection that
-sends nothing is closed after roughly ten seconds of idleness.
+than 4096 bytes answers `error: command too long`. The API thread closes a connection
+that sends nothing after roughly ten seconds.
 
 ### Clients
 
@@ -282,7 +295,8 @@ protocols [name]`, `lrctl show ospf …`, `lrctl show babel …`, `lrctl
 show memory`, `lrctl show roa [count]`, `lrctl roa list`,
 `lrctl roa count`,
 `lrctl session <handle> soft-in`, `lrctl session <handle> refresh-in
-[family]`, `lrctl reload`, `lrctl shutdown` — and adds the client-side
+[family]`, `lrctl neighbor [name]`, `lrctl reload`, `lrctl shutdown`,
+`lrctl shutdown drain` / `status` / `abort` — and adds the client-side
 `lrctl filter compile <body>`, which needs no daemon. `lrctl` exits 1
 when the reply carries an `error:` line, so a script can branch on the
 daemon's own verdict.
@@ -299,13 +313,15 @@ roa-total 2 static 2 rtr 0
 The summary line (`roa-total N static S rtr R`) is always present, even
 when the daemon has no ROA store (OSPF/Babel/BMP report
 `roa-total 0 static 0 rtr 0`). `lrctl roa count` prints just the
-summary line — convenient for scripted polling.
+summary line — the one line a poll script greps.
 
 ### Who can connect
 
-On Unix the socket file is created mode 0600 (`chmod_0600` in
-`crates/lr-cli/src/api.rs`), so only its owner can connect. On Windows
-the named pipe is created with a DACL that grants connect rights —
+On Unix the socket file is created mode 0600 (`bind_owner_only` in
+`crates/lr-cli/src/api.rs`, which also checks the connecting peer's
+credentials with `SO_PEERCRED`), so only its owner can connect. On
+Windows the daemon creates the named pipe with a DACL that grants
+connect rights —
 generic read/write, the access a client's `CreateFileW` asks for, and
 nothing more — to the daemon's own account, `SYSTEM` and the local
 Administrators group
@@ -353,7 +369,7 @@ lr_established_sessions{kind="bgp"} 0
 # HELP lr_adj_rib_in_entries Total routes held in Adj-RIB-In across all sessions of each protocol kind.
 # TYPE lr_adj_rib_in_entries gauge
 lr_adj_rib_in_entries{kind="bgp"} 0
-# HELP lr_bgp_updates_total BGP UPDATE messages exchanged per session, by direction. Monotonic across session re-establishment.
+# HELP lr_bgp_updates_total BGP UPDATE messages exchanged per session, by direction. Monotonic across session re-establishment. Deprecated: prefer lr_bgp_messages_total{type="update"}.
 # TYPE lr_bgp_updates_total counter
 lr_bgp_updates_total{session="1",peer="192.0.2.2",direction="received"} 7
 lr_bgp_updates_total{session="1",peer="192.0.2.2",direction="sent"} 5
@@ -459,8 +475,8 @@ docker run --rm --volumes-from lr-daemon \
 **A session establishes but no routes flow in either direction.**
 The default eBGP posture is RFC 8212: an external peer with no explicit
 import or export policy exchanges nothing. The daemon warns per peer at
-startup with `daemon: peer <name>: warning: no import route-map or
-filter; discarding received routes (RFC 8212)` and the matching
+startup under `bgp` — `peer <name>: no import route-map or filter;
+discarding received routes (RFC 8212)` — and the matching
 `announcing nothing` line. Attach route-maps or DSL filters, or run the
 explicit `--ebgp-policy accept-all` deviation. iBGP and
 confederation-internal sessions are exempt.
@@ -475,7 +491,7 @@ key is a hard error and the daemon exits 2. See
 If the warning names a key you meant to use, it is misspelled.
 
 **`error: the TOML configuration dialect is no longer loadable …`.**
-The TOML spelling no longer loads. Migrate once with
+The TOML spelling does not load. Migrate once with
 `lr-daemon config to-dsl daemon.toml > daemon.lr` and switch `--config`
 to the `.lr` file. `config to-dsl` refuses a config that produced parse
 warnings, because the emitted file would mean less than the input —
@@ -485,7 +501,7 @@ fix the warnings first.
 For outbound peers the daemon retries with backoff. Check the peer
 address and port first, then GTSM (`--gtsm` needs the peer to send TTL
 255; one extra hop silently kills it), then auth: an MD5 or TCP-AO
-mismatch logs `daemon: session auth arming failed: …` before the TCP
+mismatch logs `session auth arming failed: …` under `daemon` before the TCP
 handshake completes. The daemon also diagnoses a configured
 `local_address` that is not on the kernel's chosen egress interface —
 the Windows Strong Host Model symptom, where the session bounces with
@@ -493,14 +509,13 @@ Cease / Connection Collision Resolution forever.
 
 **A BGP session flaps between Established and Idle.**
 Almost always a hold-timer mismatch or an auth failure. The daemon logs
-every session state transition as `daemon: session #<n> → <state>`
-(`RouterEvent::PeerStateChange`, printed in `crates/lr-cli/src/daemon.rs`),
-and every router-level message passes through as `daemon: <message>`. A
-peer that keeps sending NOTIFICATIONs shows
-`daemon: peer sent NOTIFICATION code=<c> sub=<s> — closing session`
-(emitted by `crates/lr-bgp/src/fsm.rs`); compare the subcode against
-RFC 4486. An auth failure instead shows
-`daemon: session auth arming failed: <error>` before any session
+every session state transition as `session #<n> → <state>` under `bgp`
+(`RouterEvent::PeerStateChange`, printed in
+`crates/lr-cli/src/daemon.rs`). A peer that keeps sending
+NOTIFICATIONs shows `peer sent NOTIFICATION code=<c> sub=<s> — closing
+session` under `router` (emitted by `crates/lr-bgp/src/fsm.rs`);
+compare the subcode against RFC 4486. An auth failure instead shows
+`session auth arming failed: <error>` under `daemon` before any session
 exists. Check the peer's KEEPALIVE cadence against the negotiated hold
 time, and remember that `--gtsm` needs TTL 255 from the peer.
 
@@ -513,8 +528,9 @@ with a mismatched auth configuration are rejected fail-closed.
 OSPF needs raw `IPPROTO_OSPF` sockets (`CAP_NET_RAW`). In CI and in
 containers the pattern is a rootless network namespace: `unshare -Urn`
 grants the capability inside the new namespace without host root. A
-failed multicast join logs `daemon: ldp multicast join <group> on
-<iface>: … (link discovery may not receive Hellos on this interface)`.
+failed multicast join logs `ldp multicast join <group> on <iface>: …
+(link discovery may not receive Hellos on this interface)` under
+`ldp`.
 
 **LDP interop scripts print `SKIP: phase 3 (dataplane)`.**
 Kernel MPLS is not loaded. `modprobe mpls_router mpls_iptunnel` as host
@@ -527,14 +543,14 @@ Kernel installation is opt-in: `--install-kernel-routes` or
 mirror needs the `AF_MPLS` stack; without it only the plain IP routes
 install. Linux and BSD need root or the route capability, Windows needs
 an elevated console. A failed install logs
-`mirror: route install failed` at error severity on its own; the
-successful per-route `mirror: route installed` lines sit at debug
-severity (`--log-target osroute=debug` lifts them). Then verify
+`mirror: route install failed for <prefix> via <nh> oif <i>: <err>`
+under `osroute` at error severity; the per-route success lines
+`route installed <prefix> via <nh>` sit at debug under `rib`
+(`--log-target rib=debug` lifts them). Then verify
 independently with `lr routes list`. `--user` together with
-`--install-kernel-routes` warns
-`daemon: warning: --user with --install-kernel-routes: kernel installs
-may be denied after the privilege drop` — that warning is usually the
-answer.
+`--install-kernel-routes` warns under `daemon` — `--user with
+--install-kernel-routes: kernel installs may be denied after the
+privilege drop` — that warning is usually the answer.
 
 **Reload ignored a peer edit.**
 Reload re-applies `networks`, `[[static.route]]`, `[[roa]]` and
@@ -565,9 +581,9 @@ why damping is off by default. The keys are `[damping]
 suppress_threshold` (a figure of merit, not a second count),
 `reuse_threshold` and `decay_interval_s`; `additive_incr`,
 `upper_limit` and the two decay factors tune the curve. The daemon logs
-reactivation as `damping: prefix <prefix> reactivated (FoM decayed below
-reuse threshold)` once the figure of merit falls back under the reuse
-threshold. Damping is installed for the process lifetime — a reload
+reactivation as `prefix <prefix> reactivated (FoM decayed below reuse
+threshold)` under `damping` once the figure of merit falls back under
+the reuse threshold. Damping is installed for the process lifetime — a reload
 cannot turn it off.
 
 **Memory grows without bound on a full-table peer.**
