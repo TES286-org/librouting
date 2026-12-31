@@ -179,8 +179,8 @@ word: `lrctl "routes count"`, `lrctl routes count` and
 `lrctl "show route" all` are the same command. The command argument
 splits on its spaces — the shape `birdc` accepts, so a script
 migrating from BIRD needs no quoting changes. The arguments after the
-command stay verbatim; a token that carries whitespace is refused
-before it reaches the wire.
+command stay verbatim; `lrctl` refuses a token that carries
+whitespace before it reaches the wire.
 
 Without `--socket`, the endpoint resolves in this order:
 
@@ -273,7 +273,7 @@ Each format treats the spellings its own way:
 | `lrctl routes count` | `show routes count` | Loc-RIB size grouped by protocol (reads the shards' running counts — constant in table size) |
 | `lrctl routes dump <path>` | `mrt <path>` | Write the Loc-RIB as MRT |
 | `lrctl reload` | `reload` | Re-apply the configuration |
-| `lrctl show status` | `show status` | Daemon status (alias of `status`) |
+| `lrctl show status` | `show status` | Extended daemon summary (per-protocol session counts, memory) |
 | `lrctl show sessions [directions] [detail]` | `show sessions …` | Per-neighbour stats: name, direction, transitions, uptime, last error |
 | `lrctl show memory` | `show memory` | Uptime, RSS and virtual size |
 | `lrctl show route [prefix] [all] [protocol <name>]` | `show route …` | Loc-RIB in BIRD's `show route` shape |
@@ -285,6 +285,7 @@ Each format treats the spellings its own way:
 | `lrctl show roa` / `lrctl show roa count` | `show roa [count]` | ROA table dump or count |
 | `lrctl show peer-health` | `show peer-health` | Per-session peer-health state |
 | `lrctl roa list` / `lrctl roa count` | `show roa [count]` | Alias of `show roa` |
+| `lrctl neighbor [name]` | `sessions` / `show session <name>` | BIRD-style alias — no argument lists neighbours, a target gives the deep dive |
 | `lrctl memory` | `show memory` | Alias of `show memory` |
 | `lrctl ping` | `help` | Round-trip the API socket (`help` is the cheapest always-succeeding reply) |
 | `lrctl shutdown` | `shutdown` | Graceful shutdown |

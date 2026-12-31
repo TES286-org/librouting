@@ -393,10 +393,25 @@ lr_filter_eval_duration_seconds_count{direction="import",filter="in"} 7
 | `lr_uptime_seconds` | gauge | — |
 | `lr_sessions_total` | gauge | `kind`, `state` |
 | `lr_established_sessions` | gauge | `kind` |
+| `lr_session_up` | gauge, 0/1 | `kind`, `session`, `peer` |
+| `lr_session_state_transitions_total` | counter | `kind`, `session`, `peer` |
+| `lr_session_adj_rib_in_entries` | gauge | `kind`, `session`, `peer` |
+| `lr_session_negotiated_hold_time_seconds` | gauge | `kind`, `session`, `peer` |
+| `lr_session_last_keepalive_received_ms` | gauge | `kind`, `session`, `peer` |
+| `lr_session_last_error` | gauge, 0/1 | `kind`, `session`, `peer`, `error_kind` |
 | `lr_adj_rib_in_entries` | gauge | `kind` |
 | `lr_bgp_updates_total` | counter | `session`, `peer`, `direction` |
+| `lr_bgp_messages_total` | counter | `session`, `peer`, `type`, `direction` |
 | `lr_rib_entries` | gauge | — |
+| `lr_rib_entries_by_protocol` | gauge | `protocol` |
+| `lr_aggregates_count` | gauge | — |
+| `lr_static_routes_count` | gauge | — |
+| `lr_originated_routes_count` | gauge | — |
 | `lr_roa_entries` | gauge | — |
+| `lr_event_bus_published_total` | counter | — |
+| `lr_event_bus_dropped_total` | counter | — |
+| `lr_process_resident_bytes` | gauge | — (Linux only) |
+| `lr_process_virtual_bytes` | gauge | — (Linux only) |
 | `lr_filter_eval_duration_seconds` | histogram | `direction`, `filter` |
 | `lr_filter_rejects_total` | counter | `direction`, `filter` |
 
