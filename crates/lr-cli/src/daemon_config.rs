@@ -4277,6 +4277,12 @@ fn merge_spec(over: &mut PeerSpec, base: &PeerSpec) {
     opt(&mut over.import_filter, &base.import_filter);
     opt(&mut over.export_filter, &base.export_filter);
     opt(&mut over.hold_time, &base.hold_time);
+    // RFC 4271 §9.2.1.1 pacing: a template's `mrai_ms` inherits like
+    // every other per-peer knob — the template is the place an
+    // operator centralises a per-neighbour posture, and a peer
+    // extending it without its own key silently fell back to the
+    // global/role default instead.
+    opt(&mut over.mrai_ms, &base.mrai_ms);
     opt(&mut over.gr_restart_time, &base.gr_restart_time);
     opt(&mut over.llgr_stale_time, &base.llgr_stale_time);
     opt(&mut over.llgr_max_stale_time, &base.llgr_max_stale_time);

@@ -800,6 +800,32 @@ fn peer_templates_inherit_administrative_toggles() {
 }
 
 #[test]
+fn peer_templates_inherit_mrai_ms() {
+    // The pacing key the merge previously dropped: a template's
+    // `mrai_ms` is the natural place to centralise a per-neighbour
+    // advertisement interval, and a peer extending the template
+    // without its own key silently fell back to the global/role
+    // default (30 s eBGP / 5 s iBGP) instead. A per-peer spelling
+    // still wins, and `0` (pacing off, FRR's posture) inherits like
+    // any other value.
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset(
+        "[bgp]\nlocal_as = 65000\nrouter_id = \"10.0.0.1\"\n\n\
+             [peer-template.transit]\npeer_as = 64500\nmrai_ms = 5000\n\n\
+             [[peer]]\nextends = \"transit\"\nremote = \"192.0.2.2:179\"\n\n\
+             [[peer]]\nextends = \"transit\"\nremote = \"192.0.2.3:179\"\nmrai_ms = 250\n",
+        &mut cfg,
+    )
+    .unwrap();
+    cfg.finalize().unwrap();
+    assert_eq!(cfg.peers.len(), 2);
+    // The template's interval reaches a peer that leaves it unset.
+    assert_eq!(cfg.peers[0].mrai_ms, Some(5000));
+    // A per-peer key overrides the template's spelling.
+    assert_eq!(cfg.peers[1].mrai_ms, Some(250));
+}
+
+#[test]
 fn unknown_template_and_cycles_fail_closed() {
     let mut cfg = DaemonConfig::with_defaults();
     parse_toml_subset(

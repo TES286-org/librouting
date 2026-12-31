@@ -745,6 +745,11 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
   wrong seed. Both the converter's parse and the emitter's baseline use
   the shipped defaults now, and `lr translate` builds on the same
   baseline.
+- **`peer-template` `mrai_ms` inheritance.** The template merge listed
+  every per-peer key except the RFC 4271 §9.2.1.1 pacing interval, so a
+  template's `mrai_ms` was silently ignored by a peer extending it and
+  the peer fell back to the global/role default. The key inherits like
+  every other per-peer knob; a per-peer spelling still wins.
 - **NEXT_HOP value validation (RFC 4271 §6.3 via RFC 7606 §5.2(e)).** A
   NEXT_HOP whose value is not a valid IPv4 host address — `0.0.0.0/8`
   or `224.0.0.0/4` — now treats the whole message as withdrawn while
