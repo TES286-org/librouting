@@ -498,6 +498,14 @@ pub enum Instr {
     /// Tree-walking fallback for a dynamic expression subtree: pushes
     /// the evaluated value.
     EvalTree(Expr),
+    /// Case-arm pattern test: pops `pattern` then `scrutinee`, pushes
+    /// whether the arm fires. A prefix pattern matches under the `~`
+    /// membership semantics (covering plus its `{ge,le}` bounds); any
+    /// other pattern keeps plain equality - the same rule the
+    /// tree-walking interpreter's `Stmt::Case` applies, so a
+    /// `case net { 10.0.0.0/8{16,24} => ... }` arm and the identical
+    /// `~` test agree on both engines.
+    CaseMatch,
 }
 
 /// A compiled filter: flat code plus compiled user functions.
@@ -698,7 +706,7 @@ impl<'a> Compiler<'a> {
                         // matches, skip past it when it does not.
                         emit!(Instr::LoadTmp, *span);
                         self.compile_expr(&arm.patterns[0], out, spans);
-                        emit!(Instr::Bin(BinaryOp::Eq), *span);
+                        emit!(Instr::CaseMatch, *span);
                         let jf = out.len();
                         emit!(Instr::JumpIfFalse(usize::MAX), *span);
                         emit!(Instr::PushScope, *span);
@@ -719,7 +727,7 @@ impl<'a> Compiler<'a> {
                     for p in &arm.patterns {
                         emit!(Instr::LoadTmp, *span);
                         self.compile_expr(p, out, spans);
-                        emit!(Instr::Bin(BinaryOp::Eq), *span);
+                        emit!(Instr::CaseMatch, *span);
                         let jt = out.len();
                         emit!(Instr::JumpIfTrue(usize::MAX), *span);
                         pattern_jumps.push(jt);
@@ -904,11 +912,19 @@ impl<'a> Compiler<'a> {
                 // stay identical.
                 emit!(Instr::EvalTree(expr.clone()), expr.span());
             }
-            Expr::PrefixSet { prefix, .. } => {
+            Expr::PrefixSet { prefix, ge, le, .. } => {
                 // As a bare value a prefix range evaluates to the
-                // prefix itself (interpreter parity); the range only
-                // matters inside a `~` pattern, handled there.
-                emit!(Instr::Push(Value::Prefix(*prefix)), expr.span());
+                // pattern itself with its bounds (interpreter parity);
+                // a variable holding it then matches with the range
+                // intact through `Instr::Match`'s value_match fallthrough.
+                emit!(
+                    Instr::Push(Value::PrefixSet {
+                        prefix: *prefix,
+                        ge: *ge,
+                        le: *le
+                    }),
+                    expr.span()
+                );
             }
         }
     }

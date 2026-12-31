@@ -785,6 +785,27 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **A filter pattern's `{ge,le}` range survives the trip through a
+  variable.** `let s = [ 10.0.0.0/8{16,24} ]; if net ~ s ...` silently
+  matched every more-specific prefix of `10.0.0.0/8` - the set's
+  elements evaluated to bare prefixes, dropping the bounds - while the
+  identical inline spelling was correct. A pattern now evaluates to a
+  value that carries its bounds, on both the interpreter and the
+  bytecode VM, so the same pattern means the same thing wherever it
+  is written.
+- **`case` arms match a prefix pattern with the pattern's own
+  semantics.** Both engines compared the scrutinee for plain equality,
+  which left a ranged arm (`case net { 10.0.0.0/8{16,24} => ... }`)
+  unmatchable and a bare arm exact-only; a prefix arm now matches under
+  the same covering-plus-bounds rule as the identical `~` test (an lr
+  extension - BIRD's switch grammar admits only scalar atoms). The
+  grammar reference documents the arm rule.
+- **`bgp.communities.add()` and `+=` share one operand rule.** The
+  method silently dropped the integer items `+=` coerces (`add([
+  64512 ])` was a no-op while `bgp.communities += [ 64512 ]` added
+  `64512:0`), and a set literal bypassed its mismatched-operand guard,
+  so wildcards and wrong-typed items also vanished without a word; both
+  spellings now coerce or reject identically.
 - **STATUS.md's pending CI-gate bullets state the gate, not the
   build colour of the day.** Each bullet claimed "the cross-build job
   is green on `main`" - a statement that rots with every push; the
