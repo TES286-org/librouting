@@ -10,10 +10,12 @@
 #            authenticated binding exchange
 #
 # Phase 3 skips when the FRR LDP stack is not installed. LDP uses port
-# 646, which is privileged: the whole lab runs inside `unshare -Urn`
-# (user + network namespace) where binding is allowed — rootless,
-# exactly what CI does. Environments without unprivileged user
-# namespaces (or without iproute2) SKIP gracefully.
+# 646, which is privileged: the whole lab runs inside `unshare -Urn -m`
+# (user + network + mount namespace) where binding is allowed —
+# rootless, exactly what CI does; the mount namespace carries the FRR
+# phase's /etc/group, /etc/passwd and /run binds (the `ldp_frr.sh`
+# harness shape). Environments without unprivileged user namespaces
+# (or without iproute2) SKIP gracefully.
 #
 # Env overrides:
 #   LDPD / ZEBRA    paths to the FRR ldpd / zebra binaries
@@ -55,7 +57,7 @@ done
 REPO=$(pwd)
 export REPO BIN FRRDIR
 
-exec unshare -Urn bash -euo pipefail <<'INNER'
+exec unshare -Urn -m bash -euo pipefail <<'INNER'
 cd "$REPO"
 OUT=/tmp/lr_ldp_md5_interop
 rm -rf "$OUT"; mkdir -p "$OUT/vty"
