@@ -365,9 +365,23 @@ echo "PASS: ospf6d exited helper mode on the flushed Grace-LSA (3.2 (1))"
 
 echo "== post-restart state: routes intact on both sides =="
 wait_log "$OUT/r1b.log" "route installed fd00:30::/64" 30
-ospf6_rib=$(vty_cmd 26114 "show ipv6 ospf6 route" 2>/dev/null || true)
-printf '%s\n' "$ospf6_rib" >"$OUT/ospf6d.routes3" || true
-grep -q "fd00:20::/64" "$OUT/ospf6d.routes3" || {
+# ospf6d's helper exit flushes its helper-held routes and re-learns
+# from the restarted speaker's fresh LSDB - two async convergences the
+# single-shot read this check used to make raced: a table read between
+# the flush and the re-learn showed the route gone while the protocol
+# was mid-transition (observed as a one-run flake with the route back
+# seconds later). The check polls for the settled state instead, the
+# same bounded shape every other convergence in this lab uses; the
+# retention during the silent window is what the helper-retention
+# check above pins.
+retained=""
+for _ in $(seq 1 30); do
+    ospf6_rib=$(vty_cmd 26114 "show ipv6 ospf6 route" 2>/dev/null || true)
+    printf '%s\n' "$ospf6_rib" >"$OUT/ospf6d.routes3" || true
+    grep -q "fd00:20::/64" "$OUT/ospf6d.routes3" && { retained=yes; break; }
+    sleep 0.5
+done
+[ "$retained" = "yes" ] || {
     echo "FAIL: ospf6d lost fd00:20::/64 across the restart"
     cat "$OUT/ospf6d.routes3"
     exit 1
