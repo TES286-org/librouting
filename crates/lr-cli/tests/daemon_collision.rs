@@ -208,10 +208,16 @@ fn still_established_sessions(text: &str) -> Vec<u64> {
         let Ok(n) = rest[..n_len].parse::<u64>() else {
             continue;
         };
-        let Some(arrow) = rest[n_len..].find("\u{2192}") else {
+        // The daemon logs the transition with the ASCII arrow
+        // (`session #2 -> Established`, daemon.rs `PeerStateChange`);
+        // the parser still matched the typographic arrow that the
+        // ASCII sweep replaced, so no line ever matched and every
+        // collision test timed out waiting for a session state it
+        // had just read.
+        let Some(arrow) = rest[n_len..].find("->") else {
             continue;
         };
-        let state = rest[n_len + arrow + "\u{2192}".len()..].trim();
+        let state = rest[n_len + arrow + "->".len()..].trim();
         last.insert(n, state);
     }
     last.into_iter()
