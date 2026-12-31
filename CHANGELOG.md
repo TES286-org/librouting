@@ -755,6 +755,14 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **STATUS.md's legend describes the `partial` rows it carries.** The
+  "Outstanding work" preamble claimed every row above is `yes` and no
+  single row is `partial` — while the tables above it mark three rows
+  `partial` (EPE SR-MPLS Peering SID TLVs, the v3 half of NSSA
+  type-7 → type-5 translation, the requester side of LDP Downstream
+  On Demand). The preamble now states the actual contract: `partial`
+  names the shipped capability and its documented missing subset, and
+  work not started lives in `ROADMAP.md`.
 - **Operator whole-table dumps stop re-walking the table per session.**
   The `mrt <path>` runtime-API command built the peer index with one
   full-table scan per BGP session — O(sessions × routes) over a full

@@ -254,13 +254,16 @@ files of the `lr-cli` binary crate, which is not a library.
 
 ## Outstanding work — partial / not started
 
-Every row above names something the workspace ships today and marks
-it `yes`. The `partial` flag is reserved for a capability that exists
-with a documented subset missing; the workspace today has none that
-fits that shape on a single row, so the partial-class items live in
-[`ROADMAP.md`](ROADMAP.md) under their own sections instead. Read
-those before assuming a feature listed here as `yes` covers the
-entire RFC scope. The major ones:
+The rows above mark a shipped capability `yes` when the workspace
+covers its documented scope, `partial` when the capability exists with
+a named subset missing — the three `partial` rows above are the EPE
+SR-MPLS Peering SID TLVs (the codec is complete; the daemon projects
+a placeholder no operator key replaces), the v3 half of NSSA
+type-7 → type-5 translation, and the embedder-driven requester side
+of Downstream On Demand. Anything not started stays out of these
+tables and lives in [`ROADMAP.md`](ROADMAP.md) under its own section;
+read it before assuming a feature listed here covers the entire RFC
+scope. The major ones:
 
 - **Egress Peer Engineering receiver-side (RFC 9086 §4,
   controller-mode daemon)** — the projection rows above (`Egress Peer
